@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_024fa74b87cee0e6450cba4a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Rooms: the loop check counts turns that change nothing, in each group of agents that talk back and forth, so a working conversation is no longer stopped"

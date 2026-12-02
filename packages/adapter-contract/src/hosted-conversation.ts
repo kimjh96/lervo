@@ -32,6 +32,12 @@ export type HostedDecodedContent =
        */
       readonly output?: string;
       /**
+       * A shell call's whole command, at most `MAX_TOOL_COMMAND_CHARACTERS`, absent when longer, for
+       * the core within the resident process, which reads what the call changed. The core link
+       * removes it before the session host receives the item.
+       */
+      readonly command?: string;
+      /**
        * The provider's ID for the call, for the core within the resident process, which joins it
        * to the claim Lervo made for the call. The core link removes it before the session host
        * receives the item.

@@ -19,6 +19,7 @@ const ROLES = {
   sena: "Release and Host Operations",
   haru: "Core Engineer",
   noel: "Core Engineer",
+  juno: "Core Engineer",
   orin: "Adversarial Reviewer",
   bora: "Adversarial Reviewer",
 } as const;
@@ -206,6 +207,28 @@ const TWO_PAIRS: readonly Turn[] = [
   },
 ];
 
+/** The stop Lervo made at 08:02:04Z: four turns, two of them sent to several agents. */
+const FOUR_TURNS: readonly Turn[] = [
+  { at: "08:00:00", by: "yuna", to: ["juno", "sena"], text: "@Sena @Juno start from #958." },
+  {
+    at: "08:01:19",
+    by: "juno",
+    to: ["bora", "sena", "yuna"],
+    text: "@Bora @Yuna @Sena the order is set.",
+  },
+  { at: "08:01:25", by: "sena", to: ["yuna"], text: "@Yuna waiting for #958." },
+  { at: "08:02:04", by: "bora", to: ["juno", "yuna"], text: "@Juno @Yuna reviewed." },
+];
+
+/** The stop Lervo made at 08:05:37Z: five turns of four agents. */
+const FIVE_TURNS: readonly Turn[] = [
+  { at: "08:05:04", by: "noel", to: ["bora", "orin", "yuna"], text: "@Bora @Orin @Yuna rebased." },
+  { at: "08:05:14", by: "orin", to: ["sena"], text: "@Sena which run is current?" },
+  { at: "08:05:26", by: "sena", to: ["orin"], text: "@Orin the second one." },
+  { at: "08:05:34", by: "bora", to: ["noel"], text: "@Noel read it." },
+  { at: "08:05:37", by: "orin", to: ["sena"], text: "@Sena then I review that one." },
+];
+
 /** 00:11:42Z to 00:13:26Z: three agents told each other that nothing was left to do. */
 const NOTHING_LEFT: readonly Turn[] = (
   [
@@ -252,6 +275,22 @@ describe("the working exchanges the loop check stopped on 2026-12-02", () => {
   });
 });
 
+describe("the messages to several agents the loop check counted as several", () => {
+  it("counts a turn once, however many agents it reaches (stopped at 08:02:04Z)", async () => {
+    expect(await replay(FOUR_TURNS)).toBeNull();
+  });
+
+  it("lets four agents who answer once or twice go on (stopped at 08:05:37Z)", async () => {
+    expect(await replay(FIVE_TURNS)).toBeNull();
+  });
+
+  it("lets five agents each answer once, then stops them once they only repeat", async () => {
+    const five = ["yuna", "noel", "orin", "haru", "bora"] as const;
+    expect(await replay(ring(five, 9, "noted.", []))).toBeNull();
+    expect(await replay(ring(five, 10, "noted.", []))).not.toBeNull();
+  });
+});
+
 describe("the loops the check must still stop", () => {
   const question = "which of the two should merge first, #904 or #905?";
 
@@ -273,6 +312,27 @@ describe("the loops the check must still stop", () => {
     const bookkeeping = ["lervo workstream update --actor agent --apply-now --patch '{}'"];
     expect(await replay(ring(["noel", "orin"], 10, "noted.", reads))).not.toBeNull();
     expect(await replay(ring(["noel", "orin"], 10, "noted.", bookkeeping))).not.toBeNull();
+  });
+
+  it("leaves a loop slower than the streak's 20 minutes to the depth bound", async () => {
+    expect(await replay(ring(["noel", "orin"], 10, question, [], 300))).toBeNull();
+  });
+
+  it("stops two idle agents in a conversation where a third one works every turn", async () => {
+    const chatter = ring(["noel", "orin"], 12, "noted.", []);
+    const worker = ring(["sena", "haru"], 12, "done.", []).map((turn, index): Turn => {
+      const at = new Date(Date.parse(`2026-12-02T${turn.at}Z`) + 5_000).toISOString().slice(11, 19);
+      return { ...turn, at, ran: [`gh pr comment ${900 + index} --body 'A new finding.'`] };
+    });
+    const mixed = [...chatter, ...worker].sort((a, b) => a.at.localeCompare(b.at));
+    expect(await replay(mixed)).not.toBeNull();
+    expect(await replay(worker)).toBeNull();
+  });
+
+  it("stops an agent that worked once and then only talks", async () => {
+    const [first, ...rest] = ring(["noel", "orin"], 14, "noted.", []);
+    const worked = { ...first!, ran: ["gh pr comment 928 --body 'A finding.'"] };
+    expect(await replay([worked, ...rest])).not.toBeNull();
   });
 
   it("stops agents that answer each other with a comment on one pull request every turn", async () => {

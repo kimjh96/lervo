@@ -15,7 +15,7 @@ import {
 import { askedAndAnswered } from "./hosted-questions.js";
 import { compacted, peerMessage } from "./hosted-stream-items.js";
 import {
-  claudeShellOutput,
+  claudeShellCall,
   claudeToolAddsLine,
   claudeToolDetail,
   type ClaudeToolCall,
@@ -221,7 +221,7 @@ export class ClaudeTranscriptDecoder {
         workingDirectory: context.workingDirectory,
         home: this.home,
       });
-      const output = claudeShellOutput(detail, result);
+      const { output } = claudeShellCall(call, detail, result);
       items.push(
         item(
           {

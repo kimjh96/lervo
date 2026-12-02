@@ -78,7 +78,7 @@ export function loopSummaryMessage(summary: LoopSummary): string {
   const why =
     summary.reason === "depth"
       ? `${agents} reached a chain of ${summary.limit} turns since the last owner turn, event, or resume.`
-      : `${agents} exchanged ${summary.turns} messages since ${time(summary.sinceMs)} with no evidence of progress: no commit, push, pull request created or merged, commitment change, or change to a plan item they named.`;
+      : `${agents} took ${summary.turns} turns since ${time(summary.sinceMs)} with no evidence of progress: no changed file, commit, push, new comment, review or merge, Lervo state change, commitment change, or change to a plan item they named.`;
   const unread =
     summary.unread.length === 0
       ? []

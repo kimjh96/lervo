@@ -92,12 +92,7 @@ export class RoomExchange {
 
   /** Checks the evidence of progress a turn's routing needs first; null when it needs none. */
   prepare(context: RoomContext, ended: EndedTurn): Promise<void> | null {
-    // Every agent the turn may reach counts: those it mentions, and those it owes an answer.
-    const targets = new Set([
-      ...mentionedAgents(ended.text, context.team).filter((id) => id !== context.agentId),
-      ...this.routing.owedBy(context.workspaceId, context.agentId),
-    ]);
-    return this.gate.prepare(context, ended.text, targets.size);
+    return this.gate.prepare(context, ended.text);
   }
 
   /**
@@ -191,6 +186,7 @@ export class RoomExchange {
     const resumed = this.gate.resumedBy(context, self, text);
     if (resumed !== null) events.push(...resumed);
     const depth = resumed === null ? ended.depth : 0;
+    const spoke = this.gate.turn(context, ended);
     for (const target of targets) {
       const agent = context.team.find((item) => item.agentId === target.agentId);
       if (agent === undefined) continue;
@@ -224,21 +220,15 @@ export class RoomExchange {
           }),
           target.reason === "progress",
         );
-      const admission = this.gate.admit(
-        context,
-        self.agentId,
-        agent.agentId,
-        depth + 1,
-        target.reason,
-      );
+      const admission = this.gate.admit(context, spoke, agent.agentId, depth + 1, target.reason);
       if (admission === "send") {
-        this.gate.sent(context, self.agentId, agent.agentId, text, target.reason);
+        this.gate.sent(context, spoke, agent.agentId, text, target.reason);
         deliveries.push(make());
         continue;
       }
       // Held, never dropped: its mention is recorded and its answer owed now, and it goes out
       // when the window slides or its loop resumes.
-      const held = this.gate.hold(context, admission, self, target, text, make, ended.sessionId);
+      const held = this.gate.hold(context, admission, self, target, text, make, spoke);
       events.push(...held.events);
       deliveries.push(...held.deliveries);
     }

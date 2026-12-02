@@ -19,7 +19,7 @@ import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 import { homedir } from "node:os";
 
 import {
-  claudeShellOutput,
+  claudeShellCall,
   claudeToolAddsLine,
   claudeToolDetail,
   type ClaudeToolCall,
@@ -301,7 +301,6 @@ export class ClaudeHostedStreamDecoder
         workingDirectory: this.workingDirectory,
         home: this.home,
       });
-      const output = claudeShellOutput(detail, result);
       events.push(
         this.item({
           kind: "tool_activity",
@@ -309,7 +308,7 @@ export class ClaudeHostedStreamDecoder
           status: failed ? "failed" : "succeeded",
           calls: 1,
           ...(detail === undefined ? {} : { detail }),
-          ...(output === undefined ? {} : { output }),
+          ...claudeShellCall(call, detail, result),
           toolUseId: id,
         }),
       );

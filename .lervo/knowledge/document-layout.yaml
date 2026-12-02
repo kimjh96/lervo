@@ -117,6 +117,10 @@ routes:
     path: coordination/conversations/agent-organization
     priority: 84
     description: "Scope carried from the legacy title terms: agent memory; agent context; autonomous participation."
+  - id: coordination.conversations.agent-organization.exchange-bounds
+    path: coordination/conversations/agent-organization/exchange-bounds
+    priority: 84
+    description: "How a conversation's exchange between agents is bounded: how a loop is found, what is held, and how it resumes."
   - id: coordination.conversations
     path: coordination/conversations
     priority: 83

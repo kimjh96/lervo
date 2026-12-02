@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-02
+Amended by: [ADR-0699](exchange-bounds/0699-judge-a-loop-by-turns-that-change-nothing.md) (how a loop is found)
 Amends: [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md) (the exchange budget and depth), [ADR-0664](0664-keep-a-working-conversation-working.md) (the backstops), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) "Bounds"
 
 ## Context

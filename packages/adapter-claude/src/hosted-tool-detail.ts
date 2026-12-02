@@ -3,6 +3,7 @@
 // and Claude Code's structured result, so a rebuilt conversation shows what the live one showed.
 import {
   displayPath,
+  MAX_TOOL_COMMAND_CHARACTERS,
   MAX_TOOL_OUTPUT_CHARACTERS,
   type HostedToolCounts,
   type HostedToolDetail,
@@ -41,6 +42,12 @@ export interface ClaudeToolResult {
   readonly structured: unknown;
 }
 
+/** What a call passes to the core alone, within the resident process. */
+interface ClaudeCoreOnly {
+  readonly output?: string;
+  readonly command?: string;
+}
+
 /** The text of a `tool_result` content: a string, or its text blocks joined. */
 function resultText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -52,15 +59,20 @@ function resultText(content: unknown): string {
 }
 
 /**
- * A shell call's output for the core within the resident process, bounded; other tools pass none.
- * The core reads what a Lervo command printed from it.
+ * A shell call's output, bounded, and its whole command, for the core within the resident process;
+ * other tools pass none. The core reads what a Lervo command printed, and what a call changed.
  */
-export function claudeShellOutput(
+export function claudeShellCall(
+  call: ClaudeToolCall,
   detail: HostedToolDetail | undefined,
   result: ClaudeToolResult,
-): string | undefined {
-  if (detail?.subject.kind !== "command") return undefined;
-  return resultText(result.content).slice(0, MAX_TOOL_OUTPUT_CHARACTERS);
+): ClaudeCoreOnly {
+  if (detail?.subject.kind !== "command") return {};
+  const command = text(fields(call.input)?.command);
+  return {
+    output: resultText(result.content).slice(0, MAX_TOOL_OUTPUT_CHARACTERS),
+    ...(command === undefined || command.length > MAX_TOOL_COMMAND_CHARACTERS ? {} : { command }),
+  };
 }
 
 /** Lines with the workspace's path stripped where they start with it, as file lists do. */

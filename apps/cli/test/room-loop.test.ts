@@ -86,7 +86,7 @@ describe("a stopped loop", () => {
       unread: ["the forge observations"],
       noProductOwner: true,
     });
-    expect(text).toContain("Yuna, Noel, Orin exchanged 6 messages since 01:00:00Z");
+    expect(text).toContain("Yuna, Noel, Orin took 6 turns since 01:00:00Z");
     expect(text).toContain("Lervo could not read the forge observations");
     expect(text).toContain("They are stuck on: #912.");
     expect(text).toContain("2 messages between them are held, not dropped.");
@@ -219,13 +219,8 @@ describe("who resumes a stopped loop", () => {
       (_context, agentId) => `s-${agentId.slice(4)}`,
       new ExchangeBudget(() => 1_000),
     );
-    const streak = [0, 1, 2, 3, 4, 5].map((index) => ({
-      from: index % 2 === 0 ? "agt_noel" : "agt_haru",
-      to: index % 2 === 0 ? "agt_haru" : "agt_noel",
-      atMs: index,
-      anchors: [],
-    }));
-    loops.stop(context, "loop", streak, "ack", []);
+    const agents = ["agt_noel", "agt_haru"];
+    loops.stop(context, "loop", { agents, turns: 6, limit: 6, sinceMs: 0, anchors: [] }, []);
     return { loops, routing, context };
   }
 

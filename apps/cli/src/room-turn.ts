@@ -2,6 +2,7 @@
 // last message the agent published, and the receipt of the mention that delivered the turn.
 import type { HostedDecodedContent, HostedDecodedEvent } from "@lervo/adapter-contract";
 
+import { eventWork, TURN_WORK_LIMIT } from "./room-turn-work.js";
 import type { RoomReceipt } from "./room-ledger.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 
@@ -29,6 +30,8 @@ export interface SessionTurn {
   senders?: readonly string[];
   /** An event the agent waited on woke the turn (ADR-0696), which starts its chain again. */
   wake?: true;
+  /** What the turn changed outside its conversation so far. */
+  work?: ReadonlySet<string>;
 }
 
 /** A turn that ended with a message, which the router routes once. */
@@ -49,6 +52,8 @@ export interface EndedTurn {
   readonly seen?: ReadonlySet<string>;
   /** An event the agent waited on woke the turn. */
   readonly wake?: true;
+  /** What the turn changed outside its conversation, from its own tool calls that succeeded. */
+  readonly work?: ReadonlySet<string>;
   /** The session that spoke the turn, whose transcript holds its message. */
   readonly sessionId?: string;
 }
@@ -75,8 +80,11 @@ export function resumedTurn(open: DeliveredTurn | undefined): SessionTurn {
   };
 }
 
-/** Follows the agent's messages through one decoded event. */
+/** Follows the agent's messages, and what its calls changed, through one decoded event. */
 export function followTurn(turn: SessionTurn, event: HostedDecodedEvent): void {
+  const work = eventWork(event);
+  if (work.length > 0)
+    turn.work = new Set([...(turn.work ?? []), ...work].slice(0, TURN_WORK_LIMIT));
   const agentText = (content: HostedDecodedContent) =>
     content.kind === "agent_message" ? content.text : null;
   if (event.kind === "item") turn.last = agentText(event.content) ?? turn.last;
@@ -105,10 +113,12 @@ export function endTurn(turn: SessionTurn): EndedTurn | null {
   const seen = turn.senders === undefined ? {} : { seen: new Set(turn.senders) };
   const wake = turn.wake === true ? { wake: true as const } : {};
   delete turn.wake;
+  const work = turn.work === undefined ? {} : { work: turn.work };
+  delete turn.work;
   delete turn.delivery;
   delete turn.members;
   delete turn.senders;
   return text === null
     ? null
-    : { depth: turn.depth, receipt, text, ...progress, ...started, ...seen, ...wake };
+    : { depth: turn.depth, receipt, text, ...progress, ...started, ...seen, ...wake, ...work };
 }

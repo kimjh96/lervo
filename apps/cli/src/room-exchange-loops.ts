@@ -6,24 +6,16 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { envelopeText, type RoomTurn } from "./room-envelope.js";
-import { EXCHANGE_DEPTH, type ExchangeBudget, LOOP_STREAK } from "./room-exchange-budget.js";
+import type { ExchangeBudget, FoundLoop } from "./room-exchange-budget.js";
 import type { ExchangeStop } from "./room-exchange-state.js";
 import type { RoomLedger } from "./room-ledger.js";
 import { LERVO_SENDER } from "./room-lervo-turn.js";
-import { anchorsIn, asksResume, loopDeciders, loopSummaryMessage } from "./room-loop.js";
+import { asksResume, loopDeciders, loopSummaryMessage } from "./room-loop.js";
 import type { HeldFor } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 type Notice = (code: string, parameters: Record<string, string | number>) => HostedDecodedEvent;
-
-/** One delivery of the streak a loop closes. */
-interface LoopEntry {
-  readonly from: string;
-  readonly to: string;
-  readonly atMs: number;
-  readonly anchors: readonly string[];
-}
 
 export class ExchangeLoops {
   /** Why a conversation's held deliveries go, until they have all gone: a resume. */
@@ -68,21 +60,20 @@ export class ExchangeLoops {
   }
 
   /**
-   * Stops the loop `streak` closes: records it, and answers its room line and the summary turn of
+   * Stops the loop `found`: records it, and answers its room line and the summary turn of
    * each agent it informs.
    */
   stop(
     context: RoomContext,
     reason: "loop" | "depth",
-    streak: readonly LoopEntry[],
-    text: string,
+    found: FoundLoop,
     unread: readonly string[],
   ): {
     stop: ExchangeStop;
     line: (waiting: number) => HostedDecodedEvent;
     summaries: (waiting: number) => RoomDelivery[];
   } {
-    const agents = [...new Set(streak.flatMap((entry) => [entry.from, entry.to]))];
+    const { agents, turns, limit } = found;
     const { deciders, informed, noProductOwner } = loopDeciders(context.team, context.leadAgentId);
     const stop: ExchangeStop = {
       loopId: this.newId(),
@@ -95,9 +86,8 @@ export class ExchangeLoops {
       ...(noProductOwner ? { noProductOwner: true as const } : {}),
     };
     this.routing.holding({ kind: "exchange_stopped", stop });
-    const limit = reason === "depth" ? EXCHANGE_DEPTH : LOOP_STREAK;
     this.ledger.paused(context, {
-      agentTurnCount: streak.length,
+      agentTurnCount: turns,
       limit,
       openerAgentId: informed[0] ?? null,
     });
@@ -107,7 +97,7 @@ export class ExchangeLoops {
       stop,
       line: (waiting) =>
         this.notice("room_paused", {
-          turns: streak.length,
+          turns,
           limit,
           reason,
           agents: names(agents).join(", "),
@@ -118,10 +108,10 @@ export class ExchangeLoops {
         const message = loopSummaryMessage({
           reason,
           agents: names(agents),
-          turns: streak.length,
+          turns,
           limit,
-          sinceMs: Math.min(...streak.map((entry) => entry.atMs)),
-          anchors: [...new Set([...streak.flatMap((entry) => entry.anchors), ...anchorsIn(text)])],
+          sinceMs: found.sinceMs,
+          anchors: found.anchors,
           recent: this.recentOf(context.workspaceId),
           waiting,
           unread,

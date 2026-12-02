@@ -15,6 +15,11 @@ export const MAX_TOOL_PREVIEW_CHARACTERS = 1536;
  * core can read what a Lervo command printed. It never reaches the session host.
  */
 export const MAX_TOOL_OUTPUT_CHARACTERS = 65_536;
+/**
+ * Characters of a shell call's command an adapter passes to the core within its process. A longer
+ * command is left out, never cut, since a cut command reads as a different one.
+ */
+export const MAX_TOOL_COMMAND_CHARACTERS = 65_536;
 
 const ELLIPSIS = "…";
 /** Lines a long output keeps from its start; the rest of the budget goes to its end. */

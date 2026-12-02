@@ -386,7 +386,7 @@ describe("loop detection per conversation", () => {
     expect(stopped!.deliveries.map((item) => item.agentId)).toEqual([id("yuna")]);
     const summary = stopped!.deliveries[0]?.text ?? "";
     expect(summary).toContain("[Lervo room] From Lervo (Coordination):");
-    expect(summary).toContain("Yuna, Noel, Orin exchanged 6 messages");
+    expect(summary).toContain("Yuna, Noel, Orin took 6 turns");
     expect(summary).toContain("They are stuck on: #912.");
     expect(summary).toContain('- Orin: "@Yuna acknowledged #912"');
     expect(summary).toContain("lervo: resume exchange");
