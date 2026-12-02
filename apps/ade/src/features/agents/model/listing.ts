@@ -54,6 +54,21 @@ export async function showProjectAgents(
   }
 }
 
+/**
+ * Lists `projectId`'s agents again after a change made there, such as a hire, unless the sidebar
+ * asked for another project's list since. A change finished after the person switched projects
+ * would otherwise become the latest ask and show its project's team under the next project's
+ * conversations, unnamed and without marks (Bora, #938).
+ */
+export async function refreshProjectAgents(
+  commands: ApplicationCommands,
+  projectId: string,
+): Promise<void> {
+  const { asked } = useAgentStore.getState();
+  if (asked !== null && asked !== projectId) return;
+  await showProjectAgents(commands, projectId);
+}
+
 /** Shows a project's list. Only a later list of the same project has arrivals, such as a hire. */
 function showListed(projectId: string, listed: Listed): void {
   const before = useAgentStore.getState();

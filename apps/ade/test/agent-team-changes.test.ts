@@ -1,6 +1,7 @@
 import type { AgentSummary, HostMessage } from "@lervo/session-host-contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { hireAgent } from "../src/features/agents/model/controller";
 import { showProjectAgents } from "../src/features/agents/model/listing";
 import { useAgentStore } from "../src/features/agents/model/store";
 import { bindTeamChanges } from "../src/features/agents/model/team-changes";
@@ -243,6 +244,42 @@ describe("the team of the project the sidebar shows", () => {
     expect(asked).toEqual(["prj_axli", "prj_axli"]);
     expect(useAgentStore.getState().projectId).toBe("prj_axli");
     expect(names()).toEqual(["Kian"]);
+  });
+
+  it("lists the project switched to when a hire made before the switch finishes", async () => {
+    // A hire, a role change, or a mark change lists its project again once it finishes; asked
+    // after a switch, that list became the latest ask and kept the last project's team (Bora,
+    // #938).
+    const teams: Record<string, AgentSummary[]> = {
+      prj_lervo: [agent("Yuna")],
+      prj_axli: [agent("Kian")],
+    };
+    const asked: string[] = [];
+    let hired = () => undefined as void;
+    const commands: ApplicationCommands = {
+      run(command, arguments_ = {}) {
+        const projectId = String(arguments_.projectId);
+        if (command === "agent.hire")
+          return new Promise((resolve) => {
+            hired = () => resolve({ agent: agent("Juno") } as never);
+          });
+        asked.push(projectId);
+        return Promise.resolve({ projectId, agents: teams[projectId], roles: [] } as never);
+      },
+    };
+    const hiring = hireAgent(commands, "prj_lervo", "developer");
+    await showProjectAgents(commands, "prj_axli");
+    hired();
+    await hiring;
+    expect(asked).toEqual(["prj_axli"]);
+    expect(useAgentStore.getState().projectId).toBe("prj_axli");
+    expect(names()).toEqual(["Kian"]);
+
+    // Without a switch, the hire's own project lists again.
+    const again = hireAgent(commands, "prj_axli", "developer");
+    hired();
+    await again;
+    expect(asked).toEqual(["prj_axli", "prj_axli"]);
   });
 
   it("lists once more for a working agent the list does not name, and never again for it", async () => {
