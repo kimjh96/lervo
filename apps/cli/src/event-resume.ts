@@ -306,12 +306,16 @@ export class EventResume {
 /**
  * Delivery through the room link: to the agent's session in the commitment's conversation that
  * works now or worked last, else to its newest session anywhere, as any turn goes when the session
- * that held the work is gone (ADR-0696, "Events").
+ * that held the work is gone (ADR-0696, "Events"). A captured commitment's wake goes the same way.
  */
 export function roomResumeDelivery(
   rooms: Pick<RoomLink, "working" | "fromLervo">,
   launches: string,
-): EventResumePorts["deliver"] {
+): (
+  commitment: { readonly agentId: string; readonly workspaceId: string | null },
+  message: string,
+  deliveryId: string,
+) => Promise<boolean> {
   return async (commitment, message, deliveryId) => {
     let workspaceId = commitment.workspaceId;
     let sessions =

@@ -25,6 +25,7 @@ import {
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
+import { capturedWakeAttentionItems, type CapturedWakeMisses } from "./captured-wake-attention.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import { roomRoutingAttentionItems, type UnreadableRouting } from "./room-routing-unreadable.js";
 import {
@@ -245,6 +246,8 @@ export interface OperatingAttentionReportInput {
   unreadableRoomRouting?: readonly UnreadableRouting[] | null;
   /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
   unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
+  /** ADR-0696: wakes of captured commitments' holders that wait for their record. */
+  capturedWakeMisses?: CapturedWakeMisses | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
@@ -294,6 +297,7 @@ export function createOperatingAttentionReport(
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
         ...commitmentGateAttentionItems(input.unreadableLaunchRecordsGate),
+        ...capturedWakeAttentionItems(input.capturedWakeMisses),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(

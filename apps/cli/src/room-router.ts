@@ -43,8 +43,8 @@ export class RoomRouter {
   private readonly late = new LateTurns();
   private readonly ledger: RoomLedger;
   private readonly exchange: RoomExchange;
-  /** Which sessions work now, so a turn reaches the one of an agent's several that does. */
-  private readonly activity: SessionActivity;
+  /** Which sessions work now, so a turn reaches the one that does; a captured wake reads it. */
+  readonly activity: SessionActivity;
   /** Which agents each owner's turn reached, so one the interface could not check is routed. */
   private readonly ownerTurns: OwnerTurns;
   /** Claims and closes delivered turns, so each is routed once between processes. */

@@ -1,14 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 
-import { openProjectStorage } from "@lervo/project-storage";
+import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import { agentMemoryItemId, type Anchor, type AnchorState } from "@lervo/repository-knowledge";
-import { checkCommitmentGate } from "@lervo/repository-knowledge-runtime";
+import { checkCommitmentGate, readAgentMemory } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import {
   recordCommitmentGateEvent,
   recordPendingCommitmentGateEvents,
 } from "../src/agent-commitment-events.js";
+import { CapturedWake, type CapturedWakePorts } from "../src/captured-wake.js";
+import { residentCapturedWake } from "../src/captured-wake-resident.js";
 import { beginCommitmentGateTurn, readCommitmentGateState } from "../src/commitment-gate-state.js";
 import {
   commitmentGateAttentionItems,
@@ -28,6 +31,7 @@ import {
   CONVERSATION,
   caller,
   captureCommitment,
+  commitmentStateDirectory,
   launchSession,
   sessionOf,
   memory,
@@ -110,6 +114,39 @@ async function recorded(root: string, type: string) {
   } finally {
     await storage.close();
   }
+}
+
+/** The content hash of an item's current version. */
+async function contentHashOf(root: string, itemId: string) {
+  const storage = await openKnowledgeStoreStorage(root, { home: commitmentStateDirectory() });
+  try {
+    return (await readAgentMemory(storage, null)).entries.find((stored) => stored.itemId === itemId)
+      ?.contentHash;
+  } finally {
+    await storage.close();
+  }
+}
+
+/** The resident's captured-wake ports on `root`, with the room stood in for: no turn runs. */
+function wakePorts(
+  root: string,
+  delivered: { itemId: string; deliveryId: string }[],
+): CapturedWakePorts {
+  return {
+    ...residentCapturedWake({
+      repositories: async () => [root],
+      repositoryOf: async () => root,
+      report: () => undefined,
+      schedule: () => () => undefined,
+      newId: () => randomUUID(),
+    }),
+    watchQueue: () => () => undefined,
+    running: async () => false,
+    deliver: async (commitment, _message, deliveryId) => {
+      delivered.push({ itemId: commitment.itemId, deliveryId });
+      return true;
+    },
+  };
 }
 
 async function add(root: string, environment: NodeJS.ProcessEnv, subject: string, pr = 1) {
@@ -207,8 +244,8 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
 
   // The stall of 2026-12-02: capture runs in the resident after the turn's Stop passed, so a
   // commitment it finds with no wait reaches no gate until something starts the holder's next turn.
-  // The wake of the holder belongs between `captureCommitment` and the next `stop`.
-  it("replays the stall: a commitment captured after Stop, with no wait, holds only the next turn", async () => {
+  // The captured wake starts that turn, once per item version, between the capture and the `stop`.
+  it("replays the stall: a commitment captured after Stop, with no wait, wakes its holder once", async () => {
     const { root, juno, orin } = await repository();
     const session = caller(juno);
     expect(await stop(root, session)).toEqual({ blockReason: null, systemMessage: null });
@@ -228,11 +265,47 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
       { subject: "parser/merge", source: { origin: "turn_capture" }, waitsOn: null },
     ]);
     expect(await recorded(root, "agent.commitment.gated")).toEqual([]);
+    // The wake: exactly one record and one delivery, for parser/merge at its captured version.
+    const merge = agentMemoryItemId(juno, "parser/merge");
+    const delivered: { itemId: string; deliveryId: string }[] = [];
+    const wake = new CapturedWake(wakePorts(root, delivered));
+    await wake.start();
+    await wake.look();
+    const woken = await recorded(root, "agent.commitment.woken");
+    expect(woken).toEqual([
+      expect.objectContaining({
+        agentId: juno,
+        itemId: merge,
+        contentHash: await contentHashOf(root, merge),
+      }),
+    ]);
+    expect(delivered).toEqual([{ itemId: merge, deliveryId: woken[0]!.deliveryId }]);
+    // A second look, and a resident that started again, wake no one for the same version.
+    await wake.look();
+    const restarted = new CapturedWake(wakePorts(root, delivered));
+    await restarted.start();
+    await restarted.look();
+    expect(await recorded(root, "agent.commitment.woken")).toHaveLength(1);
+    expect(delivered).toHaveLength(1);
     await beginCommitmentGateTurn(root, sessionOf(juno));
     const next = await stop(root, session);
     expect(next.blockReason).toContain("(1 of 3)");
-    expect(next.blockReason).toContain(agentMemoryItemId(juno, "parser/merge"));
+    expect(next.blockReason).toContain(merge);
     expect(next.blockReason).not.toContain(agentMemoryItemId(juno, "parser/review"));
+    expect(next.blockReason).toContain("lervo agent commitment withdraw <item>");
+    // The woken turn finds it was no commitment: withdrawing it lets the next Stop end the turn.
+    const withdrawn = await run(root, ["withdraw", "parser/merge"], session);
+    expect(withdrawn.code, JSON.stringify(withdrawn.output)).toBe(0);
+    expect(await memory(root, juno)).toContainEqual(
+      expect.objectContaining({
+        subject: "parser/merge",
+        kind: "decision",
+        text: "Withdrawn: not a commitment.",
+      }),
+    );
+    expect((await stop(root, session)).blockReason).toBeNull();
+    await wake.look();
+    expect(delivered).toHaveLength(1);
   });
 
   it("names every unchecked wait at each allowed Stop and carries them to the next prompt", async () => {
