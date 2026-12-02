@@ -8,13 +8,13 @@ import type { AnchorState } from "@lervo/repository-knowledge";
 
 import type { SessionActivity } from "./room-activity.js";
 import type { RoomDelivery } from "./room-delivery.js";
-import { deliveryDigest, envelopeText } from "./room-envelope.js";
+import { deliveryDigest } from "./room-envelope.js";
 import type { RoomExchange, Routed } from "./room-exchange.js";
 import type { CountedMention } from "./room-exchange-state.js";
 import type { HeldDelivery, HeldStore } from "./room-held.js";
+import { restoreHeld } from "./room-held-restore.js";
 import { heldDigest, type ReadHeldMessage } from "./room-held-text.js";
 import type { RoomReceipt } from "./room-ledger.js";
-import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
 import { type HeldFor, type PendingDelivery, reasonOf } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { TurnClosing } from "./room-turn-closing.js";
@@ -51,7 +51,6 @@ export interface WaitedPorts {
   readonly unreadable?: HeldUnreadable;
 }
 
-const minute = (ms: number) => new Date(ms).toISOString().slice(11, 19);
 /** Why an entry waits; one held before reasons waits for its session's turn. */
 const reasonOfEntry = (entry: HeldDelivery) =>
   entry.held === undefined ? "busy" : reasonOf(entry.held);
@@ -200,62 +199,16 @@ export class WaitedTurns {
     return true;
   }
 
-  /**
-   * Takes up what a process that ended held: each held delivery's message is read back from its
-   * sender's transcript and held again here. A message no transcript gives back is held as
-   * Lervo's line in its place, naming its sender and time, and its mention fails as
-   * `held_text_unreadable` (Lervo ADE rooms, "A held message's text across a restart").
-   */
-  async restore(): Promise<void> {
-    for (const pending of this.routing.heldPending()) {
-      const held = pending.heldFor!;
-      if (this.held.has(pending.deliveryId)) continue;
-      // A process that still runs holds its own, as during an upgrade's overlap; it releases
-      // them itself, a busy session's by the hold limit.
-      const old = reasonOf(held) === "busy" && this.now() - pending.atMs >= this.holdLimitMs;
-      if (this.routing.holderRuns(held.holder) && !old) continue;
-      const mine = { ...held, holder: this.routing.holder };
-      const text = await this.readBack(pending, held);
-      if (text !== null) {
-        const delivery = { ...this.target(pending, held), deliveryId: pending.deliveryId, text };
-        this.held.adopt({ delivery, heldAtMs: pending.atMs, held: mine });
-        continue;
-      }
-      this.ports.unreadable?.(pending, held);
-      this.routing.take(pending.deliveryId);
-      const deliveryId = this.newId();
-      this.routing.made({ deliveryId, depth: 0, from: LERVO_SENDER });
-      const line = lervoTurn({
-        ...this.target(pending, held),
-        deliveryId,
-        sessionId: held.sessionId ?? "",
-        message: `Lervo restarted and could not read back ${pending.from}'s message sent at ${minute(pending.atMs)}Z. Ask ${pending.from} for it if you need it.`,
-      });
-      this.held.adopt({
-        delivery: { ...line, sessionId: held.sessionId },
-        heldAtMs: pending.atMs,
-        held: { ...mine, reason: reasonOf(held) },
-      });
-    }
-  }
-
-  private target(pending: PendingDelivery, held: HeldFor) {
-    return { workspaceId: held.workspaceId, agentId: held.agentId, sessionId: held.sessionId };
-  }
-
-  /** The held turn rebuilt from its sender's message in the sender's transcript, or null. */
-  private async readBack(pending: PendingDelivery, held: HeldFor): Promise<string | null> {
-    const read = this.ports.readHeld;
-    if (read === undefined || held.digest === undefined || held.fromSessionId === undefined)
-      return null;
-    const message = await read(held.fromSessionId, held.digest).catch(() => null);
-    if (message === null) return null;
-    return envelopeText({
-      from: pending.from,
-      role: held.fromRole ?? "",
-      message,
-      recent: [],
-      reason: held.kind ?? "mention",
+  /** Takes up what a process that ended held ({@link restoreHeld}). */
+  restore(): Promise<void> {
+    return restoreHeld({
+      now: this.now,
+      newId: this.newId,
+      routing: this.routing,
+      store: this.held,
+      readHeld: this.ports.readHeld,
+      unreadable: this.ports.unreadable,
+      holdLimitMs: this.holdLimitMs,
     });
   }
 
