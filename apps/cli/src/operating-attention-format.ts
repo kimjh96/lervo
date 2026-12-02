@@ -72,6 +72,9 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.path} · kept · ${item.reason} · ${item.bytes} bytes · since ${item.since}`,
   conversation_cleanup_degraded: (item) =>
     `${item.cause}${item.detail === null ? "" : ` · ${item.detail}`} · since ${item.since}`,
+  work_for_owner: (item) =>
+    `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
+  work_records_unavailable: (item) => `${item.path} · ${item.reason} ${item.code}`,
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };

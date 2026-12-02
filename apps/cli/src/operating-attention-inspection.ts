@@ -30,6 +30,7 @@ import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
 import { roomRoutingPath } from "./room-routing-store.js";
 import { readRoomRoutingAttention } from "./room-exchange-attention.js";
+import { readWorkAttention } from "./work-attention.js";
 import { readRoomSendsAttention } from "./room-sends-attention.js";
 import { roomSendsDirectory } from "./room-sends.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
@@ -112,6 +113,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       agentMemoryUnattributed,
       conversationCleanup,
       knowledgeProposals,
+      work,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -147,6 +149,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
       ),
+      readWorkAttention(storage, observedAt),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -197,6 +200,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       knowledgeProposals,
       staleGitIndexLock: gitIndexLock,
       ...roomRouting,
+      ...work,
       roomSends,
       foreignWorktrees,
       skippedGitHooks,

@@ -98,6 +98,8 @@ export interface WorkChange {
   readonly cause: WorkCause;
   /** Who made the change: the agent whose move or turn it was, or the owner. */
   readonly by: WorkParty;
+  /** When it was written; the store adds it. */
+  readonly occurredAt?: string;
 }
 
 /** A call no session took. A `final` one is offered again only by a later revision. */
@@ -159,6 +161,8 @@ export interface WorkLedger {
   readonly undelivered: ReadonlyMap<string, WorkUndelivered>;
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
+  /** When each record last changed. */
+  readonly changedAt: ReadonlyMap<string, string>;
   readonly holds: ReadonlyMap<string, WorkHold>;
 }
 
@@ -168,6 +172,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   sessions: new Map(),
   undelivered: new Map(),
   causedBy: new Map(),
+  changedAt: new Map(),
   holds: new Map(),
 });
 
@@ -196,6 +201,7 @@ export function foldWorkLedger(
   const sessions = new Map(base.sessions);
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
+  const changedAt = new Map(base.changedAt);
   const holds = new Map(base.holds);
   for (const event of events) {
     if (event.type === "plan.work.held") {
@@ -225,8 +231,9 @@ export function foldWorkLedger(
     if (current !== undefined && current.state !== "open") continue;
     records.set(record.itemId, record);
     causedBy.set(record.itemId, event.payload.by);
+    changedAt.set(record.itemId, event.payload.occurredAt ?? record.createdAt);
   }
-  return { records, called, sessions, undelivered, causedBy, holds };
+  return { records, called, sessions, undelivered, causedBy, changedAt, holds };
 }
 
 /** Whether the work waits no longer: it ended, or its result waits for its requester. */

@@ -815,26 +815,6 @@
     "defaultMessage": "{modifier, select, command {⌘{key}} other {Ctrl+{key}}}",
     "description": "A shortcut with the command modifier: Command on macOS, Control elsewhere. {key} is the key."
   },
-  "lervo.command.agent.commitment.add": {
-    "defaultMessage": "Took on a commitment",
-    "description": "What Lervo did when the agent ran `lervo agent commitment add`, as a quiet line in the conversation."
-  },
-  "lervo.command.agent.commitment.done": {
-    "defaultMessage": "Finished a commitment",
-    "description": "What Lervo did when the agent ran `lervo agent commitment done`, as a quiet line in the conversation."
-  },
-  "lervo.command.agent.commitment.hand": {
-    "defaultMessage": "Handed a commitment to another agent",
-    "description": "What Lervo did when the agent ran `lervo agent commitment hand`, as a quiet line in the conversation."
-  },
-  "lervo.command.agent.commitment.wait": {
-    "defaultMessage": "Recorded what a commitment waits on",
-    "description": "What Lervo did when the agent ran `lervo agent commitment wait`, as a quiet line in the conversation."
-  },
-  "lervo.command.agent.commitment.withdraw": {
-    "defaultMessage": "Withdrew a commitment captured by mistake",
-    "description": "What Lervo did when the agent ran `lervo agent commitment withdraw`: a commitment Lervo captured from one of its turns was not one, so the agent closed it. A quiet line in the conversation."
-  },
   "lervo.command.agent.context.handoff": {
     "defaultMessage": "Handed off an agent's context",
     "description": "What Lervo did when the agent ran `lervo agent context handoff`, as a quiet line in the conversation."
@@ -1430,6 +1410,30 @@
   "lervo.command.upgrade": {
     "defaultMessage": "Upgraded the repository's Lervo files",
     "description": "What Lervo did when the agent ran `lervo upgrade`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.ask": {
+    "defaultMessage": "Asked about its work",
+    "description": "What Lervo did when the agent ran `lervo work ask`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.assign": {
+    "defaultMessage": "Assigned work",
+    "description": "What Lervo did when the agent ran `lervo work assign`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.done": {
+    "defaultMessage": "Gave the result of its work",
+    "description": "What Lervo did when the agent ran `lervo work done`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.drop": {
+    "defaultMessage": "Dropped work",
+    "description": "What Lervo did when the agent ran `lervo work drop`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.list": {
+    "defaultMessage": "Read its work",
+    "description": "What Lervo did when the agent ran `lervo work list`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.return": {
+    "defaultMessage": "Gave work back",
+    "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
   },
   "lervo.command.workspace.cleanup": {
     "defaultMessage": "Cleaned up workspaces",

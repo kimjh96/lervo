@@ -7,6 +7,7 @@ import {
   finishWork,
   foldWorkLedger,
   OWNER,
+  ownersWork,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
@@ -42,6 +43,10 @@ const context = (name: Name): RoomContext => ({
 });
 
 const NONE = { running: [], unknown: [] };
+const notStarted = (ledger: WorkLedger) =>
+  ownersWork(ledger, at)
+    .filter(({ reason }) => reason === "not_started")
+    .map(({ record, code }) => [record.itemId, code]);
 
 /** The core process: its memory ends with it, and the ledger outlives it. */
 class Host {
@@ -299,7 +304,7 @@ describe("a repository whose records cannot be read (ADR-0700)", () => {
       }),
     ).toBe(true);
     expect(await host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
-    expect(await host.room.undelivered()).toEqual([]);
+    expect(notStarted(host.ledger)).toEqual([]);
   });
 });
 
@@ -517,11 +522,11 @@ describe("calls that do not arrive (ADR-0700)", () => {
     host.running.clear();
     expect(await host.room.cutOff({ running: [], unknown: [session("juno")] })).toEqual([]);
     expect(host.ledger.records.get(work)).toMatchObject({ again: false, with: agent("juno") });
-    expect(await host.room.undelivered()).toEqual([{ itemId: work, code: "unknown" }]);
+    expect(notStarted(host.ledger)).toEqual([[work, "unknown"]]);
     // The turn did run: its end is judged, and the owner's list is right again.
     host.done("juno", work);
     await host.end("juno");
-    expect(await host.room.undelivered()).toEqual([]);
+    expect(notStarted(host.ledger)).toEqual([]);
   });
 
   it("does not take a turn that was written after the app made its list for a cut off one", async () => {

@@ -26,7 +26,6 @@ import {
 } from "./terminal-workspace-lifecycle.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
-import type { StopAnswer } from "./terminal-stop-decision.js";
 
 /**
  * Knowledge inspections own every `*_inspection_failed` code except the replica service's, which
@@ -65,7 +64,7 @@ export async function completeTerminalHookTurn({
   timing,
   io,
   onRepositoryCaptured,
-  stop,
+  reconciliationBlock = null,
 }: {
   /** The repository the turn's evidence, queues, and shared state belong to. */
   root: string;
@@ -81,8 +80,8 @@ export async function completeTerminalHookTurn({
   io: CliIo;
   /** ADR-0636: called once the turn's repository is captured; a served Stop may answer then. */
   onRepositoryCaptured?: () => void;
-  /** The reconciliation's block, or an allowed end's message. */
-  stop?: StopAnswer;
+  /** Why the conversation's reconciliation refuses the end of the turn, if it does. */
+  reconciliationBlock?: string | null;
 }): Promise<number> {
   const lifecycle = await timing.measure("lifecycle_inspection", () =>
     inspectTerminalLifecycle(root, expectation, undefined, executionRoot, onRepositoryCaptured),
@@ -177,7 +176,7 @@ export async function completeTerminalHookTurn({
     expectation.workspaceBinding?.executionKind === "worker" &&
     lifecycle.status === "action_required"
       ? workerBlockReason(lifecycle.issues)
-      : (stop?.blockReason ?? null);
+      : reconciliationBlock;
   await timing.measure("event_commit", () =>
     writeTerminalActivationReceipt(root, {
       schemaVersion: 1,
@@ -206,7 +205,7 @@ export async function completeTerminalHookTurn({
     ...(failureReason === undefined ? {} : { failureReason }),
     policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
   });
-  io.stdout(stopAnswer(blockReason, blockReason === null ? (stop?.systemMessage ?? null) : null));
+  io.stdout(stopAnswer(blockReason));
   return 0;
 }
 

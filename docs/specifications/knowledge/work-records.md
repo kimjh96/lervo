@@ -3,7 +3,7 @@
 Status: `planned`
 As of: 2026-12-02
 
-The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md).
+The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md). The commands are in [work commands](work-records/commands.md).
 
 ## Events
 

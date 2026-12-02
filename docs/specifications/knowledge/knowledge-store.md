@@ -10,7 +10,7 @@ This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/s
 - [Events](knowledge-store/events.md): every event's fields, privacy, and failure meaning.
 - [Rule lifecycle](knowledge-store/rule-lifecycle.md): how an owner rule is sorted, weighted, measured, and consolidated, and its five states.
 - [Agent memory entries](knowledge-store/agent-memory-entries.md): an agent's memory as `agent_memory` items, their evidence, capture, delivery, and recall, and the `lervo agent memory` commands.
-- [Agent commitments and the Stop gate](knowledge-store/agent-commitments.md): the `lervo agent commitment` commands and the `Stop` gate that refuses a turn while its agent holds work it can do now (ADR-0696 part 1).
+- [Agent commitments](knowledge-store/agent-commitments.md): what is left of them until they move to [work records](work-records.md).
 - [Commitment events](knowledge-store/commitment-events.md): the five ADR-0696 events at schema 21, their fields, privacy, and failure meaning.
 - [Migration](knowledge-store/migration.md): the inventory, migration phases, authority precedence, repository checks, and rollback.
 - [Rollout](knowledge-store/rollout.md): the implementation pull requests and the documents each one updates.

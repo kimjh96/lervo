@@ -1,5 +1,5 @@
-// A repository for the ADR-0696 commitment tests: a Git checkout whose event writer is activated
-// at a schema, with two hired agents, and the environment an agent's session runs commands in.
+// A repository for tests of what an agent's session does: a Git checkout whose event writer is
+// activated at a schema, with two hired agents, and the environment such a session runs in.
 import { execFile } from "node:child_process";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,7 +15,6 @@ import { readAgentMemory, recordAgentMemory } from "@lervo/repository-knowledge-
 import { afterEach, beforeEach, expect } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
-import { runAgentCommitmentCommand } from "../src/agent-commitment-command.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { runCli } from "../src/main.js";
@@ -26,18 +25,18 @@ const roots: string[] = [];
 let stateDirectory = "";
 
 /** The state directory of the running test: the knowledge store and host files live there. */
-export const commitmentStateDirectory = () => stateDirectory;
+export const sessionStateDirectory = () => stateDirectory;
 
 /**
  * Gives each test its own Lervo state directory, and keeps the running session's agent identity
  * out of it: the fixture hires as the owner.
  */
-export function useCommitmentFixture(): void {
+export function useSessionFixture(): void {
   const configured = process.env.LERVO_USER_STATE_DIRECTORY;
   const sessionAgent = process.env.LERVO_AGENT_ID;
   beforeEach(async () => {
     delete process.env.LERVO_AGENT_ID;
-    stateDirectory = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-commitment-state-")));
+    stateDirectory = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-session-state-")));
     roots.push(stateDirectory);
     process.env.LERVO_USER_STATE_DIRECTORY = stateDirectory;
   });
@@ -62,13 +61,13 @@ export function io(root: string, stdin = "") {
 }
 
 /** A committed repository whose writer is activated at `schema`, with two hired agents. */
-export async function repository(schema: 20 | 21 = 21) {
-  const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-commitment-repository-")));
+export async function repository(schema: 20 | 21 | 22 = 21) {
+  const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-session-repository-")));
   roots.push(root);
   const git = (...args: string[]) =>
     execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
   await git("init", "-q", "-b", "main");
-  expect(await runCli(["init", "--root", root, "--name", "commitments"], io(root).value)).toBe(0);
+  expect(await runCli(["init", "--root", root, "--name", "sessions"], io(root).value)).toBe(0);
   // The workforce lives in the Git common directory once the checkout is a repository.
   await resolveRepositoryCoordinationHome(root);
   await git("add", ".");
@@ -166,8 +165,8 @@ export async function launchSession(agentId: string, provider = "claude"): Promi
       workspaceId: CONVERSATION,
       sessionId,
       provider,
-      projectId: "prj_commitmentcmd1",
-      branch: "lervo/commitments",
+      projectId: "prj_sessionfixture1",
+      branch: "lervo/session-fixture",
       conversationMode: "native",
       argumentDigest: `sha256:${"0".repeat(64)}`,
       settingsDigest: null,
@@ -187,12 +186,4 @@ export function caller(agentId: string): NodeJS.ProcessEnv {
     LERVO_USER_STATE_DIRECTORY: stateDirectory,
     CLAUDE_CODE_SESSION_ID: sessionOf(agentId),
   };
-}
-
-/** Runs `lervo agent commitment` with `--json`; its exit code and parsed output. */
-export async function run(root: string, args: string[], environment: NodeJS.ProcessEnv) {
-  const result = io(root);
-  const code = await runAgentCommitmentCommand([...args, "--json"], result.value, environment);
-  const output = result.stdout.join("");
-  return { code, output: output === "" ? null : (JSON.parse(output) as Record<string, unknown>) };
 }

@@ -9,6 +9,7 @@ import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { knowledgePublicationStep } from "./knowledge-publication-step.js";
 import { roomSendsStep } from "./room-sends-attention.js";
 import { exchangeHeldStep } from "./room-exchange-attention.js";
+import { workStep } from "./work-attention.js";
 
 const ATTENTION = "lervo application attention --json";
 
@@ -155,6 +156,11 @@ export function attributeOperatingAttention(
     case "conversations_unrecoverable":
     case "conversation_cleanup_degraded":
       ({ actor, consequence, waitingSince, recommendation } = conversationCleanupStep(item));
+      break;
+    // ADR-0700: what waits for the owner, and repositories where nobody is called.
+    case "work_for_owner":
+    case "work_records_unavailable":
+      ({ actor, consequence, waitingSince, recommendation, inspectCommand } = workStep(item));
       break;
     default: {
       // Every kind is handled above; a new kind fails to compile here until it names its owner.

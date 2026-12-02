@@ -33,6 +33,7 @@ import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattribut
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import type { RoomSendsAttentionItem } from "./room-sends-attention.js";
 import type { RoomRoutingAttention } from "./room-exchange-attention.js";
+import { workAttentionItems, type WorkAttention } from "./work-attention.js";
 import { roomRoutingAttentionItems } from "./room-routing-unreadable.js";
 import {
   foreignWorktreeAttentionItems,
@@ -219,7 +220,7 @@ function lifecycleAttentionItems(lifecycle: {
 }
 
 /** The sources one operating attention report projects; each optional source adds its items. */
-export interface OperatingAttentionReportInput extends RoomRoutingAttention {
+export interface OperatingAttentionReportInput extends RoomRoutingAttention, WorkAttention {
   projectId: string;
   workstream: WorkstreamSnapshot | null;
   /** Freshness of the current workstream; null only when no workstream exists. */
@@ -311,6 +312,7 @@ export function createOperatingAttentionReport(
           input.observedAt,
         ),
         ...cliResidentAttentionItems(input.cliResidents),
+        ...workAttentionItems(input),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),
   ]);

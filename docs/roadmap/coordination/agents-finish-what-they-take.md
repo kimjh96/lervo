@@ -18,3 +18,9 @@ A part is complete only when the owner can observe it in installed use, as the [
 - [ ] A pull request proves and closes nothing. An entry that already names one keeps it as text.
 - [ ] After the upgrade, a repository's provider settings hold no `--observe` handler Lervo wrote, and the user's commands and comments are unchanged.
 - [ ] Stored commitments and waits are kept for the move to [work records](../../specifications/knowledge/work-records.md).
+
+Piece 4 (Haru) adds the [work commands](../../specifications/knowledge/work-records/commands.md):
+
+- [ ] An agent assigns, finishes, asks about, returns, and drops work with `lervo work`, and a repeated, empty, or made-up commit counts for nothing new.
+- [ ] A turn is shown only the agent's own work, and no line when there is none.
+- [ ] No turn's end is refused for a document proposal, and the next turn shows it.
