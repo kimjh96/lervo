@@ -16,7 +16,7 @@ import { DecoderTable } from "./core-link-decoder-table.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
-import { TurnPushLink } from "./core-link-turn-push.js";
+import { TurnPushLink, type WatchedSessions } from "./core-link-turn-push.js";
 import { DECODER_ROOM_WAIT_MS, ROOM_RESTORE_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
 import { coreLinkRooms } from "./core-link-rooms.js";
@@ -121,7 +121,9 @@ export class CoreLinkServer {
         this.respond(request.id, () => this.changes.watching());
         return;
       case "turns.watch":
-        this.respond(request.id, async () => this.turns.watching(request.running as string[]));
+        this.respond(request.id, async () =>
+          this.turns.watching(request as unknown as WatchedSessions),
+        );
         return;
       case "turns.report":
         this.respond(request.id, () => this.turns.reported(request));

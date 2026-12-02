@@ -213,8 +213,13 @@ export const turnsWatchRequestSchema = request(
      * cut off, as when the session host ended in the middle of it.
      */
     running: { type: "array", maxItems: 512, uniqueItems: true, items: identifierSchema },
+    /**
+     * Every session of which the session host cannot tell whether its turn runs. Its work is not
+     * started again; the owner's list shows it.
+     */
+    unknown: { type: "array", maxItems: 512, uniqueItems: true, items: identifierSchema },
   },
-  ["running"],
+  ["running", "unknown"],
 );
 
 /**
