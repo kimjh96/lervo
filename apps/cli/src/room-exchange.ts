@@ -23,7 +23,7 @@ import type { ExchangePorts } from "./room-exchange-gate.js";
 import { type PendingDelivery, reasonOf } from "./room-routing-state.js";
 import type { WaitedPorts } from "./room-waited-turns.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
-import type { EndedTurn } from "./room-turn.js";
+import type { EndedTurn, TurnSeen } from "./room-turn.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export type { ExchangePorts } from "./room-exchange-gate.js";
@@ -31,6 +31,7 @@ export {
   EXCHANGE_DEPTH,
   EXCHANGE_LIMIT,
   EXCHANGE_WINDOW_MS,
+  LOOP_LOOKS,
   LOOP_STREAK,
 } from "./room-exchange-budget.js";
 const RECENT_KEPT = 16;
@@ -90,6 +91,16 @@ export class RoomExchange {
     this.gate.observeWith(ports);
   }
 
+  /** Judges what a running turn's calls did so far, so a change counts at once. */
+  worked(context: RoomContext, work: TurnSeen): void {
+    this.gate.worked(context, work);
+  }
+
+  /** The depth of the context's agent's last turn in its conversation. */
+  depthOf(context: RoomContext): number {
+    return this.gate.budget.depthOf(context.workspaceId, context.agentId);
+  }
+
   /** Checks the evidence of progress a turn's routing needs first; null when it needs none. */
   prepare(context: RoomContext, ended: EndedTurn): Promise<void> | null {
     // Every agent the turn may reach counts: those it mentions, and those it owes an answer.
@@ -97,7 +108,7 @@ export class RoomExchange {
       ...mentionedAgents(ended.text, context.team).filter((id) => id !== context.agentId),
       ...this.routing.owedBy(context.workspaceId, context.agentId),
     ]);
-    return this.gate.prepare(context, ended.text, targets.size);
+    return this.gate.prepare(context, ended, [...targets]);
   }
 
   /**
@@ -190,7 +201,9 @@ export class RoomExchange {
     if (ended.wake === true) this.gate.woke(context.workspaceId);
     const resumed = this.gate.resumedBy(context, self, text);
     if (resumed !== null) events.push(...resumed);
-    const depth = resumed === null ? ended.depth : 0;
+    const reachable = targets.map((target) => target.agentId);
+    const depth = resumed === null ? this.gate.depth(context, ended, reachable) : 0;
+    let counted = this.gate.counted(context, ended);
     for (const target of targets) {
       const agent = context.team.find((item) => item.agentId === target.agentId);
       if (agent === undefined) continue;
@@ -229,16 +242,19 @@ export class RoomExchange {
         self.agentId,
         agent.agentId,
         depth + 1,
-        target.reason,
+        target.reason === "progress" ? null : counted,
       );
+      if (admission === "send" || admission === "window")
+        if (target.reason !== "progress")
+          counted = this.gate.reach(context, counted, agent.agentId);
       if (admission === "send") {
-        this.gate.sent(context, self.agentId, agent.agentId, text, target.reason);
+        this.gate.sent(context);
         deliveries.push(make());
         continue;
       }
       // Held, never dropped: its mention is recorded and its answer owed now, and it goes out
       // when the window slides or its loop resumes.
-      const held = this.gate.hold(context, admission, self, target, text, make, ended.sessionId);
+      const held = this.gate.hold(context, admission, self, target, ended, counted, make);
       events.push(...held.events);
       deliveries.push(...held.deliveries);
     }

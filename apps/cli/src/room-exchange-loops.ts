@@ -6,7 +6,13 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { envelopeText, type RoomTurn } from "./room-envelope.js";
-import { EXCHANGE_DEPTH, type ExchangeBudget, LOOP_STREAK } from "./room-exchange-budget.js";
+import {
+  EXCHANGE_DEPTH,
+  type ExchangeBudget,
+  LOOP_LOOKS,
+  LOOP_STREAK,
+} from "./room-exchange-budget.js";
+import { agentsOf, type StreakTurn } from "./room-exchange-groups.js";
 import type { ExchangeStop } from "./room-exchange-state.js";
 import type { RoomLedger } from "./room-ledger.js";
 import { LERVO_SENDER } from "./room-lervo-turn.js";
@@ -16,14 +22,6 @@ import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 type Notice = (code: string, parameters: Record<string, string | number>) => HostedDecodedEvent;
-
-/** One delivery of the streak a loop closes. */
-interface LoopEntry {
-  readonly from: string;
-  readonly to: string;
-  readonly atMs: number;
-  readonly anchors: readonly string[];
-}
 
 export class ExchangeLoops {
   /** Why a conversation's held deliveries go, until they have all gone: a resume. */
@@ -74,7 +72,7 @@ export class ExchangeLoops {
   stop(
     context: RoomContext,
     reason: "loop" | "depth",
-    streak: readonly LoopEntry[],
+    streak: readonly StreakTurn[],
     text: string,
     unread: readonly string[],
   ): {
@@ -82,7 +80,7 @@ export class ExchangeLoops {
     line: (waiting: number) => HostedDecodedEvent;
     summaries: (waiting: number) => RoomDelivery[];
   } {
-    const agents = [...new Set(streak.flatMap((entry) => [entry.from, entry.to]))];
+    const agents = agentsOf(streak);
     const { deciders, informed, noProductOwner } = loopDeciders(context.team, context.leadAgentId);
     const stop: ExchangeStop = {
       loopId: this.newId(),
@@ -95,7 +93,8 @@ export class ExchangeLoops {
       ...(noProductOwner ? { noProductOwner: true as const } : {}),
     };
     this.routing.holding({ kind: "exchange_stopped", stop });
-    const limit = reason === "depth" ? EXCHANGE_DEPTH : LOOP_STREAK;
+    const idle = streak.every((turn) => turn.idle);
+    const limit = reason === "depth" ? EXCHANGE_DEPTH : idle ? LOOP_STREAK : LOOP_LOOKS;
     this.ledger.paused(context, {
       agentTurnCount: streak.length,
       limit,
@@ -120,6 +119,7 @@ export class ExchangeLoops {
           agents: names(agents),
           turns: streak.length,
           limit,
+          looked: !idle,
           sinceMs: Math.min(...streak.map((entry) => entry.atMs)),
           anchors: [...new Set([...streak.flatMap((entry) => entry.anchors), ...anchorsIn(text)])],
           recent: this.recentOf(context.workspaceId),

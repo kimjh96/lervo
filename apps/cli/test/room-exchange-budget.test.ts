@@ -52,9 +52,25 @@ function context(name: Name): RoomContext {
   };
 }
 
-function said(text: string): HostedDecodedEvent[] {
+/** A turn's decoded output; `ran` is a shell command it ran, as the provider's adapter passes it. */
+function said(text: string, ran?: string): HostedDecodedEvent[] {
   return [
     { kind: "status", event: "turn_started" },
+    ...(ran === undefined
+      ? []
+      : [
+          {
+            kind: "item" as const,
+            content: {
+              kind: "tool_activity" as const,
+              name: "Bash",
+              status: "succeeded" as const,
+              calls: 1,
+              call: { kind: "shell" as const, command: ran },
+            },
+            createdAtMs: 1,
+          },
+        ]),
     { kind: "item", content: { kind: "agent_message", text }, createdAtMs: 1 },
     { kind: "status", event: "turn_finished" },
   ];
@@ -121,10 +137,11 @@ function host() {
     text: string,
     startedBy?: string,
     session = `s-${name}`,
+    ran?: string,
   ): Promise<{ events: HostedDecodedEvent[]; deliveries: RoomDelivery[] }> => {
     transcripts.set(`${session}\u0000${deliveryDigest(text)}`, text);
     room.sent(session, startedBy, []);
-    const routed = room.observe(session, said(text));
+    const routed = room.observe(session, said(text, ran));
     const later = await Promise.all(routed.later);
     return {
       events: [...routed.events, ...later.flatMap((item) => item.events)],
@@ -386,7 +403,7 @@ describe("loop detection per conversation", () => {
     expect(stopped!.deliveries.map((item) => item.agentId)).toEqual([id("yuna")]);
     const summary = stopped!.deliveries[0]?.text ?? "";
     expect(summary).toContain("[Lervo room] From Lervo (Coordination):");
-    expect(summary).toContain("Yuna, Noel, Orin exchanged 6 messages");
+    expect(summary).toContain("Yuna, Noel, Orin wrote back and forth in 6 turns");
     expect(summary).toContain("They are stuck on: #912.");
     expect(summary).toContain('- Orin: "@Yuna acknowledged #912"');
     expect(summary).toContain("lervo: resume exchange");
@@ -459,7 +476,7 @@ describe("loop detection per conversation", () => {
 });
 
 describe("depth resets", () => {
-  /** A chain of `hops` deliveries between `a` and `b`, every agent always making progress. */
+  /** A chain of `hops` deliveries between `a` and `b`, each turn commenting somewhere new. */
   async function chain(
     h: ReturnType<typeof host>,
     room: RoomRouter,
@@ -473,8 +490,8 @@ describe("depth resets", () => {
     for (let hop = 0; hop < hops; hop += 1) {
       const to = speaker === a ? b : a;
       h.clock.now += 1_000;
-      for (const name of NAMES) h.progress.set(id(name), h.clock.now);
-      const out = await h.turn(room, speaker, `@${display(to)} step ${hop}`, last);
+      const ran = `gh pr comment ${h.clock.now / 1_000} --body-file note.md`;
+      const out = await h.turn(room, speaker, `@${display(to)} step ${hop}`, last, undefined, ran);
       if (notices(out.events).some((notice) => notice.code === "room_paused"))
         return { last, paused: true, speaker };
       last = out.deliveries.find((item) => item.agentId === id(to))?.deliveryId;
@@ -519,6 +536,54 @@ describe("depth resets", () => {
     expect(next).toBeDefined();
     expect(routing.stopOf("wsp_1")).toBeUndefined();
     expect((await chain(h, room, "noel", "haru", EXCHANGE_DEPTH - 2, next)).paused).toBe(false);
+  });
+
+  /** A chain that only talks but looks something new up each turn, one turn every ten minutes. */
+  async function talk(h: ReturnType<typeof host>, room: RoomRouter, hops: number) {
+    let last: string | undefined;
+    for (let hop = 0; hop < hops; hop += 1) {
+      const [from, to]: [Name, Name] = hop % 2 === 0 ? ["noel", "haru"] : ["haru", "noel"];
+      h.clock.now += 10 * 60_000;
+      const out = await h.turn(
+        room,
+        from,
+        `@${display(to)} so ${hop}`,
+        last,
+        undefined,
+        `ls ${hop}`,
+      );
+      if (notices(out.events).some((notice) => notice.code === "room_paused")) return hop;
+      last = out.deliveries[0]?.deliveryId;
+    }
+    return null;
+  }
+
+  it("stops talk past the depth, however slow, and goes on past it when work was finished", async () => {
+    const talking = host();
+    expect(await talk(talking, (await talking.start()).room, EXCHANGE_DEPTH + 6)).toBe(
+      EXCHANGE_DEPTH,
+    );
+    const working = host();
+    const { room, routing } = await working.start();
+    let last: string | undefined;
+    for (let hop = 0; hop < 3 * EXCHANGE_DEPTH; hop += 1) {
+      const [from, to]: [Name, Name] = hop % 2 === 0 ? ["noel", "haru"] : ["haru", "noel"];
+      working.clock.now += 60_000;
+      // Noel commits in its turn, before the message that reports it; Haru only reviews.
+      if (from === "noel") working.progress.set(id("noel"), working.clock.now);
+      const out = await working.turn(room, from, `@${display(to)} slice ${hop}`, last);
+      last = out.deliveries[0]?.deliveryId;
+      expect(last, `hop ${hop}`).toBeDefined();
+    }
+    expect(routing.stopsOf("wsp_1")).toEqual([]);
+  });
+
+  it("holds only the chain's own agents when a chain ends by depth", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    await h.turn(room, "orin", "@Eren one question");
+    await talk(h, room, EXCHANGE_DEPTH + 1);
+    expect(routing.stopOf("wsp_1")?.agents.toSorted()).toEqual([id("haru"), id("noel")]);
   });
 
   it("keeps work flowing for an hour without an owner turn", async () => {
@@ -580,8 +645,8 @@ describe("review probes (Orin, #943)", () => {
     for (let hop = 0; hop < EXCHANGE_DEPTH + 1; hop += 1) {
       const to: Name = speaker === "noel" ? "haru" : "noel";
       h.clock.now += 1_000;
-      for (const name of NAMES) h.progress.set(id(name), h.clock.now);
-      const out = await h.turn(room, speaker, `@${display(to)} step ${hop}`, last);
+      const ran = `gh pr comment ${hop + 1} --body-file note.md`;
+      const out = await h.turn(room, speaker, `@${display(to)} step ${hop}`, last, undefined, ran);
       if (paused(out)) break;
       last = out.deliveries.find((item) => item.agentId === id(to))?.deliveryId;
       speaker = to;

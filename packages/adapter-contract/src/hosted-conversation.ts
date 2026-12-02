@@ -2,6 +2,7 @@
 // provider adapter decodes from its structured stream and reads from its own transcript.
 import type { HostedImageMark } from "./hosted-images.js";
 import type { HostedSessionAdapter } from "./hosted-session.js";
+import type { HostedToolCall } from "./hosted-tool-call.js";
 import type { HostedToolDetail } from "./hosted-tool-detail.js";
 
 /**
@@ -37,6 +38,12 @@ export type HostedDecodedContent =
        * receives the item.
        */
       readonly toolUseId?: string;
+      /**
+       * What the call acted on, whole, for the core within the resident process, which judges
+       * whether the turn did anything new. The core link removes it before the session host
+       * receives the item. A provider that does not report it leaves its turns unseen.
+       */
+      readonly call?: HostedToolCall;
     }
   | {
       /** A message another agent session sent this one. */

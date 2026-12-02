@@ -1,33 +1,32 @@
-// The exchange budget as a backstop (Lervo ADE rooms, "Bounds"; ADR-0454, ADR-0664): a sliding
-// window of agent-to-agent deliveries per conversation, and the streak of deliveries no evidence
-// of progress followed, which finds a loop. It decides; it never drops. A delivery the window
-// cannot take waits for it to slide, and one between a stopped loop's agents waits for the loop's
-// decision. This process alone keeps the window and the streak: a restart starts them again.
+// The exchange budget as a backstop (Lervo ADE rooms, "Bounds"; ADR-0454, ADR-0664, ADR-0697): a
+// sliding window of agent-to-agent deliveries per conversation, and the turns that changed nothing,
+// which find a loop. It decides; it never drops. A delivery the window cannot take waits for it
+// to slide, and one between a stopped loop's agents waits for the loop's decision. This process
+// alone keeps the window and the streak: a restart starts them again.
+import { agentsOf, groupTurns, type StreakTurn } from "./room-exchange-groups.js";
 import type { ExchangeStop, HoldReason } from "./room-exchange-state.js";
+import { TurnWorkLedger } from "./room-turn-work.js";
+
+export type { StreakTurn } from "./room-exchange-groups.js";
 
 /** ADR-0454's window, sized for a team that works in the conversation (ADR-0664). */
 export const EXCHANGE_LIMIT = 48;
 export const EXCHANGE_WINDOW_MS = 10 * 60_000;
 /** The depth of a chain past which it is taken for a loop, until a reset. */
 export const EXCHANGE_DEPTH = 24;
-/**
- * Consecutive agent-to-agent deliveries with no evidence of progress that make a loop. Progress
- * turns, which only tell a waiting agent that its answer comes later, are Lervo's routing and
- * never count.
- */
+/** A group's turns that did nothing new that make a loop. */
 export const LOOP_STREAK = 6;
-
-/** One agent-to-agent delivery of the current streak, and the anchors its message named. */
-export interface StreakEntry {
-  readonly from: string;
-  readonly to: string;
-  readonly atMs: number;
-  readonly anchors: readonly string[];
-}
+/** A group's turns that changed nothing, new looks included, that make a loop. */
+export const LOOP_LOOKS = 24;
+/** How long a turn stays in the streak. */
+export const STREAK_MS = 30 * 60_000;
 
 /** When each agent, and each plan item, last showed progress, as the evidence says. */
 export interface ProgressSeen {
+  /** A commit, push, or merge, or a published tag. */
   readonly agents: ReadonlyMap<string, number>;
+  /** A commitment the agent recorded or kept: talk can make one, so it gives credit seldom. */
+  readonly commitments?: ReadonlyMap<string, number>;
   readonly planItems: ReadonlyMap<string, number>;
 }
 
@@ -36,31 +35,53 @@ export type Admission = "send" | Exclude<HoldReason, "busy"> | "detect_loop" | "
 
 interface Pace {
   window: number[];
-  streak: StreakEntry[];
-  /** When each agent last showed progress, as the evidence said. */
-  progress: Map<string, number>;
+  streak: StreakTurn[];
+  /** When Lervo's records last showed each agent's commit, push, or merge. */
+  readonly finished: Map<string, number>;
+  /** The finished work each agent's chain already started again at. */
+  readonly restarted: Map<string, number>;
+  /** The depth of each agent's last turn, which a wake by talk goes on from. */
+  readonly depths: Map<string, number>;
 }
 
 const PLAN_ITEM = /^pli_[a-f0-9]{6,}$/u;
+const newPace = (): Pace => ({
+  window: [],
+  streak: [],
+  finished: new Map(),
+  restarted: new Map(),
+  depths: new Map(),
+});
 
 export class ExchangeBudget {
   private readonly paces = new Map<string, Pace>();
+  readonly work = new TurnWorkLedger();
+
+  private turns = 0;
 
   constructor(private readonly now: () => number) {}
+
+  /** What tells the next counted turn from the others. */
+  nextTurn(): number {
+    return (this.turns += 1);
+  }
 
   private pace(workspaceId: string): Pace {
     let pace = this.paces.get(workspaceId);
     if (pace === undefined) {
-      pace = { window: [], streak: [], progress: new Map() };
+      pace = newPace();
       this.paces.set(workspaceId, pace);
     }
-    pace.window = pace.window.filter((at) => this.now() - at < EXCHANGE_WINDOW_MS);
+    const now = this.now();
+    pace.window = pace.window.filter((at) => now - at < EXCHANGE_WINDOW_MS);
+    pace.streak = pace.streak.filter((turn) => now - turn.atMs < STREAK_MS);
     return pace;
   }
 
   /** The owner's turn starts a new exchange: an empty window and no streak. */
   ownerSpoke(workspaceId: string): void {
-    this.paces.set(workspaceId, { window: [], streak: [], progress: new Map() });
+    this.paces.set(workspaceId, newPace());
+    this.work.forget(workspaceId);
   }
 
   /** An event the conversation waited on, or a loop's resume: the streak starts again. */
@@ -68,9 +89,39 @@ export class ExchangeBudget {
     this.pace(workspaceId).streak = [];
   }
 
+  /** The depth of the agent's last turn in the conversation, as this process routed it. */
+  depthOf(workspaceId: string, agentId: string): number {
+    return this.pace(workspaceId).depths.get(agentId) ?? 0;
+  }
+
+  /** The turn that ends now has this depth. */
+  reached(workspaceId: string, agentId: string, depth: number): void {
+    this.pace(workspaceId).depths.set(agentId, depth);
+  }
+
+  /** The turns of the loop `turn` closes by reaching its recipients, or none. */
+  private loopOf(workspaceId: string, turn: StreakTurn): readonly StreakTurn[] {
+    const streak = [
+      ...this.pace(workspaceId).streak.filter((each) => each.turn !== turn.turn),
+      turn,
+    ];
+    const reaches = (turns: readonly StreakTurn[]) => turns.some((each) => each.turn === turn.turn);
+    const idle = turn.idle
+      ? groupTurns(
+          streak.filter((each) => each.idle),
+          turn.from,
+        )
+      : [];
+    if (idle.length >= LOOP_STREAK && reaches(idle)) return idle;
+    const unchanged = groupTurns(streak, turn.from);
+    return unchanged.length >= LOOP_LOOKS && reaches(unchanged) ? unchanged : [];
+  }
+
   /**
-   * What the exchange does with a delivery from `from` to `to` at `depth`: send it; hold it for
-   * the window or the stopped loop; or take it for a loop's end, by depth or by its streak.
+   * What the exchange does with a delivery to `to` at `depth`: send it; hold it for the window or
+   * the stopped loop; or take it for a loop's end, by depth or by its turn. `turn` is the
+   * speaker's turn with what it reached so far, or null when it does not count: it changed
+   * something, the delivery is Lervo's progress turn, or this process did not see it run.
    */
   admit(
     workspaceId: string,
@@ -78,48 +129,49 @@ export class ExchangeBudget {
     from: string,
     to: string,
     depth: number,
-    /** Whether the delivery counts toward the streak: a progress turn does not. */
-    counts = true,
+    turn: StreakTurn | null,
   ): Admission {
     if (stop !== undefined && stop.agents.includes(from) && stop.agents.includes(to))
       return stop.reason;
-    const pace = this.pace(workspaceId);
     if (depth > EXCHANGE_DEPTH) return "detect_depth";
-    if (this.counts(workspaceId, from, counts) && pace.streak.length + 1 >= LOOP_STREAK)
+    if (turn !== null && this.loopOf(workspaceId, { ...turn, to: [...turn.to, to] }).length > 0)
       return "detect_loop";
-    if (pace.window.length + 1 > EXCHANGE_LIMIT) return "window";
+    if (this.pace(workspaceId).window.length + 1 > EXCHANGE_LIMIT) return "window";
     return "send";
   }
 
+  /** The turn reached `to`: it counts once, however many agents it reaches. */
+  reach(workspaceId: string, turn: StreakTurn | null, to: string): StreakTurn | null {
+    if (turn === null) return null;
+    const pace = this.pace(workspaceId);
+    const reached = { ...turn, to: [...turn.to, to] };
+    pace.streak = [...pace.streak.filter((each) => each.turn !== turn.turn), reached];
+    return reached;
+  }
+
+  /** A delivery went out: it takes its place in the window. */
+  sent(workspaceId: string): void {
+    this.pace(workspaceId).window.push(this.now());
+  }
+
   /**
-   * Whether a delivery from `from` counts toward the streak: a progress turn never does, and
-   * neither does one from an agent the evidence shows working since the streak began.
+   * The turns of the loop a delivery to `to` closed, which a stop names, and they leave the
+   * streak. By depth, they are those of the group of both agents alone, and the delivery's own.
    */
-  private counts(workspaceId: string, from: string, counts: boolean): boolean {
+  endLoop(workspaceId: string, turn: StreakTurn, to: string, byDepth: boolean): StreakTurn[] {
     const pace = this.pace(workspaceId);
-    const began = pace.streak[0]?.atMs ?? this.now();
-    const worked = pace.progress.get(from);
-    return counts && (worked === undefined || worked < began);
-  }
-
-  /** A delivery went out: it takes its place in the window, and in the streak when it counts. */
-  sent(workspaceId: string, entry: StreakEntry, counts = true): void {
-    const pace = this.pace(workspaceId);
-    pace.window.push(entry.atMs);
-    if (this.counts(workspaceId, entry.from, counts)) pace.streak.push(entry);
-  }
-
-  /** A delivery the window held: no progress came of it either. */
-  held(workspaceId: string, entry: StreakEntry, counts = true): void {
-    if (this.counts(workspaceId, entry.from, counts)) this.pace(workspaceId).streak.push(entry);
-  }
-
-  /** The streak's agents and entries, which a stopped loop names, and the streak ends. */
-  endStreak(workspaceId: string): readonly StreakEntry[] {
-    const pace = this.pace(workspaceId);
-    const streak = pace.streak;
-    pace.streak = [];
-    return streak;
+    const last = { ...turn, to: [...turn.to, to] };
+    const group = byDepth
+      ? groupTurns([...pace.streak.filter((each) => each.turn !== turn.turn), last], turn.from)
+      : this.loopOf(workspaceId, last);
+    const loop = group.some((each) => each.to.includes(to)) ? [...group] : [{ ...turn, to: [to] }];
+    const agents = new Set(agentsOf(loop));
+    pace.streak = pace.streak.flatMap((each) => {
+      if (!agents.has(each.from)) return [each];
+      const left = each.to.filter((agent) => !agents.has(agent));
+      return left.length === 0 ? [] : [{ ...each, to: left }];
+    });
+    return loop;
   }
 
   /** How many deliveries the window takes now. */
@@ -129,41 +181,81 @@ export class ExchangeBudget {
 
   /** A batch released for a recipient takes one place in the window. */
   released(workspaceId: string): void {
-    this.pace(workspaceId).window.push(this.now());
+    this.sent(workspaceId);
   }
 
-  /**
-   * Whether a turn's `targets` deliveries could end a streak, so its evidence is worth checking
-   * first: a turn that mentions several agents counts each of them.
-   */
-  wantsEvidence(workspaceId: string, targets = 1): boolean {
-    return this.pace(workspaceId).streak.length + targets >= LOOP_STREAK;
+  /** Whether `turn` could close a loop or pass the depth, so its evidence is worth checking first. */
+  wantsEvidence(workspaceId: string, turn: StreakTurn | null, depth: number): boolean {
+    if (depth >= EXCHANGE_DEPTH) return true;
+    if (turn === null) return false;
+    return (
+      this.loopOf(workspaceId, turn).length > 0 ||
+      turn.to.some((to) => this.loopOf(workspaceId, { ...turn, to: [to] }).length > 0)
+    );
   }
 
   /** The streak as it stands, oldest first. */
-  streak(workspaceId: string): readonly StreakEntry[] {
+  streak(workspaceId: string): readonly StreakTurn[] {
     return [...this.pace(workspaceId).streak];
   }
 
   /**
-   * Takes out of the streak each delivery progress followed: one an agent of it made progress
-   * after, or one that named a plan item that changed after it.
+   * The agent changed something at `atMs`: the turns it spoke before then, and those it alone
+   * received, leave the streak. From a turn that reached others too it only drops out, so two
+   * agents cannot hide behind a third that works.
    */
+  changed(workspaceId: string, agentId: string, atMs: number): void {
+    const pace = this.pace(workspaceId);
+    pace.streak = pace.streak.flatMap((turn) => {
+      const began = turn.from === agentId ? turn.beganMs : turn.atMs;
+      if (began > atMs) return [turn];
+      if (turn.from === agentId) return [];
+      const to = turn.to.filter((agent) => agent !== agentId);
+      if (to.length === turn.to.length) return [turn];
+      return to.length === 0 ? [] : [{ ...turn, to }];
+    });
+  }
+
+  /** Takes out of the streak what the evidence shows was followed, or carried, by work. */
   progressed(workspaceId: string, seen: ProgressSeen): void {
     const pace = this.pace(workspaceId);
-    for (const [agentId, at] of seen.agents)
-      if (at > (pace.progress.get(agentId) ?? -1)) pace.progress.set(agentId, at);
-    const after = (at: number | undefined, entryAt: number) => at !== undefined && at >= entryAt;
-    pace.streak = pace.streak.filter(
-      (entry) =>
-        !after(seen.agents.get(entry.from), entry.atMs) &&
-        !after(seen.agents.get(entry.to), entry.atMs) &&
-        !entry.anchors.some((anchor) => after(seen.planItems.get(anchor), entry.atMs)),
-    );
+    for (const [agentId, at] of seen.agents) {
+      if (at > (pace.finished.get(agentId) ?? -1)) {
+        pace.finished.set(agentId, at);
+        this.work.renew(workspaceId, agentId);
+      }
+      this.changed(workspaceId, agentId, at);
+    }
+    for (const [agentId, at] of seen.commitments ?? [])
+      if (this.work.credit(workspaceId, agentId, "commitment", at))
+        this.changed(workspaceId, agentId, at);
+    const changedAfter = (turn: StreakTurn) =>
+      turn.anchors.some((anchor) => (seen.planItems.get(anchor) ?? -1) >= turn.atMs);
+    pace.streak = pace.streak.filter((turn) => !changedAfter(turn));
+  }
+
+  /** Whether Lervo's records show the agent finished work since `sinceMs`. */
+  finished(workspaceId: string, agentId: string, sinceMs: number): boolean {
+    return (this.pace(workspaceId).finished.get(agentId) ?? -1) >= sinceMs;
+  }
+
+  /**
+   * Whether a chain at its limit starts again: one of `agents` finished work in the streak's time
+   * that no chain started again at yet, so one commit gives one new chain.
+   */
+  restartsChain(workspaceId: string, agents: readonly string[]): boolean {
+    const pace = this.pace(workspaceId);
+    const since = this.now() - STREAK_MS;
+    const by = agents.filter((agentId) => {
+      const at = pace.finished.get(agentId) ?? -1;
+      return at >= since && at > (pace.restarted.get(agentId) ?? -1);
+    });
+    for (const agentId of by) pace.restarted.set(agentId, pace.finished.get(agentId)!);
+    return by.length > 0;
   }
 }
 
 /** The plan items a streak's messages named, which are the ones whose change counts. */
-export function streakPlanItems(streak: readonly StreakEntry[]): string[] {
-  return [...new Set(streak.flatMap((entry) => entry.anchors.filter((a) => PLAN_ITEM.test(a))))];
+export function streakPlanItems(streak: readonly Pick<StreakTurn, "anchors">[]): string[] {
+  return [...new Set(streak.flatMap((turn) => turn.anchors.filter((a) => PLAN_ITEM.test(a))))];
 }

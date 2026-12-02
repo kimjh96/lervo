@@ -24,6 +24,7 @@ import {
   claudeToolDetail,
   type ClaudeToolCall,
 } from "./hosted-tool-detail.js";
+import { claudeToolCall } from "./hosted-tool-call.js";
 import { ClaudeSessionSignals } from "./hosted-session-signals.js";
 import { ClaudeQuestions } from "./hosted-questions.js";
 import { compacted, imagePlaceholders, peerMessage } from "./hosted-stream-items.js";
@@ -311,6 +312,7 @@ export class ClaudeHostedStreamDecoder
           ...(detail === undefined ? {} : { detail }),
           ...(output === undefined ? {} : { output }),
           toolUseId: id,
+          call: claudeToolCall(call, this.workingDirectory),
         }),
       );
     }

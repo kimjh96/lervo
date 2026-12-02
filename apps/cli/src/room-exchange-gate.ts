@@ -6,8 +6,15 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { RoomTurn } from "./room-envelope.js";
-import { type Admission, ExchangeBudget, streakPlanItems } from "./room-exchange-budget.js";
+import {
+  type Admission,
+  EXCHANGE_DEPTH,
+  ExchangeBudget,
+  STREAK_MS,
+  streakPlanItems,
+} from "./room-exchange-budget.js";
 import { ExchangeLoops } from "./room-exchange-loops.js";
+import { agentsOf, type StreakTurn } from "./room-exchange-groups.js";
 import type { HeldKind } from "./room-exchange-state.js";
 import type { HeldStore } from "./room-held.js";
 import { heldDigest } from "./room-held-text.js";
@@ -18,6 +25,8 @@ import { reasonOf } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { HeldPolicy, WaitedPorts } from "./room-waited-turns.js";
 import type { ReadHeldMessage } from "./room-held-text.js";
+import type { EndedTurn, TurnSeen } from "./room-turn.js";
+import { moreWork } from "./room-turn-work.js";
 
 /** Where loop detection reads the evidence of progress, and how held text is read back. */
 export interface ExchangePorts {
@@ -33,6 +42,18 @@ type Notice = (code: string, parameters: Record<string, string | number>) => Hos
 
 /** A delivery the gate holds: how the exchange makes it, given the hold it carries. */
 export type MakeHeld = () => RoomDelivery;
+
+/** What a stopped loop's turns did that Lervo could not judge, for its summary. */
+function unjudged(context: RoomContext, streak: readonly StreakTurn[]): string[] {
+  const unread = streak.reduce((sum, turn) => sum + (turn.unread ?? 0), 0);
+  const unseen = new Set(streak.filter((turn) => turn.unseen === true).map((turn) => turn.from));
+  return [
+    ...(unread === 0 ? [] : [`${unread} of their commands`]),
+    ...context.team
+      .filter((agent) => unseen.has(agent.agentId))
+      .map((agent) => `what ${agent.displayName}'s calls did`),
+  ];
+}
 
 export class ExchangeGate {
   readonly budget: ExchangeBudget;
@@ -131,17 +152,68 @@ export class ExchangeGate {
     this.budget.restart(workspaceId);
   }
 
+  /** Judges what a turn's calls did so far: a change takes turns out of the streak at once. */
+  worked(context: RoomContext, work: TurnSeen): void {
+    const { workspaceId, agentId } = context;
+    for (const { report, atMs } of work.calls.splice(0)) {
+      const did = this.budget.work.judge(workspaceId, agentId, report, atMs);
+      work.did = moreWork(work.did, did);
+      if (did === "changed") this.budget.changed(workspaceId, agentId, atMs);
+    }
+  }
+
+  /**
+   * The turn as the streak counts it, reaching no one yet; null when it does not count: it
+   * changed something, or this process did not see it begin.
+   */
+  counted(context: RoomContext, ended: EndedTurn): StreakTurn | null {
+    const { workspaceId, agentId } = context;
+    const { work } = ended;
+    if (work === undefined) return null;
+    this.worked(context, work);
+    if (work.did === "changed" || this.budget.finished(workspaceId, agentId, work.beganMs))
+      return null;
+    return {
+      turn: this.budget.nextTurn(),
+      from: agentId,
+      to: [],
+      beganMs: work.beganMs,
+      atMs: this.now(),
+      anchors: anchorsIn(ended.text),
+      idle: work.did === "nothing",
+      ...(work.unseen ? { unseen: true as const } : {}),
+      ...(work.unread > 0 ? { unread: work.unread } : {}),
+    };
+  }
+
+  /** The depth the turn's deliveries go on from: finished work starts a chain at its limit again. */
+  depth(context: RoomContext, ended: EndedTurn, targets: readonly string[]): number {
+    const { workspaceId, agentId } = context;
+    this.budget.reached(workspaceId, agentId, ended.depth);
+    const restarts =
+      ended.depth >= EXCHANGE_DEPTH &&
+      this.budget.restartsChain(workspaceId, [agentId, ...targets]);
+    return restarts ? 0 : ended.depth;
+  }
+
   /**
    * Checks the evidence of progress before a turn's end is routed, when the deliveries it may
-   * set off could end the conversation's streak. Null when there is nothing to check.
+   * set off could close a loop or pass the depth. Null when there is nothing to check.
    */
-  prepare(context: RoomContext, text: string, targets: number): Promise<void> | null {
+  prepare(
+    context: RoomContext,
+    ended: EndedTurn,
+    targets: readonly string[],
+  ): Promise<void> | null {
     const { workspaceId } = context;
     const evidence = this.evidence;
+    const counted = this.counted(context, ended);
+    const turn = counted === null ? null : { ...counted, to: targets };
     // Checked while another loop stands too: agents that work never join a loop's count.
-    if (evidence === undefined || !this.budget.wantsEvidence(workspaceId, targets)) return null;
-    const streak = this.budget.streak(workspaceId);
-    const ids = new Set([context.agentId, ...streak.flatMap((entry) => [entry.from, entry.to])]);
+    if (evidence === undefined || !this.budget.wantsEvidence(workspaceId, turn, ended.depth))
+      return null;
+    const streak = [...this.budget.streak(workspaceId), ...(turn === null ? [] : [turn])];
+    const ids = new Set([context.agentId, ...targets, ...agentsOf(streak)]);
     const query = {
       ...(context.repositoryRoot === undefined ? {} : { repositoryRoot: context.repositoryRoot }),
       workspaceId,
@@ -154,11 +226,9 @@ export class ExchangeGate {
           ]),
         ],
       })),
-      sinceMs: Math.min(this.now(), ...streak.map((entry) => entry.atMs)),
-      planItems: streakPlanItems([
-        ...streak,
-        { from: "", to: "", atMs: 0, anchors: anchorsIn(text) },
-      ]),
+      // A commit made in a turn comes before the message that reports it.
+      sinceMs: Math.min(this.now() - STREAK_MS, ...streak.map((each) => each.beganMs)),
+      planItems: streakPlanItems([...streak, { anchors: anchorsIn(ended.text) }]),
     };
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<null>((resolve) => {
@@ -182,24 +252,26 @@ export class ExchangeGate {
   }
 
   /** What the exchange does with a delivery from `from` to `to` at `depth`. */
-  admit(context: RoomContext, from: string, to: string, depth: number, kind: HeldKind): Admission {
-    return this.budget.admit(
-      context.workspaceId,
-      this.loops.loopFor(context.workspaceId, from, to),
-      from,
-      to,
-      depth,
-      kind !== "progress",
-    );
+  admit(
+    context: RoomContext,
+    from: string,
+    to: string,
+    depth: number,
+    turn: StreakTurn | null,
+  ): Admission {
+    const { workspaceId } = context;
+    const stop = this.loops.loopFor(workspaceId, from, to);
+    return this.budget.admit(workspaceId, stop, from, to, depth, turn);
+  }
+
+  /** The turn reached `to`, now or once the window slides: it counts once. */
+  reach(context: RoomContext, turn: StreakTurn | null, to: string): StreakTurn | null {
+    return this.budget.reach(context.workspaceId, turn, to);
   }
 
   /** A delivery went out. */
-  sent(context: RoomContext, from: string, to: string, text: string, kind: HeldKind): void {
-    this.budget.sent(
-      context.workspaceId,
-      { from, to, atMs: this.now(), anchors: anchorsIn(text) },
-      kind !== "progress",
-    );
+  sent(context: RoomContext): void {
+    this.budget.sent(context.workspaceId);
   }
 
   /** A delivery that crossed to another conversation takes its place in the window. */
@@ -216,33 +288,37 @@ export class ExchangeGate {
     admission: Exclude<Admission, "send">,
     self: TeamAgent,
     target: { agentId: string; reason: HeldKind },
-    text: string,
+    ended: EndedTurn,
+    /** The turn as the streak counts it, or null when it does not. */
+    counted: StreakTurn | null,
     make: MakeHeld,
-    /** The session that spoke, whose transcript holds the message: never guessed from the agent. */
-    fromSession: string | undefined,
   ): { events: HostedDecodedEvent[]; deliveries: RoomDelivery[] } {
     const { workspaceId } = context;
+    const { text } = ended;
+    // The session that spoke, whose transcript holds the message: never guessed from the agent.
+    const fromSession = ended.sessionId;
     const events: HostedDecodedEvent[] = [];
     const deliveries: RoomDelivery[] = [];
     const stopping = admission === "detect_loop" || admission === "detect_depth";
     const reason =
       admission === "detect_loop" ? "loop" : admission === "detect_depth" ? "depth" : admission;
-    const entry = {
+    const last = counted ?? {
+      turn: this.budget.nextTurn(),
       from: self.agentId,
-      to: target.agentId,
+      to: [],
+      beganMs: this.now(),
       atMs: this.now(),
       anchors: anchorsIn(text),
+      idle: false,
     };
-    const streak = stopping ? [...this.budget.endStreak(workspaceId), entry] : [];
-    if (reason === "window") this.budget.held(workspaceId, entry, target.reason !== "progress");
+    const streak = stopping
+      ? this.budget.endLoop(workspaceId, last, target.agentId, reason === "depth")
+      : [];
     const stopped = stopping
-      ? this.loops.stop(
-          context,
-          reason as "loop" | "depth",
-          streak,
-          text,
-          this.unread.get(workspaceId) ?? [],
-        )
+      ? this.loops.stop(context, reason as "loop" | "depth", streak, text, [
+          ...(this.unread.get(workspaceId) ?? []),
+          ...unjudged(context, streak),
+        ])
       : undefined;
     const loopId =
       stopped?.stop.loopId ?? this.loops.loopFor(workspaceId, self.agentId, target.agentId)?.loopId;
