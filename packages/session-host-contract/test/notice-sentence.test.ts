@@ -10,10 +10,23 @@ describe("the sentence a Lervo notice carries", () => {
   });
 
   it("counts characters as the protocol does, not UTF-16 units", () => {
-    const longest = "😀".repeat(MAX_PARAMETER_CHARACTERS);
+    const longest = `a${"😀".repeat(MAX_PARAMETER_CHARACTERS - 1)}`;
     expect(noticeSentence({ sentence: longest })).toBe(longest);
     expect(noticeSentence({ sentence: `${longest}a` })).toBeNull();
   });
+
+  it("counts the space around it, which the session host counts too", () => {
+    const longest = "a".repeat(MAX_PARAMETER_CHARACTERS);
+    expect(noticeSentence({ sentence: `${longest} ` })).toBeNull();
+    expect(noticeSentence({ sentence: ` ${longest}` })).toBeNull();
+  });
+
+  it.each(["3 messages wait for Sena.", "메시지 3개가 기다립니다.", "Done 👩‍💻"])(
+    "keeps %s",
+    (sentence) => {
+      expect(noticeSentence({ sentence })).toBe(sentence);
+    },
+  );
 
   it.each([
     ["none", {}],
@@ -23,7 +36,17 @@ describe("the sentence a Lervo notice carries", () => {
     ["a line break", { sentence: "one\ntwo" }],
     ["a line separator", { sentence: "one\u2028two" }],
     ["a control character", { sentence: "one\u001b[31m" }],
-    ["a mark that reorders text", { sentence: "one \u202etwo" }],
+    ["half of a surrogate pair", { sentence: "cut \ud83d" }],
+    ["an override that reorders text", { sentence: "one \u202etwo" }],
+    ["an isolate that reorders text", { sentence: "one \u2066two" }],
+    ["a left-to-right mark", { sentence: "one \u200etwo" }],
+    ["a right-to-left mark", { sentence: "one \u200ftwo" }],
+    ["an Arabic letter mark", { sentence: "one \u061ctwo" }],
+    ["a zero-width space alone", { sentence: "\u200b" }],
+    ["a word joiner alone", { sentence: "\u2060" }],
+    ["a soft hyphen alone", { sentence: "\u00ad" }],
+    ["a Hangul filler alone", { sentence: "\u3164" }],
+    ["a Braille blank alone", { sentence: "\u2800" }],
   ])("is null for %s", (_, parameters) => {
     expect(noticeSentence(parameters)).toBeNull();
   });

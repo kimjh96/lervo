@@ -52,12 +52,6 @@ function HeldText({ parameters }: { parameters: Parameters }) {
   return <FormattedMessage id="room.exchangeHeld" values={values} />;
 }
 
-/** The core could not write down what it holds; `waiting` counts every message it holds. */
-function UnsavedText({ parameters }: { parameters: Parameters }) {
-  const values = { waiting: count(parameters.waiting) };
-  return <FormattedMessage id="room.exchangeUnsaved" values={values} />;
-}
-
 /** Who resumed the exchange, and the messages it released. */
 function ResumedText({ parameters }: { parameters: Parameters }) {
   const values = { by: named(parameters.by), released: count(parameters.released) };
@@ -77,7 +71,7 @@ export function ExchangeLine({ item }: { item: Notice }) {
       ) : item.code === "room_exchange_held" ? (
         <HeldText parameters={parameters} />
       ) : item.code === "room_exchange_unsaved" ? (
-        <UnsavedText parameters={parameters} />
+        <FormattedMessage id="room.exchangeUnsaved" />
       ) : (
         <ResumedText parameters={parameters} />
       )}

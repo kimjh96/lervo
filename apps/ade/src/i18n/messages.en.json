@@ -1756,8 +1756,8 @@
     "description": "A room line: a stopped loop resumed. {by} is the agent that resumed it, or Owner for the owner's turn; {released} counts the held messages Lervo sent."
   },
   "room.exchangeUnsaved": {
-    "defaultMessage": "Saving failed · {waiting, plural, one {# waiting message} other {# waiting messages}} may be lost if Lervo stops before the next save",
-    "description": "A room line: Lervo could not write the state of the messages it holds to disk. {waiting} counts every message waiting in the conversation, saved or not; the next write that succeeds saves them all, and a core that stops before it loses those not saved."
+    "defaultMessage": "Saving failed · Some waiting messages may be lost if Lervo stops before the next save",
+    "description": "A room line: Lervo could not write the state of the messages it holds to disk. The next write that succeeds saves them all; a core that stops before it loses those not saved. It names no number, because the core counts every waiting message, saved or not."
   },
   "room.conversationStarted": {
     "defaultMessage": "{agent} started <link>{title}</link>",

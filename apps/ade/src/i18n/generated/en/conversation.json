@@ -3994,41 +3994,7 @@
   "room.exchangeUnsaved": [
     {
       "type": 0,
-      "value": "Saving failed · "
-    },
-    {
-      "type": 6,
-      "value": "waiting",
-      "options": {
-        "one": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " waiting message"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " waiting messages"
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    },
-    {
-      "type": 0,
-      "value": " may be lost if Lervo stops before the next save"
+      "value": "Saving failed · Some waiting messages may be lost if Lervo stops before the next save"
     }
   ],
   "room.joined": [
