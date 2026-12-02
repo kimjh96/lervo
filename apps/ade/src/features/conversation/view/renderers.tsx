@@ -184,7 +184,12 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
   const { notBefore } = item.parameters;
   const held = {
     reason: String(item.parameters.reason ?? ""),
-    time: typeof notBefore === "number" ? <FormattedTime value={notBefore} hour="numeric" minute="2-digit" /> : "",
+    time:
+      typeof notBefore === "number" ? (
+        <FormattedTime value={notBefore} hour="numeric" minute="2-digit" />
+      ) : (
+        ""
+      ),
   };
   if (title === null && item.code !== "conversation_started_by")
     return (
