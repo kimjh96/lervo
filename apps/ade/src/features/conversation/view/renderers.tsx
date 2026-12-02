@@ -146,6 +146,8 @@ const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
   turns_waiting: { id: "notice.turns_waiting" },
   work_call_unrecorded: { id: "notice.work_call_unrecorded" },
   work_message_unrecorded: { id: "notice.work_message_unrecorded" },
+  work_turn_unrecorded: { id: "notice.work_turn_unrecorded" },
+  owner_words_unsaved: { id: "notice.owner_words_unsaved" },
   work_stop_unsaved: { id: "notice.work_stop_unsaved" },
 };
 

@@ -18,7 +18,7 @@ mod stop;
 
 use crate::advertised::Ask;
 use crate::link::{LinkError, Pin, Route};
-use crate::names::DECODER_MESSAGE_ID;
+use crate::names::{DECODER_MESSAGE_ID, DECODER_PRESSED_AT};
 use crate::queued::queue;
 use crate::{
     CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_QUESTIONS,
@@ -160,7 +160,8 @@ impl LinkDecoder {
                     if self.core.advertised_by(self.generation, DECODER_MESSAGE_ID) =>
                 {
                     request["messageId"] = Value::from(message);
-                    if let Some(pressed) = pressed {
+                    let told = self.core.advertised_by(self.generation, DECODER_PRESSED_AT);
+                    if let Some(pressed) = pressed.filter(|_| told) {
                         request["pressedAtMs"] = Value::from(pressed);
                     }
                 }

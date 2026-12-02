@@ -6,13 +6,21 @@ import { noticesOver } from "../src/features/conversation/model/notices-over";
 import { showSending, withSending } from "../src/features/conversation/model/sending";
 import { useConversationStore } from "../src/features/conversation/model/store";
 
-const notice = (itemId: string, code: string, text?: string): ConversationItem => ({
+const notice = (
+  itemId: string,
+  code: string,
+  text?: string,
+  message?: string,
+): ConversationItem => ({
   kind: "lervo_notice",
   itemId,
   createdAtMs: 1,
   state: "complete",
   code,
-  parameters: text === undefined ? {} : { text },
+  parameters: {
+    ...(text === undefined ? {} : { text }),
+    ...(message === undefined ? {} : { message }),
+  },
 });
 const user = (itemId: string, text = "go on", createdAtMs = 1): ConversationItem => ({
   kind: "user_message",
@@ -53,6 +61,13 @@ describe("the notices that are over", () => {
     expect(over(first, again, other)).toEqual(["n2"]);
     expect(over(first, again, other, user("ses_2:u1"))).toEqual(["n2"]);
     expect(over(first, again, other, user("u1")).toSorted()).toEqual(["n1", "n2", "n3"]);
+  });
+
+  it("tells two messages that start alike apart by their numbers", () => {
+    const first = notice("n1", "work_message_unsure", "Fix the build", "msg_1");
+    const other = notice("n2", "work_message_unsure", "Fix the build", "msg_2");
+    const again = notice("n3", "work_message_unsure", "Fix the build", "msg_1");
+    expect(over(first, other, again)).toEqual(["n3"]);
   });
 
   it("shows once that a repository has no work records", () => {

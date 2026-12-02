@@ -196,6 +196,12 @@ mod tests {
         };
         // Nothing reaches the provider, and its turn runs on.
         assert!(!stopping(100).stopped().await);
+        // A turn the core is still asked for is nothing the provider runs.
+        turns.runs("ses_a", false);
+        turns.runs_ahead("ses_a");
+        assert!(stopping(100).stopped().await);
+        turns.runs("ses_a", false);
+        turns.runs("ses_a", true);
         let waiting = stopping(10_000);
         let answer = tokio::spawn(async move { waiting.stopped().await });
         tokio::time::sleep(Duration::from_millis(100)).await;

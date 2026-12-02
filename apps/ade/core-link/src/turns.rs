@@ -6,7 +6,7 @@ use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
 use crate::link::Route;
-use crate::names::{DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_WATCH};
+use crate::names::{CORE_NOTICES, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_WATCH};
 use crate::queued::queue;
 use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
 
@@ -62,9 +62,10 @@ impl CoreLink {
             }
             let (running, unknown) = (named(now.turns), named(now.unknown));
             let mut request = json!({"kind": TURNS_WATCH, "running": running, "unknown": unknown});
-            // The same core reads lines it says to no conversation's answer.
             if core.advertised_by(generation, DECODER_MESSAGE_ID) {
                 request["messageIds"] = json!(true);
+            }
+            if core.advertised_by(generation, CORE_NOTICES) {
                 request["notices"] = json!(true);
             }
             let asking = core.clone();

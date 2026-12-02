@@ -24,7 +24,7 @@ interface Lane {
   waiting: string | null;
   /** The line about the owner's last stop, and its code. */
   stop: { itemId: string; code: string } | null;
-  /** The messages nobody can tell about since the owner last wrote, by their words. */
+  /** The messages nobody can tell about since the owner last wrote, by their numbers. */
   readonly unsure: Map<unknown, string>;
   /** The line that the repository has no work records. */
   inactive: string | null;
@@ -70,10 +70,13 @@ function follow(lane: Lane, item: Notice, over: Set<string>): void {
       lane.stop = { itemId, code };
     }
   } else if (code === "work_message_unsure") {
-    const { text } = item.parameters;
-    if (lane.unsure.has(text)) over.add(itemId);
-    else lane.unsure.set(text, itemId);
+    // One line for each message, by its number; a core without numbers names it by its words.
+    const { message, text } = item.parameters;
+    const key = message ?? `text:${String(text)}`;
+    if (lane.unsure.has(key)) over.add(itemId);
+    else lane.unsure.set(key, itemId);
   } else if (code === "work_inactive") {
+    // Only the newest shows.
     if (lane.inactive !== null) over.add(lane.inactive);
     lane.inactive = itemId;
   }

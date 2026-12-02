@@ -1515,6 +1515,10 @@
     "defaultMessage": "The agent did not get this message. Send it again.",
     "description": "The first message of a conversation reached no agent: the person pressed Stop, or the core gave no answer. The message shows above this line."
   },
+  "notice.owner_words_unsaved": {
+    "defaultMessage": "Your message went to the agent, but Lervo could not keep it to learn your rules from. If it sets a rule, say that rule again.",
+    "description": "The agent got the person's message, and the core could not keep its words for the person's rules."
+  },
   "notice.provider_turn_failed": {
     "defaultMessage": "The agent's turn ended without finishing ({subtype}).",
     "description": "Claude Code's result did not succeed."
@@ -1560,28 +1564,36 @@
     "description": "The opened detail under a notice the interface does not know; code is the notice's protocol code, in the mono face."
   },
   "notice.work_call_unrecorded": {
-    "defaultMessage": "The agent started its work, but Lervo could not record that. If it does the same work twice, stop it.",
+    "defaultMessage": "The agent started its work, but Lervo could not record that. If the same work starts again, press Stop.",
     "description": "The core started an agent's turn and could not record it."
   },
   "notice.work_inactive.failed": {
-    "defaultMessage": "{reason, select, event_writer_backup_failed {Lervo could not upgrade this repository: its backup failed.} event_writer_distributed_activation_required {Lervo could not upgrade this repository: another computer also uses it.} event_writer_recovery_required {Lervo could not upgrade this repository: an earlier upgrade did not finish.} other {Lervo could not upgrade this repository.}} Agents cannot hand work to each other here yet.",
-    "description": "The project's event history could not be upgraded, so it has no work records; reason is the core's code for what held it back, and a code without words here shows no reason."
+    "defaultMessage": "Lervo could not upgrade this repository: {reason, select, event_writer_backup_failed {its history could not be backed up first} event_writer_recovery_required {an earlier upgrade was cut off in the middle} event_writer_coordinate_invalid {the file that names its history's format is damaged} terminal_hook_reader_stale {an older Lervo is still set up there} event_writer_distributed_activation_required {another computer also reads its history} event_writer_plan_stale {something there changed while it tried} other {a check did not pass}}. Agents cannot hand work to each other here yet. Lervo tries again when it next starts.",
+    "description": "The project's event history could not be upgraded, so it has no work records; reason is the core's code for what held it back, never shown itself."
   },
   "notice.work_inactive.upgrading": {
-    "defaultMessage": "Lervo is upgrading this repository. Agents can hand work to each other when it finishes.",
-    "description": "The project's event history is being upgraded, so it has no work records yet."
+    "defaultMessage": "Agents cannot hand work to each other here yet. Lervo upgrades this repository when it next starts.",
+    "description": "The project's event history is not upgraded yet, and Lervo has not tried; it tries when the core next starts."
   },
   "notice.work_message_unrecorded": {
-    "defaultMessage": "The agent got your message, but Lervo could not record it. If waiting work does not continue, send another message.",
+    "defaultMessage": "Lervo could not record your message yet and tries again when it next starts. If waiting work does not continue, send another message.",
     "description": "The owner's message reached the agent and the core could not make a work record of it."
   },
   "notice.work_message_unsure": {
     "defaultMessage": "Lervo does not know if the agent got this message. Send it again if the agent has not acted on it.",
     "description": "The app was cut off while it gave the person's message to the agent. The line shows how the message starts and opens to all of it; Lervo never sends it again by itself."
   },
+  "notice.work_message_unsure.unread": {
+    "defaultMessage": "The whole message could not be read. Try again.",
+    "description": "The opened line of a message nobody knows the agent got, when reading its whole text failed; pressing it tries again."
+  },
   "notice.work_stop_unsaved": {
     "defaultMessage": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message.",
     "description": "The core holds the stopped agent and could not save the stop. The app tells the next core again."
+  },
+  "notice.work_turn_unrecorded": {
+    "defaultMessage": "The turn ended, but Lervo could not record that, so work that waits for it may not start. If nothing starts, write to the agent.",
+    "description": "The core could not record what an agent's turn end does to the work records."
   },
   "notice.workspace_base.base_unresolved": {
     "defaultMessage": "This work started from the checked-out commit, because the repository names no default branch.",

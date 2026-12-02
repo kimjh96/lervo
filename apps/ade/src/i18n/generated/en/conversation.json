@@ -3242,6 +3242,12 @@
       "value": "The agent did not get this message. Send it again."
     }
   ],
+  "notice.owner_words_unsaved": [
+    {
+      "type": 0,
+      "value": "Your message went to the agent, but Lervo could not keep it to learn your rules from. If it sets a rule, say that rule again."
+    }
+  ],
   "notice.provider_turn_failed": [
     {
       "type": 0,
@@ -3339,10 +3345,14 @@
   "notice.work_call_unrecorded": [
     {
       "type": 0,
-      "value": "The agent started its work, but Lervo could not record that. If it does the same work twice, stop it."
+      "value": "The agent started its work, but Lervo could not record that. If the same work starts again, press Stop."
     }
   ],
   "notice.work_inactive.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not upgrade this repository: "
+    },
     {
       "type": 5,
       "value": "reason",
@@ -3351,15 +3361,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not upgrade this repository: its backup failed."
-            }
-          ]
-        },
-        "event_writer_distributed_activation_required": {
-          "value": [
-            {
-              "type": 0,
-              "value": "Lervo could not upgrade this repository: another computer also uses it."
+              "value": "its history could not be backed up first"
             }
           ]
         },
@@ -3367,7 +3369,39 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not upgrade this repository: an earlier upgrade did not finish."
+              "value": "an earlier upgrade was cut off in the middle"
+            }
+          ]
+        },
+        "event_writer_coordinate_invalid": {
+          "value": [
+            {
+              "type": 0,
+              "value": "the file that names its history's format is damaged"
+            }
+          ]
+        },
+        "terminal_hook_reader_stale": {
+          "value": [
+            {
+              "type": 0,
+              "value": "an older Lervo is still set up there"
+            }
+          ]
+        },
+        "event_writer_distributed_activation_required": {
+          "value": [
+            {
+              "type": 0,
+              "value": "another computer also reads its history"
+            }
+          ]
+        },
+        "event_writer_plan_stale": {
+          "value": [
+            {
+              "type": 0,
+              "value": "something there changed while it tried"
             }
           ]
         },
@@ -3375,7 +3409,7 @@
           "value": [
             {
               "type": 0,
-              "value": "Lervo could not upgrade this repository."
+              "value": "a check did not pass"
             }
           ]
         }
@@ -3383,19 +3417,19 @@
     },
     {
       "type": 0,
-      "value": " Agents cannot hand work to each other here yet."
+      "value": ". Agents cannot hand work to each other here yet. Lervo tries again when it next starts."
     }
   ],
   "notice.work_inactive.upgrading": [
     {
       "type": 0,
-      "value": "Lervo is upgrading this repository. Agents can hand work to each other when it finishes."
+      "value": "Agents cannot hand work to each other here yet. Lervo upgrades this repository when it next starts."
     }
   ],
   "notice.work_message_unrecorded": [
     {
       "type": 0,
-      "value": "The agent got your message, but Lervo could not record it. If waiting work does not continue, send another message."
+      "value": "Lervo could not record your message yet and tries again when it next starts. If waiting work does not continue, send another message."
     }
   ],
   "notice.work_message_unsure": [
@@ -3404,10 +3438,22 @@
       "value": "Lervo does not know if the agent got this message. Send it again if the agent has not acted on it."
     }
   ],
+  "notice.work_message_unsure.unread": [
+    {
+      "type": 0,
+      "value": "The whole message could not be read. Try again."
+    }
+  ],
   "notice.work_stop_unsaved": [
     {
       "type": 0,
       "value": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message."
+    }
+  ],
+  "notice.work_turn_unrecorded": [
+    {
+      "type": 0,
+      "value": "The turn ended, but Lervo could not record that, so work that waits for it may not start. If nothing starts, write to the agent."
     }
   ],
   "notice.workspace_base.base_unresolved": [
