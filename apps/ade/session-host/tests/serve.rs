@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use lervo_session_core::ports::{
     CallSink, ChangeSink, CommandOutcome, ConversationMode, ConversationNotice, Core, CoreCall,
-    Decoded, DeliveredTurn, Failure, FailureCode, Launch, ListChange, RoomDelivery, RunningTurns,
-    SentImage, StopHeard, StreamDecoder, TranscriptPage, TurnOutcome, TurnReport,
+    Decoded, DeliveredTurn, Failure, FailureCode, Launch, ListChange, OwnerMessage, RoomDelivery,
+    RunningTurns, SentImage, StopHeard, StreamDecoder, TranscriptPage, TurnOutcome, TurnReport,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
@@ -174,8 +174,11 @@ impl StreamDecoder for LineDecoder {
         &mut self,
         text: &str,
         images: &[SentImage],
-        message_id: &str,
+        message: &OwnerMessage,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
+        let waited = now_ms().saturating_sub(message.pressed_at_ms);
+        assert!(waited < 60_000, "{waited}");
+        let message_id = message.id.as_str();
         if !images.is_empty() {
             return Err(Failure::new(FailureCode::ImagesUnsupported));
         }
@@ -3692,4 +3695,11 @@ async fn shows_a_line_the_core_says_at_once_and_keeps_one_for_a_conversation_tha
     assert!(kept.contains(r#""notices":[]"#), "shown once: {kept}");
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
+}
+
+fn now_ms() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |since| {
+        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+    })
 }

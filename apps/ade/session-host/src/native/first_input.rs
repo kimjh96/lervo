@@ -32,11 +32,12 @@ impl<D: StreamDecoder> Native<D> {
                 self.deliver_turn(process, delivery, text).await;
             }
             FirstInput::Owner => {
-                let mut given = self.give_message(process, &text, &images).await;
+                let pressed = super::now_ms();
+                let mut given = self.give_message(process, &text, &images, pressed).await;
                 if let Err(NotGiven::Refused(failure)) = &given
                     && failure.code == FailureCode::ImagesUnsupported
                 {
-                    given = self.give_message(process, &text, &[]).await;
+                    given = self.give_message(process, &text, &[], pressed).await;
                 }
                 if given.is_err() {
                     self.show_not_given(text);

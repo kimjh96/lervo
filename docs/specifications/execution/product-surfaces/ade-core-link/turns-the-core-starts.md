@@ -68,7 +68,8 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
   - The number is made when the message leaves for the core, so a message sent again has a new one. A message is saved as `writing`, `written`, or `returned`, the last until the core took the report. One that cannot be saved still goes out: the core has its words.
   - `returned` (code `message_not_written`): the core gave nothing to write, the owner pressed Stop first, or the provider took nothing. The request fails, and the interface puts the words back in the reply card. A conversation's first message has no card to go back to, so the conversation shows it with `message_not_given`.
   - The session host never sends a message again by itself.
-  - On a new link the session host first reports what the core may not have heard of the owner's messages, as it tells of a stop, and only then sends `turns.watch`.
+  - `decoder.send` carries `pressedAtMs`, when the message reached the session host; one written while a turn was being stopped may go out later.
+  - On a new link the session host first reports what the core may not have heard of the owner's messages, as it tells of a stop, and only then sends `turns.watch`, with `notices: true` to a core that advertises `decoder.message_id`.
   - A line from `core.notices` goes to its conversation at once. A conversation that does not run keeps it in `turns.json` and shows it when it starts.
 - **The owner's stop** reaches the provider at once and waits for nobody:
   - The stop holds in the session host from the moment it arrives. It sends `session.stopped`, and writes the provider's stop bytes when a turn runs. Saving the stop and the core's answer follow.

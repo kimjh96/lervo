@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use lervo_session_core::ports::{
-    Decoded, Failure, FailureCode, SentImage, StreamDecoder, TurnOutcome, TurnReport,
+    Decoded, Failure, FailureCode, OwnerMessage, SentImage, StreamDecoder, TurnOutcome, TurnReport,
 };
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::{HostMessage, Identifier, RequestFailedMessageCode};
@@ -48,6 +48,8 @@ impl NotGiven {
 /// What the owner wrote, until the provider has it.
 pub(super) struct HeldMessage {
     pub(super) request: Identifier,
+    /// When the owner sent it, which it may have waited long after.
+    pub(super) pressed_at_ms: u64,
     pub(super) text: String,
     pub(super) images: Vec<SentImage>,
     pub(super) reply: Reply,
@@ -79,7 +81,10 @@ impl<D: StreamDecoder> Native<D> {
             let Some(held) = self.held.pop_front() else {
                 return;
             };
-            let given = self.give_message(process, &held.text, &held.images).await;
+            let pressed = held.pressed_at_ms;
+            let given = self
+                .give_message(process, &held.text, &held.images, pressed)
+                .await;
             held.reply.send(match given {
                 Ok(()) => messages::sent(&held.request, self.fanout.session()),
                 Err(not_given) => not_given.answer(&held.request),
@@ -102,6 +107,7 @@ impl<D: StreamDecoder> Native<D> {
         process: &mut StreamProcess,
         text: &str,
         images: &[SentImage],
+        pressed_at_ms: u64,
     ) -> Result<(), NotGiven> {
         let session = self.fanout.session().as_str().to_owned();
         let after_stop = || NotGiven::Refused(Failure::new(FailureCode::ApplicationTimeout));
@@ -109,7 +115,10 @@ impl<D: StreamDecoder> Native<D> {
         if self.room.turns.is_stopped(&session) {
             return Err(after_stop());
         }
-        let message = number(&session);
+        let message = OwnerMessage {
+            id: number(&session),
+            pressed_at_ms,
+        };
         self.runs_ahead();
         // Kept beside the index first, so the message's marks name images `image.read` returns.
         if !images.is_empty() {
@@ -128,16 +137,17 @@ impl<D: StreamDecoder> Native<D> {
         let given = match encoded {
             Err(failure) => Err(NotGiven::Refused(failure)),
             Ok(_) if self.room.turns.is_stopped(&session) || self.stopping() => Err(after_stop()),
-            Ok((bytes, decoded)) => self
-                .write_message(process, &bytes, &message)
-                .await
-                .map(|()| {
-                    self.apply(decoded);
-                }),
+            Ok((bytes, decoded)) => {
+                self.write_message(process, &bytes, &message.id)
+                    .await
+                    .map(|()| {
+                        self.apply(decoded);
+                    })
+            }
         };
         if given.is_err() {
             self.runs_after_all();
-            self.report_message(&message, Phase::Returned).await;
+            self.report_message(&message.id, Phase::Returned).await;
         }
         given
     }

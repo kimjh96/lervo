@@ -62,8 +62,10 @@ impl CoreLink {
             }
             let (running, unknown) = (named(now.turns), named(now.unknown));
             let mut request = json!({"kind": TURNS_WATCH, "running": running, "unknown": unknown});
+            // The same core reads lines it says to no conversation's answer.
             if core.advertised_by(generation, DECODER_MESSAGE_ID) {
                 request["messageIds"] = json!(true);
+                request["notices"] = json!(true);
             }
             let asking = core.clone();
             let asked = queue(async move {

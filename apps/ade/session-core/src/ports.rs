@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 
 mod decoder;
 mod reports;
-pub use decoder::StreamDecoder;
+pub use decoder::{OwnerMessage, StreamDecoder};
 pub use reports::{CoreErrors, CoreReport, CoreReports};
 
 /// How the user sees a session.

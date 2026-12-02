@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::{
-    Core, Decoded, DeliveredTurn, Failure, FailureCode, SentImage, StreamDecoder,
+    Core, Decoded, DeliveredTurn, Failure, FailureCode, OwnerMessage, SentImage, StreamDecoder,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_protocol::core_link::CoreLinkResponse;
@@ -70,7 +70,8 @@ pub struct LinkDecoder {
 enum Carries<'a> {
     Nothing,
     Delivery(&'a str),
-    Message(&'a str),
+    /// Its number, and when the owner sent it.
+    Message(&'a str, Option<u64>),
 }
 
 /// What the resident process decoded, the input it answered with, and the pin that kept it
@@ -155,12 +156,15 @@ impl LinkDecoder {
                 Carries::Delivery(delivery) if self.routed => {
                     request["deliveryId"] = Value::from(delivery);
                 }
-                Carries::Message(message)
+                Carries::Message(message, pressed)
                     if self.core.advertised_by(self.generation, DECODER_MESSAGE_ID) =>
                 {
                     request["messageId"] = Value::from(message);
+                    if let Some(pressed) = pressed {
+                        request["pressedAtMs"] = Value::from(pressed);
+                    }
                 }
-                Carries::Nothing | Carries::Delivery(_) | Carries::Message(_) => {}
+                Carries::Nothing | Carries::Delivery(_) | Carries::Message(..) => {}
             }
             let pin = self.core.link.pin(self.generation);
             let (core, route) = (self.core.clone(), Route::Holder(self.generation));
@@ -284,7 +288,7 @@ impl StreamDecoder for LinkDecoder {
         &mut self,
         text: &str,
         images: &[SentImage],
-        message_id: &str,
+        message: &OwnerMessage,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
         let mut request =
             json!({"kind": "decoder.send", "decoderId": self.decoder_id, "text": text});
@@ -297,7 +301,8 @@ impl StreamDecoder for LinkDecoder {
                 .map(|image| json!({"mediaType": image.media_type, "data": image.data}))
                 .collect();
         }
-        match self.encode(request, Carries::Message(message_id)).await? {
+        let carries = Carries::Message(&message.id, Some(message.pressed_at_ms));
+        match self.encode(request, carries).await? {
             (bytes, _) if bytes.is_empty() => Err(Failure::new(FailureCode::ApplicationFailed)),
             encoded => Ok(encoded),
         }
@@ -336,7 +341,7 @@ impl StreamDecoder for LinkDecoder {
             "requestId": question,
             "answers": answers,
         });
-        let carries = Carries::Message(message_id);
+        let carries = Carries::Message(message_id, None);
         let (decoded, input, pin) = self.decode(request, carries).await?;
         self.track(&decoded, None, pin);
         let bytes = match input {

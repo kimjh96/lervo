@@ -158,7 +158,9 @@ impl<D: StreamDecoder> Native<D> {
                             reply.send(messages::failed(&request, RequestFailedMessageCode::MessageEmpty));
                             continue;
                         }
-                        self.held.push_back(HeldMessage { request, text, images, reply });
+                        let pressed_at_ms = now_ms();
+                        let held = HeldMessage { request, pressed_at_ms, text, images, reply };
+                        self.held.push_back(held);
                         self.give_held(&mut process).await;
                     }
                     Some(Command::Deliver { delivery_id, text }) => {

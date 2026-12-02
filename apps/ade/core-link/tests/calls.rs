@@ -7,8 +7,8 @@
 
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, ConversationNotice, Core, CoreCall, Launch, RoomDelivery, Running, StopHeard,
-    StreamDecoder, TurnOutcome, TurnReport,
+    ConversationMode, ConversationNotice, Core, CoreCall, Launch, OwnerMessage, RoomDelivery,
+    Running, StopHeard, StreamDecoder, TurnOutcome, TurnReport,
 };
 use lervo_session_core::transcript::NoticeValue;
 use serde_json::{Map, Value, json};
@@ -408,7 +408,11 @@ async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
         core.command("workspace.list", none()).await.unwrap();
         next_calls(&mut seen, 3).await;
         let mut decoder = core.decoder(&launch("ses_numbers"));
-        let sent = decoder.send_message("go on", &[], number).await.unwrap();
+        let message = OwnerMessage {
+            id: number.to_owned(),
+            pressed_at_ms: 1_796_000_000_000,
+        };
+        let sent = decoder.send_message("go on", &[], &message).await.unwrap();
         assert!(!sent.0.is_empty());
         // So does the owner's answer to a question. This stand-in answers none, and says so.
         let answers = std::collections::BTreeMap::new();
@@ -423,10 +427,13 @@ async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
         let numbered: Vec<_> = told.iter().map(|send| send.get("messageId")).collect();
         let expected = numbers.then(|| json!(number));
         assert_eq!(numbered, [expected.as_ref(), None, None], "{release}");
+        let pressed = numbers.then(|| json!(1_796_000_000_000_u64));
+        assert_eq!(told[0].get("pressedAtMs"), pressed.as_ref(), "{release}");
         assert_eq!(told[1]["deliveryId"], "wrk_1");
         let watch = collected(&reports, "turns.watch");
-        let says = watch[0].contains(r#""messageIds":true"#);
-        assert_eq!(says, numbers, "{watch:?}");
+        for field in [r#""messageIds":true"#, r#""notices":true"#] {
+            assert_eq!(watch[0].contains(field), numbers, "{watch:?}");
+        }
         let answered = collected(&reports, "decoder.answer");
         assert_eq!(answered.len(), usize::from(numbers), "{release}");
         assert!(answered.iter().all(|line| line.contains(number)));
@@ -499,6 +506,10 @@ async fn passes_on_the_lines_the_core_says_at_once() {
 async fn fails_a_message_the_core_cannot_be_reached_for() {
     let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
     let mut decoder = core.decoder(&launch("ses_gone"));
-    let sent = decoder.send_message("go on", &[], "msg_0123456789abcdef01234567");
+    let message = OwnerMessage {
+        id: "msg_0123456789abcdef01234567".to_owned(),
+        pressed_at_ms: 1,
+    };
+    let sent = decoder.send_message("go on", &[], &message);
     assert!(sent.await.is_err(), "so the owner gets the words back");
 }

@@ -5,6 +5,15 @@ use std::future::Future;
 
 use super::{Decoded, DeliveredTurn, Failure, FailureCode, SentImage};
 
+/// A message of the owner's, as the core hears of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnerMessage {
+    /// Its number, `msg_` and 24 hex digits.
+    pub id: String,
+    /// When the owner sent it, in milliseconds since the epoch.
+    pub pressed_at_ms: u64,
+}
+
 /// Translates between the session host and one provider's structured stream. Provider formats
 /// stay behind this port, so the session host never branches on a provider (invariant 2).
 pub trait StreamDecoder: Send + 'static {
@@ -29,14 +38,14 @@ pub trait StreamDecoder: Send + 'static {
     /// records until their end arrives.
     fn output(&mut self, bytes: &[u8]) -> impl Future<Output = Vec<Decoded>> + Send;
 
-    /// Encodes the owner's message, which `_message_id` numbers for the core (core link, "Turns
-    /// the core starts"), with what to show for it. It fails when the core gave nothing to write.
+    /// Encodes the owner's message, which `_message` numbers for the core (core link, "Turns the
+    /// core starts"), with what to show for it. It fails when the core gave nothing to write.
     /// A decoder that cannot carry images fails with `ImagesUnsupported`.
     fn send_message(
         &mut self,
         text: &str,
         images: &[SentImage],
-        _message_id: &str,
+        _message: &OwnerMessage,
     ) -> impl Future<Output = Result<(Vec<u8>, Vec<Decoded>), Failure>> + Send {
         let encoded = images.is_empty().then(|| self.send(text));
         async move {
