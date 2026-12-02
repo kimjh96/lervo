@@ -129,7 +129,9 @@ function validCapture(value: unknown): value is QueuedInstructionCapture {
 }
 
 export type InstructionCaptureEnqueueResult =
-  | { status: "queued" | "already_queued"; captureId: string }
+  | { status: "queued"; captureId: string }
+  /** `waitsForRoom`: it was assessed, and only waits until there is room to hold it. */
+  | { status: "already_queued"; captureId: string; waitsForRoom?: true }
   | { status: "skipped"; reason: "empty_turn" | "turn_too_large" | "retained_queue_full" };
 
 /**
@@ -174,8 +176,13 @@ export async function enqueueInstructionCapture(input: {
   });
   const name = `${captureId}.json`;
   const directory = resolve(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT);
-  if (validCapture(await readPrivate(resolve(directory, name))))
-    return { status: "already_queued", captureId };
+  const same = await readPrivate(resolve(directory, name));
+  if (validCapture(same))
+    return {
+      status: "already_queued",
+      captureId,
+      ...(same.waitsForRoom === undefined ? {} : { waitsForRoom: true }),
+    };
   const all = await listQueuedInstructionCaptures(input.repositoryRoot);
   if (
     input.retained === true &&

@@ -78,7 +78,7 @@ async function heldAtLimit(
   return instructionHeldAtIntake(repositoryRoot, result.candidate).catch(() => null);
 }
 
-function formatIntake(
+export function formatIntake(
   result: DurableInstructionIntakeResult,
   fullFolder: GeneratedInstructionCapacity | null,
 ): string {
@@ -100,6 +100,8 @@ function formatIntake(
           : `Stored the owner rule (${result.status}).`;
     return `${state}\nrule: ${result.ruleId}\ntarget: ${result.targetPath}\n${replaced}${held}${commit}fidelity: ${result.fidelity}\n${reasons}\nUndo with lervo knowledge instruction retire ${result.ruleId}.\n`;
   }
+  if (result.status === "queued" && result.reasonIds.includes("held_rules_full"))
+    return `Not in force: the owner's words did not confirm this rule, and it waits for room among the held rules.\ncapture: ${result.captureId}\n${reasons}\nIt takes the place of a held rule you clear with lervo knowledge instruction capture --dismiss <capture-id>.\n`;
   if (result.status === "queued")
     return `The owner rule waits in the private capture queue; the knowledge resident retries it until it is stored.\ncapture: ${result.captureId}\n${reasons}\n`;
   if (result.status === "held")

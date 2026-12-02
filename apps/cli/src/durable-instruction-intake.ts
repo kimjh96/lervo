@@ -131,9 +131,15 @@ async function queueForBackground(input: {
   });
   // ADR-0606: the queue appends no event, so the resident is asked to look at it.
   if (queued.status !== "skipped") await requestKnowledgeResidentCycle(input.repositoryRoot);
-  return queued.status === "skipped"
-    ? { ...EMPTY, status: "not_stored", reasonIds: [...input.reasonIds, queued.reason] }
-    : { ...EMPTY, status: "queued", reasonIds: input.reasonIds, captureId: queued.captureId };
+  if (queued.status === "skipped")
+    return { ...EMPTY, status: "not_stored", reasonIds: [...input.reasonIds, queued.reason] };
+  const waits = queued.status === "already_queued" && queued.waitsForRoom === true;
+  return {
+    ...EMPTY,
+    status: "queued",
+    reasonIds: waits ? [...input.reasonIds, "held_rules_full"] : input.reasonIds,
+    captureId: queued.captureId,
+  };
 }
 
 /**

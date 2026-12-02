@@ -188,16 +188,13 @@ describe("a stopped loop's summary is never the owner's turn", () => {
         workspaceBinding: null,
         now: new Date(),
       });
-    expect(await queue(summary.text)).toBe(true);
-    const [stored] = await listQueuedInstructionCaptures(root);
-    expect(stored).toBeDefined();
-    expect(stored?.addressedAgentId).toBeUndefined();
+    expect(await queue(summary.text)).toBe(false);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
 
     // The owner's own words in the same session are stored as said to the agent.
     expect(await queue("Ask me before you merge anything.")).toBe(true);
     const addressed = (await listQueuedInstructionCaptures(root)).map((c) => c.addressedAgentId);
-    expect(addressed).toHaveLength(2);
-    expect(addressed.filter((id) => id === agentId)).toHaveLength(1);
+    expect(addressed).toEqual([agentId]);
   });
 
   it("reads as delivered to owner-feedback capture and to transcript recovery", async () => {

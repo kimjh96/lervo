@@ -72,26 +72,24 @@ describe("owner turns addressed to an agent (ADR-0693 decision 2)", () => {
     ]);
   });
 
-  it("never addresses a turn another agent or Lervo delivered", async () => {
+  it("never queues a turn another agent or Lervo delivered", async () => {
     const root = await repository();
     await launch();
     const envelope =
       "[Lervo room] From Orin (Adversarial Reviewer):\nYou pushed without running tests; don't.";
-    expect(await queue(root, envelope)).toBe(true);
-    const [queued] = await listQueuedInstructionCaptures(root);
-    expect(queued?.addressedAgentId).toBeUndefined();
+    expect(await queue(root, envelope)).toBe(false);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
   });
 
-  it("never addresses Lervo's paused-exchange summary", async () => {
+  it("never queues Lervo's paused-exchange summary", async () => {
     const root = await repository();
     await launch();
-    expect(await queue(root, LEGACY_PAUSED_SUMMARY)).toBe(true);
-    const [queued] = await listQueuedInstructionCaptures(root);
-    expect(queued?.addressedAgentId).toBeUndefined();
+    expect(await queue(root, LEGACY_PAUSED_SUMMARY)).toBe(false);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
   });
 
   it.each([true, false])(
-    "never addresses Lervo's summary of a stopped loop (no product owner: %s)",
+    "never queues Lervo's summary of a stopped loop (no product owner: %s)",
     async (noProductOwner) => {
       const root = await repository();
       await launch();
@@ -114,9 +112,8 @@ describe("owner turns addressed to an agent (ADR-0693 decision 2)", () => {
         recent: [],
         reason: "lervo",
       });
-      expect(await queue(root, summary)).toBe(true);
-      const [queued] = await listQueuedInstructionCaptures(root);
-      expect(queued?.addressedAgentId).toBeUndefined();
+      expect(await queue(root, summary)).toBe(false);
+      expect(await listQueuedInstructionCaptures(root)).toEqual([]);
     },
   );
 

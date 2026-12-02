@@ -19,6 +19,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
 import {
   emptyInstructionCaptureState,
   writeInstructionCaptureState,
@@ -30,6 +31,8 @@ import {
   instructionCaptureCompactLines,
   readInstructionCaptureAttention,
 } from "../src/instruction-capture-attention.js";
+import type { DurableInstructionIntakeResult } from "../src/durable-instruction-intake.js";
+import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
 import { runCli } from "../src/main.js";
 import { GroundProductionRequestError } from "../src/semantic-grounding.js";
 
@@ -527,6 +530,35 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     const titles = await heldTitles(root);
     expect(titles).toHaveLength(65);
     expect(titles.some((title) => title.includes("no room"))).toBe(true);
+  });
+
+  it("says that a rule submitted again only waits for room, not that it is retried", async () => {
+    const root = await repository();
+    const proposed = {
+      title: canonicalInstruction.title!,
+      statement: canonicalInstruction.statement!,
+    };
+    const unavailable = async () => {
+      throw new Error("no provider");
+    };
+    const owner = { turns: ["권장대로해"], quotes: ["권장대로해"] };
+    const first = await intake(root, "Approved.", canonicalInstruction, unavailable, owner);
+    expect(first.result).toMatchObject({ status: "queued" });
+    expect(formatIntake(first.result as DurableInstructionIntakeResult, null)).toContain(
+      "retries it until it is stored",
+    );
+    const [queued] = await listQueuedInstructionCaptures(root);
+    expect(queued).toMatchObject({ proposedRule: proposed });
+    await waitForRoomToHold(root, queued!, "cross_check_disagreed");
+    const again = await intake(root, "Approved.", canonicalInstruction, unavailable, owner);
+    expect(again.result).toMatchObject({
+      status: "queued",
+      captureId: queued!.captureId,
+      reasonIds: expect.arrayContaining(["held_rules_full"]),
+    });
+    const said = formatIntake(again.result as DurableInstructionIntakeResult, null);
+    expect(said).toContain("waits for room");
+    expect(said).not.toContain("retries it");
   });
 
   it("dismisses a held rule, and holds one submitted twice once", async () => {
