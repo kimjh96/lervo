@@ -17,7 +17,7 @@ export const AGENT_MEMORY_KINDS: readonly AgentMemoryKind[] = [
 ];
 
 /** Where an entry came from: the agent's own record, capture from its turn, or an observation. */
-export type AgentMemoryOrigin = "agent_record" | "turn_capture" | "observed";
+export type AgentMemoryOrigin = "agent_record" | "turn_capture" | "observed" | "owner_feedback";
 
 /**
  * A piece of evidence an entry rests on. `commit`, `pull_request`, `tag`, and a `done` plan item

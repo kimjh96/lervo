@@ -109,6 +109,8 @@ export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-cross-check.js";
 export * from "./generated-durable-instructions.js";
 export * from "./instruction-capture-contract.js";
+export * from "./instruction-capture-route.js";
+export * from "./instruction-capture-agent-feedback.js";
 export * from "./execution-event-source.js";
 export { collectExecutionEventSourcePages } from "./paged-execution-event-source.js";
 export {

@@ -807,6 +807,10 @@
     "defaultMessage": "Changed an agent's image",
     "description": "What Lervo did when the agent ran `lervo agent mark`, as a quiet line in the conversation."
   },
+  "lervo.command.agent.memory.promote": {
+    "defaultMessage": "Queued an agent's memory to become an owner rule",
+    "description": "What Lervo did when someone ran `lervo agent memory promote`, as a quiet line in the conversation."
+  },
   "lervo.command.agent.memory.recall": {
     "defaultMessage": "Recalled from an agent's memory",
     "description": "What Lervo did when the agent ran `lervo agent memory recall`, as a quiet line in the conversation."

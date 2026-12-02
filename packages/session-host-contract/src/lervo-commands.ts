@@ -24,6 +24,7 @@ export const lervoCommandIds = [
   "agent mandate revoke",
   "agent mandate scope",
   "agent mark",
+  "agent memory promote",
   "agent memory recall",
   "agent memory record",
   "agent memory show",

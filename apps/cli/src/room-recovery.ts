@@ -5,7 +5,7 @@
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { deliveryDigest, PAUSED_SUMMARY, readEnvelope } from "./room-envelope.js";
+import { deliveryDigest, isDeliveredTurn } from "./room-envelope.js";
 import type { RoomRouter } from "./room-router.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 
@@ -59,7 +59,7 @@ export async function deliveredTurnEnd(
   deliveredAtMs: number,
   digest?: string,
 ): Promise<DeliveredTurnEnd | null> {
-  const delivered = (line: string) => readEnvelope(line) !== null || line.trim() === PAUSED_SUMMARY;
+  const delivered = isDeliveredTurn;
   const own = (item: HostedTranscriptItem, line: string): boolean =>
     item.createdAtMs <= deliveredAtMs + DELIVERY_LATEST_MS &&
     delivered(line) &&

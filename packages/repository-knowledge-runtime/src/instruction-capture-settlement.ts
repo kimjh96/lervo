@@ -18,6 +18,7 @@ import {
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import type { HeldCapture, InstructionCaptureState } from "./instruction-capture-state.js";
+import { routeOwnerFeedbackToAgent } from "./instruction-capture-agent-feedback.js";
 
 /**
  * `rejected`: the independent cross-check disagreed again after one regeneration, so the rule was
@@ -35,6 +36,8 @@ type CaptureOutcome =
   | "rejected"
   | "regenerate"
   | "retry"
+  /** ADR-0693: a correction about the addressed agent alone became that agent's memory. */
+  | "agent_feedback"
   | { deferred: string };
 
 function held(input: {
@@ -234,7 +237,11 @@ export async function settleInstructionCapture(input: {
   const route = instructionCaptureRoute(input.assessment);
   if (route === "ignored") return "ignored";
   if (route === "personal_preference") return "personal_preference";
-  if (route === "instruction") return materializeInstruction(input);
+  if (route === "instruction") {
+    const routed = await routeOwnerFeedbackToAgent(input);
+    if (routed !== null) return "outcome" in routed ? routed.outcome : routed;
+    return materializeInstruction(input);
+  }
   const decision = input.assessment.decision!;
   const documented = await materializeInstruction({
     ...input,

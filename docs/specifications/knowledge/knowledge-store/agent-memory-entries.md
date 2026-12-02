@@ -89,6 +89,18 @@ Lervo also captures an agent's memory from its own turns, so the agent spends no
 
 - **Budget.** Both calls run under the same delegation, admission, provider pause, and per-cycle quantum as owner-turn capture, and their usage is measured under the `knowledge_worker` channel.
 
+## Owner feedback to one agent
+
+Owner-turn capture (ADR-0467) assesses the owner's messages in a conversation with the agent they address. When it classifies a turn as `correction_of_agent_behavior`, it also says in `agentFeedback` whether the correction is about that agent's own work (`this_agent`), every agent's (`all_agents`), or `unsure`. A `this_agent` correction becomes that agent's `feedback` entry, with `origin: owner_feedback` and the turn's prompt digest, instead of a repository rule, when all of these hold:
+
+- the turn names the addressed agent: the owner typed it into a session that runs as that agent, by its launch record (`addressedAgentId` on the queued turn, part of its capture ID), so the agent turn before it is that agent's own. A turn delivered as a room envelope, from another agent or from Lervo, is never the owner's and is never addressed, and neither is any turn when the launch records cannot be read; a conversation capture that names its agent counts the same way, but no conversation runtime queues one yet;
+- the writer selects schema 21;
+- an independent no-capability check (`agent_feedback_cross_check`) agrees that the owner's turn corrects the preceding agent turn's own work, that the stored subject and text say what the owner said and nothing more, and that it is about that agent's conduct rather than a standing rule for every agent. Owner wording alone never skips it, because the stored text is not the rule text.
+
+Anything else stays a rule. That covers `all_agents`, `unsure`, a malformed field, a disagreeing or failed check, and a store that cannot be written. A deferred check waits for a later cycle.
+
+Each correction that becomes memory is named in the after-the-fact notice as `owner_feedback_to_agent_memory`. Once the entry is written the capture is settled, even if the notice cannot be written, so the same turn never also becomes a rule; the entry then shows only in `lervo agent memory show`. The notice's undo is `lervo agent memory promote <memory-id>`. It is meant for the owner's own terminal: a session that carries `LERVO_AGENT_ID` or whose launch record names an agent is refused with `owner_only`, and unreadable launch records refuse with `launch_records_unreadable`. That check is best effort, because a session with neither cannot be told from the owner's, so every `promote` is also named in the after-the-fact notice as `agent_memory_promoted`, with the provider session digest it ran from, before the capture is queued: if the notice cannot be written, nothing is queued. A turn Lervo delivered into an agent's session, another agent's envelope or the paused-exchange summary, is never addressed to the agent. It promotes only an entry with `origin: owner_feedback`; any other is refused with `memory_not_owner_feedback`, because an owner rule is only what the owner said. It queues the entry's text for owner-rule capture as the owner's own turn with no agent, so it is assessed as a rule for every agent and cross-checked like any other. Its output says that if capture finds no new rule in the text, no rule appears; the memory entry stays either way. The cycle's capture counts, which a closed event schema carries, count such a turn as assessed and in no other category.
+
 ## Results Lervo observes
 
 A commitment's `closesOn` anchors are checked at most every 10 minutes through the shared anchor check (Lervo ADE rooms, "Turns that waited, and anchors that moved"). A merged pull request, a `done` plan item, or a tag that exists closes it. The commitment then becomes a `result` on the same subject, with that anchor as its evidence and `origin: observed`. An anchor the check could not finish closes nothing. A result whose evidence check fails leaves the commitment open.
@@ -140,6 +152,7 @@ All three need writer 21; memory IDs and states only, never text, enter an event
 ```text
 lervo agent memory show [<subject>] [--agent <agent-id>] [--root <path>] [--json]
 lervo agent memory usage [--root <path>] [--json]
+lervo agent memory promote <memory-id> [--root <path>] [--json]
 lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]
 ```
 
@@ -151,4 +164,3 @@ These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 
 - checking entries against accepted decision records as well as owner rules;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
-- routing owner feedback about one agent's work into that agent's `feedback` entry.
