@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d13126838a13a813339fb361"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Lervo no longer watches GitHub to wake an agent: the minute poll, the pull request, check, review, and tag waits, and the hook around shell calls are gone. A commitment waits for a teammate's answer, and a wait stored before this wakes its holder once."

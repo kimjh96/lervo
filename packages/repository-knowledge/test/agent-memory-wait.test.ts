@@ -79,9 +79,9 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
     expect(state(answer, happened)).toBe("actionable");
     expect(state(answer, { happened: false })).toBe("waiting");
     expect(state(answer, { unchecked: "store_unreadable" })).toBe("waiting");
-    // An event Lervo no longer watches keeps no one waiting, whatever a check would say.
-    expect(state(ci, { happened: false })).toBe("actionable");
-    expect(state(ci, { unchecked: "gh failed" })).toBe("actionable");
+    // A stored wait on an event Lervo no longer watches stays, whatever a check would say.
+    expect(state(ci, happened)).toBe("waiting");
+    expect(state(ci, { unchecked: "gh failed" })).toBe("waiting");
     expect(
       agentMemoryCommitmentState(
         { ...commitment(null), kind: "result", closesOn: [] },
@@ -113,14 +113,14 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
         .slice(1);
     const retired = "- commitment a/waiting (waited on ci_completed PR #888, no longer watched)";
     expect(start(() => ({ happened: true }))).toEqual([
-      retired,
       `- commitment a/answered (room_answered ${orin} happened)`,
       "- commitment a/actionable",
+      retired,
     ]);
     // A wait no check could settle is named unchecked, with why, never as a plain wait.
     expect(start(() => ({ unchecked: "store_unreadable" }))).toEqual([
-      retired,
       "- commitment a/actionable",
+      retired,
       `- commitment a/answered (waiting on room_answered ${orin}, unchecked: store_unreadable)`,
     ]);
     expect(start()[2]).toBe(

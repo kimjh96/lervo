@@ -39,7 +39,7 @@ Recorded by CLI 0.80.0 only, when an event on GitHub ended a wait. [ADR-0699](..
 ### `agent.commitment.woken`
 
 - **Required fields:** `agentId` (the holder), `itemId`, `contentHash` (the `sha256:` hash of the item version the wake is for), `deliveryId` (the room delivery that carries it), and `occurredAt`.
-- **Meaning:** a commitment Lervo captured from a turn after that turn's `Stop`, waiting on nothing, or one whose wait Lervo no longer watches, became its holder's next turn ([commitment waits](commitment-waits.md#a-commitment-captured-after-its-turn)). It is recorded after the delivery, once per item version: a look that finds a record for the version wakes no one.
+- **Meaning:** a commitment Lervo captured from a turn after that turn's `Stop`, waiting on nothing, became its holder's next turn ([commitment waits](commitment-waits.md#a-commitment-captured-after-its-turn)). It is recorded after the delivery, once per item version: a look that finds a record for the version wakes no one.
 - **Failure meaning:** a record the event store cannot take after the delivery raises the `commitment_wake_unrecorded` attention item, which names the commitments, and is written again at each look until the store takes it. The resident never delivers that version again meanwhile; one that starts again before the record is written delivers it at most once more. A wake no session takes is retried under the same `deliveryId`; past 8 attempts it raises `commitment_delivery_failed` and is tried every 15 minutes, never dropped.
 - **Privacy:** identifiers, a content hash, and a time; never the commitment's subject or text.
 

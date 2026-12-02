@@ -58,7 +58,7 @@ function ports(
     const number = anchor.kind === "pull_request" ? anchor.number : 0;
     const value = forge[number] ?? "open";
     if (value === "unverified")
-      return { verdict: "unverified", anchor, reason: "forge_unreachable", checkedAtMs: 0 };
+      return { verdict: "unverified", anchor, reason: "forge_not_asked", checkedAtMs: 0 };
     return {
       verdict: value === "open" ? "current" : "closed",
       anchor,
@@ -252,9 +252,9 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
     expect((await stop(root, session)).blockReason).toContain("merge/886");
   });
 
-  // ADR-0699: a wait CLI 0.80.0 stored on GitHub is never lost, and never waited on again.
-  it("wakes the holder of a stored GitHub wait once, however old, and refuses its turn until it is settled", async () => {
-    const { root, juno, orin } = await repository();
+  // ADR-0699: a wait CLI 0.80.0 stored on GitHub stays for ADR-0700 to move.
+  it("keeps a stored GitHub wait, wakes no one for it, and refuses no turn over it", async () => {
+    const { root, juno } = await repository();
     const session = caller(juno);
     await captureCommitment(root, juno, "merge/886", {
       waitsOn: {
@@ -262,25 +262,17 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
         anchor: { kind: "pull_request", repository: "o/r", number: 886 },
         fromAgentId: null,
         conversationId: null,
-        since: "2026-11-01T00:00:00.000Z",
+        since: "2026-12-01T00:00:00.000Z",
       },
-      recordedAt: new Date("2026-11-01T00:00:00.000Z"),
     });
-    const item = agentMemoryItemId(juno, "merge/886");
+    const before = await memory(root, juno);
     const delivered: { itemId: string; deliveryId: string }[] = [];
-    for (let look = 0; look < 2; look += 1) {
-      const wake = new CapturedWake(wakePorts(root, delivered));
-      await wake.start();
-      await wake.look();
-    }
-    expect(delivered.map((each) => each.itemId)).toEqual([item]);
-    const refused = await stop(root, session);
-    expect(refused.blockReason).toContain(
-      `merge/886 (${item}): waited on pr_merged PR #886, no longer watched`,
-    );
-    const wait = ["wait", "merge/886", "--on", "room_answered", "--from", orin];
-    expect((await run(root, wait, session)).code).toBe(0);
-    expect((await stop(root, session)).blockReason).toBeNull();
+    const wake = new CapturedWake(wakePorts(root, delivered));
+    await wake.start();
+    await wake.look();
+    expect(delivered).toEqual([]);
+    expect(await stop(root, session)).toEqual({ blockReason: null, systemMessage: null });
+    expect(await memory(root, juno)).toEqual(before);
   });
 
   it("refuses before done, wait, and hand in the same turn, and lets the turn end after each", async () => {

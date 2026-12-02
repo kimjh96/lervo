@@ -142,14 +142,14 @@ describe("checking anchors against live state", () => {
   it("reports a forge it cannot use, and an unnamed probe failure, as unverified", async () => {
     const check = createAnchorChecker({
       probes: probes({
-        pullRequest: () => Promise.reject(new AnchorProbeError("forge_unavailable")),
+        pullRequest: () => Promise.reject(new AnchorProbeError("forge_not_asked")),
         tag: () => Promise.reject(new Error("git failed")),
       }),
       now: () => 1_000,
     });
     const states = await check([pr(865), { kind: "tag", name: "v0.75.2" }]);
     expect(states).toMatchObject([
-      { verdict: "unverified", reason: "forge_unavailable" },
+      { verdict: "unverified", reason: "forge_not_asked" },
       { verdict: "unverified", reason: "unreadable" },
     ]);
   });

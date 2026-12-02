@@ -2,7 +2,6 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   ANCHOR_LIMIT,
   agentMemoryCommitmentState,
-  agentMemoryWaitRetired,
   anchorKey,
   type AgentMemoryWait,
   type Anchor,
@@ -32,8 +31,6 @@ export interface GateCommitment {
   itemId: string;
   subject: string;
   closesOn: Anchor[];
-  /** The wait Lervo no longer watches (ADR-0699), which the holder must settle; null otherwise. */
-  retiredWait: AgentMemoryWait | null;
 }
 
 /** A wait the check could not decide, and why; it keeps the commitment waiting. */
@@ -112,9 +109,7 @@ function sortCommitments(
         ? { unchecked: outcome.reason }
         : { happened: outcome.outcome === "ended" },
     );
-    const retiredWait = wait !== null && agentMemoryWaitRetired(wait) ? wait : null;
-    if (state === "actionable")
-      actionable.push({ itemId, subject, closesOn: entry.closesOn, retiredWait });
+    if (state === "actionable") actionable.push({ itemId, subject, closesOn: entry.closesOn });
   }
   return { actionable, unchecked };
 }

@@ -42,14 +42,10 @@ export type AnchorNow =
   | { readonly kind: "tag"; readonly commit: string | null }
   | { readonly kind: "file"; readonly sha256: string | null };
 
-/**
- * Why a check did not finish. `forge_unavailable` means Lervo cannot use the forge here at all (no
- * `gh`, or no credentials), which the caller reports once rather than per anchor.
- */
+/** Why a check did not finish. Lervo asks no forge (ADR-0699), so a pull request is `forge_not_asked`. */
 export type UnverifiedReason =
   | "timeout"
-  | "forge_unreachable"
-  | "forge_unavailable"
+  | "forge_not_asked"
   | "ambiguous"
   | "not_found"
   | "over_limit"
@@ -73,7 +69,7 @@ export type AnchorState =
 /** A probe that could not answer, and why. */
 export class AnchorProbeError extends Error {
   constructor(
-    readonly reason: "forge_unreachable" | "forge_unavailable",
+    readonly reason: "forge_not_asked",
     options?: ErrorOptions,
   ) {
     super(reason, options);

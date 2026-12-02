@@ -64,7 +64,10 @@ export interface AgentMemoryWait {
   since: string;
 }
 
-/** Whether the wait is on an event Lervo no longer watches (ADR-0699): it keeps no one waiting. */
+/**
+ * Whether the wait is on an event Lervo no longer watches (ADR-0699). It stays stored, and nothing
+ * ends it, wakes its holder, or refuses a turn over it; ADR-0700 moves it to a work record.
+ */
 export const agentMemoryWaitRetired = (wait: AgentMemoryWait): boolean =>
   wait.event !== "room_answered";
 
@@ -267,8 +270,8 @@ function agentMemoryWaitProblem(entry: AgentMemoryEntry): string | null {
 export type AgentMemoryWaitCheck = { happened: boolean } | { unchecked: string };
 
 /**
- * Whether an open commitment can be acted on now (ADR-0696): it waits on nothing, the event it
- * waits on already happened, or Lervo no longer watches that event. An unchecked wait keeps it waiting, so the gate never refuses a turn
+ * Whether an open commitment can be acted on now (ADR-0696): it waits on nothing, or the event it
+ * waits on already happened. One that waits on an event Lervo no longer watches stays waiting. An unchecked wait keeps it waiting, so the gate never refuses a turn
  * on a wait it could not check; the caller keeps the check to name the wait as unchecked.
  */
 export function agentMemoryCommitmentState(
@@ -277,7 +280,8 @@ export function agentMemoryCommitmentState(
 ): "actionable" | "waiting" | "not_commitment" {
   if (entry.kind !== "commitment") return "not_commitment";
   const wait = entry.waitsOn ?? null;
-  if (wait === null || agentMemoryWaitRetired(wait)) return "actionable";
+  if (wait === null) return "actionable";
+  if (agentMemoryWaitRetired(wait)) return "waiting";
   const found = check(wait);
   return "happened" in found && found.happened ? "actionable" : "waiting";
 }

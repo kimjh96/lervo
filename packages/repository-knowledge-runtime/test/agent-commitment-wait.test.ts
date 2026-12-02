@@ -82,8 +82,8 @@ describe("whether a commitment's wait ended (ADR-0696, ADR-0699)", () => {
     expect(outcome(answer, { answers: sent(orin, juno, since) })).toEqual({ outcome: "waiting" });
   });
 
-  it.each(RETIRED)("keeps no one waiting on %s, which Lervo no longer watches", (event) => {
-    expect(outcome(retired(event))).toEqual({ outcome: "ended" });
+  it.each(RETIRED)("leaves a stored wait on %s as it is", (event) => {
+    expect(outcome(retired(event))).toEqual({ outcome: "waiting" });
   });
 
   it("calls a wait two agents hold after an unfinished hand-off unchecked", () => {

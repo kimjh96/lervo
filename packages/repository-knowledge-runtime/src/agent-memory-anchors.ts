@@ -16,10 +16,10 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
 
 /**
  * The anchors' states that agent memory delivery marks stale (ADR-0693 decision 3). A file and a
- * plan item are read fresh at delivery, because both are local. A pull request and a tag need the
- * forge or the remote, which no hook waits on: the knowledge resident checks them through the
- * shared anchor check and keeps the answer here, and delivery reads it for 30 minutes. An answer
- * older than that, or none, is `unknown`, never `current`.
+ * plan item are read fresh at delivery. The knowledge resident checks a tag in the checkout through
+ * the shared anchor check and keeps the answer here, and delivery reads it for 30 minutes. An answer
+ * older than that, or none, is `unknown`, never `current`. A pull request is never checked
+ * (ADR-0699), so it is always `unknown`.
  */
 const ANCHOR_STATE_ROOT = ".lervo/state/knowledge/agent-memory";
 const ANCHOR_STATE_FILE = "anchors.json";

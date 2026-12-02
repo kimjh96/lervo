@@ -2,8 +2,7 @@
 // knowledge resident after a turn's `Stop`, so a commitment it finds with nothing to wait on reached
 // no gate. The core-link resident looks when a turn ends and whenever the capture queue changes;
 // each such commitment whose holder has no turn running becomes the holder's next turn, once per
-// item version. So does one whose wait Lervo no longer watches (ADR-0699), so no stored promise is
-// left waiting for nothing. The wake is delivered first and recorded after: a lost wake is the stall this prevents, and a repeated one is a turn the
+// item version. The wake is delivered first and recorded after: a lost wake is the stall this prevents, and a repeated one is a turn the
 // gate makes harmless. A delivery no session takes is tried again under the same ID and, past the
 // bound, raises the owner's `commitment_delivery_failed` item while it keeps being tried. A record
 // the store cannot take raises `commitment_wake_unrecorded` and is written again; this process
@@ -82,13 +81,6 @@ export const UNWATCHED_LOOK_MS = 60_000;
 
 /** Lervo's line to the holder: the commitment, and the ways its turn can end. */
 export function capturedWakeMessage(commitment: CapturedCommitment): string {
-  if (commitment.retiredWait !== null)
-    return (
-      `Your commitment "${commitment.subject}" (${commitment.itemId}) ${commitment.retiredWait}: ` +
-      `Lervo does not watch GitHub to wake you any more. Look at it now and finish it (lervo agent ` +
-      `commitment done), wait for a teammate's answer (wait --on room_answered --from <agent-id>), ` +
-      `or hand it over (hand).`
-    );
   return (
     `Lervo captured a commitment from one of your earlier turns after that turn ended: ` +
     `"${commitment.subject}" (${commitment.itemId}). It waits on nothing, so act on it now: ` +

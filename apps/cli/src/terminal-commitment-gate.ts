@@ -132,8 +132,7 @@ const ENDINGS = [
   "Acknowledging a commitment, restating it, or saying it will be done later does not end the turn.",
 ];
 
-const named = ({ subject, itemId, retiredWait }: GateCommitment) =>
-  `- ${subject} (${itemId})${retiredWait === null ? "" : `: ${agentMemoryWaitLabel(retiredWait)}`}`;
+const named = (commitment: GateCommitment) => `- ${commitment.subject} (${commitment.itemId})`;
 
 function uncheckedLines(unchecked: readonly UncheckedWait[]): string[] {
   return unchecked.map(

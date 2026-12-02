@@ -101,8 +101,6 @@ export async function capturedWakeCheck(root: string, now: Date): Promise<Captur
   // The marker is read before the store: a gate records its events in the store before it clears
   // the marker, so an event that moves between the two reads is still seen in one of them.
   const pending = await readPendingCommitmentGateEvents(root);
-  // CLI 0.80.0's record of resumes it could not deliver; those commitments wake here now.
-  await noteCommitmentDeliveryFailures(root, "event_resume", [], now);
   if (pending === null) return { status: "unreadable", reason: "records_unreadable" };
   const storage = await openKnowledgeStoreStorage(root);
   const project = await openProjectStorage(root).catch(async (error: unknown) => {

@@ -145,13 +145,12 @@ describe("the Stop gate's commitment check (ADR-0696 part 1)", () => {
     expect(await gate(unreadable, []).result).toEqual({ status: "unreadable" });
   });
 
-  it("names a commitment that waits on nothing, and one whose wait is no longer watched", async () => {
+  it("names a commitment that waits on nothing, and leaves a stored GitHub wait alone", async () => {
     const storage = await project();
-    const retired = wait("pr_merged", pr(3));
     await record(
       storage,
       commitment("work/now", [pr(1)]),
-      commitment("work/open", [pr(9)], retired),
+      commitment("work/open", [pr(9)], wait("pr_merged", pr(3))),
       commitment("work/answer", [pr(9)], wait("room_answered", null)),
       commitment("work/other", [pr(1)], null, otherId),
     );
@@ -159,8 +158,7 @@ describe("the Stop gate's commitment check (ADR-0696 part 1)", () => {
     const checked = await result;
     expect(checked.status).toBe("checked");
     if (checked.status !== "checked") return;
-    const named = checked.actionable.map(({ subject, retiredWait }) => [subject, retiredWait]);
-    expect(Object.fromEntries(named)).toEqual({ "work/now": null, "work/open": retired });
+    expect(checked.actionable.map(({ subject }) => subject)).toEqual(["work/now"]);
     expect(checked.unchecked).toEqual([]);
     // One check covers what closes each commitment, never what it waits on or another agent's.
     expect(asked).toHaveLength(1);

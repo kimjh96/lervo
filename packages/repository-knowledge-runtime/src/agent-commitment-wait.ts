@@ -66,14 +66,14 @@ function answeredSince(input: CommitmentWaitInput): boolean {
 /**
  * Whether a commitment's wait ended, still waits, or could not be checked:
  *
- * - a retired wait, on an event Lervo no longer watches, keeps no one waiting: it ended;
+ * - a retired wait, on an event Lervo no longer watches, stays as it is: it waits;
  * - a wait two agents hold after an unfinished hand-off is unchecked, `handoff_incomplete`;
  * - `room_answered` ends once any message of the awaited agent reached the holder after it began:
  *   an answer, progress, or the notice that its turn was cut off. Looking again costs the holder
  *   one turn; a wait that never ends is the stall.
  */
 export function commitmentWaitOutcome(input: CommitmentWaitInput): CommitmentWaitOutcome {
-  if (agentMemoryWaitRetired(input.wait)) return { outcome: "ended" };
+  if (agentMemoryWaitRetired(input.wait)) return { outcome: "waiting" };
   if (heldTwice(input)) return { outcome: "unchecked", reason: "handoff_incomplete" };
   return { outcome: answeredSince(input) ? "ended" : "waiting" };
 }

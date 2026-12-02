@@ -26,7 +26,8 @@ Haru, [ADR-0699](../../decisions/coordination/conversations/agent-organization/0
 
 - [ ] Lervo asks GitHub nothing to wake an agent, takes no wait on a pull request, its checks, a review, or a tag, and adds no hook around shell calls.
 - [ ] A wait for a teammate's answer ends when that teammate's message was delivered (`pli_9066255d55d9fa0f682e18c2`).
-- [ ] A wait CLI 0.80.0 stored on GitHub wakes its holder once, and its turn names it until it is settled.
+- [ ] A wait CLI 0.80.0 stored on GitHub is kept for ADR-0700 to move, and wakes no one.
+- [ ] The check every 10 minutes and the one at a turn's end ask GitHub nothing.
 - [ ] After the upgrade, a repository's provider settings hold no `--observe` handler, and the user's own handlers are unchanged.
 - [ ] Session start names each wait as happened, waiting, unchecked with its reason, or no longer watched, from the same wait function as the gate.
 
