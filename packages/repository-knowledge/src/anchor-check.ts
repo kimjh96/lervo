@@ -43,8 +43,11 @@ export interface PullRequestNow {
   readonly mergeCommit?: string;
   /** Whether the commit the anchor named is on the pull request's branch; null when not asked. */
   readonly commitOnBranch: boolean | null;
-  /** The checks on the commit a `ci_completed` wait names, when a probe read them. */
-  readonly ci?: PullRequestCiSummary;
+  /**
+   * The checks on the commit a `ci_completed` wait names. Read for an open pull request only, so
+   * absent otherwise; null when the forge does not know the commit, as after a force-push.
+   */
+  readonly ci?: PullRequestCiSummary | null;
 }
 
 export type AnchorNow =

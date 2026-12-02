@@ -40,7 +40,8 @@ export function ghRunner(
           env,
         },
         (error, stdout, stderr) => {
-          if (error !== null) reject(Object.assign(error, { stderr }));
+          // A failed `gh api graphql` still prints the data of the aliases that answered.
+          if (error !== null) reject(Object.assign(error, { stderr, stdout }));
           else if (inputError !== null) reject(Object.assign(inputError, { stderr }));
           else resolveRun(stdout);
         },

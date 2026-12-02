@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  knowledgeStoreViewDisposition,
+  knowledgeStoreViewGroups,
+} from "../src/knowledge-store-view-classify.js";
+
+const ownerships = [null, "user", "managed_blocks", "lervo_generated"] as const;
+
+describe("convergence harvest classification", () => {
+  it("sends every changed path to exactly one destination", () => {
+    const paths = [
+      "docs/guide.md",
+      "README.md",
+      "src/index.ts",
+      "docs/knowledge/catalog.md",
+      "docs/instructions/generated/rule_aaaaaaaaaaaaaaaaaaaaaaaa.md",
+      ".agents/skills/review/SKILL.md",
+      ".claude/skills/review",
+      ".lervo/knowledge/document-normalizations/ab/knormdoc_ab.yaml",
+      ".lervo/knowledge/source-lineage/ab/lineage.json",
+      ".lervo/knowledge/claims/c.json",
+      ".lervo/knowledge/relations/r.json",
+      ".lervo/knowledge/history-acceptance.json",
+      ".lervo/knowledge/concepts/c.yaml",
+      ".lervo/knowledge/instruction-bridges/b.json",
+      ".lervo/knowledge/document-layout.yaml",
+      ".lervo/knowledge/policy.yaml",
+      ".lervo/generated/terminal-hooks/hook.sh",
+      ".lervo/knowledge/bundles/x.json",
+      ".lervo/unknown.json",
+    ];
+    for (const path of paths)
+      for (const ownership of ownerships) {
+        const disposition = knowledgeStoreViewDisposition(path, ownership);
+        expect(["item", "proposal", "skip"], `${path} ${ownership}`).toContain(disposition.to);
+        if (disposition.to === "skip")
+          expect(disposition.reason).toMatch(/^knowledge_store_view_/u);
+        if (disposition.to === "item") expect(disposition.itemId).toMatch(/^[a-z]+_[a-f0-9]{24}$/u);
+      }
+  });
+
+  it("keeps owner and Lervo-owned bytes out of proposals", () => {
+    expect(knowledgeStoreViewDisposition("docs/guide.md", null)).toEqual({ to: "proposal" });
+    expect(knowledgeStoreViewDisposition("docs/guide.md", "managed_blocks")).toEqual({
+      to: "proposal",
+    });
+    // A Lervo-generated file outside every inventory root fits neither rule: attention.
+    expect(knowledgeStoreViewDisposition("docs/generated.md", "lervo_generated")).toEqual({
+      to: "skip",
+      reason: "knowledge_store_view_generated_effect",
+    });
+    expect(
+      knowledgeStoreViewDisposition(
+        "docs/instructions/generated/rule_aaaaaaaaaaaaaaaaaaaaaaaa.md",
+        null,
+      ),
+    ).toEqual({ to: "skip", reason: "knowledge_store_view_rule_effect" });
+    expect(knowledgeStoreViewDisposition(".lervo/knowledge/document-layout.yaml", null)).toEqual({
+      to: "skip",
+      reason: "knowledge_store_view_stays_effect",
+    });
+    expect(knowledgeStoreViewDisposition(".lervo/knowledge/bundles/x.json", null)).toEqual({
+      to: "skip",
+      reason: "knowledge_store_view_path_unknown",
+    });
+    expect(
+      knowledgeStoreViewDisposition("docs/knowledge/catalog.md", "lervo_generated"),
+    ).toMatchObject({
+      to: "item",
+      kind: "catalog_entry",
+    });
+    expect(knowledgeStoreViewDisposition("docs/knowledge/notes.md", "user")).toEqual({
+      to: "proposal",
+    });
+  });
+
+  it("groups a normalization record with its changed source and outputs only", () => {
+    const record = ".lervo/knowledge/document-normalizations/ab/r.yaml";
+    const changed = new Map<string, Uint8Array | null>([
+      [record, new TextEncoder().encode("sourcePath: docs/a.md\noutputs:\n  - path: docs/b.md\n")],
+      ["docs/a.md", new Uint8Array([1])],
+      ["docs/b.md", new Uint8Array([2])],
+      ["docs/c.md", new Uint8Array([3])],
+    ]);
+    expect(knowledgeStoreViewGroups(changed)).toEqual([
+      [record, "docs/a.md", "docs/b.md"],
+      ["docs/c.md"],
+    ]);
+  });
+});

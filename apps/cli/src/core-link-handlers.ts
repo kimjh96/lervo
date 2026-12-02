@@ -1,3 +1,4 @@
+import type { EventResumePorts } from "./event-resume.js";
 import type { CommitmentNotice } from "./commitment-notices.js";
 import type {
   HostedDecodedContent,
@@ -79,6 +80,8 @@ export interface CoreLinkHandlers {
     agentId: string,
     workspaceId: string | null,
   ): Promise<readonly CommitmentNotice[]>;
+  /** Event resume's ports but delivery, which the room link gives (ADR-0696 part 2). */
+  eventResume?: Omit<EventResumePorts, "deliver"> & { readonly launches: string };
   /** Keeps a room's records in its repository (schema 15); it never throws. */
   recordRoomEvents?(repositoryRoot: string, events: readonly RoomEvent[]): Promise<unknown>;
   /** The agents an owner's turn goes to (Lervo ADE rooms, "Routing"). */
