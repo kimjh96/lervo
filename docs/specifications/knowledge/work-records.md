@@ -9,11 +9,11 @@ The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-a
 
 All at the next event schema version.
 
-| Event               | Fields                                                                                       | What fails without it                               |
-| ------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `plan.work.changed` | `itemId`, `revision`, the fields of the record, `by`, `cause`, `messageDigest`, `occurredAt` | There is no record                                  |
-| `plan.work.called`  | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`                                  | A restart cannot tell which calls were delivered    |
-| `plan.work.adopted` | What was read and written, by kind, and digests of the old sources                           | Nobody can tell whether old rules or records decide |
+| Event               | Fields                                                                                       | What fails without it                              |
+| ------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `plan.work.changed` | `itemId`, `revision`, the fields of the record, `by`, `cause`, `messageDigest`, `occurredAt` | There is no record                                 |
+| `plan.work.called`  | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`                                  | A restart cannot tell which calls were delivered   |
+| `plan.work.adopted` | What was read and written, by kind, and digests of the old sources                           | Nobody can tell whether the old records have moved |
 
 `cause` is `assigned`, `added` (an owner message joined it), `done`, `asked`, `answered`, `returned`, `again` (once more), `up`, `dropped`, or `closed`. Closing writes `plan.item.closed` as today. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
 
