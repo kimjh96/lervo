@@ -1,0 +1,55 @@
+import { useState } from "react";
+import { FormattedMessage } from "react-intl";
+
+import { ChevronDownIcon } from "../../../ui/icons";
+import { Presence } from "../../../ui/Presence";
+import styles from "./FailureLine.module.css";
+
+/** A failed command's line: the sentence for the person, and the code it opens to. */
+export interface CommandFailure {
+  readonly id: string;
+  readonly code: string;
+  readonly parameters: Readonly<Record<string, string | number | boolean>>;
+}
+
+/**
+ * A command that failed, in a sentence written for the person, which opens to its code and
+ * parameters, so a core failure stays visible without a code in the sentence (ADE convention, "Core
+ * failures stay visible"; Mira's words.md). It is read out once, as an inline failure is.
+ */
+export function FailureLine(props: { failure: CommandFailure }) {
+  const { failure } = props;
+  const [opened, setOpened] = useState(false);
+  const parameters = Object.entries(failure.parameters).map(([name, value]) => ` ${name}=${value}`);
+  return (
+    <div className={styles.failure} role="alert">
+      <button
+        type="button"
+        className={styles.line}
+        aria-expanded={opened}
+        onClick={() => setOpened((now) => !now)}
+      >
+        <span className={styles.caret} data-open={opened ? "true" : undefined} aria-hidden="true">
+          <ChevronDownIcon size="sm" />
+        </span>
+        <span className={styles.sentence}>
+          <FormattedMessage id={failure.id} values={{ code: failure.code }} />
+        </span>
+      </button>
+      {/* The code opens its space and fades in, and closes it as it fades out (ADE motion,
+          "Disclosure"). */}
+      <Presence enterOnMount={false}>
+        {opened ? (
+          <p className={styles.detail}>
+            <FormattedMessage
+              id="notice.unknown.code"
+              values={{
+                code: <code className={styles.code}>{failure.code + parameters.join("")}</code>,
+              }}
+            />
+          </p>
+        ) : null}
+      </Presence>
+    </div>
+  );
+}
