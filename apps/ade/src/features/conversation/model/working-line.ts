@@ -47,8 +47,8 @@ export interface LineForm {
 export type BackgroundForm = "full" | "names" | "count";
 
 /**
- * The line's three forms, by its own width (Mira's `b2`, Yuna, final, 2026-12-02): `full` at 600 px
- * and wider, `mid` from 440 px, and `compact` below it.
+ * The line's three forms, by its own width (spec-b "Forms", Yuna, final, 2026-12-02): `full` at
+ * 600 px and wider, `mid` from 480 px, and `compact` below it.
  */
 export type LineWidth = "full" | "mid" | "compact";
 
@@ -62,7 +62,7 @@ const WIDTHS: Readonly<
   Record<LineWidth, { readonly everyone: number; readonly pinned: number; readonly groups: number }>
 > = {
   full: { everyone: 3, pinned: 3, groups: 3 },
-  mid: { everyone: 3, pinned: 2, groups: 1 },
+  mid: { everyone: 3, pinned: 3, groups: 0 },
   compact: { everyone: 2, pinned: 1, groups: 0 },
 };
 
@@ -114,14 +114,13 @@ function form(
 }
 
 /**
- * The line's form at one width, by counts alone (Mira's option B, `b2`, owner and Yuna,
+ * The line's form at one width, by counts alone (Mira's option B, spec-b "Forms", owner and Yuna,
  * 2026-12-02):
  *
  * - `full`: everyone named while three or fewer work; past that, the agents standing forward named,
  *   at most three, and the rest in a chip followed by at most three states, largest first. With more
  *   states, the two largest show and "N other" counts the rest.
- * - `mid`: everyone named up to three; past that, two names, and the chip with its largest state
- *   and "N other".
+ * - `mid`: everyone named up to three; past that, the same names, and the chip reading "N more".
  * - `compact`: everyone named up to two; past that, the lead alone, and the chip reading "N more".
  *
  * The lead never folds into the chip, and a chip holding an agent waiting on the owner keeps the

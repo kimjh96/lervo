@@ -1,7 +1,7 @@
 /* The working line's agents: one row at one height at any count. Its parts never wrap; what does
    not fit folds into the chip, which opens every agent's state above the line. */
-/* The line's own width shows one of its three forms (Mira's `b2`, Yuna, final, 2026-12-02): full
-   at 600 px and wider, mid from 440 px, compact below. Nothing measures text. */
+/* The line's own width shows one of its three forms (spec-b "Forms", Yuna, final, 2026-12-02):
+   full at 600 px and wider, mid from 480 px, compact below. Nothing measures text. */
 .place {
   position: relative;
   min-width: 0;
@@ -21,13 +21,13 @@
   }
 }
 
-@container (440px <= width < 600px) {
+@container (480px <= width < 600px) {
   .form[data-width="mid"] {
     display: flex;
   }
 }
 
-@container (width < 440px) {
+@container (width < 480px) {
   .form[data-width="compact"] {
     display: flex;
   }

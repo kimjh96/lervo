@@ -28,7 +28,7 @@ const CHIP_MARKS = 3;
 
 /**
  * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). The row
- * holds its three forms, and a container query on its own width shows one (Mira's `b2`, Yuna,
+ * holds its three forms, and a container query on its own width shows one (spec-b "Forms", Yuna,
  * final, 2026-12-02), so it never measures text. The row never wraps, each label ends in an ellipsis
  * when a long tool name meets a narrow width, and the row hides what still overflows. The chip that
  * holds the agents the row does not name opens every agent's state, in place above the line, so the

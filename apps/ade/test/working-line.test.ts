@@ -83,16 +83,16 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     ]);
   });
 
-  it("counts the chip by state in Mira's b2 forms, ties in the order states first appear", () => {
+  it("counts the chip by state in the full form only, ties in the order states first appear", () => {
     expect(formsOf(lineShapeOf(eight.slice(0, 5)))).toEqual([
       "Yuna · Thinking, Juno · Retrying (2/10) [3] 1 Thinking · 1 Read · 1 Writing",
-      "Yuna · Thinking, Juno · Retrying (2/10) [3] 1 Thinking · 2 other",
+      "Yuna · Thinking, Juno · Retrying (2/10) [3 more]",
       "Yuna · Thinking [4 more]",
     ]);
     // Past three states, the full form shows the two largest and counts the rest as other.
     expect(formsOf(lineShapeOf(eight))).toEqual([
       "Yuna · Thinking, Juno · Retrying (2/10) [6] 2 Thinking · 2 Writing · 2 other",
-      "Yuna · Thinking, Juno · Retrying (2/10) [6] 2 Thinking · 4 other",
+      "Yuna · Thinking, Juno · Retrying (2/10) [6 more]",
       "Yuna · Thinking [7 more]",
     ]);
   });
@@ -100,7 +100,7 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
   it("stands an agent waiting on the owner forward, and keeps the amber dot once folded", () => {
     expect(formsOf(lineShapeOf([...eight, orin]))).toEqual([
       "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6] 2 Thinking · 2 Writing · 2 other",
-      "Yuna · Thinking, Orin · Needs you [7] 2 Thinking · 5 other",
+      "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6 more]",
       "Yuna · Thinking [!8 more]",
     ]);
     expect(orderedAgents([...eight, orin]).map((each) => each.name)).toEqual([
@@ -170,14 +170,14 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     expect(css).toMatch(/\.works,\s*\.waits,\s*\.groups \{[^}]*text-overflow: ellipsis;/u);
   });
 
-  it("shows one form by the line's own width, at 600 and 440 px", () => {
+  it("shows one form by the line's own width, at 600 and 480 px", () => {
     const css = readFileSync(
       join(import.meta.dirname, "../src/features/conversation/view/WorkingAgents.module.css"),
       "utf8",
     );
     expect(css).toContain("container-type: inline-size;");
     expect(css).toContain('@container (width >= 600px) {\n  .form[data-width="full"]');
-    expect(css).toContain('@container (440px <= width < 600px) {\n  .form[data-width="mid"]');
-    expect(css).toContain('@container (width < 440px) {\n  .form[data-width="compact"]');
+    expect(css).toContain('@container (480px <= width < 600px) {\n  .form[data-width="mid"]');
+    expect(css).toContain('@container (width < 480px) {\n  .form[data-width="compact"]');
   });
 });

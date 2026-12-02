@@ -45,7 +45,7 @@
 }
 
 /* The part's words in the working line's three forms; the line's width shows one, as it does the
-   agents' (Mira's `b2`). The words end in an ellipsis before the row would overflow. */
+   agents' (spec-b "Forms"). The words end in an ellipsis before the row would overflow. */
 .label {
   display: none;
   min-width: 0;
@@ -59,13 +59,13 @@
   }
 }
 
-@container (440px <= width < 600px) {
+@container (480px <= width < 600px) {
   .label[data-width="mid"] {
     display: block;
   }
 }
 
-@container (width < 440px) {
+@container (width < 480px) {
   .label[data-width="compact"] {
     display: block;
   }
