@@ -17,7 +17,9 @@ Every resource the ADE uses must be at its best: CPU, memory, GPU, disk, energy,
 ## CPU
 
 - File and repository changes arrive through OS notifications, never through polling. Watchers cover only the paths a feature needs.
-- Remaining timers are coalesced and stop when the window is hidden. One timer is exempt: the session-host client's reconnect timer, which runs only while the connection is down, at most every 10 seconds. A hidden window still needs the connection, because the session watch behind desktop notifications runs over it.
+- Remaining timers are coalesced and stop when the window is hidden. Two timers are exempt, also from "Idle means idle":
+  - The session-host client's reconnect timer runs only while the connection is down, at most every 10 seconds. A hidden window still needs the connection, because the session watch behind desktop notifications runs over it.
+  - The session host's delivery retry timer runs only while a delivered turn waits that the core did not answer for. It waits 2 seconds, then twice as long each time, up to 60 seconds ([rooms](../../specifications/execution/product-surfaces/ade-rooms.md)). It does not stop when the window is hidden, because agents work without a window, and a core that is connected but silent sends no event to wait for.
 - The UI main thread does only input, state transitions, and rendering. Parsing, highlighting, and diffing run in workers or in the session host.
 - The session host's async workers never block. Each conversation index reads and writes on its own thread, each PTY writes input on its own thread, and starting a session opens its index and spawns its process off the workers. No lock is held across such work, so one slow start or paste never stalls another connection.
 - Input-driven work, such as search and resize, is debounced or throttled.
