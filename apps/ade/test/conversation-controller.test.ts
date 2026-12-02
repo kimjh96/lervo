@@ -176,6 +176,29 @@ describe("the conversation controller", () => {
     }
   });
 
+  it("sends a reply's first try under the kept number, and each retry under a new kept one", async () => {
+    const host = await scriptedHost({ refusals: ["session_ended"] });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    const kept: string[] = [];
+    await controller.send("go on", [], {
+      first: "msg_000000000000000000000001",
+      renumbered: (messageId) => kept.push(messageId),
+    });
+    const sent = host.sent.flatMap((message) =>
+      message.kind === "session.send" ? [message.messageId] : [],
+    );
+    expect(sent[0]).toBe("msg_000000000000000000000001");
+    expect(sent[1]).toMatch(/^msg_[a-f0-9]{24}$/u);
+    expect(sent[1]).not.toBe(sent[0]);
+    expect(kept).toEqual([sent[1]]);
+    controller.close();
+  });
+
   it("names a session another session host runs, and opens nothing beside it", async () => {
     const host = await scriptedHost({ heldElsewhere: true });
     const controller = new ConversationController(

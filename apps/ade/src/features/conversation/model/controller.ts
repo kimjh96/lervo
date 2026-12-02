@@ -8,7 +8,7 @@ import type {
 
 import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "./arrivals";
-import { newMessageNumber } from "./reply-sending";
+import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
 import { dataUrl } from "./images";
 import { openFailureCode, openFailureProcess } from "./open-failure";
@@ -118,12 +118,16 @@ export class ConversationController implements ConversationSource {
   async send(
     text: string,
     images: readonly SentImage[] = [],
-    numbered?: (messageId: string) => void,
+    numbering?: MessageNumbering,
   ): Promise<void> {
-    // Each try is another message with a number of its own, which the card keeps.
+    // The first try has the number the card kept already; each retry is another message with a
+    // number of its own, which the card keeps in its place before it goes.
+    let tries = 0;
     const reply = () => {
-      const messageId = numbered === undefined ? undefined : newMessageNumber();
-      if (messageId !== undefined) numbered?.(messageId);
+      tries += 1;
+      const messageId =
+        numbering === undefined ? undefined : tries === 1 ? numbering.first : newMessageNumber();
+      if (messageId !== undefined && tries > 1) numbering?.renumbered(messageId);
       return this.client.request({
         kind: "session.send",
         sessionId: this.sessionId,
