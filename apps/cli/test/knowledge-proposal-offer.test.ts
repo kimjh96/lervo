@@ -1,14 +1,16 @@
 // Offering stored document proposals at the commit gate and Stop, and recording what follows
 // (ADR-0687, delivery.md "Proposals for repository documents"): offered once per session, applied
 // with its commit, declined with a reason, aged after 7 days, and never passed when unchecked.
+import { execFileSync } from "node:child_process";
 import { readFile, rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  knowledgeFrozenListPaths,
+  knowledgeFrozenListEntries,
   sha256,
+  withPolicyKnowledgeAuthority,
   withKnowledgeFrozenList,
 } from "@lervo/repository-knowledge";
 import {
@@ -17,7 +19,9 @@ import {
   readKnowledgeStore,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
+import * as prettier from "prettier";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   documentProposalEventId,
@@ -41,6 +45,15 @@ import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { gateStop } from "../src/terminal-stop-decision.js";
 import { proposalStopAnswer } from "../src/terminal-proposal-gate.js";
 import type { CliIo } from "../src/types.js";
+// The store-mode format check CI runs (scripts/quality/run-prettier.mjs), an untyped script.
+const formatOwnership = "../../../scripts/quality/lib/format-ownership.mjs";
+const { frozenFormatListProblems } = (await import(formatOwnership)) as {
+  frozenFormatListProblems(
+    root: string,
+    changedPaths: () => Promise<string[]>,
+    baseFrozenPaths: () => Promise<string[] | null>,
+  ): Promise<string[]>;
+};
 import { FakeForge, git, storeRepository } from "./knowledge-store-fixture.js";
 
 const roots: string[] = [];
@@ -74,7 +87,9 @@ async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) 
 }
 
 /** A checkout at store authority with one pending normalization proposal for docs/guide.md. */
-async function checkoutWithProposal(): Promise<{ root: string; proposalId: string }> {
+async function checkoutWithProposal(
+  proposed = PROPOSED,
+): Promise<{ root: string; proposalId: string }> {
   const root = await storeRepository(roots, { "docs/guide.md": GUIDE });
   const forge = new FakeForge();
   const proposalId = await withStore(root, async (storage) => {
@@ -88,14 +103,14 @@ async function checkoutWithProposal(): Promise<{ root: string; proposalId: strin
     const { plan } = await planKnowledgeStoreMigration(context, { record: true });
     await applyKnowledgeStoreMigration(context, { planId: plan.planId });
     const base = Buffer.from(GUIDE);
-    const proposed = Buffer.from(PROPOSED);
+    const proposedBytes = Buffer.from(proposed);
     await storage.artifacts.put(base);
-    await storage.artifacts.put(proposed);
+    await storage.artifacts.put(proposedBytes);
     const bytes = encodeDocumentProposal({
       schemaVersion: 1,
       path: "docs/guide.md",
       baseHash: sha256(base),
-      contentHash: sha256(proposed),
+      contentHash: sha256(proposedBytes),
       checkoutDigest: sha256(root),
       kinds: ["normalization"],
     });
@@ -165,6 +180,20 @@ function io(root: string) {
 
 const sessionDigest = providerSessionDigest("claude", SESSION);
 
+/** The branch's commits land on the base branch, as a merged pull request's do. */
+function land(root: string): string {
+  git(root, "push", "--quiet", "origin", "HEAD:main");
+  return git(root, "rev-parse", "HEAD").trim();
+}
+
+function documentProposals(root: string) {
+  return withStore(root, async (storage) =>
+    [...readKnowledgeStore(storage).items.values()].filter(
+      (item) => item.kind === "document_proposal",
+    ),
+  );
+}
+
 describe("the proposal gate", () => {
   it("offers a pending proposal once to a session whose staged change includes its document", async () => {
     const { root, proposalId } = await checkoutWithProposal();
@@ -207,34 +236,39 @@ describe("the proposal gate", () => {
     git(root, "commit", "--quiet", "-am", "docs: the agent's own change");
     const applied = io(root);
     expect(await runKnowledgeProposal(["apply", proposalId], applied.value)).toBe(0);
-    // The merge holds the agent's change and the proposal; the frozen-list line went with it.
-    expect(await readFile(join(root, "docs/guide.md"), "utf8")).toBe(
-      "# Guide\n\nFirst line, normalized.\n\nSecond line, edited by the agent.\n",
-    );
-    expect(knowledgeFrozenListPaths(await readFile(join(root, ".prettierignore"), "utf8"))).toEqual(
-      ["docs/other.md"],
-    );
+    // The merge holds the agent's change and the proposal; its frozen-list line now names its hash.
+    const merged = "# Guide\n\nFirst line, normalized.\n\nSecond line, edited by the agent.\n";
+    expect(await readFile(join(root, "docs/guide.md"), "utf8")).toBe(merged);
+    expect(
+      knowledgeFrozenListEntries(await readFile(join(root, ".prettierignore"), "utf8")),
+    ).toEqual([
+      { path: "docs/guide.md", contentHash: sha256(merged) },
+      { path: "docs/other.md", contentHash: null },
+    ]);
     git(root, "commit", "--quiet", "-am", "docs: apply the stored proposal");
-    const commit = git(root, "rev-parse", "HEAD").trim();
+    // Only on the pull request's branch, it is not applied yet: an abandoned one keeps it stored.
+    expect(await offer(root)).toEqual({ status: "none" });
+    expect(await proposalEvents(root)).toEqual([]);
+    expect(await documentProposals(root)).toHaveLength(1);
+    const commit = land(root);
     expect(await offer(root)).toEqual({ status: "none" });
     expect(await proposalEvents(root)).toEqual([
       expect.objectContaining({ proposalId, state: "applied", sessionDigest, commitSha: commit }),
     ]);
-    // Applied, the proposal left the store.
-    expect(
-      (
-        await withStore(root, async (storage) => [...readKnowledgeStore(storage).items.values()])
-      ).filter((item) => item.kind === "document_proposal"),
-    ).toEqual([]);
+    // Applied on the base branch, the proposal left the store.
+    expect(await documentProposals(root)).toEqual([]);
   });
 
   it("records a proposal a commit applied by hand once the committed bytes equal it", async () => {
     const { root, proposalId } = await checkoutWithProposal();
     await writeFile(join(root, "docs/guide.md"), PROPOSED);
     git(root, "commit", "--quiet", "-am", "docs: normalize by hand");
+    await offer(root);
+    expect(await proposalEvents(root)).toEqual([]);
+    const commit = land(root);
     expect(await offer(root)).toEqual({ status: "none" });
     expect(await proposalEvents(root)).toEqual([
-      expect.objectContaining({ proposalId, state: "applied" }),
+      expect.objectContaining({ proposalId, state: "applied", commitSha: commit }),
     ]);
   });
 
@@ -291,9 +325,10 @@ describe("the proposal gate", () => {
     const [item] = knowledgeProposalAttentionItems(attention);
     expect(item).toMatchObject({ kind: "knowledge_proposal_aged", state: "lervo_debt", count: 1 });
     expect(attentionLervoDebt(item!)).toMatchObject({ reason: "knowledge_proposal_aged" });
-    // A proposal no longer pending here, because the document moved on, does not age.
+    // A proposal no longer pending, because the base branch's document moved on, does not age.
     await writeFile(join(root, "docs/guide.md"), STAGED);
     git(root, "commit", "--quiet", "-am", "docs: move on");
+    land(root);
     expect((await readKnowledgeProposalAttention(root, root, eightDays)).aged).toBeNull();
   });
 
@@ -379,5 +414,112 @@ describe("the proposal gate", () => {
     const first = await gateStop(input, "claude", roots, null);
     expect(first.blockReason).toContain(proposalId);
     expect((await gateStop(input, "claude", roots, null)).blockReason).toBeNull();
+  });
+
+  async function preToolUse(root: string, command: string): Promise<string> {
+    const out: string[] = [];
+    await answerKnowledgeHook(
+      {
+        event: "PreToolUse",
+        providerSessionId: SESSION,
+        toolName: "Bash",
+        toolInput: { command },
+        toolUseId: null,
+        workingDirectory: root,
+      },
+      "claude",
+      { cwd: root, stdout: (line) => out.push(line) },
+      at,
+    );
+    return out.join("");
+  }
+
+  it.each([
+    ["git add docs/guide.md && git commit -q -m 'docs: edit'"],
+    ["git commit -q -am 'docs: edit'"],
+    ["git commit -q docs/guide.md -m 'docs: edit'"],
+  ])("offers a commit that stages in the same command: %s", async (command) => {
+    const { root, proposalId } = await checkoutWithProposal();
+    await writeFile(join(root, "docs/guide.md"), STAGED);
+    const before = await preToolUse(root, command);
+    execFileSync("sh", ["-c", command], {
+      cwd: root,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "T",
+        GIT_AUTHOR_EMAIL: "t@lervo.invalid",
+        GIT_COMMITTER_NAME: "T",
+        GIT_COMMITTER_EMAIL: "t@lervo.invalid",
+      },
+    });
+    const stop = await gateStop(
+      { providerSessionId: SESSION, providerTurnId: null },
+      "claude",
+      { evidenceRoot: root, executionRoot: root },
+      null,
+    );
+    // Nothing was staged before the command; the branch's commit touches the document after it.
+    expect(`${before}\n${stop.blockReason ?? ""}`).toContain(proposalId);
+    expect(stop.blockReason).toContain(proposalId);
+  });
+
+  it("carries a proposal Prettier would reformat through apply, format:check, and settling", async () => {
+    // Prettier writes `-` bullets with one space; Lervo reviewed these bytes as they are.
+    const unformatted = "# Guide\n\n*  First line, normalized.\n\nSecond line.\n";
+    const { root, proposalId } = await checkoutWithProposal(unformatted);
+    expect(await prettier.check(unformatted, { parser: "markdown" })).toBe(false);
+    // As after the cleanup: store authority, and the guide frozen in a schema 1 block.
+    const policy = join(root, ".lervo/knowledge/policy.yaml");
+    await writeFile(policy, withPolicyKnowledgeAuthority(await readFile(policy, "utf8"), "store"));
+    const schema1 =
+      "node_modules/\n# lervo:begin knowledge-format-frozen schema=1\n/docs/guide.md\n# lervo:end knowledge-format-frozen\n";
+    await writeFile(join(root, ".prettierignore"), schema1);
+    git(root, "commit", "--quiet", "-am", "chore: knowledge store cleanup");
+    land(root);
+    expect(await runKnowledgeProposal(["apply", proposalId], io(root).value)).toBe(0);
+    expect(await readFile(join(root, "docs/guide.md"), "utf8")).toBe(unformatted);
+    // The line stays, with the applied bytes' hash: format:check passes and Prettier skips it.
+    expect(
+      knowledgeFrozenListEntries(await readFile(join(root, ".prettierignore"), "utf8")),
+    ).toEqual([{ path: "docs/guide.md", contentHash: sha256(unformatted) }]);
+    expect(
+      await frozenFormatListProblems(
+        root,
+        async () => ["docs/guide.md", ".prettierignore"],
+        async () => ["docs/guide.md"],
+      ),
+    ).toEqual([]);
+    expect(
+      (
+        await prettier.getFileInfo(join(root, "docs/guide.md"), {
+          ignorePath: join(root, ".prettierignore"),
+        })
+      ).ignored,
+    ).toBe(true);
+    git(root, "commit", "--quiet", "-am", "docs: apply the stored proposal");
+    const commit = land(root);
+    // The committed bytes are the proposal's own, so it settles as applied.
+    expect(await offer(root)).toEqual({ status: "none" });
+    expect(await proposalEvents(root)).toEqual([
+      expect.objectContaining({ proposalId, state: "applied", commitSha: commit }),
+    ]);
+  });
+
+  it("keeps a tool call the reading could not classify unchecked, never passed", async () => {
+    const { root } = await checkoutWithProposal();
+    const classify = vi.spyOn(claudeKnowledge, "toolCalls").mockImplementation(() => {
+      throw new Error("unclassifiable");
+    });
+    try {
+      expect(await preToolUse(root, "git commit -q -am 'docs: edit'")).toContain(
+        "tool_call_unclassified",
+      );
+    } finally {
+      classify.mockRestore();
+    }
+    expect((await readKnowledgeProposalAttention(root, root, at)).unchecked).toMatchObject({
+      reason: "tool_call_unclassified",
+      count: 1,
+    });
   });
 });

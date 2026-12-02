@@ -415,6 +415,7 @@ export {
 export * from "./agent-memory.js";
 export {
   agedDocumentProposals,
+  committedDocuments,
   declineDocumentProposal,
   documentProposalOffered,
   inspectDocumentProposals,

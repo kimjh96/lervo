@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { knowledgeStoreDirectory } from "@lervo/project-storage";
 import {
   KNOWLEDGE_LIFECYCLE_BASELINE_ITEM_ID,
+  knowledgeFrozenListEntries,
   knowledgeFrozenListPaths,
   sha256,
 } from "@lervo/repository-knowledge";
@@ -216,8 +217,9 @@ describe("knowledge store migration", () => {
     expect(remoteFile(remote, branch, ".lervo/knowledge/policy.yaml")).toContain(
       "knowledge:\n  authority: store\n",
     );
-    expect(knowledgeFrozenListPaths(remoteFile(remote, branch, ".prettierignore")!)).toEqual([
-      "docs/reviewed.md",
+    // Schema 2: each listed path with the hash of the bytes the cleanup leaves it.
+    expect(knowledgeFrozenListEntries(remoteFile(remote, branch, ".prettierignore")!)).toEqual([
+      { path: "docs/reviewed.md", contentHash: sha256("# Reviewed\n") },
     ]);
     expect(remoteFile(remote, branch, "docs/guide.md")).toBe(
       `See the rule (\`lervo:owner_rule/${ruleId}\`, "Keep replies short").\n`,

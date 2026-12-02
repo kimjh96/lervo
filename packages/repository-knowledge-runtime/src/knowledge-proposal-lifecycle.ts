@@ -18,7 +18,7 @@ import {
   writeKnowledge,
 } from "./knowledge-store.js";
 import { knowledgeStoreEventId } from "./knowledge-store-event-identity.js";
-import { committedFiles, revision } from "./knowledge-store-view-git.js";
+import { committedFiles, revision, viewGit } from "./knowledge-store-view-git.js";
 
 /** A proposal left unapplied this long raises `knowledge_proposal_aged` (delivery.md). */
 export const KNOWLEDGE_PROPOSAL_AGE_MS = 7 * 24 * 60 * 60_000;
@@ -47,32 +47,55 @@ function storedAt(ledger: KnowledgeStoreLedger, itemId: string): string {
   );
 }
 
-/** The bytes `paths` hold at the checkout's HEAD; an absent path, or no HEAD, is missing. */
+/**
+ * The branch a proposal's pull request lands on: the default branch the checkout's `origin` names,
+ * or `HEAD` in a checkout with no remote default, whose own history is its base. A proposal is
+ * pending while this branch still holds its base, and settled once this branch holds its bytes, so
+ * a pull request abandoned before it lands takes no proposal with it.
+ */
+export async function documentProposalBaseRef(checkoutRoot: string): Promise<string> {
+  const named = await viewGit(
+    checkoutRoot,
+    ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    "base",
+  ).then(
+    (output) => output.toString("utf8").trim(),
+    () => "",
+  );
+  return named !== "" && (await revision(checkoutRoot, named)) !== null ? named : "HEAD";
+}
+
+/** The bytes `paths` hold at `ref`; an absent path, or a ref that names no commit, is missing. */
 export async function committedDocuments(
   checkoutRoot: string,
   paths: readonly string[],
+  ref = "HEAD",
 ): Promise<Map<string, Buffer>> {
-  const head = await revision(checkoutRoot, "HEAD");
-  return head === null ? new Map() : committedFiles(checkoutRoot, head, [...new Set(paths)]);
+  const commit = await revision(checkoutRoot, ref);
+  return commit === null ? new Map() : committedFiles(checkoutRoot, commit, [...new Set(paths)]);
 }
 
 /**
  * Every proposal the store holds, with whether it is pending in the checkout at `checkoutRoot`:
- * its committed bytes are the proposal's base.
+ * its base branch's bytes (`committedHash`) are the proposal's base.
  */
 export async function inspectDocumentProposals(
   storage: KnowledgeStoreStorage,
   checkoutRoot: string,
 ): Promise<{
+  baseRef: string;
   proposals: (TimedDocumentProposal & { pending: boolean; committedHash: string | null })[];
 }> {
   const ledger = readKnowledgeStore(storage);
   const proposals = await readDocumentProposals(storage, ledger);
+  const baseRef = await documentProposalBaseRef(checkoutRoot);
   const committed = await committedDocuments(
     checkoutRoot,
     proposals.map((proposal) => proposal.path),
+    baseRef,
   );
   return {
+    baseRef,
     proposals: proposals.map((proposal) => {
       const bytes = committed.get(proposal.path);
       const committedHash = bytes === undefined ? null : sha256(bytes);

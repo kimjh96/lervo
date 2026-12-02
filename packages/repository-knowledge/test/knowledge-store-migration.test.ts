@@ -5,6 +5,7 @@ import {
   KNOWLEDGE_LIFECYCLE_BASELINE_ITEM_ID,
   KNOWLEDGE_STORE_MIGRATION_BATCH,
   knowledgeFormatFrozenPaths,
+  knowledgeFrozenListEntries,
   knowledgeFrozenListPaths,
   knowledgeInboundLinks,
   knowledgeSkillItemId,
@@ -21,6 +22,7 @@ import {
   sha256,
   checkKnowledgeStoreMigration,
   withKnowledgeFrozenList,
+  withKnowledgeFrozenListHash,
   withPolicyKnowledgeAuthority,
   type KnowledgeStoreMigrationPlanBody,
 } from "../src/index.js";
@@ -265,6 +267,40 @@ describe("knowledge store cleanup content", () => {
     expect(knowledgeFrozenListPaths(shrunk)).toEqual(["AGENTS.md"]);
     expect(shrunk.startsWith("node_modules/\n")).toBe(true);
     expect(knowledgeFrozenListPaths("node_modules/\n")).toBeNull();
+  });
+
+  it("reads schema 1, writes schema 2 hashes, and updates one path's hash in place", () => {
+    const schema1 = [
+      "node_modules/",
+      "# lervo:begin knowledge-format-frozen schema=1",
+      "/AGENTS.md",
+      "/docs/a.md",
+      "# lervo:end knowledge-format-frozen",
+      "",
+    ].join("\n");
+    expect(knowledgeFrozenListEntries(schema1)).toEqual([
+      { path: "AGENTS.md", contentHash: null },
+      { path: "docs/a.md", contentHash: null },
+    ]);
+    const hash = sha256("*  not formatted\n");
+    // Updating one path keeps every line, upgrades the block to schema 2, and records that hash.
+    const updated = withKnowledgeFrozenListHash(schema1, "docs/a.md", hash)!;
+    expect(updated).toContain("# lervo:begin knowledge-format-frozen schema=2");
+    expect(updated).toContain(`# ${hash}\n/docs/a.md\n`);
+    expect(knowledgeFrozenListEntries(updated)).toEqual([
+      { path: "AGENTS.md", contentHash: null },
+      { path: "docs/a.md", contentHash: hash },
+    ]);
+    expect(updated.startsWith("node_modules/\n")).toBe(true);
+    // A path no block lists has nothing to keep frozen.
+    expect(withKnowledgeFrozenListHash(schema1, "docs/b.md", hash)).toBeNull();
+    expect(withKnowledgeFrozenListHash("node_modules/\n", "docs/a.md", hash)).toBeNull();
+    // A hash line belongs only to the path directly below it.
+    const written = withKnowledgeFrozenList("", [{ path: "docs/a.md", contentHash: hash }, "b.md"]);
+    expect(knowledgeFrozenListEntries(written)).toEqual([
+      { path: "docs/a.md", contentHash: hash },
+      { path: "b.md", contentHash: null },
+    ]);
   });
 });
 

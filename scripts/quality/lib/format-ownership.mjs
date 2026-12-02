@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
@@ -6,9 +7,14 @@ import { parse } from "yaml";
 const normalizationRoot = ".lervo/knowledge/document-normalizations";
 const policyPath = ".lervo/knowledge/policy.yaml";
 const prettierIgnore = ".prettierignore";
-// The Lervo-managed block the knowledge store cleanup writes (migration.md "Prettier").
-const frozenBegin = "# lervo:begin knowledge-format-frozen schema=1";
+// The Lervo-managed block the knowledge store cleanup writes (migration.md "Prettier"). Schema 2
+// may record a path's content hash on the comment line above it; schema 1 records none.
+const frozenBegins = [
+  "# lervo:begin knowledge-format-frozen schema=2",
+  "# lervo:begin knowledge-format-frozen schema=1",
+];
 const frozenEnd = "# lervo:end knowledge-format-frozen";
+const frozenHash = /^# (sha256:[a-f0-9]{64})$/u;
 const documentManifestRoot = ".lervo/documents";
 const legacyDocumentRegistry = ".lervo/documents.yaml";
 
@@ -68,16 +74,42 @@ export async function frozenFormatPaths(repositoryRoot) {
   return frozenFormatPathsIn(text);
 }
 
-/** The paths a `.prettierignore` text's frozen-list block lists, or null when it has none. */
-export function frozenFormatPathsIn(text) {
+/**
+ * The entries a `.prettierignore` text's frozen-list block lists, `{ path, contentHash }` with the
+ * schema 2 hash above the path or null, or null when it has no block.
+ */
+export function frozenFormatEntriesIn(text) {
   const lines = text.split("\n");
-  const begin = lines.indexOf(frozenBegin);
+  const begin = lines.findIndex((line) => frozenBegins.includes(line));
   const end = lines.indexOf(frozenEnd);
   if (begin < 0 || end < begin) return null;
-  return lines
-    .slice(begin + 1, end)
-    .filter((line) => line !== "" && !line.startsWith("#"))
-    .map((line) => line.replace(/^\//u, ""));
+  const entries = [];
+  let hash = null;
+  for (const line of lines.slice(begin + 1, end)) {
+    const recorded = frozenHash.exec(line);
+    if (recorded !== null) hash = recorded[1];
+    else if (line !== "" && !line.startsWith("#")) {
+      entries.push({ path: line.replace(/^\//u, ""), contentHash: hash });
+      hash = null;
+    } else hash = null;
+  }
+  return entries;
+}
+
+/** The paths a `.prettierignore` text's frozen-list block lists, or null when it has none. */
+export function frozenFormatPathsIn(text) {
+  return frozenFormatEntriesIn(text)?.map((entry) => entry.path) ?? null;
+}
+
+async function contentHash(path) {
+  try {
+    return `sha256:${createHash("sha256")
+      .update(await readFile(path))
+      .digest("hex")}`;
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 /**
@@ -87,7 +119,8 @@ export function frozenFormatPathsIn(text) {
  * `baseFrozenPaths` reads the list at that base, or null when the base has no block. The change
  * that writes the list, the cleanup pull request, is its snapshot: what it changes, such as the
  * documents whose inbound links it rewrites, is listed as it leaves them, so only a path the base
- * already listed must leave the list when it changes.
+ * already listed must leave the list when it changes. A changed path whose schema 2 hash names its
+ * current bytes stays: `lervo knowledge proposal apply` records the hash of what it wrote.
  */
 export async function frozenFormatListProblems(
   repositoryRoot,
@@ -95,17 +128,27 @@ export async function frozenFormatListProblems(
   baseFrozenPaths = () => frozenFormatPaths(repositoryRoot),
 ) {
   if ((await repositoryKnowledgeAuthority(repositoryRoot)) !== "store") return [];
-  const frozen = await frozenFormatPaths(repositoryRoot);
-  if (frozen === null) return [`${prettierIgnore} has no ${frozenBegin} block.`];
+  const text = await readFile(resolve(repositoryRoot, prettierIgnore), "utf8").catch((error) => {
+    if (error?.code === "ENOENT") return "";
+    throw error;
+  });
+  const entries = frozenFormatEntriesIn(text);
+  if (entries === null) return [`${prettierIgnore} has no ${frozenBegins[0]} block.`];
   const changed = new Set(await changedPaths());
   const base = await baseFrozenPaths();
   const listedAtBase = base === null ? new Set() : new Set(base);
   const problems = [];
-  for (const path of frozen) {
+  for (const { path, contentHash: recorded } of entries) {
     if (base !== null && !listedAtBase.has(path))
       problems.push(`${path} was added to the frozen list, which only shrinks; delete its line.`);
-    else if (listedAtBase.has(path) && changed.has(path))
-      problems.push(`${path} changed but is still in the frozen list; delete its line.`);
+    else if (
+      listedAtBase.has(path) &&
+      changed.has(path) &&
+      (recorded === null || recorded !== (await contentHash(resolve(repositoryRoot, path))))
+    )
+      problems.push(
+        `${path} changed but is still in the frozen list; delete its line, or record its new bytes' hash above it.`,
+      );
     else if (
       !(await lstat(resolve(repositoryRoot, path)).then(
         () => true,

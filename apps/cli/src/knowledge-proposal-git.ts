@@ -1,7 +1,7 @@
 // The Git boundary of document proposals at the commit gate, at Stop, and in `lervo knowledge
-// proposal`: what a session staged, the bytes it staged, the commit that last changed a path, and
-// a three-way merge of a proposal's base, the session's bytes, and the proposal. It reads the
-// checkout and writes only temporary files outside it.
+// proposal`: what a session's branch and index change, the bytes it staged, the commit that last
+// changed a path, and a three-way merge of a proposal's base, the session's bytes, and the
+// proposal. It reads the checkout and writes only temporary files outside it.
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -47,9 +47,29 @@ export async function stagedBytes(root: string, path: string): Promise<Buffer | 
   return (await git(root, ["show", `:${path}`])).stdout;
 }
 
-/** The commit at HEAD that last changed `path`, or `null` when none did. */
-export async function lastCommitOf(root: string, path: string): Promise<string | null> {
-  const found = (await git(root, ["log", "-n", "1", "--format=%H", "--", path])).stdout
+/**
+ * The paths the branch at HEAD changed since its merge base with `baseRef`: what its pull request
+ * touches, committed in any form (`git add X && git commit`, `git commit -a`, `git commit X`).
+ * None when HEAD is the base itself.
+ */
+export async function branchChangedPaths(root: string, baseRef: string): Promise<string[]> {
+  if (baseRef === "HEAD") return [];
+  const mergeBase = (await git(root, ["merge-base", "HEAD", baseRef])).stdout
+    .toString("utf8")
+    .trim();
+  return (await git(root, ["diff", "--name-only", "-z", "--no-renames", mergeBase, "HEAD"])).stdout
+    .toString("utf8")
+    .split("\0")
+    .filter(Boolean);
+}
+
+/** The commit on `ref` that last changed `path`, or `null` when none did. */
+export async function lastCommitOf(
+  root: string,
+  path: string,
+  ref = "HEAD",
+): Promise<string | null> {
+  const found = (await git(root, ["log", "-n", "1", "--format=%H", ref, "--", path])).stdout
     .toString("utf8")
     .trim();
   return /^[0-9a-f]{40}$/u.test(found) ? found : null;

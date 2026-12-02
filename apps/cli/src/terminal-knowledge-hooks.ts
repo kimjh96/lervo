@@ -19,8 +19,7 @@ import {
 } from "./terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { uncheckedProposalText } from "./knowledge-proposal-offer.js";
-import { proposalContextAtCommit, proposalGateWithin } from "./terminal-proposal-gate.js";
+import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 
 /**
@@ -68,10 +67,11 @@ async function knowledgeHookAnswer(
   const deadline = performance.now() + KNOWLEDGE_HOOK_BUDGET_MS;
   // Classified before the deadline starts, so a gate that cannot finish knows what it let run.
   let calls: TerminalKnowledgeCall[] = [];
+  let classified = true;
   try {
     calls = reading.toolCalls(input.toolName, input.toolInput, workingDirectory);
   } catch {
-    calls = [];
+    classified = false;
   }
   const answer = await withinTerminalDeadline(deadline, async () => {
     const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
@@ -104,20 +104,13 @@ async function knowledgeHookAnswer(
   }).catch(() => null);
   if (answer?.decision === "deny") return reading.denyAnswer(answer.text);
   // ADR-0687: a commit the gates above let run is offered the proposals it touches, in this order.
-  const commit = calls.some((call) => call.kind === "action" && call.action === "commit");
-  const roots = commit ? await resolveTerminalRoots(workingDirectory).catch(() => null) : null;
-  const proposals = !commit
-    ? null
-    : roots === null
-      ? uncheckedProposalText("checkout_roots_unresolved")
-      : proposalContextAtCommit(
-          await proposalGateWithin(deadline, {
-            ...roots,
-            provider,
-            providerSessionId: input.providerSessionId,
-            now,
-          }),
-        );
+  const proposals = await proposalContextBeforeTool({
+    workingDirectory,
+    provider,
+    providerSessionId: input.providerSessionId,
+    calls: classified ? calls : "unclassified",
+    now,
+  });
   const context = [answer?.decision === "context" ? answer.text : null, proposals].filter(
     (text): text is string => text !== null && text !== "",
   );

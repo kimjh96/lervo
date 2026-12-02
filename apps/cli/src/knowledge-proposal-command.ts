@@ -1,16 +1,17 @@
 // `lervo knowledge proposal list|apply|decline` (ADR-0687, delivery.md "Proposals for repository
 // documents"): what an agent does with a proposal the commit gate or `Stop` offered. `apply` writes
 // the three-way merge into the working tree for the agent to commit as its own separate commit, and
-// drops the document's frozen-list line in the same change; `decline` records the reason.
+// keeps the frozen list true in the same change; `decline` records the reason.
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  knowledgeFrozenListPaths,
+  knowledgeFrozenListEntries,
   sha256,
   withKnowledgeFrozenList,
+  withKnowledgeFrozenListHash,
 } from "@lervo/repository-knowledge";
 import {
   agedDocumentProposals,
@@ -90,16 +91,25 @@ async function workingBytes(root: string, path: string): Promise<Buffer | null> 
 }
 
 /**
- * `.prettierignore` without `path`'s frozen-list line, or `null` when it needs no change: no
- * block, or a line that is already gone, which counts as removed.
+ * `.prettierignore` after `path` changed to `bytes` (`null`: deleted), or `null` when no block lists
+ * it. A rewritten path keeps its line with the new bytes' hash (schema 2), so Prettier keeps
+ * ignoring bytes Lervo reviewed and the committed bytes still match the proposal. Formatting here
+ * would tie apply to each repository's Prettier version and configuration. A deleted path leaves
+ * the list, because a listed path must exist. A line already gone counts as removed.
  */
-function withoutFrozenLine(prettierignore: string, path: string): string | null {
-  const listed = knowledgeFrozenListPaths(prettierignore);
-  if (listed === null || !listed.includes(path)) return null;
-  return withKnowledgeFrozenList(
-    prettierignore,
-    listed.filter((entry) => entry !== path),
-  );
+function frozenListAfter(
+  prettierignore: string,
+  path: string,
+  bytes: Buffer | null,
+): string | null {
+  const entries = knowledgeFrozenListEntries(prettierignore);
+  if (entries === null || !entries.some((entry) => entry.path === path)) return null;
+  return bytes === null
+    ? withKnowledgeFrozenList(
+        prettierignore,
+        entries.filter((entry) => entry.path !== path),
+      )
+    : withKnowledgeFrozenListHash(prettierignore, path, sha256(bytes));
 }
 
 async function apply(input: ProposalCommandInput, id: string | undefined, now: Date) {
@@ -124,10 +134,10 @@ async function apply(input: ProposalCommandInput, id: string | undefined, now: D
   const target = resolve(input.executionRoot, proposal.path);
   if (merge.bytes === null) await rm(target, { force: true });
   else await writeFile(target, merge.bytes);
-  // A pull request that applies a proposal also deletes the path's frozen-list line.
+  // The same change keeps the frozen list true: the new bytes' hash, or the line gone.
   const ignorePath = resolve(input.executionRoot, ".prettierignore");
   const ignore = await readFile(ignorePath, "utf8").catch(() => null);
-  const frozen = ignore === null ? null : withoutFrozenLine(ignore, proposal.path);
+  const frozen = ignore === null ? null : frozenListAfter(ignore, proposal.path, merge.bytes);
   if (frozen !== null) await writeFile(ignorePath, frozen);
   await updateProposalGateState(input.evidenceRoot, (state) => ({
     ...state,
@@ -145,7 +155,7 @@ async function apply(input: ProposalCommandInput, id: string | undefined, now: D
   return {
     proposalId: proposal.proposalId,
     path: proposal.path,
-    frozenLineRemoved: frozen !== null,
+    frozenListUpdated: frozen !== null,
   };
 }
 
@@ -229,7 +239,7 @@ export async function runKnowledgeProposal(
       io.stdout(`Declined ${result.proposalId} (${result.path}): ${result.declined}.\n`);
     else
       io.stdout(
-        `Wrote ${result.path} from ${result.proposalId}${result.frozenLineRemoved ? " and removed its frozen-list line" : ""}. Commit it as its own commit; the next Lervo gate records it as applied.\n`,
+        `Wrote ${result.path} from ${result.proposalId}${result.frozenListUpdated ? " and updated its frozen-list entry" : ""}. Commit it as its own commit; the next Lervo gate records it as applied.\n`,
       );
     return 0;
   } catch (error) {

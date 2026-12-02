@@ -1,11 +1,16 @@
 // Offering stored document proposals (ADR-0687, delivery.md "Proposals for repository
-// documents"). At the commit gate and at `Stop`, an agent session whose staged change includes a
-// document with a pending proposal is offered it once, merged three ways with what it staged, and
-// a commit that landed a proposal settles it as `applied`. A check that cannot finish says so and
-// is kept as Lervo debt; it never passes as checked (rule_71ba2fb3).
+// documents"). At the commit gate and at `Stop`, an agent session whose branch or index touches a
+// document with a proposal pending on the base branch is offered it once, merged three ways with
+// what it holds, and a commit that brought a proposal to the base branch settles it as `applied`.
+// A check that cannot finish says so and is kept as Lervo debt; it never passes (rule_71ba2fb3).
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeAuthority, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
+  knowledgeAuthority,
+  sha256,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
+import {
+  committedDocuments,
   inspectDocumentProposals,
   knowledgeStoreWritable,
   readDocumentProposalContent,
@@ -18,6 +23,7 @@ import {
 
 import { providerSessionDigest } from "./hosted-session-events.js";
 import {
+  branchChangedPaths,
   lastCommitOf,
   mergeThreeWays,
   stagedBytes,
@@ -70,13 +76,16 @@ export function uncheckedProposalText(reason: string): string {
 }
 
 /**
- * Settles proposals a commit at HEAD applied: by hand, once the committed bytes equal the
- * proposal, or through `apply`, once they equal the merge it wrote. Returns those settled.
+ * Settles proposals a commit on the base branch applied: by hand, once the base branch's bytes
+ * equal the proposal, or through `apply`, once they equal the merge it wrote. A commit only on a
+ * pull request's branch settles nothing, so a pull request abandoned before it lands leaves the
+ * proposal in the store. Returns those settled.
  */
 async function settleApplied(input: {
   storage: KnowledgeStoreStorage;
   evidenceRoot: string;
   executionRoot: string;
+  baseRef: string;
   proposals: readonly (TimedDocumentProposal & { committedHash: string | null })[];
   sessionDigest: string;
   now: Date;
@@ -92,7 +101,7 @@ async function settleApplied(input: {
       proposal.committedHash === proposal.contentHash ||
       (application !== undefined && proposal.committedHash === application.appliedHash);
     if (!applied) continue;
-    const commitSha = await lastCommitOf(input.executionRoot, proposal.path);
+    const commitSha = await lastCommitOf(input.executionRoot, proposal.path, input.baseRef);
     if (commitSha === null) continue;
     await settleAppliedDocumentProposal(input.storage, {
       proposal,
@@ -158,12 +167,38 @@ async function offerWithStore(input: {
   // Recording what the gate did needs the store's writer; without it nothing may pass as checked.
   if (!knowledgeStoreWritable(storage))
     throw new UncheckedProposalCheck("knowledge_writer_upgrade_pending");
-  const { proposals } = await inspectDocumentProposals(storage, input.executionRoot);
-  const settled = await settleApplied({ ...input, proposals });
-  const staged = new Set(await stagedPaths(input.executionRoot));
+  const { baseRef, proposals } = await inspectDocumentProposals(storage, input.executionRoot);
+  const settled = await settleApplied({ ...input, baseRef, proposals });
+  // What the pull request touches: the branch's changes since its base, in whatever commit form
+  // they were made, and what is staged now.
+  const touched = new Set([
+    ...(await branchChangedPaths(input.executionRoot, baseRef)),
+    ...(await stagedPaths(input.executionRoot)),
+  ]);
+  const candidates = proposals.filter(
+    (proposal) =>
+      proposal.pending && !settled.includes(proposal.itemId) && touched.has(proposal.path),
+  );
+  // A proposal the branch already holds, as itself or as the merge `apply` wrote, is applied there
+  // and only waits for its pull request to land, so it is not offered again.
+  const onBranch = await committedDocuments(
+    input.executionRoot,
+    candidates.map((proposal) => proposal.path),
+  );
+  const applications = (await readProposalGateState(input.evidenceRoot)).applications;
   const offers: { proposal: TimedDocumentProposal; merge: ThreeWayMerge }[] = [];
-  for (const proposal of proposals) {
-    if (!proposal.pending || settled.includes(proposal.itemId) || !staged.has(proposal.path))
+  for (const proposal of candidates) {
+    const bytes = onBranch.get(proposal.path);
+    const branchHash = bytes === undefined ? null : sha256(bytes);
+    if (
+      branchHash === proposal.contentHash ||
+      applications.some(
+        (item) =>
+          item.itemId === proposal.itemId &&
+          item.itemContentHash === proposal.itemContentHash &&
+          item.appliedHash === branchHash,
+      )
+    )
       continue;
     if (documentProposalOffered(storage, proposal, input.sessionDigest)) continue;
     offers.push({ proposal, merge: await merged(storage, input.executionRoot, proposal) });

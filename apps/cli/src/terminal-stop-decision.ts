@@ -10,7 +10,7 @@ import type { TerminalStageObservationPort } from "./terminal-stage-observation.
 import { stopAnswer } from "./terminal-stop-answer.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import {
-  PROPOSAL_GATE_STOP_MS,
+  PROPOSAL_GATE_MS,
   proposalGateWithin,
   proposalStopAnswer,
 } from "./terminal-proposal-gate.js";
@@ -58,7 +58,7 @@ export async function gateStop(
   if (reasons.length > 0) return { blockReason: reasons.join("\n\n"), systemMessage: null };
   // ADR-0687: a turn the other gates let end is offered the proposals its staged change touches.
   const now = new Date();
-  const proposals = await proposalGateWithin(performance.now() + PROPOSAL_GATE_STOP_MS, {
+  const proposals = await proposalGateWithin(performance.now() + PROPOSAL_GATE_MS, {
     ...roots,
     provider,
     providerSessionId: input.providerSessionId,
