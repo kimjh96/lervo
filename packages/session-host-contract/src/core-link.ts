@@ -18,6 +18,7 @@ import { choiceAnswersSchema } from "./choices.js";
 import {
   backgroundCountsSchema,
   decoderDecodedResponseSchema,
+  roomDeliverySchema,
 } from "./core-link-decoder-answer.js";
 
 const requestIdSchema = { type: "integer", minimum: 1 } as const;
@@ -199,6 +200,13 @@ export const sessionExitedRequestSchema = request(
 export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes.watch", {}, []);
 
 /**
+ * Asks the core to send, from now on, each turn it starts by itself: a `core.turns` message with no
+ * `id` (ADR-0700). The session host sends it only to a core that advertises `turns.watch`, once per
+ * resident process, so an older session host never receives a message it cannot validate.
+ */
+export const turnsWatchRequestSchema = request("TurnsWatchRequest", "turns.watch", {}, []);
+
+/**
  * Core-link requests and request fields beyond the base ones that a core advertises in
  * `workspace.list`'s `commands`, beside its application commands, so a session host sends them
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
@@ -222,6 +230,7 @@ export const advertisedCoreRequestNames = [
   "decoder.questions",
   "decoder.peer_origin",
   "changes.watch",
+  "turns.watch",
   "room.running",
   "room.interrupted",
   "session.background",
@@ -234,6 +243,7 @@ export const coreLinkRequestSchemas = [
   transcriptReadRequestSchema,
   sessionExitedRequestSchema,
   changesWatchRequestSchema,
+  turnsWatchRequestSchema,
   decoderOpenRequestSchema,
   decoderSendRequestSchema,
   decoderInterruptRequestSchema,
@@ -360,12 +370,29 @@ export const coreChangedMessageSchema = {
   },
 } as const;
 
+/**
+ * Turns the core starts by itself, for a session host that asked with `turns.watch`. Each is
+ * performed as one a decoder's answer carries. A `deliveryId` the session host already has, waiting
+ * or written, is the same turn and is not performed again.
+ */
+export const coreTurnsMessageSchema = {
+  title: "CoreTurnsMessage",
+  type: "object",
+  additionalProperties: false,
+  required: ["kind", "deliveries"],
+  properties: {
+    kind: { type: "string", enum: ["core.turns"] },
+    deliveries: { type: "array", minItems: 1, maxItems: 16, items: roomDeliverySchema },
+  },
+} as const;
+
 export const coreLinkResponseSchemas = [
   coreResultResponseSchema,
   coreFailedResponseSchema,
   decoderDecodedResponseSchema,
   transcriptPageResponseSchema,
   coreChangedMessageSchema,
+  coreTurnsMessageSchema,
 ] as const;
 
 export const coreLinkResponseSchema = {
