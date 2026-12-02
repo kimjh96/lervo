@@ -414,3 +414,19 @@ export {
   writePrivateTextFile,
 } from "./private-state-file.js";
 export * from "./agent-memory.js";
+export {
+  agedDocumentProposals,
+  committedDocuments,
+  declineDocumentProposal,
+  documentProposalOffered,
+  inspectDocumentProposals,
+  KNOWLEDGE_PROPOSAL_AGE_MS,
+  recordDocumentProposalOffered,
+  settleAppliedDocumentProposal,
+  type DocumentProposalDeclineReason,
+  type TimedDocumentProposal,
+} from "./knowledge-proposal-lifecycle.js";
+export {
+  readDocumentProposalContent,
+  type StoredDocumentProposal,
+} from "./knowledge-store-document-proposal.js";

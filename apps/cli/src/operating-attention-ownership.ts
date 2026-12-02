@@ -4,6 +4,7 @@ import type {
 } from "@lervo/application-contract";
 
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
+import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { exchangeHeldStep } from "./room-exchange-attention.js";
 
 const ATTENTION = "lervo application attention --json";
@@ -96,6 +97,10 @@ export function attributeOperatingAttention(
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
+      break;
+    case "knowledge_proposal_aged":
+    case "knowledge_proposal_unchecked":
+      ({ actor, waitingSince, recommendation, inspectCommand } = knowledgeProposalStep(item));
       break;
     // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
     case "git_hook_skipped_user_owned":

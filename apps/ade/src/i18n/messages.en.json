@@ -1047,6 +1047,10 @@
     "defaultMessage": "Checked the owner's rules before a commit or push",
     "description": "What Lervo did when its Git hook ran `lervo knowledge gate` before a commit or push, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.proposal": {
+    "defaultMessage": "Worked on a stored document proposal",
+    "description": "What Lervo did when the agent ran `lervo knowledge proposal` to list, apply, or decline a stored document proposal, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.query": {
     "defaultMessage": "{hasSubject, select, yes {Searched for “{subject}”} other {Searched the repository's knowledge}}",
     "description": "What Lervo did when the agent ran `lervo knowledge query`, as a quiet line in the conversation. {subject} is the call's first quoted argument; {hasSubject} is yes when it has one."

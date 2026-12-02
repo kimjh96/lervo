@@ -9,6 +9,11 @@ import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.j
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import {
+  PROPOSAL_GATE_MS,
+  proposalGateWithin,
+  proposalStopAnswer,
+} from "./terminal-proposal-gate.js";
 import type { CliIo } from "./types.js";
 
 /**
@@ -31,7 +36,8 @@ export async function answerStopWithoutContext(
 
 /**
  * The `Stop` gate on the agent's commitments (ADR-0696 part 1), joined with the conversation's
- * reconciliation: either one's block refuses the turn, and both reasons are given.
+ * reconciliation: either one's block refuses the turn, and both reasons are given. A turn they let
+ * end then meets the proposal gate (ADR-0687), in that fixed order (terminal-proposal-gate.ts).
  */
 export async function gateStop(
   input: { readonly providerSessionId: string; readonly providerTurnId: string | null },
@@ -49,10 +55,16 @@ export async function gateStop(
     now: new Date(),
   });
   const reasons = [conversationBlockReason, gate.blockReason].filter((reason) => reason !== null);
-  return {
-    blockReason: reasons.length === 0 ? null : reasons.join("\n\n"),
-    systemMessage: reasons.length === 0 ? gate.systemMessage : null,
-  };
+  if (reasons.length > 0) return { blockReason: reasons.join("\n\n"), systemMessage: null };
+  // ADR-0687: a turn the other gates let end is offered the proposals its staged change touches.
+  const now = new Date();
+  const proposals = await proposalGateWithin(performance.now() + PROPOSAL_GATE_MS, {
+    ...roots,
+    provider,
+    providerSessionId: input.providerSessionId,
+    now,
+  });
+  return proposalStopAnswer(proposals, gate.systemMessage);
 }
 
 /** A conversation's reconciliation at `Stop`: the block reason, or null to let the turn end. */

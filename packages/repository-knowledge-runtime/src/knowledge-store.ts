@@ -12,6 +12,7 @@ import {
   type KnowledgeWriter,
 } from "@lervo/repository-knowledge";
 
+import * as eventIdentity from "./knowledge-store-event-identity.js";
 import {
   KnowledgeStoreError,
   requireMemoryWritable,
@@ -68,7 +69,7 @@ function draft(
   payload: Record<string, unknown>,
   identity: unknown = payload,
 ): EventDraftV20 | EventDraftV21 {
-  const id = sha256(JSON.stringify([type, identity])).slice(7, 39);
+  const id = eventIdentity.knowledgeStoreEventDigest(type, identity);
   return {
     eventId: `evt_${id}`,
     projectId: storage.manifest.projectId,
@@ -102,12 +103,7 @@ export function appendKnowledgeStoreEvent(
  */
 export function recordKnowledgeStoreEvent(
   storage: KnowledgeStoreStorage,
-  type:
-    | "knowledge.rule.violation_observed"
-    | "knowledge.migration.recorded"
-    | "knowledge.store.merged"
-    | "knowledge.action.checked"
-    | "knowledge.delivery.acknowledged",
+  type: eventIdentity.VersionlessKnowledgeStoreEventType,
   payload: Record<string, unknown>,
   identity: unknown,
 ): string {

@@ -28,6 +28,7 @@ import {
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import { memorySessionLookup } from "./memory-session-agent.js";
 
 /**
@@ -92,10 +93,12 @@ async function knowledgeHookAnswer(
   const workingDirectory = input.workingDirectory ?? cwd;
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
   let calls: TerminalKnowledgeCall[] = [];
+  let classified = true;
   try {
     calls = reading.toolCalls(input.toolName, input.toolInput, workingDirectory);
   } catch {
     calls = [];
+    classified = false;
   }
   let answering = true;
   const answer = await withinTerminalDeadline(performance.now() + budgetMs, async () => {
@@ -138,10 +141,20 @@ async function knowledgeHookAnswer(
   answering = false;
   // The call runs unchecked: each consequential action in it is recorded as `failed_open`.
   if (answer === null) await recordUncheckedActions(workingDirectory, calls, now);
-  if (answer === null || answer.decision === "none") return "{}\n";
-  return answer.decision === "deny"
-    ? reading.denyAnswer(answer.text)
-    : reading.contextAnswer(answer.text);
+  if (answer?.decision === "deny") return reading.denyAnswer(answer.text);
+  // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
+  // that gate, so a refused call is never offered one.
+  const proposals = await proposalContextBeforeTool({
+    workingDirectory,
+    provider,
+    providerSessionId: input.providerSessionId,
+    calls: classified ? calls : "unclassified",
+    now,
+  });
+  const context = [answer?.decision === "context" ? answer.text : null, proposals].filter(
+    (text): text is string => text !== null && text !== "",
+  );
+  return context.length === 0 ? "{}\n" : reading.contextAnswer(context.join("\n\n"));
 }
 
 /**

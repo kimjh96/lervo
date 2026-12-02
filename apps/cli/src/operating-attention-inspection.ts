@@ -11,6 +11,7 @@ import {
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
+import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
@@ -54,6 +55,36 @@ export type InspectOperatingAttention = (
   input: InspectOperatingAttentionInput,
 ) => Promise<OperatingAttentionReportV1>;
 
+/** The knowledge lifecycle's issues: cached, inspected now, or unavailable when neither reads. */
+function readLifecycleAttention(
+  input: InspectOperatingAttentionInput,
+  repositoryRevision: string,
+  checkoutRoot: string,
+) {
+  return (
+    input.cachedSourcesOnly
+      ? readTerminalKnowledgeLifecycleCacheEntry({
+          root: input.repositoryRoot,
+          repositoryRevision,
+          supplementalSources: [],
+        }).then((cached) => {
+          if (cached === null) throw new Error("Lifecycle cache unavailable.");
+          return { issues: cached.issues, knowledgeAdvisories: cached.advisories };
+        })
+      : inspectTerminalLifecycle(input.repositoryRoot, undefined, undefined, checkoutRoot)
+  ).then(
+    (inspection) => ({
+      coverage: input.cachedSourcesOnly ? ("cached" as const) : ("complete" as const),
+      issues: [
+        ...inspection.issues,
+        ...(inspection.knowledgeAdvisories ?? []),
+        ...("serviceAdvisories" in inspection ? (inspection.serviceAdvisories ?? []) : []),
+      ],
+    }),
+    () => ({ coverage: "unavailable" as const, issues: [] }),
+  );
+}
+
 export const inspectOperatingAttention: InspectOperatingAttention = async (input) => {
   const storage = await (input.cachedSourcesOnly ? openReadOnlyProjectStorage : openProjectStorage)(
     input.repositoryRoot,
@@ -83,6 +114,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       commitmentDeliveryFailures,
       agentMemoryUnattributed,
       conversationCleanup,
+      knowledgeProposals,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -94,27 +126,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
         (candidates) => ({ coverage: "complete" as const, candidates }),
         () => ({ coverage: "unavailable" as const, candidates: [] }),
       ),
-      (input.cachedSourcesOnly
-        ? readTerminalKnowledgeLifecycleCacheEntry({
-            root: input.repositoryRoot,
-            repositoryRevision: snapshot.revision,
-            supplementalSources: [],
-          }).then((cached) => {
-            if (cached === null) throw new Error("Lifecycle cache unavailable.");
-            return { issues: cached.issues, knowledgeAdvisories: cached.advisories };
-          })
-        : inspectTerminalLifecycle(input.repositoryRoot, undefined, undefined, checkoutRoot)
-      ).then(
-        (inspection) => ({
-          coverage: input.cachedSourcesOnly ? ("cached" as const) : ("complete" as const),
-          issues: [
-            ...inspection.issues,
-            ...(inspection.knowledgeAdvisories ?? []),
-            ...("serviceAdvisories" in inspection ? (inspection.serviceAdvisories ?? []) : []),
-          ],
-        }),
-        () => ({ coverage: "unavailable" as const, issues: [] }),
-      ),
+      readLifecycleAttention(input, snapshot.revision, checkoutRoot),
       readRepositoryReplicaDivergence(input.repositoryRoot),
       readDocumentFreshnessAttention(input.repositoryRoot, observedAt),
       readInstructionCaptureAttention(input.repositoryRoot),
@@ -140,6 +152,9 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readAllCommitmentDeliveryFailures(input.repositoryRoot).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
+      readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
+        () => null,
+      ),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -187,6 +202,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       instructionCapture,
       knowledgeConvergence: convergence,
       heldEffects,
+      knowledgeProposals,
       staleGitIndexLock: gitIndexLock,
       ...roomRouting,
       unreadableLaunchRecordsGate,

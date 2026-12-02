@@ -25,7 +25,7 @@ Before Sena migrates the first repository, these must be in place, and apply che
 
 - The follow-up to step 4 (plan item `pli_cd614736`). It stores canonicalization and normalization results as proposals, and convergence reads its pending documents from the store. Without it, a repository at `store` authority would stop all convergence, from assessment through lifecycle verification. A stop of unknown length would leave that repository's documents unassessed and stale with no end date, so it is not accepted even as a temporary state.
 - The restore follow-ups `pli_55497a33`, `pli_e8734011`, and `pli_8017f5db`. Whichever lands last sets `KNOWLEDGE_STORE_RESTORE_READY`. Releases are batched, so this gate lives in code. Merge order alone is not enough.
-- The commit-gate offer of stored proposals (plan item `pli_17d6f7f9`). It sets `KNOWLEDGE_STORE_PROPOSAL_OFFERING_READY`, because proposals nobody is offered would stop document updates with no end date.
+- The commit-gate offer of stored proposals (plan item `pli_17d6f7f9`). It set `KNOWLEDGE_STORE_PROPOSAL_OFFERING_READY`, because proposals nobody is offered would stop document updates with no end date ([delivery](delivery.md#proposals-for-repository-documents)).
 - Event writer schema 21 active on the checkout.
 
 ## Documents to update
