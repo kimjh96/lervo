@@ -260,6 +260,87 @@ describe("a result that is being reviewed waits (ADR-0700)", () => {
   });
 });
 
+describe("one turn for what belongs together (ADR-0700)", () => {
+  /** Yuna waits for the owner, so nothing is shown with the record it was given under. */
+  const waiting = () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const works = [room.given(yuna, haru, root), room.given(yuna, juno, root)] as const;
+    room.ask(yuna, root, OWNER);
+    room.end(yuna, root);
+    room.calls();
+    return { room, root, works };
+  };
+
+  it("shows a result with both its reviews, and closes the three", () => {
+    const { room, root, works } = waiting();
+    const [work, other] = works;
+    room.done(haru, work, X);
+    expect(room.calls()).toEqual([`yuna:${work}`]);
+    const reviews = [room.review(yuna, orin, root, work), room.review(yuna, bora, root, work)];
+    room.end(yuna, work);
+    room.calls();
+    room.done(orin, reviews[0]!, X, "approve");
+    expect(room.calls()).toEqual([]);
+    room.done(bora, reviews[1]!, X, "approve");
+    expect(room.calls()).toEqual([`yuna:${work}`]);
+    expect(room.shown(work).map(({ itemId }) => itemId)).toEqual(reviews);
+    room.end(yuna, work);
+    for (const itemId of [work, ...reviews]) expect(room.record(itemId).state).toBe("done");
+    expect(room.record(other).state).toBe("open");
+    expect(room.calls()).toEqual([]);
+  });
+
+  it("calls once for a problem, with the review that found it", () => {
+    const { room, root, works } = waiting();
+    const [work] = works;
+    room.done(haru, work, X);
+    room.calls();
+    const reviews = [room.review(yuna, orin, root, work), room.review(yuna, bora, root, work)];
+    room.end(yuna, work);
+    room.calls();
+    room.done(orin, reviews[0]!, X, "problem");
+    expect(room.calls()).toEqual([`yuna:${work}`]);
+    expect(room.shown(work).map(({ itemId }) => itemId)).toEqual([reviews[0]]);
+    room.end(yuna, work);
+    expect(room.record(reviews[0]!).state).toBe("done");
+    expect(room.calls()).toEqual([]);
+  });
+
+  it("shows two results that came together in one turn, and calls again for one sent back", () => {
+    const { room, works } = waiting();
+    const [one, two] = works;
+    room.done(haru, one, X);
+    room.done(juno, two, Y);
+    const [first, ...more] = room.pending();
+    expect(more).toHaveLength(1);
+    room.deliver(first!);
+    expect(room.shown(one).map(({ itemId }) => itemId)).toEqual([two]);
+    room.send(yuna, two);
+    room.end(yuna, one);
+    expect(room.record(one).state).toBe("done");
+    expect(room.calls()).toEqual([`juno:${two}`]);
+  });
+
+  it("gives a review another agent asked for to that agent", () => {
+    const { room, root, works } = waiting();
+    const [work] = works;
+    room.done(haru, work, X);
+    room.calls();
+    room.end(yuna, work);
+    expect(room.record(work).state).toBe("done");
+    const { room: next, works: again } = waiting();
+    const elsewhere = next.owner(bora);
+    next.done(haru, again[0], X);
+    const review = next.review(bora, orin, elsewhere, again[0]);
+    next.done(orin, review, X, "approve");
+    expect(next.shown(again[0])).toEqual([]);
+    next.end(bora, elsewhere);
+    expect(next.calls()).toContain(`bora:${elsewhere}`);
+    expect(root).not.toBe("");
+  });
+});
+
 describe("stopped work of an agent that is gone (ADR-0700)", () => {
   it("says that it can only be dropped and given anew", () => {
     const room = new Room();
