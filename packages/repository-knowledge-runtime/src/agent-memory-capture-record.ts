@@ -1,6 +1,7 @@
 // What agent memory capture writes (ADR-0693): the entries the independent check agreed with, their
 // references resolved and evidence verified, and the plan items a turn closed.
 import {
+  agentMemorySaidAt,
   parseAgentMemoryRef,
   sha256,
   type AgentMemoryEntry,
@@ -19,6 +20,7 @@ import {
 } from "./agent-memory-refs.js";
 import {
   AgentMemoryError,
+  readAgentMemory,
   recordAgentMemory,
   type AgentMemoryEvidenceCheck,
 } from "./agent-memory-store.js";
@@ -79,11 +81,27 @@ async function entryOf(
           })
         : null,
     level: "agent",
+    turnEndedAt: turn.enqueuedAt,
     recordedAt: now.toISOString(),
   };
 }
 
-/** Writes the agreed proposals; an unverifiable one holds the turn, a refused one is dropped. */
+/** Whether the subject's entry says something later than `turn` did. */
+async function saidLater(
+  tools: CaptureTools,
+  turn: QueuedAgentMemoryTurn,
+  subject: string,
+): Promise<boolean> {
+  const { entries } = await readAgentMemory(tools.store, turn.agentId);
+  const current = entries.find(({ entry }) => entry.subject === subject);
+  return current !== undefined && agentMemorySaidAt(current.entry) > Date.parse(turn.enqueuedAt);
+}
+
+/**
+ * Writes the agreed proposals; an unverifiable one holds the turn, a refused one is dropped. So is
+ * one on a subject whose entry is newer than the turn: turns can wait long, and the agent may have
+ * recorded, finished, or withdrawn it meanwhile.
+ */
 export async function recordAgreed(
   root: string,
   tools: CaptureTools,
@@ -94,6 +112,7 @@ export async function recordAgreed(
   let captured = 0;
   let unverified = false;
   for (const proposal of agreed) {
+    if (await saidLater(tools, turn, proposal.subject)) continue;
     try {
       const recorded = await recordAgentMemory(tools.store, {
         entry: await entryOf(root, tools, turn, proposal, now),

@@ -129,7 +129,25 @@ export interface AgentMemoryEntry {
    * first source's agent, kept for provenance.
    */
   rise?: AgentMemoryRise | null;
+  /**
+   * For an entry captured from a turn: when that turn ended, which can be long before the entry was
+   * recorded. Absent on an entry captured before it was kept.
+   */
+  turnEndedAt?: string;
   recordedAt: string;
+}
+
+/**
+ * When what the entry says was said, in milliseconds: the end of the turn it was captured from, else
+ * when it was recorded. A rewrite that keeps a captured entry's content, such as the check against
+ * the owner rules, moves `recordedAt` but not this.
+ */
+export function agentMemorySaidAt(entry: AgentMemoryEntry): number {
+  return Date.parse(
+    entry.source.origin === "turn_capture"
+      ? (entry.turnEndedAt ?? entry.recordedAt)
+      : entry.recordedAt,
+  );
 }
 
 export const AGENT_MEMORY_TEXT_LIMIT = 600;
@@ -181,6 +199,8 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
     return `An entry names at most ${AGENT_MEMORY_LIST_LIMIT} of each.`;
   for (const digest of [entry.source.sessionDigest, entry.source.workDigest])
     if (digest !== null && !DIGEST.test(digest)) return "A source digest is a sha256 digest.";
+  if (entry.turnEndedAt !== undefined && !Number.isFinite(Date.parse(entry.turnEndedAt)))
+    return "turnEndedAt is a time.";
   if (entry.closesOn.length > 0 && entry.kind !== "commitment")
     return "Only a commitment names what closes it.";
   const waitProblem = agentMemoryWaitProblem(entry);

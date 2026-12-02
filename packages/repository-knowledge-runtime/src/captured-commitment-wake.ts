@@ -4,14 +4,18 @@
 // This decides which commitments wake; it records and delivers nothing.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 
-import { parseAgentMemoryEntry, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import {
+  agentMemorySaidAt,
+  parseAgentMemoryEntry,
+  type AgentMemoryEntry,
+} from "@lervo/repository-knowledge";
 
 import { closeFulfilledCommitments, type AnchorCheck } from "./agent-memory-closure.js";
 import { readAgentMemory, type AgentMemoryEvidenceCheck } from "./agent-memory-store.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
 
-/** A captured version older than this is left to the holder's next `Stop` and session start. */
+/** A commitment whose turn ended longer ago than this is left to the holder's next `Stop` and session start. */
 export const CAPTURED_WAKE_WINDOW_MS = 24 * 3_600_000;
 
 /** A commitment version whose holder is woken. */
@@ -93,7 +97,7 @@ async function waking(
     entry.kind === "commitment" &&
     entry.source.origin === "turn_capture" &&
     (entry.waitsOn ?? null) === null &&
-    now.getTime() - Date.parse(entry.recordedAt) < CAPTURED_WAKE_WINDOW_MS &&
+    now.getTime() - agentMemorySaidAt(entry) < CAPTURED_WAKE_WINDOW_MS &&
     !woken.has(wakeKey({ itemId, contentHash }))
       ? [
           {
