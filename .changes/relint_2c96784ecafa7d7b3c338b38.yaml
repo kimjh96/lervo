@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2c96784ecafa7d7b3c338b38"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The commit gate holds an AI session's commit that deletes an owner rule file; a rule leaves force only through lervo knowledge instruction retire with the owner's words"

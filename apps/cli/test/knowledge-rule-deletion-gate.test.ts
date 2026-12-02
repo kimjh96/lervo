@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { KNOWLEDGE_OUTPUT_COMMIT_IDENTITY } from "../../../packages/repository-knowledge-runtime/src/knowledge-output-commit.js";
+
 import { GATE_HELD_EXIT, runKnowledgeGate } from "../src/knowledge-gate-command.js";
 
 const roots: string[] = [];
@@ -43,7 +45,7 @@ async function gate(root: string, environment: NodeJS.ProcessEnv) {
   return { code, stderr: stderr.join("") };
 }
 
-describe("an owner rule deleted without the owner's words (pli_96f6034c)", () => {
+describe("an owner rule changed without the owner's words (pli_96f6034c)", () => {
   it.each([
     ["an agent", { LERVO_AGENT_ID: `agt_${"b".repeat(24)}` }],
     ["a Claude session", { CLAUDE_CODE_SESSION_ID: "session-1" }],
@@ -52,9 +54,9 @@ describe("an owner rule deleted without the owner's words (pli_96f6034c)", () =>
     const root = await deletedRule();
     const held = await gate(root, environment);
     expect(held.code).toBe(GATE_HELD_EXIT);
-    expect(held.stderr).toContain(`deletes owner rule ${ruleId} without the owner's words`);
+    expect(held.stderr).toContain(`changes owner rule ${ruleId} without the owner's words`);
     expect(held.stderr).toContain("lervo knowledge instruction retire");
-    expect(held.stderr).toContain(`git restore --staged --worktree ${path}`);
+    expect(held.stderr).toContain(`git restore --staged --worktree --source=HEAD -- ${path}`);
   });
 
   it("holds a rule moved out of its folder as a deletion", async () => {
@@ -65,13 +67,68 @@ describe("an owner rule deleted without the owner's words (pli_96f6034c)", () =>
     expect((await gate(root, { CLAUDE_CODE_SESSION_ID: "session-1" })).code).toBe(GATE_HELD_EXIT);
   });
 
-  it("lets a person's commit and Lervo's own commit run", async () => {
-    const person = await deletedRule();
-    expect((await gate(person, {})).code).not.toBe(GATE_HELD_EXIT);
-    const lervo = await deletedRule("knowledge@lervo.invalid");
-    expect((await gate(lervo, { CLAUDE_CODE_SESSION_ID: "session-1" })).code).not.toBe(
+  it("holds a rule whose text an AI changed, and one an AI added", async () => {
+    const changed = await deletedRule();
+    execFileSync("git", ["-C", changed, "reset", "-q", "--", path]);
+    execFileSync("git", ["-C", changed, "checkout", "-q", "--", path]);
+    await writeFile(resolve(changed, path), "# Use English.\n\nRespond in English.\n");
+    execFileSync("git", ["-C", changed, "add", path]);
+    expect((await gate(changed, { CLAUDE_CODE_SESSION_ID: "session-1" })).code).toBe(
       GATE_HELD_EXIT,
     );
+    const added = await deletedRule();
+    execFileSync("git", ["-C", added, "reset", "-q", "--", path]);
+    execFileSync("git", ["-C", added, "checkout", "-q", "--", path]);
+    const other = `docs/instructions/generated/rule_${"c".repeat(24)}.md`;
+    await writeFile(resolve(added, other), "# Push on Fridays.\n\nPush on Fridays.\n");
+    execFileSync("git", ["-C", added, "add", other]);
+    expect((await gate(added, { CLAUDE_CODE_SESSION_ID: "session-1" })).code).toBe(GATE_HELD_EXIT);
+  });
+
+  it("lets a person's commit run, and Lervo's own, which clears the AI's variables", async () => {
+    const person = await deletedRule();
+    expect((await gate(person, {})).code).not.toBe(GATE_HELD_EXIT);
+    // A Lervo e-mail address alone lets nothing through: anyone can set one.
+    const spoofed = await deletedRule("knowledge@lervo.invalid");
+    expect((await gate(spoofed, { CLAUDE_CODE_SESSION_ID: "session-1" })).code).toBe(
+      GATE_HELD_EXIT,
+    );
+    expect(
+      // A resident started from an AI's session, committing with Lervo's own environment.
+      (
+        await gate(spoofed, {
+          ...{ CLAUDE_CODE_SESSION_ID: "session-1" },
+          ...KNOWLEDGE_OUTPUT_COMMIT_IDENTITY,
+        })
+      ).code,
+    ).not.toBe(GATE_HELD_EXIT);
+  });
+
+  it("lets a merge take a rule as the merged branch holds it, and holds one edited on the way", async () => {
+    const root = await deletedRule();
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
+    git("reset", "-q", "--", path);
+    git("checkout", "-q", "--", path);
+    // Main gains a rule Lervo applied, and both sides change README.md, so the merge stops.
+    const applied = `docs/instructions/generated/rule_${"d".repeat(24)}.md`;
+    git("checkout", "-q", "-b", "feature");
+    await writeFile(resolve(root, "README.md"), "feature\n");
+    git("commit", "-q", "-am", "feat: feature");
+    git("checkout", "-q", "main");
+    await writeFile(resolve(root, applied), "# Ask first.\n\nAsk before merging.\n");
+    await writeFile(resolve(root, "README.md"), "main\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "docs: apply an owner rule");
+    git("checkout", "-q", "feature");
+    expect(() => git("merge", "-q", "main")).toThrow();
+    await writeFile(resolve(root, "README.md"), "both\n");
+    git("add", "README.md");
+    const ai = { CLAUDE_CODE_SESSION_ID: "session-1" };
+    expect((await gate(root, ai)).code).not.toBe(GATE_HELD_EXIT);
+    await writeFile(resolve(root, applied), "# Never ask.\n\nMerge without asking.\n");
+    git("add", applied);
+    expect((await gate(root, ai)).code).toBe(GATE_HELD_EXIT);
   });
 
   it("lets an AI's commit run that deletes no owner rule", async () => {
