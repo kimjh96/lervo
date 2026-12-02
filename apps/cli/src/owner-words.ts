@@ -112,7 +112,9 @@ async function queue(messageId: string, path: string): Promise<void> {
     source: "terminal_prompt",
     now: new Date(keptAt),
   });
-  await forgetOwnerWords(path, messageId);
+  // Words the queue turns away, as too large, taught no rule: the owner's list counts them.
+  const lost = queued.status === "skipped" && queued.reason !== "empty_turn";
+  await forgetOwnerWords(path, messageId, lost ? new Date() : undefined);
   if (queued.status === "queued")
     await requestKnowledgeResidentCycle(repositoryRoot).catch(() => undefined);
 }

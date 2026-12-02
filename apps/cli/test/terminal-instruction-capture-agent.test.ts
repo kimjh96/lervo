@@ -192,6 +192,14 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     expect((await readDroppedOwnerWords(root, new Date()))?.count).toBe(2);
   });
 
+  it("are counted for the owner's list when the queue turns them away as too large", async () => {
+    const root = await registered();
+    await words("x".repeat(1024 * 1024));
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    expect(await heldOwnerWordsOf(heldOwnerWordsPath(), number)).toBeNull();
+    expect((await readDroppedOwnerWords(root, new Date()))?.count).toBe(1);
+  });
+
   it("are counted for the owner's list when they are given up unqueued", async () => {
     const root = await registered();
     const path = heldOwnerWordsPath();
