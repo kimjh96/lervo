@@ -2,8 +2,8 @@ import type { HostedDecodedContent, HostedToolCall } from "@lervo/adapter-contra
 import { shellCommandReport } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
-import { wokenByTalk } from "../src/event-resume.js";
 import { callReport, CREDIT_MS, TurnWorkLedger } from "../src/room-turn-work.js";
+import { wokenByTalk } from "../src/wake-by-talk.js";
 
 const targets = (command: string) => shellCommandReport(command).targets;
 const activity = (

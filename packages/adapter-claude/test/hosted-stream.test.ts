@@ -114,6 +114,7 @@ describe("Claude Code stream decoding", () => {
           detail: { subject: { kind: "path", text: "notes/a.txt" }, counts: { lines: 1 } },
           // The call's ID stays in the core, which joins it to the claim Lervo made for it.
           toolUseId: "toolu_1",
+          call: { kind: "other", key: expect.stringMatching(/^[a-f0-9]{64}$/u) },
         },
         createdAtMs: 7,
       },

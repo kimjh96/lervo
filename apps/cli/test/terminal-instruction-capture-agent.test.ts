@@ -105,7 +105,7 @@ describe("owner turns addressed to an agent (ADR-0693 decision 2)", () => {
           turns: 6,
           limit: 6,
           looked: false,
-      sinceMs: 0,
+          sinceMs: 0,
           anchors: ["#912"],
           recent: [{ speaker: "Owner", text: "Ask me before you merge anything." }],
           waiting: 1,

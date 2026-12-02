@@ -12,7 +12,7 @@ This list says what to do with everything that depends on the Hub. It starts fro
 - **7 more packages only serve commands that come from the Hub.** They are 86 files and 8,957 lines. Sena's list and the first scan did not mark them for removal.
 - **The hard part is not deleting. It is the Node.** Today a Node cannot start without a Hub.
 - **Nobody removes code yet.** Orin must accept this list, and Sena must report on #921 that the Hub is stopped.
-- **lervo still uses the Hub.** argo has switched to `standalone`, but its first cycle is **not confirmed** yet. The Hub may stop only after both are detached.
+- **lervo still uses the Hub.** argo has left it and is `standalone`. Its first cycle ran, and ended with the same error as before the detach. The Hub may stop only after both are detached.
 - **Stopping the Hub waits for no release.** Sena detaches both projects by hand, with steps approved on #921.
 
 ## Files
@@ -78,12 +78,12 @@ This list says what to do with everything that depends on the Hub. It starts fro
 
 ## The order
 
-| Step | Pull request                                                      | Waits for                         |
-| ---- | ----------------------------------------------------------------- | --------------------------------- |
-| 1    | This list                                                         | Orin                              |
-| 2    | The ADE line (D9). It can merge at any time                       | The ADE reviewer                  |
-| 3    | None. Sena finishes argo, then detaches lervo, then stops the Hub | ADR-0694 steps 2 to 6. No release |
-| 4    | Code removal (ADR-0694 step 7)                                    | Sena's report on #921             |
+| Step | Pull request                                                      | Waits for                                                                                                                                                                           |
+| ---- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | This list                                                         | Orin                                                                                                                                                                                |
+| 2    | The ADE line (D9). It can merge at any time                       | The ADE reviewer                                                                                                                                                                    |
+| 3    | None. Sena finishes argo, then detaches lervo, then stops the Hub | ADR-0694 steps 2 to 6. No release                                                                                                                                                   |
+| 4    | Code removal (ADR-0694 step 7)                                    | To start: Sena's report on #921 that the Hub is stopped. To merge: a copy test shows that the Hub from the last tag reads format 21, and that [the undo](hub-removal/undo.md) works |
 
 ## Can one pull request be reviewed?
 
@@ -121,7 +121,7 @@ Documents and `.changes` are not checked, because history names these packages. 
 
 ## Undo after the removal
 
-See [Undo](hub-removal/undo.md). WSL starts last. The old Node of argo never starts again after the raise to format 21.
+See [Undo](hub-removal/undo.md). The owner decides first, and WSL starts last. A project at format 21, which includes lervo, does not go back until a copy test shows that the Hub reads 21. The old Node of argo never starts again after its raise to 21.
 
 ## ADR-0694's status
 

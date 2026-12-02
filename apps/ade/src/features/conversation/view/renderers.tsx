@@ -15,6 +15,7 @@ import type { InlineMark } from "./markdown";
 import { usePacedText } from "./paced";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
+import { UnknownNotice } from "./UnknownNotice";
 import { MentionText, useAgentStore } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
 import { showsNothing } from "../model/shown-items";
@@ -125,7 +126,7 @@ function Question({ item }: { item: Extract<ConversationItem, { kind: "question"
 
 /**
  * The text of each Lervo notice code the interface knows. The core's codes are an open set, so
- * an unknown code shows the generic notice with the code.
+ * an unknown code shows `UnknownNotice`'s plain sentence instead.
  */
 const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_item_invalid: { id: "notice.conversation_item_invalid" },
@@ -280,15 +281,14 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
         <FormattedMessage {...roomMessages[item.code]} values={{ ...item.parameters }} />
       </p>
     );
-  const message = Object.hasOwn(noticeMessages, item.code)
-    ? noticeMessages[item.code]
-    : { id: "notice.unknown" };
+  if (!Object.hasOwn(noticeMessages, item.code))
+    return <UnknownNotice line={item.itemId} code={item.code} />;
   return (
     <p className={styles.notice}>
       <span className={styles.source}>
         <FormattedMessage id="app.name" />
       </span>
-      <FormattedMessage {...message} values={{ ...item.parameters, code: item.code }} />
+      <FormattedMessage {...noticeMessages[item.code]} values={{ ...item.parameters }} />
     </p>
   );
 }

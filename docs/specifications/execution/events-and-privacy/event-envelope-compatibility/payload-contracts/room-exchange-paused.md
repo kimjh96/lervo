@@ -1,14 +1,14 @@
 # `room.exchange.paused`
 
-In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), the exchange's bounds hold agent-to-agent deliveries instead of dropping them ([the exchange's bounds](../../../product-surfaces/ade-rooms/exchange-bounds.md)). Schema 15 adds this event. Since [ADR-0697](../../../../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md) on 2026-12-02 it records that a loop was detected in a conversation: 6 consecutive deliveries that no evidence of progress followed, or a chain deeper than 24. Before then it recorded a latched pause at the exchange budget. The loop's deliveries are held, and nothing was lost. Schemas 1 through 14 reject the type.
+In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), the exchange's bounds hold agent-to-agent deliveries instead of dropping them ([the exchange's bounds](../../../product-surfaces/ade-rooms/exchange-bounds.md)). Schema 15 adds this event. Since [ADR-0697](../../../../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md) on 2026-12-02 it records that a loop was detected in a conversation: a group of agents that write back and forth with 6 turns that did nothing new or 24 that changed nothing, or a chain deeper than 24. CLI 0.80.0 counted 6 consecutive deliveries. Before then it recorded a latched pause at the exchange budget. The loop's deliveries are held, and nothing was lost. Schemas 1 through 14 reject the type.
 
 ## Fields
 
 All five fields are required, and no other key is kept: the payload screen drops any other field before validation.
 
 - `workspaceId`: the conversation, `wsp_` and 24 hex digits.
-- `agentTurnCount`: the deliveries of the loop's streak, an integer from 0 to 1,000.
-- `limit`: the bound the loop reached, an integer from 1 to 1,000: `LOOP_STREAK`, 6, or the depth bound, 24. Before ADR-0697 it was the exchange budget in force.
+- `agentTurnCount`: the loop's turns, an integer from 0 to 1,000. CLI 0.80.0 counted its deliveries.
+- `limit`: the bound the loop reached, an integer from 1 to 1,000: `LOOP_STREAK`, 6, or `LOOP_LOOKS` or the depth bound, 24 each. Before ADR-0697 it was the exchange budget in force.
 - `openerAgentId`: the first agent the loop's summary went to, the product owner or else the lead, or null when the team has neither. Before ADR-0697 it was the agent whose turn the owner started.
 - `occurredAt`: when the loop stopped.
 
