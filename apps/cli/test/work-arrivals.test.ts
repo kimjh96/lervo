@@ -854,6 +854,24 @@ describe("a message that could not be recorded and was then given (ADR-0700)", (
     },
   );
 
+  it("is struck, and not shown again, when a core before marked it unsure", async () => {
+    const host = await Host.make();
+    const first = host.start();
+    await first.sent("s1", undefined, true, "please do this", number);
+    await first.settled();
+    expect(host.ledger.messages.size).toBe(1);
+    // The next core finds no sign that its agent got it.
+    await host.restart();
+    expect(await host.kept()).toEqual(["please do this (unsure)"]);
+    const shown = host.shown.length;
+    const link = host.start();
+    expect(await link.reported(written)).toBe(true);
+    await link.settled();
+    expect(host.shown).toHaveLength(shown);
+    expect(await host.kept()).toEqual([]);
+    expect(host.ledger.messages.size).toBe(1);
+  });
+
   it("calls nobody twice when the next core recorded it before it heard that it was given", async () => {
     const host = await Host.make();
     await unrecorded(host);

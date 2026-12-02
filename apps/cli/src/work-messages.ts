@@ -149,8 +149,8 @@ export class OwnerMessages {
     const left = (await this.ports.arrivals?.left)?.find((item) => item.itemId === itemId);
     // A core before this one may not have written its record: its agent has it, so it is recorded
     // now, by its number and so once, and kept until a turn ends after it, or until a later start
-    // when it cannot be.
-    if (outcome === "written" && mine === undefined && left !== undefined)
+    // when it cannot be. One it marked unsure was recorded before it was marked.
+    if (outcome === "written" && mine === undefined && left !== undefined && left.unsure !== true)
       return this.settle(left, true);
     const arrival = mine ?? left;
     this.written.set(
