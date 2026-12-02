@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { agentMemoryItemId, sha256 } from "@lervo/repository-knowledge";
 import {
   acknowledgeKnowledge,
   listKnowledgeRules,
@@ -32,7 +32,7 @@ import type { CliIo } from "./types.js";
 export const knowledgeStoreUsage = [
   "  lervo knowledge rules [show <rule-id|former-path> | usage | restore <rule-id> [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
-  "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
+  "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--applied-memory <memory-id|subject>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
 
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
@@ -262,6 +262,7 @@ export async function runKnowledgeAck(
         json: { type: "boolean" },
         version: { type: "string" },
         applied: { type: "string", multiple: true },
+        "applied-memory": { type: "string", multiple: true },
         session: { type: "string" },
         agent: { type: "string" },
       },
@@ -293,6 +294,10 @@ export async function runKnowledgeAck(
         agentId,
         version,
         appliedRuleIds: values.applied ?? [],
+        // Delivered lines name subjects, so a subject names the acknowledging agent's own entry.
+        appliedMemoryIds: (values["applied-memory"] ?? []).map((applied) =>
+          applied.startsWith("memory_") ? applied : agentMemoryItemId(agentId, applied),
+        ),
         // While the repository holds its rules, the session acknowledges its checkout's rule files.
         checkoutRuleSetDigest: (
           await readDeliverableKnowledgeRules(input.storage, input.executionRoot)

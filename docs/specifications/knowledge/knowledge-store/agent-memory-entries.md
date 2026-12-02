@@ -89,6 +89,18 @@ Lervo also captures an agent's memory from its own turns, so the agent spends no
 
 - **Budget.** Both calls run under the same delegation, admission, provider pause, and per-cycle quantum as owner-turn capture, and their usage is measured under the `knowledge_worker` channel.
 
+## Owner feedback to one agent
+
+Owner-turn capture (ADR-0467) assesses the owner's messages in a conversation with the agent they address. When it classifies a turn as `correction_of_agent_behavior`, it also says in `agentFeedback` whether the correction is about that agent's own work (`this_agent`), every agent's (`all_agents`), or `unsure`. A `this_agent` correction becomes that agent's `feedback` entry, with `origin: owner_feedback` and the turn's prompt digest, instead of a repository rule, when all of these hold:
+
+- the turn names the addressed agent: the owner typed it into a session that runs as that agent, by its launch record (`addressedAgentId` on the queued turn, part of its capture ID), so the agent turn before it is that agent's own. A turn delivered as a room envelope, from another agent or from Lervo, is never the owner's and is never addressed, and neither is any turn when the launch records cannot be read; a conversation capture that names its agent counts the same way, but no conversation runtime queues one yet;
+- the writer selects schema 21;
+- an independent no-capability check (`agent_feedback_cross_check`) agrees that the owner's turn corrects the preceding agent turn's own work, that the stored subject and text say what the owner said and nothing more, and that it is about that agent's conduct rather than a standing rule for every agent. Owner wording alone never skips it, because the stored text is not the rule text.
+
+Anything else stays a rule. That covers `all_agents`, `unsure`, a malformed field, a disagreeing or failed check, and a store that cannot be written. A deferred check waits for a later cycle.
+
+Each correction that becomes memory is named in the after-the-fact notice as `owner_feedback_to_agent_memory`. Once the entry is written the capture is settled, even if the notice cannot be written, so the same turn never also becomes a rule; the entry then shows only in `lervo agent memory show`. The notice's undo is `lervo agent memory promote <memory-id>`. It is meant for the owner's own terminal: a session that carries `LERVO_AGENT_ID` or whose launch record names an agent is refused with `owner_only`, and unreadable launch records refuse with `launch_records_unreadable`. That check is best effort, because a session with neither cannot be told from the owner's, so every `promote` is also named in the after-the-fact notice as `agent_memory_promoted`, with the provider session digest it ran from, before the capture is queued: if the notice cannot be written, nothing is queued. A turn Lervo delivered into an agent's session, another agent's envelope or the paused-exchange summary, is never addressed to the agent. It promotes only an entry with `origin: owner_feedback`; any other is refused with `memory_not_owner_feedback`, because an owner rule is only what the owner said. It queues the entry's text for owner-rule capture as the owner's own turn with no agent, so it is assessed as a rule for every agent and cross-checked like any other. Its output says that if capture finds no new rule in the text, no rule appears; the memory entry stays either way. The cycle's capture counts, which a closed event schema carries, count such a turn as assessed and in no other category.
+
 ## Results Lervo observes
 
 A commitment's `closesOn` anchors are checked at most every 10 minutes through the shared anchor check (Lervo ADE rooms, "Turns that waited, and anchors that moved"). A merged pull request, a `done` plan item, or a tag that exists closes it. The commitment then becomes a `result` on the same subject, with that anchor as its evidence and `origin: observed`. An anchor the check could not finish closes nothing. A result whose evidence check fails leaves the commitment open.
@@ -107,6 +119,16 @@ Only an agent's session receives memory, and only its own agent's entries. The a
 
   A prompt that only shares a word with an entry recalls nothing.
 
+- **Handoff.** When a prompt names an anchor or a subject that other agents' entries hold, the session also gets those entries' subject lines with their agent, origin, and conversation, once per session and at most three. From then on the session reads those entries as handed over: their text arrives as for its own entries, on a matching read, write, or action and on prompt recall, once per session, marked `(handed over: <agent>'s)`. Session start still lists only the agent's own entries. A mention or an assignment reaches the agent as a prompt, so the trigger is any prompt that names the anchor or subject, which is broader than a hand-over alone; the line names whose entry it is, so the agent can tell.
+- **Against canon.** Canon wins over memory. The knowledge resident checks each `decision` and `feedback` entry against the active owner rules in force, two per cycle, through a governed no-capability call (`agent_memory_canon_check`). The call sees the entry and the rules, at most 24,000 characters of whole rules. An entry a rule decides differently gets a new version with `heldAgainstCanon` (the rule IDs, the rule-set digest, and the time):
+  - Its text reaches no one; a read, action, or prompt it matches records it as omitted with `against_canon`.
+  - Its own agent sees it first at session start, marked `(held: owner rule … decides differently; supersede it)`.
+  - Recording the subject again with new text replaces it, and that version is checked on its own; a rule change checks it again, which can release it.
+
+  - `show <subject>` prints it under `Held`, naming the rules, so its agent can supersede it; `show` lists it with `(held)`. `recall` withholds the text of every version of a held item, of any version that itself carries a hold, and of any version of that item with the same text as a held one, since the version before a hold has the same text, names it, and records it as omitted with `against_canon`. `--json` output gives a held item's text as `null` with `withheld: against_canon`.
+
+  A check that could not finish is never passed. The call failing or its response not reading records `check_failed`; rules in force past the 24,000-character cap make a `consistent` verdict settle nothing and record `rules_over_cap`, and so does an owner rule that cannot be read, recorded as `rules_unreadable`; a contradiction still holds. While a rule cannot be read, the record of checks is not pruned, since the rule-set digest it would prune by may not be the real one. A recorded failure is retried after 10 minutes, doubling up to a day, so it never takes the checks of other entries. A verdict counts as settled only once the hold or release it asks for is written, or a newer version superseded the checked one; a refused write records `check_failed`. The record of checks (`.lervo/state/knowledge/agent-memory/canon-checks.json`) keeps only the keys of current entries under the current rule set, and has its own reader; a record that exists but cannot be read marks every entry `state_unreadable` until the next check rewrites it, and is never taken for an empty one. Until a check settles it, the entry is delivered, and shown by `show` and `recall`, marked `(unchecked against owner rules: <reason>)`, with `not_checked_yet` before its first check and `rules_unreadable` when delivery could not read the rules. A hold is written only onto the version that was checked: an agent's newer version is checked on its own and never overwritten. Recording the same text again keeps a hold; only a check sets or releases it. Each entry is checked once per rule set.
+
 - **Stale marks.** Before delivery, each anchor's state is read:
   - A file's content hash and a plan item's state are read fresh, because both are local.
   - A pull request and a tag need the forge or the remote, which no hook waits on. The knowledge resident checks them every 10 minutes through the shared anchor check, along with commitments' closes, and delivery uses that answer for 30 minutes.
@@ -115,10 +137,22 @@ Only an agent's session receives memory, and only its own agent's entries. The a
 
 - **Records.** Each delivery is recorded as `knowledge.delivery.recorded` with `selectedMemoryIds`, `loadedMemory` (each as `subject` or `text`, with its anchors' state), and `omittedMemory`. A delivery that chose only memory has empty rule lists. Memory text never enters an event.
 
+## Measurement
+
+Memory is measured as owner rules are ([delivery](delivery.md)):
+
+- **Observed.** After a turn, the observer reads the provider transcript from where each delivery was made. A memory entry is observed when what was delivered, its subject line or its text, appears in context the model received, and its content has not changed since. The result is `knowledge.delivery.observed` with `observedMemoryIds` and `unknownMemoryIds`. Prompt deliveries are observed the same way.
+- **Used.** `lervo knowledge ack --applied-memory <memory-id|subject>` names the entries an agent applied (`appliedMemoryIds`); a subject names the agent's own entry on it, since delivered lines show subjects, not IDs. An entry is used only in a session whose acknowledgement names it. Only an acknowledgement that names memory counts for memory: a session that acknowledged rules alone leaves its loaded memory unacknowledged, so `usage` reports it as unknown, never as used none.
+- **Usage.** `lervo agent memory usage [--json]` reports, per agent and per `<agent>/<subject>`, the sessions shown the subject line, the text loads, the uses, and the used share. The share is unknown until acknowledgements exist.
+
+All three need writer 21; memory IDs and states only, never text, enter an event.
+
 ## Show and recall
 
 ```text
 lervo agent memory show [<subject>] [--agent <agent-id>] [--root <path>] [--json]
+lervo agent memory usage [--root <path>] [--json]
+lervo agent memory promote <memory-id> [--root <path>] [--json]
 lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]
 ```
 
@@ -128,8 +162,5 @@ lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>]
 
 These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 
-- the handoff of another agent's subject lines;
-- holding back an entry that a current owner rule or accepted decision contradicts (`against_canon`);
+- checking entries against accepted decision records as well as owner rules;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
-- observed injection and acknowledgement of memory (`observedMemoryIds`, `appliedMemoryIds`);
-- routing owner feedback about one agent's work into that agent's `feedback` entry.

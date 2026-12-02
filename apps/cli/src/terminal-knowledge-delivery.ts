@@ -30,44 +30,12 @@ import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 
 import {
-  MAXIMUM_PENDING_OBSERVATIONS,
   readTerminalKnowledgeSession,
+  withPendingObservation,
   writeTerminalKnowledgeSession,
   type PendingKnowledgeObservation,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
-
-/** Adds a delivery to observe; one that loaded no rule has nothing to observe. */
-function withPendingObservation(
-  session: TerminalKnowledgeSession,
-  input: {
-    provider: TerminalIntegrationProvider;
-    providerSessionId: string;
-    transcriptPath: string;
-    pending: PendingKnowledgeObservation;
-  },
-): TerminalKnowledgeSession {
-  if (input.pending.rules.length === 0) return session;
-  const earlier =
-    session.observation?.transcriptPath === input.transcriptPath ? session.observation.pending : [];
-  // The calls of one tool call share its turn digest and transcript position: one delivery.
-  const last = earlier.at(-1);
-  const merged =
-    last !== undefined &&
-    last.turnDigest === input.pending.turnDigest &&
-    last.transcriptOffset === input.pending.transcriptOffset
-      ? [...earlier.slice(0, -1), { ...last, rules: [...last.rules, ...input.pending.rules] }]
-      : [...earlier, input.pending];
-  return {
-    ...session,
-    observation: {
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      transcriptPath: input.transcriptPath,
-      pending: merged.slice(-MAXIMUM_PENDING_OBSERVATIONS),
-    },
-  };
-}
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
@@ -168,6 +136,7 @@ export async function deliverTerminalKnowledge(input: {
           evidenceRoot: input.evidenceRoot,
           executionRoot: input.executionRoot,
           agentId: input.agentId,
+          delivered: session.delivered,
           now: input.now,
           // Only session start names each wait's state (ADR-0696); a tool call reads no forge.
           checkWaits: input.calls.some((call) => call.kind === "session_start"),
@@ -218,6 +187,7 @@ export async function deliverTerminalKnowledge(input: {
           loadedRuleIds: selection.loadedRuleIds,
           omittedRules: selection.omittedRules,
           outputCharacters: selection.text.length + memoryText.length,
+          observedMemory: observedMemoryOf(remembered, memory),
           ...(remembered === null || !memoryChosen
             ? {}
             : {
@@ -244,6 +214,19 @@ export async function deliverTerminalKnowledge(input: {
   } finally {
     await storage.close();
   }
+}
+
+/** Memory that reached the model, by content hash, so it is observed as rules are (ADR-0693). */
+function observedMemoryOf(
+  remembered: { loadedMemory: readonly { itemId: string; form: "subject" | "text" }[] } | null,
+  memory: { entries: readonly { itemId: string; contentHash: string }[] } | null,
+): NonNullable<PendingKnowledgeObservation["memory"]> {
+  return (remembered?.loadedMemory ?? []).flatMap((load) => {
+    const stored = memory?.entries.find((entry) => entry.itemId === load.itemId);
+    return stored === undefined
+      ? []
+      : [{ itemId: load.itemId, contentHash: stored.contentHash, form: load.form }];
+  });
 }
 
 /**
@@ -304,7 +287,11 @@ type TerminalDeliveryRecord = Pick<
   | "omittedRules"
   | "outputCharacters"
   | "memory"
-> & { session: TerminalKnowledgeSession };
+> & {
+  session: TerminalKnowledgeSession;
+  /** Loaded memory with each entry's content hash, observed in the transcript as rules are. */
+  observedMemory?: NonNullable<PendingKnowledgeObservation["memory"]>;
+};
 
 /**
  * Records one delivery that selected rules or memory, keeps each loaded rule file's text where a later change
@@ -331,7 +318,7 @@ function recorder(
           (stats) => stats.size,
           () => 0,
         );
-  return async ({ session, ...delivery }) => {
+  return async ({ session, observedMemory = [], ...delivery }) => {
     if (
       delivery.selectedRuleIds.length === 0 &&
       (delivery.memory?.selectedMemoryIds.length ?? 0) === 0
@@ -364,6 +351,7 @@ function recorder(
         rules: rules.rules
           .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
           .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+        ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
       },
     });
   };

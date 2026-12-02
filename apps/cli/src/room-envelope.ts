@@ -66,6 +66,14 @@ export const LEGACY_PAUSED_SUMMARY = [
   `${MARK} Agents paused after reaching the exchange budget.`,
   "Summarize the exchange for the owner. Hand whatever is still open to the product owner as a decision; never wait on the owner.",
 ].join("\n");
+
+/**
+ * Whether `text` is a turn Lervo delivered into an agent's session, another agent's envelope or
+ * Lervo's own paused-exchange summary: never the owner's words.
+ */
+export function isDeliveredTurn(text: string): boolean {
+  return readEnvelope(text) !== null || text.trim() === LEGACY_PAUSED_SUMMARY;
+}
 const RECENT_TURNS = 8;
 const RECENT_BYTES = 16 * 1024;
 const FIRST_LINE = /^\[Lervo room\] (?:From|Answer from) (.+) \((.+)\):$/u;

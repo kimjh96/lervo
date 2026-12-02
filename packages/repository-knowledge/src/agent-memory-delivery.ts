@@ -9,24 +9,37 @@
 import {
   agentMemoryCommitmentState,
   type AgentMemoryEntry,
-  type AgentMemoryWait,
   type AgentMemoryWaitCheck,
 } from "./agent-memory-entry.js";
+import {
+  agentMemoryMark,
+  heldAgainstCanon,
+  noAgentMemoryWaitCheck,
+  type AgentMemoryAnchorView,
+} from "./agent-memory-marks.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 import { knowledgeGlobMatch, type KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 
-/** An anchor's state as delivery shows it; `unknown` when no check finished. */
-export interface AgentMemoryAnchorView {
-  state: "current" | "stale" | "unknown";
-  /** The current state beside a stale anchor, such as `merged`, or a new head. */
-  note: string | null;
-}
+export {
+  agentMemoryWaitLabel,
+  anchorLabel,
+  type AgentMemoryAnchorView,
+} from "./agent-memory-marks.js";
 
 export interface DeliverableAgentMemory {
   itemId: string;
   contentHash: string;
   version: number;
   entry: AgentMemoryEntry;
+  /** Why the check against canon has not settled this entry yet, when it has not. */
+  canonUnchecked?: string;
+}
+
+/** An entry no check against the owner rules settled says so, never passing as checked. */
+function canonNote(stored: DeliverableAgentMemory): string {
+  return stored.canonUnchecked === undefined
+    ? ""
+    : ` (unchecked against owner rules: ${stored.canonUnchecked})`;
 }
 
 export interface AgentMemoryLoad {
@@ -39,7 +52,10 @@ export interface AgentMemorySelection {
   text: string;
   selectedMemoryIds: string[];
   loadedMemory: AgentMemoryLoad[];
-  omittedMemory: { itemId: string; reason: "character_limit" | "not_applicable" }[];
+  omittedMemory: {
+    itemId: string;
+    reason: "character_limit" | "not_applicable" | "against_canon";
+  }[];
   /** Item ID to the content hash whose text this delivery gave. */
   deliveredText: Record<string, string>;
 }
@@ -71,56 +87,6 @@ export function agentMemoryAnchorView(
   return views.includes("unknown") ? "unknown" : "current";
 }
 
-function staleNotes(entry: AgentMemoryEntry, states: ReadonlyMap<string, AgentMemoryAnchorView>) {
-  return entry.anchors.flatMap((anchor) => {
-    const view = states.get(anchorKey(anchor));
-    return view?.state === "stale" ? [`${anchorLabel(anchor)} ${view.note ?? "moved"}`] : [];
-  });
-}
-
-export function anchorLabel(anchor: Anchor): string {
-  switch (anchor.kind) {
-    case "pull_request":
-      return `PR #${anchor.number}`;
-    case "plan_item":
-      return anchor.itemId.slice(0, 12);
-    case "tag":
-      return anchor.name;
-    case "file":
-      return anchor.path;
-  }
-}
-
-/**
- * What a wait is on, as the `Stop` gate names it (ADR-0696): `waiting on ci_completed PR #886`,
- * or the awaited agent for `room_answered`.
- */
-export function agentMemoryWaitLabel(wait: AgentMemoryWait): string {
-  const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
-  return `waiting on ${wait.event} ${on}`;
-}
-
-/** Until event resume checks waits (ADR-0696 part 2), session start names every wait unchecked. */
-const NO_WAIT_CHECK = (): AgentMemoryWaitCheck => ({ unchecked: "no event check yet" });
-
-function waitNote(entry: AgentMemoryEntry, check: AgentMemoryWaitCheck | null): string {
-  const wait = entry.waitsOn ?? null;
-  if (wait === null || check === null) return "";
-  const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
-  if ("unchecked" in check)
-    return ` (waiting on ${wait.event} ${on}, unchecked: ${check.unchecked})`;
-  return check.happened ? ` (${wait.event} ${on} happened)` : ` (waiting on ${wait.event} ${on})`;
-}
-
-function mark(
-  entry: AgentMemoryEntry,
-  states: ReadonlyMap<string, AgentMemoryAnchorView>,
-  check: AgentMemoryWaitCheck | null,
-) {
-  const notes = staleNotes(entry, states);
-  return `${waitNote(entry, check)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
-}
-
 /**
  * Session start: subject lines only, open commitments first, then entries from the session's own
  * conversation, then the newest. They fill `share` characters, never past `characterLimit`.
@@ -139,21 +105,25 @@ export function selectAgentMemoryAtStart(input: {
   checkWait?: (stored: { itemId: string; entry: AgentMemoryEntry }) => AgentMemoryWaitCheck;
 }): AgentMemorySelection {
   if (input.entries.length === 0) return EMPTY;
-  const checkWait = input.checkWait ?? NO_WAIT_CHECK;
+  const checkWait = input.checkWait ?? noAgentMemoryWaitCheck;
   const checks = new Map<string, AgentMemoryWaitCheck | null>();
   for (const stored of input.entries) {
     const wait = stored.entry.kind === "commitment" ? (stored.entry.waitsOn ?? null) : null;
     checks.set(stored.itemId, wait === null ? null : checkWait(stored));
   }
   // An actionable commitment first, a waiting one next (ADR-0696), then this conversation's.
+  // An entry canon holds back comes first, so its agent supersedes it.
   const rank = (stored: DeliverableAgentMemory) =>
-    stored.entry.kind === "commitment"
-      ? agentMemoryCommitmentState(stored.entry, () => checks.get(stored.itemId)!) === "actionable"
-        ? 0
-        : 1
-      : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
-        ? 2
-        : 3;
+    heldAgainstCanon(stored.entry)
+      ? -1
+      : stored.entry.kind === "commitment"
+        ? agentMemoryCommitmentState(stored.entry, () => checks.get(stored.itemId)!) ===
+          "actionable"
+          ? 0
+          : 1
+        : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
+          ? 2
+          : 3;
   const ordered = [...input.entries].sort(
     (left, right) => rank(left) - rank(right) || right.version - left.version,
   );
@@ -163,7 +133,7 @@ export function selectAgentMemoryAtStart(input: {
   const omitted: AgentMemorySelection["omittedMemory"] = [];
   let used = START_HEADER.length;
   for (const stored of ordered) {
-    const line = `- ${stored.entry.kind} ${stored.entry.subject}${mark(stored.entry, input.states, checks.get(stored.itemId) ?? null)}`;
+    const line = `- ${stored.entry.kind} ${stored.entry.subject}${canonNote(stored)}${agentMemoryMark(stored.entry, input.states, checks.get(stored.itemId) ?? null)}`;
     if (used + 1 + line.length > limit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
@@ -195,10 +165,16 @@ function scopeMatches(entry: AgentMemoryEntry, trigger: KnowledgeDeliveryTrigger
   );
 }
 
+/** Whether a handoff gave the session this entry's subject line, so it is another agent's. */
+function handedOver(stored: DeliverableAgentMemory, delivered: Readonly<Record<string, string>>) {
+  return delivered[stored.itemId]?.startsWith("subject:") === true;
+}
+
 function textSelection(
   chosen: readonly DeliverableAgentMemory[],
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
   characterLimit: number,
+  delivered: Readonly<Record<string, string>>,
 ): AgentMemorySelection {
   if (chosen.length === 0) return EMPTY;
   const blocks: string[] = [];
@@ -207,7 +183,14 @@ function textSelection(
   const deliveredText: Record<string, string> = {};
   let used = TEXT_HEADER.length;
   for (const stored of chosen) {
-    const block = `- ${stored.entry.kind} ${stored.entry.subject}${mark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : NO_WAIT_CHECK())}: ${stored.entry.text}`;
+    // Canon wins over memory: a held entry's text reaches no one.
+    if (heldAgainstCanon(stored.entry)) {
+      omitted.push({ itemId: stored.itemId, reason: "against_canon" });
+      continue;
+    }
+    // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
+    const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
+    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : noAgentMemoryWaitCheck())}: ${stored.entry.text}`;
     if (used + 1 + block.length > characterLimit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
@@ -243,7 +226,7 @@ export function selectAgentMemoryForAction(input: {
       input.delivered[stored.itemId] !== stored.contentHash &&
       scopeMatches(stored.entry, input.trigger),
   );
-  return textSelection(chosen, input.states, input.characterLimit);
+  return textSelection(chosen, input.states, input.characterLimit, input.delivered);
 }
 
 /** Whether the prompt names `anchor`: the same pull request, a prefix of its plan item, its tag. */
@@ -306,5 +289,67 @@ export function selectAgentMemoryRecall(input: {
     )
     .sort((left, right) => right.version - left.version)
     .slice(0, AGENT_MEMORY_RECALL_LIMIT);
-  return textSelection(chosen, input.states, input.characterLimit);
+  return textSelection(chosen, input.states, input.characterLimit, input.delivered);
+}
+
+const HANDOFF_HEADER =
+  "Other agents' memory on what this names (non-canonical, theirs; read one with `lervo agent memory show --agent <agent> <subject>`):";
+
+/**
+ * Handoff (ADR-0693 decision 3): when a prompt hands this agent work that other agents hold
+ * entries for, by an anchor or a subject it names, the session gets those entries' subject lines
+ * with their agent and source, never their text. Once per session, at most
+ * `AGENT_MEMORY_RECALL_LIMIT`.
+ */
+export function selectAgentMemoryHandoff(input: {
+  entries: readonly DeliverableAgentMemory[];
+  prompt: string;
+  promptAnchors: readonly Anchor[];
+  delivered: Readonly<Record<string, string>>;
+  characterLimit: number;
+}): AgentMemorySelection {
+  const tokens = new Set(
+    input.prompt
+      .split(/[\s`'"(),;!?]+/u)
+      .map((token) => token.replace(/[.:]+$/u, ""))
+      .filter((token) => token !== ""),
+  );
+  const chosen = input.entries
+    .filter(
+      (stored) => input.delivered[stored.itemId] === undefined && !heldAgainstCanon(stored.entry),
+    )
+    .filter(
+      (stored) =>
+        tokens.has(stored.entry.subject) ||
+        stored.entry.anchors.some((anchor) => anchorNamed(anchor, input.promptAnchors, tokens)),
+    )
+    .sort((left, right) => right.version - left.version)
+    .slice(0, AGENT_MEMORY_RECALL_LIMIT);
+  if (chosen.length === 0) return EMPTY;
+  const lines: string[] = [];
+  const loaded: AgentMemoryLoad[] = [];
+  const omitted: AgentMemorySelection["omittedMemory"] = [];
+  const deliveredText: Record<string, string> = {};
+  let used = HANDOFF_HEADER.length;
+  for (const stored of chosen) {
+    const { entry } = stored;
+    const line = `- ${entry.kind} ${entry.subject} (agent ${entry.agentId}, ${entry.source.origin} in ${entry.workspaceId ?? "no conversation"})`;
+    if (used + 1 + line.length > input.characterLimit) {
+      omitted.push({ itemId: stored.itemId, reason: "character_limit" });
+      continue;
+    }
+    used += 1 + line.length;
+    lines.push(line);
+    loaded.push({ itemId: stored.itemId, form: "subject", anchors: "unknown" });
+    // Marked as a subject line given: from now on the session reads the entry as handed over, and
+    // its text arrives by scope or recall as for the agent's own.
+    deliveredText[stored.itemId] = `subject:${stored.contentHash}`;
+  }
+  return {
+    text: lines.length === 0 ? "" : [HANDOFF_HEADER, ...lines].join("\n"),
+    selectedMemoryIds: chosen.map((stored) => stored.itemId),
+    loadedMemory: loaded,
+    omittedMemory: omitted,
+    deliveredText,
+  };
 }

@@ -1668,6 +1668,12 @@
       "value": "Changed an agent's image"
     }
   ],
+  "lervo.command.agent.memory.promote": [
+    {
+      "type": 0,
+      "value": "Queued an agent's memory to become an owner rule"
+    }
+  ],
   "lervo.command.agent.memory.recall": [
     {
       "type": 0,
@@ -1684,6 +1690,12 @@
     {
       "type": 0,
       "value": "Read an agent's memory"
+    }
+  ],
+  "lervo.command.agent.memory.usage": [
+    {
+      "type": 0,
+      "value": "Measured how agents' memory is used"
     }
   ],
   "lervo.command.agent.model": [
