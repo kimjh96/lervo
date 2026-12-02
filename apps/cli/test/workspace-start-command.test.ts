@@ -830,14 +830,7 @@ describe("conversations an agent starts", () => {
       [started.workspaceId, "sub"],
       [sub.workspaceId, "parent"],
     ]);
-    // Its conversations waking each other are held, and nothing is refused (ADR-0698).
-    const turns: string[] = [];
-    for (let index = 0; index < 3; index += 1)
-      turns.push(
-        (await sendToConversation(up, inSub)).status,
-        (await sendToConversation(down, inStarted)).status,
-      );
-    expect(turns).toEqual(["queued", "queued", "queued", "queued", "queued", "held"]);
+    // A fourth send in a row is no longer refused (ADR-0698).
     expect(await sendToConversation(up, inSub)).toMatchObject({
       status: "queued",
       workspaceId: started.workspaceId,

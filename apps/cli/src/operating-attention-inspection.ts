@@ -29,7 +29,7 @@ import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attentio
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
 import { roomRoutingPath } from "./room-routing-store.js";
-import { readUnreadableRouting } from "./room-routing-unreadable.js";
+import { readRoomRoutingAttention } from "./room-exchange-attention.js";
 import { readRoomSendsAttention } from "./room-sends-attention.js";
 import { roomSendsDirectory } from "./room-sends.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
@@ -108,7 +108,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       casRetention,
       gitIndexLock,
       cliResidents,
-      unreadableRoomRouting,
+      roomRouting,
       roomSends,
       foreignWorktrees,
       skippedGitHooks,
@@ -144,7 +144,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ]).then((issues) => issues.flat()),
       readStaleGitIndexLock(input.repositoryRoot),
       observeCliResidents(),
-      readUnreadableRouting(roomRoutingPath(), observedAt),
+      readRoomRoutingAttention(roomRoutingPath(), observedAt, input.repositoryRoot),
       readRoomSendsAttention(roomSendsDirectory(), observedAt).catch(() => null),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
@@ -208,7 +208,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       heldEffects,
       knowledgeProposals,
       staleGitIndexLock: gitIndexLock,
-      unreadableRoomRouting,
+      ...roomRouting,
       roomSends,
       unreadableLaunchRecordsGate,
       capturedWakeMisses,

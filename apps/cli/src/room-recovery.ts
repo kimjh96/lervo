@@ -43,7 +43,7 @@ export type TurnOver = "finished" | "delivery" | "exit";
 
 /**
  * Reads the turn delivered at `deliveredAtMs` out of a session's transcript. The turn's own
- * line is the first line written to the session from then on: a delivered turn or the paused
+ * line is the first line written to the session from then on: a delivered turn or the legacy paused
  * exchange's summary request, stamped right then, and the line with the delivery's `digest`
  * when that is known. When the first line is another, the provider never received this
  * delivery and the answer is null, so one delivery is never read as another.

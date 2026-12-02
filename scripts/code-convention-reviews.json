@@ -18,7 +18,7 @@
     },
     {
       "path": "apps/cli/src/operating-attention-projection.ts",
-      "contentHash": "sha256:9b35b9c23b0b985912f1ca4e477b008b5fe01043f0127e27f43430efdec71ee1",
+      "contentHash": "sha256:2297ab7583feae1f7b979309d15aadb838df268c9bec1ee14bf0b3d97aa27095",
       "responsibility": "Operating attention report projection",
       "rationale": "The module only turns already observed sources into the ordered items, summary, and digest of one report. Each source is read elsewhere, and each item family with rules of its own, such as sent work, is projected in its own module and only joined here.",
       "disposition": "cohesive"
@@ -81,7 +81,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:38b3d4764150aaaba367288b49b9f071ee993c270177e631bfff1730bc14d094",
+      "contentHash": "sha256:0e6a215d9877400f75cad28cc7d5a1a3cc57e887af963acb2b8b6c619f2648f5",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -144,7 +144,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:8ef18cf3031455a9866a0c8d510d4dc3796b2326ec949c25ebd2eb6a9005837d",
+      "contentHash": "sha256:9fe5495465780c1b6e09db9ef06108c5790d8582c841011c9074b1aa67ab5b24",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"
@@ -249,7 +249,7 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:c77d753c35b1bef968f98c25b2e2677716e07c13e394498f7bfd8c18ee7dff1b",
+      "contentHash": "sha256:6ace8777c996234b0e5786e299f6b8b0582b1a4b0bbca059bb24f66d28f839a9",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
@@ -270,7 +270,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:55fd3e303cd0f75b34230b385a82401b931800d03a03e1a7545ffa688a7a27df",
+      "contentHash": "sha256:134fa314b110c23aa601c3b47e2319d6fb376fbbabf568f60adfec00eb9c987c",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, and agent commitment ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"

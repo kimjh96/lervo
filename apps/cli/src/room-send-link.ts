@@ -3,7 +3,7 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { deliveryDigest } from "./room-envelope.js";
+import { deliveryDigest, isDeliveredTurn } from "./room-envelope.js";
 import type { Routed } from "./room-exchange.js";
 import type { RoomSends, SendLine } from "./room-send-desk.js";
 import type { SendOffer } from "./room-send-offers.js";
@@ -164,8 +164,12 @@ export class RoomSendLink {
   /** A turn the owner typed, not one a delivery carried, ends a loop's holds there. */
   ownerTurn(workspaceId: string | null, events: readonly HostedDecodedEvent[]): void {
     if (workspaceId === null) return;
-    if (!events.some((event) => event.kind === "item" && event.content.kind === "user_message"))
-      return;
+    // A turn Lervo delivered is never the owner's, even without its delivery.
+    const spoke = (event: HostedDecodedEvent) =>
+      event.kind === "item" &&
+      event.content.kind === "user_message" &&
+      !isDeliveredTurn(event.content.text);
+    if (!events.some(spoke)) return;
     this.track(
       this.sends.ownerSpoke(workspaceId).then(
         () => this.due(),

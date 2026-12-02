@@ -12,6 +12,7 @@ import type {
   RoomSendsUnreadableAttentionItemV1,
   RoomSendUndeliverableAttentionItemV1,
 } from "./room-sends-attention.js";
+import type { RoomExchangeHeldAttentionItemV1 } from "./room-exchange-attention.js";
 
 export type OperatingAttentionActionOwnerV1 =
   "agent" | "reviewer" | "user" | "unassigned" | "host resident";
@@ -425,6 +426,7 @@ export type OperatingAttentionItemV1 =
   | RoomSendsHeldAttentionItemV1
   | RoomSendsUnreadableAttentionItemV1
   | RoomSendUndeliverableAttentionItemV1
+  | RoomExchangeHeldAttentionItemV1
   | CommitmentGateUncheckedAttentionItemV1
   | CommitmentWakeUnrecordedAttentionItemV1
   | CommitmentDeliveryFailedAttentionItemV1

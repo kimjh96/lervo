@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { validateSchema, type EventType } from "@lervo/schemas";
-import { roomEventSchemaVersion } from "../src/event-schema-versions.js";
+import {
+  agentCommitmentEventSchemaVersion,
+  roomEventSchemaVersion,
+} from "../src/event-schema-versions.js";
 import { sanitizeEventPayload } from "../src/redaction.js";
 
 const hash = `sha256:${"a".repeat(64)}`;
@@ -39,8 +42,31 @@ const payloads = {
     occurredAt,
   },
 } as const satisfies Partial<Record<EventType, Record<string, unknown>>>;
-type RoomEventType = keyof typeof payloads;
-const types = Object.keys(payloads) as RoomEventType[];
+type RoomEventType = keyof typeof payloads | keyof typeof holdPayloads;
+const types = Object.keys(payloads) as (keyof typeof payloads)[];
+
+/** Schema 21: the exchange budget as a backstop holds a delivery and later releases it. */
+const holdPayloads = {
+  "room.exchange.held": {
+    workspaceId,
+    fromAgentId: lead,
+    toAgentId: reviewer,
+    reason: "window",
+    waitingCount: 3,
+    coalesced: false,
+    occurredAt,
+  },
+  "room.exchange.released": {
+    workspaceId,
+    toAgentId: reviewer,
+    releasedCount: 2,
+    countedCount: 1,
+    trigger: "window",
+    oldestHeldMs: 540000,
+    occurredAt,
+  },
+} as const satisfies Partial<Record<EventType, Record<string, unknown>>>;
+const holdTypes = Object.keys(holdPayloads) as (keyof typeof holdPayloads)[];
 
 function envelope(type: RoomEventType, schemaVersion: number, payload: Record<string, unknown>) {
   return {
@@ -148,6 +174,87 @@ describe("agents mentioning each other in a conversation (schema 15, ADR-0641)",
       ["room.exchange.paused", { ...payloads["room.exchange.paused"], limit: 0 }],
       ["room.exchange.paused", { ...payloads["room.exchange.paused"], limit: 1001 }],
       ["room.exchange.paused", { ...payloads["room.exchange.paused"], occurredAt: "yesterday" }],
+    ];
+    for (const [type, payload] of refused)
+      expect(() => sanitizeEventPayload(type, payload), JSON.stringify(payload)).toThrow();
+  });
+});
+
+describe("held and released agent deliveries (schema 21, exchange budget as a backstop)", () => {
+  it("are event types only from schema 21", () => {
+    expect(agentCommitmentEventSchemaVersion).toBe(21);
+    for (const type of holdTypes)
+      for (let schemaVersion = 1; schemaVersion <= 21; schemaVersion++)
+        expect(
+          validateSchema("event", envelope(type, schemaVersion, holdPayloads[type])).valid,
+          `${type} ${schemaVersion}`,
+        ).toBe(schemaVersion >= 21);
+  });
+
+  it("keep identifiers, counts, and times, and drop message text", () => {
+    for (const type of holdTypes) {
+      expect(sanitized(type, holdPayloads[type])).toEqual(holdPayloads[type]);
+      const extra = sanitizeEventPayload(type, {
+        ...holdPayloads[type],
+        text: "@Arin please review the retry",
+        heldMessages: ["@Arin please review the retry"],
+      });
+      expect(extra.payload, type).toEqual(holdPayloads[type]);
+      expect(extra.redactions.map((redaction) => redaction.path).sort()).toEqual([
+        "$.heldMessages",
+        "$.text",
+      ]);
+    }
+  });
+
+  it("accept every reason and trigger, a resume that released nothing, and the bounds", () => {
+    const held = holdPayloads["room.exchange.held"];
+    for (const reason of ["window", "loop", "depth"])
+      for (const coalesced of [true, false])
+        for (const waitingCount of [1, 10000]) {
+          const payload = { ...held, reason, coalesced, waitingCount };
+          expect(sanitized("room.exchange.held", payload)).toEqual(payload);
+        }
+    const released = holdPayloads["room.exchange.released"];
+    for (const trigger of ["window", "owner", "resume"]) {
+      const payload = { ...released, trigger };
+      expect(sanitized("room.exchange.released", payload)).toEqual(payload);
+    }
+    for (const bounds of [
+      { toAgentId: null, releasedCount: 0, countedCount: 0, trigger: "resume", oldestHeldMs: 0 },
+      { releasedCount: 1000, countedCount: 10000, oldestHeldMs: 86400000 },
+    ]) {
+      const payload = { ...released, ...bounds };
+      expect(sanitized("room.exchange.released", payload)).toEqual(payload);
+    }
+  });
+
+  it("refuse payloads outside their closed shapes", () => {
+    const held = holdPayloads["room.exchange.held"];
+    const released = holdPayloads["room.exchange.released"];
+    const refused: [RoomEventType, Record<string, unknown>][] = [
+      ["room.exchange.held", { ...held, workspaceId: "wsp_1" }],
+      ["room.exchange.held", { ...held, fromAgentId: null }],
+      ["room.exchange.held", { ...held, fromAgentId: "owner" }],
+      ["room.exchange.held", { ...held, toAgentId: null }],
+      ["room.exchange.held", { ...held, reason: "budget" }],
+      ["room.exchange.held", { ...held, waitingCount: 0 }],
+      ["room.exchange.held", { ...held, waitingCount: 10001 }],
+      ["room.exchange.held", { ...held, waitingCount: 1.5 }],
+      ["room.exchange.held", { ...held, coalesced: "no" }],
+      ["room.exchange.held", { ...held, occurredAt: "yesterday" }],
+      ["room.exchange.held", { workspaceId, fromAgentId: lead, toAgentId: reviewer, occurredAt }],
+      ["room.exchange.released", { ...released, workspaceId: "wsp_1" }],
+      ["room.exchange.released", { ...released, toAgentId: "owner" }],
+      ["room.exchange.released", { ...released, releasedCount: -1 }],
+      ["room.exchange.released", { ...released, releasedCount: 1001 }],
+      ["room.exchange.released", { ...released, countedCount: -1 }],
+      ["room.exchange.released", { ...released, countedCount: 10001 }],
+      ["room.exchange.released", { ...released, trigger: "budget" }],
+      ["room.exchange.released", { ...released, oldestHeldMs: -1 }],
+      ["room.exchange.released", { ...released, oldestHeldMs: 86400001 }],
+      ["room.exchange.released", { ...released, oldestHeldMs: 1.5 }],
+      ["room.exchange.released", { ...released, occurredAt: "yesterday" }],
     ];
     for (const [type, payload] of refused)
       expect(() => sanitizeEventPayload(type, payload), JSON.stringify(payload)).toThrow();

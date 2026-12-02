@@ -48,10 +48,25 @@ function storedAt(ledger: KnowledgeStoreLedger, itemId: string): string {
 }
 
 /**
- * The branch a proposal's pull request lands on: the default branch the checkout's `origin` names,
- * or `HEAD` in a checkout with no remote default, whose own history is its base. A proposal is
- * pending while this branch still holds its base, and settled once this branch holds its bytes, so
- * a pull request abandoned before it lands takes no proposal with it.
+ * A checkout with an `origin` whose default branch Lervo cannot read. Its own `HEAD` may be a
+ * feature branch, so no proposal is judged landed or pending there (pli_60389301, rule_71ba2fb3).
+ */
+export class DocumentProposalBaseUnresolved extends Error {
+  readonly code = "proposal_base_ref_unresolved";
+  constructor() {
+    super(
+      "origin names no default branch in this checkout, so no proposal can be judged landed; `git remote set-head origin --auto` records it",
+    );
+  }
+}
+
+/**
+ * The branch a proposal's pull request lands on: the default branch the checkout's `origin` names
+ * (`origin/HEAD`, else `origin/main` or `origin/master`), or `HEAD` in a checkout with no
+ * `origin`, whose own history is its base. A proposal is pending while this branch still holds its
+ * base, and settled once this branch holds its bytes, so a pull request abandoned before it lands
+ * takes no proposal with it. An `origin` with none of those branches throws
+ * `DocumentProposalBaseUnresolved` rather than read a feature branch as the base.
  */
 export async function documentProposalBaseRef(checkoutRoot: string): Promise<string> {
   const named = await viewGit(
@@ -62,7 +77,15 @@ export async function documentProposalBaseRef(checkoutRoot: string): Promise<str
     (output) => output.toString("utf8").trim(),
     () => "",
   );
-  return named !== "" && (await revision(checkoutRoot, named)) !== null ? named : "HEAD";
+  if (named !== "" && (await revision(checkoutRoot, named)) !== null) return named;
+  for (const branch of ["refs/remotes/origin/main", "refs/remotes/origin/master"])
+    if ((await revision(checkoutRoot, branch)) !== null) return branch;
+  const origin = await viewGit(checkoutRoot, ["config", "--get", "remote.origin.url"], "base").then(
+    () => true,
+    () => false,
+  );
+  if (origin) throw new DocumentProposalBaseUnresolved();
+  return "HEAD";
 }
 
 /** The bytes `paths` hold at `ref`; an absent path, or a ref that names no commit, is missing. */

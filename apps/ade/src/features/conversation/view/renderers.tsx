@@ -7,6 +7,7 @@ import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import { QuestionChoices } from "./ChoiceCard";
 import { ClaimLine, isClaimLine } from "./ClaimLine";
+import { ExchangeLine, isExchangeLine } from "./ExchangeLine";
 import { isStartFailedLine, StartFailedLine } from "./StartFailedLine";
 import { MessageFiles } from "./MessageFiles";
 import { MessageImages } from "./MessageImages";
@@ -140,7 +141,6 @@ const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
  */
 const roomMessages: Readonly<Record<string, MessageDescriptor>> = {
   room_joined: { id: "room.joined" },
-  room_paused: { id: "room.paused" },
   room_delivery_failed: { id: "room.deliveryFailed" },
   room_rejoin_failed: { id: "room.rejoinFailed" },
   room_resume_unavailable: { id: "room.resumeUnavailable" },
@@ -273,6 +273,7 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
   if (item.code === "room_answered_elsewhere") return <AnsweredLine item={item} />;
   if (isClaimLine(item.code)) return <ClaimLine item={item} />;
   if (isStartFailedLine(item)) return <StartFailedLine item={item} />;
+  if (isExchangeLine(item)) return <ExchangeLine item={item} />;
   if (Object.hasOwn(roomMessages, item.code))
     return (
       <p className={styles.roomLine}>

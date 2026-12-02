@@ -223,6 +223,19 @@ describe("attention authority at consequential effects", () => {
       waiting: 1,
       since: healthNow.toISOString(),
     },
+    room_exchange_held: {
+      ...base,
+      kind: "room_exchange_held",
+      state: "lervo_debt",
+      itemId: "room_exchange_held_wsp_1",
+      workspaceId: "wsp_1",
+      waiting: 3,
+      since: healthNow.toISOString(),
+      stopped: null,
+      deciders: [],
+      noProductOwner: false,
+      resumedFromInside: [],
+    },
     commitment_gate_unchecked: {
       ...base,
       kind: "commitment_gate_unchecked",
@@ -388,6 +401,8 @@ describe("attention authority at consequential effects", () => {
     ["room_sends_held", "room resident", false],
     ["room_send_undeliverable", "room resident", false],
     ["room_sends_unreadable", "owner", true],
+    // Held messages go out as the window slides; none waits on the owner.
+    ["room_exchange_held", "room router", false],
     // The hosted launch records are the owner's host file; Lervo never rewrites them.
     ["commitment_gate_unchecked", "owner", true],
     // The event store and Lervo state are the owner's; the resident tries the wake again.

@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   committedDocuments,
+  DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   knowledgeStoreWritable,
   readDocumentProposalContent,
@@ -250,7 +251,11 @@ export async function offerDocumentProposals(input: {
     }
   } catch (error) {
     const reason =
-      error instanceof UncheckedProposalCheck ? error.reason : "knowledge_proposal_check_failed";
+      error instanceof UncheckedProposalCheck
+        ? error.reason
+        : error instanceof DocumentProposalBaseUnresolved
+          ? error.code
+          : "knowledge_proposal_check_failed";
     await updateProposalGateState(input.evidenceRoot, (state) =>
       withUncheckedGate(state, reason, input.now),
     ).catch(() => undefined);

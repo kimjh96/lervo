@@ -43,6 +43,13 @@ export interface WaitedBatch {
   readonly early?: true;
   /** The target's own conversation since it last spoke, before the oldest message. */
   readonly recent: readonly RoomTurn[];
+  /**
+   * The exchange held every message (Lervo ADE rooms, "Bounds"), not a running turn: at its
+   * window, or while their loop was stopped.
+   */
+  readonly held?: "window" | "loop";
+  /** The older held messages past the recipient's bound, which the batch only counts. */
+  readonly counted?: { readonly count: number; readonly senders: readonly string[] };
 }
 
 /**
@@ -81,7 +88,15 @@ export function waitedText(batch: WaitedBatch): string {
       marks.length === 0 ? "" : ` Marks: ${marks.join(" ")}`
     }`,
     ...batch.unchecked,
-    `${batch.messages.length} ${batch.messages.length === 1 ? "message" : "messages"} arrived while your last turn ran.${
+    `${batch.messages.length} ${batch.messages.length === 1 ? "message" : "messages"} ${
+      batch.held === undefined
+        ? "arrived while your last turn ran."
+        : `${batch.messages.length === 1 ? "was" : "were"} ${
+            batch.held === "window"
+              ? "held at the exchange budget"
+              : "held while their loop was stopped"
+          } and ${batch.messages.length === 1 ? "comes" : "come"} now.`
+    }${
       older.length === 0
         ? ""
         : " The one above is the newest; older ones follow, newest first. Where two from one sender in one conversation conflict, the later one holds."
@@ -120,6 +135,11 @@ export function waitedText(batch: WaitedBatch): string {
     }
     blocks.push(lines.join("\n"));
   });
+  const heldCount = batch.counted;
+  if (heldCount !== undefined && heldCount.count > 0)
+    blocks.push(
+      `${MARK} And ${heldCount.count} older ${heldCount.count === 1 ? "message" : "messages"} from ${heldCount.senders.join(" and ")} ${heldCount.count === 1 ? "was" : "were"} held and only counted. Ask them to repeat what you need.`,
+    );
   const counted = older.slice(WAITED_SHOWN - 1);
   if (counted.length > 0) {
     const senders = [...new Set(counted.map((message) => message.from))];

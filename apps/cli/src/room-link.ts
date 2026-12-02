@@ -5,11 +5,11 @@ import { ClaimLines } from "./claim-lines.js";
 import { takenLines, type TakeCommitmentNotices } from "./room-commitment-lines.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
-import { type DeliveredTurnEnd, RoomRecovery, type TurnOver } from "./room-recovery.js";
+import type { RoomKept, RoomOutput } from "./room-link-ports.js";
+import { RoomRecovery, type TurnOver } from "./room-recovery.js";
 import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
 import { RoomRouter, type RoomContext, type RoomDelivery } from "./room-router.js";
-import type { DeliveredTurn } from "./room-routing-state.js";
-import { RoomRoutingStore, type RoutingFile } from "./room-routing-store.js";
+import { RoomRoutingStore } from "./room-routing-store.js";
 import { PendingHandOffs } from "./room-pending-handoffs.js";
 import type { RoomSends } from "./room-send-desk.js";
 import { RoomSendLink } from "./room-send-link.js";
@@ -17,31 +17,7 @@ import type { PendingStart } from "./room-starts.js";
 import { withoutOrigin } from "./room-transcript-content.js";
 import { TurnCheckRetries, type TurnCheckRetryPorts } from "./turn-check-retry.js";
 
-/** What a decoder's session host reads: deliveries (ADR-0657) and a peer's origin (ADR-0670). */
-export const roomReads = (request: Readonly<Record<string, unknown>>) =>
-  [request.deliveries === true, request.peerOrigin === true] as const;
-
-/**
- * What lets a room's answers outlive the resident process (Lervo ADE rooms, "Answers across a
- * restart"): the routing state's file, and a reader of a delivered turn's own transcript.
- */
-export interface RoomKept {
-  readonly file: RoutingFile;
-  readonly readTurn: (turn: DeliveredTurn) => Promise<DeliveredTurnEnd | null>;
-  /** Whether the resident process a claim names still runs; the system's word by default. */
-  readonly alive?: (holder: string) => boolean;
-}
-
-/** What a decoder's answer carries for the room: the events to show, and turns for other agents. */
-export interface RoomOutput {
-  events: readonly HostedDecodedEvent[];
-  deliveries?: RoomDelivery[];
-  /**
-   * The whole answer, when the output ends a delivered turn whose claim the routing state's
-   * file has to confirm: the answer waits for it and then carries what the turn sets off.
-   */
-  settled?: Promise<RoomOutput>;
-}
+export { type RoomKept, type RoomOutput, roomReads } from "./room-link-ports.js";
 
 /** The most deliveries one `decoder.decoded` answer carries (core-link contract). */
 const ANSWER_DELIVERIES = 16;
@@ -114,6 +90,10 @@ export class RoomLink {
         if (writeNote !== undefined) background(writeNote(note));
       },
       this.routing,
+      {
+        ...(kept?.evidence === undefined ? {} : { evidence: kept.evidence }),
+        ...(kept?.readHeld === undefined ? {} : { readHeld: kept.readHeld }),
+      },
     );
     this.sends =
       roomSends === undefined
@@ -134,9 +114,10 @@ export class RoomLink {
     this.track(
       read.then(() => {
         // What a process before this one held for a busy session is gone with its memory.
-        this.keep(this.router.lostHeld());
+        // What a process before this one held is read back from its senders' transcripts and
+        // goes out with the next release.
         this.sends?.due();
-        return this.look(undefined, null);
+        return this.router.restoreHeld().then(() => this.look(undefined, null));
       }),
     );
   }
@@ -147,11 +128,22 @@ export class RoomLink {
   }
 
   /** Lervo's own turn for a session, carried by the next answer as a recovered one is. */
-  fromLervo(sessionId: string, message: string, deliveryId: string = crypto.randomUUID()): boolean {
+  fromLervo(
+    sessionId: string,
+    message: string,
+    deliveryId: string = crypto.randomUUID(),
+    /** An event the agent waited on: the turn starts its conversation's streak again. */
+    wake = false,
+  ): boolean {
     const workspaceId = this.router.conversationOf(sessionId);
     const agentId = this.router.agentOf(sessionId);
     if (workspaceId === null || agentId === null) return false;
-    this.routing.made({ deliveryId, depth: 0, from: LERVO_SENDER });
+    this.routing.made({
+      deliveryId,
+      depth: 0,
+      from: LERVO_SENDER,
+      ...(wake ? { wake: true as const } : {}),
+    });
     this.keep([lervoTurn({ deliveryId, workspaceId, agentId, sessionId, message })]);
     return true;
   }
