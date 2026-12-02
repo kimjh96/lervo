@@ -475,6 +475,45 @@ describe("loop detection per conversation", () => {
   });
 });
 
+describe("turns Lervo cannot judge", () => {
+  it("never counts a turn this process did not see begin", async () => {
+    const h = host();
+    const { room } = await h.start();
+    for (let index = 0; index < 2 * LOOP_STREAK; index += 1) {
+      const [from, to]: [Name, Name] = index % 2 === 0 ? ["noel", "haru"] : ["haru", "noel"];
+      h.clock.now += 1_000;
+      const routed = room.observe(`s-${from}`, said(`@${display(to)} ok`).slice(1));
+      const later = await Promise.all(routed.later);
+      const events = [...routed.events, ...later.flatMap((item) => item.events)];
+      expect(notices(events).some((notice) => notice.code === "room_paused")).toBe(false);
+    }
+  });
+
+  it("stops a loop whose provider hides its calls, and says what it could not see", async () => {
+    const h = host();
+    const { room } = await h.start();
+    let summary = "";
+    for (let index = 0; index < LOOP_STREAK; index += 1) {
+      const [from, to]: [Name, Name] = index % 2 === 0 ? ["noel", "haru"] : ["haru", "noel"];
+      h.clock.now += 1_000;
+      const hidden: HostedDecodedEvent = {
+        kind: "item",
+        content: { kind: "tool_activity", name: "run", status: "succeeded", calls: 1 },
+        createdAtMs: 1,
+      };
+      const [started, ...rest] = said(`@${display(to)} ok`);
+      room.sent(`s-${from}`, undefined, []);
+      const routed = room.observe(`s-${from}`, [started!, hidden, ...rest]);
+      const later = await Promise.all(routed.later);
+      const out = [...routed.deliveries, ...later.flatMap((item) => item.deliveries)];
+      summary += out.find((item) => item.text.includes("Lervo stopped a loop"))?.text ?? "";
+    }
+    expect(summary).toContain(
+      "Lervo could not read what Noel's calls did, what Haru's calls did, so those counted as no progress.",
+    );
+  });
+});
+
 describe("depth resets", () => {
   /** A chain of `hops` deliveries between `a` and `b`, each turn commenting somewhere new. */
   async function chain(
@@ -576,6 +615,35 @@ describe("depth resets", () => {
       expect(last, `hop ${hop}`).toBeDefined();
     }
     expect(routing.stopsOf("wsp_1")).toEqual([]);
+  });
+
+  it("keeps the depth and the count through a wake that talk made", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    let woken: string | undefined;
+    let stopped: number | null = null;
+    for (let turn = 0; turn < LOOP_STREAK + 2 && stopped === null; turn += 1) {
+      const [from, to]: [Name, Name] = turn % 2 === 0 ? ["noel", "haru"] : ["haru", "noel"];
+      h.clock.now += 1_000;
+      const out = await h.turn(room, from, `@${display(to)} commented`, woken);
+      if (notices(out.events).some((notice) => notice.code === "room_paused")) stopped = turn;
+      // A comment wakes the next speaker: its chain goes on from the depth it had.
+      const depth = room.depthOf(`s-${to}`);
+      woken = `talk_${turn}`;
+      routing.made({ deliveryId: woken, depth, from: "Lervo" });
+    }
+    expect(stopped).toBe(LOOP_STREAK - 1);
+    // An event the agents did not make by talking starts the count again.
+    const other = host();
+    const second = await other.start();
+    for (let turn = 0; turn < 3 * LOOP_STREAK; turn += 1) {
+      const [from, to]: [Name, Name] = turn % 2 === 0 ? ["noel", "haru"] : ["haru", "noel"];
+      other.clock.now += 1_000;
+      const wake = `ci_${turn}`;
+      second.routing.made({ deliveryId: wake, depth: 0, from: "Lervo", wake: true });
+      const out = await other.turn(second.room, from, `@${display(to)} CI finished`, wake);
+      expect(notices(out.events).some((notice) => notice.code === "room_paused")).toBe(false);
+    }
   });
 
   it("holds only the chain's own agents when a chain ends by depth", async () => {

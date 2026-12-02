@@ -75,7 +75,7 @@ function lervoTarget(words: readonly ShellWord[]): string | null {
   if (group === "host" && sub === "upgrade" && texts.includes("--apply"))
     return "lervo host upgrade";
   if (group === "repository" && (sub === "hold" || sub === "release")) return `lervo ${sub}`;
-  if (group === "plan" && sub === "add") return "lervo plan add";
+  // `plan add` records something for later: agents that only talk do it too, so it is a look.
   if (group === "plan" && sub !== undefined && PLAN_WRITES.has(sub))
     return `lervo plan ${third ?? ""}`;
   return null;
