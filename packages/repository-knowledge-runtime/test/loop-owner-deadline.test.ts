@@ -148,8 +148,10 @@ it.each([
     onFailure: vi.fn(),
   });
   try {
-    // Due timers fire (the first cycle is one), but the clock does not move.
-    for (let turn = 0; turn < 400 && vi.mocked(runResidentCycle).mock.calls.length === 0; turn++) {
+    // Due timers fire (the first cycle is one), but the clock does not move. The start reads files
+    // for real, so the wait is in real time: a number of turns runs out on a slow runner.
+    const startedBy = performance.now() + 20_000;
+    while (vi.mocked(runResidentCycle).mock.calls.length === 0 && performance.now() < startedBy) {
       await vi.advanceTimersByTimeAsync(0);
       await turns(1);
     }
