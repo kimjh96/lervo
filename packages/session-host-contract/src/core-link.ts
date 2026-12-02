@@ -204,7 +204,18 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `id` (ADR-0700). The session host sends it only to a core that advertises `turns.watch`, once per
  * resident process, so an older session host never receives a message it cannot validate.
  */
-export const turnsWatchRequestSchema = request("TurnsWatchRequest", "turns.watch", {}, []);
+export const turnsWatchRequestSchema = request(
+  "TurnsWatchRequest",
+  "turns.watch",
+  {
+    /**
+     * Every session whose turn runs now. A turn the core gave out and that runs in none of them was
+     * cut off, as when the session host ended in the middle of it.
+     */
+    running: { type: "array", maxItems: 512, uniqueItems: true, items: identifierSchema },
+  },
+  ["running"],
+);
 
 /**
  * How a turn of `core.turns` went (ADR-0700). `written`: the session's provider has it, which is

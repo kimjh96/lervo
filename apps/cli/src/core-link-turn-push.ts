@@ -21,8 +21,14 @@ export interface TurnWatch {
   stop(): void;
 }
 
-/** Tells `push` every turn that waits now, and each later one when it is due, until stopped. */
-export type WatchTurns = (push: (turns: readonly RoomDelivery[]) => void) => TurnWatch;
+/**
+ * Tells `push` every turn that waits now, and each later one when it is due, until stopped.
+ * `running` is every session whose turn runs now: one given out that runs nowhere was cut off.
+ */
+export type WatchTurns = (
+  push: (turns: readonly RoomDelivery[]) => void,
+  running: readonly string[],
+) => TurnWatch;
 
 export class TurnPushLink {
   private watch: TurnWatch | null = null;
@@ -34,10 +40,10 @@ export class TurnPushLink {
   ) {}
 
   /** Answers `turns.watch`; the turns that already wait may be written before the answer. */
-  watching(): object {
+  watching(running: readonly string[]): object {
     if (this.start === undefined)
       throw new CommandFailure("command_unsupported", "This core starts no turns by itself.");
-    this.watch ??= this.start((turns) => this.push(turns));
+    this.watch ??= this.start((turns) => this.push(turns), running);
     return {};
   }
 

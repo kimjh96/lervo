@@ -121,7 +121,7 @@ export class CoreLinkServer {
         this.respond(request.id, () => this.changes.watching());
         return;
       case "turns.watch":
-        this.respond(request.id, async () => this.turns.watching());
+        this.respond(request.id, async () => this.turns.watching(request.running as string[]));
         return;
       case "turns.report":
         this.respond(request.id, () => this.turns.reported(request));
