@@ -14,6 +14,7 @@ import { openProjectStorage } from "@lervo/project-storage";
 import {
   holdOwnerRule,
   listQueuedInstructionCaptures,
+  pruneHeldOwnerRules,
   recordOwnerTurn,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
@@ -195,7 +196,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       reasonIds: ["broad.product.policy"],
     });
     expect(broad.exitCode, broad.stderr).toBe(0);
-    expect(broad.result).toMatchObject({ status: "applied", fidelity: "owner_wording" });
+    expect(broad.result).toMatchObject({ status: "applied", fidelity: "cross_checked" });
     const authority = await intake(root, DECIDE_WITHOUT_THE_OWNER, {
       ...canonicalInstruction,
       operation: "replace",
@@ -206,9 +207,12 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       confidence: "high",
       reasonIds: ["authority.change", "broad.product.policy"],
     });
-    expect(authority.result).toMatchObject({ status: "applied", fidelity: "owner_wording" });
-    // The owner's own wording needs no model check.
-    expect([...broad.checks, ...authority.checks]).toEqual([]);
+    expect(authority.result).toMatchObject({ status: "applied", fidelity: "cross_checked" });
+    // Even the owner's own wording is checked: the title and the exceptions are not the owner's.
+    expect([...broad.checks, ...authority.checks]).toEqual([
+      STRENGTHEN_THE_CORE,
+      DECIDE_WITHOUT_THE_OWNER,
+    ]);
     for (const [stored, statement] of [
       [broad, STRENGTHEN_THE_CORE],
       [authority, DECIDE_WITHOUT_THE_OWNER],
@@ -352,6 +356,31 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     },
   );
 
+  it.each([
+    [
+      "a title the owner never said",
+      "Use Korean.",
+      { title: "Publish all knowledge as pull requests", statement: "Use Korean." },
+    ],
+    [
+      "a prohibition turned into an exception",
+      "Never push to main. Never force push.",
+      { statement: "Never push to main.", exceptions: ["Never force push."] },
+    ],
+    ["a question", "지식을 PR로 올려?", { statement: "지식을 PR로 올려?" }],
+  ])("checks %s even when every word is the owner's", async (_name, turn, parts) => {
+    const root = await repository();
+    const refused = await intake(
+      root,
+      turn,
+      { ...canonicalInstruction, ...parts },
+      async () => ({ verdict: "disagree", reasonIds: ["not_what_the_owner_said"] }),
+      { turns: [turn], quotes: [turn] },
+    );
+    expect(refused.checks).toEqual([turn]);
+    expect(refused.result).toMatchObject({ status: "held", fidelity: null });
+  });
+
   it.each([".", "Do not", "publish knowledge as pull requests."])(
     "takes %j for no quote of the owner's",
     async (quote) => {
@@ -453,6 +482,26 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       status: "applied",
     });
     expect(await heldTitles(root)).toEqual([]);
+  });
+
+  it("shows where the owner sees it that a held rule is about to go", async () => {
+    const root = await repository();
+    const now = new Date();
+    await holdOwnerRule(root, {
+      proposed: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
+      reasonIds: ["cross_check_disagreed"],
+      now: new Date(now.getTime() - 25 * 86_400_000),
+    });
+    await pruneHeldOwnerRules(root, now);
+    const goes = new Date(now.getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
+    expect(await captureReport(root)).toContain(`removed on ${goes}`);
+    const attention = await readInstructionCaptureAttention(root);
+    expect(instructionCaptureAttentionItems(attention)[0]!.instruction).toContain(
+      `removed on ${goes}`,
+    );
+    const lines = instructionCaptureCompactLines(attention).join("\n");
+    expect(lines).toContain("1 removed within seven days");
+    expect(lines).not.toContain("Hide maintenance agents");
   });
 
   it("says so when no more rules can be held, and drops none", async () => {

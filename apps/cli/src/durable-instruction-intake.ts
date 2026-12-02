@@ -3,7 +3,6 @@ import {
   createDurableInstructionCandidate,
   createDurableInstructionPlan,
   durableInstructionCatalogDigest,
-  durableInstructionIsOwnerWording,
   replacedRuleTexts,
   sha256,
   storeDurableInstructionCandidate,
@@ -57,7 +56,7 @@ export interface DurableInstructionIntakeResult {
   /** Rules the classifier called replaced that this rule neither declares nor names; they stay. */
   heldReplacementPaths: string[];
   /** How the stored text was shown to match the owner's words. */
-  fidelity: "owner_wording" | "cross_checked" | null;
+  fidelity: "cross_checked" | null;
   commitHash: string | null;
   captureId: string | null;
   candidate: DurableInstructionCandidateInspection | null;
@@ -138,8 +137,8 @@ async function queueForBackground(input: {
 }
 
 /**
- * Owner wording that replaces nothing needs no model check; anything else needs an independent
- * agreeing check. The check sees the quoted sentences and what can change their meaning. Only when
+ * Every rule needs an independent agreeing check, whatever its wording: a title or an exception can
+ * say what the owner never did, and the owner's words can be a question. The check sees the quoted sentences and what can change their meaning. Only when
  * it says the rest could matter too does it see the whole turn.
  */
 async function checkFidelity(input: {
@@ -148,13 +147,8 @@ async function checkFidelity(input: {
   instruction: GroundedDurableInstruction;
   replaces: readonly ReplacedRuleText[];
   services: IntakeServices;
-}): Promise<{ fidelity: "owner_wording" | "cross_checked" } | { reasonId: string }> {
+}): Promise<{ fidelity: "cross_checked" } | { reasonId: string }> {
   const { owner } = input;
-  if (
-    input.replaces.length === 0 &&
-    durableInstructionIsOwnerWording({ ownerText: owner.text, instruction: input.instruction })
-  )
-    return { fidelity: "owner_wording" };
   const ask = (ownerText: string, ownerTextOmitted: boolean) =>
     input.services.crossCheckDurableInstruction({
       provider: input.provider,

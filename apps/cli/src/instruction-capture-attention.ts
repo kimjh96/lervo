@@ -116,6 +116,13 @@ function candidateItem(
   };
 }
 
+/** When a held rule is about to be removed, so it never goes without a word. */
+function leaving(entry: HeldCapture): string {
+  return entry.removeAfter === undefined
+    ? ""
+    : ` It is removed on ${entry.removeAfter.slice(0, 10)} unless it is stored first.`;
+}
+
 function heldItem(entry: HeldCapture): CapturedDecisionAttentionItemV1 {
   const heldKind = entry.kind === "decision" ? "decision" : "cross_check_disagreement";
   return {
@@ -137,7 +144,7 @@ function heldItem(entry: HeldCapture): CapturedDecisionAttentionItemV1 {
         : heldKind === "decision"
           ? `Lervo debt: this owner decision could not be grounded as a canonical rule, so the knowledge resident has not documented it yet. Clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`
           : entry.kind === "owner_words_unmatched"
-            ? `Lervo debt: an agent submitted this rule, and the owner's words did not confirm it (${(entry.reasonIds ?? []).join(", ")}), so it is not in force. Read it with lervo knowledge instruction capture. If the owner states it, record it with their sentences in ownerWords; otherwise clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`
+            ? `Lervo debt: an agent submitted this rule, and the owner's words did not confirm it (${(entry.reasonIds ?? []).join(", ")}), so it is not in force. Read it with lervo knowledge instruction capture. If the owner states it, record it with their sentences in ownerWords; otherwise clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.${leaving(entry)}`
             : `Lervo debt: the independent cross-check rejected this captured rule, so it was not stored. A later owner turn that states it again is captured again; clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`,
   };
 }
@@ -195,6 +202,7 @@ export function instructionCaptureCompactLines(
   const upgradeHeld = input.candidates.filter((candidate) =>
     heldForUpgrade(candidate.candidateId, input),
   ).length;
+  const leavingCount = input.held.filter((entry) => entry.removeAfter !== undefined).length;
   if (input.candidates.length > 0 || input.held.length > 0) {
     const where =
       input.applyElsewhere === undefined
@@ -212,7 +220,7 @@ export function instructionCaptureCompactLines(
       ...(input.held.length === 0
         ? []
         : [
-            `${input.held.length} held decision${input.held.length === 1 ? "" : "s"} or rejected rule${input.held.length === 1 ? "" : "s"} as Lervo debt, not in force`,
+            `${input.held.length} held decision${input.held.length === 1 ? "" : "s"} or rejected rule${input.held.length === 1 ? "" : "s"} as Lervo debt, not in force${leavingCount === 0 ? "" : ` (${leavingCount} removed within seven days unless stored)`}`,
           ]),
     ];
     lines.push(

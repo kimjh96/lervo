@@ -597,7 +597,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ).toHaveLength(1);
   });
 
-  it("stores a rule in the owner's own words without a model cross-check", async () => {
+  it("checks a rule even in the owner's own words", async () => {
     const f = await captureFixture();
     const ownerTurn = "Keep both hosts writable.";
     await f.plan([
@@ -607,20 +607,17 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
         response: {
           schemaVersion: 1,
           captureClass: "durable_instruction",
-          durableInstruction: canonicalRule(
-            "Keep both hosts writable",
-            "Keep both hosts writable.",
-          ),
+          durableInstruction: canonicalRule("Publish every rule", ownerTurn),
           decision: null,
           reasonIds: [],
         },
       },
     ]);
     await f.enqueue({ ownerTurn });
-    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
     expect(
       (await f.calls()).filter((call) => call.task === "durable_instruction_cross_check"),
-    ).toEqual([]);
+    ).toHaveLength(1);
   });
 
   it("assesses no message an agent sent, queued before capture skipped them", async () => {

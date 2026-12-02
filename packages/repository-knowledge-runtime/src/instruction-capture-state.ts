@@ -54,6 +54,8 @@ export interface HeldCapture {
   capturedAt: string;
   /** Why an unconfirmed rule was not stored. */
   reasonIds?: string[];
+  /** When an unconfirmed rule is removed unless it is stored or dismissed; set seven days before. */
+  removeAfter?: string;
 }
 
 export interface InstructionCaptureState {

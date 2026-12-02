@@ -96,7 +96,7 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
             ? ["No held decisions or rules."]
             : held.map(
                 (entry) =>
-                  `${entry.kind} ${entry.captureId} (${[entry.source, entry.capturedAt, ...(entry.reasonIds ?? [])].join(", ")})\n  ${entry.title}\n  ${entry.statement}`,
+                  `${entry.kind} ${entry.captureId} (${[entry.source, entry.capturedAt, ...(entry.reasonIds ?? []), ...(entry.removeAfter === undefined ? [] : [`removed on ${entry.removeAfter.slice(0, 10)} unless stored first`])].join(", ")})\n  ${entry.title}\n  ${entry.statement}`,
               )),
           "",
         ].join("\n"),

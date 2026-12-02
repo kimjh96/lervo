@@ -7,7 +7,7 @@ import {
   stableId,
   type DurableInstructionCatalogInspection,
 } from "@lervo/repository-knowledge";
-import { holdOwnerRule } from "./instruction-capture-held-rule.js";
+import { holdOwnerRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
@@ -87,7 +87,8 @@ async function pendingOwnerRules(
  * The queued turns to assess; a message an agent sent, which an earlier release queued, goes. A cycle
  * skips a turn assessed before, but never a submitted rule: submitting it again is on purpose.
  */
-async function assessableCaptures(root: string): Promise<QueuedInstructionCapture[]> {
+async function assessableCaptures(root: string, now: Date): Promise<QueuedInstructionCapture[]> {
+  await pruneHeldOwnerRules(root, now);
   for (const capture of await listQueuedInstructionCaptures(root))
     if (ownerPartOfPrompt(capture.ownerTurn).delivered)
       await removeQueuedInstructionCapture(root, capture.captureId);
@@ -152,7 +153,7 @@ export async function runInstructionCaptureCycle(
     skippedForBudget: 0,
     usageObserved: 0,
   };
-  const queue = await assessableCaptures(root);
+  const queue = await assessableCaptures(root, now);
   if (queue.length === 0 && counts.expiredCount === 0) return { status: "idle" };
   const state = await readInstructionCaptureState(root);
   state.budget = currentCaptureBudget(state, now);

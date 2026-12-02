@@ -32,6 +32,10 @@ const NAME = /^kcap_[a-f0-9]{24}\.json$/u;
 const MAXIMUM_HELD_RULES = 64;
 const MAXIMUM_STATEMENT_BYTES = 4 * 1024;
 const MAXIMUM_TITLE_CHARACTERS = 160;
+const DAY_MILLISECONDS = 24 * 3_600_000;
+const HELD_DAYS = 30;
+/** How long the list says a rule is about to go before it goes. */
+const LEAVING_DAYS = 7;
 
 /** The rule an agent asked for: its normalized text, or the request when none was written. */
 export interface ProposedOwnerRule {
@@ -106,8 +110,8 @@ export async function holdOwnerRule(
 ): Promise<string | null> {
   const { title, statement, captureId } = heldText(input.proposed);
   const held = await heldRules(root);
-  const known = held.find((entry) => entry.captureId === captureId);
-  if (known === undefined && held.length >= MAXIMUM_HELD_RULES) return null;
+  if (held.length >= MAXIMUM_HELD_RULES && !held.some((entry) => entry.captureId === captureId))
+    return null;
   const entry: HeldCapture = {
     captureId,
     kind: "owner_words_unmatched",
@@ -116,11 +120,38 @@ export async function holdOwnerRule(
     statement,
     subjectKey: null,
     summaryHash: sha256(`${title}\0${statement}`),
-    capturedAt: known?.capturedAt ?? input.now.toISOString(),
+    // Submitted again, it is wanted still: its time starts over.
+    capturedAt: input.now.toISOString(),
     reasonIds: [...new Set(input.reasonIds)].sort().slice(0, 8),
   };
   await writePrivate(root, HELD_ROOT, `${captureId}.json`, entry);
   return captureId;
+}
+
+/**
+ * Removes rules held for 30 days, and never one the list has not shown as leaving for seven days: a
+ * host that ran nothing for a month marks a rule first and removes it a week later.
+ */
+export async function pruneHeldOwnerRules(root: string, now: Date): Promise<void> {
+  for (const entry of await heldRules(root)) {
+    const name = `${entry.captureId}.json`;
+    if (entry.removeAfter !== undefined) {
+      if (now.getTime() >= Date.parse(entry.removeAfter))
+        await rm(resolve(root, HELD_ROOT, name), { force: true });
+      continue;
+    }
+    const held = Date.parse(entry.capturedAt);
+    if (now.getTime() < held + (HELD_DAYS - LEAVING_DAYS) * DAY_MILLISECONDS) continue;
+    await writePrivate(root, HELD_ROOT, name, {
+      ...entry,
+      removeAfter: new Date(
+        Math.max(
+          held + HELD_DAYS * DAY_MILLISECONDS,
+          now.getTime() + LEAVING_DAYS * DAY_MILLISECONDS,
+        ),
+      ).toISOString(),
+    } satisfies HeldCapture);
+  }
 }
 
 /** Clears the held item a stored rule answers: the one with its title and its text. */

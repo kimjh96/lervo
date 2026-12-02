@@ -1,7 +1,6 @@
 import {
   durableInstructionCrossCheckInstruction,
   durableInstructionCrossCheckRequest,
-  durableInstructionIsOwnerWording,
   parseDurableInstructionCrossCheckResponse,
   replacedRuleTexts,
   type GroundedDurableInstruction,
@@ -18,13 +17,13 @@ export const INSTRUCTION_CROSS_CHECK_STAGE = "instruction_cross_check";
 
 export type CapturedInstructionCrossCheck =
   | { status: "agree" | "disagree"; reasonIds: string[]; tokens: number }
-  | { status: "owner_wording" }
   | Extract<InstructionCaptureAssessmentCall, { status: "deferred" | "failed" }>;
 
 /**
  * ADR-0561: before a captured rule is stored, an independent no-capability session that did not
- * write it compares it with the owner turn. A rule whose text is the owner's own wording, and that
- * replaces no other, needs no model check. Only a valid `agree` lets the rule be stored.
+ * write it compares it with the owner turn. Every rule is checked: even when the
+ * statement is the owner's own words, its title and exceptions are not. Only a valid `agree` lets the
+ * rule be stored.
  */
 export async function crossCheckCapturedInstruction(input: {
   context: InstructionCaptureContext;
@@ -36,15 +35,6 @@ export async function crossCheckCapturedInstruction(input: {
   sourceRevision: string;
 }): Promise<CapturedInstructionCrossCheck> {
   const replaces = replacedRuleTexts(input.replacedPaths, input.catalogEntries);
-  if (
-    replaces.length === 0 &&
-    input.instruction.authority === "explicit_user" &&
-    durableInstructionIsOwnerWording({
-      ownerText: input.capture.ownerTurn,
-      instruction: input.instruction,
-    })
-  )
-    return { status: "owner_wording" };
   const call = await runGovernedCaptureCall({
     context: input.context,
     call: {
