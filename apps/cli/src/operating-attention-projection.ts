@@ -254,7 +254,7 @@ export interface OperatingAttentionReportInput extends RoomRoutingAttention {
   skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
-  /** ADR-0695: the host's conversation sweep report; null when it could not be inspected. */
+  /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
