@@ -18,7 +18,7 @@ import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { OpenQuestions } from "./questions-context";
-import { ConversationItemView } from "./renderers";
+import { ConversationItemView, showsNothing } from "./renderers";
 import { useToolLineToggles } from "./ToolLinesProvider";
 import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
 import { useShowsTurnSummaries } from "./TurnSummariesProvider";
@@ -171,6 +171,7 @@ export function Conversation(props: {
                   ref={virtualizer.measureElement}
                   data-index={row.index}
                   data-kind={item.kind}
+                  data-silent={showsNothing(item) ? "true" : undefined}
                   data-follows={window.items[row.index + behind - 1]?.kind}
                   className={styles.row}
                   data-arrived={

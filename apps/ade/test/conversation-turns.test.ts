@@ -5,7 +5,7 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { queuedReplies, turnEnds } from "../src/features/conversation/model/turns";
-import { ConversationItemView } from "../src/features/conversation/view/renderers";
+import { ConversationItemView, showsNothing } from "../src/features/conversation/view/renderers";
 import { everyMessage } from "./every-message";
 
 const user = (id: string, at: number): ConversationItem => ({
@@ -87,17 +87,20 @@ describe("turns in the conversation", () => {
     expect(queuedReplies(sent, null).size).toBe(0);
   });
 
-  it("shows a compaction as a divider, not a notice line", () => {
+  it("shows nothing for a compaction, whose record stays with the core", () => {
+    // The working line says "Compacting" while it runs; the divider read as a message about the
+    // conversation (owner, 2026-12-02).
+    const item = notice("n1", 1, "context_compacted");
     const html = renderToStaticMarkup(
       createElement(
         IntlProvider,
         { locale: "en", messages: everyMessage },
-        createElement(ConversationItemView, { item: notice("n1", 1, "context_compacted") }),
+        createElement(ConversationItemView, { item }),
       ),
     );
-    expect(html).toContain('role="separator"');
-    expect(html).toContain("Context compacted");
-    expect(html).not.toContain("Lervo");
+    expect(html).toBe("");
+    expect(showsNothing(item)).toBe(true);
+    expect(showsNothing(notice("n2", 2, "turn_stopped"))).toBe(false);
   });
 
   it("frames and names a message another session sent", () => {

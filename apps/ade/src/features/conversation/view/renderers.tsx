@@ -134,21 +134,6 @@ const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
 };
 
 /**
- * Where the provider compacted the conversation: a thin divider, not a notice line, because the
- * conversation above it is what the agent no longer holds word for word.
- */
-function CompactionDivider({ manual }: { manual: boolean }) {
-  return (
-    <p className={styles.divider} role="separator">
-      <FormattedMessage
-        id="notice.context_compacted"
-        values={{ trigger: manual ? "manual" : "auto" }}
-      />
-    </p>
-  );
-}
-
-/**
  * What a conversation's room did (Lervo ADE rooms, "The ADE"): a quiet line without a mark or a
  * source, like a tool line, because it records the agents' coordination rather than speaking.
  */
@@ -268,9 +253,16 @@ function AnsweredLine({ item }: { item: Extract<ConversationItem, { kind: "lervo
   );
 }
 
+/**
+ * Whether `item` shows nothing in the conversation. A compaction is the core's record, and the
+ * working line says "Compacting" while it runs; as a divider it read as a message about the
+ * conversation rather than part of it (owner, 2026-12-02).
+ */
+export const showsNothing = (item: ConversationItem): boolean =>
+  item.kind === "lervo_notice" && item.code === "context_compacted";
+
 function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
-  if (item.code === "context_compacted")
-    return <CompactionDivider manual={item.parameters.trigger === "manual"} />;
+  if (showsNothing(item)) return null;
   if (Object.hasOwn(startedMessages, item.code)) return <StartedLine item={item} />;
   if (item.code === "room_answered_elsewhere") return <AnsweredLine item={item} />;
   if (isClaimLine(item.code)) return <ClaimLine item={item} />;

@@ -15,3 +15,9 @@ export type Workspace = WorkspaceSummary;
 
 /** A session's live status, as the session host reports it. */
 export type SessionStatus = SessionStatusMessage["status"];
+
+/**
+ * What a session's turn does between its items, as the session host reports it with the status:
+ * only while the session works, or compacts outside a turn, and only from a core that observes it.
+ */
+export type SessionActivity = NonNullable<SessionStatusMessage["activity"]>;

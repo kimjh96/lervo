@@ -16,7 +16,7 @@ import { useConversationStore } from "../model/store";
 import { turnSummarizer } from "../model/turn-summaries";
 import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
-import { activityMessages } from "./messages";
+import { activityText } from "./messages";
 import { useRoom } from "./room";
 
 /** How far before the send a reply's item may be stamped, by the core's clock. */
@@ -71,7 +71,12 @@ export function WorkspaceConversation(props: {
   const working = useWorkspaceStore(
     (store) => sessionId !== null && visibleStatus(store.statuses[sessionId]) === "working",
   );
-  const activity = useConversationStore(useShallow((store) => activityOf(store.window)));
+  const sessionActivity = useWorkspaceStore((store) =>
+    sessionId === null ? undefined : store.activities[sessionId],
+  );
+  const activity = useConversationStore(
+    useShallow((store) => activityOf(store.window, sessionActivity)),
+  );
   const starting = sessionId === null;
   // Only a session host that knows `session.interrupt`, and a core that advertises
   // `decoder.interrupt`, can stop a turn.
@@ -126,13 +131,9 @@ export function WorkspaceConversation(props: {
       throw failure;
     }
   };
-  const label = intl.formatMessage(
-    starting
-      ? activityMessages.starting
-      : stopping
-        ? activityMessages.stopping
-        : activityMessages[activity.kind],
-    !stopping && activity.kind === "tool" ? { name: activity.name } : {},
+  const label = activityText(
+    intl,
+    starting ? { kind: "starting" } : stopping ? { kind: "stopping" } : activity,
   );
   const workingLine = room.workingLine(starting || working ? label : null);
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a

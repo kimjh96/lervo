@@ -1,19 +1,44 @@
+import type { SessionActivity } from "../../workspaces/model";
 import type { ConversationWindow } from "./window";
 
 /** What the agent is doing at the live end, for the working line. */
 export type Activity =
   | { readonly kind: "writing" }
   | { readonly kind: "tool"; readonly name: string }
-  | { readonly kind: "thinking" };
+  | { readonly kind: "thinking" }
+  | { readonly kind: "waiting" }
+  | { readonly kind: "compacting" }
+  | {
+      readonly kind: "retrying";
+      readonly attempt: number;
+      readonly maxAttempts?: number;
+      readonly delayMs?: number;
+    }
+  | { readonly kind: "working" };
 
 /**
- * The agent's current activity, from the newest item: a reply that streams, a tool that runs, or
- * neither, while the agent thinks between them.
+ * The agent's current activity (Lervo ADE rooms, "The working line"). What the session reports
+ * comes first, since the conversation's items cannot show it: thinking, waiting for the model's
+ * reply, compacting, or retrying a request. Otherwise the newest item says it: a reply that streams
+ * or a tool that runs. Otherwise the turn simply works. Before 2026-12-02 that last case read
+ * "Thinking", which the agent may not have been doing.
  */
-export function activityOf(window: ConversationWindow): Activity {
+export function activityOf(window: ConversationWindow, session?: SessionActivity): Activity {
+  if (session !== undefined && session.state !== "working") {
+    if (session.state !== "retrying") return { kind: session.state };
+    return {
+      kind: "retrying",
+      attempt: session.attempt,
+      ...(session.maxAttempts === undefined ? {} : { maxAttempts: session.maxAttempts }),
+      ...(session.delayMs === undefined ? {} : { delayMs: session.delayMs }),
+    };
+  }
   const last = window.items.at(-1);
   if (last?.kind === "agent_message" && last.state === "streaming") return { kind: "writing" };
   if (last?.kind === "tool_activity" && last.tool.status === "running")
     return { kind: "tool", name: last.tool.name };
-  return { kind: "thinking" };
+  return { kind: "working" };
 }
+
+/** A retry's wait shows once it is this long; a shorter one passes before it could be read. */
+export const SHOWN_RETRY_WAIT_MS = 10_000;

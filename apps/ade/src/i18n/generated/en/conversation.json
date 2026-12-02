@@ -5,6 +5,124 @@
       "value": "Lervo"
     }
   ],
+  "conversation.activity.compacting": [
+    {
+      "type": 0,
+      "value": "Compacting"
+    }
+  ],
+  "conversation.activity.retrying": [
+    {
+      "type": 5,
+      "value": "max",
+      "options": {
+        "none": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Retrying ("
+            },
+            {
+              "type": 1,
+              "value": "attempt"
+            },
+            {
+              "type": 0,
+              "value": ")"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Retrying ("
+            },
+            {
+              "type": 1,
+              "value": "attempt"
+            },
+            {
+              "type": 0,
+              "value": "/"
+            },
+            {
+              "type": 1,
+              "value": "max"
+            },
+            {
+              "type": 0,
+              "value": ")"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.activity.retryingWait": [
+    {
+      "type": 5,
+      "value": "max",
+      "options": {
+        "none": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Retrying ("
+            },
+            {
+              "type": 1,
+              "value": "attempt"
+            },
+            {
+              "type": 0,
+              "value": ", "
+            },
+            {
+              "type": 1,
+              "value": "seconds"
+            },
+            {
+              "type": 0,
+              "value": " s)"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Retrying ("
+            },
+            {
+              "type": 1,
+              "value": "attempt"
+            },
+            {
+              "type": 0,
+              "value": "/"
+            },
+            {
+              "type": 1,
+              "value": "max"
+            },
+            {
+              "type": 0,
+              "value": ", "
+            },
+            {
+              "type": 1,
+              "value": "seconds"
+            },
+            {
+              "type": 0,
+              "value": " s)"
+            }
+          ]
+        }
+      }
+    }
+  ],
   "conversation.activity.starting": [
     {
       "type": 0,
@@ -21,6 +139,18 @@
     {
       "type": 0,
       "value": "Thinking"
+    }
+  ],
+  "conversation.activity.waiting": [
+    {
+      "type": 0,
+      "value": "Waiting"
+    }
+  ],
+  "conversation.activity.working": [
+    {
+      "type": 0,
+      "value": "Working"
     }
   ],
   "conversation.activity.writing": [
@@ -2528,30 +2658,6 @@
     {
       "type": 0,
       "value": "Updated the workstream"
-    }
-  ],
-  "notice.context_compacted": [
-    {
-      "type": 5,
-      "value": "trigger",
-      "options": {
-        "manual": {
-          "value": [
-            {
-              "type": 0,
-              "value": "You compacted the context"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 0,
-              "value": "Context compacted"
-            }
-          ]
-        }
-      }
     }
   ],
   "notice.conversation_item_invalid": [

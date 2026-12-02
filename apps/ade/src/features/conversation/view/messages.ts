@@ -1,18 +1,49 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import type { MessageDescriptor } from "react-intl";
+import type { IntlShape, MessageDescriptor } from "react-intl";
 
-import type { Activity } from "../model/activity";
+import { type Activity, SHOWN_RETRY_WAIT_MS } from "../model/activity";
 
 /** The working line's text for each activity, with static IDs the catalog check can see. */
-export const activityMessages: Readonly<
-  Record<Activity["kind"] | "starting" | "stopping", MessageDescriptor>
-> = {
+const activityMessages = {
   starting: { id: "conversation.activity.starting" },
   stopping: { id: "conversation.activity.stopping" },
   thinking: { id: "conversation.activity.thinking" },
   writing: { id: "conversation.activity.writing" },
   tool: { id: "conversation.tool.running" },
-};
+  waiting: { id: "conversation.activity.waiting" },
+  compacting: { id: "conversation.activity.compacting" },
+  retrying: { id: "conversation.activity.retrying" },
+  retryingWait: { id: "conversation.activity.retryingWait" },
+  working: { id: "conversation.activity.working" },
+} as const satisfies Readonly<Record<string, MessageDescriptor>>;
+
+/**
+ * The working line's words for `activity`, or for the moments before and after a turn (Lervo ADE
+ * rooms, "The working line"): short, because the agent's name already says whose. A retry names
+ * its wait only once it is long enough to read, and never counts it down.
+ */
+export function activityText(
+  intl: Pick<IntlShape, "formatMessage">,
+  activity: Activity | { readonly kind: "starting" | "stopping" },
+): string {
+  switch (activity.kind) {
+    case "tool":
+      return intl.formatMessage(activityMessages.tool, { name: activity.name });
+    case "retrying": {
+      const max = activity.maxAttempts ?? "none";
+      const delay = activity.delayMs ?? 0;
+      return delay >= SHOWN_RETRY_WAIT_MS
+        ? intl.formatMessage(activityMessages.retryingWait, {
+            attempt: activity.attempt,
+            max,
+            seconds: Math.round(delay / 1000),
+          })
+        : intl.formatMessage(activityMessages.retrying, { attempt: activity.attempt, max });
+    }
+    default:
+      return intl.formatMessage(activityMessages[activity.kind]);
+  }
+}
 
 /** A tool line's text for each status. */
 export const toolMessages: Readonly<

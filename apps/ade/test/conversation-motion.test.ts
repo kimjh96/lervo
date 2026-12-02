@@ -5,6 +5,9 @@ import { pieces, reply } from "../harness/streaming/reply";
 import { ConversationController } from "../src/features/conversation/model/controller";
 import { useConversationStore } from "../src/features/conversation/model/store";
 import { activityOf } from "../src/features/conversation/model/activity";
+import { activityText } from "../src/features/conversation/view/messages";
+import { everyMessage } from "./every-message";
+import { createIntl } from "react-intl";
 import {
   type Arrival,
   nextShown,
@@ -147,7 +150,7 @@ describe("streamed text pacing", () => {
 describe("the agent's activity", () => {
   const window = (items: unknown[]) =>
     ({ items, hasEarlier: false, hasLater: false }) as Parameters<typeof activityOf>[0];
-  it("names a streaming reply, a running tool, or thinking", () => {
+  it("names a streaming reply, a running tool, or else that the turn works", () => {
     expect(
       activityOf(
         window([
@@ -168,7 +171,42 @@ describe("the agent's activity", () => {
         ]),
       ),
     ).toEqual({ kind: "tool", name: "Read" });
-    expect(activityOf(window([]))).toEqual({ kind: "thinking" });
+    // Before 2026-12-02 this read "Thinking", which the agent may not have been doing.
+    expect(activityOf(window([]))).toEqual({ kind: "working" });
+  });
+
+  it("names what the session reports before what its items show", () => {
+    const writing = window([
+      { kind: "agent_message", itemId: "i1", createdAtMs: 0, state: "streaming", text: "" },
+    ]);
+    expect(activityOf(writing, { state: "thinking" })).toEqual({ kind: "thinking" });
+    expect(activityOf(window([]), { state: "waiting" })).toEqual({ kind: "waiting" });
+    expect(activityOf(window([]), { state: "compacting" })).toEqual({ kind: "compacting" });
+    expect(
+      activityOf(window([]), { state: "retrying", attempt: 4, maxAttempts: 10, delayMs: 30_000 }),
+    ).toEqual({ kind: "retrying", attempt: 4, maxAttempts: 10, delayMs: 30_000 });
+    // A session that only works leaves it to the items.
+    expect(activityOf(writing, { state: "working" })).toEqual({ kind: "writing" });
+  });
+
+  it("words each activity briefly, naming a retry's wait only once it can be read", () => {
+    const intl = createIntl({ locale: "en", messages: everyMessage });
+    const text = (activity: Parameters<typeof activityText>[1]) => activityText(intl, activity);
+    expect(text({ kind: "working" })).toBe("Working");
+    expect(text({ kind: "thinking" })).toBe("Thinking");
+    expect(text({ kind: "waiting" })).toBe("Waiting");
+    expect(text({ kind: "compacting" })).toBe("Compacting");
+    expect(text({ kind: "writing" })).toBe("Writing a reply");
+    expect(text({ kind: "tool", name: "Read" })).toBe("Read is running");
+    expect(text({ kind: "retrying", attempt: 2, maxAttempts: 10 })).toBe("Retrying (2/10)");
+    expect(text({ kind: "retrying", attempt: 2, maxAttempts: 10, delayMs: 9_999 })).toBe(
+      "Retrying (2/10)",
+    );
+    expect(text({ kind: "retrying", attempt: 4, maxAttempts: 10, delayMs: 30_000 })).toBe(
+      "Retrying (4/10, 30 s)",
+    );
+    expect(text({ kind: "retrying", attempt: 3 })).toBe("Retrying (3)");
+    expect(text({ kind: "retrying", attempt: 3, delayMs: 12_400 })).toBe("Retrying (3, 12 s)");
   });
 });
 
