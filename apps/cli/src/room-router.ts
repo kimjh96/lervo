@@ -5,7 +5,7 @@ import type { ConversationNote } from "./conversation-notes.js";
 import { SessionActivity } from "./room-activity.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { readEnvelope } from "./room-envelope.js";
+import { isDeliveredTurn } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import { type ExchangePorts, RoomExchange, type Routed } from "./room-exchange.js";
 import { type HandOff, handOffOutput, sendHandOffs, startHandOffs } from "./room-handoffs.js";
@@ -231,7 +231,7 @@ export class RoomRouter {
       if (event.kind !== "item" || event.content.kind !== "user_message") return [event];
       // A delivered turn a decoder took for the owner's is another agent's, never checked here.
       // The owner's turn is kept by its session too: whose that is may not be loaded yet.
-      if (owned && readEnvelope(event.content.text) === null) {
+      if (owned && !isDeliveredTurn(event.content.text)) {
         this.ownerTurns.wrote(sessionId, event.content.text, context);
         this.turns.get(sessionId)?.owner?.push(event.content.text);
       }
@@ -339,7 +339,7 @@ export class RoomRouter {
   ownerWrote(sessionId: string, events: readonly HostedDecodedEvent[]): void {
     for (const event of events)
       if (event.kind === "item" && event.content.kind === "user_message")
-        if (readEnvelope(event.content.text) === null)
+        if (!isDeliveredTurn(event.content.text))
           this.ownerTurns.wrote(sessionId, event.content.text, this.contexts.get(sessionId));
   }
 

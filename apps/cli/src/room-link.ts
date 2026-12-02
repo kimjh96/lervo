@@ -4,6 +4,7 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { ClaimLines } from "./claim-lines.js";
 import { commitmentLines, type TakeCommitmentNotices } from "./room-commitment-lines.js";
 import type { ConversationNote } from "./conversation-notes.js";
+import { isDeliveredTurn } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import type { RoomKept, RoomOutput } from "./room-link-ports.js";
 import { RoomRecovery, type TurnOver } from "./room-recovery.js";
@@ -286,8 +287,12 @@ export class RoomLink {
     const ownerSpoke = this.roomSends?.ownerSpoke;
     const workspaceId = this.router.conversationOf(sessionId);
     if (ownerSpoke === undefined || workspaceId === null) return;
-    if (!events.some((event) => event.kind === "item" && event.content.kind === "user_message"))
-      return;
+    // A turn Lervo delivered is never the owner's, even without its delivery.
+    const spoke = (event: HostedDecodedEvent) =>
+      event.kind === "item" &&
+      event.content.kind === "user_message" &&
+      !isDeliveredTurn(event.content.text);
+    if (!events.some(spoke)) return;
     this.track(
       ownerSpoke(workspaceId).then(
         () => undefined,

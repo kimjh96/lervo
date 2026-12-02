@@ -11,6 +11,7 @@ import {
   deliveryDigest,
   envelopeText,
   interruptedMessage,
+  isDeliveredTurn,
   type RoomTurn,
 } from "./room-envelope.js";
 import { EXCHANGE_DEPTH } from "./room-exchange-budget.js";
@@ -131,8 +132,9 @@ export class RoomExchange {
     return [...(this.rooms.get(workspaceId)?.recent ?? [])];
   }
 
-  /** The owner's turn starts a new exchange in the conversation, and resumes a stopped loop. */
+  /** The owner's turn starts a new exchange, and resumes stopped loops; a delivered one never. */
   ownerSpoke(context: RoomContext, text: string): void {
+    if (isDeliveredTurn(text)) return;
     const room = this.room(context.workspaceId);
     this.remember(room, { speaker: OWNER, text });
     this.gate.ownerSpoke(context);
