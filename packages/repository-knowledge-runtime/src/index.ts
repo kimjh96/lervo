@@ -12,7 +12,6 @@ export {
 export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
 export {
-  acknowledgeKnowledge,
   AGENT_MEMORY_EVENT_SCHEMA_VERSION,
   agentMemoryWritable,
   KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
@@ -52,6 +51,8 @@ export {
   withdrawInstructionCandidate,
 } from "./instruction-candidate-withdrawal.js";
 export { recordKnowledgeRuleViolation } from "./knowledge-rule-violations.js";
+export { acknowledgeKnowledge } from "./knowledge-acknowledgement.js";
+export { recordKnowledgeActionCheck, type KnowledgeActionCheck } from "./knowledge-action-check.js";
 export {
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   knowledgeOwnerWriteRoute,

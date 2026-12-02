@@ -108,6 +108,11 @@ export function attributeOperatingAttention(
     case "knowledge_proposal_unchecked":
       ({ actor, waitingSince, recommendation, inspectCommand } = proposalStep(item));
       break;
+    // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
+    case "git_hook_skipped_user_owned":
+      actor = "repository upgrade";
+      recommendation = `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`;
+      break;
     case "git_index_lock_stale":
     case "room_routing_unreadable":
     case "commitment_gate_unchecked":

@@ -51,6 +51,13 @@ Every test file runs in its own isolated process, so each one loads its whole mo
 
 The toolchain digest of ADR-0565 includes the `scripts/quality/lib/test-*.mjs` setup modules that the configuration loads, so changing them invalidates every recorded closure. The [roadmap](../roadmap/operations/ci-cost-and-duration.md#test-module-loading-2026-11-15) records the measurements.
 
+## Local test workers
+
+Vitest's `forks` pool ends its workers with a signal. A run that is killed, or whose terminal closes, sends none, so its workers kept running with their tests, timers, and memory. On 2026-12-02 nine of them held about 36 GB of a 24 GB Mac. Two settings in the root `vitest.config.ts` prevent this; neither changes CI, test selection, assertions, pool, or isolation.
+
+- **A worker without its run exits.** The `test-worker-orphan-exit.mjs` setup file ends a forked worker when its IPC channel closes or another process adopts it. A worker with no IPC channel is left alone.
+- **Local runs use at most four workers.** Outside CI, `maxWorkers` is half the cores, from one to four. CI sets `CI=true` and passes its own two workers, so its runs are unchanged.
+
 ## Aggregate, events, and release effects
 
 `CI verification (lervo-ci-v1)` always evaluates the required job results. Its versioned receipt distinguishes `full` and `documentation_only`; failed, cancelled, skipped-required, and unknown results cannot become success. Hosted required-check configuration must be reconciled with this aggregate during rollout; local source checks do not establish that branch protection was changed.

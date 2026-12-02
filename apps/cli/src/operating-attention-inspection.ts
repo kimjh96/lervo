@@ -1,3 +1,4 @@
+import { readSkippedKnowledgeGitHooks } from "./knowledge-git-hook-attention.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
@@ -75,6 +76,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       cliResidents,
       unreadableRoomRouting,
       foreignWorktrees,
+      skippedGitHooks,
       unreadableLaunchRecordsGate,
       agentMemoryUnattributed,
       conversationCleanup,
@@ -127,6 +129,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       observeCliResidents(),
       readUnreadableRouting(roomRoutingPath(), observedAt),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
+      readSkippedKnowledgeGitHooks(input.repositoryRoot),
       Promise.resolve().then(
         () => readCommitmentGateAttention(storage.events, observedAt),
         () => null,
@@ -188,6 +191,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       unreadableRoomRouting,
       unreadableLaunchRecordsGate,
       foreignWorktrees,
+      skippedGitHooks,
       agentMemoryUnattributed,
       conversationCleanup,
       cliResidents,

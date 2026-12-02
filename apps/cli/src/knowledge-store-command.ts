@@ -8,6 +8,7 @@ import {
   listKnowledgeRules,
   listKnowledgeSkills,
   measureKnowledgeStoreUse,
+  readDeliverableKnowledgeRules,
   restoreKnowledgeRule,
   readKnowledgeAliases,
   readKnowledgeRule,
@@ -16,6 +17,8 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import { knowledgeCommandIdentity, launchedKnowledgeAgent } from "./knowledge-session-identity.js";
+import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 import {
   formatKnowledgeRule,
   formatKnowledgeRules,
@@ -61,11 +64,39 @@ async function knowledgeRuleRestorer(
 }
 
 /**
- * The provider session this command runs in. Claude Code names it in its environment; a provider
- * that does not passes `--session`. Only its sha256 is recorded.
+ * The session and agent an acknowledgement is for. A session named with `--session` is looked up
+ * under each provider; otherwise the command's own provider session is, through the same resolver
+ * the gate uses, so a session nested in another is found and `LERVO_AGENT_ID` alone names no one.
+ * `--agent` names the agent outright. Only the session's sha256 is recorded.
  */
-function providerSessionId(explicit: string | undefined, environment: NodeJS.ProcessEnv) {
-  return explicit ?? environment.CLAUDE_CODE_SESSION_ID;
+async function acknowledgingSession(
+  explicit: { session: string | undefined; agent: string | undefined },
+  environment: NodeJS.ProcessEnv,
+): Promise<{ sessionId: string | undefined; agentId: string | null; unreadable: boolean }> {
+  if (explicit.session !== undefined) {
+    let agentId = explicit.agent ?? null;
+    for (const provider of ["claude", "codex"] as const)
+      agentId ??= await launchedKnowledgeAgent(provider, explicit.session, environment);
+    return { sessionId: explicit.session, agentId, unreadable: false };
+  }
+  const found = await knowledgeCommandIdentity(environment);
+  if (found.status === "agent")
+    return {
+      sessionId: found.providerSessionId,
+      agentId: explicit.agent ?? found.agentId,
+      unreadable: false,
+    };
+  // No record names the agent; with `--agent`, the one session the environment names is the one.
+  const named = PROVIDER_SESSION_VARIABLES.flatMap(([, variable]) =>
+    environment[variable] === undefined || environment[variable] === ""
+      ? []
+      : [environment[variable]],
+  );
+  return {
+    sessionId: named.length === 1 ? named[0] : undefined,
+    agentId: explicit.agent ?? null,
+    unreadable: found.status === "unreadable",
+  };
 }
 
 async function withStorage<T>(
@@ -240,12 +271,18 @@ export async function runKnowledgeAck(
     const version = Number(values.version);
     if (!/^\d+$/u.test(values.version) || !Number.isSafeInteger(version))
       throw new KnowledgeStoreUsageError("--version is a store version number, such as 3.");
-    const agentId = values.agent ?? environment.LERVO_AGENT_ID;
-    if (agentId === undefined || !AGENT_ID.test(agentId))
+    const { sessionId, agentId, unreadable } = await acknowledgingSession(
+      { session: values.session, agent: values.agent },
+      environment,
+    );
+    if (unreadable && (sessionId === undefined || agentId === null))
+      throw new KnowledgeStoreUsageError(
+        "Lervo could not read the launch records that name this session's agent; pass --session and --agent.",
+      );
+    if (agentId === null || !AGENT_ID.test(agentId))
       throw new KnowledgeStoreUsageError(
         "Only an agent session acknowledges a version; pass --agent or run it from the agent's session.",
       );
-    const sessionId = providerSessionId(values.session, environment);
     if (sessionId === undefined || sessionId.trim() === "")
       throw new KnowledgeStoreUsageError(
         "This provider does not name its session; pass --session with the provider session id.",
@@ -256,6 +293,10 @@ export async function runKnowledgeAck(
         agentId,
         version,
         appliedRuleIds: values.applied ?? [],
+        // While the repository holds its rules, the session acknowledges its checkout's rule files.
+        checkoutRuleSetDigest: (
+          await readDeliverableKnowledgeRules(input.storage, input.executionRoot)
+        ).ruleSetDigest,
       }),
     );
     io.stdout(

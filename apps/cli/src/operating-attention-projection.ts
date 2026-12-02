@@ -1,3 +1,7 @@
+import {
+  skippedGitHookAttentionItems,
+  type SkippedKnowledgeGitHook,
+} from "./knowledge-git-hook-attention.js";
 import type {
   CanonicalizationAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
@@ -253,6 +257,8 @@ export interface OperatingAttentionReportInput {
   unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
+  /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
+  skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** ADR-0695: the host's conversation sweep report; null when it could not be inspected. */
@@ -302,6 +308,7 @@ export function createOperatingAttentionReport(
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
         ...commitmentGateAttentionItems(input.unreadableLaunchRecordsGate),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
+        ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,

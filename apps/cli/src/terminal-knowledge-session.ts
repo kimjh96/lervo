@@ -20,11 +20,31 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    */
   preToolHookObservedAt: string | null;
   /**
+   * The delivery set this session was first given, which its acknowledgement gate compares from
+   * until it acknowledges a version (delivery, "Acknowledgement"). It is not an acknowledgement.
+   */
+  baseline?: KnowledgeSessionBaseline;
+  /**
+   * The delivery-set digest whose change this session was last told in full, at a tool call or as
+   * the reason an action was held, so a change is told once.
+   */
+  changeToldDigest?: string;
+  /** Repository-relative paths this turn's tool calls wrote, newest last; emptied at each prompt. */
+  writtenPaths?: string[];
+  /**
    * Deliveries whose arrival in the model's context is not yet checked, newest last, and where to
    * check: the provider transcript, read from the size it had when the delivery was made.
    */
   observation?: TerminalKnowledgeObservation;
 }
+
+export interface KnowledgeSessionBaseline {
+  deliverySetDigest: string;
+  version: number;
+}
+
+/** Paths a turn's writes are remembered for; older ones are left out of a change's candidates. */
+export const MAXIMUM_WRITTEN_PATHS = 64;
 
 export interface PendingKnowledgeObservation {
   turnDigest: string;
@@ -87,6 +107,31 @@ function stringRecord(value: unknown): Record<string, string> {
       (entry): entry is [string, string] => typeof entry[1] === "string",
     ),
   );
+}
+
+function enforcementFields(
+  parsed: Record<string, unknown>,
+): Pick<TerminalKnowledgeSession, "baseline" | "changeToldDigest" | "writtenPaths"> {
+  const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
+  const writtenPaths = Array.isArray(parsed.writtenPaths)
+    ? parsed.writtenPaths
+        .filter((path): path is string => typeof path === "string")
+        .slice(-MAXIMUM_WRITTEN_PATHS)
+    : [];
+  return {
+    ...(typeof baseline?.deliverySetDigest === "string" && Number.isSafeInteger(baseline.version)
+      ? {
+          baseline: {
+            deliverySetDigest: baseline.deliverySetDigest,
+            version: baseline.version as number,
+          },
+        }
+      : {}),
+    ...(typeof parsed.changeToldDigest === "string"
+      ? { changeToldDigest: parsed.changeToldDigest }
+      : {}),
+    ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
+  };
 }
 
 function observationField(value: unknown): { observation?: TerminalKnowledgeObservation } {
@@ -164,6 +209,7 @@ export async function readTerminalKnowledgeSession(
         : [],
       preToolHookObservedAt:
         typeof parsed.preToolHookObservedAt === "string" ? parsed.preToolHookObservedAt : null,
+      ...enforcementFields(parsed),
       ...observationField(parsed.observation),
     };
   } catch {

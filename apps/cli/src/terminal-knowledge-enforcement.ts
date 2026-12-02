@@ -1,0 +1,203 @@
+// Enforcement at a provider's pre-tool hook (ADR-0687, delivery, "Next tool call after a change"
+// and "Enforcement points"): a commit, push, merge, or claim is held while the session has not
+// acknowledged the current rules, and any other call tells the session the change once. It runs
+// after the session's rules are read, so its own fast path compares two digests in memory.
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
+import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
+
+import {
+  gateKnowledgeAction,
+  knowledgeCheckoutDigest,
+  recordKnowledgeGateCheck,
+  recordUnidentifiedCheck,
+  sessionGateDigest,
+  tellKnowledgeChange,
+  type KnowledgeVersionVerification,
+} from "./knowledge-action-gate.js";
+import { leaveFailedOpenMarker, replayFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import type { SessionAgentLookup } from "./session-agent.js";
+import { recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+import {
+  MAXIMUM_WRITTEN_PATHS,
+  type TerminalKnowledgeSession,
+} from "./terminal-knowledge-session.js";
+
+/** What a session is told, and the changes whose text it carries. */
+export interface KnowledgeChangeTold {
+  text: string;
+  shownRuleIds: string[];
+}
+
+export interface KnowledgeEnforcement {
+  /** The reason the call is refused, or null when it runs. */
+  held: KnowledgeChangeTold | null;
+  /** The change told with this call's context, or null. */
+  change: KnowledgeChangeTold | null;
+  session: TerminalKnowledgeSession;
+}
+
+/** The session with the rules it is first given as its baseline, and this call's writes kept. */
+export function withSessionEnforcementState(
+  session: TerminalKnowledgeSession,
+  rules: Pick<DeliverableKnowledgeRules, "deliverySetDigest" | "version">,
+  triggers: readonly KnowledgeDeliveryTrigger[],
+): TerminalKnowledgeSession {
+  const written = triggers.flatMap((trigger) => (trigger.kind === "write" ? trigger.paths : []));
+  return {
+    ...session,
+    ...(session.baseline === undefined
+      ? { baseline: { deliverySetDigest: rules.deliverySetDigest, version: rules.version } }
+      : {}),
+    ...(written.length === 0
+      ? {}
+      : {
+          writtenPaths: [
+            ...(session.writtenPaths ?? []).filter((path) => !written.includes(path)),
+            ...new Set(written),
+          ].slice(-MAXIMUM_WRITTEN_PATHS),
+        }),
+  };
+}
+
+/**
+ * Holds the call's first action the session may not take yet, recording every action it checks,
+ * or else tells the change once. Only a session whose pre-tool hook Lervo observed is told at a
+ * tool call; a session without one learns of it at the gate. Telling never holds anything.
+ */
+export async function enforceBeforeToolCall(input: {
+  storage: KnowledgeStoreStorage;
+  rules: DeliverableKnowledgeRules;
+  session: TerminalKnowledgeSession;
+  triggers: readonly KnowledgeDeliveryTrigger[];
+  /** What the session's launch records say of its agent; `unreadable` checks nothing. */
+  agent: SessionAgentLookup;
+  providerSessionId: string;
+  executionRoot: string;
+  characterLimit: number;
+  versionVerification: KnowledgeVersionVerification;
+  answering: () => boolean;
+  now: Date;
+}): Promise<KnowledgeEnforcement> {
+  await replayFailedOpenMarker(
+    input.storage,
+    input.executionRoot,
+    knowledgeCheckoutDigest(input.executionRoot),
+  ).catch(() => 0);
+  const actor = input.agent.status === "agent" ? "agent" : "unmanaged";
+  let session = input.session;
+  for (const trigger of input.triggers) {
+    if (trigger.kind !== "action") continue;
+    // Records that do not read leave the session unknown: the action runs unchecked, recorded as
+    // such, never as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`).
+    if (input.agent.status === "unreadable") {
+      if (input.answering())
+        recordUnidentifiedCheck(
+          input.storage,
+          {
+            executionRoot: input.executionRoot,
+            action: trigger.action,
+            enforcementPoint: "provider_hook",
+          },
+          input.now,
+        );
+      continue;
+    }
+    const gated = await gateKnowledgeAction({
+      storage: input.storage,
+      rules: input.rules,
+      session,
+      actor,
+      action: trigger.action,
+      executionRoot: input.executionRoot,
+      characterLimit: input.characterLimit,
+    });
+    if (input.answering())
+      recordKnowledgeGateCheck(
+        input.storage,
+        {
+          decision: gated.decision,
+          actor,
+          providerSessionId: input.providerSessionId,
+          executionRoot: input.executionRoot,
+          action: trigger.action,
+          enforcementPoint: "provider_hook",
+          versionVerification: input.versionVerification,
+        },
+        input.now,
+      );
+    session = gated.session;
+    if (gated.reason !== null)
+      return {
+        held: { text: gated.reason, shownRuleIds: gated.shownRuleIds },
+        change: null,
+        session,
+      };
+  }
+  const current = input.rules.deliverySetDigest;
+  if (
+    session.preToolHookObservedAt === null ||
+    sessionGateDigest(input.rules, session) === current ||
+    session.changeToldDigest === current
+  )
+    return { held: null, change: null, session };
+  const told = await tellKnowledgeChange({
+    storage: input.storage,
+    rules: input.rules,
+    session,
+    executionRoot: input.executionRoot,
+    occasion: { kind: "tool_call", heldUntilAcknowledged: actor === "agent" },
+    characterLimit: input.characterLimit,
+  });
+  return {
+    held: null,
+    change: { text: told.text, shownRuleIds: told.shownRuleIds },
+    session: told.session,
+  };
+}
+
+/**
+ * Keeps the text of each rule file delivered while the repository holds its rules in this host's
+ * content store, so a later change can show what the session was given. The store's own rules are
+ * there already. Content-addressed, so a rule delivered again writes nothing.
+ */
+export async function retainDeliveredRuleTexts(
+  storage: KnowledgeStoreStorage,
+  rules: DeliverableKnowledgeRules,
+  ruleIds: readonly string[],
+): Promise<void> {
+  if (rules.authority !== "repository") return;
+  for (const rule of rules.rules) {
+    if (!ruleIds.includes(rule.ruleId)) continue;
+    const uri = `lervo-cas://sha256/${rule.contentHash.slice("sha256:".length)}`;
+    if (!(await storage.artifacts.has(uri))) await storage.artifacts.put(rule.text);
+  }
+}
+
+/** How long recording a check that could not finish may take before the marker keeps it. */
+const UNCHECKED_RECORD_MS = 1_000;
+
+/**
+ * Records each consequential action of a call the pre-tool hook let run without finishing its
+ * check, as `failed_open` at `provider_hook` (owner rule `rule_71ba2fb394f82b0827829cd2`). A store
+ * that cannot be written, or a record that does not finish in time, leaves the checkout's marker.
+ * `gh pr merge` has no other gate, nor has a commit where Lervo installed no Git hook.
+ */
+export async function recordUncheckedActions(
+  workingDirectory: string,
+  calls: readonly TerminalKnowledgeCall[],
+  now: Date,
+): Promise<void> {
+  for (const call of calls) {
+    if (call.kind !== "action") continue;
+    await withinTerminalDeadline(performance.now() + UNCHECKED_RECORD_MS, () =>
+      recordFailedOpenCheck(workingDirectory, call.action, "provider_hook", now),
+    ).catch(() =>
+      leaveFailedOpenMarker(workingDirectory, call.action, "provider_hook", now).catch(
+        () => undefined,
+      ),
+    );
+  }
+}

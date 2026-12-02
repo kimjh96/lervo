@@ -390,6 +390,46 @@ describe("the core-link server", () => {
     expect(written[4]).toEqual({ kind: "core.failed", id: 5, code: "decoder_not_found" });
   });
 
+  it("carries what a turn does only to a session host that asked, apart from events", async () => {
+    const output = (value: Record<string, unknown>) =>
+      Buffer.from(`${JSON.stringify(value)}\n`).toString("base64");
+    const requesting = output({ type: "system", subtype: "status", status: "requesting" });
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      { kind: "decoder.open", id: 2, decoderId: "dec_1", provider: "claude", activity: true },
+      { kind: "decoder.output", id: 3, decoderId: "dec_1", data: requesting },
+      // Nothing changed, so the answer carries no activity.
+      { kind: "decoder.output", id: 4, decoderId: "dec_1", data: requesting },
+      { kind: "decoder.open", id: 5, decoderId: "dec_2", provider: "claude" },
+      { kind: "decoder.output", id: 6, decoderId: "dec_2", data: requesting },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("session.activity");
+    // A status line is no decoded output, so it never makes the session look busy.
+    expect(written[2]).toEqual({
+      kind: "decoder.decoded",
+      id: 3,
+      events: [],
+      activity: { state: "waiting" },
+    });
+    expect(written[3]).toEqual({ kind: "decoder.decoded", id: 4, events: [] });
+    expect(written[5]).toEqual({ kind: "decoder.decoded", id: 6, events: [] });
+  });
+
+  it("keeps what a decoder reads as its last successful open set it", async () => {
+    const report = Buffer.from(
+      `${JSON.stringify({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "t1", task_type: "local_bash", description: "Sleep" }] })}\n`,
+    ).toString("base64");
+    const { written } = await serve([
+      { kind: "decoder.open", id: 1, decoderId: "dec_1", provider: "claude" },
+      // An open that fails asks for background work, but the decoder stays as it was opened.
+      { kind: "decoder.open", id: 2, decoderId: "dec_1", provider: "nobody", background: true },
+      { kind: "decoder.output", id: 3, decoderId: "dec_1", data: report },
+    ]);
+    expect(written[1]).toMatchObject({ kind: "core.failed", id: 2 });
+    expect(written[2]).toEqual({ kind: "decoder.decoded", id: 3, events: [] });
+  });
+
   it("carries the provider's background work only to a session host that asked, apart from events", async () => {
     const report = (tasks: readonly Record<string, unknown>[]) =>
       Buffer.from(

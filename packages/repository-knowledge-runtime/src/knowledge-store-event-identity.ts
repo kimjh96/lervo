@@ -8,7 +8,9 @@ export type VersionlessKnowledgeStoreEventType =
   | "knowledge.rule.violation_observed"
   | "knowledge.migration.recorded"
   | "knowledge.store.merged"
-  | "knowledge.proposal.recorded";
+  | "knowledge.proposal.recorded"
+  | "knowledge.action.checked"
+  | "knowledge.delivery.acknowledged";
 
 /** The 32 hex digits a store event's IDs carry, from its type and identity. */
 export function knowledgeStoreEventDigest(type: string, identity: unknown): string {
