@@ -8,7 +8,12 @@ import { dirname, resolve } from "node:path";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
-import type { ExchangeChange, ExchangeCounted, ExchangeStop } from "./room-exchange-state.js";
+import type {
+  ExchangeChange,
+  ExchangeCounted,
+  ExchangeDebt,
+  ExchangeStop,
+} from "./room-exchange-state.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import {
   applyRoutingChange,
@@ -242,6 +247,11 @@ export class RoomRoutingStore {
   /** The conversation's first stopped loop, or undefined while none stands. */
   stopOf(workspaceId: string): ExchangeStop | undefined {
     return this.stopsOf(workspaceId)[0];
+  }
+
+  /** The conversation's loops their own lead resumed with no product owner, kept as Lervo debt. */
+  debtsOf(workspaceId: string): ExchangeDebt[] {
+    return this.state.debts.filter((debt) => debt.workspaceId === workspaceId);
   }
 
   holding(change: ExchangeChange): void {

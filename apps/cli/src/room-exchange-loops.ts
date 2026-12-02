@@ -126,8 +126,6 @@ export class ExchangeLoops {
           waiting,
           unread,
           noProductOwner,
-          resumes: deciders.length > 0,
-          fromInside: noProductOwner && deciders.some((id) => agents.includes(id)),
         });
         return informed.map((agentId) => this.summary(context, agentId, message));
       },

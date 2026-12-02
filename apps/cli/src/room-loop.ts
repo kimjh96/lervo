@@ -62,10 +62,6 @@ export interface LoopSummary {
   /** The evidence sources that could not be read, which counted as no progress. */
   readonly unread: readonly string[];
   readonly noProductOwner: boolean;
-  /** Whether the reader may resume the loop, or only the owner's turn can. */
-  readonly resumes?: boolean;
-  /** The reader is the loop's own lead and no product owner is hired. */
-  readonly fromInside?: boolean;
 }
 
 const time = (ms: number): string => `${new Date(ms).toISOString().slice(11, 19)}Z`;
@@ -100,14 +96,10 @@ export function loopSummaryMessage(summary: LoopSummary): string {
     stuck,
     `${summary.waiting} ${summary.waiting === 1 ? "message" : "messages"} between them ${summary.waiting === 1 ? "is" : "are"} held, not dropped. Other agents and conversations go on.`,
     ...(recent.length === 0 ? [] : ["Last turns:", ...recent.map(quoted)]),
-    summary.resumes === false
-      ? "No product owner is hired and the conversation has no lead, so only the owner's next turn resumes this loop; Lervo records it as its debt. Say what you need decided."
-      : `Decide in this turn: give the decision, or hand the open question to whoever should take it. To let them go on, write the line \`${RESUME_MARKER}\` and mention who continues; the held messages then go out. The owner's next turn also resumes it.`,
-    ...(summary.noProductOwner && summary.resumes !== false
+    `Decide in this turn: give the decision, or hand the open question to whoever should take it. To let them go on, write the line \`${RESUME_MARKER}\` and mention who continues; the held messages then go out. The owner's next turn also resumes it.`,
+    ...(summary.noProductOwner
       ? [
-          summary.fromInside === true
-            ? "No product owner is hired and you are in this loop, so you decide it yourself as the lead; Lervo records the loop, and your resume, as its debt."
-            : "No product owner is hired, so you decide as the lead, and Lervo records the loop as its debt.",
+          "No product owner is hired, so you decide as the lead, and Lervo records the loop as its debt.",
         ]
       : []),
   ].join("\n");
