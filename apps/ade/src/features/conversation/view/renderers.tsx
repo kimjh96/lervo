@@ -321,7 +321,13 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
       </p>
     );
   if (item.code === "work_message_unsure")
-    return <UnsureMessage line={item.itemId} text={String(item.parameters.text ?? "")} />;
+    return (
+      <UnsureMessage
+        line={item.itemId}
+        text={String(item.parameters.text ?? "")}
+        message={typeof item.parameters.message === "string" ? item.parameters.message : undefined}
+      />
+    );
   const message = noticeMessageOf(item);
   if (message === undefined) return <UnknownNotice line={item.itemId} code={item.code} />;
   return (

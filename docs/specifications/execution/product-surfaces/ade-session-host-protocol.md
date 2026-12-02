@@ -90,21 +90,22 @@ A session host serving from another state directory has its own lock, so the loc
 
 ## Messages from the client
 
-| Message               | Purpose                                                                                                                           |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `hello`               | Opens the connection.                                                                                                             |
-| `application.command` | Forwards a Lervo application command, such as `workspace.start`, to the resident Lervo process.                                   |
-| `session.open`        | Starts or returns the agent session of an existing workspace, optionally in a conversation mode.                                  |
-| `session.attach`      | Subscribes to a session from a sequence.                                                                                          |
-| `session.detach`      | Ends the subscription. The session keeps running.                                                                                 |
-| `sessions.watch`      | Subscribes to the status of every session, without output.                                                                        |
-| `session.send`        | Sends the user's message, text and up to three images, to the native conversation; `session.sent` or `request.failed` answers it. |
-| `image.read`          | Asks for the bytes of an image a session's message carried, by its identity; `image.data` or `request.failed` answers it.         |
-| `session.interrupt`   | Stops the native conversation's running turn and keeps the session; `session.interrupted` or `request.failed` answers it.         |
-| `session.answer`      | Answers an agent's question with choices by its `questionId`; `session.sent` or `request.failed` answers it.                      |
-| `session.resize`      | Sets the CLI conversation's terminal size.                                                                                        |
-| `session.stop`        | Stops the agent session.                                                                                                          |
-| `conversation.range`  | Requests older or newer conversation items, at most 200 per request.                                                              |
+| Message               | Purpose                                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`               | Opens the connection.                                                                                                                             |
+| `application.command` | Forwards a Lervo application command, such as `workspace.start`, to the resident Lervo process.                                                   |
+| `session.open`        | Starts or returns the agent session of an existing workspace, optionally in a conversation mode.                                                  |
+| `session.attach`      | Subscribes to a session from a sequence.                                                                                                          |
+| `session.detach`      | Ends the subscription. The session keeps running.                                                                                                 |
+| `sessions.watch`      | Subscribes to the status of every session, without output.                                                                                        |
+| `session.send`        | Sends the user's message, text and up to three images, to the native conversation; `session.sent` or `request.failed` answers it.                 |
+| `image.read`          | Asks for the bytes of an image a session's message carried, by its identity; `image.data` or `request.failed` answers it.                         |
+| `message.read`        | Asks for the whole of a message of the owner's by the number its `work_message_unsure` line names; `message.text` or `request.failed` answers it. |
+| `session.interrupt`   | Stops the native conversation's running turn and keeps the session; `session.interrupted` or `request.failed` answers it.                         |
+| `session.answer`      | Answers an agent's question with choices by its `questionId`; `session.sent` or `request.failed` answers it.                                      |
+| `session.resize`      | Sets the CLI conversation's terminal size.                                                                                                        |
+| `session.stop`        | Stops the agent session.                                                                                                                          |
+| `conversation.range`  | Requests older or newer conversation items, at most 200 per request.                                                                              |
 
 A session host from before `session.interrupt` closes the connection on it, so the interface sends it only to a session host at least as new as itself, and only while the core advertises `decoder.interrupt` ([core link](ade-core-link.md)). `session.answer` follows the same rule with `decoder.questions` ([Lervo ADE sessions](ade-sessions.md), "Questions").
 
@@ -119,6 +120,7 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 | `request.failed`          | Reports that a request failed, with a code and parameters.                                                       |
 | `session.opened`          | Confirms a session, its conversation mode, and its terminal channel.                                             |
 | `image.data`              | The bytes of an image, as Base64, answering `image.read`.                                                        |
+| `message.text`            | The whole of a message of the owner's, answering `message.read`.                                                 |
 | `session.sent`            | Confirms that the text of a `session.send` reached the provider.                                                 |
 | `session.interrupted`     | Confirms that the turn a `session.interrupt` stopped ended, or that no turn ran.                                 |
 | `session.status`          | Reports `starting`, `working`, `needs_user`, `idle`, or `ended`, with `activity` and `background` when observed. |

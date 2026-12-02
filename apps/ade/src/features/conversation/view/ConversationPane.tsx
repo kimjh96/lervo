@@ -1,5 +1,5 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
-import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 
 import type { PreparedImage } from "../../../ports";
@@ -20,6 +20,7 @@ import { OpenFailure } from "./OpenFailure";
 import { type AnswerQuestion, QuestionAnswers } from "./questions-context";
 import { ToolLinesProvider } from "./ToolLinesProvider";
 import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider";
+import { WholeMessages } from "./whole-messages";
 import type { Mentionable } from "../model/mentionables";
 import type { RoomPause } from "../model/room-pause";
 
@@ -46,6 +47,8 @@ export function ConversationPane(props: {
   waiting?: string | undefined;
   /** Stops the agent's running turn, while it can be stopped. */
   onStop?: (() => Promise<void>) | undefined;
+  /** Whether the whole of a message whose line carries its beginning only can be read. */
+  readsMessages?: boolean | undefined;
   /** Shows the first items at once, when the view continues one already on screen. */
   continues: boolean;
   /** A Lervo notice under the first message, such as what the work started without. */
@@ -76,6 +79,11 @@ export function ConversationPane(props: {
     return () => source.close();
   }, [source]);
   const readImage = useCallback((imageId: string) => source.readImage(imageId), [source]);
+  const readsMessages = props.readsMessages === true;
+  const readMessage = useMemo(
+    () => (readsMessages ? (messageId: string) => source.readMessage(messageId) : undefined),
+    [source, readsMessages],
+  );
   // Each message the person sends returns the view to the conversation's end, where it lands.
   const [sends, setSends] = useState(0);
   const send = props.onSend ?? ((text, images) => source.send(text, sentImages(images)));
@@ -109,50 +117,52 @@ export function ConversationPane(props: {
         <TurnSummariesProvider conversation={source} summarize={props.summarize}>
           <ToolLinesProvider conversation={source}>
             <ConversationImagesProvider read={readImage}>
-              <Conversation
-                onLoadEarlier={() => void source.loadEarlier()}
-                onLoadLater={() => void source.loadLater()}
-                onJumpToLatest={() => void source.showLatest()}
-                continues={props.continues}
-                lead={props.notice}
-                turnOpen={working}
-                queuedSince={props.queuedSince ?? null}
-                sends={sends}
-                dock={
-                  <>
-                    {/* The working line keeps its row, so the conversation never moves as work starts
+              <WholeMessages read={readMessage}>
+                <Conversation
+                  onLoadEarlier={() => void source.loadEarlier()}
+                  onLoadLater={() => void source.loadLater()}
+                  onJumpToLatest={() => void source.showLatest()}
+                  continues={props.continues}
+                  lead={props.notice}
+                  turnOpen={working}
+                  queuedSince={props.queuedSince ?? null}
+                  sends={sends}
+                  dock={
+                    <>
+                      {/* The working line keeps its row, so the conversation never moves as work starts
                 or ends. */}
-                    <div className={styles.working} data-working-line="">
-                      {/* The paused line takes the working line's row while no work runs, and
+                      <div className={styles.working} data-working-line="">
+                        {/* The paused line takes the working line's row while no work runs, and
                           the two crossfade in place. */}
-                      <Presence contentKey={shownPause === null ? "working" : "paused"}>
-                        {lineShown && shape !== null ? (
-                          <WorkingAgents shape={shape} agents={line} background={background} />
-                        ) : shownPause === null ? null : (
-                          <p className={styles.paused} role="status">
-                            <FormattedMessage
-                              {...pausedMessage(shownPause)}
-                              values={{ decider: shownPause.decider }}
-                            />
-                          </p>
-                        )}
-                      </Presence>
-                    </div>
-                    <Composer
-                      draftKey={props.draftKey}
-                      onSend={(text, images) => {
-                        const sent = send(text, images);
-                        setSends((count) => count + 1);
-                        return sent;
-                      }}
-                      acceptsImages={props.acceptsImages}
-                      mentionables={props.mentionables}
-                      onStop={props.onStop}
-                      waiting={props.waiting}
-                    />
-                  </>
-                }
-              />
+                        <Presence contentKey={shownPause === null ? "working" : "paused"}>
+                          {lineShown && shape !== null ? (
+                            <WorkingAgents shape={shape} agents={line} background={background} />
+                          ) : shownPause === null ? null : (
+                            <p className={styles.paused} role="status">
+                              <FormattedMessage
+                                {...pausedMessage(shownPause)}
+                                values={{ decider: shownPause.decider }}
+                              />
+                            </p>
+                          )}
+                        </Presence>
+                      </div>
+                      <Composer
+                        draftKey={props.draftKey}
+                        onSend={(text, images) => {
+                          const sent = send(text, images);
+                          setSends((count) => count + 1);
+                          return sent;
+                        }}
+                        acceptsImages={props.acceptsImages}
+                        mentionables={props.mentionables}
+                        onStop={props.onStop}
+                        waiting={props.waiting}
+                      />
+                    </>
+                  }
+                />
+              </WholeMessages>
             </ConversationImagesProvider>
           </ToolLinesProvider>
         </TurnSummariesProvider>

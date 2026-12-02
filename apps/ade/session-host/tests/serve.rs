@@ -855,6 +855,13 @@ impl Core for FakeCore {
         }
     }
 
+    async fn read_message(&self, message_id: &str) -> Result<String, Failure> {
+        match message_id {
+            "msg_0123456789abcdef01234567" => Ok("The whole message.".to_owned()),
+            _ => Err(Failure::new(FailureCode::ApplicationFailed)),
+        }
+    }
+
     fn wake(&self) {
         self.woken.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
@@ -3702,4 +3709,32 @@ fn now_ms() -> u64 {
     since.map_or(0, |since| {
         u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
     })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reads_the_whole_of_a_message_the_core_keeps() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let read = |request: &str, id: &str| json!({"kind": "message.read", "requestId": request, "messageId": id});
+    client
+        .send(read("req_1", "msg_0123456789abcdef01234567"))
+        .await;
+    loop {
+        if let HostMessage::MessageTextMessage(text) = client.next_message().await {
+            assert_eq!(text.request_id.as_str(), "req_1");
+            assert_eq!(text.text.as_str(), "The whole message.");
+            break;
+        }
+    }
+    client
+        .send(read("req_2", "msg_ffffffffffffffffffffffff"))
+        .await;
+    assert_eq!(
+        failure_for(&mut client, "req_2").await,
+        json!("application_failed")
+    );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
 }

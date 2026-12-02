@@ -143,6 +143,12 @@ export class ConversationController implements ConversationSource {
     return dataUrl(answer.mediaType, answer.data);
   }
 
+  async readMessage(messageId: string): Promise<string> {
+    const answer = await this.client.request({ kind: "message.read", messageId });
+    if (answer.kind !== "message.text") throw new RequestFailure("answer_unexpected");
+    return answer.text;
+  }
+
   async interrupt(): Promise<void> {
     await this.client.request({ kind: "session.interrupt", sessionId: this.sessionId });
   }

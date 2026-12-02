@@ -23,6 +23,8 @@ export interface ConversationSource {
    * `image_not_found` when the session host keeps no such image.
    */
   readImage(imageId: string): Promise<string>;
+  /** The whole of a message of the owner's that Lervo keeps, by its number; rejects without it. */
+  readMessage(messageId: string): Promise<string>;
   loadEarlier(): Promise<void>;
   loadLater(): Promise<void>;
   showLatest(): Promise<void>;
