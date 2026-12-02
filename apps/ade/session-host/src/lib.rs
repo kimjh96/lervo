@@ -24,6 +24,7 @@ pub mod serve;
 mod session;
 mod signals;
 mod start_failures;
+mod stops;
 mod stored_range;
 mod subscriber;
 mod terminal;

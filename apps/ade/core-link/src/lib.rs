@@ -31,8 +31,8 @@ use std::time::Duration;
 
 use lervo_session_core::ports::{
     CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
-    CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, RunningTurns, TranscriptPage,
-    TurnOutcome,
+    CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, RunningTurns, StopHeard,
+    TranscriptPage, TurnOutcome,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -333,6 +333,10 @@ impl Core for CoreLink {
 
     async fn report_turn(&self, delivery_id: &str, outcome: &TurnOutcome) -> bool {
         self.send_turn_report(delivery_id, outcome).await
+    }
+
+    async fn owner_stopped(&self, session_id: &str) -> StopHeard {
+        self.tell_stop(session_id).await
     }
 
     fn takes_returns(&self) -> bool {

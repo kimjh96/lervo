@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 pub use crate::deliveries::{
     CallSink, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery, Running, RunningTurns,
-    TurnOutcome,
+    StopHeard, TurnOutcome,
 };
 use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;
@@ -229,11 +229,10 @@ pub trait StreamDecoder: Send + 'static {
         false
     }
 
-    /// Tells the core that the owner pressed Stop in this session, whether or not a turn runs.
-    /// False when the core did not save it, so it is told again. A core that keeps no stops has
-    /// nothing to save.
-    fn owner_stopped(&mut self) -> impl Future<Output = bool> + Send {
-        async { true }
+    /// The bytes that stop the provider's running turn, whichever it is, once the core gave them.
+    /// With them a stop needs no answer of the core.
+    fn stop_input(&self) -> Option<Vec<u8>> {
+        None
     }
 
     /// The bytes the decoder answered the provider with on its own while decoding output, such
@@ -357,6 +356,13 @@ pub trait Core: Send + Sync + 'static {
     /// would lose it.
     fn takes_returns(&self) -> bool {
         false
+    }
+
+    /// Tells the core that the owner pressed Stop in the session, whether or not a turn runs. The
+    /// first poll sends it or finds that no core runs, so what is asked of the core next comes
+    /// after it.
+    fn owner_stopped(&self, _session_id: &str) -> impl Future<Output = StopHeard> + Send {
+        async { StopHeard::Saved }
     }
 }
 

@@ -49,7 +49,10 @@ async function serve(
     },
     takeTurnEnds: () => now?.ends ?? [],
     takeBackground: () => now?.background ?? null,
-    interrupt: () => ({ input: new Uint8Array(), events: [] }),
+    interrupt: () => {
+      did.push("interrupt");
+      return { input: new Uint8Array(), events: [] };
+    },
   } as unknown as HostedStreamDecoder;
   const work = {
     sent: (sessionId: string, deliveryId: string | undefined, owner: boolean) =>
@@ -157,7 +160,7 @@ describe("the core link and work records (ADR-0700)", () => {
       { kind: "decoder.interrupt", decoderId: "d1" },
       { kind: "session.exited", sessionId: "s1", exitCode: 0 },
     ]);
-    expect(did).toEqual(["stop s1", "exited s1"]);
+    expect(did).toEqual(["stop s1", "interrupt", "exited s1"]);
   });
 
   it("takes a stop once from an app that tells of it, and answers whether it was saved", async () => {
@@ -166,7 +169,8 @@ describe("the core link and work records (ADR-0700)", () => {
       { kind: "decoder.interrupt", decoderId: "d1" },
       { kind: "session.stopped", sessionId: "s9" },
     ]);
-    expect(did).toEqual(["stop s1", "stop s9"]);
+    // The stopped session's decoder hears of it too, so the turn's end reads as stopped.
+    expect(did).toEqual(["interrupt", "stop s1", "interrupt", "stop s9"]);
     expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
     expect(written.find(({ id }) => id === 4)).toMatchObject({
       kind: "core.failed",

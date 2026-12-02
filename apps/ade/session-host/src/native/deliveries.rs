@@ -5,7 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use lervo_session_core::ports::{Decoded, DeliveredTurn, RoomDelivery, StreamDecoder};
+use lervo_session_core::ports::{
+    Decoded, DeliveredTurn, Failure, FailureCode, RoomDelivery, SentImage, StreamDecoder,
+};
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_stream::StreamProcess;
 
@@ -16,8 +18,8 @@ use crate::rooms::{OWNER_STOPPED, RoomWork};
 const SESSION_ENDED: &str = "session_ended";
 const TURN_REFUSED: &str = "turn_refused";
 const TURN_NOT_SAVED: &str = "turn_not_saved";
-/// The notice that the agent is stopped and the core has not saved it yet.
-const STOP_UNSAVED: &str = "stop_unsaved";
+/// The notice that turns wait here because the core does not answer.
+const TURNS_WAITING: &str = "turns_waiting";
 
 /// Whether a delivered turn reached the provider.
 pub(super) enum Written {
@@ -55,6 +57,7 @@ impl<D: StreamDecoder> Native<D> {
     /// in order, until something says that it does: a resident process that starts, or a turn
     /// that finishes. Nothing asks meanwhile.
     pub(super) async fn deliver_waiting(&mut self, process: &mut StreamProcess) {
+        self.return_stopped();
         while !self.in_turn && !self.outage.silent {
             let Some((delivery_id, text)) = self.waiting.pop_front() else {
                 return;
@@ -91,8 +94,7 @@ impl<D: StreamDecoder> Native<D> {
         delivery_id: String,
         text: String,
     ) {
-        let stopped = self.room.turns.is_stopped(self.fanout.session().as_str());
-        if stopped && self.decoder.takes_returns() {
+        if self.stopped() {
             self.unwritten(delivery_id, OWNER_STOPPED);
             return;
         }
@@ -100,34 +102,47 @@ impl<D: StreamDecoder> Native<D> {
         self.deliver_waiting(process).await;
     }
 
+    /// Whether the owner stopped the session and the core takes back what waits for it. A core
+    /// that takes no turn back would lose them, so for it they stay.
+    fn stopped(&self) -> bool {
+        let session = self.fanout.session().as_str();
+        self.decoder.takes_returns() && self.room.turns.is_stopped(session)
+    }
+
     /// The owner pressed Stop: what waited would start the agent again as soon as its turn ends,
-    /// so it goes back, and so does what comes until the owner writes here. A core that takes no
-    /// turn back would lose them, so for it they stay. The core hears of the stop before the
-    /// provider does and before the owner's next words. A stop it did not save is kept and told
-    /// to the next one, and the conversation says so.
-    pub(super) async fn stop_for_owner(&mut self) {
-        let session = self.fanout.session().as_str().to_owned();
-        self.room.turns.stopped(&session, true).await;
-        if self.decoder.owner_stopped().await {
-            self.room.turns.stop_saved(&session).await;
-        } else {
-            self.apply(vec![Decoded::Conversation(Input::Item {
-                content: Content::LervoNotice {
-                    code: STOP_UNSAVED.to_owned(),
-                    parameters: BTreeMap::new(),
-                },
-                created_at_ms: now_ms(),
-            })]);
-        }
-        if self.decoder.takes_returns() {
+    /// so it goes back, and so does what comes until the owner writes here.
+    pub(super) fn return_stopped(&mut self) {
+        if self.stopped() {
             self.return_waiting(OWNER_STOPPED);
         }
     }
 
-    /// The owner wrote here, so the agent may go on.
-    pub(super) async fn go_on_for_owner(&mut self) {
+    /// What to write for the owner's message, unless the owner pressed Stop after it: it would
+    /// start the agent behind the stop. The interface keeps its text.
+    pub(super) async fn encode_unless_stopped(
+        &mut self,
+        text: &str,
+        images: &[SentImage],
+    ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
+        let after_stop = || Err(Failure::new(FailureCode::ApplicationTimeout));
+        let session = self.fanout.session().as_str().to_owned();
+        if self.room.turns.is_stopped(&session) {
+            return after_stop();
+        }
+        let encoded = self.encode(text, images).await;
+        if encoded.is_ok() && self.room.turns.is_stopped(&session) {
+            self.runs_after_all();
+            return after_stop();
+        }
+        encoded
+    }
+
+    /// The owner pressed Stop while bytes went to the provider, and the stop may have been first.
+    pub(super) async fn stop_again(&mut self) {
         let session = self.fanout.session().as_str();
-        self.room.turns.stopped(session, false).await;
+        if self.room.turns.is_stopped(session) {
+            self.brake.pull().await;
+        }
     }
 
     /// Writes a delivered turn to the provider, or keeps it first in line when the core did not
@@ -139,6 +154,15 @@ impl<D: StreamDecoder> Native<D> {
         delivery_id: String,
         text: String,
     ) -> Written {
+        // Saved before the core hears of it and the provider gets it, so a turn that cannot be
+        // saved is not one the core believes to run, and one that was cut off starts once (core
+        // link, "Turns the core starts").
+        let session = self.fanout.session().as_str().to_owned();
+        let saves = self.decoder.takes_returns();
+        if saves && !self.room.turns.begin(&delivery_id, &session).await {
+            self.unwritten(delivery_id, TURN_NOT_SAVED);
+            return Written::No;
+        }
         self.runs_ahead();
         let turn = self.decoder.send_delivery(&text, &delivery_id).await;
         if !matches!(turn, DeliveredTurn::Encoded(..)) {
@@ -147,18 +171,16 @@ impl<D: StreamDecoder> Native<D> {
         match turn {
             DeliveredTurn::Encoded(bytes, decoded) => {
                 self.outage = Outage::default();
-                // Saved before it is written, so a session host cut off in between does not start
-                // the turn twice (core link, "Turns the core starts").
-                let session = self.fanout.session().as_str().to_owned();
-                let saves = self.decoder.takes_returns();
-                if saves && !self.room.turns.begin(&delivery_id, &session).await {
-                    self.unwritten(delivery_id, TURN_NOT_SAVED);
+                if self.stopped() {
+                    self.runs_after_all();
+                    self.unwritten(delivery_id, OWNER_STOPPED);
                     return Written::No;
                 }
                 if process.input(&bytes).await.is_err() {
                     self.unwritten(delivery_id, SESSION_ENDED);
                     return Written::No;
                 }
+                self.stop_again().await;
                 if saves {
                     self.room.turns.wrote(&delivery_id, &session).await;
                 }
@@ -166,10 +188,11 @@ impl<D: StreamDecoder> Native<D> {
                 self.written(delivery_id, session);
                 Written::Yes
             }
-            DeliveredTurn::Unanswered(shown) => {
-                // The reason shows once for each outage, not at every try.
+            DeliveredTurn::Unanswered(_) => {
+                // It reached no provider, and it waits here in order.
+                self.room.turns.settle(&delivery_id).await;
                 if !self.outage.shown {
-                    self.apply(shown);
+                    self.notice(TURNS_WAITING);
                 }
                 self.outage = Outage {
                     shown: true,
@@ -185,6 +208,16 @@ impl<D: StreamDecoder> Native<D> {
                 Written::No
             }
         }
+    }
+
+    fn notice(&mut self, code: &str) {
+        self.apply(vec![Decoded::Conversation(Input::Item {
+            content: Content::LervoNotice {
+                code: code.to_owned(),
+                parameters: BTreeMap::new(),
+            },
+            created_at_ms: now_ms(),
+        })]);
     }
 
     /// Tells the delivery worker how the run's first finished turn went, so that a session

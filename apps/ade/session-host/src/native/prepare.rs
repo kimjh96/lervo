@@ -11,7 +11,7 @@ use lervo_session_protocol::Identifier;
 use lervo_session_store::{StoreError, retention};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
-use super::{ExitReport, FirstTurn, Native, Outage};
+use super::{Brake, ExitReport, FirstTurn, Native, Outage};
 use crate::index::Index;
 use crate::rebuild;
 use crate::rooms::Room;
@@ -108,6 +108,8 @@ impl<D: StreamDecoder> Prepared<D> {
         initial_delivery: Option<String>,
     ) -> SessionHandle {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Native, self.channel);
+        let brake = Brake::new(self.process.writer());
+        let handle = handle.with_brake(brake.clone());
         let actor = Native {
             fanout: Fanout::new(self.session, ended, watchers),
             initial_input: self.initial_input,
@@ -118,6 +120,7 @@ impl<D: StreamDecoder> Prepared<D> {
             decoder: self.decoder,
             on_exit: Some(on_exit),
             room,
+            brake,
             initial_delivery,
             in_turn: false,
             waiting: VecDeque::new(),

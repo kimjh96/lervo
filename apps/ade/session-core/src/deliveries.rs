@@ -62,6 +62,17 @@ pub enum TurnOutcome {
     Unknown(String),
 }
 
+/// What became of the owner's stop in the core.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopHeard {
+    /// It is saved, or the core keeps no stops.
+    Saved,
+    /// The core holds the agent but could not save it, and says so in the conversation itself.
+    Held,
+    /// The core gave no answer.
+    Nothing,
+}
+
 /// What the core hears first of all from a session host: the sessions whose turn runs now, and
 /// those of which nobody can tell.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

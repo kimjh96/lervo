@@ -390,6 +390,22 @@ describe("the core-link server", () => {
     expect(written[4]).toEqual({ kind: "core.failed", id: 5, code: "decoder_not_found" });
   });
 
+  it("gives the bytes that stop a turn with the opening, only to a session host that asked", async () => {
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      { kind: "decoder.open", id: 2, decoderId: "dec_1", provider: "claude", stopInput: true },
+      { kind: "decoder.open", id: 3, decoderId: "dec_2", provider: "claude" },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("decoder.stop_input");
+    const { stopInput } = written[1] as { stopInput: string };
+    expect(JSON.parse(Buffer.from(stopInput, "base64").toString())).toMatchObject({
+      type: "control_request",
+      request: { subtype: "interrupt" },
+    });
+    expect(written[2]).toEqual({ kind: "decoder.decoded", id: 3, events: [] });
+  });
+
   it("carries what a turn does only to a session host that asked, apart from events", async () => {
     const output = (value: Record<string, unknown>) =>
       Buffer.from(`${JSON.stringify(value)}\n`).toString("base64");

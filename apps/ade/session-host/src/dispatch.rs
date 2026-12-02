@@ -11,10 +11,10 @@ use lervo_session_protocol::{
 use crate::host::Host;
 use crate::images;
 use crate::messages;
-use crate::session::{Command, Range, Reply};
+use crate::session::{Command, Range, Reply, SessionHandle};
 use crate::stored_range::{self, StoredRange};
 use crate::subscriber::{Output, Subscriber};
-use lervo_session_core::ports::{Core, SentImage};
+use lervo_session_core::ports::{ConversationMode, Core, SentImage};
 use serde_json::Value;
 
 impl<C: Core> Host<C> {
@@ -120,6 +120,7 @@ impl<C: Core> Host<C> {
                     .await;
             }
             ClientMessage::SessionSendMessage(send) => {
+                self.go_on_for_owner(&send.session_id);
                 let command = Command::Send {
                     request: send.request_id.clone(),
                     text: send.text.to_string(),
@@ -137,19 +138,24 @@ impl<C: Core> Host<C> {
                     .await;
             }
             ClientMessage::SessionInterruptMessage(interrupt) => {
+                let (session, request) = (&interrupt.session_id, &interrupt.request_id);
+                let answer = Reply::new(output);
+                let native = self.native_session(session);
+                if let Some(handle) = native
+                    && self
+                        .stop_for_owner(session, &handle, request, &answer)
+                        .await
+                {
+                    return;
+                }
                 let command = Command::Interrupt {
-                    request: interrupt.request_id.clone(),
-                    reply: Reply::new(output),
+                    request: request.clone(),
+                    reply: answer,
                 };
-                self.request(
-                    &interrupt.session_id,
-                    &interrupt.request_id,
-                    command,
-                    &reply,
-                )
-                .await;
+                self.request(session, request, command, &reply).await;
             }
             ClientMessage::SessionAnswerMessage(answer) => {
+                self.go_on_for_owner(&answer.session_id);
                 let command = Command::Answer {
                     request: answer.request_id.clone(),
                     question: answer.question_id.to_string(),
@@ -241,6 +247,7 @@ impl<C: Core> Host<C> {
         let Some(session) = messages::identifier(session) else {
             return;
         };
+        self.go_on_for_owner(&session);
         let command = Command::Send {
             request,
             text,
@@ -248,6 +255,11 @@ impl<C: Core> Host<C> {
             reply,
         };
         self.send(&session, command).await;
+    }
+
+    fn native_session(&self, session: &Identifier) -> Option<SessionHandle> {
+        let handle = self.registry().sessions.get(session).cloned();
+        handle.filter(|handle| handle.mode == ConversationMode::Native && handle.is_running())
     }
 
     async fn send(&self, session: &Identifier, command: Command) -> bool {

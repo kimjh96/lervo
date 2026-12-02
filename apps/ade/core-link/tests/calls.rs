@@ -7,7 +7,8 @@
 
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, CoreCall, Launch, RoomDelivery, Running, StreamDecoder, TurnOutcome,
+    ConversationMode, Core, CoreCall, Launch, RoomDelivery, Running, StopHeard, StreamDecoder,
+    TurnOutcome,
 };
 use serde_json::{Map, Value};
 
@@ -218,19 +219,28 @@ fn launch(session: &str) -> Launch {
 #[tokio::test]
 async fn tells_the_core_of_the_owners_stop_before_the_owners_next_message() {
     for (release, saved, heard) in [
-        ("calling", true, 1),
-        ("unsaving", false, 1),
-        ("current", true, 0),
+        ("calling", StopHeard::Saved, 1),
+        ("unsaving", StopHeard::Held, 1),
+        ("current", StopHeard::Saved, 0),
     ] {
         let reports = scratch(&format!("stopped-{release}"));
         let core = reporting(release, &reports);
         let mut seen = calls(&core);
         core.command("workspace.list", none()).await.unwrap();
         next_calls(&mut seen, if heard == 1 { 3 } else { 1 }).await;
-        // No turn runs, and the decoder was never opened.
+        // No turn runs, and no decoder was ever opened. The first poll sends it, so it comes
+        // before what the owner writes next even while the core takes long to answer.
         let mut decoder = core.decoder(&launch("ses_stopped"));
-        assert_eq!(decoder.owner_stopped().await, saved, "{release}");
+        let mut telling = Box::pin(core.owner_stopped("ses_stopped"));
+        tokio::select! {
+            biased;
+            _ = &mut telling => {}
+            () = std::future::ready(()) => {}
+        }
         decoder.send("go on").await;
+        if heard == 1 {
+            assert_eq!(telling.await, saved, "{release}");
+        }
         let told = collected(&reports, "session.stopped");
         assert_eq!(told.len(), heard, "{release}");
         assert!(told.iter().all(|line| line.contains("ses_stopped")));
@@ -313,4 +323,21 @@ async fn starts_no_turn_between_making_the_lists_and_sending_them() {
     let send = lines.find(r#""kind":"decoder.send""#).unwrap();
     assert!(watch < send, "{lines}");
     let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
+async fn gives_the_bytes_that_stop_a_turn_and_keeps_them_while_no_core_runs() {
+    for (release, bytes) in [("calling", Some(b"stop now\n".to_vec())), ("current", None)] {
+        let reports = scratch(&format!("stop-input-{release}"));
+        let core = reporting(release, &reports);
+        core.command("workspace.list", none()).await.unwrap();
+        let mut decoder = core.decoder(&launch("ses_bytes"));
+        assert_eq!(decoder.stop_input(), None, "never opened");
+        decoder.send("hi").await;
+        assert_eq!(decoder.stop_input(), bytes, "{release}");
+        let crash = Map::from_iter([("instruction".to_owned(), Value::from("crash"))]);
+        assert!(core.command("workspace.start", crash).await.is_err());
+        assert_eq!(decoder.stop_input(), bytes, "{release}");
+        let _ = std::fs::remove_file(&reports);
+    }
 }

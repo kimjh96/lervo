@@ -67,10 +67,23 @@ fn kill(mut host: Child) {
 }
 
 #[test]
-fn writes_a_turn_once_when_it_was_killed_before_saving_it() {
+fn calls_a_turn_unknown_when_it_was_killed_while_the_core_prepared_it() {
     let place = Place::new();
     let host = place.start("slow");
     place.until("core.log", "decoder.send", 1);
+    kill(host);
+    let host = place.start("plain");
+    place.until("core.log", r#""outcome":"unknown""#, 1);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(place.lines("provider.log", ""), Vec::<String>::new());
+    kill(host);
+}
+
+#[test]
+fn writes_a_turn_once_when_it_was_killed_before_saving_it() {
+    let place = Place::new();
+    let host = place.start("joining");
+    place.until("core.log", "room.join", 1);
     kill(host);
     assert_eq!(place.lines("provider.log", ""), Vec::<String>::new());
     let host = place.start("plain");

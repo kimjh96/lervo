@@ -51,6 +51,8 @@ pub struct LinkDecoder {
     /// What the core answered the provider with on its own, such as allowing a tool, waiting to
     /// be written.
     replies: Vec<u8>,
+    /// The bytes that stop the provider's turn, once a process gave them.
+    stop_input: Option<Vec<u8>>,
     /// The diagnostics log holds a `decoder.unrouted` for this decoder that no `decoder.rerouted`
     /// has followed.
     reported_unrouted: bool,
@@ -85,6 +87,7 @@ impl LinkDecoder {
             mid_line: false,
             held: None,
             replies: Vec::new(),
+            stop_input: None,
             reported_unrouted: false,
             opened_before: false,
             reset: None,
@@ -293,8 +296,8 @@ impl StreamDecoder for LinkDecoder {
         self.stop_turn().await
     }
 
-    async fn owner_stopped(&mut self) -> bool {
-        self.core.tell_stop(&self.session_id).await
+    fn stop_input(&self) -> Option<Vec<u8>> {
+        self.stop_input.clone()
     }
 
     fn takes_returns(&self) -> bool {

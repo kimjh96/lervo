@@ -6,9 +6,13 @@ use lervo_session_core::ports::{CoreReport, Failure, FailureCode};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 use super::LinkDecoder;
 use crate::advertised::Ask;
 use crate::link::{LinkError, Route};
+use crate::names::DECODER_STOP_INPUT;
 use crate::{
     DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, SESSION_ACTIVITY, SESSION_BACKGROUND,
     failures,
@@ -37,7 +41,11 @@ impl LinkDecoder {
         }
         let opened = self.open_decoder().await?;
         match opened.response {
-            CoreLinkResponse::DecoderDecodedResponse(_) => {
+            CoreLinkResponse::DecoderDecodedResponse(response) => {
+                // Kept while the next process is slow or gone: the provider is the same.
+                if let Some(stop) = response.stop_input {
+                    self.stop_input = STANDARD.decode(stop.to_string()).ok();
+                }
                 // The last decoder's state went with it; what it showed may no longer hold.
                 if self.opened_before {
                     self.reset = Some(self.reset.unwrap_or(false) || self.mid_line);
@@ -154,6 +162,7 @@ impl LinkDecoder {
             for (name, field) in [
                 (SESSION_BACKGROUND, "background"),
                 (SESSION_ACTIVITY, "activity"),
+                (DECODER_STOP_INPUT, "stopInput"),
             ] {
                 if self.core.advertised_by(generation, name) {
                     opening[field] = Value::from(true);

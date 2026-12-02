@@ -1519,13 +1519,21 @@
     "defaultMessage": "This work started without a Product Owner, because Lervo could not hire one ({code}).",
     "description": "A Lervo notice at the top of new work when the Product Owner the start card proposed could not be hired; {code} is the protocol code."
   },
+  "notice.stop_unkept": {
+    "defaultMessage": "The agent is stopped, but that could not be saved. If you restart the app, check that it is still stopped.",
+    "description": "The person pressed Stop, and neither the app nor Lervo could save it."
+  },
   "notice.stop_unsaved": {
-    "defaultMessage": "The agent is stopped. Lervo could not save that yet, and saves it when it starts again.",
-    "description": "The person pressed Stop and the core did not save it. The session host keeps the stop, so nothing starts for the agent, and tells the next core."
+    "defaultMessage": "The agent is stopped. Lervo does not answer now and saves that when it does. You don't need to do anything.",
+    "description": "The person pressed Stop while the core gave no answer. The session host keeps the stop and tells the core when it answers."
   },
   "notice.turn_stopped": {
     "defaultMessage": "You stopped the agent's turn. Send a message to continue.",
     "description": "The person stopped the agent's turn; the conversation goes on."
+  },
+  "notice.turns_waiting": {
+    "defaultMessage": "Lervo does not answer. Messages for this agent wait here and go out when it does.",
+    "description": "Messages to the agent wait in the session host because the core does not answer."
   },
   "notice.unknown": {
     "defaultMessage": "This version of the app cannot show this notice.",
@@ -1534,6 +1542,22 @@
   "notice.unknown.code": {
     "defaultMessage": "Code: {code}",
     "description": "The opened detail under a notice the interface does not know; code is the notice's protocol code, in the mono face."
+  },
+  "notice.work_call_unrecorded": {
+    "defaultMessage": "The agent started, but Lervo could not record that. If it does the same work twice, stop it.",
+    "description": "The core started an agent's turn and could not record it."
+  },
+  "notice.work_inactive": {
+    "defaultMessage": "Agents can't hand work to each other in this project until Lervo is upgraded here. Ask an agent to run lervo upgrade.",
+    "description": "The project's event history is not upgraded, so it has no work records."
+  },
+  "notice.work_message_unrecorded": {
+    "defaultMessage": "The agent got your message, but Lervo could not record the work. If the agent stops early, write to it again.",
+    "description": "The owner's message reached the agent and the core could not make a work record of it."
+  },
+  "notice.work_stop_unsaved": {
+    "defaultMessage": "The agent is stopped. Lervo could not save that yet and will try again. You don't need to do anything.",
+    "description": "The core holds the stopped agent and could not save the stop. The app tells the next core again."
   },
   "notice.workspace_base.base_unresolved": {
     "defaultMessage": "This work started from the checked-out commit, because the repository names no default branch.",

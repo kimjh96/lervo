@@ -23,6 +23,7 @@ use crate::session::{Command, Fanout, Reply, linger, undelivered};
 use deliveries::Outage;
 use lervo_session_core::ports::{Decoded, Failure, SentImage, StreamDecoder};
 
+mod brake;
 mod deliveries;
 mod ending;
 mod first_input;
@@ -30,6 +31,7 @@ mod first_turn;
 mod prepare;
 mod range;
 
+pub(crate) use brake::Brake;
 pub(crate) use first_turn::Outcome;
 pub(crate) use prepare::{IndexPlace, StartError, prepare};
 
@@ -63,6 +65,8 @@ struct Native<D> {
     /// Where the turns this session's mentions set off go: the session host's delivery worker.
     /// It also hears what became of each delivery this session took.
     room: Room,
+    /// What a stop takes to the provider while this actor waits for the core.
+    brake: Brake,
     /// The delivery the first instruction performs, for an agent that joined with it.
     initial_delivery: Option<String>,
     /// Between a turn's start and its finish; a delivered turn waits until the turn ends.
@@ -114,6 +118,7 @@ impl<D: StreamDecoder> Native<D> {
         let unheld = tokio::time::sleep(Duration::ZERO);
         tokio::pin!(unheld);
         loop {
+            self.brake.arm(self.decoder.stop_input());
             // Work the provider left running would end with it.
             let rests = !stopped
                 && !self.fanout.attended()
@@ -157,8 +162,7 @@ impl<D: StreamDecoder> Native<D> {
                             reply.send(messages::failed(&request, RequestFailedMessageCode::MessageEmpty));
                             continue;
                         }
-                        self.go_on_for_owner().await;
-                        let encoded = self.encode(&text, &images).await;
+                        let encoded = self.encode_unless_stopped(&text, &images).await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::sent).await;
                     }
                     Some(Command::Deliver { delivery_id, text }) => {
@@ -168,13 +172,13 @@ impl<D: StreamDecoder> Native<D> {
                         self.outage.over();
                         self.deliver_waiting(&mut process).await;
                     }
+                    Some(Command::OwnerStopped) => self.return_stopped(),
                     Some(Command::Interrupt { request, reply }) => {
-                        self.stop_for_owner().await;
+                        self.return_stopped();
                         let encoded = self.decoder.interrupt().await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::interrupted).await;
                     }
                     Some(Command::Answer { request, question, answers, reply }) => {
-                        self.go_on_for_owner().await;
                         let encoded = self.decoder.answer(&question, &answers).await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::sent).await;
                     }
@@ -205,7 +209,7 @@ impl<D: StreamDecoder> Native<D> {
         }
         self.set_turn(false);
         self.drop_waiting();
-        process.close_input();
+        process.close_input().await;
         let exit = match tokio::time::timeout(EXIT_GRACE, process.wait()).await {
             Ok(exit) => exit,
             Err(_) => {
@@ -276,7 +280,8 @@ impl<D: StreamDecoder> Native<D> {
                 })])
             }
             Command::Deliver { delivery_id, .. } => self.too_late(delivery_id),
-            Command::Input(_)
+            Command::OwnerStopped
+            | Command::Input(_)
             | Command::Resize { .. }
             | Command::Stop
             | Command::CoreReached
@@ -298,6 +303,7 @@ impl<D: StreamDecoder> Native<D> {
         match encoded {
             Ok((bytes, decoded)) => {
                 if bytes.is_empty() || process.input(&bytes).await.is_ok() {
+                    self.stop_again().await;
                     self.apply(decoded);
                     reply.send(answered(request, self.fanout.session()));
                 } else {

@@ -45,12 +45,16 @@ impl Turns {
         }
     }
 
+    pub(crate) fn is_running(&self, session: &str) -> bool {
+        lock(&self.running).contains(session)
+    }
+
     pub(crate) fn running(&self) -> Vec<String> {
         lock(&self.running).iter().cloned().collect()
     }
 
-    /// Saves that `session` is about to write the turn. False when it could not be saved, so the
-    /// turn must not be written.
+    /// Saves that `session` takes the turn, before the core hears of it and the provider gets it.
+    /// False when it could not be saved, so neither may.
     pub(crate) async fn begin(self: &Arc<Self>, delivery: &str, session: &str) -> bool {
         lock(&self.ledger).begin(delivery, session);
         if self.save().await {
@@ -80,11 +84,16 @@ impl Turns {
         lock(&self.ledger).unheard()
     }
 
-    /// Saves that the owner stopped the session, or wrote there again.
-    pub(crate) async fn stopped(self: &Arc<Self>, session: &str, stopped: bool) {
-        if lock(&self.ledger).stop(session, stopped) {
-            self.save().await;
-        }
+    /// The owner stopped the session, which holds from now on. False when it did before. It is
+    /// saved with `save`, so nothing the stop must reach waits for the disk.
+    pub(crate) fn stop(&self, session: &str) -> bool {
+        lock(&self.ledger).stop(session, true)
+    }
+
+    /// The owner wrote there again, which holds from now on. False when it was not stopped. It is
+    /// saved with `save`.
+    pub(crate) fn go_on(&self, session: &str) -> bool {
+        lock(&self.ledger).stop(session, false)
     }
 
     /// Saves that the core saved the stop of the session.
@@ -103,13 +112,13 @@ impl Turns {
         lock(&self.ledger).is_stopped(session)
     }
 
-    async fn save(self: &Arc<Self>) -> bool {
+    /// Saves everything, trying twice. False when neither worked.
+    pub(crate) async fn save(self: &Arc<Self>) -> bool {
         let _one = self.saving.lock().await;
         let text = lock(&self.ledger).text();
         let path = self.path.clone();
-        tokio::task::spawn_blocking(move || ledger::write(&path, &text).is_ok())
-            .await
-            .unwrap_or(false)
+        let write = move || (0..2).any(|_| ledger::write(&path, &text).is_ok());
+        tokio::task::spawn_blocking(write).await.unwrap_or(false)
     }
 }
 
@@ -174,7 +183,11 @@ mod tests {
     #[tokio::test]
     async fn keeps_the_owners_stop_over_a_restart_until_the_owner_writes() {
         let directory = tempfile::tempdir().unwrap();
-        open(&directory).stopped("ses_a", true).await;
+        let before = open(&directory);
+        assert!(before.stop("ses_a"));
+        assert!(!before.stop("ses_a"), "it was stopped before");
+        assert!(before.is_stopped("ses_a"), "before anything is saved");
+        assert!(before.save().await);
         let after = open(&directory);
         assert!(after.is_stopped("ses_a"));
         assert!(!after.is_stopped("ses_b"));
@@ -184,7 +197,8 @@ mod tests {
         let after = open(&directory);
         assert_eq!(after.unsaved_stops(), Vec::<String>::new());
         assert!(after.is_stopped("ses_a"));
-        after.stopped("ses_a", false).await;
+        assert!(after.go_on("ses_a"));
+        assert!(after.save().await);
         assert!(!open(&directory).is_stopped("ses_a"));
     }
 

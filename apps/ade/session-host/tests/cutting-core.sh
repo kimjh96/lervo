@@ -3,7 +3,7 @@
 # kill the session host. Its directory holds the files it reads and writes: `core.log` collects
 # every request, `mode` says how it behaves, and the provider it launches appends each line it
 # reads to `provider.log`.
-# "slow" never answers a `decoder.send`. "silent" never answers a `turns.report`. "full" gives the
+# "joining" never answers a `room.join`, and "slow" never a `decoder.send`. "silent" never answers a `turns.report`. "full" gives the
 # provider more than its pipe holds, and the provider reads nothing. Anything else answers at once.
 directory=$(dirname "$0")
 mode=$(cat "$directory/mode")
@@ -18,7 +18,7 @@ while IFS= read -r line; do
     core.command)
       case "$line" in
         *'"workspace.list"'*) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","room.join","turns.watch"]}}\n' "$id" ;;
-        *) printf '{"kind":"core.result","id":%s,"result":{"workspaceId":"wsp_1","sessionId":"ses_cut","agentId":"agt_arin","provider":"fake","resumed":false},"launch":{"sessionId":"ses_cut","workspaceId":"wsp_1","conversationMode":"native","provider":"fake","program":"/bin/sh","arguments":["-c","%s"],"environment":{},"workingDirectory":"%s","initialInput":"Review the fix."}}\n' "$id" "$reader" "$directory" ;;
+        *) [ "$mode" = joining ] || printf '{"kind":"core.result","id":%s,"result":{"workspaceId":"wsp_1","sessionId":"ses_cut","agentId":"agt_arin","provider":"fake","resumed":false},"launch":{"sessionId":"ses_cut","workspaceId":"wsp_1","conversationMode":"native","provider":"fake","program":"/bin/sh","arguments":["-c","%s"],"environment":{},"workingDirectory":"%s","initialInput":"Review the fix."}}\n' "$id" "$reader" "$directory" ;;
       esac ;;
     turns.watch)
       printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
