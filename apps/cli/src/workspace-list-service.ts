@@ -209,6 +209,8 @@ export async function listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[]
   for (const listed of await listedInOrder()) {
     if (workspaces.length >= MAX_LISTED_WORKSPACES) break;
     const record = listed.lead;
+    // Closed, and only its worktree was left (ADR-0700).
+    if (record.retiredAt !== undefined) continue;
     const repository = registrations.get(record.projectId);
     if (repository === undefined) continue;
     if (!worktrees.has(record.projectId))

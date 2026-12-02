@@ -25,7 +25,8 @@ export interface HostedConversationProfile {
 }
 
 /** What one change sets: a new title, the conversation pinned or unpinned, or its work done. */
-export type HostedConversationChange = { title: string } | { pinned: boolean } | { done: boolean };
+export type HostedConversationChange =
+  { title: string } | { pinned: boolean } | { doneAt: string | null };
 
 /** Where the profiles live: beside the hosted launch records, in the user state directory. */
 export function hostedConversationProfilesPath(
@@ -81,12 +82,7 @@ function changed(
         ? (before?.pinnedAt ?? now.toISOString())
         : undefined
       : before?.pinnedAt;
-  const doneAt =
-    "done" in change
-      ? change.done
-        ? (before?.doneAt ?? now.toISOString())
-        : undefined
-      : before?.doneAt;
+  const doneAt = "doneAt" in change ? (change.doneAt ?? undefined) : before?.doneAt;
   if (title === undefined && pinnedAt === undefined && doneAt === undefined) return null;
   return {
     workspaceId,

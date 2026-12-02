@@ -2,6 +2,7 @@
 // `conversation-cleanup.json` beside `hosted-launches.json`: each closed conversation for 30 days
 // with what brings it back, and those kept with the reason. It holds titles, paths, and branches,
 // never message text, and no event carries it.
+import { access } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
@@ -28,11 +29,17 @@ export interface RemovedWorktree {
   repositoryRoot: string;
   /** The worktree's absolute path on this host. */
   path: string;
-  /** What it had checked out: its branch, unless that was deleted, else its commit. */
+  /** The branch it had checked out, or null on a detached `HEAD`. */
   branch: string | null;
   head: string;
+  /** The ref that keeps `head` for as long as this. */
+  headRef: string;
 }
 
+/**
+ * A conversation that was closed, or whose close stopped in between. Each worktree is added before
+ * it is removed, so a close that dies at any point leaves what brings every removed one back.
+ */
 export interface RemovedEntry extends Closed {
   removedAt: string;
   worktrees: RemovedWorktree[];
@@ -42,6 +49,8 @@ export interface RemovedEntry extends Closed {
 
 export interface KeptEntry extends Closed {
   path: string;
+  /** Whether the conversation closed and only this worktree was left. */
+  closed: boolean;
   reason: ConversationKeptReasonV1;
   /** When it was first kept for this reason. */
   since: string;
@@ -72,11 +81,15 @@ export function emptyReport(): ConversationCleanupReport {
 
 const KEPT_REASONS: ReadonlySet<unknown> = new Set<ConversationKeptReasonV1>([
   "uncommitted_changes",
+  "hidden_changes",
   "reflog_only_commits",
   "operation_in_progress",
   "worktree_refs",
   "ignored_files",
+  "in_use",
+  "waits_for_integration",
   "not_checked",
+  "not_removed",
 ]);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -88,7 +101,7 @@ const listOf = (value: unknown, holds: (item: unknown) => boolean) =>
 const optionalString = (value: unknown) => value === null || typeof value === "string";
 
 const isWorktree = (value: unknown) =>
-  strings(value, ["repositoryRoot", "path", "head"]) &&
+  strings(value, ["repositoryRoot", "path", "head", "headRef"]) &&
   optionalString((value as RemovedWorktree).branch);
 
 const isRemoved = (value: unknown) =>
@@ -98,6 +111,7 @@ const isRemoved = (value: unknown) =>
 
 const isKept = (value: unknown) =>
   strings(value, ["workspaceId", "projectId", "title", "path", "since"]) &&
+  typeof (value as KeptEntry).closed === "boolean" &&
   KEPT_REASONS.has((value as KeptEntry).reason);
 
 /** The report, or null when any part of it is not what this version writes. */
@@ -118,14 +132,20 @@ export async function readConversationCleanupReport(path: string): Promise<Repor
   return report === null ? { status: "unreadable" } : { status: "read", report };
 }
 
-/** The command that brings a removed worktree back, at its path, on its branch or last commit. */
+const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/**
+ * The command that brings a removed worktree back, at its path: on its branch while that holds the
+ * commit it had, and else on that commit.
+ */
 export function restoreCommand(worktree: RemovedWorktree): string {
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  const target =
-    worktree.branch === null
-      ? `--detach ${quote(worktree.path)} ${quote(worktree.head)}`
-      : `${quote(worktree.path)} ${quote(worktree.branch)}`;
-  return `git -C ${quote(worktree.repositoryRoot)} worktree add ${target}`;
+  const git = `git -C ${quote(worktree.repositoryRoot)}`;
+  const path = quote(worktree.path);
+  const head = quote(worktree.headRef);
+  const detached = `${git} worktree add --detach ${path} ${head}`;
+  if (worktree.branch === null) return detached;
+  const branch = quote(`refs/heads/${worktree.branch}`);
+  return `${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}`;
 }
 
 /** Rewrites the report under its file lock. One that cannot be read is never written over. */
@@ -144,55 +164,103 @@ async function update(
   });
 }
 
-/** Records a conversation that was closed. */
-export function recordClosed(
-  path: string,
-  closed: Closed & { worktrees: RemovedWorktree[] },
-  now: Date,
-): Promise<"written" | "unreadable"> {
+/** Drops what is past its 30 days; `dropped` gets their worktrees, whose refs go with them. */
+function current(report: ConversationCleanupReport, now: Date, dropped: RemovedWorktree[]) {
   const cutoff = now.getTime() - REMOVED_RETENTION_MS;
+  const stays = report.removed
+    .filter((entry) => Date.parse(entry.removedAt) >= cutoff)
+    .slice(-MAXIMUM_REMOVED);
+  for (const entry of report.removed) if (!stays.includes(entry)) dropped.push(...entry.worktrees);
+  return stays;
+}
+
+/** Adds a worktree that is about to be removed to its conversation's entry. */
+export async function recordClosing(
+  path: string,
+  closed: Closed,
+  worktree: RemovedWorktree,
+  now: Date,
+): Promise<{ written: "written" | "unreadable"; dropped: RemovedWorktree[] }> {
+  const dropped: RemovedWorktree[] = [];
+  const written = await update(path, (report) => {
+    const stays = current(report, now, dropped);
+    const last = stays.at(-1);
+    const open = last?.workspaceId === closed.workspaceId ? last : null;
+    const worktrees = [
+      ...(open?.worktrees.filter((entry) => entry.path !== worktree.path) ?? []),
+      worktree,
+    ];
+    const entry = {
+      ...closed,
+      removedAt: now.toISOString(),
+      worktrees,
+      restore: worktrees.map(restoreCommand),
+    };
+    return { ...report, removed: [...stays.filter((item) => item !== open), entry] };
+  });
+  return { written, dropped };
+}
+
+/** Takes a worktree back off the record, because it was not removed. */
+export function recordNotClosed(
+  path: string,
+  workspaceId: string,
+  worktree: string,
+): Promise<"written" | "unreadable"> {
   return update(path, (report) => ({
     ...report,
-    kept: report.kept.filter((entry) => entry.workspaceId !== closed.workspaceId),
-    removed: [
-      ...report.removed.filter((entry) => Date.parse(entry.removedAt) >= cutoff),
-      {
-        ...closed,
-        removedAt: now.toISOString(),
-        restore: closed.worktrees.map(restoreCommand),
-      },
-    ].slice(-MAXIMUM_REMOVED),
+    removed: report.removed.flatMap((entry) => {
+      if (entry.workspaceId !== workspaceId) return [entry];
+      const worktrees = entry.worktrees.filter((item) => item.path !== worktree);
+      return worktrees.length === 0
+        ? []
+        : [{ ...entry, worktrees, restore: worktrees.map(restoreCommand) }];
+    }),
   }));
 }
 
-/** Records why a finished conversation was kept; the time of the same reason stays. */
+/** Records why a conversation stays open, or a worktree was left; the same reason keeps its time. */
 export function recordKept(
   path: string,
   kept: Omit<KeptEntry, "since">,
   now: Date,
 ): Promise<"written" | "unreadable"> {
   return update(path, (report) => {
-    const before = report.kept.find((entry) => entry.workspaceId === kept.workspaceId);
+    const before = report.kept.find(
+      (entry) => entry.workspaceId === kept.workspaceId && entry.path === kept.path,
+    );
     const since = before?.reason === kept.reason ? before.since : now.toISOString();
-    return {
-      ...report,
-      kept: [
-        ...report.kept.filter((entry) => entry.workspaceId !== kept.workspaceId),
-        { ...kept, since },
-      ].slice(-MAXIMUM_KEPT),
-    };
+    const others = report.kept.filter(
+      (entry) =>
+        entry !== before &&
+        // A conversation stays open for one reason at a time.
+        (entry.workspaceId !== kept.workspaceId || entry.closed),
+    );
+    return { ...report, kept: [...others, { ...kept, since }].slice(-MAXIMUM_KEPT) };
   });
 }
 
-/** Forgets a kept conversation that is gone, or that has work again. */
-export async function forgetKept(path: string, workspaceId: string): Promise<void> {
+/** Forgets why a conversation stays open, which no longer holds. */
+export async function forgetOpen(path: string, workspaceId: string): Promise<void> {
+  const kept = (entry: KeptEntry) => entry.workspaceId !== workspaceId || entry.closed;
   const reading = await readConversationCleanupReport(path);
-  if (reading.status !== "read") return;
-  if (!reading.report.kept.some((entry) => entry.workspaceId === workspaceId)) return;
-  await update(path, (report) => ({
-    ...report,
-    kept: report.kept.filter((entry) => entry.workspaceId !== workspaceId),
-  }));
+  if (reading.status !== "read" || reading.report.kept.every(kept)) return;
+  await update(path, (report) => ({ ...report, kept: report.kept.filter(kept) }));
+}
+
+/** The report without left worktrees that are gone by now, as whoever reads it sees it. */
+export async function presentCleanupReport(path: string): Promise<ReportReading> {
+  const reading = await readConversationCleanupReport(path);
+  if (reading.status !== "read") return reading;
+  const kept: KeptEntry[] = [];
+  for (const entry of reading.report.kept) {
+    const gone = await access(entry.path).then(
+      () => false,
+      (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+    );
+    if (!entry.closed || !gone) kept.push(entry);
+  }
+  return { status: "read", report: { ...reading.report, kept } };
 }
 
 /** Marks every removal so far seen by the owner. */

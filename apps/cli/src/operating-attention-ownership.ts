@@ -229,7 +229,7 @@ function conversationCleanupStep(
       actor,
       consequence: null,
       waitingSince: item.since,
-      recommendation: `Keep ${item.path} (${item.reason})`,
+      recommendation: `${item.closed ? "Left" : "Open"}: ${item.path} (${item.reason})`,
     };
   return {
     // The file holds the commands that bring conversations back, so only the owner moves it.

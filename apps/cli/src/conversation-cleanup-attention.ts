@@ -16,11 +16,15 @@ const KEPT_REASON_TEXT: Readonly<
   Record<ConversationsUnrecoverableAttentionItemV1["reason"], string>
 > = {
   uncommitted_changes: "it holds uncommitted changes or new files",
-  ignored_files: "it holds ignored files that cannot be rebuilt, such as `.env`",
+  hidden_changes: "it holds changes Git was told not to look at",
+  ignored_files: "it holds files Git ignores that may be the only copy, such as `.env`",
   reflog_only_commits: "it holds commits no branch holds",
   operation_in_progress: "a rebase, merge, cherry-pick, or bisect in it is unfinished",
   worktree_refs: "it holds refs only its worktree has",
+  in_use: "a program still runs in it",
+  waits_for_integration: "a change of it waits for integration",
   not_checked: "Lervo could not check what it holds",
+  not_removed: "its worktree could not be removed",
 };
 
 function cleanedItem(
@@ -71,15 +75,17 @@ function unrecoverableItems(
       workspaceId: entry.workspaceId,
       path: entry.path,
       title: entry.title,
+      closed: entry.closed,
       reason: entry.reason,
       since: entry.since,
       actionOwner: "user",
       requiresUserAction: false,
       blocking: false,
-      instruction:
-        `"${entry.title}" is finished, but Lervo keeps ${entry.path} because ` +
-        `${KEPT_REASON_TEXT[entry.reason]}. Save what it holds, or remove the conversation ` +
-        "yourself if you no longer need it.",
+      instruction: entry.closed
+        ? `"${entry.title}" is finished and closed. Lervo left ${entry.path} because ` +
+          `${KEPT_REASON_TEXT[entry.reason]}. Remove it yourself when you no longer need it.`
+        : `"${entry.title}" is finished, but it stays open because ` +
+          `${KEPT_REASON_TEXT[entry.reason]} (${entry.path}).`,
     }));
 }
 

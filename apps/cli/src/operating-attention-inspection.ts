@@ -35,7 +35,7 @@ import { roomSendsDirectory } from "./room-sends.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
 import {
   conversationCleanupReportPath,
-  readConversationCleanupReport,
+  presentCleanupReport,
 } from "./conversation-cleanup-report.js";
 
 export interface InspectOperatingAttentionInput {
@@ -143,7 +143,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
-      readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
+      presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
       ),

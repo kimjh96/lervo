@@ -6,16 +6,25 @@ import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage"
 import {
   askWork,
   assignWork,
+  dropWork,
+  finishWork,
   OWNER,
   ownerWrote,
+  retireParty,
+  sha256,
   type WorkAgent,
 } from "@lervo/repository-knowledge";
-import { capturePlanItem, moveWork } from "@lervo/repository-knowledge-runtime";
+import {
+  capturePlanItem,
+  moveWork,
+  readWorkLedger,
+  recordWorkCalled,
+} from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
 import { terminalWorkContext } from "../src/terminal-work-context.js";
-import { CONVERSATION, repository, useSessionFixture } from "./agent-session-fixture.js";
+import { CONVERSATION, repository, sessionOf, useSessionFixture } from "./agent-session-fixture.js";
 
 useSessionFixture();
 
@@ -55,6 +64,9 @@ const session = (agentId: string, conversationId: string | null = CONVERSATION) 
   conversationId,
 });
 
+const digest = (agentId: string) => sha256(`claude\0${sessionOf(agentId)}`);
+
+/** The owner writes to the agent, which starts the turn of its session. */
 function wrote(storage: ProjectStorage, agentId: string, index: number): void {
   const agent: WorkAgent = {
     kind: "agent",
@@ -72,7 +84,7 @@ function wrote(storage: ProjectStorage, agentId: string, index: number): void {
         startsTurn: true,
         now,
       }),
-    { now },
+    { now, providerSessionDigest: digest(agentId) },
   );
 }
 
@@ -107,15 +119,209 @@ describe("the work a turn is shown (ADR-0700)", () => {
         "Waiting for the owner; take up what the owner's message answers with `lervo work return`:",
         `- ${itemId} "Choose a name": it asks the owner`,
       ];
-      const owner = terminalWorkContextLines(storage, session(juno), "Call it Parser.");
+      const shown = () => terminalWorkContextLines(storage, session(juno), digest(juno));
+      // The owner answers, which starts a turn of this session.
+      wrote(storage, juno, 0);
+      const owner = shown();
       expect(owner[0]).toBe("Lervo work: 1 is yours, 1 waits for the owner (`lervo work list`).");
       expect(owner.slice(-2)).toEqual(waiting);
-      const room = "[Lervo room] From Orin (Reviewer):\nDone.\n\n[Lervo room] Answer here.";
-      for (const prompt of [room, undefined])
-        expect(terminalWorkContextLines(storage, session(juno), prompt).join("\n")).not.toContain(
-          itemId,
+      // Not for a session the owner did not write to, or one the records do not know.
+      expect(terminalWorkContextLines(storage, session(juno), digest(orin))).not.toContain(
+        waiting[1],
+      );
+      expect(terminalWorkContextLines(storage, session(juno))).not.toContain(waiting[1]);
+      expect(terminalWorkContextLines(storage, session(orin), digest(orin))).toEqual([]);
+      // The session's next turn is for other work, which the owner did not start.
+      const input = { now, providerSessionDigest: digest(juno) };
+      recordWorkCalled(storage, { itemId, revision: 2 }, input);
+      expect(shown()).not.toContain(waiting[1]);
+    });
+  });
+
+  it("takes no other change of a record for the owner's message", async () => {
+    const { root, juno, orin } = await repository(22);
+    const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+    const to: WorkAgent = { ...by, agentId: orin };
+    const turnItemId = `pli_${"0".repeat(24)}`;
+    const waits = `pli_${"a".repeat(24)}`;
+    const given = `pli_${"b".repeat(24)}`;
+    await opened(root, (storage) => {
+      const now = new Date().toISOString();
+      const move = (decide: Parameters<typeof moveWork>[1]) => moveWork(storage, decide, { now });
+      const work = (itemId: string, receiver: WorkAgent, title: string) => ({
+        itemId,
+        by,
+        to: receiver,
+        turnItemId,
+        title,
+        doneWhen: title,
+        after: [],
+        now,
+      });
+      const called = (itemId: string) => {
+        const { revision } = readWorkLedger(storage).records.get(itemId)!;
+        recordWorkCalled(
+          storage,
+          { itemId, revision },
+          {
+            now,
+            providerSessionDigest: digest(juno),
+          },
         );
-      expect(terminalWorkContextLines(storage, session(orin), "Call it Parser.")).toEqual([]);
+      };
+      const asked = () =>
+        terminalWorkContextLines(storage, session(juno), digest(juno)).join("\n").includes(waits);
+      wrote(storage, juno, 0);
+      move((ledger) => assignWork(ledger, work(waits, by, "Choose")));
+      move((ledger) => askWork(ledger, { itemId: waits, by, to: OWNER }));
+      move((ledger) => assignWork(ledger, work(given, to, "Write it")));
+      expect(asked()).toBe(true);
+      // A message that reached a turn which already ran has its own turn still to come.
+      move((ledger) =>
+        ownerWrote(ledger, { agent: by, itemId: given, title: "More", startsTurn: false, now }),
+      );
+      expect(asked()).toBe(false);
+      // A teammate's result calls for the same record.
+      move((ledger) => dropWork(ledger, { itemId: waits, by, aside: true }));
+      move((ledger) =>
+        finishWork(ledger, {
+          itemId: given,
+          by: to,
+          turnItemId: given,
+          result: { commit: null, branch: null, verdict: null, messageDigest: null },
+          now,
+        }),
+      );
+      called(turnItemId);
+      const ledger = readWorkLedger(storage);
+      expect(ledger.causedBy.get(turnItemId)?.kind).toBe("agent");
+      const waiting = `pli_${"c".repeat(24)}`;
+      move((latest) => assignWork(latest, work(waiting, by, "Again")));
+      move((latest) => askWork(latest, { itemId: waiting, by, to: OWNER }));
+      expect(
+        terminalWorkContextLines(storage, session(juno), digest(juno)).join("\n"),
+      ).not.toContain(waiting);
+    });
+  });
+
+  it("takes work that came back from a removed teammate for no word of the owner's", async () => {
+    const { root, juno, orin } = await repository(22);
+    const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+    const gone: WorkAgent = { ...by, agentId: orin };
+    const turnItemId = `pli_${"0".repeat(24)}`;
+    const given = `pli_${"b".repeat(24)}`;
+    await opened(root, (storage) => {
+      const now = new Date().toISOString();
+      const move = (decide: Parameters<typeof moveWork>[1]) => moveWork(storage, decide, { now });
+      wrote(storage, orin, 0);
+      move((ledger) =>
+        assignWork(ledger, {
+          itemId: given,
+          by: gone,
+          to: by,
+          turnItemId,
+          title: "Write it",
+          doneWhen: "written",
+          after: [],
+          now,
+        }),
+      );
+      // Its requester goes before Juno's turn begins, so the owner stands above it.
+      move((ledger) => retireParty(ledger, { party: gone, lead: gone }));
+      const { revision, requester } = readWorkLedger(storage).records.get(given)!;
+      expect(requester.kind).toBe("owner");
+      recordWorkCalled(
+        storage,
+        { itemId: given, revision },
+        {
+          now,
+          providerSessionDigest: digest(juno),
+        },
+      );
+      const waiting = `pli_${"c".repeat(24)}`;
+      move((ledger) =>
+        assignWork(ledger, {
+          itemId: waiting,
+          by,
+          to: by,
+          turnItemId: given,
+          title: "Choose",
+          doneWhen: "chosen",
+          after: [],
+          now,
+        }),
+      );
+      move((ledger) => askWork(ledger, { itemId: waiting, by, to: OWNER }));
+      expect(
+        terminalWorkContextLines(storage, session(juno), digest(juno)).join("\n"),
+      ).not.toContain(waiting);
+    });
+  });
+
+  it("takes an inherited result of its own for no word of the owner's", async () => {
+    const { root, juno, orin } = await repository(22);
+    const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+    const gone: WorkAgent = { ...by, agentId: orin };
+    const turnItemId = `pli_${"0".repeat(24)}`;
+    const given = `pli_${"b".repeat(24)}`;
+    const waiting = `pli_${"c".repeat(24)}`;
+    await opened(root, (storage) => {
+      const now = new Date().toISOString();
+      const move = (decide: Parameters<typeof moveWork>[1]) => moveWork(storage, decide, { now });
+      const work = { doneWhen: "done", after: [], now };
+      wrote(storage, orin, 0);
+      move((ledger) =>
+        assignWork(ledger, {
+          ...work,
+          itemId: given,
+          by: gone,
+          to: by,
+          turnItemId,
+          title: "Write",
+        }),
+      );
+      move((ledger) =>
+        assignWork(ledger, {
+          ...work,
+          itemId: waiting,
+          by,
+          to: by,
+          turnItemId: given,
+          title: "Choose",
+        }),
+      );
+      move((ledger) => askWork(ledger, { itemId: waiting, by, to: OWNER }));
+      const asked = readWorkLedger(storage).records.get(waiting)!;
+      expect(asked.with.kind).toBe("owner");
+      move((ledger) => ({
+        ok: true,
+        itemId: given,
+        events: [
+          {
+            type: "plan.work.changed",
+            payload: {
+              record: {
+                ...ledger.records.get(given)!,
+                revision: ledger.records.get(given)!.revision + 1,
+                with: gone,
+                result: { commit: null, branch: null, verdict: null, messageDigest: null },
+              },
+              cause: "done",
+              by,
+            },
+          },
+        ],
+      }));
+      // Its requester goes, and Juno, who leads, stands in: the owner's removal calls Juno.
+      move((ledger) => retireParty(ledger, { party: gone, lead: by }));
+      const record = readWorkLedger(storage).records.get(given)!;
+      expect(record).toMatchObject({ requester: by, worker: by, with: by });
+      expect(record.callRevision).toBe(record.revision);
+      const input = { now, providerSessionDigest: digest(juno) };
+      recordWorkCalled(storage, { itemId: given, revision: record.revision }, input);
+      expect(
+        terminalWorkContextLines(storage, session(juno), digest(juno)).join("\n"),
+      ).not.toContain(waiting);
     });
   });
 
@@ -135,7 +341,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
             measureChild: async (_id, _parent, run) => run(),
             finalize: () => null,
           },
-          sessionAgent: Promise.resolve(session(juno)),
+          workSession: { agent: Promise.resolve(session(juno)), digest: digest(juno) },
         })
       ).additionalContext;
     // Every file the prompt names takes space before the work's own lines.
@@ -152,26 +358,6 @@ describe("the work a turn is shown (ADR-0700)", () => {
     const numbers = paths.map((_, index) => `ADR-${String(index).padStart(4, "0")}`).join(" ");
     const crowded = await context(`Look at ${paths.join(" ")} ${numbers}`);
     expect(crowded).toContain("Lervo work: 1 is yours (`lervo work list`).");
-  });
-
-  it("takes the owner's words from a prompt that starts with a pasted room message", async () => {
-    const { root, juno } = await repository(22);
-    await opened(root, (storage) => {
-      wrote(storage, juno, 0);
-      const now = new Date().toISOString();
-      const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
-      moveWork(
-        storage,
-        (ledger) => askWork(ledger, { itemId: `pli_${"0".repeat(24)}`, by, to: OWNER }),
-        { now },
-      );
-      const delivered =
-        "[Lervo room] From Orin (Reviewer):\nDone.\n\n[Lervo room] Answer here; your answer returns.";
-      const { headline } = terminalWorkContext(storage, session(juno), delivered);
-      expect(headline).toBeNull();
-      const pasted = terminalWorkContext(storage, session(juno), `${delivered}\n\nUse this one.`);
-      expect(pasted.headline).toBe("Lervo work: 1 waits for the owner (`lervo work list`).");
-    });
   });
 
   it("says when its own work waits for other work", async () => {
@@ -222,7 +408,14 @@ describe("the work a turn is shown (ADR-0700)", () => {
             measureChild: async (_id, _parent, run) => run(),
             finalize: () => null,
           },
-          ...(agentId === null ? {} : { sessionAgent: Promise.resolve(session(agentId)) }),
+          ...(agentId === null
+            ? {}
+            : {
+                workSession: {
+                  agent: Promise.resolve(session(agentId)),
+                  digest: digest(agentId),
+                },
+              }),
         })
       ).additionalContext;
     expect(await context(juno)).toContain("Lervo work: 1 is yours");
