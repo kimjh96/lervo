@@ -59,6 +59,12 @@
       }
     }
   ],
+  "conversation.activity.retryingGroup": [
+    {
+      "type": 0,
+      "value": "Retrying"
+    }
+  ],
   "conversation.activity.retryingWait": [
     {
       "type": 5,
@@ -157,6 +163,12 @@
     {
       "type": 0,
       "value": "Writing a reply"
+    }
+  ],
+  "conversation.activity.writingGroup": [
+    {
+      "type": 0,
+      "value": "Writing"
     }
   ],
   "conversation.background.elapsed": [
@@ -1842,6 +1854,184 @@
       "value": "activity"
     }
   ],
+  "conversation.working.chipCount": [
+    {
+      "type": 1,
+      "value": "count"
+    }
+  ],
+  "conversation.working.chipMore": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " more"
+    }
+  ],
+  "conversation.working.comma": [
+    {
+      "type": 0,
+      "value": ","
+    }
+  ],
+  "conversation.working.elapsed": [
+    {
+      "type": 5,
+      "value": "shape",
+      "options": {
+        "h": {
+          "value": [
+            {
+              "type": 1,
+              "value": "hours"
+            },
+            {
+              "type": 0,
+              "value": "h"
+            }
+          ]
+        },
+        "hm": {
+          "value": [
+            {
+              "type": 1,
+              "value": "hours"
+            },
+            {
+              "type": 0,
+              "value": "h "
+            },
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m"
+            }
+          ]
+        },
+        "m": {
+          "value": [
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m"
+            }
+          ]
+        },
+        "ms": {
+          "value": [
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m "
+            },
+            {
+              "type": 1,
+              "value": "seconds"
+            },
+            {
+              "type": 0,
+              "value": "s"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 1,
+              "value": "seconds"
+            },
+            {
+              "type": 0,
+              "value": "s"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.working.group": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " "
+    },
+    {
+      "type": 1,
+      "value": "state"
+    }
+  ],
+  "conversation.working.listHeading": [
+    {
+      "type": 6,
+      "value": "working",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " working"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " working"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 6,
+      "value": "needs",
+      "options": {
+        "=0": {
+          "value": []
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": " · "
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " needs you"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
   "conversation.working.more": [
     {
       "type": 1,
@@ -1858,6 +2048,28 @@
     {
       "type": 0,
       "value": " more"
+    }
+  ],
+  "conversation.working.needsYou": [
+    {
+      "type": 0,
+      "value": "Needs you"
+    }
+  ],
+  "conversation.working.open": [
+    {
+      "type": 0,
+      "value": "Show every agent"
+    }
+  ],
+  "conversation.working.other": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " other"
     }
   ],
   "lervo.command.agent.commitment.add": [

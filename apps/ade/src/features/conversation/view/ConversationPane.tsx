@@ -5,9 +5,10 @@ import { FormattedMessage, useIntl } from "react-intl";
 import type { PreparedImage } from "../../../ports";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Waiting } from "../../../ui/Waiting";
-import { WorkingLine } from "../../../ui/WorkingLine";
 import type { BackgroundLine } from "../model/background-line";
+import { type LineAgent, lineShapes } from "../model/working-line";
 import { BackgroundWork } from "./BackgroundWork";
+import { WorkingAgents } from "./WorkingAgents";
 import { Presence } from "../../../ui/Presence";
 import { sentImages } from "../model/images";
 import type { ConversationSource } from "../model/source";
@@ -30,8 +31,8 @@ import type { RoomPause } from "../model/room-pause";
  */
 export function ConversationPane(props: {
   source: ConversationSource;
-  /** What the agent is doing, while it works. */
-  working: string | null;
+  /** The agents on the working line: those at work and those waiting on the owner. */
+  line: readonly LineAgent[];
   /** Work the agents left running after their turns, shown quietly on the working line. */
   background?: BackgroundLine | null | undefined;
   /** The exchange budget the agents wait at until the owner replies, while no work runs. */
@@ -75,8 +76,13 @@ export function ConversationPane(props: {
   // Each message the person sends returns the view to the conversation's end, where it lands.
   const [sends, setSends] = useState(0);
   const send = props.onSend ?? ((text, images) => source.send(text, sentImages(images)));
-  const shownPause = props.working === null ? (props.paused ?? null) : null;
+  const line = props.line;
+  // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
+  const working = line.some((agent) => !agent.needsYou);
+  const shapes = lineShapes(line);
+  const shownPause = working ? null : (props.paused ?? null);
   const background = props.background ?? null;
+  const lineShown = shapes.length > 0 || (background !== null && shownPause === null);
   return (
     <div className={styles.pane}>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
@@ -105,7 +111,7 @@ export function ConversationPane(props: {
                 onJumpToLatest={() => void source.showLatest()}
                 continues={props.continues}
                 lead={props.notice}
-                turnOpen={props.working !== null}
+                turnOpen={working}
                 queuedSince={props.queuedSince ?? null}
                 sends={sends}
                 dock={
@@ -116,19 +122,21 @@ export function ConversationPane(props: {
                       {/* The paused line takes the working line's row while no work runs, and
                           the two crossfade in place. */}
                       <Presence contentKey={shownPause === null ? "working" : "paused"}>
-                        {props.working !== null || (background !== null && shownPause === null) ? (
-                          <div className={styles.line}>
-                            {/* motion: Working status */}
-                            {props.working !== null ? <WorkingLine label={props.working} /> : null}
-                            <Presence as="span">
-                              {background === null ? null : (
-                                <BackgroundWork
-                                  line={background}
-                                  afterTurns={props.working !== null}
-                                />
-                              )}
-                            </Presence>
-                          </div>
+                        {lineShown ? (
+                          <WorkingAgents
+                            shapes={shapes}
+                            agents={line}
+                            trailing={
+                              <Presence as="span">
+                                {background === null ? null : (
+                                  <BackgroundWork
+                                    line={background}
+                                    afterTurns={shapes.length > 0}
+                                  />
+                                )}
+                              </Presence>
+                            }
+                          />
                         ) : shownPause === null ? null : (
                           <p className={styles.paused} role="status">
                             <FormattedMessage

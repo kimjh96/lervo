@@ -255,6 +255,10 @@
     "defaultMessage": "{max, select, none {Retrying ({attempt}, {seconds} s)} other {Retrying ({attempt}/{max}, {seconds} s)}}",
     "description": "The working line while the provider waits 10 seconds or more before retrying a failed request, such as \"Retrying (4/10, 30 s)\". The wait is the provider's; it does not count down."
   },
+  "conversation.activity.retryingGroup": {
+    "defaultMessage": "Retrying",
+    "description": "The state of agents retrying a request, as the working line counts them, such as \"1 Retrying\"."
+  },
   "conversation.activity.thinking": {
     "defaultMessage": "Thinking",
     "description": "The working line while the agent thinks, as the provider reports a thinking block."
@@ -270,6 +274,10 @@
   "conversation.activity.writing": {
     "defaultMessage": "Writing a reply",
     "description": "The working line while the agent streams a reply."
+  },
+  "conversation.activity.writingGroup": {
+    "defaultMessage": "Writing",
+    "description": "The state of agents streaming a reply, as the working line counts them, such as \"2 Writing\"."
   },
   "conversation.files.detail": {
     "defaultMessage": "{folder}{kind, select, none {} other { · {kind}}}",
@@ -706,6 +714,42 @@
   "conversation.working.more": {
     "defaultMessage": "{shown}, and {more} more",
     "description": "The working line past three working agents: the first two, such as \"Kian · Read is running, Haru · Thinking\", and how many more agents work."
+  },
+  "conversation.working.needsYou": {
+    "defaultMessage": "Needs you",
+    "description": "On the working line, an agent that waits on the owner's answer, as its amber ring in the sidebar says."
+  },
+  "conversation.working.comma": {
+    "defaultMessage": ",",
+    "description": "The comma after each named agent on the working line but the last."
+  },
+  "conversation.working.group": {
+    "defaultMessage": "{count} {state}",
+    "description": "How many of the agents folded into the working line's chip are in one state, such as \"2 Writing\"; {count} shows stronger."
+  },
+  "conversation.working.other": {
+    "defaultMessage": "{count} other",
+    "description": "How many of the folded agents are in the states the narrow working line leaves out."
+  },
+  "conversation.working.chipCount": {
+    "defaultMessage": "{count}",
+    "description": "The chip that holds the agents the working line does not name: how many, before their states."
+  },
+  "conversation.working.chipMore": {
+    "defaultMessage": "{count} more",
+    "description": "The chip that holds the agents the working line does not name, when no states fit beside it."
+  },
+  "conversation.working.open": {
+    "defaultMessage": "Show every agent",
+    "description": "Accessible name of the working line's chip, which opens the list of every agent on the line."
+  },
+  "conversation.working.listHeading": {
+    "defaultMessage": "{working, plural, one {# working} other {# working}}{needs, plural, =0 {} other { · # needs you}}",
+    "description": "The heading of the opened list of agents on the working line: how many work, and how many wait on the owner."
+  },
+  "conversation.working.elapsed": {
+    "defaultMessage": "{shape, select, h {{hours}h} hm {{hours}h {minutes}m} m {{minutes}m} ms {{minutes}m {seconds}s} other {{seconds}s}}",
+    "description": "How long an agent's turn has run, in the opened list of agents on the working line."
   },
   "conversation.background.line": {
     "defaultMessage": "{names} In background: {kinds}",

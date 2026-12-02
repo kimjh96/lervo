@@ -1,12 +1,9 @@
 // The conversation's agents beyond its lead, as the conversation view uses them (Lervo ADE rooms).
 import { useEffect, useMemo, useRef } from "react";
-import { useIntl } from "react-intl";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { useAgentStore } from "../../agents";
-import { backgroundLineOf } from "../model/background-line";
-import { useWorkspaceStore, visibleStatus } from "../../workspaces";
-import { activityOf, onWorkingLine } from "../model/activity";
+import { useWorkspaceStore } from "../../workspaces";
 import { mentionablesOf } from "../model/mentionables";
 import { loadRoomAnswers } from "../model/room-answers";
 import { RoomMembers } from "../model/room-members";
@@ -14,8 +11,6 @@ import { roomPause } from "../model/room-pause";
 import { routeTurn } from "../model/room-routing";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
-import { workingLineOf } from "../model/working-line";
-import { activityText, grouped } from "./messages";
 
 /**
  * A conversation's room: it follows each joined agent's session, refreshes the list when an agent
@@ -30,7 +25,6 @@ export function useRoom(input: {
   sessionId: string | null;
 }) {
   const { host, commands, workspaceId, sessionId } = input;
-  const intl = useIntl();
   const coreRooms = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("room.route") === true,
   );
@@ -39,9 +33,6 @@ export function useRoom(input: {
   );
   const leadAgentId = workspace?.agentId ?? null;
   const lanes = useRoomStore((store) => store.members);
-  const statuses = useWorkspaceStore((store) => store.statuses);
-  const activities = useWorkspaceStore((store) => store.activities);
-  const backgrounds = useWorkspaceStore((store) => store.backgrounds);
   const agents = useAgentStore((store) => store.agents);
 
   const participants = workspace?.participants;
@@ -119,53 +110,14 @@ export function useRoom(input: {
       current = false;
     };
   }, [commands, workspaceId, answering, leadName, agentNames, leadStatus]);
-  const named = (name: string, activity: string) =>
-    intl.formatMessage({ id: "conversation.working.agent" }, { name, activity });
 
   return {
     mentionables,
     pause,
-    /**
-     * The work the conversation's agents left running after their turns: the lead's, then each
-     * joined agent's, or null when none runs.
-     */
-    background: backgroundLineOf([
-      ...(sessionId === null
-        ? []
-        : [
-            {
-              name: leadName,
-              working: visibleStatus(statuses[sessionId]) === "working",
-              background: backgrounds[sessionId],
-            },
-          ]),
-      ...Object.values(lanes).map((lane) => ({
-        name: nameOf(lane.agentId),
-        working: visibleStatus(statuses[lane.sessionId]) === "working",
-        background: backgrounds[lane.sessionId],
-      })),
-    ]),
     /** True when the owner's turn went to agents beyond the lead only. */
     route: (text: string): Promise<boolean> =>
       workspaceId === null || sessionId === null || !coreRooms || leadAgentId === null
         ? Promise.resolve(false)
         : routeTurn({ host, commands, room: room.current, workspaceId, leadAgentId, text }),
-    /**
-     * The working line: the lead's activity as before, or, while joined agents work too, each
-     * working agent and what it does on the one line, so the conversation never moves. An agent
-     * the shown team does not name stays off it; the team lists again to name it.
-     */
-    workingLine: (lead: string | null): string | null =>
-      workingLineOf({
-        lead: lead === null ? null : { name: leadName, activity: lead },
-        members: Object.values(lanes)
-          .filter((lane) => onWorkingLine(statuses[lane.sessionId], activities[lane.sessionId]))
-          .map((lane) => ({
-            name: nameOf(lane.agentId),
-            activity: activityText(intl, activityOf(lane.window, activities[lane.sessionId])),
-          })),
-        named,
-        list: (entries, more) => grouped(intl, entries, more),
-      }),
   };
 }

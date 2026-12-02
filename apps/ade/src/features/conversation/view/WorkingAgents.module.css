@@ -1,0 +1,223 @@
+/* The working line's agents: one row at one height at any count. Its parts never wrap; what does
+   not fit folds into the chip, which opens every agent's state above the line. */
+.place {
+  position: relative;
+  min-width: 0;
+}
+
+.row {
+  position: relative;
+}
+
+/* As tall as the chip's marks with or without them, so the row keeps one height at any count. */
+.row {
+  display: flex;
+  align-items: center;
+  height: var(--size-mark-sm);
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  white-space: nowrap;
+}
+
+/* The room the shapes share with the trailing part: the shown shape, clipped if nothing fits. */
+.room {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Every shape laid out once, out of sight, so the row can pick the first that fits. */
+.measure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.candidate {
+  display: flex;
+  align-items: center;
+  width: max-content;
+}
+
+.between {
+  margin-inline: var(--space-6);
+}
+
+.dot {
+  flex: none;
+  width: var(--size-dot-default);
+  height: var(--size-dot-default);
+  margin-inline-end: var(--space-8);
+  border-radius: var(--radius-full);
+  background: var(--color-status-working);
+}
+
+/* An agent at work reads with the working line's sweeping light. */
+.works {
+  composes: label from "../../../ui/WorkingLine.module.css";
+  flex: none;
+}
+
+/* An agent waiting on the owner reads in amber, with the amber dot, as its ring in the sidebar. */
+.waits {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-6);
+  align-items: center;
+  color: var(--color-status-needs-you);
+}
+
+.attention {
+  flex: none;
+  width: var(--size-dot-default);
+  height: var(--size-dot-default);
+  border-radius: var(--radius-full);
+  background: var(--color-status-needs-you);
+}
+
+.entry {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.comma {
+  margin-inline-end: var(--space-6);
+  color: var(--color-text-tertiary);
+}
+
+.separator {
+  flex: none;
+  margin-inline: var(--space-8);
+  color: var(--color-text-tertiary);
+}
+
+.chip {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-6);
+  align-items: center;
+  margin: 0;
+  padding: 0 var(--space-6) 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-hover-filled);
+  color: var(--color-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip[aria-expanded="true"] {
+  background: var(--color-surface-selected-filled);
+  color: var(--color-text-primary);
+}
+
+/* The chip's marks sit side by side, a hair apart and uncut, so every letter reads (owner,
+   2026-12-02). */
+.marks {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.caret {
+  display: inline-grid;
+  color: var(--color-text-tertiary);
+  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.caret[data-open] {
+  transform: rotate(180deg);
+}
+
+.groups {
+  flex: none;
+  margin-inline-start: var(--space-8);
+  color: var(--color-text-tertiary);
+}
+
+.groups b {
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The opened list floats above the line, over the conversation, so nothing below it moves. */
+.above {
+  position: absolute;
+  inset-block-end: calc(100% + var(--space-8));
+  inset-inline-start: 0;
+  width: max-content;
+  max-width: var(--layout-content-max-width);
+}
+
+/* Opaque: the working line's layers fade, so a glass background would find nothing to blur. A
+   long list scrolls within the window's height. */
+.list {
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--space-6);
+  border: 1px solid var(--color-border-window);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-opaque);
+  box-shadow: var(--shadow-window);
+}
+
+.heading {
+  margin: 0;
+  padding: var(--space-4) var(--space-8) var(--space-6);
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+}
+
+.item {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  margin: 0;
+  padding: var(--space-6) var(--space-8);
+  font-size: var(--type-meta-size);
+}
+
+.name {
+  flex: none;
+  color: var(--color-text-primary);
+}
+
+.state {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.stateWaits {
+  composes: state;
+  color: var(--color-status-needs-you);
+}
+
+.time {
+  flex: none;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.divider {
+  height: 1px;
+  margin: var(--space-4) var(--space-8);
+  border: 0;
+  background: var(--color-border-subtle);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    transition: none;
+  }
+}

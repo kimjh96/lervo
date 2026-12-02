@@ -65,3 +65,23 @@ export function grouped(
     ? shown
     : intl.formatMessage({ id: "conversation.working.more" }, { shown, more });
 }
+
+/**
+ * An activity's state as the working line groups it: the tool's name, "Writing", or "Retrying",
+ * and otherwise the activity's own word, such as "Thinking".
+ */
+export function activityGroup(
+  intl: Pick<IntlShape, "formatMessage">,
+  activity: Activity | { readonly kind: "starting" | "stopping" },
+): string {
+  switch (activity.kind) {
+    case "tool":
+      return activity.name;
+    case "writing":
+      return intl.formatMessage({ id: "conversation.activity.writingGroup" });
+    case "retrying":
+      return intl.formatMessage({ id: "conversation.activity.retryingGroup" });
+    default:
+      return activityText(intl, activity);
+  }
+}
