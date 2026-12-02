@@ -741,7 +741,7 @@
   },
   "conversation.working.announce": {
     "defaultMessage": "Working: {names}",
-    "description": "Read aloud by assistive technology when who is on the working line changes, never at each new activity; {names} lists them in the line's order, such as \"Yuna, Orin · Needs you, Juno\"."
+    "description": "Read aloud by assistive technology when who is on the working line changes, never at each new activity; {names} lists them in a fixed order, such as \"Juno, Orin · Needs you, Yuna\"."
   },
   "conversation.working.listHeading": {
     "defaultMessage": "{working, plural, one {# working} other {# working}}{needs, plural, =0 {} other { · # needs you}}",

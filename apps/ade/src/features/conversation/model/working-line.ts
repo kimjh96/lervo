@@ -180,6 +180,16 @@ export function lineShapeOf(agents: readonly LineAgent[], background = false): L
   return { stages };
 }
 
+/**
+ * The agents to read aloud, in an order no activity changes, so a retry never reads the line again;
+ * only an agent joining, leaving, or starting or ending its wait on the owner does.
+ */
+export function announcedAgents(agents: readonly LineAgent[]): LineAgent[] {
+  return agents
+    .filter((agent) => agent.name !== null)
+    .sort((left, right) => (left.agentId < right.agentId ? -1 : 1));
+}
+
 /** When the turn at the end of `items` started: its latest message from the owner or an agent. */
 export function turnStartedAt(
   items: readonly { readonly kind: string; readonly createdAtMs: number }[],

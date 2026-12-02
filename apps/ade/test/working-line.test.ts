@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { fittedStage } from "../src/features/conversation/view/WorkingAgents";
 import {
+  announcedAgents,
   type LineAgent,
   type LineForm,
   type LineShape,
@@ -153,7 +154,21 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     expect(fittedStage(widths, 624, 2)).toBe(1);
   });
 
-  it("unfolds when the window widens after a fold (Bora, #944)", () => {
+  it("reads the line aloud again only when who is on it changes, not at a retry", () => {
+    const names = (agents: readonly LineAgent[]) =>
+      announcedAgents(agents).map((each) => each.name);
+    const retried = eight.map((each) =>
+      each.name === "Mira" ? { ...each, retrying: true } : each,
+    );
+    expect(orderedAgents(retried).map((each) => each.name)).not.toEqual(
+      orderedAgents(eight).map((each) => each.name),
+    );
+    expect(names(retried)).toEqual(names(eight));
+    expect(names([...eight, orin])).not.toEqual(names(eight));
+    expect(names([agent(null, "Thinking", { lead: true })])).toEqual([]);
+  });
+
+  it("picks a fuller stage again once it has room, from the stage a narrow line showed", () => {
     const widths = [700, 600, 500, 400];
     // Narrowed to 344 px, the line shows its last stage.
     const folded = fittedStage(widths, 344, null);
@@ -198,5 +213,8 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
       /\.row \{([^}]*)\}/u.exec(css.replace(/\.row \{\s*position: relative;\s*\}/u, ""))?.[1] ?? "";
     expect(row).toContain("white-space: nowrap;");
     expect(row).toContain("overflow: hidden;");
+    // The row fills the line: a row as wide as what it shows would never unfold (Bora, #944).
+    expect(row).toContain("display: flex;");
+    expect(row).not.toMatch(/(?:^|[\s;])(?:max-|inline-)?(?:width|size):|float:/u);
   });
 });

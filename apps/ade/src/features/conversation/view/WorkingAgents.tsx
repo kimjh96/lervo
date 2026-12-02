@@ -9,6 +9,7 @@ import { AgentMark, useAgentStore } from "../../agents";
 import { runningForOf } from "../model/elapsed";
 import type { BackgroundLine } from "../model/background-line";
 import {
+  announcedAgents,
   type LineAgent,
   type LineChip,
   type LineForm,
@@ -162,10 +163,10 @@ export function fittedStage(widths: readonly number[], room: number, shown: numb
   return roomy === -1 || roomy > shown ? shown : roomy;
 }
 
-/** Who is on the line, in its order, such as "Working: Yuna, Orin · Needs you, Juno". */
+/** Who is on the line, such as "Working: Juno, Orin · Needs you, Yuna"; nothing when no one is. */
 function Announcement(props: { agents: readonly LineAgent[] }) {
   const intl = useIntl();
-  const entries = orderedAgents(props.agents).map((agent) =>
+  const entries = announcedAgents(props.agents).map((agent) =>
     agent.needsYou
       ? intl.formatMessage(
           { id: "conversation.working.agent" },
@@ -176,6 +177,7 @@ function Announcement(props: { agents: readonly LineAgent[] }) {
         )
       : (agent.name ?? ""),
   );
+  if (entries.length === 0) return null;
   const names = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(entries);
   return <FormattedMessage id="conversation.working.announce" values={{ names }} />;
 }
