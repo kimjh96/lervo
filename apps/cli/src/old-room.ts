@@ -33,7 +33,7 @@ export interface OldRoom {
   readonly counted: readonly OldCountedMessages[];
 }
 
-const EMPTY: OldRoom = { owed: [], malformed: [], held: [], counted: [] };
+export const EMPTY_OLD_ROOM: OldRoom = { owed: [], malformed: [], held: [], counted: [] };
 
 /** The routing state is there, and is not one. */
 export class OldRoomUnreadableError extends Error {
@@ -66,7 +66,7 @@ const once = <T>(items: readonly T[], id: (item: T) => string): T[] => [
 /** Reads the routing state at `path`; a host without one owes nothing. */
 export async function readOldRoom(path: string): Promise<OldRoom> {
   const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
-  if (file.status === "absent") return EMPTY;
+  if (file.status === "absent") return EMPTY_OLD_ROOM;
   const state = file.status === "read" ? file.value : null;
   if (state === null || typeof state !== "object" || Array.isArray(state))
     throw new OldRoomUnreadableError();
@@ -100,5 +100,18 @@ export async function readOldRoom(path: string): Promise<OldRoom> {
     ),
     held: deliveries.filter(isHeld),
     counted: counted.filter(isCounted),
+  };
+}
+
+/** Both together, each entry once; of one that changed, the later. */
+export function mergeOldRooms(earlier: OldRoom, later: OldRoom): OldRoom {
+  return {
+    owed: once([...earlier.owed, ...later.owed], owedAnswerId),
+    malformed: once([...earlier.malformed, ...later.malformed], ({ id }) => id),
+    held: once([...earlier.held, ...later.held], ({ deliveryId }) => deliveryId),
+    counted: once(
+      [...earlier.counted, ...later.counted],
+      ({ workspaceId, agentId, oldestAtMs }) => `${workspaceId}/${agentId}/${oldestAtMs}`,
+    ),
   };
 }

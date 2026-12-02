@@ -44,6 +44,8 @@ export interface AdoptionDirectory {
   /** The lead that takes what names no conversation, or null when there is none. */
   readonly fallbackLead: WorkAgent | null;
   nameOf(agentId: string): string;
+  /** The agent a provider session ran as, by the session's digest, or null when that is not known. */
+  agentOfSession(digest: string): string | null;
 }
 
 /** One old record and what it becomes: a work record, or a plan item nobody works on. */
@@ -254,10 +256,13 @@ const same = (left: AgentMemoryEntry, right: AgentMemoryEntry): boolean =>
   canonicalJson(left.waitsOn ?? null) === canonicalJson(right.waitsOn ?? null);
 
 /**
- * A commitment half handed over is held by two agents: the receiver's is written first, with the
- * hand-over's own time, so the later of the two is the receiver's.
+ * A commitment half handed over is held by two agents. The receiver's was written from the giver's
+ * session, which tells it from two agents' own commitments that say the same; those stay two.
  */
-function handOvers(commitments: readonly OldCommitment[]): Map<string, readonly string[]> {
+function handOvers(
+  commitments: readonly OldCommitment[],
+  directory: AdoptionDirectory,
+): Map<string, readonly string[]> {
   const kept = new Map<string, readonly string[]>();
   const ordered = [...commitments].sort(
     (left, right) =>
@@ -267,11 +272,14 @@ function handOvers(commitments: readonly OldCommitment[]): Map<string, readonly 
   const taken = new Set<string>();
   for (const commitment of ordered) {
     if (taken.has(commitment.itemId)) continue;
+    const { sessionDigest } = commitment.entry.source;
+    const writer = sessionDigest === null ? null : directory.agentOfSession(sessionDigest);
     const givers = ordered.filter(
       (other) =>
         other.itemId !== commitment.itemId &&
         !taken.has(other.itemId) &&
         other.entry.agentId !== commitment.entry.agentId &&
+        other.entry.agentId === writer &&
         same(other.entry, commitment.entry),
     );
     for (const item of [commitment, ...givers]) taken.add(item.itemId);
@@ -288,7 +296,7 @@ export function adoptOldRecords(
 ): Adoption {
   const guessed = old.commitments.filter(({ entry }) => entry.source.origin === "turn_capture");
   const recorded = old.commitments.filter(({ entry }) => entry.source.origin !== "turn_capture");
-  const handed = handOvers(recorded);
+  const handed = handOvers(recorded, directory);
   const items = [
     ...recorded.flatMap((commitment) => {
       const from = handed.get(commitment.itemId);

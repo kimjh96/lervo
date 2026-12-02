@@ -42,6 +42,7 @@ function link(
   const notices: string[] = [];
   let due = options.due ?? [];
   const room: WorkLinkRoom = {
+    messageNotGiven: async () => undefined,
     ownerWrote: async (_c, sessionId, busy) => {
       did.push(`owner ${sessionId} ${busy ? "busy" : "free"}`);
       if (ownerFails > 0) {
@@ -85,6 +86,7 @@ function link(
       return () => timers.splice(timers.indexOf(timer), 1);
     },
     notice: (sessionId, code) => notices.push(`${sessionId} ${code}`),
+    newItemId: () => "pli_1",
     watchRecords: async (changed) => {
       records = changed;
       return () => undefined;

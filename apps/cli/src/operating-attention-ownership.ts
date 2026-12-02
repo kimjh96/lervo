@@ -62,12 +62,6 @@ export function attributeOperatingAttention(
       actor = "resident freshness cycle";
       inspectCommand = "lervo knowledge freshness status";
       break;
-    // ADR-0700: each start of the core moves what has not moved yet.
-    case "work_records_unmoved":
-      actor = "room resident";
-      waitingSince = item.since;
-      recommendation = "Move the old records at the next start of the core";
-      break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
       actor = "knowledge resident";
@@ -147,6 +141,7 @@ export function attributeOperatingAttention(
     // ADR-0700: what waits for the owner, and repositories where nobody is called.
     case "work_for_owner":
     case "work_records_unavailable":
+    case "work_records_unmoved":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = workStep(item));
       break;
     default: {

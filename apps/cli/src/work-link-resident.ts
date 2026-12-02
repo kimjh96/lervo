@@ -13,7 +13,7 @@ import { WorkLink, type WorkNotice } from "./work-link.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
 import { raiseRepositoriesAtStart } from "./work-raise.js";
 import { WorkRoom } from "./work-room.js";
-import { newWorkItemId, workRoomPorts } from "./work-room-ports.js";
+import { messageInTranscript, newWorkItemId, workRoomPorts } from "./work-room-ports.js";
 
 /** The longest delay a timer takes; a later reset is armed again when this one fires. */
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
@@ -65,16 +65,17 @@ async function watchRecords(
 
 export function residentWorkLink(
   report: (message: string) => void,
-  notice: (sessionId: string, code: WorkNotice) => void,
+  notice: (sessionId: string, code: WorkNotice, text?: string) => void,
 ): WorkLink {
   let link: WorkLink | undefined;
   const runs = (sessionId: string) => link?.runs(sessionId) === true;
   const room = new WorkRoom(workRoomPorts(runs, () => report("work_records_unreadable")));
   // Before anything is recorded or given out, every repository gets records, and the old ones become
-  // records (ADR-0700).
+  // records (ADR-0700). The old file is copied before anything can write it again.
+  const moveOldRecords = moveOldRecordsAtStart(report);
   void room.first(async () => {
     await raiseRepositoriesAtStart(report);
-    await moveOldRecordsAtStart(report);
+    await moveOldRecords();
   });
   link = new WorkLink(room, loadRoomContext, {
     now: Date.now,
@@ -82,6 +83,8 @@ export function residentWorkLink(
     notice,
     watchRecords: (changed) => watchRecords(changed, report),
     arrivals: new WorkArrivals(workArrivalsPath(), newWorkItemId, report),
+    newItemId: newWorkItemId,
+    given: messageInTranscript,
   });
   return link;
 }

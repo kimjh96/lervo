@@ -146,6 +146,13 @@ export const planWorkChangedEventPayloadSchema = {
     },
     by: party,
     occurredAt: timestampSchema,
+    /** The owner's message that made the change, by its ID, and when the owner wrote it. */
+    message: {
+      type: "object",
+      additionalProperties: false,
+      properties: { id: itemId, saidAt: timestampSchema },
+      required: ["id", "saidAt"],
+    },
   },
   required: ["record", "cause", "by", "occurredAt"],
 } as const;

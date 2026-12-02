@@ -52,12 +52,9 @@ const launch = (fields: Partial<HostedLaunchRecord>): HostedLaunchRecord =>
     ...fields,
   }) as HostedLaunchRecord;
 const owed = { workspaceId: conversation, agentId: worker, waiting: lead, atMs: 1 };
-const room = (fields: Partial<OldRoom> = {}): OldRoom => ({
-  owed: [],
-  malformed: [],
-  held: [],
-  counted: [],
-  ...fields,
+const found = (fields: Partial<OldRoom> = {}, unreadable = false) => ({
+  room: { owed: [], malformed: [], held: [], counted: [], ...fields },
+  unreadable,
 });
 
 async function repository(projectId: string) {
@@ -97,7 +94,7 @@ function ports(
       launch({}),
       launch({ workspaceId: id("wsp", "2"), room: conversation, agentId: worker }),
     ],
-    room: async () => room({ owed: [owed] }),
+    room: async () => found({ owed: [owed] }),
     keep: async () => 0,
     commitments: async () => oldOwedAnswers([]),
     names: async () => new Map([[lead, "Juno"]]),
@@ -167,6 +164,20 @@ describe("moving a host's old records at start (ADR-0700)", () => {
     });
   });
 
+  it("moves although the agents' names cannot be read", async () => {
+    const root = await repository("prj_project_one");
+    const nameless = ports(
+      { prj_project_one: root },
+      { names: async () => Promise.reject(new Error("unreadable")) },
+    );
+    expect(await moveHostRecords(nameless)).toEqual({ moved: 1, unmoved: [] });
+    expect((await records(root)).items).toMatchObject([{ title: `Answer ${lead}` }]);
+    expect(await moveHostRecords(ports({ prj_project_one: root }))).toEqual({
+      moved: 0,
+      unmoved: [],
+    });
+  });
+
   it("says what has not moved, and one repository that fails stops no other", async () => {
     const [one, two] = [await repository("prj_project_one"), await repository("prj_project_two")];
     const outcome = await moveHostRecords(
@@ -178,7 +189,7 @@ describe("moving a host's old records at start (ADR-0700)", () => {
             return oldOwedAnswers([]);
           },
           room: async () =>
-            room({ owed: [owed, { ...owed, workspaceId: "wsp_gone" }], malformed: [] }),
+            found({ owed: [owed, { ...owed, workspaceId: "wsp_gone" }], malformed: [] }),
         },
       ),
     );
@@ -196,7 +207,7 @@ describe("moving a host's old records at start (ADR-0700)", () => {
       { repositoryRoot: root, code: "work_records_inactive", waiting: 1 },
     ]);
     const empty = await moveHostRecords(
-      ports({ prj_project_one: root }, { ...old, room: async () => room() }),
+      ports({ prj_project_one: root }, { ...old, room: async () => found() }),
     );
     expect(empty.unmoved).toEqual([]);
   });
@@ -229,6 +240,18 @@ describe("moving a host's old records at start (ADR-0700)", () => {
     expect(unkept).toMatchObject({ moved: 1, unmoved: [{ code: "old_messages_unkept" }] });
   });
 
+  it("moves what the readable copies hold, and says that one cannot be read", async () => {
+    const root = await repository("prj_project_one");
+    const host = ports(
+      { prj_project_one: root },
+      { room: async () => found({ owed: [owed] }, true) },
+    );
+    expect(await moveHostRecords(host)).toMatchObject({
+      moved: 1,
+      unmoved: [{ code: "old_room_unreadable" }],
+    });
+  });
+
   it("moves nothing to a wrong lead when no launch record can be read", async () => {
     const root = await repository("prj_project_one");
     const outcome = await moveHostRecords(
@@ -256,7 +279,10 @@ describe("moving a host's old records at start (ADR-0700)", () => {
     await recordWorkMoveState(path, [], now);
     expect(workMoveAttentionItems(await readWorkMoveState(path), "/r")).toEqual([]);
     await writeFile(path, "{");
-    expect(await readWorkMoveState(path)).toBeNull();
+    // What cannot be read never shows as nothing left to move.
+    expect(workMoveAttentionItems(await readWorkMoveState(path), "/r")).toMatchObject([
+      { code: "work_move_unreadable", waiting: null },
+    ]);
   });
 
   it("gives nothing out before the move ended, and then in the order it came", async () => {

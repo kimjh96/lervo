@@ -9,6 +9,7 @@ import {
 } from "@lervo/adapter-contract";
 
 import { CommandFailure } from "./command-error-output.js";
+import { KEEP_WAIT_MS, within } from "./core-link-wait.js";
 import { type WatchTurns } from "./core-link-turn-push.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
@@ -25,25 +26,28 @@ export class CoreLinkWork {
   /** Absent, this core keeps no records and starts no turns. */
   private readonly link: WorkLink | undefined;
   /** What each session's conversation is still to be shown. */
-  private readonly notices = new Map<string, WorkNotice[]>();
+  private readonly notices = new Map<string, { code: WorkNotice; text?: string }[]>();
 
   constructor(
     make: CoreLinkHandlers["workLink"],
     private readonly track: (task: Promise<void>) => void,
   ) {
-    this.link = make?.((sessionId, code) =>
-      this.notices.set(sessionId, [...(this.notices.get(sessionId) ?? []), code]),
+    this.link = make?.((sessionId, code, text) =>
+      this.notices.set(sessionId, [
+        ...(this.notices.get(sessionId) ?? []),
+        { code, ...(text === undefined ? {} : { text }) },
+      ]),
     );
   }
 
   /** The lines the session's conversation is still to be shown, each once. */
   lines(sessionId: string | undefined): HostedDecodedEvent[] {
     if (sessionId === undefined) return [];
-    const codes = this.notices.get(sessionId) ?? [];
+    const notices = this.notices.get(sessionId) ?? [];
     this.notices.delete(sessionId);
-    return codes.map((code) => ({
+    return notices.map(({ code, text }) => ({
       kind: "item",
-      content: { kind: "lervo_notice", code, parameters: {} },
+      content: { kind: "lervo_notice", code, parameters: text === undefined ? {} : { text } },
       createdAtMs: Date.now(),
     }));
   }
@@ -54,10 +58,22 @@ export class CoreLinkWork {
     return link === undefined ? undefined : (push, sessions) => link.watch(push, sessions);
   }
 
-  /** The owner's words are the ones no delivery carried and no agent wrote. */
-  sent(sessionId: string | undefined, deliveryId: string | undefined, text: string): void {
-    if (sessionId === undefined) return;
-    this.link?.sent(sessionId, deliveryId, deliveryId === undefined && !isDeliveredTurn(text));
+  /**
+   * A turn is written to a session with `give`. The owner's words, the ones no delivery carried and
+   * no agent wrote, go only once they are kept for their record: a core that stops before gives
+   * nothing, and the app says that they were not sent.
+   */
+  sent(
+    sessionId: string | undefined,
+    deliveryId: string | undefined,
+    text: string,
+    give: () => void,
+  ): void {
+    const owner = deliveryId === undefined && !isDeliveredTurn(text);
+    const kept =
+      sessionId === undefined ? null : this.link?.sent(sessionId, deliveryId, owner, text);
+    if (kept === undefined || kept === null) give();
+    else this.track(within(kept, KEEP_WAIT_MS).then(give));
   }
 
   /** An app that does not tell of a stop asks the provider to stop, which says the same. */

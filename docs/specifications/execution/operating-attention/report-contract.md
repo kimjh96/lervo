@@ -77,6 +77,10 @@ Under [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in
 
 On a Hub-coordinated host that does not own convergence, the candidate instruction names the owner host where the candidate is applied. The compact prompt includes capture upkeep in the cached health section; full applied owner rules remain in the instruction preamble.
 
+## Old records that have not moved
+
+`work_records_unmoved` (`lervo_debt`) appears once per reason while old commitments, owed answers, or held messages of the project, or of the host, have not become [work records](../../knowledge/work-records.md#moving-old-records). It carries `code`, `waiting` (how many, or `null` when that is not known), and `since`. It comes from the host-local `work-move.json` beside `hosted-launches.json`, which holds no text. It is non-blocking and never requires the owner: the room resident tries again at each start.
+
 ## Conversation sweep
 
 The host's conversation sweep ([ADR-0695](../../../decisions/coordination/conversations/agent-organization/0695-close-finished-conversations-from-the-core.md)) reports after the fact through three kinds. Each comes from the host-local `conversation-cleanup.json` beside `hosted-launches.json`, which holds titles, absolute host-local paths, branches, and sizes, never message text. No event carries it. A report that does not exist yet produces no item.

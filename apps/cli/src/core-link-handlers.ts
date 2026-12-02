@@ -57,7 +57,7 @@ export interface CoreLinkHandlers {
   /** Checks again after a turn that ended unchecked, and resumes its agent (#819). */
   turnChecks?: Omit<TurnCheckRetryPorts, "deliver">;
   /** The records of work and the turns they start; absent, the core starts none. */
-  workLink?(notice: (sessionId: string, code: WorkNotice) => void): WorkLink;
+  workLink?(notice: (sessionId: string, code: WorkNotice, text?: string) => void): WorkLink;
   /** The agents an owner's turn goes to (Lervo ADE rooms, "Routing"). */
   routeRoom?(arguments_: Record<string, unknown>): Promise<{ agents: string[] }>;
   /** What a conversation's lead answered in other conversations (Lervo ADE rooms). */

@@ -6,6 +6,9 @@
  */
 export const DECODER_ROOM_WAIT_MS = 2_000;
 
+/** How long the owner's words wait to be kept for their record before they go without it. */
+export const KEEP_WAIT_MS = 2_000;
+
 /** Waits for `work`, at most `milliseconds`; it never rejects. */
 export async function within(work: Promise<unknown>, milliseconds: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;

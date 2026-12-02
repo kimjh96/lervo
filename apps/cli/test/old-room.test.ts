@@ -1,11 +1,13 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { OldRoomUnreadableError, readOldRoom } from "../src/old-room.js";
+import { copyOldRoom, readOldRoomCopies } from "../src/old-room-copies.js";
+import { EMPTY_OLD_ROOM, OldRoomUnreadableError, readOldRoom } from "../src/old-room.js";
 import type { OldHeldMessage } from "../src/old-room-state.js";
+import { moveOldRecordsAtStart } from "../src/work-move-resident.js";
 import {
   keepOldRoomMessages,
   oldRoomMessagesFor,
@@ -82,6 +84,60 @@ describe("what the old room rules left (ADR-0700)", () => {
     await expect(readOldRoom(path)).rejects.toBeInstanceOf(OldRoomUnreadableError);
     await writeFile(path, "[]");
     await expect(readOldRoom(path)).rejects.toBeInstanceOf(OldRoomUnreadableError);
+  });
+});
+
+describe("copies of the room's old file (ADR-0700)", () => {
+  const entry = (agentId: string) => ({ workspaceId: "wsp_a", agentId, waiting: "agt_2", atMs: 1 });
+
+  it("keeps what a later write of the old file drops, until it has moved", async () => {
+    const root = await directory();
+    const [path, copies] = [resolve(root, "room-routing.json"), resolve(root, "old-room")];
+    expect(copyOldRoom(path, copies)).toBe(true);
+    expect(await readOldRoomCopies(copies)).toEqual({ room: EMPTY_OLD_ROOM, unreadable: false });
+
+    await writeFile(path, JSON.stringify({ owed: [entry("agt_1"), { workspaceId: "wsp_b" }] }));
+    expect(copyOldRoom(path, copies)).toBe(true);
+    // As the old router writes it: without the damaged entry, and a day later without the old one.
+    await writeFile(path, JSON.stringify({ owed: [entry("agt_3")] }));
+    expect(copyOldRoom(path, copies)).toBe(true);
+    expect(copyOldRoom(path, copies)).toBe(true);
+    const { room } = await readOldRoomCopies(copies);
+    expect(room.owed.map(({ agentId }) => agentId).sort()).toEqual(["agt_1", "agt_3"]);
+    expect(room.malformed.map(({ workspaceId }) => workspaceId)).toEqual(["wsp_b"]);
+    expect((await readdir(copies)).length).toBe(2);
+    expect((await stat(resolve(copies, (await readdir(copies))[0]!))).mode & 0o777).toBe(0o600);
+  });
+
+  it("says that a copy is damaged, and reads the others", async () => {
+    const root = await directory();
+    const [path, copies] = [resolve(root, "room-routing.json"), resolve(root, "old-room")];
+    await writeFile(path, "{");
+    expect(copyOldRoom(path, copies)).toBe(true);
+    await writeFile(path, JSON.stringify({ owed: [entry("agt_1")] }));
+    expect(copyOldRoom(path, copies)).toBe(true);
+    const read = await readOldRoomCopies(copies);
+    expect(read.unreadable).toBe(true);
+    expect(read.room.owed).toHaveLength(1);
+  });
+
+  it("says when it could not copy, and leaves no half copy", async () => {
+    const root = await directory();
+    const path = resolve(root, "room-routing.json");
+    await writeFile(path, JSON.stringify({ owed: [] }));
+    await writeFile(resolve(root, "old-room"), "not a directory");
+    expect(copyOldRoom(path, resolve(root, "old-room"))).toBe(false);
+  });
+
+  it("copies before it moves, and before anything else of the process", async () => {
+    const root = await directory();
+    const environment = { LERVO_USER_STATE_DIRECTORY: root };
+    const path = resolve(root, "room-routing.json");
+    await writeFile(path, JSON.stringify({ owed: [entry("agt_1")] }));
+    const move = moveOldRecordsAtStart(() => undefined, environment);
+    await writeFile(path, JSON.stringify({ owed: [] }));
+    expect((await readOldRoomCopies(resolve(root, "old-room"))).room.owed).toHaveLength(1);
+    expect(move).toBeTypeOf("function");
   });
 });
 

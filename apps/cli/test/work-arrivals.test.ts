@@ -2,122 +2,361 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import {
+  EMPTY_WORK_LEDGER,
+  foldWorkLedger,
+  OWNER,
+  pendingWorkCalls,
+  type WorkLedger,
+} from "@lervo/repository-knowledge";
 import { WorkRecordsInactiveError } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { RoomContext } from "../src/room-delivery.js";
-import { WorkArrivals } from "../src/work-arrivals.js";
-import { WorkLink, type WorkLinkRoom } from "../src/work-link.js";
+import { ARRIVALS_KEPT, WorkArrivals } from "../src/work-arrivals.js";
+import { WorkLink } from "../src/work-link.js";
+import { messageIn } from "../src/work-room-ports.js";
+import { WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function file(): Promise<string> {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-arrivals-"));
-  roots.push(root);
-  return resolve(root, "work-arrivals.json");
+const NOEL = "agt_noel\0wsp_room";
+const context = {
+  workspaceId: "wsp_room",
+  projectId: "prj_one",
+  repositoryRoot: "/repo",
+  provider: "claude",
+  agentId: "agt_noel",
+  team: [],
+  sessions: new Map([["agt_noel", "s1"]]),
+} as unknown as RoomContext;
+
+/** A host whose disk outlives its cores. */
+class Host {
+  ledger: WorkLedger = EMPTY_WORK_LEDGER;
+  /** What the provider's transcript shows. */
+  readonly transcript = new Set<string>();
+  readonly shown: string[] = [];
+  readonly reports: string[] = [];
+  /** How the next writes of records go. */
+  write: "works" | "fails" | "hangs" | "inactive" | "writes, then the core stops" = "works";
+  private now = Date.parse("2026-12-02T10:00:00.000Z");
+  private next = 1;
+
+  private constructor(readonly path: string) {}
+  static async make(): Promise<Host> {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-arrivals-"));
+    roots.push(root);
+    return new Host(resolve(root, "work-arrivals.json"));
+  }
+
+  private async move(
+    decide: Parameters<WorkRoomPorts["move"]>[1],
+    providerSessionDigest: string | null | undefined,
+    // A write takes time.
+    at = new Date((this.now += 1)).toISOString(),
+  ) {
+    if (this.write === "fails") throw new Error("busy");
+    if (this.write === "inactive") throw new WorkRecordsInactiveError();
+    if (this.write === "hangs") return new Promise<never>(() => undefined);
+    const move = decide(this.ledger);
+    if (move.ok)
+      this.ledger = foldWorkLedger(
+        move.events.map(
+          ({ type, payload }) =>
+            ({
+              type,
+              payload: {
+                ...payload,
+                occurredAt: at,
+                ...(type === "plan.work.called" ? { providerSessionDigest } : {}),
+              },
+            }) as never,
+        ),
+        this.ledger,
+      );
+    if (this.write === "writes, then the core stops") return new Promise<never>(() => undefined);
+    return move;
+  }
+
+  /** A core process. */
+  start() {
+    const newItemId = () => `pli_${(this.next++).toString(16).padStart(24, "0")}`;
+    const ports = {
+      roots: async () => ["/repo"],
+      ledger: async () => this.ledger,
+      move: async (_root, decide, digest, at) => this.move(decide, digest, at),
+      contextOf: async () => context,
+      opening: async () => null,
+      note: () => undefined,
+      runs: () => false,
+      changedFiles: async () => false,
+      lastMessage: async () => null,
+      newItemId,
+      sessionDigest: async (sessionId) => `sha256:${sessionId}`,
+      now: () => new Date(this.now).toISOString(),
+      unreadable: () => undefined,
+    } as WorkRoomPorts;
+    return new WorkLink(new WorkRoom(ports), async () => context, {
+      now: () => (this.now += 1_000),
+      schedule: () => () => undefined,
+      watchRecords: async () => () => undefined,
+      notice: (_session, code, text) =>
+        this.shown.push(text === undefined ? code : `${code}: ${text}`),
+      arrivals: new WorkArrivals(this.path, newItemId, (message) => this.reports.push(message)),
+      newItemId,
+      given: async ({ text }) => this.transcript.has(text),
+    });
+  }
+
+  /** A core starts and the app asks for turns; nothing runs. Answers the turns it starts. */
+  async restart(running: string[] = []): Promise<{ link: WorkLink; turns: string[] }> {
+    const link = this.start();
+    const turns: string[] = [];
+    link.watch((made) => turns.push(...made.map(({ deliveryId }) => deliveryId)), {
+      running,
+      unknown: [],
+    });
+    await link.settled();
+    return { link, turns };
+  }
+
+  async kept(): Promise<string[]> {
+    const { left } = new WorkArrivals(
+      this.path,
+      () => "",
+      () => undefined,
+    );
+    return (await left).map(({ text, unsure }) => (unsure ? `${text} (unsure)` : text));
+  }
+  get records() {
+    return [...this.ledger.records.values()];
+  }
+  get stopped(): boolean {
+    return this.ledger.holds.get(NOEL)?.reason === "stopped";
+  }
 }
+const say = async (link: WorkLink, text: string) => {
+  await link.sent("s1", undefined, true, text);
+};
+const turnEnds = (link: WorkLink) =>
+  link.output("s1", [{ kind: "status", event: "turn_finished" }], [{ kind: "normal" }], null);
 
-let next = 0;
-/** One core process; `records` is what outlives it. */
-function core(
-  path: string,
-  records: string[],
-  write: (itemId: string) => Promise<void> = async (itemId) => void records.push(itemId),
-) {
-  const reports: string[] = [];
-  const arrivals = new WorkArrivals(
-    path,
-    () => `pli_${next++}`,
-    (message) => reports.push(message),
-  );
-  const room = {
-    ownerWrote: async (_context: RoomContext, sessionId: string, _busy: boolean, itemId: string) =>
-      records.some((record) => record.startsWith(`${itemId} `))
-        ? undefined
-        : write(`${itemId} ${sessionId}`),
-  } as unknown as WorkLinkRoom;
-  const link = new WorkLink(room, async () => ({}) as RoomContext, {
-    now: () => 0,
-    schedule: () => () => undefined,
-    notice: (_sessionId, code) => reports.push(code),
-    watchRecords: async () => () => undefined,
-    arrivals,
-  });
-  return { link, arrivals, reports };
-}
-const left = (path: string) =>
-  new WorkArrivals(
-    path,
-    () => "",
-    () => undefined,
-  ).left.then((items) => items.map(({ sessionId }) => sessionId));
+describe("the owner's messages when a core stops (ADR-0700)", () => {
+  it("records what it left, in order and once, when its agent got it", async () => {
+    const host = await Host.make();
+    host.write = "hangs";
+    const stopped = host.start();
+    for (const text of ["one", "two"]) await say(stopped, text);
+    expect(await host.kept()).toEqual(["one", "two"]);
+    expect(host.records).toEqual([]);
 
-describe("the owner's messages that have no record yet (ADR-0700)", () => {
-  it("records what a stopped core left, in order and once, before what comes now", async () => {
-    const path = await file();
-    const records: string[] = [];
-    const stopped = core(path, records, () => new Promise(() => undefined));
-    for (const sessionId of ["one", "two", "three"]) stopped.link.sent(sessionId, undefined, true);
-    await expect.poll(() => left(path)).toEqual(["one", "two", "three"]);
-    expect(records).toEqual([]);
-
-    const started = core(path, records);
-    started.link.sent("four", undefined, true);
-    await started.link.settled();
-    expect(records.map((record) => record.split(" ")[1])).toEqual(["one", "two", "three", "four"]);
-    expect(await left(path)).toEqual([]);
-
-    await core(path, records).link.settled();
-    expect(records).toHaveLength(4);
+    host.write = "works";
+    host.transcript.add("one").add("two");
+    await host.restart();
+    expect(host.ledger.messages.size).toBe(2);
+    expect(host.records).toHaveLength(1);
+    expect(await host.kept()).toEqual([]);
+    expect(host.shown).toEqual([]);
+    await host.restart();
+    expect(host.ledger.messages.size).toBe(2);
   });
 
-  it("does not repeat a record that was written before its message was struck", async () => {
-    const path = await file();
-    const records: string[] = [];
-    const stopped = core(path, records, async (itemId) => {
-      records.push(itemId);
-      await new Promise(() => undefined);
-    });
-    stopped.link.sent("one", undefined, true);
-    await expect.poll(() => records.length).toBe(1);
-    expect(await left(path)).toEqual(["one"]);
-    await core(path, records).link.settled();
-    expect(records).toHaveLength(1);
-    expect(await left(path)).toEqual([]);
+  it("never lets a message from before a stop end it, after a restart", async () => {
+    const host = await Host.make();
+    const first = host.start();
+    host.write = "fails";
+    await say(first, "please do this");
+    await first.settled();
+    expect(host.shown).toEqual(["work_message_unrecorded"]);
+    host.write = "works";
+    await first.stop("s1");
+    expect(host.stopped).toBe(true);
+
+    host.transcript.add("please do this");
+    const { turns } = await host.restart();
+    expect(host.stopped).toBe(true);
+    expect(turns).toEqual([]);
+    expect(host.records).toMatchObject([{ with: OWNER, state: "open" }]);
+
+    // Only what the owner writes now ends the stop.
+    const { link } = await host.restart();
+    await say(link, "go on");
+    await link.settled();
+    expect(host.stopped).toBe(false);
   });
 
-  it("keeps no message of a repository whose records are not active", async () => {
-    const path = await file();
-    const inactive = core(path, [], async () => {
-      throw new WorkRecordsInactiveError();
-    });
-    inactive.link.sent("one", undefined, true);
-    await inactive.link.settled();
-    expect(await left(path)).toEqual([]);
+  it("ends a stop with a message written right after it, before the stop was saved", async () => {
+    const host = await Host.make();
+    const link = host.start();
+    void link.stop("s1");
+    await say(link, "go on, but differently");
+    await link.settled();
+    expect(host.ledger.messages.size).toBe(1);
+    expect(host.stopped).toBe(false);
   });
 
-  it("keeps a message whose record failed, and goes on when the file cannot be read", async () => {
-    const path = await file();
-    const failing = core(path, [], async () => {
-      throw new Error("busy");
-    });
-    failing.link.sent("one", undefined, true);
-    await failing.link.settled();
-    expect(await left(path)).toEqual(["one"]);
+  it("does not end a stop with a message that was recorded but not struck", async () => {
+    const host = await Host.make();
+    const first = host.start();
+    host.transcript.add("one");
+    await say(first, "one");
+    await first.settled();
+    await first.stop("s1");
+    // The core stops before the turn's end strikes the message.
+    const { turns } = await host.restart();
+    expect(host.stopped).toBe(true);
+    expect(turns).toEqual([]);
+  });
 
-    await writeFile(path, "{");
-    const records: string[] = [];
-    const broken = core(path, records);
-    broken.link.sent("two", undefined, true);
-    await broken.link.settled();
-    expect(records).toHaveLength(1);
-    expect(broken.reports).toEqual([
-      "work_arrivals_unreadable",
-      "work_arrivals_unwritten",
-      "work_arrivals_unwritten",
+  it("records a message once that joined open work, when the core stopped before striking it", async () => {
+    const host = await Host.make();
+    const first = host.start();
+    host.transcript.add("one").add("two");
+    await say(first, "one");
+    await turnEnds(first);
+    await first.settled();
+    host.write = "writes, then the core stops";
+    await say(first, "two");
+    await expect.poll(() => host.ledger.messages.size).toBe(2);
+    const { revision } = host.records[0]!;
+
+    host.write = "works";
+    await host.restart(["s1"]);
+    expect(host.records[0]!.revision).toBe(revision);
+    expect(host.ledger.messages.size).toBe(2);
+  });
+
+  it("calls nobody for a message no agent got, and shows it with its words", async () => {
+    const host = await Host.make();
+    host.write = "hangs";
+    await say(host.start(), "never given");
+    host.write = "works";
+    for (let start = 0; start < 2; start += 1) {
+      const { turns } = await host.restart();
+      expect(turns).toEqual([]);
+      expect(pendingWorkCalls(host.ledger, "2027-01-01T00:00:00.000Z")).toEqual([]);
+    }
+    expect(host.shown).toEqual([
+      "work_message_unsure: never given",
+      "work_message_unsure: never given",
     ]);
+    expect(await host.kept()).toEqual(["never given (unsure)"]);
+    // The owner's list has it too, and the owner's next word takes it up.
+    expect(host.ledger.undelivered.get(host.records[0]!.itemId)).toMatchObject({
+      code: "unknown",
+      final: true,
+    });
+    const { link } = await host.restart();
+    await say(link, "never given");
+    expect(await host.kept()).toEqual(["never given"]);
+    await turnEnds(link);
+    await link.settled();
+    expect(await host.kept()).toEqual([]);
+  });
+
+  it("calls nobody either when the record was written before the words were given", async () => {
+    const host = await Host.make();
+    const first = host.start();
+    await say(first, "recorded, not given");
+    await first.settled();
+    expect(host.records).toHaveLength(1);
+    const { turns } = await host.restart();
+    expect(turns).toEqual([]);
+    expect(host.shown).toEqual(["work_message_unsure: recorded, not given"]);
+  });
+
+  it("starts the turn again that was cut off while its agent had the words", async () => {
+    const host = await Host.make();
+    const first = host.start();
+    host.transcript.add("one");
+    await say(first, "one");
+    await first.settled();
+    const { turns } = await host.restart();
+    expect(turns).toHaveLength(1);
+    expect(host.shown).toEqual([]);
+  });
+
+  it("shows the message of a session whose process ended before it read it", async () => {
+    const host = await Host.make();
+    const link = host.start();
+    await say(link, "lost");
+    await link.settled();
+    link.exited("s1");
+    await link.settled();
+    await link.settled();
+    expect(host.shown).toEqual(["work_message_unsure: lost"]);
+    expect(pendingWorkCalls(host.ledger, "2027-01-01T00:00:00.000Z")).toEqual([]);
+  });
+
+  it("leaves a message alone whose turn still runs, and strikes it when that ends", async () => {
+    const host = await Host.make();
+    const first = host.start();
+    await say(first, "one");
+    await first.settled();
+    const { link } = await host.restart(["s1"]);
+    expect(host.shown).toEqual([]);
+    expect(await host.kept()).toEqual(["one"]);
+    await turnEnds(link);
+    await link.settled();
+    expect(await host.kept()).toEqual([]);
+  });
+});
+
+describe("the file of the owner's messages (ADR-0700)", () => {
+  it("keeps no message of a repository whose records are not active", async () => {
+    const host = await Host.make();
+    host.write = "inactive";
+    const link = host.start();
+    await say(link, "one");
+    await link.settled();
+    expect(await host.kept()).toEqual([]);
+    expect(host.shown).toEqual(["work_inactive"]);
+  });
+
+  it("never drops a kept message for a new one, and tells when the new one has no record", async () => {
+    const host = await Host.make();
+    host.write = "fails";
+    const link = host.start();
+    for (let n = 0; n <= ARRIVALS_KEPT; n += 1) await say(link, `message ${n}`);
+    await link.settled();
+    const kept = await host.kept();
+    expect(kept).toHaveLength(ARRIVALS_KEPT);
+    expect(kept[0]).toBe("message 0");
+    expect(host.reports).toEqual(["work_arrivals_full"]);
+    expect(host.shown).toHaveLength(ARRIVALS_KEPT + 1);
+  });
+
+  it("goes on when the file cannot be read, and says so", async () => {
+    const host = await Host.make();
+    await writeFile(host.path, "{");
+    const link = host.start();
+    await say(link, "two");
+    await turnEnds(link);
+    await link.settled();
+    expect(host.records).toHaveLength(1);
+    expect(host.reports).toContain("work_arrivals_unreadable");
+    expect(host.reports).toContain("work_arrivals_unwritten");
+  });
+});
+
+describe("whether a transcript shows the owner's message", () => {
+  const said = async function* (text: string, at: string, kind = "user_message") {
+    yield { content: { kind, text }, createdAtMs: Date.parse(at) } as never;
+  };
+  const at = "2026-12-02T10:00:00.000Z";
+
+  it("takes the owner's same words from before for another message", async () => {
+    expect(await messageIn(said("권장대로해", "2026-12-02T10:00:01.000Z"), at, "권장대로해 ")).toBe(
+      true,
+    );
+    expect(await messageIn(said("권장대로해", "2026-12-02T09:00:00.000Z"), at, "권장대로해")).toBe(
+      false,
+    );
+    expect(await messageIn(said("권장대로해", at, "agent_message"), at, "권장대로해")).toBe(false);
+    expect(await messageIn(said("다른 말", at), at, "권장대로해")).toBe(false);
   });
 });
