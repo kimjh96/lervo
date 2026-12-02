@@ -1,6 +1,6 @@
 # ADR-0694: Retire the Hub and work on one Mac
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-01
 Supersedes: [ADR-0688](0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md) (one Hub per organization, agents on workers)
 Amends: [ADR-0466](../sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) (the owner lease), [ADR-0467](../../knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (the candidate exchange), [ADR-0469](../sync/0469-keep-background-knowledge-continuous-on-every-host.md) (Hub host records, publication only in Hub mode), [ADR-0471](../sync/0471-keep-cross-host-knowledge-ownership-safe-when-hub-coordination-fails.md) (unproven Hub coordinates), [ADR-0473](../../knowledge/documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md) (publication only for a proven Hub), [ADR-0656](../sync/knowledge-ownership/0656-maintain-a-project-without-its-own-hub-credential.md) (read-only without an own credential), [ADR-0602](../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md) (state the Hub pushes), [ADR-0687](../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (the Hub writer), [ADR-0692](../../distribution/0692-raise-the-event-writer-target-to-schema-20-for-the-knowledge-store.md) (the Hub moves first), [ADR-0693](../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (memory across hosts)
@@ -48,7 +48,7 @@ Each of these already has a defined no-Hub path. AGENTS.md invariant 1 requires 
    6. The Hub service stops after a backup of its data, which is kept.
    7. The Hub code and its callers are removed in one pull request.
 
-   Undo before step 7: restore the Hub from its backup and start it with the WSL units, restore the Mac's backed-up Hub coordinate sources, and run `lervo upgrade`, so derivation chooses Hub mode itself. Editing the configuration by hand would leave it operator-owned. Undo after step 7: revert that pull request and redeploy from the last tag that shipped the Hub.
+   Undo before step 7: pin the Mac's follower to the installed tag, and hold every project. Start the Hub from its backup without the WSL residents, because a `standalone` Mac does not ask the Hub and both hosts would converge one project. Restore the Mac's backed-up Hub coordinate sources of the projects that used the Hub before the detach. Never put back a Node that cannot read its project's event format. In each of those projects, still held, run `lervo knowledge convergence delegation seed`, so derivation chooses Hub mode itself; `lervo upgrade` skips a held project. When each of them is in Hub mode, release the holds and run `lervo upgrade`. Start the WSL residents only when each of them holds a lease, with the verdict `role: owner` in mode `hub`, because `seed` can write Hub mode without reaching the Hub. Editing the configuration by hand would leave it operator-owned. Undo after step 7: the same, with two steps added between the holds and the Hub start. Stop every Node, because one from the removal release always chooses `standalone`, and revert that pull request or redeploy from the last tag that shipped the Hub. The steps are in [Undo](hub-removal/undo.md).
 
 ## Consequences
 
