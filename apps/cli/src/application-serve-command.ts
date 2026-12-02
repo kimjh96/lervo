@@ -39,6 +39,7 @@ import { roomSendsDirectory } from "./room-sends.js";
 import { pendingStartsOf, pendingStartsPath } from "./room-starts.js";
 import { roomRoutingFile, roomRoutingPath } from "./room-routing-store.js";
 import { residentProgressEvidence } from "./room-progress-sources.js";
+import { conversationTitle } from "./room-conversation-title.js";
 import { readHeldMessage } from "./room-held-text.js";
 import { readDeliveredTurn } from "./room-turn-transcript.js";
 
@@ -132,6 +133,7 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     roomRouting: roomRoutingFile(roomRoutingPath()),
     readDeliveredTurn,
     readHeldMessage,
+    conversationTitle,
     progressEvidence: residentProgressEvidence,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
     // Only the resident process watches: it lives as long as its session host listens.

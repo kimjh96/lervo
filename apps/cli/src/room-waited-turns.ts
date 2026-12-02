@@ -7,6 +7,7 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import type { AnchorState } from "@lervo/repository-knowledge";
 
 import type { SessionActivity } from "./room-activity.js";
+import { type ConversationTitle, titlesOf } from "./room-conversation-title.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { deliveryDigest } from "./room-envelope.js";
 import type { RoomExchange, Routed } from "./room-exchange.js";
@@ -48,6 +49,8 @@ export interface WaitedPorts {
   readonly store: HeldStore;
   readonly policy: HeldPolicy;
   readonly readHeld?: ReadHeldMessage | undefined;
+  /** Names the conversations a batch's messages came from; without it they show their IDs. */
+  readonly title?: ConversationTitle | undefined;
   readonly unreadable?: HeldUnreadable;
 }
 
@@ -242,6 +245,12 @@ export class WaitedTurns {
     this.held.beginRelease(key);
     const checked = new Map<string, readonly AnchorState[]>();
     const going = () => this.held.peek(key).filter((entry) => this.goes(entry));
+    // Read before the checks, so what joins meanwhile is checked too. A conversation whose message
+    // joins after this shows its ID.
+    const titles = await titlesOf(
+      going().flatMap((entry) => heldMessage(entry)?.conversation ?? []),
+      this.ports.title,
+    );
     const failedFirst = await this.checkInto(going(), checked);
     // What joined while the first check ran is checked too; the check's cache answers repeats.
     const failedJoined = await this.checkInto(
@@ -265,6 +274,7 @@ export class WaitedTurns {
       early,
       {
         checkFailed: failedFirst || failedJoined,
+        titles,
         // The count line names why they waited; a turn's running keeps its own words.
         ...(exchange.length < held.length
           ? {}

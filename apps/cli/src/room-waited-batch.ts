@@ -54,6 +54,8 @@ export function buildWaited(
     readonly held?: WaitedBatch["held"];
     /** The older held messages past the recipient's bound, which the batch only counts. */
     readonly counted?: WaitedBatch["counted"];
+    /** The titles of the conversations the messages came from; one without shows its ID. */
+    readonly titles?: ReadonlyMap<string, string>;
   } = {},
 ): WaitedBuilt {
   const read = held.map((item, index) => ({
@@ -80,7 +82,8 @@ export function buildWaited(
         : [`Held ${Math.max(0, Math.round((checkedAtMs - entry.item.heldAtMs) / 60_000))} min.`]),
       ...entry.states.map(anchorMark).filter((mark): mark is string => mark !== null),
     ];
-    return { ...message, marks, ...(followed ? { followed: true as const } : {}) };
+    const conversation = options.titles?.get(message.conversation) ?? message.conversation;
+    return { ...message, conversation, marks, ...(followed ? { followed: true as const } : {}) };
   });
   const all = newestFirst.flatMap((entry) => entry.states);
   const distinct = [...new Map(all.map((state) => [anchorKey(state.anchor), state])).values()];

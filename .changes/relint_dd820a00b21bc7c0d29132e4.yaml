@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dd820a00b21bc7c0d29132e4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Rooms: messages that waited for a busy agent name their conversation by its title instead of its ID."
