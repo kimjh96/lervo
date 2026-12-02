@@ -1,6 +1,6 @@
 // The core-link resident's ports for event resume (ADR-0696 part 2): the repository of a session
-// whose turn ended, the check of a repository, the resumed record, and timers that never hold the
-// process. The host's registered repositories are checked when the resident starts.
+// whose turn ended, the check of a repository, the resumed record, the owner's record of resumes
+// no session took, and timers that never hold the process. The host's registered repositories are checked when the resident starts.
 import { randomUUID } from "node:crypto";
 
 import {
@@ -13,7 +13,8 @@ import {
   recordPendingCommitmentGateEvents,
 } from "./agent-commitment-events.js";
 import type { EventResumePorts } from "./event-resume.js";
-import { defaultResumeCheck } from "./event-resume-check.js";
+import { noteResumeMisses } from "./event-resume-attention.js";
+import { currentWaitKeys, defaultResumeCheck } from "./event-resume-check.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { loadRoomContext } from "./room-context.js";
 
@@ -31,6 +32,8 @@ export function residentEventResume(
     record: (root, payload) =>
       recordCommitmentGateEvent(root, { type: "agent.commitment.resumed", payload }),
     recordPending: (root) => recordPendingCommitmentGateEvents(root),
+    waiting: currentWaitKeys,
+    noteMissed: noteResumeMisses,
     // The resident's standard error is its log; its standard output carries the core link.
     report: (root, message) => {
       process.stderr.write(`lervo event resume (${root}): ${message}\n`);

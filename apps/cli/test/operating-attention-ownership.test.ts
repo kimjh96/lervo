@@ -193,6 +193,16 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       lastAt: healthNow.toISOString(),
     },
+    commitment_resume_missed: {
+      ...base,
+      kind: "commitment_resume_missed",
+      state: "action_required",
+      itemId: "commitment_resume_missed_delivery_failed",
+      reason: "delivery_failed",
+      commitmentIds: [`memory_${"a".repeat(24)}`],
+      since: healthNow.toISOString(),
+      lastAt: healthNow.toISOString(),
+    },
     agent_memory_unattributed: {
       ...base,
       kind: "agent_memory_unattributed",
@@ -316,6 +326,9 @@ describe("attention authority at consequential effects", () => {
     ["commitment_gate_unchecked", "owner", true],
     // The event store and Lervo state are the owner's; the resident tries the wake again.
     ["commitment_wake_missed", "owner", true],
+    // Only the owner can open a session of the holder, but nothing is lost: the resident keeps
+    // trying the resume, and the holder's next turn end meets the ended wait anyway.
+    ["commitment_resume_missed", "owner", false],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.

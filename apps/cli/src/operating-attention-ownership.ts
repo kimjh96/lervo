@@ -95,6 +95,7 @@ export function attributeOperatingAttention(
     case "room_routing_unreadable":
     case "commitment_gate_unchecked":
     case "commitment_wake_missed":
+    case "commitment_resume_missed":
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
@@ -280,6 +281,7 @@ function ownerStep(
         | "room_routing_unreadable"
         | "commitment_gate_unchecked"
         | "commitment_wake_missed"
+        | "commitment_resume_missed"
         | "agent_memory_unattributed"
         | "workspace_worktree_foreign"
         | "cli_resident_stale";
@@ -315,6 +317,16 @@ function ownerStep(
         item.reason === "delivery_failed"
           ? "Open a conversation with each named commitment's agent so its session can take the wake"
           : "Make the repository's event store and Lervo state readable and writable",
+      inspectCommand: ATTENTION,
+    };
+  // ADR-0696: only the owner can open a session of the holder; the resident keeps trying.
+  if (item.kind === "commitment_resume_missed")
+    return {
+      actor: "owner",
+      consequence: null,
+      waitingSince: item.since,
+      recommendation:
+        "Open a conversation with each named commitment's agent so its session can take the resume",
       inspectCommand: ATTENTION,
     };
   // ADR-0693: a hook cannot repair the host's launch records; only the owner can look at them.

@@ -7,6 +7,7 @@ import type { AgentCommitmentResumedEventPayload } from "@lervo/schemas";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  DELIVERY_ATTEMPTS,
   EventResume,
   RESUME_CHECK_DELAY_MS,
   roomResumeDelivery,
@@ -14,6 +15,11 @@ import {
   type ResumeCheck,
 } from "../src/event-resume.js";
 import { recordHostedLaunch, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
+import {
+  noteResumeMisses,
+  readResumeMisses,
+  resumeMissAttentionItems,
+} from "../src/event-resume-attention.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -36,11 +42,17 @@ const merge: ForgeWaitingCommitment = {
   },
 };
 
+const mergeKey = `${merge.itemId}@${merge.wait.since}`;
+
 function harness(
   checks: (ResumeCheck | Error)[],
-  delivered = true,
+  delivered: boolean | (() => boolean) = true,
   recorded: "recorded" | "pending" | "unavailable" = "recorded",
+  /** The waits the store holds when a retry asks, or null when it cannot be read. */
+  waits: () => ReadonlySet<string> | null = () => new Set([mergeKey]),
 ) {
+  /** Each write of the owner's record of resumes past the delivery bound. */
+  const missed: (readonly string[])[] = [];
   const timers: { run: () => void; delayMs: number }[] = [];
   const records: AgentCommitmentResumedEventPayload[] = [];
   const deliveries: { message: string; deliveryId: string }[] = [];
@@ -63,7 +75,7 @@ function harness(
     },
     deliver: async (_commitment, message, deliveryId) => {
       deliveries.push({ message, deliveryId });
-      return delivered;
+      return typeof delivered === "function" ? delivered() : delivered;
     },
     record: async (_root, payload) => {
       records.push(payload);
@@ -71,6 +83,11 @@ function harness(
     },
     recordPending: async () => {
       pendingRuns += 1;
+    },
+    waiting: async () => waits(),
+    noteMissed: async (_root, itemIds) => {
+      missed.push(itemIds);
+      return true;
     },
     report: (_root, message) => {
       reports.push(message);
@@ -101,6 +118,7 @@ function harness(
     reports,
     settledSeen,
     pendingRuns: () => pendingRuns,
+    missed,
     fire,
   };
 }
@@ -185,6 +203,50 @@ describe("event resume (ADR-0696 part 2)", () => {
     expect(run.deliveries).toHaveLength(2);
     expect(run.checkCalls()).toBe(1);
     expect(run.timers.map((timer) => timer.delayMs)).toEqual([2 * RESUME_CHECK_DELAY_MS]);
+  });
+
+  it("names a resume past the delivery bound for the owner, keeps trying, and clears it", async () => {
+    let takes = false;
+    const run = harness([checked([merge], false)], () => takes);
+    await run.resume.wake("s1");
+    await run.fire();
+    const delays: number[] = [];
+    for (let attempt = 1; attempt < DELIVERY_ATTEMPTS + 2; attempt += 1)
+      delays.push(await run.fire());
+    // Never dropped: past the bound it is tried every 15 minutes, and the owner's record names it.
+    expect(run.deliveries).toHaveLength(DELIVERY_ATTEMPTS + 2);
+    expect(delays.slice(-3).map((delay) => delay / RESUME_CHECK_DELAY_MS)).toEqual([15, 15, 15]);
+    expect(run.missed).toEqual([[merge.itemId], [merge.itemId], [merge.itemId]]);
+    expect(run.reports).toContain(
+      `could not deliver ${merge.itemId} after ${DELIVERY_ATTEMPTS} attempts; ` +
+        `raising delivery_failed and trying again every 15 minutes`,
+    );
+    expect(run.records).toEqual([]);
+    takes = true;
+    await run.fire();
+    // The delivery that lands clears the record and records the resume once.
+    expect(run.missed.at(-1)).toEqual([]);
+    expect(run.records).toHaveLength(1);
+    expect(run.timers).toEqual([]);
+  });
+
+  it("drops a resume whose wait its holder closed or changed, and clears the owner's record", async () => {
+    let current: ReadonlySet<string> | null = new Set([mergeKey]);
+    const run = harness([checked([merge], false)], false, "recorded", () => current);
+    await run.resume.wake("s1");
+    await run.fire();
+    for (let attempt = 1; attempt < DELIVERY_ATTEMPTS; attempt += 1) await run.fire();
+    expect(run.missed).toEqual([[merge.itemId]]);
+    // A store that cannot be read drops nothing.
+    current = null;
+    await run.fire();
+    expect(run.deliveries).toHaveLength(DELIVERY_ATTEMPTS + 1);
+    current = new Set();
+    await run.fire();
+    expect(run.deliveries).toHaveLength(DELIVERY_ATTEMPTS + 1);
+    expect(run.missed.at(-1)).toEqual([]);
+    expect(run.records).toEqual([]);
+    expect(run.timers).toEqual([]);
   });
 
   it("reports every failed poll and tries again, backing off, up to every 15 minutes", async () => {
@@ -332,5 +394,37 @@ describe("event resume's delivery", () => {
         "d2",
       ),
     ).toBe(false);
+  });
+});
+
+describe("the owner's record of resumes no session took", () => {
+  it("names them from the first failure, shows one item, and clears once none waits", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-resume-misses-"));
+    roots.push(root);
+    const first = new Date("2026-12-02T10:00:00.000Z");
+    const later = new Date("2026-12-02T10:15:00.000Z");
+    expect(await noteResumeMisses(root, [merge.itemId], first)).toBe(true);
+    expect(await noteResumeMisses(root, [merge.itemId, merge.itemId], later)).toBe(true);
+    const kept = await readResumeMisses(root);
+    expect(kept).toEqual({
+      commitmentIds: [merge.itemId],
+      since: first.toISOString(),
+      lastAt: later.toISOString(),
+    });
+    expect(resumeMissAttentionItems(kept)).toEqual([
+      expect.objectContaining({
+        kind: "commitment_resume_missed",
+        itemId: "commitment_resume_missed_delivery_failed",
+        reason: "delivery_failed",
+        commitmentIds: [merge.itemId],
+        since: first.toISOString(),
+        blocking: false,
+      }),
+    ]);
+    // The record holds identifiers and times, never the commitment's subject.
+    expect(JSON.stringify(kept)).not.toContain(merge.subject);
+    expect(await noteResumeMisses(root, [], later)).toBe(true);
+    expect(await readResumeMisses(root)).toBeNull();
+    expect(resumeMissAttentionItems(null)).toEqual([]);
   });
 });

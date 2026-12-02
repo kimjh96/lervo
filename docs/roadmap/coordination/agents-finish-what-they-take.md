@@ -27,6 +27,7 @@ Haru, PR 923.
 - [ ] A merge, close, review, comment, or release tag push made by one agent's session resumes another agent's commitment waiting on it, as that agent's next turn, with no one prompting it. `agent.commitment.resumed` records it with the delivery's ID.
 - [ ] A `ci_completed` wait resumes its holder once every check and check suite on the waited commit finished, found by the forge poll while the holder is idle.
 - [ ] While the waiting agent is busy, the line arrives after its turn ends, and a wait that ended is delivered once.
+- [ ] A resume no session takes is never dropped while its wait is current: after 8 failed deliveries it raises `commitment_resume_missed` (`delivery_failed`) and is tried every 15 minutes until one lands (`pli_2147895bcf6b4515fd74ecf5`).
 - [ ] Every case in [commitment waits' Verification](../../specifications/knowledge/knowledge-store/commitment-waits.md#verification) holds, including a holder's own comment never ending its own review wait, and the owner's web review ending it while no agent's execution window is open.
 - [ ] The forge poll makes one request a minute for every waited anchor only while a wait can still change, backs off and reports when it fails, starts with the resident, and makes no request while no commitment waits.
 - [ ] Session start names each wait as happened, waiting, or unchecked with its reason, from the same wait function as the gate.

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_64715660d9698425da755d3b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep trying a commitment's resume no session takes, and name it for the owner as commitment_resume_missed instead of dropping it after eight deliveries."

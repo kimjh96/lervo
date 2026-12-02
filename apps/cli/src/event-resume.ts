@@ -4,7 +4,8 @@
 // stops when none can. A failed poll is reported and tried again later, backing off; only a forge
 // Lervo cannot use at all waits until the waits change. Each wait that ended stops being polled,
 // is delivered to the holding session as Lervo's line, with its own retries, and is recorded as
-// `agent.commitment.resumed`. The check itself, one forge poll per repository, is a port.
+// `agent.commitment.resumed`. A delivery past the bound is named on the owner's record and tried
+// every 15 minutes while its wait is current. The check itself, one forge poll, is a port.
 import { waitKey, type ForgeWaitingCommitment } from "@lervo/repository-knowledge-runtime";
 import type { AgentCommitmentResumedEventPayload } from "@lervo/schemas";
 
@@ -59,6 +60,13 @@ export interface EventResumePorts {
   ): Promise<"recorded" | "inactive" | "pending" | "unavailable">;
   /** Records the events an earlier round could not, before this round decides anything. */
   recordPending(root: string): Promise<unknown>;
+  /** The keys (`waitKey`) of the waits the store holds now, or null when it cannot be read. */
+  waiting(root: string): Promise<ReadonlySet<string> | null>;
+  /**
+   * Keeps the owner's record of resumes past the delivery bound, removing it when `itemIds` is
+   * empty; false when it could not be written.
+   */
+  noteMissed(root: string, itemIds: readonly string[], now: Date): Promise<boolean>;
   /** Tells the resident's log what event resume could not do; it never throws. */
   report(root: string, message: string): void;
   schedule(run: () => void, delayMs: number): () => void;
@@ -70,7 +78,7 @@ export interface EventResumePorts {
 export const RESUME_CHECK_DELAY_MS = 60_000;
 /** A failed poll or delivery is tried again after 1, 2, 4, 8 minutes, then every 15. */
 export const RETRY_LIMIT_MS = 15 * 60_000;
-/** Deliveries of one ended wait tried before giving up, about 1.5 hours. */
+/** Deliveries of one ended wait before the owner's record names it, about 1.5 hours. */
 export const DELIVERY_ATTEMPTS = 8;
 
 /** How long to wait after the `failures`th failure in a row. */
@@ -142,6 +150,8 @@ export class EventResume {
   /** Waits that ended, by item and `since`: never polled again, and delivered once. */
   private readonly ended = new Map<string, Set<string>>();
   private readonly undelivered = new Map<string, Undelivered>();
+  /** Repositories whose owner's record names resumes past the delivery bound. */
+  private readonly missed = new Set<string>();
   /** Repositories whose check failed and was reported, so it is reported once. */
   private readonly broken = new Set<string>();
   private cancel: (() => void) | null = null;
@@ -199,10 +209,7 @@ export class EventResume {
     const soon = (delayMs: number): void => {
       next = next === null ? delayMs : Math.min(next, delayMs);
     };
-    for (const [key, waiting] of [...this.undelivered]) {
-      const wait = waiting.notBefore - this.ports.now().getTime();
-      if (wait <= 0) await this.deliver(key, waiting);
-    }
+    await this.retryDue();
     for (const root of [...this.roots]) {
       const due = (this.notBefore.get(root) ?? 0) - this.ports.now().getTime();
       if (due > 0) {
@@ -279,20 +286,22 @@ export class EventResume {
       .deliver(commitment, resumeMessage(commitment), deliveryId)
       .catch(() => false);
     if (!delivered) {
+      // Past the bound the resume is not dropped: the owner's record names it, and it is tried
+      // again every 15 minutes while its wait is current.
       waiting.attempts += 1;
-      if (waiting.attempts >= DELIVERY_ATTEMPTS) {
-        this.undelivered.delete(key);
-        this.ports.report(
-          root,
-          `gave up delivering ${commitment.itemId} after ${waiting.attempts} attempts`,
-        );
-        return;
-      }
       waiting.notBefore = this.ports.now().getTime() + retryDelayMs(waiting.attempts);
-      this.ports.report(root, `could not deliver ${commitment.itemId}; trying again later`);
+      this.ports.report(
+        root,
+        waiting.attempts === DELIVERY_ATTEMPTS
+          ? `could not deliver ${commitment.itemId} after ${waiting.attempts} attempts; ` +
+              `raising delivery_failed and trying again every 15 minutes`
+          : `could not deliver ${commitment.itemId}; trying again later`,
+      );
+      if (waiting.attempts >= DELIVERY_ATTEMPTS) await this.noteMissed(root);
       return;
     }
     this.undelivered.delete(key);
+    await this.noteMissed(root);
     const payload = resumedPayload(commitment, deliveryId, this.ports.now().toISOString());
     const recorded = await this.ports.record(root, payload).catch(() => "unavailable" as const);
     if (recorded === "pending" || recorded === "unavailable")
@@ -300,6 +309,45 @@ export class EventResume {
         root,
         `agent.commitment.resumed for ${commitment.itemId} was not recorded (${recorded})`,
       );
+  }
+
+  /**
+   * Retries the deliveries that are due. One whose wait the store no longer holds, because its
+   * holder closed or changed the commitment, is dropped instead; a store that cannot be read
+   * drops nothing.
+   */
+  private async retryDue(): Promise<void> {
+    const due = [...this.undelivered].filter(
+      ([, waiting]) => waiting.notBefore <= this.ports.now().getTime(),
+    );
+    const current = new Map<string, ReadonlySet<string> | null>();
+    for (const [key, waiting] of due) {
+      if (!current.has(waiting.root))
+        current.set(waiting.root, await this.ports.waiting(waiting.root).catch(() => null));
+      const waits = current.get(waiting.root);
+      if (waits === null || waits === undefined || waits.has(key)) {
+        await this.deliver(key, waiting);
+        continue;
+      }
+      this.undelivered.delete(key);
+      await this.noteMissed(waiting.root);
+    }
+  }
+
+  /** Keeps the owner's record of `root`'s resumes past the delivery bound, or removes it. */
+  private async noteMissed(root: string): Promise<void> {
+    const failed = [...this.undelivered.values()]
+      .filter((each) => each.root === root && each.attempts >= DELIVERY_ATTEMPTS)
+      .map((each) => each.commitment.itemId);
+    if (failed.length === 0 && !this.missed.has(root)) return;
+    const noted = await this.ports.noteMissed(root, failed, this.ports.now()).catch(() => false);
+    if (!noted) {
+      // The record is written again at the next change; until then the log says what it lacks.
+      this.ports.report(root, "could not write the owner's record of undelivered resumes");
+      return;
+    }
+    if (failed.length === 0) this.missed.delete(root);
+    else this.missed.add(root);
   }
 }
 
