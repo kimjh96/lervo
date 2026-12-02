@@ -45,11 +45,20 @@ function heldBy(entry: AgentMemoryEntry): string | null {
   return ruleIds === null ? null : ruleIds.join(", ");
 }
 
+/** A dormant entry says why wherever it is read (ADR-0693 decision 5). */
+function dormantNote(entry: AgentMemoryEntry): string {
+  const dormant = entry.dormant ?? null;
+  if (dormant === null) return "";
+  return dormant.reason === "reverted"
+    ? ` (dormant: revert ${dormant.revertCommit.slice(0, 12)} undid it)`
+    : ` (dormant: ${dormant.reason})`;
+}
+
 function detail(entry: AgentMemoryEntry, label: string, unchecked = ""): string {
   const held = heldBy(entry);
   return [
     held === null
-      ? `${label} ${entry.kind} ${entry.subject}${unchecked}`
+      ? `${label} ${entry.kind} ${entry.subject}${dormantNote(entry)}${unchecked}`
       : `Held ${entry.kind} ${entry.subject} (owner rule ${held} decides differently; supersede it)`,
     entry.text,
     `Source: ${source(entry)}.`,
@@ -164,7 +173,7 @@ export async function runAgentMemoryReadCommand(
         else if (chosen.length === 0) io.stdout("No memory entries.\n");
         else if (rest[0] === undefined)
           io.stdout(
-            `${NON_CANONICAL}\n${chosen.map((s) => `- ${s.entry.kind} ${s.entry.subject}${heldBy(s.entry) === null ? canon.note(s) : " (held)"}`).join("\n")}\n`,
+            `${NON_CANONICAL}\n${chosen.map((s) => `- ${s.entry.kind} ${s.entry.subject}${heldBy(s.entry) === null ? canon.note(s) : " (held)"}${dormantNote(s.entry)}`).join("\n")}\n`,
           );
         else
           io.stdout(
@@ -201,7 +210,10 @@ export async function runAgentMemoryReadCommand(
           canon.held.has(item.itemId) ||
           ((heldBy(item.entry) !== null || heldTexts.has(`${item.itemId}\0${item.entry.text}`)) &&
             canon.unheldText.get(item.itemId) !== item.entry.text);
-        const loadable = found.filter((item) => !withheld(item));
+        // A dormant entry is no longer delivered, so recall shows it but loads none of its text.
+        const dormant = (item: { entry: AgentMemoryEntry }) =>
+          (item.entry.dormant ?? null) !== null;
+        const loadable = found.filter((item) => !withheld(item) && !dormant(item));
         if (found.length > 0 && agentMemoryWritable(storage))
           recordKnowledgeDelivery(storage, {
             sessionDigest: sha256(sessionId),
@@ -223,8 +235,11 @@ export async function runAgentMemoryReadCommand(
                 anchors: "unknown",
               })),
               omittedMemory: found
-                .filter(withheld)
-                .map((item) => ({ itemId: item.itemId, reason: "against_canon" as const })),
+                .filter((item) => withheld(item) || dormant(item))
+                .map((item) => ({
+                  itemId: item.itemId,
+                  reason: withheld(item) ? ("against_canon" as const) : ("not_applicable" as const),
+                })),
             },
           });
         io.stdout(

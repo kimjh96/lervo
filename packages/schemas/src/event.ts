@@ -18,6 +18,7 @@ import { roomEventTypes } from "./room-event.js";
 import { agentCommitmentEventTypes } from "./agent-commitment-event.js";
 import { coordinationEventTypes, leaseNarrowingEventTypes } from "./coordination-event.js";
 import { knowledgeStoreEventTypes } from "./knowledge-store-event.js";
+import { agentMemoryEventTypes } from "./agent-memory-event.js";
 import {
   knowledgeStoreBeforeV20,
   knowledgeStoreFromV20,
@@ -253,12 +254,17 @@ export const eventTypesV19 = [...eventTypesV18, ...knowledgeStoreEventTypes] as 
  */
 export const eventTypesV20 = [...eventTypesV19] as const;
 /**
- * ADR-0693: agent memory. Schema 21 adds the `agent_memory` item kind and the memory fields of
- * delivery, observation, and acknowledgement, and it reads any item kind that matches a pattern,
- * so a later kind folds without a new schema (`knowledgeStoreBeforeV21`). It also adds the six
- * event types of ADR-0696, which ride on 21 because they ship in the same release as its readers.
+ * ADR-0693: agent memory. Schema 21 adds the `agent_memory` item kind, the memory fields of
+ * delivery, observation, and acknowledgement, and `knowledge.memory.effect_recorded`, and it reads
+ * any item kind that matches a pattern, so a later kind folds without a new schema
+ * (`knowledgeStoreBeforeV21`). It also adds the six event types of ADR-0696, which ride on 21
+ * because they ship in the same release as its readers.
  */
-export const eventTypesV21 = [...eventTypesV20, ...agentCommitmentEventTypes] as const;
+export const eventTypesV21 = [
+  ...eventTypesV20,
+  ...agentMemoryEventTypes,
+  ...agentCommitmentEventTypes,
+] as const;
 export const eventTypes = eventTypesV21;
 
 const eventEnvelopeProperties = {

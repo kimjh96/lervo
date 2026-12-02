@@ -135,6 +135,7 @@ async function receiverHolds(
   return (
     received !== null &&
     received.kind === "commitment" &&
+    (received.dormant ?? null) === null &&
     received.text === given.text &&
     canonicalJson(received.closesOn) === canonicalJson(given.closesOn) &&
     canonicalJson(received.waitsOn ?? null) === canonicalJson(given.waitsOn ?? null) &&
@@ -216,6 +217,7 @@ export async function recordAgentMemory(
       input.withdrawal !== true &&
       stored !== null &&
       stored.kind === "commitment" &&
+      (stored.dormant ?? null) === null &&
       (entry.kind === "decision" || entry.kind === "feedback")
     ) {
       if (input.handoff === undefined)
