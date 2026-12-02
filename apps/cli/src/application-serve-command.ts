@@ -27,17 +27,9 @@ import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
 import { restoreRetiredWorkspace } from "./workspace-restore.js";
 import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
 import { loadRoomContext } from "./room-context.js";
-import { writeConversationNote } from "./conversation-notes.js";
 import { roomAnswers } from "./room-answers.js";
-import { recordRoomEvents } from "./room-events.js";
-import { SendDesk } from "./room-send-desk.js";
-import { findSendRecipient } from "./room-send-recipient.js";
-import { roomSendsDirectory } from "./room-sends.js";
-import { pendingStartsOf, pendingStartsPath } from "./room-starts.js";
-import { roomRoutingFile, roomRoutingPath } from "./room-routing-store.js";
-import { residentProgressEvidence } from "./room-progress-sources.js";
-import { readHeldMessage } from "./room-held-text.js";
-import { readDeliveredTurn } from "./room-turn-transcript.js";
+import { keepOwnerWords } from "./owner-words.js";
+import { residentWorkLink } from "./work-link-resident.js";
 
 const transcripts = new WorkspaceTranscripts();
 
@@ -79,10 +71,6 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   runAgentCommand: runCoreLinkAgentCommand,
   joinRoom: joinWorkspaceRoom,
   loadRoomContext,
-  pendingStarts: (agentId) => pendingStartsOf(pendingStartsPath(), agentId),
-  roomSends: new SendDesk(roomSendsDirectory(), findSendRecipient()),
-  recordRoomEvents,
-  writeConversationNote: (note) => writeConversationNote(note),
   routeRoom: routeRoomTurn,
   roomAnswers,
   openWorkspace: (workspaceId, mode) => openWorkspace(workspaceId, mode),
@@ -121,12 +109,12 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   const handlers: CoreLinkHandlers = {
     ...coreLinkHandlers,
     annotate: (content) => withLervoCall(content, commands),
-    // Only the resident process keeps routing state: the handlers alone, as tests use them, do not.
-    roomRouting: roomRoutingFile(roomRoutingPath()),
-    readDeliveredTurn,
-    readHeldMessage,
-    progressEvidence: residentProgressEvidence,
+    keepOwnerWords,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
+    workLink: (notice) =>
+      residentWorkLink((message) => {
+        process.stderr.write(`${message}\n`);
+      }, notice),
     // Only the resident process watches: it lives as long as its session host listens.
     watchListChanges: (report) => watchListChanges(report),
   };

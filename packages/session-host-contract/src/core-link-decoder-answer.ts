@@ -125,6 +125,11 @@ export const decoderDecodedResponseSchema = {
      */
     input: { type: "string", maxLength: 1398104 },
     /**
+     * The Base64 bytes that stop the provider's running turn, whichever it is, for a
+     * `decoder.open` with `stopInput`. Absent for a provider that cannot stop one.
+     */
+    stopInput: { type: "string", maxLength: 65536 },
+    /**
      * Turns for the session host to give other agents of the conversation, only for a decoder
      * opened with `deliveries` (Lervo ADE rooms, "The core link and the session host").
      */

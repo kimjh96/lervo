@@ -3184,12 +3184,6 @@
       "value": "Retired unstarted workspaces"
     }
   ],
-  "lervo.command.workspace.send": [
-    {
-      "type": 0,
-      "value": "Sent work to a teammate's conversation"
-    }
-  ],
   "lervo.command.workspace.start": [
     {
       "type": 0,
@@ -3292,10 +3286,28 @@
       "value": ")."
     }
   ],
+  "notice.stop_unkept": [
+    {
+      "type": 0,
+      "value": "The agent is stopped, but that could not be saved. If you restart the app, check that it is still stopped."
+    }
+  ],
+  "notice.stop_unsaved": [
+    {
+      "type": 0,
+      "value": "The agent is stopped. Lervo does not answer now and saves that when it does. You don't need to do anything."
+    }
+  ],
   "notice.turn_stopped": [
     {
       "type": 0,
       "value": "You stopped the agent's turn. Send a message to continue."
+    }
+  ],
+  "notice.turns_waiting": [
+    {
+      "type": 0,
+      "value": "Lervo does not answer. Messages for this agent wait here and go out when it does."
     }
   ],
   "notice.unknown": [
@@ -3312,6 +3324,30 @@
     {
       "type": 1,
       "value": "code"
+    }
+  ],
+  "notice.work_call_unrecorded": [
+    {
+      "type": 0,
+      "value": "The agent started, but Lervo could not record that. If it does the same work twice, stop it."
+    }
+  ],
+  "notice.work_inactive": [
+    {
+      "type": 0,
+      "value": "Agents can't hand work to each other in this project until Lervo is upgraded here. Ask an agent to run lervo upgrade."
+    }
+  ],
+  "notice.work_message_unrecorded": [
+    {
+      "type": 0,
+      "value": "The agent got your message, but Lervo could not record the work. If the agent stops early, write to it again."
+    }
+  ],
+  "notice.work_stop_unsaved": [
+    {
+      "type": 0,
+      "value": "The agent is stopped. Lervo could not save that yet and will try again. You don't need to do anything."
     }
   ],
   "notice.workspace_base.base_unresolved": [

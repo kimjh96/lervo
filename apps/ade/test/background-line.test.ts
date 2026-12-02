@@ -80,7 +80,13 @@ describe("work left in the background", () => {
         createElement(
           IntlProvider,
           { locale: "en", messages: everyMessage },
-          createElement(BackgroundWork, { line: line!, afterTurns, form }),
+          createElement(BackgroundWork, {
+            line: line!,
+            afterTurns,
+            form,
+            open: false,
+            onToggle: () => undefined,
+          }),
         ),
       ).replace(/<[^>]+>/gu, "");
     expect(render(false, "full")).toBe("Haru · In background: 1 command, 2 subagents");

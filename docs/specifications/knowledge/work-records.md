@@ -9,13 +9,13 @@ The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-a
 
 All at the next event schema version.
 
-| Event                   | Fields                                                             | What fails without it                                  |
-| ----------------------- | ------------------------------------------------------------------ | ------------------------------------------------------ |
-| `plan.work.changed`     | `record` (all its fields), `cause`, `by`, `occurredAt`             | There is no record                                     |
-| `plan.work.called`      | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`        | A restart cannot tell which calls were delivered       |
-| `plan.work.undelivered` | `itemId`, `revision`, `code`, `occurredAt`                         | A turn that cannot start is started again without end  |
-| `plan.work.held`        | `agentId`, `workspaceId`, `reason`, `until`, `occurredAt`          | Work given to a stopped agent later would start anyway |
-| `plan.work.adopted`     | What was read and written, by kind, and digests of the old sources | Nobody can tell whether the old records have moved     |
+| Event                   | Fields                                                                                                                               | What fails without it                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `plan.work.changed`     | `record` (all its fields), `cause`, `by`, `occurredAt`, and `message` (the ID of the owner's message that made it) when there is one | There is no record                                     |
+| `plan.work.called`      | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`                                                                          | A restart cannot tell which calls were delivered       |
+| `plan.work.undelivered` | `itemId`, `revision`, `code`, `occurredAt`                                                                                           | A turn that cannot start is started again without end  |
+| `plan.work.held`        | `agentId`, `workspaceId`, `reason`, `until`, `occurredAt`, and `unordered` for a stop whose order is not known                       | Work given to a stopped agent later would start anyway |
+| `plan.work.adopted`     | What was read and written, by kind, and digests of the old sources                                                                   | Nobody can tell whether the old records have moved     |
 
 `cause` is `assigned`, `added` (an owner message joined it), `done`, `asked`, `answered`, `returned`, `again` (once more), `up`, `ready` (what it waited for ended), `problem`, `stopped` (by the owner), `limited`, `handed`, `dropped`, `gone` (a party was removed), or `closed`. A record keeps its `parentId`, the record it was assigned under, because that says who stands above it. Closing writes `plan.item.closed` with the change itself as its evidence, so no commit or release is asked for. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
 
@@ -47,6 +47,8 @@ What goes away (Haru's inventory of main, 2026-12-02):
 
 **Installed settings.** A line is removed only when the whole command equals what Lervo wrote. Anything else is left and reported, and comments stay. A session still running with the old line gets an empty answer.
 
+**Commitments.** A commitment is no longer recorded: below version 22 the old one is written, from 22 it is refused with `agent_memory_commitment_retired`. Capture from a turn proposes none and ends none; an agent's own `result` still ends one.
+
 **Memory.** Old pull request evidence stays as text, "not checked". Staleness is judged by commits and files here. #975 is closed; its fix for an old turn overwriting newer memory is kept.
 
 **Knowledge publication** by pull request is removed under ADR-0687.
@@ -60,7 +62,7 @@ What goes away (Haru's inventory of main, 2026-12-02):
 | Commitment an agent recorded            | Record: that agent and conversation as worker, the lead as requester, and the lead's move |
 | Commitment the AI guessed               | Plan item with no worker, marked as a guess                                               |
 | Commitment that waited for GitHub       | As its row above, with the old wait as text                                               |
-| Commitment half handed over             | One record, the receiver as worker                                                        |
+| Commitment half handed over             | One record, the receiver as worker, when the giver's session wrote the receiver's copy    |
 | Owed answer                             | Record "answer <sender>"; the move of the agent that owes it                              |
 | Message held by a stopped loop          | Text, shown with its reader's next turn                                                   |
 | Plan item, open or closed, all 645 open | Unchanged, no worker                                                                      |
@@ -70,15 +72,38 @@ What goes away (Haru's inventory of main, 2026-12-02):
 The commitments, the owed answers, and the records are in three stores, so one transaction cannot cover them. The order is:
 
 1. **Stop old writes.** The next schema version is activated on the event store and the knowledge store once every reader on the host supports it. From there every process refuses to write commitments and owed answers. A 0.80.0 process cannot write to either store.
-2. **Read** all old records again and note a digest of each source.
+2. **Read** all old records again and note a digest of each source. The room's file is copied first, when the core starts and before this process does anything else, and only the copies are read. So an owed answer older than a day moves too, and what a later write of the file drops is not lost. A copy of the same bytes is made once, and none is deleted.
 3. **Write** all new records and `plan.work.adopted`, with the digests, in one event store transaction. If number and content do not match what was read, nothing is written.
-4. **Check** the digests against the sources once more. A source that changed is read again and what is missing is added.
+4. **Check** the digests against the sources once more. A source that changed is read again and what is missing is added. A process of 0.80.0 that still runs can write the room's file after this; the next start copies and moves what it wrote.
 
 **One authority.** The old rules end at step 1, because the new release does not contain them. From there only records decide. An old record that has not moved yet waits; nobody acts on it, so it never has two owners.
 
-**Messages during the move.** The move runs when the core starts, before it delivers anything. Messages that arrive until step 4 ends are kept on disk in the order they came. Then each owner message starts or joins a record (rule 1), and agents' messages are text. Each kept message has an ID, so a stop in the middle neither loses nor repeats one.
+**Every repository.** When the core starts, before the move, it upgrades the event history of each registered repository that has no work records yet. It uses the local activation of ADR-0470, which makes a backup first and bypasses no blocker. One that cannot be upgraded calls nobody, stops no other, and is in the owner's list with the reason.
 
-**If the move fails,** the kept messages go out and new work goes on as records. The old records stay where they are, the owner's list says what has not moved and why, and the next start tries again.
+**Messages during the move.** The move runs when the core starts, before it delivers anything. An owner message is kept on disk, with the ID its record takes and the time it was written, before it is given to its session. After step 4 each starts or joins a record (rule 1), in the order it came. It is struck when a turn of its session ended after its record. Agents' messages are text.
+
+**When a core stops, or a session's process ends,** each message that was not struck is looked at, but not before the app has said whose turn runs: without that a working agent's message would be taken for one it never got, whatever else the core hears first. It is recorded once, by its ID, also when it joins an open record. It changes nothing the owner did after it: a later message stands for it, and a stop that came after it holds, so its record waits for the owner. What came later is decided by the order in which things reached the core, never by a clock: when the owner stops an agent or writes to it, each message to it that is still kept is marked on disk first, and only then is the stop or the message recorded. A stop is saved although its mark could not be kept: its `plan.work.held` then carries `unordered`, and no message left from before ends it. A stop counts from when it was pressed, so a message written right after it ends it. If the session's transcript does not show the message, nobody is called for it: its record is `undelivered` with the code `unknown`, a cut-off turn of that record is not started again, and the conversation shows it (`work_message_unsure`) until the owner writes there again. The line carries the first 160 characters, cut between words, because the link takes no value past 256, and the message's number (`message`), by which the app shows one line for it however often the core starts.
+
+**Messages the old rules held** start no turn. The move keeps where each can be found, in the order it was sent, and the prompt hook shows it once with its reader's next turn, at most three and 6,000 characters at a time. One whose words cannot be found is shown as a line that says so.
+
+**If the move fails,** the kept messages go out and new work goes on as records. The old records stay where they are, the owner's list says what has not moved and why (`work_records_unmoved`), and the next start tries again. A repository that fails stops no other.
+
+| Code                          | What has not moved                                                   |
+| ----------------------------- | -------------------------------------------------------------------- |
+| `work_records_inactive`       | This repository's event writer is older than work records            |
+| `work_adoption_mismatch`      | What would be written was not what was read, so nothing was written  |
+| `work_adoption_sources_moved` | The old records changed three times while they were read             |
+| `work_move_failed`            | A store of this repository could not be read or written              |
+| `old_room_unreadable`         | A copy of the room's file that cannot be read; the other copies move |
+| `old_room_uncopied`           | The room's file as it is now: it could not be copied                 |
+| `work_arrivals_unreadable`    | Not old records: the owner's messages of a file that was set aside   |
+| `work_move_unreadable`        | Not known: what the last start left could not be read                |
+| `old_messages_unkept`         | The held messages                                                    |
+| `old_conversation_unknown`    | Old records of conversations no repository of this host has          |
+| `launch_records_unreadable`   | Everything: without launch records no conversation has a lead        |
+| `repositories_unreadable`     | Everything: the list of repositories could not be read               |
+
+**Files.** All are beside the launch records and private. `work-arrivals.json` holds the owner's messages that are not known to be with their agent: ID, session, time, and the words, which are kept only until then. One that cannot be read is set aside as `work-arrivals.json.unreadable.<time>`, never written over, a new one is begun, and the owner's list says so (`work_arrivals_unreadable`). It holds at most 256 and drops none for a new one: past that a message goes to its agent as it is, and the conversation says so when it has no record. `old-room/` holds the copies of the room's file, without message text. Whoever takes a repository back to its backup from before version 22 first moves `old-room/` aside: otherwise a later move makes records again of answers that were given meanwhile. `old-room-messages.json` holds each held message's sender, reader, time, and the digest that finds it. `work-move.json` holds what has not moved, and since when.
 
 A stop at any point is continued from step 1. An ID comes from the old record's ID, so twice is the same. Nobody is called: records show with each agent's next turn, and in the lead's and owner's lists at once. Nothing old is deleted.
 

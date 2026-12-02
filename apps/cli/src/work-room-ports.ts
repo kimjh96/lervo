@@ -1,0 +1,196 @@
+// What the work room needs from this host (ADR-0700): the records in each repository's event store,
+// the conversations in the launch records, and the agents' own commits and last messages. Nothing
+// here asks a code host.
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { promisify } from "node:util";
+
+import type { HostedTranscriptItem } from "@lervo/adapter-contract";
+import { openProjectStorage } from "@lervo/project-storage";
+import { moveWork, readWorkLedger, WorkLedgerRead } from "@lervo/repository-knowledge-runtime";
+import {
+  defaultRepositoryRegistryPath,
+  listRegisteredRepositories,
+  resolveRegisteredRepository,
+} from "@lervo/repository-registry";
+
+import { noteFinishedConversations } from "./conversation-finished.js";
+import { writeConversationNote } from "./conversation-notes.js";
+import {
+  hostedLaunchRecordsPath,
+  latestHostedLaunchOfSession,
+  roomSessionRecords,
+} from "./hosted-launch-records.js";
+import { providerSessionDigest } from "./hosted-session-events.js";
+import { loadRoomContext } from "./room-context.js";
+import type { RoomContext } from "./room-delivery.js";
+import { pendingStart, pendingStartsPath } from "./room-starts.js";
+import { sessionTranscript } from "./room-session-transcript.js";
+import type { WorkRoomPorts } from "./work-room.js";
+import type { WorkArrival } from "./work-arrivals.js";
+import { worktreeOfRecord } from "./workspace-worktree.js";
+
+const execute = promisify(execFile);
+const GIT_TIMEOUT_MS = 2_000;
+const REFLOG_ENTRIES = 64;
+/** A HEAD reflog entry this worktree made by committing, never a merge or a pull. */
+const OWN_COMMIT = /^commit(?: \((?:amend|initial)\))?: /u;
+
+async function git(cwd: string, args: readonly string[]): Promise<string | null> {
+  try {
+    return (await execute("git", ["-C", cwd, ...args], { timeout: GIT_TIMEOUT_MS })).stdout;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this worktree made a commit since then that changes files. */
+export async function committedFilesSince(worktree: string, sinceMs: number): Promise<boolean> {
+  if (sinceMs === 0) return false;
+  const format = "--format=%H%x09%gd%x09%gs";
+  const reflog = ["reflog", "show", `-${REFLOG_ENTRIES}`, "--date=unix", format, "HEAD"];
+  const lines = (await git(worktree, reflog))?.split("\n") ?? [];
+  for (const line of lines) {
+    const match = /^([a-f0-9]{40,64})\t.*@\{(\d+)\}\t(.*)$/u.exec(line);
+    if (match === null || Number(match[2]) * 1000 < Math.floor(sinceMs / 1000) * 1000) continue;
+    if (!OWN_COMMIT.test(match[3]!)) continue;
+    const changed = await git(worktree, [
+      "diff-tree",
+      "--root",
+      "--no-commit-id",
+      "--name-only",
+      "-r",
+      match[1]!,
+    ]);
+    if (changed !== null && changed.trim() !== "") return true;
+  }
+  return false;
+}
+
+/** The last message the agent wrote in a transcript. */
+export async function lastAgentMessage(
+  items: AsyncIterable<HostedTranscriptItem>,
+): Promise<string | null> {
+  let last: string | null = null;
+  for await (const { content } of items) if (content.kind === "agent_message") last = content.text;
+  return last;
+}
+
+/** A provider may note a message a little before the core noted that it came. */
+const CLOCK_SLACK_MS = 2_000;
+
+/** Whether the session's transcript shows the owner's message. */
+export async function messageInTranscript({
+  sessionId,
+  saidAt,
+  text,
+}: Pick<WorkArrival, "sessionId" | "saidAt" | "text">): Promise<boolean> {
+  const transcript = await sessionTranscript(sessionId);
+  return transcript !== null && messageIn(transcript, saidAt, text);
+}
+
+export async function messageIn(
+  items: AsyncIterable<HostedTranscriptItem>,
+  saidAt: string,
+  text: string,
+): Promise<boolean> {
+  const since = Date.parse(saidAt) - CLOCK_SLACK_MS;
+  let found = false;
+  for await (const { content, createdAtMs } of items)
+    found ||=
+      content.kind === "user_message" &&
+      createdAtMs >= since &&
+      content.text.trim() === text.trim();
+  return found;
+}
+
+export function newWorkItemId(): string {
+  return `pli_${randomBytes(12).toString("hex")}`;
+}
+
+async function worktreeOf(sessionId: string): Promise<string | null> {
+  const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
+  if (record === null) return null;
+  const repository = await resolveRegisteredRepository({
+    registryPath: defaultRepositoryRegistryPath(),
+    projectId: record.projectId,
+  }).catch(() => null);
+  return repository === null ? null : worktreeOfRecord(repository.repositoryRoot, record);
+}
+
+/** A conversation as any of its sessions knows it. */
+async function contextOf(workspaceId: string): Promise<RoomContext | null> {
+  const [record] = await roomSessionRecords(hostedLaunchRecordsPath(), workspaceId);
+  return record === undefined ? null : loadRoomContext(record.sessionId);
+}
+
+/**
+ * The ports of the resident process; `runs` says whether a turn of a session runs now, and
+ * `unreadable` takes a repository whose records could not be read.
+ */
+export function workRoomPorts(
+  runs: (sessionId: string) => boolean,
+  unreadable: WorkRoomPorts["unreadable"],
+): WorkRoomPorts {
+  const reads = new Map<string, WorkLedgerRead>();
+  const readOf = (root: string): WorkLedgerRead => {
+    const known = reads.get(root) ?? new WorkLedgerRead();
+    reads.set(root, known);
+    return known;
+  };
+  const now = () => new Date().toISOString();
+  return {
+    roots: async () =>
+      (await listRegisteredRepositories(defaultRepositoryRegistryPath())).map(
+        ({ repositoryRoot }) => repositoryRoot,
+      ),
+    ledger: async (root) => {
+      const storage = await openProjectStorage(root);
+      try {
+        return readWorkLedger(storage, readOf(root));
+      } finally {
+        await storage.close();
+      }
+    },
+    move: async (root, decide, digest = null) => {
+      const storage = await openProjectStorage(root);
+      try {
+        const move = moveWork(storage, decide, {
+          now: now(),
+          providerSessionDigest: digest,
+          read: readOf(root),
+        });
+        // Work that ended in a turn's end may have been a conversation's last, too.
+        if (move.ok && move.events.length > 0)
+          await noteFinishedConversations(
+            storage.manifest.projectId,
+            readWorkLedger(storage, readOf(root)),
+          ).catch(() => undefined);
+        return move;
+      } finally {
+        await storage.close();
+      }
+    },
+    unreadable,
+    contextOf,
+    opening: async (workspaceId, agentId) =>
+      (await pendingStart(pendingStartsPath(), workspaceId, agentId))?.text ?? null,
+    runs,
+    changedFiles: async (sessionId, sinceMs) => {
+      const worktree = await worktreeOf(sessionId).catch(() => null);
+      return worktree === null ? false : committedFilesSince(worktree, sinceMs);
+    },
+    lastMessage: async (sessionId) => {
+      const transcript = await sessionTranscript(sessionId).catch(() => null);
+      return transcript === null ? null : lastAgentMessage(transcript).catch(() => null);
+    },
+    note: (repositoryRoot, { agentId, workspaceId }, itemId, text) =>
+      void writeConversationNote({ repositoryRoot, agentId, workspaceId, itemId, text }),
+    newItemId: newWorkItemId,
+    sessionDigest: async (sessionId) => {
+      const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
+      return record === null ? null : providerSessionDigest(record.provider, sessionId);
+    },
+    now,
+  };
+}

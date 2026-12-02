@@ -98,6 +98,10 @@ export interface WorkChange {
   readonly cause: WorkCause;
   /** Who made the change: the agent whose move or turn it was, or the owner. */
   readonly by: WorkParty;
+  /** When it was written; the store adds it. */
+  readonly occurredAt?: string;
+  /** The owner's message that made the change. */
+  readonly message?: { readonly id: string };
 }
 
 /** A call no session took. A `final` one is offered again only by a later revision. */
@@ -107,8 +111,8 @@ export interface WorkUndelivered {
   readonly final: boolean;
 }
 
-/** May already be written, or the owner stopped it: never offered again by itself. */
-const FINAL_CODES: ReadonlySet<string> = new Set(["unknown", "owner_stopped"]);
+/** May already be written, the owner stopped it, or it is the owner's own: never offered by itself. */
+const FINAL_CODES: ReadonlySet<string> = new Set(["unknown", "owner_stopped", "message_returned"]);
 
 /**
  * Why an agent's conversation starts nothing: the owner stopped it, a usage limit is reached, or it
@@ -120,6 +124,8 @@ export interface WorkHold {
   readonly reason: "stopped" | "limited" | "gone";
   /** The reset time the provider named, for `limited` only; null when it named none. */
   readonly until: string | null;
+  /** Which of the owner's messages came before this stop could not be kept. */
+  readonly unordered?: true;
 }
 
 export type WorkLedgerEvent =
@@ -147,6 +153,7 @@ export type WorkLedgerEvent =
         readonly workspaceId: string;
         readonly reason: WorkHold["reason"] | null;
         readonly until: string | null;
+        readonly unordered?: true;
       };
     };
 
@@ -154,12 +161,19 @@ export interface WorkLedger {
   readonly records: ReadonlyMap<string, WorkRecord>;
   /** The latest revision of each record that reached its session. */
   readonly called: ReadonlyMap<string, number>;
-  /** The last call each session took, by the digest of its provider session: what its turn is for. */
+  /**
+   * The last call each session took, by the digest of its provider session: what its turn is for.
+   * The session that took one last is the last.
+   */
   readonly sessions: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
   readonly undelivered: ReadonlyMap<string, WorkUndelivered>;
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
+  /** When each record last changed. */
+  readonly changedAt: ReadonlyMap<string, string>;
   readonly holds: ReadonlyMap<string, WorkHold>;
+  /** The change each of the owner's messages made, so one is recorded once. */
+  readonly messages: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
 }
 
 export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
@@ -168,7 +182,9 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   sessions: new Map(),
   undelivered: new Map(),
   causedBy: new Map(),
+  changedAt: new Map(),
   holds: new Map(),
+  messages: new Map(),
 });
 
 export function partyKey(party: WorkParty): string {
@@ -196,26 +212,42 @@ export function foldWorkLedger(
   const sessions = new Map(base.sessions);
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
+  const changedAt = new Map(base.changedAt);
   const holds = new Map(base.holds);
+  const messages = new Map(base.messages);
   for (const event of events) {
     if (event.type === "plan.work.held") {
-      const { agentId, workspaceId, reason, until } = event.payload;
+      const { agentId, workspaceId, reason, until, unordered } = event.payload;
       const key = partyKey({ kind: "agent", agentId, workspaceId });
       if (reason === null) holds.delete(key);
-      else holds.set(key, { agentId, workspaceId, reason, until });
+      else {
+        const order = unordered === true ? { unordered } : {};
+        holds.set(key, { agentId, workspaceId, reason, until, ...order });
+      }
       continue;
     }
     if (event.type === "plan.work.called") {
       const { itemId, revision, providerSessionDigest } = event.payload;
       if (revision > (called.get(itemId) ?? 0)) called.set(itemId, revision);
-      if (providerSessionDigest) sessions.set(providerSessionDigest, { itemId, revision });
-      if ((undelivered.get(itemId)?.revision ?? 0) <= revision) undelivered.delete(itemId);
+      if (providerSessionDigest) {
+        sessions.delete(providerSessionDigest);
+        sessions.set(providerSessionDigest, { itemId, revision });
+      }
+      const missed = undelivered.get(itemId);
+      // A call that was returned and offered again is given now; returned once more, it stays so.
+      if (missed !== undefined && missed.revision < revision) undelivered.delete(itemId);
+      else if (missed?.final === true && missed.revision === revision) undelivered.delete(itemId);
       continue;
     }
     if (event.type === "plan.work.undelivered") {
       const { itemId, revision, code } = event.payload;
-      const again = undelivered.get(itemId)?.revision === revision;
+      const before = undelivered.get(itemId);
+      // What is said late of an earlier call says nothing of a later one.
+      if (revision < Math.max(before?.revision ?? 0, called.get(itemId) ?? 0)) continue;
+      const again = before?.revision === revision;
       undelivered.set(itemId, { revision, code, final: again || FINAL_CODES.has(code) });
+      // Recorded as given when it was written, and then never got.
+      if (called.get(itemId) === revision) called.set(itemId, revision - 1);
       continue;
     }
     const { record } = event.payload;
@@ -225,8 +257,12 @@ export function foldWorkLedger(
     if (current !== undefined && current.state !== "open") continue;
     records.set(record.itemId, record);
     causedBy.set(record.itemId, event.payload.by);
+    changedAt.set(record.itemId, event.payload.occurredAt ?? record.createdAt);
+    const { message } = event.payload;
+    if (message === undefined) continue;
+    messages.set(message.id, { itemId: record.itemId, revision: record.revision });
   }
-  return { records, called, sessions, undelivered, causedBy, holds };
+  return { records, called, sessions, undelivered, causedBy, changedAt, holds, messages };
 }
 
 /** Whether the work waits no longer: it ended, or its result waits for its requester. */
@@ -240,7 +276,7 @@ export function childrenOf(ledger: WorkLedger, itemId: string): WorkRecord[] {
 }
 
 /** The work under the record, the reviews of that work, and what must end before the record. */
-function linkedTo(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+export function linkedTo(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
   const first = record.after
     .map((itemId) => ledger.records.get(itemId))
     .filter((item): item is WorkRecord => item !== undefined);
@@ -288,32 +324,6 @@ export function partiesAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[
     if (!inParties(above, item.requester)) above.push(item.requester);
   }
   return inParties(above, OWNER) ? above : [...above, OWNER];
-}
-
-/**
- * Whether waiting for `target` would make `from` wait for itself; the circle, or null. A result that
- * is not closed may be sent back, so a record with one still counts.
- */
-export function workCircle(
-  ledger: WorkLedger,
-  from: string,
-  target: string,
-): readonly string[] | null {
-  const path: string[] = [];
-  const seen = new Set<string>();
-  const visit = (itemId: string): boolean => {
-    path.push(itemId);
-    if (itemId === from) return true;
-    const item = ledger.records.get(itemId);
-    if (item !== undefined && !seen.has(itemId)) {
-      seen.add(itemId);
-      for (const next of linkedTo(ledger, item))
-        if (next.state === "open" && visit(next.itemId)) return true;
-    }
-    path.pop();
-    return false;
-  };
-  return visit(target) ? [from, ...path] : null;
 }
 
 /** Whether the requester sees this result with the record it assigned the work under. */

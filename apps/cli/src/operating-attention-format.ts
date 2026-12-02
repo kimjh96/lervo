@@ -42,16 +42,6 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reasonCode} · ${item.count} unfinished · since ${item.since}`,
   git_index_lock_stale: (item) =>
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
-  room_exchange_held: (item) =>
-    `${item.workspaceId} · ${item.waiting} waiting${item.stopped === null ? "" : ` · ${item.stopped} stopped`} · since ${item.since}`,
-  room_routing_unreadable: (item) =>
-    `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
-  room_sends_held: (item) =>
-    `${item.reason} · ${item.waiting} waiting${item.fromWorkspaceId === null ? "" : ` · from ${item.fromWorkspaceId}`}${item.workspaceId === null ? "" : ` · to ${item.workspaceId}`}${item.agentId === null ? "" : ` · ${item.agentId}`}${item.holds === null ? "" : ` · hold ${item.holds}`} · since ${item.since}`,
-  room_sends_unreadable: (item) =>
-    `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
-  room_send_undeliverable: (item) =>
-    `${item.waiting} kept · to ${item.workspaceId} · from ${item.agentId} · since ${item.since}`,
   agent_memory_unattributed: (item) =>
     `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
   workspace_worktree_foreign: (item) =>
@@ -69,6 +59,11 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   conversations_unrecoverable: (item) =>
     `${item.path} · ${item.closed ? "left" : "open"} · ${item.reason} · since ${item.since}`,
   conversation_cleanup_degraded: (item) => `${item.cause} · since ${item.since}`,
+  work_for_owner: (item) =>
+    `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
+  work_records_unmoved: (item) =>
+    `${item.code}${item.waiting === null ? "" : ` · ${item.waiting} waiting`} · since ${item.since}`,
+  work_records_unavailable: (item) => `${item.path} · ${item.reason} ${item.code}`,
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };

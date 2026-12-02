@@ -5,11 +5,10 @@ import type {
   ConversationsUnrecoverableAttentionItemV1,
 } from "./conversation-cleanup-attention.js";
 import type {
-  RoomSendsHeldAttentionItemV1,
-  RoomSendsUnreadableAttentionItemV1,
-  RoomSendUndeliverableAttentionItemV1,
-} from "./room-sends-attention.js";
-import type { RoomExchangeHeldAttentionItemV1 } from "./room-exchange-attention.js";
+  WorkForOwnerAttentionItemV1,
+  WorkRecordsUnavailableAttentionItemV1,
+  WorkRecordsUnmovedAttentionItemV1,
+} from "./work-attention.js";
 
 export type OperatingAttentionActionOwnerV1 =
   "agent" | "reviewer" | "user" | "unassigned" | "host resident";
@@ -281,23 +280,6 @@ export interface GitIndexLockStaleAttentionItemV1 extends OperatingAttentionItem
 }
 
 /**
- * A room routing state file the resident core could not read as a whole (Lervo ADE rooms, "When
- * the routing state fails"). The core went on without it, so what a conversation's agents owed
- * each other before then may not return. The core set the file aside instead of writing over it,
- * and the item stands while that file does: it is the only record of what was lost, so only the
- * owner removes it. One item per file set aside, at most five on a host.
- */
-export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttentionItemBaseV1 {
-  kind: "room_routing_unreadable";
-  state: "action_required";
-  /** The file set aside: an absolute path on this host. */
-  path: string;
-  /** When the file was set aside. */
-  since: string;
-  ageSeconds: number;
-}
-
-/**
  * A directory that stands where a hosted conversation's worktree was made, and that the
  * repository does not list as a worktree (Lervo ADE rooms, "A session's worktree"). Turns and
  * joins that need the worktree fail with `workspace_worktree_foreign` while it stands, and Lervo
@@ -419,11 +401,7 @@ export type OperatingAttentionItemV1 =
   | GitIndexLockStaleAttentionItemV1
   | KnowledgeProposalAgedAttentionItemV1
   | KnowledgeProposalUncheckedAttentionItemV1
-  | RoomRoutingUnreadableAttentionItemV1
-  | RoomSendsHeldAttentionItemV1
-  | RoomSendsUnreadableAttentionItemV1
-  | RoomSendUndeliverableAttentionItemV1
-  | RoomExchangeHeldAttentionItemV1
+  | WorkRecordsUnmovedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
@@ -433,7 +411,9 @@ export type OperatingAttentionItemV1 =
   | KnowledgeConvergenceContinuityAttentionItemV1
   | ConversationsCleanedAttentionItemV1
   | ConversationsUnrecoverableAttentionItemV1
-  | ConversationCleanupDegradedAttentionItemV1;
+  | ConversationCleanupDegradedAttentionItemV1
+  | WorkForOwnerAttentionItemV1
+  | WorkRecordsUnavailableAttentionItemV1;
 
 export interface OperatingAttentionReportV1 {
   schemaVersion: 1;

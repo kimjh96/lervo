@@ -1,3 +1,4 @@
+import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryEntryProblem,
@@ -32,6 +33,8 @@ export type AgentMemoryEvidenceCheck = (
 export type AgentMemoryErrorCode =
   | "agent_memory_invalid"
   | "agent_memory_wait_retired"
+  /** Work records say who does what now (ADR-0700); an old commitment moves, and none is added. */
+  | "agent_memory_commitment_retired"
   /** Named evidence that does not exist. */
   | "agent_memory_evidence_missing"
   /** Evidence a check could not finish; the entry waits for a check that can. */
@@ -125,6 +128,16 @@ function sameEntry(stored: AgentMemoryEntry, entry: AgentMemoryEntry, keepsHold:
   return canonicalJson(left) === canonicalJson(right);
 }
 
+/** From here every process refuses to write a commitment (ADR-0700, "Moving old records"). */
+function workRecordsWritten(storage: KnowledgeStoreStorage): boolean {
+  return (storage.writableEventSchemaVersion ?? 1) >= workRecordEventSchemaVersion;
+}
+
+/** What Lervo read out of a turn never ends a commitment: that is the agent's own word. */
+function readFromTurn(entry: AgentMemoryEntry): boolean {
+  return entry.source.origin === "turn_capture" || entry.source.origin === "observed";
+}
+
 /**
  * Records `entry` as the current version of its agent's item on its subject. The same agent and
  * subject is one item, so a later entry merges into it, and the earlier one stays in history. A
@@ -145,6 +158,11 @@ export async function recordAgentMemory(
   const { entry } = input;
   const problem = agentMemoryEntryProblem(entry);
   if (problem !== null) throw new AgentMemoryError("agent_memory_invalid", problem);
+  if (entry.kind === "commitment" && workRecordsWritten(storage))
+    throw new AgentMemoryError(
+      "agent_memory_commitment_retired",
+      "A commitment is a work record now; nothing was recorded.",
+    );
   const itemId = agentMemoryEntryItemId(entry);
   const before = readKnowledgeStore(storage).items.get(itemId);
   const earlier =
@@ -169,7 +187,7 @@ export async function recordAgentMemory(
       stored !== null &&
       stored.kind === "commitment" &&
       (stored.dormant ?? null) === null &&
-      (entry.kind === "decision" || entry.kind === "feedback")
+      (entry.kind === "decision" || entry.kind === "feedback" || readFromTurn(entry))
     )
       throw new AgentMemoryError(
         "agent_memory_commitment_open",

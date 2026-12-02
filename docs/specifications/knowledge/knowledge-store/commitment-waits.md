@@ -7,7 +7,7 @@ As of: 2026-12-02
 
 ## A commitment captured after its turn
 
-It wakes no one. It stays stored, and its agent's session start shows it.
+No new one is captured. A stored one wakes no one and stays stored; the move makes it a plan item nobody works on, marked as a guess.
 
 ## A wait
 
@@ -23,4 +23,4 @@ CLI 0.80.0 could end a commitment with a `decision` whose text is `Withdrawn: no
 
 ## Verification
 
-An agent that holds open commitments ends its turn every time, through the real hook, and no stored commitment changes. Every event of CLI 0.80.0 is refused by name, from `--waits-on` and from capture.
+An agent that holds open commitments ends its turn every time, through the real hook, and no stored commitment changes. Every event of CLI 0.80.0 is refused by name, from `--waits-on`.

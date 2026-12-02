@@ -1,6 +1,6 @@
 // A conversation an agent starts for work of its own (Lervo ADE rooms, "How an agent starts a
-// conversation"). The worktree and the lead's launch are prepared here; the session opens when the
-// agent's turn ends, from the delivery the core makes of the pending start.
+// conversation"). The worktree and the lead's launch are prepared here, and the lead is given the
+// work as a record (ADR-0700); its call opens the session when the agent's turn ends.
 import { CommandFailure } from "./command-error-output.js";
 import {
   conversationsStartedBy,
@@ -13,6 +13,7 @@ import {
   type WorkspaceStartOptions,
 } from "./workspace-launch-service.js";
 import { titleFor, type WorkspaceStartResult } from "./workspace-start.js";
+import { givesWorkThere, type GiveWork } from "./workspace-start-work.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -24,9 +25,15 @@ const HOUR_MS = 60 * 60 * 1000;
 const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 
 export async function startAgentConversation(
-  options: WorkspaceStartOptions & { readonly startedBy: string; readonly lead?: string },
+  options: WorkspaceStartOptions & {
+    readonly startedBy: string;
+    readonly lead?: string;
+    /** When the work is finished, as its record says. */
+    readonly doneWhen: string;
+  },
   environment: NodeJS.ProcessEnv = process.env,
   now = new Date(),
+  gives: typeof givesWorkThere = givesWorkThere,
 ): Promise<WorkspaceStartResult> {
   if (environment.LERVO_AGENT_ID !== options.startedBy)
     throw new CommandFailure(
@@ -48,7 +55,13 @@ export async function startAgentConversation(
     options.startedBy,
   );
   const lead = options.lead ?? options.startedBy;
-  const { lead: _lead, ...start } = options;
+  const { lead: _lead, doneWhen, ...start } = options;
+  const title = titleFor(options.title ?? options.instruction);
+  // Refused before anything is prepared: a conversation nobody is called for would only wait.
+  const give: GiveWork = await gives(
+    { repository: options.repository, agentId: lead, title, doneWhen, now },
+    environment,
+  );
   // A conversation an agent starts from another is that conversation's sub-conversation: it nests
   // under it, and its reports to the starter go there (ADR-0666).
   const parent = environment.LERVO_CONVERSATION_ID;
@@ -58,18 +71,14 @@ export async function startAgentConversation(
     ...(parent !== undefined && WORKSPACE_ID.test(parent) ? { parent } : {}),
     ...(own?.questions === true ? { questions: true } : {}),
   });
-  const title = titleFor(options.title ?? options.instruction);
-  await recordPendingStart(
-    pendingStartsPath(environment),
-    {
-      workspaceId: result.workspaceId,
-      agentId: lead,
-      ...(lead === options.startedBy ? {} : { startedBy: options.startedBy }),
-      title,
-      text: options.instruction,
-      preparedAt: now.toISOString(),
-    },
-    now,
-  );
+  // The first turn is there before the record that calls its lead.
+  await recordPendingStart(pendingStartsPath(environment), {
+    workspaceId: result.workspaceId,
+    agentId: lead,
+    title,
+    text: options.instruction,
+    preparedAt: now.toISOString(),
+  });
+  await give(result.workspaceId);
   return result;
 }

@@ -76,7 +76,7 @@ export function parseConversationMode(value: unknown): HostedConversationMode | 
   throw new CommandFailure("launch_intent_invalid", "The mode must be native or cli.");
 }
 
-async function registeredRepository(projectId: string) {
+export async function registeredRepository(projectId: string) {
   return resolveRegisteredRepository({ registryPath: defaultRepositoryRegistryPath(), projectId });
 }
 

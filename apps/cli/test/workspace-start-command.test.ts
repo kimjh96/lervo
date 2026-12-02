@@ -15,11 +15,8 @@ import { listRepositories, listWorkspaces } from "../src/workspace-list-service.
 import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
-import { changeSends } from "../src/room-send-store.js";
-import { roomSendsDirectory } from "../src/room-sends.js";
-import { pendingStartsOf, pendingStartsPath } from "../src/room-starts.js";
-import { sendToConversation } from "../src/workspace-agent-send.js";
-import { startAgentConversation } from "../src/workspace-agent-start.js";
+import { pendingStart, pendingStartsPath } from "../src/room-starts.js";
+import { startAgentConversation as startConversation } from "../src/workspace-agent-start.js";
 import { roomBlock } from "../src/room-context.js";
 import {
   hostedLaunchRecordsPath,
@@ -29,6 +26,18 @@ import {
 } from "../src/hosted-launch-records.js";
 
 const execute = promisify(execFile);
+
+/** Starts a conversation whose work is given without a record; `workspace-start-work` tests that. */
+const startAgentConversation = (
+  options: Omit<Parameters<typeof startConversation>[0], "doneWhen">,
+  environment: NodeJS.ProcessEnv,
+) =>
+  startConversation(
+    { ...options, doneWhen: "It is done." },
+    environment,
+    new Date(),
+    async () => async () => undefined,
+  );
 const roots: string[] = [];
 const instruction = "Add a health check endpoint\nReturn 200 with the build version.";
 
@@ -539,7 +548,8 @@ describe("agents joining a conversation", () => {
     expect(block).toContain(
       `you are ${lead.displayName}, the Developer, in this conversation with ${researcher.displayName} (Researcher)`,
     );
-    expect(block).toContain("write @Name in your reply");
+    expect(block).toContain("`lervo work assign --to <agent ID>");
+    expect(block).toContain("A name in text calls nobody.");
     expect(block).toContain("joins this conversation and works in its own worktree");
     expect(block).not.toContain("cannot change files");
     const member = await roomBlock(joined.sessionId);
@@ -553,7 +563,7 @@ describe("agents joining a conversation", () => {
     expect(member).toContain(`${lead.displayName} (Developer, ${lead.agentId})`);
     // Every agent learns when to open a sub-conversation, and how to hand one to a teammate.
     expect(member).toContain("Open a sub-conversation of this one for a long, separate stream");
-    expect(member).toContain("add `--lead <agent ID>` to hand it to the teammate whose work it is");
+    expect(member).toContain("add `--lead <agent ID>` to give it to the teammate whose work it is");
     expect(member).toContain("Never message another session through a provider's own tools");
     expect(await roomBlock("00000000-0000-4000-8000-000000000000")).toBeNull();
 
@@ -691,9 +701,8 @@ describe("conversations an agent starts", () => {
       },
       { ...process.env, LERVO_AGENT_ID: ciel.agentId },
     );
-    expect(await pendingStartsOf(pendingStartsPath(), ciel.agentId)).toMatchObject([
-      { workspaceId: started.workspaceId, title: "Fix retry budget", text: instruction },
-    ]);
+    const waits = () => pendingStart(pendingStartsPath(), started.workspaceId, ciel.agentId);
+    expect(await waits()).toMatchObject({ title: "Fix retry budget", text: instruction });
     const listed = (await listWorkspaces()).workspaces.find(
       (workspace) => workspace.workspaceId === started.workspaceId,
     );
@@ -720,7 +729,7 @@ describe("conversations an agent starts", () => {
     expect(opened.launch.initialInput).toBe(
       "[Lervo room] From Ciel (Developer):\nFix the retry budget.",
     );
-    expect(await pendingStartsOf(pendingStartsPath(), ciel.agentId)).toEqual([]);
+    expect(await waits()).toBeNull();
     expect((await openRanWorkspace(started.workspaceId)).sessionId).toBe(started.sessionId);
   });
 
@@ -747,10 +756,8 @@ describe("conversations an agent starts", () => {
       },
       as,
     );
-    // Bora's turn delivers it; Machining leads it.
-    expect(await pendingStartsOf(pendingStartsPath(), bora.agentId)).toMatchObject([
-      { workspaceId: started.workspaceId, agentId: machining.agentId, startedBy: bora.agentId },
-    ]);
+    const waits = () => pendingStart(pendingStartsPath(), started.workspaceId, machining.agentId);
+    expect(await waits()).toMatchObject({ text: instruction });
     const listed = (await listWorkspaces()).workspaces.find(
       (workspace) => workspace.workspaceId === started.workspaceId,
     );
@@ -762,70 +769,8 @@ describe("conversations an agent starts", () => {
     });
     expect(opened).toMatchObject({ lead: true, sessionId: started.sessionId });
     expect(opened.launch.arguments).not.toContain("dontAsk");
-    expect(await pendingStartsOf(pendingStartsPath(), bora.agentId)).toEqual([]);
+    expect(await waits()).toBeNull();
 
-    // Work for that conversation goes there, to Machining, when Bora's turn ends.
-    const queued = await sendToConversation(
-      { workspaceId: started.workspaceId, from: bora.agentId, text: "Then start step 2." },
-      as,
-    );
-    expect(queued).toMatchObject({ status: "queued", agentId: machining.agentId });
-    const recorded = (sentBy: string) =>
-      changeSends(roomSendsDirectory(), Date.now(), async (index, files) => ({
-        index,
-        result: await Promise.all(
-          index.entries
-            .filter((entry) => entry.sentBy === sentBy)
-            .map((entry) => files.message(entry.sendId)),
-        ),
-      }));
-    expect(await recorded(bora.agentId)).toMatchObject([
-      {
-        workspaceId: started.workspaceId,
-        sessionId: started.sessionId,
-        text: "Then start step 2.",
-      },
-    ]);
-    // The lead sends to its own conversation only from another conversation's session (ADR-0670).
-    const asMachining = { ...process.env, LERVO_AGENT_ID: machining.agentId };
-    // No conversation, its own, or one it holds no session in cannot show another session.
-    for (const conversation of [undefined, "", started.workspaceId, "wsp_unknown"])
-      await expect(
-        sendToConversation(
-          { workspaceId: started.workspaceId, from: machining.agentId, text: "Hi." },
-          { ...asMachining, LERVO_CONVERSATION_ID: conversation },
-        ),
-      ).rejects.toMatchObject({ code: "send_target_self" });
-    // A sub-conversation Machining starts from there relates to it as ADR-0666 records.
-    const inStarted = { ...asMachining, LERVO_CONVERSATION_ID: started.workspaceId };
-    const sub = await startAgentConversation(
-      { instruction, repository: app.projectId, startedBy: machining.agentId, title: "Verifier" },
-      inStarted,
-    );
-    const inSub = { ...asMachining, LERVO_CONVERSATION_ID: sub.workspaceId };
-    const down = { workspaceId: sub.workspaceId, from: machining.agentId, text: "Go on." };
-    const up = { workspaceId: started.workspaceId, from: machining.agentId, text: "Done." };
-    expect(await sendToConversation(down, inStarted)).toMatchObject({ status: "queued" });
-    expect(await sendToConversation(up, inSub)).toMatchObject({ status: "queued" });
-    expect(await sendToConversation(down, inStarted)).toMatchObject({ status: "queued" });
-    expect(
-      (await recorded(machining.agentId)).map((send) => [send?.workspaceId, send?.from?.relation]),
-    ).toEqual([
-      [sub.workspaceId, "parent"],
-      [started.workspaceId, "sub"],
-      [sub.workspaceId, "parent"],
-    ]);
-    // A fourth send in a row is no longer refused (ADR-0698).
-    expect(await sendToConversation(up, inSub)).toMatchObject({
-      status: "queued",
-      workspaceId: started.workspaceId,
-    });
-    await expect(
-      sendToConversation(
-        { workspaceId: started.workspaceId, from: bora.agentId, text: "Hi." },
-        { ...process.env, LERVO_AGENT_ID: machining.agentId },
-      ),
-    ).rejects.toMatchObject({ code: "agent_not_caller" });
     // A lead whose session ran and stopped resumes as the conversation's own session to receive it.
     await providerRanWorkspace(started.workspaceId);
     const resumed = await joinWorkspaceRoom({

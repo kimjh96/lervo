@@ -78,8 +78,8 @@ export const CLAUDE_HOSTED_PERMISSION_MODE = "bypassPermissions";
  * A read-access session (Lervo ADE rooms, "Participants and their sessions"): Claude Code refuses
  * every tool these rules do not allow, so the session reads, searches, and answers but changes
  * nothing in the worktree. Git and Lervo run only their reading commands, and Lervo's
- * `workspace start` and `workspace send`, which change no file here: work that needs changes goes to
- * a conversation the agent, or the teammate it hands the work to, leads (ADR-0657).
+ * `workspace start` and `work`, which change no file here: work that needs changes is given to a
+ * teammate (ADR-0657, ADR-0700).
  */
 export const CLAUDE_READ_ACCESS_ARGUMENTS = [
   "--permission-mode",
@@ -99,7 +99,7 @@ export const CLAUDE_READ_ACCESS_ARGUMENTS = [
     "Bash(lervo knowledge query *)",
     "Bash(lervo workstream current *)",
     "Bash(lervo workspace start *)",
-    "Bash(lervo workspace send *)",
+    "Bash(lervo work *)",
   ].join(","),
 ] as const;
 

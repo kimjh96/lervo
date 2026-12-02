@@ -18,7 +18,7 @@
     },
     {
       "path": "apps/cli/src/terminal-hook-launcher.mjs",
-      "contentHash": "sha256:5d0b5a0c2c8418ef7bd58e5f8d4202b60cce1e4125e34d7ade74d39fddeb7f0d",
+      "contentHash": "sha256:11829de82f8499f305eaa6ca6677937999eeadff15756ba3aa9883af2d1892b4",
       "responsibility": "Standalone terminal hook launcher: verify and load the runtime, delegate, or ask the context server",
       "rationale": "Repositories commit this file alone as .lervo/generated/terminal-hooks/runtime-v2.mjs and run it before any runtime exists, so it cannot import sibling modules; its verification, delegation, socket client for each served hook event, launch relay, the offer outcome it leaves the runtime, the cached-base answer it prints when the server cannot take a prompt (ADR-0645), and the claim it decides in process when no server takes it (ADR-0652) share the store checks and must ship as one file.",
       "disposition": "cohesive"
@@ -53,7 +53,7 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:b38a2cc8a6036445c1352d3e67a5ecf8e83068bd9909152d91588e085d5f5838",
+      "contentHash": "sha256:5bcc17d9f2f18d142d8829e16123df90ad334802766cdcf891059ff49d0d52fe",
       "responsibility": "Decoding Claude Code's stream-json conversation",
       "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, and usage live in linked modules. What it adds for receipts is the text of a repeated message, taken once.",
       "disposition": "cohesive"
@@ -74,7 +74,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:2f10f83f25784255a6fbcd1e3cb9774d34b9219907e69a5854dc5d05babff07c",
+      "contentHash": "sha256:d5906664e945db6254ab6641d49315d7dc97c2232be9454e2f33515e24e95289",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:bdf99a588dd327b795fe360881ea169c07d338d9c61b5bc29b0b386a9ce2f712",
+      "contentHash": "sha256:e8e94d8833ce275fcf59aba05c656516ea179c3d0782971eca3fb8c38f4b2bef",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"

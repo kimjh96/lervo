@@ -6,9 +6,11 @@
 
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::Arc;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::sync::Mutex;
 
 const READ_BYTES: usize = 64 * 1024;
 
@@ -45,10 +47,26 @@ pub struct Exit {
     pub code: Option<i32>,
 }
 
+/// The process's standard input, for whoever must write without the process itself, such as a
+/// stop. Writes never mix: each is whole before the next starts.
+#[derive(Clone)]
+pub struct StreamInput(Arc<Mutex<Option<ChildStdin>>>);
+
+impl StreamInput {
+    /// Writes to standard input.
+    pub async fn write(&self, bytes: &[u8]) -> Result<(), StreamError> {
+        let mut stdin = self.0.lock().await;
+        let stdin = stdin.as_mut().ok_or(StreamError::InputClosed)?;
+        stdin.write_all(bytes).await?;
+        stdin.flush().await?;
+        Ok(())
+    }
+}
+
 /// A running provider process.
 pub struct StreamProcess {
     child: Child,
-    stdin: Option<ChildStdin>,
+    stdin: StreamInput,
     stdout: ChildStdout,
     buffer: Vec<u8>,
 }
@@ -81,7 +99,7 @@ impl StreamProcess {
             .kill_on_drop(true)
             .spawn()
             .map_err(StreamError::Spawn)?;
-        let stdin = child.stdin.take();
+        let stdin = StreamInput(Arc::new(Mutex::new(child.stdin.take())));
         let stdout = child.stdout.take().ok_or(StreamError::InputClosed)?;
         Ok(Self {
             child,
@@ -99,15 +117,17 @@ impl StreamProcess {
 
     /// Writes to standard input.
     pub async fn input(&mut self, bytes: &[u8]) -> Result<(), StreamError> {
-        let stdin = self.stdin.as_mut().ok_or(StreamError::InputClosed)?;
-        stdin.write_all(bytes).await?;
-        stdin.flush().await?;
-        Ok(())
+        self.stdin.write(bytes).await
+    }
+
+    /// The standard input, to write to beside the process.
+    pub fn writer(&self) -> StreamInput {
+        self.stdin.clone()
     }
 
     /// Closes standard input, which tells the provider that no more input follows.
-    pub fn close_input(&mut self) {
-        self.stdin = None;
+    pub async fn close_input(&mut self) {
+        *self.stdin.0.lock().await = None;
     }
 
     /// Asks the process to end, with SIGTERM on Unix, so it can run its own shutdown, such as a

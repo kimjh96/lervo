@@ -40,7 +40,7 @@ const agentId = `agt_${"a".repeat(24)}`;
 const other = `agt_${"b".repeat(24)}`;
 const verified: AgentMemoryEvidenceCheck = async () => ({ verdict: "verified" });
 
-async function project(writer: 20 | 21 = 21): Promise<ProjectStorage> {
+async function project(writer: 20 | 21 | 22 = 21): Promise<ProjectStorage> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-agent-memory-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_agent_memory01" }));
@@ -232,6 +232,24 @@ describe("agent memory in the knowledge store (ADR-0693)", () => {
       message: expect.stringContaining("network"),
     });
     expect(readKnowledgeStore(storage).version).toBe(0);
+  });
+
+  it("takes no new commitment once work records are written, and keeps the old one", async () => {
+    const before = await project();
+    await recordAgentMemory(before, { entry: entry(), checkEvidence: verified });
+    const storage: ProjectStorage = { ...before, writableEventSchemaVersion: 22 };
+    for (const refused of [
+      entry({ subject: "another" }),
+      entry({ text: "The same subject, promised again." }),
+    ])
+      await expect(
+        recordAgentMemory(storage, { entry: refused, checkEvidence: verified }),
+      ).rejects.toMatchObject({ code: "agent_memory_commitment_retired" });
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.text).toBe(entry().text);
+    // What the agent says it finished is still its word, and a memory of its own.
+    expect(
+      await recordAgentMemory(storage, { entry: result("Done."), checkEvidence: verified }),
+    ).toMatchObject({ outcome: "recorded" });
   });
 
   it("writes no memory before the repository's writer selects schema 21", async () => {

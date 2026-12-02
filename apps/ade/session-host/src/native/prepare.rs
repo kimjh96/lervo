@@ -10,12 +10,11 @@ use lervo_session_core::transcript::{Input, Transcript};
 use lervo_session_protocol::Identifier;
 use lervo_session_store::{StoreError, retention};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
-use tokio::sync::mpsc;
 
-use super::{ExitReport, FirstTurn, Native};
+use super::{Brake, ExitReport, FirstTurn, Native, Outage};
 use crate::index::Index;
 use crate::rebuild;
-use crate::rooms::RoomWork;
+use crate::rooms::Room;
 use crate::session::{Fanout, SessionHandle, StatusSink};
 
 /// Bytes of sealed segments one session keeps in memory.
@@ -99,16 +98,18 @@ pub(crate) fn prepare<D: StreamDecoder>(
 }
 
 impl<D: StreamDecoder> Prepared<D> {
-    /// Starts the session's actor and returns its handle. `deliveries` takes the turns its
+    /// Starts the session's actor and returns its handle. `room` takes the turns its
     /// mentions set off; `initial_delivery` names the delivery its first instruction performs.
     pub(crate) fn start(
         self,
         watchers: StatusSink,
         on_exit: ExitReport,
-        deliveries: mpsc::UnboundedSender<RoomWork>,
+        room: Room,
         initial_delivery: Option<String>,
     ) -> SessionHandle {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Native, self.channel);
+        let brake = Brake::new(self.process.writer());
+        let handle = handle.with_brake(brake.clone());
         let actor = Native {
             fanout: Fanout::new(self.session, ended, watchers),
             initial_input: self.initial_input,
@@ -118,11 +119,12 @@ impl<D: StreamDecoder> Prepared<D> {
             index: self.index,
             decoder: self.decoder,
             on_exit: Some(on_exit),
-            deliveries,
+            room,
+            brake,
             initial_delivery,
             in_turn: false,
             waiting: VecDeque::new(),
-            retry: None,
+            outage: Outage::default(),
             first_turn: FirstTurn::default(),
         };
         tokio::spawn(actor.run(self.process, commands));

@@ -24,7 +24,7 @@ export function hiringGuidance(
   const providerFlag =
     provider !== undefined && PROVIDERS.has(provider) ? ` --provider ${provider}` : "";
   return [
-    `When the work needs a teammate the team lacks, hire one: run \`lervo role list --json\`, then \`lervo agent hire --role <role ID> --name <nickname>${providerFlag} --write --json\`. Name each hire like a person, such as Bora or Haru, never by its specialty: the specialty is its role, and the name is how the team mentions it.`,
+    `When the work needs a teammate the team lacks, hire one: run \`lervo role list --json\`, then \`lervo agent hire --role <role ID> --name <nickname>${providerFlag} --write --json\`. Name each hire like a person, such as Bora or Haru, never by its specialty: the specialty is its role, and the name is how the team knows it.`,
     grantsRequestType(contract, ORGANIZATION_REQUEST_TYPE)
       ? 'When no role fits the specialty, add a project role from the closest template first: `lervo role add --name "<specialty>" --description "<what it owns and decides>" --from <template role ID> --write --json`, then hire with the role ID it answers. A teammate whose specialty moves runs `lervo agent role --agent <agent ID> --role <role ID> --revision <n> --write`.'
       : "When no role fits the specialty, ask the product owner to add one; your role cannot add roles.",

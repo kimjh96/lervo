@@ -15,8 +15,16 @@ export {
   readWorkLedger,
   recordWorkCalled,
   WORK_LEDGER_EVENT_TYPES,
+  WorkLedgerRead,
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
+export {
+  moveOldRecords,
+  oldOwedAnswers,
+  readOldCommitments,
+  WorkAdoptionError,
+  type OldSource,
+} from "./work-record-adoption.js";
 export { earlierResultCommits, readWorkHistory } from "./work-record-history.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
 export {

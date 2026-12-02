@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_67c23b4770792af9134bf2af"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Move old commitments, owed answers and held messages into work records when the core starts, without starting a turn, and stop recording work the AI only guessed"

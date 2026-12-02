@@ -292,7 +292,7 @@ A decision that takes longer than 12 seconds, or than 45 seconds after the hook 
 
 ## Branch claims
 
-Path claims cover only uncommitted paths ([ADR-0679](../../../decisions/execution/orchestration/0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md)), so nothing claimed a branch. On 2026-12-01 Noel's session in one conversation ran `git switch --detach origin/lervo/agent-memory-design`, committed, and pushed `2b077161b` to pull request 865's branch, while Noel's session in the conversation that owned the pull request still had that branch checked out ([turns that waited](ade-rooms/turns-that-waited.md), "Finding: a second session pushed to PR 865"). A force push from the owning conversation would then have dropped the commit. The claim hook therefore claims a branch, too.
+Path claims cover only uncommitted paths ([ADR-0679](../../../decisions/execution/orchestration/0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md)), so nothing claimed a branch. On 2026-12-01 Noel's session in one conversation ran `git switch --detach origin/lervo/agent-memory-design`, committed, and pushed `2b077161b` to pull request 865's branch, while Noel's session in the conversation that owned the pull request still had that branch checked out. A force push from the owning conversation would then have dropped the commit. The claim hook therefore claims a branch, too.
 
 ### What claims a branch
 

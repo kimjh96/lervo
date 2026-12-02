@@ -31,6 +31,10 @@ const DOING: readonly (readonly [name: string, activity: string, group: string])
 interface Scene {
   readonly agents: number;
   readonly background?: number;
+  /** How many of the first agents wait on the owner instead of working. */
+  readonly waiting?: number;
+  /** The words of each task in the background. */
+  readonly command?: string;
   /** The second agent does something else. */
   readonly changed?: boolean;
 }
@@ -38,27 +42,28 @@ interface Scene {
 function lineOf(scene: Scene): LineAgent[] {
   return DOING.slice(0, scene.agents).map(([name, activity, group], index) => {
     const changes = scene.changed === true && index === 1;
+    const waits = index < (scene.waiting ?? 0);
     return {
       agentId: `agt_${name}`,
       name,
       lead: index === 0,
-      needsYou: false,
-      retrying: group === "Retrying",
-      activity: changes ? "Bash is running" : activity,
-      group: changes ? "Bash" : group,
+      needsYou: waits,
+      retrying: !waits && group === "Retrying",
+      activity: waits ? "Needs you" : changes ? "Bash is running" : activity,
+      group: waits ? "Needs you" : changes ? "Bash" : group,
       startedAtMs: null,
     };
   });
 }
 
-function backgroundOf(count: number) {
+function backgroundOf(count: number, command: string) {
   return backgroundLineOf(
     ["Ivy", "Jo", "Kit"].slice(0, count).map((name) => ({
       agentId: `agt_${name}`,
       name,
       working: false,
       background: {
-        tasks: [{ id: `task_${name}`, kind: "command", description: "A command", startedAtMs: 1 }],
+        tasks: [{ id: `task_${name}`, kind: "command", description: command, startedAtMs: 1 }],
       },
     })),
   );
@@ -71,7 +76,7 @@ const root = createRoot(document.getElementById("root")!);
 /** Shows a scene at once, as a new report from the session host would. */
 function show(scene: Scene): void {
   const agents = lineOf(scene);
-  const background = backgroundOf(scene.background ?? 0);
+  const background = backgroundOf(scene.background ?? 0, scene.command ?? "A command");
   const shape = lineShapeOf(agents, background !== null);
   flushSync(() => {
     root.render(

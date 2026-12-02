@@ -1,7 +1,6 @@
 // The one writer at a time of a small private file that several processes read whole and write
-// back: the pending sends (ADR-0670) and the hosted launch records. `lervo workspace send`, the
-// core link, and each launch run in different processes; without the lock, two overlapping writes
-// lose one of them, such as a send still waiting for delivery or a member's launch record.
+// back, such as the hosted launch records. The core link and each launch run in different processes;
+// without the lock, two overlapping writes lose one of them, such as a member's launch record.
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 /**

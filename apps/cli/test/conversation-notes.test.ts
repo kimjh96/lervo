@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
+import { finishWork, ownerWrote, type WorkAgent } from "@lervo/repository-knowledge";
+import { moveWork } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { contextProjection } from "../src/agent-context-promotion.js";
@@ -10,9 +12,7 @@ import { NOTE_CHARACTERS } from "../src/conversation-note-text.js";
 import { noteSummary, writeConversationNote } from "../src/conversation-notes.js";
 import { learnedEntries } from "../src/core-link-agent-context.js";
 import { recalledNotes } from "../src/room-context.js";
-import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { runCli } from "../src/main.js";
-import { appendRoomEvents, mentionIdOf, roomEventId, type RoomEvent } from "../src/room-events.js";
 import { listAgents } from "@lervo/agent-workforce";
 
 const roots: string[] = [];
@@ -67,31 +67,42 @@ async function project(schemaVersion: number) {
   return { root, ciel: await hire(), elio: await hire() };
 }
 
-/** Elio's mention of Ciel and its delivery, as the room records them. */
-function receiptEvents(ciel: string, elio: string): [RoomEvent, RoomEvent] {
-  const mentionId = mentionIdOf("dlv_1");
-  const occurredAt = new Date(Date.now() - 60_000).toISOString();
-  return [
-    {
-      type: "room.mention.recorded",
-      payload: {
-        workspaceId: WORKSPACE,
-        mentionId,
-        fromAgentId: elio,
-        toAgentId: ciel,
-        depth: 1,
-        occurredAt,
-      },
-    },
-    {
-      type: "room.mention.delivered",
-      payload: {
-        mentionId,
-        providerSessionDigest: providerSessionDigest("claude", "s-ciel"),
-        occurredAt,
-      },
-    },
-  ];
+const ITEM = `pli_${"1".repeat(24)}`;
+const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+
+/** The owner writes to the agent, and the agent gives the result. */
+async function result(root: string, agentId: string): Promise<void> {
+  const agent: WorkAgent = { kind: "agent", agentId, workspaceId: WORKSPACE };
+  const storage = await openProjectStorage(root);
+  try {
+    const made = moveWork(
+      storage,
+      (ledger) =>
+        ownerWrote(ledger, {
+          agent,
+          itemId: ITEM,
+          title: "The owner's message",
+          startsTurn: true,
+          now: at(-2),
+        }),
+      { now: at(-2) },
+    );
+    const done = moveWork(
+      storage,
+      (ledger) =>
+        finishWork(ledger, {
+          itemId: ITEM,
+          by: agent,
+          turnItemId: ITEM,
+          result: { commit: null, branch: null, verdict: null, messageDigest: null },
+          now: at(-1),
+        }),
+      { now: at(-1) },
+    );
+    expect([made.ok, done.ok]).toEqual([true, true]);
+  } finally {
+    await storage.close();
+  }
 }
 
 describe("an agent's conversation note", () => {
@@ -124,26 +135,21 @@ describe("an agent's conversation note", () => {
     expect(noteSummary("```\nonly code\n```\n> and a quote")).toBe("");
   });
 
-  it("records the agent's note its receipt attests, at schema 16", async () => {
-    const { root, ciel, elio } = await project(16);
-    const events = receiptEvents(ciel, elio);
-    const storage = await openProjectStorage(root);
-    try {
-      appendRoomEvents(storage, events);
-    } finally {
-      await storage.close();
-    }
+  it("records the note of the agent that gave the result, which attests it", async () => {
+    const { root, ciel, elio } = await project(22);
+    await result(root, ciel);
     const note = {
       repositoryRoot: root,
       agentId: ciel,
       workspaceId: WORKSPACE,
-      mentionId: mentionIdOf("dlv_1"),
-      receiptEventId: roomEventId(events[1]),
+      itemId: ITEM,
       text: "Done: retries with a 2 s default.",
     };
     expect(await writeConversationNote({ ...note, text: "```\nonly code\n```" })).toBe("empty");
+    // Only the agent's own result attests its note.
+    expect(await writeConversationNote({ ...note, agentId: elio })).toBe("unavailable");
     expect(await writeConversationNote(note)).toBe("recorded");
-    // The same receipt attests no second note.
+    // The same result attests no second note.
     expect(await writeConversationNote(note)).toBe("unavailable");
     // Ciel's next session recalls it; Elio's profile and recall never see it.
     expect(recalledNotes(await learnedEntries(root, ciel))).toEqual([
@@ -161,18 +167,13 @@ describe("an agent's conversation note", () => {
     }
   });
 
-  it("records nothing below schema 16, or without its receipt", async () => {
-    const { root, ciel } = await project(15);
-    const note = {
-      repositoryRoot: root,
-      agentId: ciel,
-      workspaceId: WORKSPACE,
-      mentionId: mentionIdOf("dlv_1"),
-      receiptEventId: "evt_missingreceipt",
-      text: "Done.",
-    };
-    expect(await writeConversationNote(note)).toBe("inactive");
-    const current = await project(16);
+  it("records nothing where there are no work records, or no result of the agent", async () => {
+    const note = { workspaceId: WORKSPACE, itemId: ITEM, text: "Done." };
+    const before = await project(21);
+    expect(
+      await writeConversationNote({ ...note, repositoryRoot: before.root, agentId: before.ciel }),
+    ).toBe("inactive");
+    const current = await project(22);
     expect(
       await writeConversationNote({ ...note, repositoryRoot: current.root, agentId: current.ciel }),
     ).toBe("unavailable");

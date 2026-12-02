@@ -12,7 +12,6 @@ import {
 import {
   dropPendingStart,
   pendingStart,
-  pendingStartsOf,
   recordPendingStart,
   AGENT_STARTS_PER_HOUR,
   PENDING_START_LIMIT,
@@ -36,7 +35,12 @@ async function state(): Promise<{ environment: NodeJS.ProcessEnv; directory: str
   };
 }
 
-const options = { instruction: "Fix the retry budget.", repository: "prj_x", startedBy: agent };
+const options = {
+  instruction: "Fix the retry budget.",
+  repository: "prj_x",
+  startedBy: agent,
+  doneWhen: "The budget is fixed.",
+};
 
 describe("an agent starting a conversation", () => {
   it("starts only as the calling session's own agent", async () => {
@@ -76,56 +80,25 @@ describe("an agent starting a conversation", () => {
 });
 
 describe("pending starts", () => {
-  it("keeps each start until it opens, an hour at most, and the newest few", async () => {
+  it("keeps each start until it opens, however long that takes, and the newest of very many", async () => {
     const { directory } = await state();
     const path = join(directory, "room-starts.json");
-    const at = new Date("2026-11-27T12:00:00.000Z");
-    const start = (index: number, preparedAt = at) => ({
+    const start = (index: number) => ({
       workspaceId: `wsp_${index}`,
       agentId: agent,
       title: `Work ${index}`,
       text: `Do ${index}.`,
-      preparedAt: preparedAt.toISOString(),
+      preparedAt: "2026-01-01T12:00:00.000Z",
     });
-    await recordPendingStart(path, start(0), at);
-    await recordPendingStart(path, start(1), at);
-    expect(await pendingStartsOf(path, agent, at)).toHaveLength(2);
-    expect(await pendingStart(path, "wsp_1", agent, at)).toMatchObject({ title: "Work 1" });
-    await dropPendingStart(path, "wsp_1", agent, at);
-    expect((await pendingStartsOf(path, agent, at)).map((item) => item.workspaceId)).toEqual([
-      "wsp_0",
-    ]);
-    // An hour later the start is gone; past the limit the oldest are.
-    expect(await pendingStartsOf(path, agent, new Date(at.getTime() + 60 * 60_000))).toEqual([]);
-    for (let index = 2; index < PENDING_START_LIMIT + 4; index += 1)
-      await recordPendingStart(path, start(index), at);
-    const kept = await pendingStartsOf(path, agent, at);
-    expect(kept).toHaveLength(PENDING_START_LIMIT);
-    expect(kept[0]?.workspaceId).toBe("wsp_4");
-  });
-
-  it("belongs to the agent that made it, which may hand it to a teammate to lead", async () => {
-    const { directory } = await state();
-    const path = join(directory, "room-starts.json");
-    const at = new Date("2026-11-27T12:00:00.000Z");
-    const teammate = `agt_${"e".repeat(24)}`;
-    await recordPendingStart(
-      path,
-      {
-        workspaceId: "wsp_h",
-        agentId: teammate,
-        startedBy: agent,
-        title: "Port the verifier",
-        text: "Port it.",
-        preparedAt: at.toISOString(),
-      },
-      at,
-    );
-    // The starter's turn delivers it; the lead's session opens from it.
-    expect(await pendingStartsOf(path, agent, at)).toMatchObject([
-      { workspaceId: "wsp_h", agentId: teammate, startedBy: agent },
-    ]);
-    expect(await pendingStartsOf(path, teammate, at)).toEqual([]);
-    expect(await pendingStart(path, "wsp_h", teammate, at)).toMatchObject({ startedBy: agent });
+    await recordPendingStart(path, start(0));
+    await recordPendingStart(path, start(1));
+    expect(await pendingStart(path, "wsp_1", agent)).toMatchObject({ text: "Do 1." });
+    expect(await pendingStart(path, "wsp_1", `agt_${"e".repeat(24)}`)).toBeNull();
+    await dropPendingStart(path, "wsp_1", agent);
+    expect(await pendingStart(path, "wsp_1", agent)).toBeNull();
+    for (let index = 2; index < PENDING_START_LIMIT + 2; index += 1)
+      await recordPendingStart(path, start(index));
+    expect(await pendingStart(path, "wsp_0", agent)).toBeNull();
+    expect(await pendingStart(path, "wsp_2", agent)).not.toBeNull();
   });
 });

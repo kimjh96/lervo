@@ -28,14 +28,19 @@ pub fn list_change(changed: CoreChangedMessage) -> ListChange {
 /// A turn the core asks the session host to give another agent of the conversation. The
 /// session that decoded it fills in itself as the source.
 pub fn delivery(delivery: WireDelivery) -> Decoded {
-    Decoded::Delivery(RoomDelivery {
+    Decoded::Delivery(room_delivery(delivery))
+}
+
+/// A turn to give an agent. It names no source session yet.
+pub fn room_delivery(delivery: WireDelivery) -> RoomDelivery {
+    RoomDelivery {
         delivery_id: delivery.delivery_id.to_string(),
         workspace_id: delivery.workspace_id.to_string(),
         agent_id: delivery.agent_id.to_string(),
         session_id: delivery.session_id.map(|session| session.to_string()),
         source_session_id: None,
         text: delivery.text.to_string(),
-    })
+    }
 }
 
 pub fn decoded(event: DecodedEvent) -> Decoded {

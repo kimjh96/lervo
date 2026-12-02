@@ -7,8 +7,7 @@ import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { knowledgePublicationStep } from "./knowledge-publication-step.js";
-import { roomSendsStep } from "./room-sends-attention.js";
-import { exchangeHeldStep } from "./room-exchange-attention.js";
+import { workStep } from "./work-attention.js";
 
 const ATTENTION = "lervo application attention --json";
 
@@ -63,11 +62,6 @@ export function attributeOperatingAttention(
       actor = "resident freshness cycle";
       inspectCommand = "lervo knowledge freshness status";
       break;
-    // Lervo ADE rooms, "Bounds": held messages go out as the window slides or a decider resumes
-    // the loop; none waits on the owner.
-    case "room_exchange_held":
-      ({ actor, waitingSince, recommendation } = exchangeHeldStep(item));
-      break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
       actor = "knowledge resident";
@@ -103,7 +97,6 @@ export function attributeOperatingAttention(
       recommendation = `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`;
       break;
     case "git_index_lock_stale":
-    case "room_routing_unreadable":
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
@@ -136,11 +129,6 @@ export function attributeOperatingAttention(
       waitingSince = item.openedAt;
       recommendation = "Save the losing side to a backup branch and apply the configured side";
       break;
-    case "room_sends_held":
-    case "room_send_undeliverable":
-    case "room_sends_unreadable":
-      ({ actor, consequence, waitingSince, recommendation } = roomSendsStep(item));
-      break;
     // The resident retries a knowledge lifecycle issue within its delegation: the defaults hold.
     case "knowledge_lifecycle":
       break;
@@ -149,6 +137,12 @@ export function attributeOperatingAttention(
     case "conversations_unrecoverable":
     case "conversation_cleanup_degraded":
       ({ actor, consequence, waitingSince, recommendation } = conversationCleanupStep(item));
+      break;
+    // ADR-0700: what waits for the owner, and repositories where nobody is called.
+    case "work_for_owner":
+    case "work_records_unavailable":
+    case "work_records_unmoved":
+      ({ actor, consequence, waitingSince, recommendation, inspectCommand } = workStep(item));
       break;
     default: {
       // Every kind is handled above; a new kind fails to compile here until it names its owner.
@@ -272,7 +266,6 @@ function ownerStep(
     {
       kind:
         | "git_index_lock_stale"
-        | "room_routing_unreadable"
         | "agent_memory_unattributed"
         | "workspace_worktree_foreign"
         | "cli_resident_stale";
@@ -306,15 +299,6 @@ function ownerStep(
           recommendation: `Name the ${item.captures} uncaptured turns in the turn report; their memory is not recovered`,
           inspectCommand: ATTENTION,
         };
-  if (item.kind === "room_routing_unreadable")
-    return {
-      // The file set aside is the only record of what the room lost, so only the owner removes it.
-      actor: "owner",
-      consequence: "owner_host_file",
-      waitingSince: item.since,
-      recommendation: `Remove ${item.path} once you have looked`,
-      inspectCommand: ATTENTION,
-    };
   return item.kind === "git_index_lock_stale"
     ? {
         actor: "owner",

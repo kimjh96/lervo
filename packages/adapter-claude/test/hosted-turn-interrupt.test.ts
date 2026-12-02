@@ -54,6 +54,23 @@ describe("stopping a Claude Code turn", () => {
     });
   });
 
+  it("gives the bytes that stop any turn ahead, whether one runs or not", () => {
+    const line = {
+      type: "control_request",
+      request_id: "lervo_stop",
+      request: { subtype: "interrupt" },
+    };
+    for (const decoder of [new ClaudeHostedStreamDecoder(() => 5), inTurn()])
+      expect(JSON.parse(new TextDecoder().decode(decoder.stopInput()))).toEqual(line);
+    // The session host wrote them itself: the core hears of the stop, and the turn ends stopped.
+    const decoder = inTurn();
+    decoder.interrupt();
+    const [event] = decoder
+      .output(bytes([{ type: "result", subtype: "error_during_execution", is_error: true }]))
+      .filter((decoded) => decoded.kind === "item");
+    expect(event).toEqual(notice("turn_stopped"));
+  });
+
   it("ends a stopped streaming turn with the stopped notice, not a failure", () => {
     const decoder = inTurn();
     decoder.interrupt();
