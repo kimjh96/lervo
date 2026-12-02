@@ -691,7 +691,44 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
     const [candidate] = await listDurableInstructionCandidates(f.root);
     expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
-      messages: [{ messageId }],
+      messages: [{ messageId, via: "app" }],
+      sentences: [{ text: "Keep both hosts writable", label: "owner_words", message: 0 }],
+    });
+  });
+
+  // A submitted rule whose messages are past their seven days: a wrong number is worse than none.
+  it("names no message number when the owner's messages are no longer kept", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable.\n\nDo it for every repository.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", "Keep both hosts writable."),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      messageIds: [`msg_${"1".repeat(24)}`, `msg_${"2".repeat(24)}`],
+      now: new Date(),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    const source = await readRuleSource(f.root, candidate!.ruleId);
+    expect(source).toMatchObject({
+      messages: [{ messageId: null, via: "app" }],
       sentences: [{ text: "Keep both hosts writable", label: "owner_words", message: 0 }],
     });
   });

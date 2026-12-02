@@ -62,8 +62,9 @@ function formatRuleSource(source: RuleSource | null): string {
     const message = index === null ? undefined : source.messages[index];
     if (message === undefined) return "";
     const at = `${message.saidAt.slice(0, 16).replace("T", " ")}Z`;
+    if (message.via === "terminal") return ` (${at})`;
     return message.messageId === null
-      ? ` (confirmed at a terminal, ${at})`
+      ? ` (sent in the app, ${at}; the message itself is no longer kept)`
       : ` (sent in the app, ${at}, ${message.messageId})`;
   };
   const lines = source.sentences.map(({ text, label, message }) =>

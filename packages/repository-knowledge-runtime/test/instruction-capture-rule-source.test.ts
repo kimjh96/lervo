@@ -33,16 +33,19 @@ describe("who said each sentence of a rule", () => {
           precedingAgentTurn: null,
           messageId: null,
           saidAt: "2026-12-02T10:00:00.000Z",
-          sawReply: false,
+          via: "terminal",
         },
       ],
       quotes: [],
       now: new Date("2026-12-02T10:00:00.000Z"),
     });
-    expect((await readRuleSource(root, ruleId))?.sentences).toEqual([
-      { text: "Never push on Fridays", label: "confirmed_at_terminal", message: 0 },
-      { text: "Tell the team first", label: "checked_wording", message: null },
-    ]);
+    expect(await readRuleSource(root, ruleId)).toMatchObject({
+      messages: [{ messageId: null, via: "terminal" }],
+      sentences: [
+        { text: "Never push on Fridays", label: "confirmed_at_terminal", message: 0 },
+        { text: "Tell the team first", label: "checked_wording", message: null },
+      ],
+    });
   });
 
   it("names the rules whose owner's words were said after a time, and none it cannot compare", async () => {
@@ -59,7 +62,7 @@ describe("who said each sentence of a rule", () => {
           precedingAgentTurn: null,
           messageId: `msg_${"b".repeat(24)}`,
           saidAt: "2026-12-02T12:00:00.000Z",
-          sawReply: true,
+          via: "app",
         },
       ],
       quotes: [],

@@ -245,25 +245,25 @@ async function sourceTurns(
   now: Date,
 ): Promise<RuleSourceTurn[]> {
   const ids = capture.messageIds ?? (capture.messageId === undefined ? [] : [capture.messageId]);
+  const whole = {
+    turn: capture.ownerTurn,
+    precedingAgentTurn: capture.precedingAgentTurn,
+    saidAt: capture.enqueuedAt,
+  };
+  if (ids.length === 0) return [{ ...whole, via: "terminal", messageId: null }];
+  // One message is the queued text itself, so its number is right whether or not it is kept.
+  if (ids.length === 1) return [{ ...whole, via: "app", messageId: ids[0]! }];
   const kept = await Promise.all(ids.map((id) => findOwnerTurnByMessageId(root, id, now)));
-  if (ids.length > 1 && kept.every((turn) => turn !== null))
+  if (kept.every((turn) => turn !== null))
     return kept.map((turn) => ({
       turn: turn!.turn,
       precedingAgentTurn: turn!.precedingAgentTurn,
+      via: "app",
       messageId: turn!.messageId!,
       saidAt: turn!.recordedAt,
-      sawReply: true,
     }));
-  // One message, or messages no longer kept: the queued text with the newest number.
-  return [
-    {
-      turn: capture.ownerTurn,
-      precedingAgentTurn: capture.precedingAgentTurn,
-      messageId: ids.at(-1) ?? null,
-      saidAt: kept.at(-1)?.recordedAt ?? capture.enqueuedAt,
-      sawReply: ids.length > 0,
-    },
-  ];
+  // Messages past their seven days: from the app, and a wrong number is worse than none.
+  return [{ ...whole, via: "app", messageId: null }];
 }
 
 /**

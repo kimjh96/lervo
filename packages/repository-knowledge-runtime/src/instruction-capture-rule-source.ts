@@ -31,7 +31,9 @@ export type RuleSentenceLabel =
 
 /** A message of the owner's that a rule came from. */
 export interface RuleSourceMessage {
-  /** The app's number for it; null when the owner confirmed the rule at a terminal. */
+  /** Sent in the app, or a request a person confirmed at a terminal. */
+  via: "app" | "terminal";
+  /** The app's number for it; null at a terminal, or when the message is no longer kept. */
   messageId: string | null;
   /** When the owner said it, as the core kept it. */
   saidAt: string;
@@ -51,8 +53,6 @@ export interface RuleSource {
 export interface RuleSourceTurn extends RuleSourceMessage {
   turn: string;
   precedingAgentTurn: string | null;
-  /** Whether the owner saw the reply before it, as in the app. */
-  sawReply: boolean;
 }
 
 function label(
@@ -62,12 +62,13 @@ function label(
   const said = turns.findIndex((turn) => ownerSaid(turn.turn, sentence));
   if (said >= 0)
     return {
-      label: turns[said]!.messageId === null ? "confirmed_at_terminal" : "owner_words",
+      label: turns[said]!.via === "terminal" ? "confirmed_at_terminal" : "owner_words",
       message: said,
     };
   const proposed = turns.findIndex(
     (turn) =>
-      turn.sawReply &&
+      // In the app the owner sees the reply before answering it.
+      turn.via === "app" &&
       turn.precedingAgentTurn !== null &&
       ownerSaid(turn.precedingAgentTurn, sentence),
   );
@@ -97,7 +98,7 @@ export async function recordRuleSource(
     schemaVersion: 1,
     ruleId: input.ruleId,
     recordedAt: input.now.toISOString(),
-    messages: input.turns.map(({ messageId, saidAt }) => ({ messageId, saidAt })),
+    messages: input.turns.map(({ via, messageId, saidAt }) => ({ via, messageId, saidAt })),
     sentences,
     ownerWords: [...words],
   };

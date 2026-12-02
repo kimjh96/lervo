@@ -63,10 +63,10 @@ export async function resolveOwnerRuleSource(input: {
         turns: turns.map((turn) => ({
           turn: turn.turn,
           precedingAgentTurn: turn.precedingAgentTurn,
+          // Only messages sent in the app are kept as the owner's turns.
+          via: "app" as const,
           messageId: turn.messageId ?? null,
           saidAt: turn.recordedAt,
-          // A numbered message was answered in the app, where the owner sees the reply before it.
-          sawReply: turn.messageId !== undefined,
         })),
       },
     };
@@ -84,9 +84,9 @@ export async function resolveOwnerRuleSource(input: {
           {
             turn: input.request,
             precedingAgentTurn: null,
+            via: "terminal" as const,
             messageId: null,
             saidAt: input.now.toISOString(),
-            sawReply: false,
           },
         ],
       },
