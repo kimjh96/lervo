@@ -38,8 +38,8 @@ Event resume, the wake of a captured commitment's holder, and one session per ta
 ### `agent.commitment.woken`
 
 - **Required fields:** `agentId` (the holder), `itemId`, `contentHash` (the `sha256:` hash of the item version the wake is for), `deliveryId` (the room delivery that carries it), and `occurredAt`.
-- **Meaning:** a commitment Lervo captured from a turn after that turn's `Stop`, waiting on nothing, became its holder's next turn ([commitment waits](commitment-waits.md#a-commitment-captured-after-its-turn)). It is recorded before the delivery, once per item version: a look that finds a record for the version wakes no one.
-- **Failure meaning:** a record the event store cannot take wakes no one. It never waits in the gate's pending marker, which could record a wake that was never delivered. The `commitment_wake_unrecorded` attention item names the commitments, and the wake is tried again until the record can be written. A recorded wake that no session takes is retried under the same `deliveryId`, up to 8 attempts, each failure logged.
+- **Meaning:** a commitment Lervo captured from a turn after that turn's `Stop`, waiting on nothing, became its holder's next turn ([commitment waits](commitment-waits.md#a-commitment-captured-after-its-turn)). It is recorded after the delivery, once per item version: a look that finds a record for the version wakes no one.
+- **Failure meaning:** a record the event store cannot take after the delivery raises the `commitment_wake_unrecorded` attention item, which names the commitments, and is written again at each look until the store takes it. The resident never delivers that version again meanwhile; one that starts again before the record is written delivers it at most once more. A wake no session takes is retried under the same `deliveryId`; past 8 attempts it raises `commitment_delivery_failed` and is tried every 15 minutes, never dropped.
 - **Privacy:** identifiers, a content hash, and a time; never the commitment's subject or text.
 
 ### `room.mention.redirected`

@@ -21,6 +21,7 @@ import type { ProjectStorage } from "@lervo/project-storage";
 
 import { appendCommitmentEvents } from "./agent-commitment-events.js";
 import { noteCapturedWakeMiss } from "./captured-wake-attention.js";
+import { noteCommitmentDeliveryFailures } from "./commitment-delivery-attention.js";
 import type { CapturedWakeCheck, CapturedWakePorts } from "./captured-wake.js";
 import type { EventResumePorts } from "./event-resume.js";
 
@@ -109,6 +110,8 @@ export function residentCapturedWake(
     record: async (root, payload) =>
       appendCommitmentEvents(root, [{ type: "agent.commitment.woken", payload }]),
     noteMiss: noteCapturedWakeMiss,
+    noteDeliveryFailed: (root, itemIds, now) =>
+      noteCommitmentDeliveryFailures(root, "captured_wake", itemIds, now),
     watchQueue: (root, changed, failed) => {
       const watch = watchFiles([], changed, failed, [resolve(root, AGENT_MEMORY_QUEUE)]);
       if (watch.unwatched.length === 0) return () => watch.stop();

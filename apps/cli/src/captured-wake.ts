@@ -2,9 +2,13 @@
 // knowledge resident after a turn's `Stop`, so a commitment it finds with nothing to wait on reached
 // no gate. The core-link resident looks when a turn ends and whenever the capture queue changes;
 // each such commitment whose holder has no turn running becomes the holder's next turn, through
-// event resume's delivery, once per item version. The wake is recorded before it is delivered: a
-// record the store cannot take wakes no one, raises the owner's attention item, and is tried
-// again, so a wake is never skipped silently and never repeated.
+// event resume's delivery, once per item version. The wake is delivered first and recorded after,
+// as event resume does: a lost wake is the stall this prevents, and a repeated one is a turn the
+// gate makes harmless. A delivery no session takes is tried again under the same ID and, past the
+// bound, raises the owner's `commitment_delivery_failed` item while it keeps being tried. A record
+// the store cannot take raises `commitment_wake_unrecorded` and is written again; this process
+// never delivers that version again, and a resident that starts before the record is written
+// delivers it at most once more.
 import {
   readPrivateJsonFile,
   wakeKey,
@@ -35,7 +39,7 @@ export interface CapturedWakePorts {
   check(root: string, now: Date): Promise<CapturedWakeCheck>;
   /** Whether a turn of the agent runs now, as far as the room saw. */
   running(agentId: string): Promise<boolean>;
-  /** Records the wake in the event store, with no pending marker: one it cannot take is lost. */
+  /** Records a delivered wake in the event store; `unavailable` leaves it to be written again. */
   record(
     root: string,
     payload: AgentCommitmentWokenEventPayload,
@@ -51,6 +55,11 @@ export interface CapturedWakePorts {
     miss: { reason: CapturedWakeMiss; itemIds: readonly string[] } | null,
     now: Date,
   ): Promise<boolean>;
+  /**
+   * Keeps the owner's record of wakes past the delivery bound, removing it when `itemIds` is empty;
+   * false when it could not be written.
+   */
+  noteDeliveryFailed(root: string, itemIds: readonly string[], now: Date): Promise<boolean>;
   /**
    * Watches the repository's capture queue, or answers null when it cannot; `failed` once a watch
    * that was armed stops.
@@ -80,7 +89,7 @@ export function capturedWakeMessage(commitment: CapturedCommitment): string {
   );
 }
 
-/** A recorded wake waiting for its holder's session to take the line, under its recorded ID. */
+/** A wake waiting for its holder's session to take the line, under the ID its record will name. */
 interface Undelivered {
   readonly root: string;
   readonly commitment: CapturedCommitment;
@@ -91,9 +100,16 @@ interface Undelivered {
 
 export class CapturedWake {
   private readonly roots = new Set<string>();
-  /** Wakes this process recorded, by item and version: never recorded or delivered again. */
+  /** Wakes this process delivered, by item and version: never delivered again. */
   private readonly woken = new Set<string>();
   private readonly undelivered = new Map<string, Undelivered>();
+  /** Delivered wakes whose record the store could not take yet, by item and version. */
+  private readonly unrecorded = new Map<
+    string,
+    { readonly root: string; readonly payload: AgentCommitmentWokenEventPayload }
+  >();
+  /** Repositories with wakes past the delivery bound on the owner's record. */
+  private readonly undeliverable = new Set<string>();
   private readonly failures = new Map<string, number>();
   private readonly notBefore = new Map<string, number>();
   private readonly watches = new Map<string, (() => void) | null>();
@@ -190,17 +206,22 @@ export class CapturedWake {
   /** One repository's look; answers when it should be looked at again, or null. */
   private async lookAt(root: string): Promise<number | null> {
     const now = this.ports.now();
+    for (const [key, { root: of, payload }] of [...this.unrecorded])
+      if (of === root) await this.record(key, root, payload);
     const checked = await this.ports
       .check(root, now)
       .catch((): CapturedWakeCheck => ({ status: "unreadable", reason: "store_unreadable" }));
-    const misses: string[] = [];
-    let reason: CapturedWakeMiss | null = checked.status === "unreadable" ? checked.reason : null;
     if (checked.status === "checked")
-      for (const commitment of checked.waking) {
-        if (await this.wakeOne(root, commitment)) continue;
-        misses.push(commitment.itemId);
-        reason = "record_unwritable";
-      }
+      for (const commitment of checked.waking) await this.wakeOne(root, commitment);
+    const misses = [...this.unrecorded.values()]
+      .filter((each) => each.root === root)
+      .map((each) => each.payload.itemId);
+    const reason: CapturedWakeMiss | null =
+      checked.status === "unreadable"
+        ? checked.reason
+        : misses.length > 0
+          ? "record_unwritable"
+          : null;
     const miss = reason === null ? null : { reason, itemIds: misses };
     const noted = await this.ports.noteMiss(root, miss, now).catch(() => false);
     if (miss === null) {
@@ -216,7 +237,7 @@ export class CapturedWake {
           `trying again${noted ? "" : ", and the attention record could not be written either"}`,
       );
     this.missed.add(root);
-    // Until the record can be written, nothing wakes, and the look is tried again, backing off.
+    // Until the records can be read and written, the look is tried again, backing off.
     const failures = (this.failures.get(root) ?? 0) + 1;
     this.failures.set(root, failures);
     this.notBefore.set(root, this.ports.now().getTime() + retryDelayMs(failures));
@@ -236,32 +257,21 @@ export class CapturedWake {
 
   /**
    * Wakes the holder of one commitment version, or leaves it: a holder whose turn runs meets it at
-   * that turn's `Stop`. Answers false only when the wake's record could not be written.
+   * that turn's `Stop`, and a version this process delivered, or is delivering, is not woken again.
    */
-  private async wakeOne(root: string, commitment: CapturedCommitment): Promise<boolean> {
+  private async wakeOne(root: string, commitment: CapturedCommitment): Promise<void> {
     const key = wakeKey(commitment);
-    if (this.woken.has(key)) return true;
-    if (await this.ports.running(commitment.agentId).catch(() => false)) return true;
-    const deliveryId = this.ports.newId();
-    const recorded = await this.ports
-      .record(root, {
-        agentId: commitment.agentId,
-        itemId: commitment.itemId,
-        contentHash: commitment.contentHash,
-        deliveryId,
-        occurredAt: this.ports.now().toISOString(),
-      })
-      .catch(() => "unavailable" as const);
-    if (recorded === "unavailable") return false;
-    this.woken.add(key);
-    if (recorded === "inactive") return true;
-    const waiting = { root, commitment, deliveryId, attempts: 0, notBefore: 0 };
+    if (this.woken.has(key) || this.undelivered.has(key)) return;
+    if (await this.ports.running(commitment.agentId).catch(() => false)) return;
+    const waiting = { root, commitment, deliveryId: this.ports.newId(), attempts: 0, notBefore: 0 };
     this.undelivered.set(key, waiting);
     await this.deliver(key, waiting);
-    return true;
   }
 
-  /** Delivers one recorded wake; a failure is reported and tried again, up to the bound. */
+  /**
+   * Delivers one wake, then records it. A failure is tried again under the same ID; past the bound
+   * it raises the owner's record and is tried again every 15 minutes, never dropped.
+   */
   private async deliver(key: string, waiting: Undelivered): Promise<void> {
     const { root, commitment, deliveryId } = waiting;
     const delivered = await this.ports
@@ -269,22 +279,58 @@ export class CapturedWake {
       .catch(() => false);
     if (delivered) {
       this.undelivered.delete(key);
+      this.woken.add(key);
+      await this.noteDeliveries(root);
+      await this.record(key, root, {
+        agentId: commitment.agentId,
+        itemId: commitment.itemId,
+        contentHash: commitment.contentHash,
+        deliveryId,
+        occurredAt: this.ports.now().toISOString(),
+      });
       return;
     }
     waiting.attempts += 1;
-    if (waiting.attempts >= DELIVERY_ATTEMPTS) {
-      this.undelivered.delete(key);
-      this.ports.report(
-        root,
-        `gave up waking the holder of ${commitment.itemId} after ${waiting.attempts} attempts`,
-      );
-      return;
-    }
     waiting.notBefore = this.ports.now().getTime() + retryDelayMs(waiting.attempts);
     this.ports.report(
       root,
-      `could not wake the holder of ${commitment.itemId}; trying again later`,
+      waiting.attempts === DELIVERY_ATTEMPTS
+        ? `could not wake the holder of ${commitment.itemId} after ${waiting.attempts} attempts; ` +
+            `raising delivery_failed and trying again every 15 minutes`
+        : `could not wake the holder of ${commitment.itemId}; trying again later`,
     );
+    if (waiting.attempts >= DELIVERY_ATTEMPTS) await this.noteDeliveries(root);
+  }
+
+  /** Records a delivered wake, or keeps it to be written again at the repository's next look. */
+  private async record(
+    key: string,
+    root: string,
+    payload: AgentCommitmentWokenEventPayload,
+  ): Promise<void> {
+    const recorded = await this.ports.record(root, payload).catch(() => "unavailable" as const);
+    if (recorded === "unavailable") {
+      if (!this.unrecorded.has(key))
+        this.ports.report(root, `woke the holder of ${payload.itemId} but could not record it`);
+      this.unrecorded.set(key, { root, payload });
+      this.roots.add(root);
+      return;
+    }
+    this.unrecorded.delete(key);
+  }
+
+  /** Keeps the owner's record of `root`'s wakes past the delivery bound, or removes it. */
+  private async noteDeliveries(root: string): Promise<void> {
+    const failed = [...this.undelivered.values()]
+      .filter((each) => each.root === root && each.attempts >= DELIVERY_ATTEMPTS)
+      .map((each) => each.commitment.itemId);
+    if (failed.length === 0 && !this.undeliverable.has(root)) return;
+    const noted = await this.ports
+      .noteDeliveryFailed(root, failed, this.ports.now())
+      .catch(() => false);
+    if (!noted) this.ports.report(root, "could not write the record of undelivered wakes");
+    if (failed.length === 0) this.undeliverable.delete(root);
+    else this.undeliverable.add(root);
   }
 }
 
