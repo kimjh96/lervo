@@ -44,12 +44,21 @@ export async function recordWorkMoveState(
   });
 }
 
+/** What has not moved is not known, so it never shows as nothing. */
+const UNREADABLE: UnmovedSince = {
+  repositoryRoot: null,
+  code: "work_move_unreadable",
+  waiting: null,
+  since: "an unknown time",
+};
+
 /** One owner's item for each reason that old records of a repository, or of the host, wait. */
 export function workMoveAttentionItems(
   unmoved: readonly UnmovedSince[] | null | undefined,
   repositoryRoot: string,
 ): WorkRecordsUnmovedAttentionItemV1[] {
-  return (unmoved ?? [])
+  if (unmoved === undefined) return [];
+  return (unmoved ?? [UNREADABLE])
     .filter((item) => item.repositoryRoot === null || item.repositoryRoot === repositoryRoot)
     .map(({ code, waiting, since }) => ({
       schemaVersion: 1,

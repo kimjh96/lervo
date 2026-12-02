@@ -26,25 +26,28 @@ export class CoreLinkWork {
   /** Absent, this core keeps no records and starts no turns. */
   private readonly link: WorkLink | undefined;
   /** What each session's conversation is still to be shown. */
-  private readonly notices = new Map<string, WorkNotice[]>();
+  private readonly notices = new Map<string, { code: WorkNotice; text?: string }[]>();
 
   constructor(
     make: CoreLinkHandlers["workLink"],
     private readonly track: (task: Promise<void>) => void,
   ) {
-    this.link = make?.((sessionId, code) =>
-      this.notices.set(sessionId, [...(this.notices.get(sessionId) ?? []), code]),
+    this.link = make?.((sessionId, code, text) =>
+      this.notices.set(sessionId, [
+        ...(this.notices.get(sessionId) ?? []),
+        { code, ...(text === undefined ? {} : { text }) },
+      ]),
     );
   }
 
   /** The lines the session's conversation is still to be shown, each once. */
   lines(sessionId: string | undefined): HostedDecodedEvent[] {
     if (sessionId === undefined) return [];
-    const codes = this.notices.get(sessionId) ?? [];
+    const notices = this.notices.get(sessionId) ?? [];
     this.notices.delete(sessionId);
-    return codes.map((code) => ({
+    return notices.map(({ code, text }) => ({
       kind: "item",
-      content: { kind: "lervo_notice", code, parameters: {} },
+      content: { kind: "lervo_notice", code, parameters: text === undefined ? {} : { text } },
       createdAtMs: Date.now(),
     }));
   }
@@ -67,7 +70,8 @@ export class CoreLinkWork {
     give: () => void,
   ): void {
     const owner = deliveryId === undefined && !isDeliveredTurn(text);
-    const kept = sessionId === undefined ? null : this.link?.sent(sessionId, deliveryId, owner);
+    const kept =
+      sessionId === undefined ? null : this.link?.sent(sessionId, deliveryId, owner, text);
     if (kept === undefined || kept === null) give();
     else this.track(within(kept, KEEP_WAIT_MS).then(give));
   }

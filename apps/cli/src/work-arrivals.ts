@@ -1,7 +1,7 @@
-// The owner's messages that have no record yet (ADR-0700). One is noted on disk the moment it comes
-// and struck when its record is written, so a core that stops in between, as during the move of old
-// records, records it at its next start: none is lost, and the ID its record takes says which it is.
-// The words stay in the session's transcript; only who they were for is kept.
+// The owner's messages that are not known to be with their agent yet (ADR-0700). One is kept on disk
+// the moment it comes, with its ID and when it was written, and struck when its record is written and
+// a turn of its session ended after it. A core that stops in between looks at each at its next start:
+// none is lost, none is recorded twice, and nobody is called for words no agent got.
 import { dirname, resolve } from "node:path";
 
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
@@ -9,14 +9,20 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 
-const MAX_FILE_BYTES = 1024 * 1024;
-/** Far more than one move or one start lets wait; the oldest go past it. */
-const ARRIVALS_KEPT = 256;
+const MAX_FILE_BYTES = 16 * 1024 * 1024;
+/** Past it a message is not kept: it goes to its agent and is recorded as it would be without. */
+export const ARRIVALS_KEPT = 256;
 
 export interface WorkArrival {
   readonly itemId: string;
   readonly sessionId: string;
+  /** A turn of the session was running. */
   readonly busy: boolean;
+  readonly saidAt: string;
+  /** The owner's words, kept only until they are known to be with the agent. */
+  readonly text: string;
+  /** Nobody knows whether the agent got it; the owner is shown it until they write there again. */
+  readonly unsure?: true;
 }
 
 export function workArrivalsPath(environment: NodeJS.ProcessEnv = process.env): string {
@@ -30,7 +36,9 @@ const isArrival = (value: unknown): value is WorkArrival => {
     arrival !== null &&
     typeof arrival.itemId === "string" &&
     typeof arrival.sessionId === "string" &&
-    typeof arrival.busy === "boolean"
+    typeof arrival.busy === "boolean" &&
+    typeof arrival.saidAt === "string" &&
+    typeof arrival.text === "string"
   );
 };
 
@@ -70,17 +78,32 @@ export class WorkArrivals {
     return done.catch(() => this.report("work_arrivals_unwritten"));
   }
 
-  /** Notes a message that came, and answers the ID its record takes. */
-  async keep(sessionId: string, busy: boolean): Promise<string> {
+  /** Keeps a message that came, and answers the ID its record takes. */
+  async keep(message: Omit<WorkArrival, "itemId" | "unsure">): Promise<string> {
     const itemId = this.newItemId();
-    await this.change((arrivals) =>
-      [...arrivals, { itemId, sessionId, busy }].slice(-ARRIVALS_KEPT),
-    );
+    await this.change((arrivals) => {
+      // The owner wrote there again, so what they were shown before is answered.
+      const others = arrivals.filter(
+        ({ sessionId, unsure }) => unsure !== true || sessionId !== message.sessionId,
+      );
+      if (others.length < ARRIVALS_KEPT) return [...others, { itemId, ...message }];
+      this.report("work_arrivals_full");
+      return others;
+    });
     return itemId;
   }
 
-  /** Its record is written. */
-  recorded(itemId: string): Promise<void> {
-    return this.change((arrivals) => arrivals.filter((arrival) => arrival.itemId !== itemId));
+  /** It is recorded and with its agent. */
+  settled(itemIds: readonly string[]): Promise<void> {
+    return this.change((arrivals) => arrivals.filter(({ itemId }) => !itemIds.includes(itemId)));
+  }
+
+  /** Nobody knows whether its agent got it. */
+  unsure(itemId: string): Promise<void> {
+    return this.change((arrivals) =>
+      arrivals.map((arrival) =>
+        arrival.itemId === itemId ? { ...arrival, unsure: true } : arrival,
+      ),
+    );
   }
 }

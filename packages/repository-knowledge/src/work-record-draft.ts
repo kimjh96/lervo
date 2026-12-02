@@ -9,6 +9,7 @@ import {
   waitingFor,
   type WorkAgent,
   type WorkCause,
+  type WorkChange,
   type WorkLedger,
   type WorkLedgerEvent,
   type WorkParty,
@@ -73,13 +74,17 @@ export class WorkDraft {
     this.current = foldWorkLedger([event], this.current);
   }
 
-  create(record: Omit<WorkRecord, "revision" | "callRevision">): void {
+  create(
+    record: Omit<WorkRecord, "revision" | "callRevision">,
+    message?: WorkChange["message"],
+  ): void {
     this.add({
       type: "plan.work.changed",
       payload: {
         record: { ...record, revision: 1, callRevision: 1 },
         cause: "assigned",
         by: this.by,
+        ...(message === undefined ? {} : { message }),
       },
     });
   }
@@ -89,6 +94,7 @@ export class WorkDraft {
     cause: WorkCause,
     fields: Partial<Omit<WorkRecord, "itemId" | "revision" | "callRevision">>,
     call = false,
+    message?: WorkChange["message"],
   ): WorkRecord {
     const before = this.current.records.get(itemId)!;
     const revision = before.revision + 1;
@@ -98,7 +104,10 @@ export class WorkDraft {
       revision,
       callRevision: call ? revision : before.callRevision,
     };
-    this.add({ type: "plan.work.changed", payload: { record, cause, by: this.by } });
+    this.add({
+      type: "plan.work.changed",
+      payload: { record, cause, by: this.by, ...(message === undefined ? {} : { message }) },
+    });
     return record;
   }
 

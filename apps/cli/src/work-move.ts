@@ -8,7 +8,7 @@ import {
   type OldSource,
   WorkAdoptionError,
 } from "@lervo/repository-knowledge-runtime";
-import type { AdoptionDirectory, WorkAgent } from "@lervo/repository-knowledge";
+import { type AdoptionDirectory, sha256, type WorkAgent } from "@lervo/repository-knowledge";
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 
 import {
@@ -27,7 +27,8 @@ export interface WorkMovePorts {
   repositories(): Promise<readonly WorkMoveRepository[]>;
   /** Every launch record; it throws when they cannot be read. */
   launches(): Promise<readonly HostedLaunchRecord[]>;
-  room(): Promise<OldRoom>;
+  /** What the copies of the room's old file hold, and whether one could not be read. */
+  room(): Promise<{ readonly room: OldRoom; readonly unreadable: boolean }>;
   /** Keeps the held messages to be shown once, each with its reader's next turn. */
   keep(room: OldRoom): Promise<unknown>;
   commitments(repositoryRoot: string): Promise<OldSource>;
@@ -40,6 +41,8 @@ export type WorkMoveCode =
   | "repositories_unreadable"
   | "launch_records_unreadable"
   | "old_room_unreadable"
+  | "old_room_uncopied"
+  | "work_move_unreadable"
   | "old_messages_unkept"
   | "old_conversation_unknown"
   | "work_records_inactive"
@@ -81,7 +84,11 @@ function adoptionDirectory(
     record?.agentId === undefined
       ? null
       : { kind: "agent", agentId: record.agentId, workspaceId: record.workspaceId };
+  const sessions = new Map(
+    launches.map(({ sessionId, agentId }) => [sha256(sessionId), agentId ?? null]),
+  );
   return {
+    agentOfSession: (digest) => sessions.get(digest) ?? null,
     leadOf: (workspaceId) => lead(leads.findLast((record) => record.workspaceId === workspaceId)),
     fallbackLead: lead(leads.findLast(({ agentId }) => agentId !== undefined)),
     nameOf: (agentId) => names.get(agentId) ?? agentId,
@@ -139,10 +146,15 @@ export async function moveHostRecords(ports: WorkMovePorts): Promise<WorkMoveOut
   const unmoved: UnmovedWork[] = [];
   const host = (code: WorkMoveCode, waiting: number | null = null) =>
     unmoved.push({ repositoryRoot: null, code, waiting });
-  const readRoom = () => ports.room().catch(() => null);
-  const room = await readRoom();
-  if (room === null) host("old_room_unreadable");
-  else await ports.keep(room).catch(() => host("old_messages_unkept"));
+  const readRoom = () =>
+    ports.room().then(
+      (read) => read.room,
+      () => null,
+    );
+  const read = await ports.room().catch(() => null);
+  const room = read?.room ?? null;
+  if (read === null || read.unreadable) host("old_room_unreadable");
+  if (room !== null) await ports.keep(room).catch(() => host("old_messages_unkept"));
   // Without both, no conversation has a project or a lead, so nothing moves to the wrong one.
   const launches = await ports.launches().catch(() => null);
   if (launches === null) host("launch_records_unreadable");

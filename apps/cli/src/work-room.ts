@@ -30,6 +30,12 @@ export interface EndedWorkTurn {
   readonly background: boolean;
 }
 
+/** One of the owner's messages: the ID it is recorded under once, and when it was written. */
+export interface OwnerMessage {
+  readonly itemId: string;
+  readonly saidAt?: string;
+}
+
 interface Turn {
   readonly itemId: string;
   readonly shown: readonly { readonly itemId: string; readonly revision: number }[];
@@ -77,21 +83,19 @@ export class WorkRoom {
     context: RoomContext,
     sessionId: string,
     busy: boolean,
-    itemId = this.ports.newItemId(),
+    message: OwnerMessage = { itemId: this.ports.newItemId() },
   ): Promise<void> {
-    return this.inOrder(() => this.ownerWroteNow(context, sessionId, busy, itemId));
+    return this.inOrder(() => this.ownerWroteNow(context, sessionId, busy, message));
   }
 
   private async ownerWroteNow(
     context: RoomContext,
     sessionId: string,
     busy: boolean,
-    itemId: string,
+    { itemId, saidAt }: OwnerMessage,
   ): Promise<void> {
     const root = context.repositoryRoot;
     if (root === undefined) return;
-    // A core that stopped after it wrote the record, and before it noted that, does not repeat it.
-    if ((await this.ports.ledger(root)).records.has(itemId)) return;
     const agent = partyOf(context);
     const running = busy ? await this.turnOf(root, context, sessionId) : null;
     const move = await this.ports.move(
@@ -104,6 +108,7 @@ export class WorkRoom {
           title: "The owner's message",
           startsTurn: other === undefined || other.requester.kind === "owner",
           now: this.ports.now(),
+          ...(saidAt === undefined ? {} : { saidAt }),
         });
       },
       await this.ports.sessionDigest(sessionId),
@@ -111,6 +116,20 @@ export class WorkRoom {
     if (!move.ok) return;
     const started = move.events.some(({ type }) => type === "plan.work.called");
     if (started) await this.start(root, sessionId, move.itemId);
+  }
+
+  /** No agent is known to have got the owner's message: its record is not called by itself. */
+  messageNotGiven(context: RoomContext, messageId: string): Promise<void> {
+    return this.inOrder(async () => {
+      const root = context.repositoryRoot;
+      if (root === undefined) return;
+      const ledger = await this.ports.ledger(root);
+      const made = ledger.messages.get(messageId);
+      const record = made === undefined ? undefined : ledger.records.get(made.itemId);
+      // A record that changed since was worked on, so its agent had the message.
+      if (record?.state !== "open" || record.revision !== made!.revision) return;
+      await this.missed(root, record, "unknown");
+    });
   }
 
   /** A call's turn was written to the session. */
@@ -214,14 +233,17 @@ export class WorkRoom {
   }
 
   /** The owner pressed stop while no turn ran. */
-  stopped(context: RoomContext): Promise<void> {
-    return this.inOrder(() => this.stoppedNow(context));
+  stopped(context: RoomContext, at?: string): Promise<void> {
+    return this.inOrder(() => this.stoppedNow(context, at));
   }
 
-  private async stoppedNow(context: RoomContext): Promise<void> {
+  private async stoppedNow(context: RoomContext, at?: string): Promise<void> {
     if (context.repositoryRoot === undefined) return;
-    await this.ports.move(context.repositoryRoot, (ledger) =>
-      ownerStopped(ledger, partyOf(context)),
+    await this.ports.move(
+      context.repositoryRoot,
+      (ledger) => ownerStopped(ledger, partyOf(context)),
+      null,
+      at,
     );
   }
 

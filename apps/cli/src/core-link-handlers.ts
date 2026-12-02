@@ -78,7 +78,7 @@ export interface CoreLinkHandlers {
   /** The work agents send to other conversations (ADR-0657, ADR-0698). */
   roomSends?: RoomSends;
   /** The records of work and the turns they start; absent, the core starts none. */
-  workLink?(notice: (sessionId: string, code: WorkNotice) => void): WorkLink;
+  workLink?(notice: (sessionId: string, code: WorkNotice, text?: string) => void): WorkLink;
   /** Keeps a room's records in its repository (schema 15); it never throws. */
   recordRoomEvents?(repositoryRoot: string, events: readonly RoomEvent[]): Promise<unknown>;
   /** Writes an agent's note after a turn a mention delivered (schema 16); it never throws. */

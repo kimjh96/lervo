@@ -43,6 +43,7 @@ const id = (letter: string) => `agt_${letter.repeat(24)}`;
 const [lead, worker, other] = [id("a"), id("b"), id("c")];
 const party = (agentId: string): WorkAgent => ({ kind: "agent", agentId, workspaceId: room });
 const directory: AdoptionDirectory = {
+  agentOfSession: () => null,
   leadOf: () => party(lead),
   fallbackLead: party(lead),
   nameOf: (agentId) => agentId,
@@ -119,6 +120,21 @@ const reading =
 const events = (storage: ProjectStorage) => storage.events.list({ limit: 1_000 }).length;
 
 describe("moving the old records of a project (ADR-0700)", () => {
+  it("makes no second record when a later start no longer knows a hand-over", async () => {
+    const session = `sha256:${"e".repeat(64)}`;
+    const handed: Partial<AgentMemoryEntry> = {
+      agentId: other,
+      recordedAt: "2026-12-01T09:00:00.000Z",
+      source: { origin: "agent_record", sessionDigest: session, workDigest: null, evidence: [] },
+    };
+    const { storage } = await project([{}, handed]);
+    const knows = { ...directory, agentOfSession: () => worker };
+    await moveOldRecords(storage, { read: reading(storage, []), directory: knows, now });
+    expect(readWorkLedger(storage).records.size).toBe(1);
+    await moveOldRecords(storage, { read: reading(storage, []), directory, now });
+    expect(readWorkLedger(storage).records.size).toBe(1);
+  });
+
   it("moves every old record in one write, calls nobody, and leaves the old ones", async () => {
     const { storage } = await project([{}, guess]);
     const before = await readOldCommitments(storage);
