@@ -51,6 +51,10 @@ export type AgentMemoryCycleResult =
   | {
       status: "completed";
       captured: number;
+      /** Proposals not written because the agent's own entry says something later. */
+      older: number;
+      /** Promises not written because their turn ended over a day ago and nothing closes them. */
+      oldPromises: number;
       observed: number;
       closed: number;
       held: number;
@@ -75,7 +79,7 @@ interface ReadTurn {
 }
 
 type TurnOutcome =
-  | { status: "settled"; captured: number; observed: number }
+  | { status: "settled"; captured: number; older: number; oldPromises: number; observed: number }
   | { status: "unreadable" }
   | { status: "held"; reason: AgentMemoryHoldReason };
 
@@ -129,7 +133,8 @@ async function settleTurn(
   const recorded = await recordAgreed(root, tools, turn, agreed, now);
   if (recorded.unverified) return { status: "held", reason: "evidence_unverified" };
   await settleTurnEffects({ store: tools.store, turn, read, agreed, root, now });
-  return { status: "settled", captured: recorded.captured, observed };
+  const { captured, older, oldPromises } = recorded;
+  return { status: "settled", captured, older, oldPromises, observed };
 }
 
 /** Runs one call over a batch of one agent's turns: the cross-check of kept proposals, or new ones. */
@@ -183,6 +188,8 @@ async function applyOutcomes(
   outcomes: BatchOutcome["outcomes"],
   result: {
     captured: number;
+    older: number;
+    oldPromises: number;
     observed: number;
     held: number;
     abandoned: number;
@@ -207,6 +214,8 @@ async function applyOutcomes(
     if (outcome.status === "unreadable") result.unreadable += 1;
     else {
       result.captured += outcome.captured;
+      result.older += outcome.older;
+      result.oldPromises += outcome.oldPromises;
       result.observed += outcome.observed;
     }
   }
@@ -234,6 +243,8 @@ export async function runAgentMemoryCycle(
     };
     const result = {
       captured: 0,
+      older: 0,
+      oldPromises: 0,
       observed: 0,
       closed: 0,
       held: 0,

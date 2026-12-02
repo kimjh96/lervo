@@ -457,12 +457,12 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
         },
       });
       await queueTurn(root, before, after, reply, { order });
-      await run();
+      return run();
     };
     const text = async () =>
       (await readAgentMemory(storage, agentId)).entries.map(({ entry }) => entry.text);
     await capture("Newer.", 10_000);
-    await capture("Older.", 5_000);
+    expect(await capture("Older.", 5_000)).toMatchObject({ captured: 0, older: 1 });
     expect(await text()).toEqual(["Newer."]);
     expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
     // A rewrite that keeps the content moves only the record's time, so a newer turn still lands.
@@ -480,24 +480,81 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
     expect(await text()).toEqual(["Newest."]);
   }, 60_000);
 
-  it("wakes no one for a promise whose turn ended over a day ago, however late it is captured", async () => {
+  it("wakes no one for a promise whose turn ended over a day ago, and opens only one that closes itself", async () => {
     const { root, storage, before, after } = await project();
     const day = 24 * 3_600_000;
-    const capture = async (reply: string, subject: string, order: number) => {
+    const capture = async (change: object, order: number) => {
       answer({
-        agent_memory_capture: { schemaVersion: 1, entries: [{ ...proposal(0), subject }] },
+        agent_memory_capture: { schemaVersion: 1, entries: [{ ...proposal(0), ...change }] },
         agent_memory_cross_check: {
           schemaVersion: 1,
           verdicts: [{ index: 0, verdict: "agree", reasonIds: [] }],
         },
       });
-      await queueTurn(root, before, after, reply, { order });
-      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+      await queueTurn(root, before, after, JSON.stringify(change), { order });
+      return runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
     };
-    await capture("Old promise.", "parser/old", -day);
-    await capture("New promise.", "parser/new", 0);
+    const plan = `plan:pli_${"a".repeat(24)}`;
+    const room = `room_answered:agt_${"e".repeat(24)}`;
+    expect(await capture({ subject: "parser/old" }, -day)).toMatchObject({
+      captured: 0,
+      oldPromises: 1,
+    });
+    expect(await capture({ subject: "parser/waits", waitsOn: room }, -day)).toMatchObject({
+      captured: 0,
+      oldPromises: 1,
+    });
+    // Nothing but a promise is left out for its age, and a promise its anchor closes is kept.
+    expect(await capture({ subject: "parser/style", kind: "decision" }, -day)).toMatchObject({
+      captured: 1,
+      oldPromises: 0,
+    });
+    expect(await capture({ subject: "parser/closes", closesOn: [plan] }, -day)).toMatchObject({
+      captured: 1,
+      oldPromises: 0,
+    });
+    expect(await capture({ subject: "parser/new" }, 0)).toMatchObject({ captured: 1 });
     const wakes = await capturedWakes(storage, new Set(), now);
     expect(wakes).toMatchObject({ status: "read", waking: [{ subject: "parser/new" }] });
+  }, 60_000);
+
+  it("compares a turn with its agent's own entry, not with a lesson that rose from it", async () => {
+    const { root, storage, before, after } = await project();
+    const decided = { ...proposal(0), kind: "decision", subject: "parser/style" };
+    const capture = async (text: string, order: number) => {
+      answer({
+        agent_memory_capture: { schemaVersion: 1, entries: [{ ...decided, text }] },
+        agent_memory_cross_check: {
+          schemaVersion: 1,
+          verdicts: [{ index: 0, verdict: "agree", reasonIds: [] }],
+        },
+      });
+      await queueTurn(root, before, after, text, { order });
+      return runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    };
+    await capture("Parsers return numbers.", 1_000);
+    const [own] = (await readAgentMemory(storage, agentId)).entries;
+    const source = (letter: string) => `memory_${letter.repeat(24)}`;
+    const at = new Date(now.getTime() + 60_000).toISOString();
+    await recordAgentMemory(storage, {
+      entry: {
+        ...own!.entry,
+        workspaceId: null,
+        source: { origin: "rise", sessionDigest: null, workDigest: null, evidence: [] },
+        level: "repository",
+        rise: { role: null, sources: [source("1"), source("2")], shape: "fact", at },
+        recordedAt: at,
+      },
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+    expect(await capture("Parsers return strings.", 2_000)).toMatchObject({
+      captured: 1,
+      older: 0,
+    });
+    const texts = (await readAgentMemory(storage, agentId)).entries
+      .filter(({ entry }) => entry.level === "agent")
+      .map(({ entry }) => entry.text);
+    expect(texts).toEqual(["Parsers return strings."]);
   }, 60_000);
 
   it("captures nothing before the writer selects schema 21", async () => {

@@ -1,6 +1,7 @@
 // What agent memory capture writes (ADR-0693): the entries the independent check agreed with, their
 // references resolved and evidence verified, and the plan items a turn closed.
 import {
+  agentMemoryItemId,
   agentMemorySaidAt,
   parseAgentMemoryRef,
   sha256,
@@ -25,6 +26,7 @@ import {
   type AgentMemoryEvidenceCheck,
 } from "./agent-memory-store.js";
 import type { AgentMemoryTurnRead } from "./agent-memory-turn.js";
+import { CAPTURED_WAKE_WINDOW_MS } from "./captured-commitment-wake.js";
 
 export interface CaptureTools {
   store: KnowledgeStoreStorage;
@@ -86,21 +88,45 @@ async function entryOf(
   };
 }
 
-/** Whether the subject's entry says something later than `turn` did. */
+/** Whether the agent's own entry on the subject says something later than `turn` did. */
 async function saidLater(
   tools: CaptureTools,
   turn: QueuedAgentMemoryTurn,
   subject: string,
 ): Promise<boolean> {
+  // By item, because a lesson that rose from the agent's entry names the same agent and subject.
+  const itemId = agentMemoryItemId(turn.agentId, subject);
   const { entries } = await readAgentMemory(tools.store, turn.agentId);
-  const current = entries.find(({ entry }) => entry.subject === subject);
+  const current = entries.find((stored) => stored.itemId === itemId);
   return current !== undefined && agentMemorySaidAt(current.entry) > Date.parse(turn.enqueuedAt);
 }
 
 /**
- * Writes the agreed proposals; an unverifiable one holds the turn, a refused one is dropped. So is
- * one on a subject whose entry is newer than the turn: turns can wait long, and the agent may have
- * recorded, finished, or withdrawn it meanwhile.
+ * Whether the proposal is a promise from a turn too old to wake anyone, with nothing that can close
+ * it: open, it would only refuse its agent's turn ends, for work that may be long done.
+ */
+function oldPromise(turn: QueuedAgentMemoryTurn, entry: AgentMemoryEntry, now: Date): boolean {
+  return (
+    entry.kind === "commitment" &&
+    entry.closesOn.length === 0 &&
+    now.getTime() - Date.parse(turn.enqueuedAt) >= CAPTURED_WAKE_WINDOW_MS
+  );
+}
+
+/** What came of a turn's agreed proposals; what was left out is counted, never dropped silently. */
+export interface RecordedProposals {
+  captured: number;
+  /** Not written: the agent's own entry on the subject says something later. */
+  older: number;
+  /** Not written: a promise over a day old that nothing can close. */
+  oldPromises: number;
+  unverified: boolean;
+}
+
+/**
+ * Writes the agreed proposals; an unverifiable one holds the turn, a refused one is dropped. One on
+ * a subject whose entry is newer than the turn is not written: turns can wait long, and the agent
+ * may have recorded, finished, or withdrawn it meanwhile.
  */
 export async function recordAgreed(
   root: string,
@@ -108,23 +134,30 @@ export async function recordAgreed(
   turn: QueuedAgentMemoryTurn,
   agreed: readonly ProposedAgentMemory[],
   now: Date,
-): Promise<{ captured: number; unverified: boolean }> {
-  let captured = 0;
-  let unverified = false;
+): Promise<RecordedProposals> {
+  const result: RecordedProposals = { captured: 0, older: 0, oldPromises: 0, unverified: false };
   for (const proposal of agreed) {
-    if (await saidLater(tools, turn, proposal.subject)) continue;
+    if (await saidLater(tools, turn, proposal.subject)) {
+      result.older += 1;
+      continue;
+    }
+    const entry = await entryOf(root, tools, turn, proposal, now);
+    if (oldPromise(turn, entry, now)) {
+      result.oldPromises += 1;
+      continue;
+    }
     try {
       const recorded = await recordAgentMemory(tools.store, {
-        entry: await entryOf(root, tools, turn, proposal, now),
+        entry,
         checkEvidence: tools.checkEvidence,
       });
-      if (recorded.outcome === "recorded") captured += 1;
+      if (recorded.outcome === "recorded") result.captured += 1;
     } catch (error) {
       if (!(error instanceof AgentMemoryError)) throw error;
-      if (error.code === "agent_memory_evidence_unverified") unverified = true;
+      if (error.code === "agent_memory_evidence_unverified") result.unverified = true;
     }
   }
-  return { captured, unverified };
+  return result;
 }
 
 export async function observeClosedPlanItems(
