@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 
 import { failureCode, type PreparedImage, useFiles } from "../../../ports";
@@ -17,6 +17,7 @@ import { useDraft } from "./draft";
 import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
+import { cardAfterReply } from "../model/reply-card";
 import { useMentions } from "./mentions";
 
 /** Lines the input grows to before it scrolls. */
@@ -38,6 +39,8 @@ export function Composer(props: {
   draftKey?: string | undefined;
   /** Shown in place of the placeholder while replies cannot be sent yet. */
   waiting?: string | undefined;
+  /** Whether a reply stays in the card until it is sent, as one written while the agent stops. */
+  keepsWhileSending?: boolean | undefined;
   /** Whether the session host and the core carry images in a reply. */
   acceptsImages?: boolean | undefined;
   /** The agents `@` offers: the conversation's, then the rest of the team (Lervo ADE rooms). */
@@ -46,6 +49,11 @@ export function Composer(props: {
   const intl = useIntl();
   const open = useOpenImages();
   const [text, setText] = useDraft(props.draftKey);
+  // What the field holds now, for an answer that comes after the person typed more.
+  const now = useRef(text);
+  useLayoutEffect(() => {
+    now.current = text;
+  }, [text]);
   const field = useRef<HTMLTextAreaElement>(null);
   const mentions = useMentions({
     text,
@@ -80,18 +88,26 @@ export function Composer(props: {
     const value = text.trim();
     if (empty || attachments.preparing) return;
     const sending = attachments.take();
-    setText("");
+    const keeps = props.keepsWhileSending === true;
+    if (!keeps) setText("");
     setFailure(null);
     attachments.clearNotice();
     const message = withAttachedFiles(
       value,
       sending.files.map((file) => file.path),
     );
-    props.onSend(message, sending.images).catch((error: unknown) => {
-      setText(value);
-      attachments.restore(sending);
-      setFailure({ id: "conversation.reply.failed", code: failureCode(error) });
-    });
+    const after = (outcome: "sent" | "failed") => {
+      const next = cardAfterReply(value, now.current, keeps, outcome);
+      if (next !== null) setText(next);
+    };
+    props.onSend(message, sending.images).then(
+      () => after("sent"),
+      (error: unknown) => {
+        after("failed");
+        attachments.restore(sending);
+        setFailure({ id: "conversation.reply.failed", code: failureCode(error) });
+      },
+    );
   };
   const tray = attachments.tray(intl);
   return (

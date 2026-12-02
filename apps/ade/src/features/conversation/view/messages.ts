@@ -8,6 +8,7 @@ import type { LineChip } from "../model/working-line";
 const activityMessages = {
   starting: { id: "conversation.activity.starting" },
   stopping: { id: "conversation.activity.stopping" },
+  reopening: { id: "conversation.activity.reopening" },
   thinking: { id: "conversation.activity.thinking" },
   writing: { id: "conversation.activity.writing" },
   tool: { id: "conversation.tool.running" },
@@ -25,7 +26,7 @@ const activityMessages = {
  */
 export function activityText(
   intl: Pick<IntlShape, "formatMessage">,
-  activity: Activity | { readonly kind: "starting" | "stopping" },
+  activity: Activity | { readonly kind: "starting" | "stopping" | "reopening" },
 ): string {
   switch (activity.kind) {
     case "tool":
@@ -73,7 +74,7 @@ export function grouped(
  */
 export function activityGroup(
   intl: Pick<IntlShape, "formatMessage">,
-  activity: Activity | { readonly kind: "starting" | "stopping" },
+  activity: Activity | { readonly kind: "starting" | "stopping" | "reopening" },
 ): string {
   switch (activity.kind) {
     case "tool":

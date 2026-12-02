@@ -11,6 +11,12 @@
       "value": "Compacting"
     }
   ],
+  "conversation.activity.reopening": [
+    {
+      "type": 0,
+      "value": "Starting the agent"
+    }
+  ],
   "conversation.activity.retrying": [
     {
       "type": 5,

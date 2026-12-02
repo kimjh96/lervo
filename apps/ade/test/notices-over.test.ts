@@ -1,10 +1,8 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { clippedWords } from "../src/features/conversation/model/clipped-words";
 import { noticesOver } from "../src/features/conversation/model/notices-over";
-import { showSending, withSending } from "../src/features/conversation/model/sending";
-import { useConversationStore } from "../src/features/conversation/model/store";
 
 const notice = (
   itemId: string,
@@ -81,26 +79,5 @@ describe("a message the closed line shows", () => {
     expect(clippedWords("Fix the build", 9)).toBe("Fix the…");
     expect(clippedWords("Fix the build", 7)).toBe("Fix the…");
     expect(clippedWords("한글👍한글", 3)).toBe("한글👍…");
-  });
-});
-
-describe("a message written while the agent is being stopped", () => {
-  beforeEach(() => useConversationStore.setState({ sending: [] }));
-  const shown = (...items: ConversationItem[]) => {
-    const window = { items, hasEarlier: false, hasLater: false };
-    const { sending } = useConversationStore.getState();
-    return withSending(window, sending).items.map((item) => ("text" in item ? item.text : ""));
-  };
-
-  it("shows at once, and the session's own copy takes its place", () => {
-    const earlier = user("u0", "go on", 1);
-    const gone = showSending("go on", [], 10_000);
-    expect(shown(earlier)).toEqual(["go on", "go on"]);
-    expect(shown(earlier, user("u1", "go on", 9_500))).toEqual(["go on", "go on"]);
-    const second = showSending("go on", [], 10_001);
-    expect(shown(user("u1", "go on", 10_000))).toEqual(["go on", "go on"]);
-    second();
-    gone();
-    expect(shown(earlier)).toEqual(["go on"]);
   });
 });

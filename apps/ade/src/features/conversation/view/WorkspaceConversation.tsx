@@ -6,9 +6,8 @@ import { type PreparedImage, useApplicationCommands, useSessionHost } from "../.
 import { type HostFeature, useHostKnows } from "../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { ConversationController } from "../model/controller";
-import { imageMarks, remember, sentImages } from "../model/images";
+import { remember, sentImages } from "../model/images";
 import { laneOf } from "../model/questions";
-import { showSending } from "../model/sending";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
 import { turnSummarizer } from "../model/turn-summaries";
@@ -87,20 +86,21 @@ export function WorkspaceConversation(props: {
     setQueuedFor(source);
   }
   const { stopping, stop } = useStop(source, working);
+  // A message written while the agent is being stopped waits in the reply card until the agent
+  // takes it, and the working line says that the agent starts (Mira, "Words for stops").
+  const [held, setHeld] = useState<ConversationSource | null>(null);
+  const holding = held === source;
   const send = async (text: string, images: readonly PreparedImage[]) => {
     setQueuedSince(working ? Date.now() - QUEUED_SKEW_MS : null);
     setQueuedFor(source);
-    // The bubble draws the images it carries from the cache, without asking the session host.
-    const marks = await remember(images);
-    // While the agent is being stopped the session shows nothing new, so the message shows here.
-    const shown = stopping
-      ? showSending(text, imageMarks(images, marks), Date.now())
-      : () => undefined;
+    if (stopping) setHeld(source);
     try {
+      // The bubble draws the images it carries from the cache, without asking the session host.
+      await remember(images);
       if (await room.route(text)) return;
       await source.send(text, sentImages(images));
     } finally {
-      shown();
+      setHeld((current) => (current === source ? null : current));
     }
   };
   // Only a core that advertises `decoder.images` carries images, and only one that advertises
@@ -114,7 +114,7 @@ export function WorkspaceConversation(props: {
         : turnSummarizer(commands, workspaceId),
     [commands, workspaceId, sessionId, coreSummarizes],
   );
-  const lead = useLeadActivity({ sessionId, stopping });
+  const lead = useLeadActivity({ sessionId, stopping, holding });
   const people = useConversationLine({
     sessionId,
     leadAgentId: useWorkspaceStore(
@@ -153,6 +153,7 @@ export function WorkspaceConversation(props: {
       continues={firstMessage !== undefined}
       summarize={summarize}
       onSend={send}
+      keepsWhileSending={stopping}
       acceptsImages={takesImages}
       readsMessages={readsMessages}
       mentionables={room.mentionables}

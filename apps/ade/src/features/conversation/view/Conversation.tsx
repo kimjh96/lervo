@@ -16,7 +16,6 @@ import { openQuestions } from "../model/questions";
 import { roomView } from "../model/room";
 import { withAnswers } from "../model/room-answers";
 import { useRoomStore } from "../model/room-store";
-import { withSending } from "../model/sending";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
@@ -49,19 +48,17 @@ function useShownItems(window: { items: readonly ConversationItem[]; hasEarlier:
 
 /**
  * A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). What the
- * lead answered in other conversations joins it at its times, and what the owner is sending at
- * its end.
+ * lead answered in other conversations joins it at its times.
  */
 function useTimeline() {
   const lead = useConversationStore((store) => store.window);
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
   const members = useRoomStore((store) => store.members);
   const answers = useRoomStore((store) => store.answers);
-  const sending = useConversationStore((store) => store.sending);
   return useMemo(() => {
     const view = roomView(lead, leadAgentId, Object.values(members));
-    return { ...view, window: withSending(withAnswers(view.window, answers), sending) };
-  }, [lead, leadAgentId, members, answers, sending]);
+    return { ...view, window: withAnswers(view.window, answers) };
+  }, [lead, leadAgentId, members, answers]);
 }
 
 /**
