@@ -113,6 +113,43 @@ const checks = {
     assert.equal(await lists(page), 0);
   },
 
+  "each opened list can be seen, whole and in front": async (page) => {
+    for (const [button, agents, background] of [
+      [CHIP, 8, 2],
+      [PART, 8, 2],
+      [PART, 0, 2],
+      [PART, 1, 3],
+    ]) {
+      await resize(page, WIDE);
+      await show(page, { agents: 0 });
+      await show(page, { agents, background });
+      await page.locator(button).click();
+      await listsBecome(page, 1);
+      // Past the opening motion, the list's own pixels are on top at its corners and center.
+      await page.waitForFunction(
+        (selector) => {
+          const list = document.querySelector(selector);
+          const box = list.getBoundingClientRect();
+          const inset = 12;
+          const points = [
+            [box.left + box.width / 2, box.top + box.height / 2],
+            [box.left + inset, box.top + inset],
+            [box.right - inset, box.bottom - inset],
+          ];
+          return (
+            box.width > 0 &&
+            box.height > 0 &&
+            points.every(([x, y]) => list.contains(document.elementFromPoint(x, y)))
+          );
+        },
+        LIST,
+        { timeout: 5000 },
+      );
+      await page.keyboard.press("Escape");
+      await listsBecome(page, 0);
+    }
+  },
+
   "one list is open at a time": async (page) => {
     await resize(page, WIDE);
     await show(page, { agents: 0 });
