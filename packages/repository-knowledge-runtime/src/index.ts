@@ -198,6 +198,7 @@ export {
 export {
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
+  newestSaidAt,
   readRuleSource,
   recordRuleSource,
   rulePathsSaidAfter,

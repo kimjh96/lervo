@@ -20,6 +20,7 @@ import {
   instructionCandidateApplyAuthority,
   readStoreInstructionPlanning,
   LATER_WORDS_CONFLICT,
+  newestSaidAt,
   recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
@@ -95,12 +96,9 @@ async function holdUnconfirmed(input: {
     : { ...EMPTY, status: "held", reasonIds, captureId };
 }
 
-/** When the owner said the newest of the words a rule rests on. */
-function ownerSaidAt(owner: OwnerRuleWords): string {
-  return owner.turns
-    .map((turn) => turn.saidAt)
-    .sort()
-    .at(-1)!;
+/** When the owner said the newest of the words a rule rests on; null when it is not known. */
+function ownerSaidAt(owner: OwnerRuleWords): string | null {
+  return newestSaidAt(owner.turns);
 }
 
 /** The text of each rule the owner stated after these words, for the check to compare. */

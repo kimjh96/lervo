@@ -17,6 +17,7 @@ import { findOwnerTurnByMessageId } from "./instruction-capture-owner-turn.js";
 import { holdOwnerRule } from "./instruction-capture-held-rule.js";
 import {
   LATER_WORDS_CONFLICT,
+  newestSaidAt,
   recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
@@ -136,10 +137,7 @@ async function materializeInstruction(input: {
   if (plan.status !== "ready") return "ignored";
   // Later words win by when the owner said them: a turn that waited never replaces a newer rule.
   const turns = await sourceTurns(root, capture, input.now);
-  const saidAt = turns
-    .map((turn) => turn.saidAt)
-    .sort()
-    .at(-1)!;
+  const saidAt = newestSaidAt(turns);
   const keepLater = async (): Promise<CaptureOutcome> => {
     const { title, statement } = assessment.durableInstruction;
     const kept = await holdOwnerRule(root, {
@@ -241,9 +239,11 @@ async function materializeInstruction(input: {
 }
 
 /**
- * The owner's messages a rule came from. A cycle assesses only the owner's words: a numbered
- * message, or a submitted rule's messages, which name their numbers and are found again among the
- * owner's kept turns. A submitted rule without numbers was confirmed by a person at a terminal.
+ * The owner's messages a rule came from, each with when the owner said it. A cycle assesses only
+ * the owner's words: a numbered message, queued when the owner sent it, or a submitted rule's
+ * messages, which name their numbers and are found again among the owner's kept turns, since a
+ * submitted rule may be queued days after them. A message no longer kept has no known time, and
+ * never counts as the latest. A submitted rule without numbers was confirmed at a terminal.
  */
 async function sourceTurns(
   root: string,
@@ -251,15 +251,15 @@ async function sourceTurns(
   now: Date,
 ): Promise<RuleSourceTurn[]> {
   const ids = capture.messageIds ?? (capture.messageId === undefined ? [] : [capture.messageId]);
-  const whole = {
-    turn: capture.ownerTurn,
-    precedingAgentTurn: capture.precedingAgentTurn,
-    saidAt: capture.enqueuedAt,
-  };
-  if (ids.length === 0) return [{ ...whole, via: "terminal", messageId: null }];
-  // One message is the queued text itself, so its number is right whether or not it is kept.
-  if (ids.length === 1) return [{ ...whole, via: "app", messageId: ids[0]! }];
+  const whole = { turn: capture.ownerTurn, precedingAgentTurn: capture.precedingAgentTurn };
+  if (ids.length === 0)
+    return [{ ...whole, via: "terminal", messageId: null, saidAt: capture.enqueuedAt }];
+  if (capture.retained !== true)
+    return [{ ...whole, via: "app", messageId: ids[0]!, saidAt: capture.enqueuedAt }];
   const kept = await Promise.all(ids.map((id) => findOwnerTurnByMessageId(root, id, now)));
+  // One message is the queued text itself, so its number is right whether or not it is kept.
+  if (ids.length === 1)
+    return [{ ...whole, via: "app", messageId: ids[0]!, saidAt: kept[0]?.recordedAt ?? null }];
   if (kept.every((turn) => turn !== null))
     return kept.map((turn) => ({
       turn: turn!.turn,
@@ -269,7 +269,7 @@ async function sourceTurns(
       saidAt: turn!.recordedAt,
     }));
   // Messages past their seven days: from the app, and a wrong number is worse than none.
-  return [{ ...whole, via: "app", messageId: null }];
+  return [{ ...whole, via: "app", messageId: null, saidAt: null }];
 }
 
 /**

@@ -41,8 +41,8 @@ export interface RuleSourceMessage {
   via: "app" | "terminal";
   /** The app's number for it; null at a terminal, or when the message is no longer kept. */
   messageId: string | null;
-  /** When the owner said it, as the core kept it. */
-  saidAt: string;
+  /** When the owner said it, as the core kept it; null when that is no longer known. */
+  saidAt: string | null;
 }
 
 export interface RuleSource {
@@ -147,18 +147,16 @@ export async function forgetRuleSource(root: string, ruleId: string): Promise<vo
 export async function rulesSaidLater(
   root: string,
   replaces: readonly string[],
-  saidAt: string,
+  saidAt: string | null,
 ): Promise<string[]> {
   const later: string[] = [];
   for (const path of replaces) {
     const ruleId = /(rule_[a-f0-9]{24})(?:\.md)?$/u.exec(path)?.[1];
     if (ruleId === undefined) continue;
     const source = await readRuleSource(root, ruleId);
-    const said = source?.messages
-      .map((message) => message.saidAt)
-      .sort()
-      .at(-1);
-    if (said !== undefined && said > saidAt) later.push(ruleId);
+    const said = source === null ? null : newestSaidAt(source.messages);
+    // Words of no known time never count as the latest, so every rule of a known time is later.
+    if (said !== null && (saidAt === null || said > saidAt)) later.push(ruleId);
   }
   return later;
 }
@@ -167,7 +165,7 @@ export async function rulesSaidLater(
  * The rules whose owner's words were said after `saidAt`, as paths in the rule folder: a rule from
  * older words must not contradict them. Only rules with a source on this Mac can be compared.
  */
-export async function rulePathsSaidAfter(root: string, saidAt: string): Promise<string[]> {
+export async function rulePathsSaidAfter(root: string, saidAt: string | null): Promise<string[]> {
   let names: string[];
   try {
     names = await readdir(resolve(root, RULE_SOURCE_ROOT));
@@ -178,4 +176,11 @@ export async function rulePathsSaidAfter(root: string, saidAt: string): Promise<
   const ruleIds = names.flatMap((name) => /^(rule_[a-f0-9]{24})\.json$/u.exec(name)?.[1] ?? []);
   const later = await rulesSaidLater(root, ruleIds, saidAt);
   return later.map((ruleId) => `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${ruleId}.md`);
+}
+
+/** When the newest of these messages was said; null when any one's time is no longer known. */
+export function newestSaidAt(messages: readonly { saidAt: string | null }[]): string | null {
+  const times = messages.map((message) => message.saidAt);
+  if (times.length === 0 || times.some((time) => time === null)) return null;
+  return (times as string[]).sort().at(-1)!;
 }

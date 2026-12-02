@@ -26,7 +26,7 @@ import {
   holdOwnerRule,
   readHeldCaptures,
 } from "../src/instruction-capture-held-rule.js";
-import { findOwnerTurns } from "../src/instruction-capture-owner-turn.js";
+import { findOwnerTurns, recordOwnerTurn } from "../src/instruction-capture-owner-turn.js";
 import { readRuleSource } from "../src/instruction-capture-rule-source.js";
 import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
@@ -792,6 +792,62 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       expect.objectContaining({ title: "Friday pushes", reasonIds: ["later_owner_words_kept"] }),
     ]);
   });
+
+  // Monday's words, queued on Thursday by promote or a late intake, are not Thursday's words.
+  it.each([
+    ["when the owner sent it", true],
+    ["unknown, as the message is no longer kept", false],
+  ])(
+    "times a submitted rule by its message, %s, never by when it was queued",
+    async (_name, kept) => {
+      const f = await captureFixture();
+      const newer = "Never push on Fridays.";
+      const older = "Always push on Fridays.";
+      const rule = (title: string, statement: string) => ({
+        schemaVersion: 1,
+        captureClass: "durable_instruction",
+        durableInstruction: canonicalRule(title, statement),
+        decision: null,
+        reasonIds: [],
+      });
+      await f.plan([
+        { ownerTurn: newer, crossCheck: "agree", response: rule("No Friday pushes", newer) },
+        { ownerTurn: older, crossCheck: "later_conflict", response: rule("Friday pushes", older) },
+      ]);
+      const messageId = `msg_${"8".repeat(24)}`;
+      if (kept)
+        await recordOwnerTurn(f.root, {
+          turn: older,
+          precedingAgentTurn: null,
+          messageId,
+          now: new Date(Date.now() - 2 * 86_400_000),
+        });
+      await f.enqueue({ ownerTurn: newer });
+      expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+      const [stored] = await listDurableInstructionCandidates(f.root);
+      await applyDurableInstructionCandidate({
+        repositoryRoot: f.root,
+        candidateId: stored!.candidateId,
+        now: new Date(),
+      });
+      await enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn: older,
+        precedingAgentTurn: null,
+        retained: true,
+        ownerVerified: true,
+        messageIds: [messageId],
+        now: new Date(Date.now() + 60_000),
+      });
+      expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+      expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+      expect(await readHeldCaptures(f.root)).toEqual([
+        expect.objectContaining({ title: "Friday pushes", reasonIds: ["later_owner_words_kept"] }),
+      ]);
+    },
+  );
 
   // Before the app numbered the owner's words, every prompt was queued: a call, a program's notice,
   // or a command's output too. None is assessed, and none is removed before it expires.
