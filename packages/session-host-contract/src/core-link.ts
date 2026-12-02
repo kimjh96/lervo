@@ -207,6 +207,25 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
 export const turnsWatchRequestSchema = request("TurnsWatchRequest", "turns.watch", {}, []);
 
 /**
+ * How a turn of `core.turns` went (ADR-0700). `written`: the session's provider has it, which is
+ * also said again for a turn the session host finds already written. `returned`: it reached no
+ * provider. `unknown`: the session host was cut off while it wrote, and the conversation's own
+ * record does not show whether the turn is there, so it is not sent again. `sessionId` is named with
+ * `written`, and `code` otherwise.
+ */
+export const turnsReportRequestSchema = request(
+  "TurnsReportRequest",
+  "turns.report",
+  {
+    deliveryId: identifierSchema,
+    outcome: { type: "string", enum: ["written", "returned", "unknown"] },
+    sessionId: identifierSchema,
+    code: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
+  },
+  ["deliveryId", "outcome"],
+);
+
+/**
  * Core-link requests and request fields beyond the base ones that a core advertises in
  * `workspace.list`'s `commands`, beside its application commands, so a session host sends them
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
@@ -244,6 +263,7 @@ export const coreLinkRequestSchemas = [
   sessionExitedRequestSchema,
   changesWatchRequestSchema,
   turnsWatchRequestSchema,
+  turnsReportRequestSchema,
   decoderOpenRequestSchema,
   decoderSendRequestSchema,
   decoderInterruptRequestSchema,
@@ -373,7 +393,7 @@ export const coreChangedMessageSchema = {
 /**
  * Turns the core starts by itself, for a session host that asked with `turns.watch`. Each is
  * performed as one a decoder's answer carries. A `deliveryId` the session host already has, waiting
- * or written, is the same turn and is not performed again.
+ * or written, is the same turn: it is not performed again, and one it wrote is reported again.
  */
 export const coreTurnsMessageSchema = {
   title: "CoreTurnsMessage",

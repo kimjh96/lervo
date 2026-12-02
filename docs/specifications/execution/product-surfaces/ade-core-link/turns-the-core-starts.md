@@ -11,27 +11,34 @@ A turn for an agent used to ride the answer to something a session wrote. While 
 
 ## Messages
 
-| Message       | From         | Fields                         | Meaning                                                        |
-| ------------- | ------------ | ------------------------------ | -------------------------------------------------------------- |
-| `turns.watch` | session host | `id`                           | Send me each turn you start by yourself. Answer: `core.result` |
-| `core.turns`  | core         | `deliveries`, 1 to 16, no `id` | Start these turns, as if a decoder's answer carried them       |
+| Message        | From         | Fields                                                                                                         | Meaning                                                        |
+| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `turns.watch`  | session host | `id`                                                                                                           | Send me each turn you start by yourself. Answer: `core.result` |
+| `core.turns`   | core         | `deliveries`, 1 to 16, no `id`                                                                                 | Start these turns, as if a decoder's answer carried them       |
+| `turns.report` | session host | `id`, `deliveryId`, `outcome` (`written`, `returned`, `unknown`), `sessionId` with `written`, `code` otherwise | How that turn went                                             |
 
 A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`, `sessionId` (null: the agent joins), and `text`.
 
 ## Rules
 
 1. **Asked for first.** The session host sends `turns.watch` only to a core whose `workspace.list` advertises it, once per resident process. The core writes `core.turns` only after that, because an older session host ends the link on a message it does not know.
-2. **What already waits comes at once.** On `turns.watch` the core sends every turn that is due and not delivered yet. `core.turns` may come before the answer.
-3. **One turn, one ID.** A `deliveryId` comes from the record and its revision, so the same turn always has the same one. The session host performs an ID once, as it does now. A turn it could not write is forgotten as now, so the core's next offer performs it.
-4. **Delivered means sent.** The core takes a turn as delivered when the session host sends it with `decoder.send` and its `deliveryId`, and not when `core.turns` was written. Until then it offers it again on the next `turns.watch`, on the next decoder answer, and when another turn becomes due.
-5. **A stopped agent is never sent.** The core leaves out every turn of an agent the owner stopped in that conversation, until the owner writes there. A turn that waits in the session host when the owner presses stop is dropped there, not written, and reported as not written.
-6. **No polling.** Neither side asks again on a timer.
-7. **An older session host** never asks. Its turns still ride decoder answers, and the owner's list shows those that wait with nobody writing.
+2. **What already waits comes at once.** On `turns.watch` the core sends every due turn that was not reported `written`. `core.turns` may come before the answer.
+3. **One turn, one ID.** A `deliveryId` is made from the record and its revision, so the same turn has the same one after any restart, and from two cores that overlap during an upgrade.
+4. **Saved before it is written.** The session host saves the `deliveryId` and the session it is for on disk, then writes the turn, then reports `written`. A session host that starts and finds an ID saved and not reported looks for that turn in the conversation's own record first:
+   - it is there: `written`, and the turn is not written again;
+   - it is not there: the turn is written;
+   - it cannot tell: `unknown`, and nothing is written.
+5. **The core records a call when it is reported `written`,** and not when it was sent. A turn that never came back is offered again on the next `turns.watch` and when another turn becomes due.
+6. **A turn returned** is offered once more. Returned again, or `unknown`, it stays in the owner's list with its `code`, and the owner can start it again. `owner_stopped` is never offered again by itself.
+7. **A stopped agent.** The core leaves out every turn of an agent the owner stopped in that conversation, until the owner writes there. The session host returns a turn that waits there when the owner presses stop, and every later one, as `owner_stopped`, also after it restarts.
+8. **No polling.** Neither side asks again on a timer. While a core does not answer, the interface shows that messages wait.
+9. **An older session host** never asks. Its turns ride decoder answers as before, and the owner's list shows those that wait with nobody writing.
 
 ## Failure meaning
 
 - The link ends: both sides start over, and the session host asks again.
 - `command_unsupported`: this core starts no turns by itself.
+- `turn_unknown`, for `turns.report`: the core has no such turn. The session host forgets it.
 
 ## Privacy
 
