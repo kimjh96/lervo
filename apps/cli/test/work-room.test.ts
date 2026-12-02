@@ -1,6 +1,8 @@
 import {
   askWork,
   assignWork,
+  handWork,
+  returnWork,
   EMPTY_WORK_LEDGER,
   finishWork,
   foldWorkLedger,
@@ -39,6 +41,8 @@ const context = (name: Name): RoomContext => ({
   sessions: new Map(names.map((each) => [`agt_${each}`, session(each)])),
 });
 
+const NONE = { running: [], unknown: [] };
+
 /** The core process: its memory ends with it, and the ledger outlives it. */
 class Host {
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
@@ -46,12 +50,20 @@ class Host {
   readonly committed = new Set<string>();
   readonly background = new Set<string>();
   now = at;
+  /** The next request takes a while, so a later one could overtake it. */
+  slowOnce = false;
   private next = 1;
   room = this.start();
 
   start(): WorkRoom {
     const ports: WorkRoomPorts = {
-      roots: async () => ["/repo"],
+      roots: async () => {
+        if (this.slowOnce) {
+          this.slowOnce = false;
+          await new Promise((settle) => setTimeout(settle, 20));
+        }
+        return ["/repo"];
+      },
       ledger: async () => this.ledger,
       move: async (_root, decide) => {
         const move = decide(this.ledger);
@@ -301,6 +313,64 @@ describe("the owner's stop (ADR-0700)", () => {
   });
 });
 
+describe("a stop, from start to end (ADR-0700)", () => {
+  it("starts the work again only when the owner says so", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+
+    // 1. The owner stops Juno while it works.
+    expect(await host.end("juno", "", "stopped")).toEqual([]);
+    const still = async () => {
+      expect(await host.room.due()).toEqual([]);
+      expect(host.ledger.records.get(work)).toMatchObject({ with: OWNER, worker: agent("juno") });
+    };
+    await still();
+
+    // 2. Yuna tries to hand the stopped work on, and to send it back.
+    expect(
+      host.apply(handWork(host.ledger, { itemId: work, by: agent("yuna"), to: agent("orin") })),
+    ).toMatchObject({ code: "work_stopped" });
+    expect(
+      host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna"), turnItemId: root })),
+    ).toMatchObject({ code: "work_not_yours" });
+    await still();
+
+    // 3. Lervo and the app are closed and opened again.
+    host.restart();
+    host.running.clear();
+    expect(await host.room.cutOff(NONE)).toEqual([]);
+    await still();
+
+    // 4. The owner talks to Juno about something else.
+    await host.owner("juno");
+    const other = [...host.ledger.records.values()].find(
+      ({ worker, requester }) => requester.kind === "owner" && worker.agentId === "agt_juno",
+    )!;
+    host.done("juno", other.itemId);
+    expect(await host.end("juno", "That is another matter.")).toEqual([]);
+    await still();
+
+    // 5. The owner says to go on.
+    await host.owner("juno");
+    const message = [...host.ledger.records.values()].find(
+      ({ worker, requester, state }) =>
+        requester.kind === "owner" && worker.agentId === "agt_juno" && state === "open",
+    )!;
+    expect(
+      host.apply(
+        returnWork(host.ledger, { itemId: work, by: agent("juno"), turnItemId: message.itemId }),
+      ).ok,
+    ).toBe(true);
+    host.done("juno", message.itemId);
+    const turns = await host.end("juno", "I go on.");
+    expect(of(turns)).toEqual(["juno"]);
+    expect(turns[0]!.text).toContain(work);
+  });
+});
+
 describe("calls that do not arrive (ADR-0700)", () => {
   const called = async () => {
     const host = new Host();
@@ -355,18 +425,49 @@ describe("calls that do not arrive (ADR-0700)", () => {
       ).toBe(false);
   });
 
+  it("leaves a turn of which the app cannot tell to the owner's list", async () => {
+    const { host, work, turn } = await called();
+    await host.deliver([turn]);
+    host.restart();
+    host.running.clear();
+    expect(await host.room.cutOff({ running: [], unknown: [session("juno")] })).toEqual([]);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false, with: agent("juno") });
+    expect(await host.room.undelivered()).toEqual([{ itemId: work, code: "unknown" }]);
+    // The turn did run: its end is judged, and the owner's list is right again.
+    host.done("juno", work);
+    await host.end("juno");
+    expect(await host.room.undelivered()).toEqual([]);
+  });
+
+  it("does not take a turn that was written after the app made its list for a cut off one", async () => {
+    const { host, work, turn } = await called();
+    host.restart();
+    // Both arrive at once; the request for turns came first, and it is the slower one.
+    host.slowOnce = true;
+    const list = host.room.cutOff(NONE);
+    const report = host.room.reported({
+      deliveryId: turn.deliveryId,
+      outcome: "written",
+      sessionId: session("juno"),
+      code: null,
+    });
+    await Promise.all([list, report]);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false });
+    expect(host.ledger.called.get(work)).toBe(1);
+  });
+
   it("gives a turn that a restart of the app cut off once more", async () => {
     const { host, work, turn } = await called();
     await host.deliver([turn]);
     host.restart();
     host.running.clear();
-    expect(of(await host.room.cutOff([]))).toEqual(["juno"]);
+    expect(of(await host.room.cutOff(NONE))).toEqual(["juno"]);
     expect(host.ledger.records.get(work)).toMatchObject({ again: true });
     // A turn that still runs was not cut off.
     const other = await called();
     await other.host.deliver([other.turn]);
     other.host.restart();
-    expect(await other.host.room.cutOff([session("juno")])).toEqual([]);
+    expect(await other.host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
     expect(other.host.ledger.records.get(other.work)).toMatchObject({ again: false });
   });
 });
