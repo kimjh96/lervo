@@ -27,6 +27,7 @@ import {
 import {
   CONVERSATION,
   caller,
+  captureCommitment,
   launchSession,
   sessionOf,
   memory,
@@ -202,6 +203,36 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
     expect(answer.blockReason).toBeNull();
     expect(await memory(root, juno)).toMatchObject([{ subject: "merge/901", kind: "result" }]);
     expect(await recorded(root, "agent.commitment.gated")).toEqual([]);
+  });
+
+  // The stall of 2026-12-02: capture runs in the resident after the turn's Stop passed, so a
+  // commitment it finds with no wait reaches no gate until something starts the holder's next turn.
+  // The wake of the holder belongs between `captureCommitment` and the next `stop`.
+  it("replays the stall: a commitment captured after Stop, with no wait, holds only the next turn", async () => {
+    const { root, juno, orin } = await repository();
+    const session = caller(juno);
+    expect(await stop(root, session)).toEqual({ blockReason: null, systemMessage: null });
+    await captureCommitment(root, juno, "parser/merge");
+    // Waiting on an answer: the room router starts that turn, so the gate lets it rest.
+    await captureCommitment(root, juno, "parser/review", {
+      waitsOn: {
+        event: "room_answered",
+        anchor: null,
+        fromAgentId: orin,
+        conversationId: CONVERSATION,
+        since: new Date().toISOString(),
+      },
+    });
+    expect(await memory(root, juno)).toMatchObject([
+      { subject: "parser/review", source: { origin: "turn_capture" } },
+      { subject: "parser/merge", source: { origin: "turn_capture" }, waitsOn: null },
+    ]);
+    expect(await recorded(root, "agent.commitment.gated")).toEqual([]);
+    await beginCommitmentGateTurn(root, sessionOf(juno));
+    const next = await stop(root, session);
+    expect(next.blockReason).toContain("(1 of 3)");
+    expect(next.blockReason).toContain(agentMemoryItemId(juno, "parser/merge"));
+    expect(next.blockReason).not.toContain(agentMemoryItemId(juno, "parser/review"));
   });
 
   it("names every unchecked wait at each allowed Stop and carries them to the next prompt", async () => {
