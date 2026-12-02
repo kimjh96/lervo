@@ -18,7 +18,7 @@ import {
   type TerminalKnowledgeCall,
 } from "./terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
-import { terminalProposalOffer, withProposalOffer } from "./terminal-proposal-offer.js";
+import { prepareTerminalProposalOffer, withProposalOffer } from "./terminal-proposal-offer.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
 /**
@@ -76,44 +76,49 @@ async function knowledgeHookAnswer(
   const reading = knowledgeReading(provider);
   if (reading === null) return "{}\n";
   const workingDirectory = input.workingDirectory ?? cwd;
-  const deadline = performance.now() + KNOWLEDGE_HOOK_BUDGET_MS;
-  const answer = await withinTerminalDeadline(deadline, async () => {
-    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
-    const calls: TerminalKnowledgeCall[] = reading.toolCalls(
-      input.toolName,
-      input.toolInput,
-      workingDirectory,
-    );
-    const delivered = await deliverTerminalKnowledge({
-      evidenceRoot,
-      executionRoot,
-      provider,
-      providerSessionId: input.providerSessionId,
-      calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
-      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-      occasion: input.toolUseId ?? now.toISOString(),
-      agentId,
-      now,
-      ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
-      session: (current) =>
-        current.preToolHookObservedAt === null
-          ? { ...current, preToolHookObservedAt: now.toISOString() }
-          : current,
-    });
-    // A commit also brings the stored proposals for the documents the checkout's change touches.
-    const commits = calls.some((call) => call.kind === "action" && call.action === "commit");
-    const offer = commits
-      ? await terminalProposalOffer({
-          evidenceRoot,
-          executionRoot,
-          providerSessionId: input.providerSessionId,
-          now,
-          deadline,
-        })
-      : null;
-    return withProposalOffer(delivered, offer);
-  }).catch(() => null);
-  if (answer === null || answer.decision === "none") return "{}\n";
+  const prepared = await withinTerminalDeadline(
+    performance.now() + KNOWLEDGE_HOOK_BUDGET_MS,
+    async () => {
+      const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
+      const calls: TerminalKnowledgeCall[] = reading.toolCalls(
+        input.toolName,
+        input.toolInput,
+        workingDirectory,
+      );
+      const delivered = await deliverTerminalKnowledge({
+        evidenceRoot,
+        executionRoot,
+        provider,
+        providerSessionId: input.providerSessionId,
+        calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
+        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+        occasion: input.toolUseId ?? now.toISOString(),
+        agentId,
+        now,
+        ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+        session: (current) =>
+          current.preToolHookObservedAt === null
+            ? { ...current, preToolHookObservedAt: now.toISOString() }
+            : current,
+      });
+      // A commit also brings the stored proposals for the documents the checkout's change touches.
+      const commits = calls.some((call) => call.kind === "action" && call.action === "commit");
+      const offer = commits
+        ? await prepareTerminalProposalOffer({
+            evidenceRoot,
+            executionRoot,
+            providerSessionId: input.providerSessionId,
+            now,
+          })
+        : null;
+      return { delivered, offer };
+    },
+  ).catch(() => null);
+  if (prepared === null) return "{}\n";
+  // Recorded only once the answer holds the offer, outside the deadline that could drop it.
+  await prepared.offer?.record();
+  const answer = withProposalOffer(prepared.delivered, prepared.offer?.text ?? null);
+  if (answer.decision === "none") return "{}\n";
   return answer.decision === "deny"
     ? reading.denyAnswer(answer.text)
     : reading.contextAnswer(answer.text);

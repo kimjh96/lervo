@@ -28,8 +28,8 @@ import {
 } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
 import { runKnowledgeProposals } from "../src/knowledge-proposal-command.js";
 import {
+  prepareTerminalProposalOffer,
   stopReasonWithProposalOffer,
-  terminalProposalOffer,
   withProposalOffer,
 } from "../src/terminal-proposal-offer.js";
 import { FakeForge, git, storeRepository } from "./knowledge-store-fixture.js";
@@ -346,15 +346,19 @@ describe("offering stored document proposals", () => {
     const root = await moved();
     await storeProposal(root, { text: PROPOSED });
     await editLastLine(root);
-    const hookOffer = () =>
-      terminalProposalOffer({
+    const hookOffer = (providerSessionId = "session-one") =>
+      prepareTerminalProposalOffer({
         evidenceRoot: root,
         executionRoot: root,
-        providerSessionId: "session-one",
+        providerSessionId,
         now: NOW,
-        deadline: performance.now() + 30_000,
       });
-    const text = await hookOffer();
+    // Prepared but never recorded, as when the hook's deadline passes first: nothing is offered.
+    expect(await hookOffer("session-three")).not.toBeNull();
+    expect(await outcomes(root)).toEqual([]);
+    const offered = (await hookOffer())!;
+    await offered.record();
+    const text = offered.text;
     expect(text).toContain("docs/guide.md");
     expect(await hookOffer()).toBeNull();
     expect(withProposalOffer({ decision: "none", text: "" }, text)).toEqual({
@@ -365,16 +369,6 @@ describe("offering stored document proposals", () => {
       decision: "deny",
       text: `Rules.\n\n${text}`,
     });
-    // A deadline already past offers nothing and records nothing.
-    expect(
-      await terminalProposalOffer({
-        evidenceRoot: root,
-        executionRoot: root,
-        providerSessionId: "session-three",
-        now: NOW,
-        deadline: performance.now() - 1,
-      }),
-    ).toBeNull();
     expect(await outcomes(root)).toHaveLength(1);
   });
 

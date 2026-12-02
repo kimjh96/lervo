@@ -13,18 +13,23 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 /** How long a Stop waits for its offer before it answers without one. */
 export const STOP_PROPOSAL_OFFER_BUDGET_MS = 1500;
 
-/**
- * The offer for the session's change in the checkout at `executionRoot`, or `null`. It is
- * prepared within `deadline` and recorded as `offered` only once the hook holds its text; a
- * record that fails leaves the offer unrecorded, never the answer without it.
- */
-export async function terminalProposalOffer(input: {
+export interface TerminalProposalOffer {
+  text: string;
+  /**
+   * Records `offered`. The hook calls it only once it holds the text and outside its deadline, so
+   * an offer the deadline cut short is never recorded, and a recorded one is always given. A
+   * record that fails leaves the offer unrecorded, never the answer without it.
+   */
+  record: () => Promise<void>;
+}
+
+/** The offer for the session's change in the checkout at `executionRoot`, or `null`. */
+export async function prepareTerminalProposalOffer(input: {
   evidenceRoot: string;
   executionRoot: string;
   providerSessionId: string;
   now: Date;
-  deadline: number;
-}): Promise<string | null> {
+}): Promise<TerminalProposalOffer | null> {
   let storage;
   try {
     storage = await openKnowledgeStoreStorage(input.evidenceRoot);
@@ -32,16 +37,27 @@ export async function terminalProposalOffer(input: {
     return null;
   }
   try {
-    const offered = await withinTerminalDeadline(input.deadline, () =>
-      offerKnowledgeProposals({
-        storage,
-        root: input.executionRoot,
-        sessionDigest: sha256(input.providerSessionId),
-        now: input.now,
-      }),
-    );
-    if (offered.text !== null) await offered.record().catch(() => undefined);
-    return offered.text;
+    const offered = await offerKnowledgeProposals({
+      storage,
+      root: input.executionRoot,
+      sessionDigest: sha256(input.providerSessionId),
+      now: input.now,
+    });
+    if (offered.text === null) return null;
+    return {
+      text: offered.text,
+      record: async () => {
+        const target = await openKnowledgeStoreStorage(input.evidenceRoot).catch(() => null);
+        if (target === null) return;
+        try {
+          await offered.record(target);
+        } catch {
+          // Unrecorded: the offer was still given.
+        } finally {
+          await target.close();
+        }
+      },
+    };
   } catch {
     return null;
   } finally {
@@ -67,20 +83,19 @@ export async function stopReasonWithProposalOffer(
   reason: string | null,
   input: { workingDirectory: string; providerSessionId: string; now: Date },
 ): Promise<string | null> {
-  const deadline = performance.now() + STOP_PROPOSAL_OFFER_BUDGET_MS;
-  const roots = await withinTerminalDeadline(deadline, () =>
-    resolveTerminalRoots(input.workingDirectory),
+  const offer = await withinTerminalDeadline(
+    performance.now() + STOP_PROPOSAL_OFFER_BUDGET_MS,
+    async () => {
+      const roots = await resolveTerminalRoots(input.workingDirectory);
+      return prepareTerminalProposalOffer({
+        evidenceRoot: roots.evidenceRoot,
+        executionRoot: roots.executionRoot,
+        providerSessionId: input.providerSessionId,
+        now: input.now,
+      });
+    },
   ).catch(() => null);
-  const offer =
-    roots === null
-      ? null
-      : await terminalProposalOffer({
-          evidenceRoot: roots.evidenceRoot,
-          executionRoot: roots.executionRoot,
-          providerSessionId: input.providerSessionId,
-          now: input.now,
-          deadline,
-        });
   if (offer === null) return reason;
-  return reason === null ? offer : `${reason}\n\n${offer}`;
+  await offer.record();
+  return reason === null ? offer.text : `${reason}\n\n${offer.text}`;
 }
