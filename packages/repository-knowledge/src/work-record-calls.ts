@@ -3,6 +3,7 @@ import {
   partyKey,
   sameParty,
   shownWithParent,
+  shownWithReviewed,
   waitingFor,
   type WorkAgent,
   type WorkHold,
@@ -31,6 +32,7 @@ function callable(ledger: WorkLedger, record: WorkRecord): boolean {
   if (record.result !== null)
     return (
       !shownWithParent(ledger, record) &&
+      !shownWithReviewed(ledger, record) &&
       record.revision > (ledger.called.get(record.itemId) ?? 0) &&
       (record.urgent || openReviews(ledger, record.itemId).length === 0)
     );
