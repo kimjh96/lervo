@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+
+import { roomExchangeAttentionItems } from "../src/room-exchange-attention.js";
+import type { ExchangeHold } from "../src/room-exchange-state.js";
+import { anchorsIn, asksResume, loopDeciders, loopSummaryMessage } from "../src/room-loop.js";
+import { readRoutingState } from "../src/room-routing-read.js";
+import {
+  applyRoutingChange,
+  EMPTY_ROUTING_STATE,
+  ROUTING_KEPT_MS,
+  type RoutingState,
+} from "../src/room-routing-state.js";
+
+const hold: ExchangeHold = {
+  reason: "loop",
+  workspaceId: "wsp_1",
+  agentId: "agt_noel",
+  fromAgentId: "agt_orin",
+  fromRole: "Adversarial Reviewer",
+  kind: "mention",
+  messageDigest: "d".repeat(64),
+};
+const mention = {
+  repositoryRoot: "/repo",
+  provider: "claude",
+  workspaceId: "wsp_1",
+  fromAgentId: "agt_orin",
+  toAgentId: "agt_noel",
+  joins: false,
+};
+
+describe("a stopped loop", () => {
+  it("takes the resume line only on a line of its own, outside code", () => {
+    expect(asksResume("Noel owns it.\nlervo: resume exchange\n@Noel go")).toBe(true);
+    expect(asksResume("  Lervo: Resume exchange.  ")).toBe(true);
+    expect(asksResume("Do not write lervo: resume exchange yet")).toBe(false);
+    expect(asksResume("```\nlervo: resume exchange\n```")).toBe(false);
+  });
+
+  it("names the pull requests, plan items, and files a message names", () => {
+    expect(
+      anchorsIn("Blocked on #912 and pli_0cb7a86f; see apps/cli/src/room-exchange.ts:150. `#1`"),
+    ).toEqual(["#912", "pli_0cb7a86f", "apps/cli/src/room-exchange.ts:150"]);
+    expect(anchorsIn("```\n#77\n```")).toEqual([]);
+  });
+
+  it("goes to the product owner and the lead, and to the lead alone without a product owner", () => {
+    const team = [
+      { agentId: "agt_yuna", displayName: "Yuna", roleName: "Product Owner" },
+      { agentId: "agt_juno", displayName: "Juno", roleName: "Core Engineer" },
+    ];
+    expect(loopDeciders(team, "agt_juno")).toEqual({
+      deciders: ["agt_yuna", "agt_juno"],
+      noProductOwner: false,
+    });
+    expect(loopDeciders(team.slice(1), "agt_juno")).toEqual({
+      deciders: ["agt_juno"],
+      noProductOwner: true,
+    });
+  });
+
+  it("summarizes the loop for one turn, and says what it could not check", () => {
+    const text = loopSummaryMessage({
+      reason: "loop",
+      agents: ["Yuna", "Noel", "Orin"],
+      turns: 6,
+      limit: 6,
+      sinceMs: Date.parse("2026-12-02T01:00:00Z"),
+      anchors: ["#912"],
+      recent: [{ speaker: "Orin", text: "Acknowledged. ".repeat(40) }],
+      waiting: 2,
+      unread: ["the forge observations"],
+      noProductOwner: true,
+    });
+    expect(text).toContain("Yuna, Noel, Orin exchanged 6 messages since 01:00:00Z");
+    expect(text).toContain("Lervo could not read the forge observations");
+    expect(text).toContain("They are stuck on: #912.");
+    expect(text).toContain("2 messages between them are held, not dropped.");
+    expect(text).toMatch(/- Orin: "Acknowledged\. .{150,}…"/u);
+    expect(text).toContain("No product owner is hired");
+  });
+});
+
+describe("the exchange's routing state", () => {
+  it("keeps what the exchange holds through the file, whatever its age, and counts at the bound", () => {
+    const now = 10 * ROUTING_KEPT_MS;
+    let state: RoutingState = EMPTY_ROUTING_STATE;
+    state = applyRoutingChange(state, {
+      kind: "made",
+      delivery: { deliveryId: "old", depth: 3, from: "Orin", mention, exchange: hold, atMs: 1 },
+    });
+    state = applyRoutingChange(state, {
+      kind: "made",
+      delivery: { deliveryId: "stale", depth: 1, from: "Orin", atMs: 1 },
+    });
+    state = applyRoutingChange(state, {
+      kind: "exchange_counted",
+      deliveryIds: [],
+      counted: {
+        workspaceId: "wsp_1",
+        agentId: "agt_noel",
+        count: 4,
+        senders: ["Orin"],
+        oldestAtMs: 1,
+      },
+    });
+    state = applyRoutingChange(state, {
+      kind: "exchange_stopped",
+      stop: {
+        workspaceId: "wsp_1",
+        reason: "loop",
+        atMs: 2,
+        agents: ["agt_orin", "agt_noel"],
+        deciders: ["agt_juno"],
+        noProductOwner: true,
+      },
+    });
+    const read = readRoutingState(JSON.parse(JSON.stringify(state)), now);
+    expect(read.deliveries.map((item) => item.deliveryId)).toEqual(["old"]);
+    expect(read.counted).toEqual(state.counted);
+    expect(read.stopped).toEqual(state.stopped);
+
+    const [item] = roomExchangeAttentionItems(read, "/repo");
+    expect(item).toMatchObject({
+      kind: "room_exchange_held",
+      state: "lervo_debt",
+      workspaceId: "wsp_1",
+      waiting: 5,
+      stopped: "loop",
+      deciders: ["agt_juno"],
+      noProductOwner: true,
+      requiresUserAction: false,
+    });
+    expect(roomExchangeAttentionItems(read, "/elsewhere")).toEqual([]);
+
+    // A batch takes held deliveries out of the exchange's hands; a resume clears the stop.
+    const batched = applyRoutingChange(read, { kind: "exchange_batched", deliveryIds: ["old"] });
+    expect(batched.deliveries[0]?.exchange).toBeUndefined();
+    expect(
+      applyRoutingChange(read, { kind: "exchange_resumed", workspaceId: "wsp_1" }).stopped,
+    ).toEqual([]);
+  });
+});

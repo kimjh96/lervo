@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:5a7a8e3346958674798ed155e73ba399dc1115ebe53374d16e397293a02e7ce6",
+      "contentHash": "sha256:746c047aaf7ebe8165421156b72943a1d15599dfe55f739e0a20ec5c99054d01",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -235,7 +235,7 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:58e97777e8c26dfd20c473f792f1242c88ea34e2d1ae3825123c9e98bc083f75",
+      "contentHash": "sha256:6648bc6940bd0a44a45f513dc57b3407692fe17e28ecee468884fe8d0f32b09e",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
@@ -256,7 +256,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:bd43cc762387eba74e108ecdf11a374f1af095fb2d7e38e34ec07682cbe5156e",
+      "contentHash": "sha256:8582b2899fe56d5ac35b51eac62d2b0ea243be7a182a99769fa56e95530441a6",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, and agent commitment ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"

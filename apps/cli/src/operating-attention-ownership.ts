@@ -56,6 +56,16 @@ export function attributeOperatingAttention(
       recommendation = "Retry the cross-check and apply what it agrees";
       inspectCommand = `lervo knowledge freshness review ${item.candidateId}`;
       break;
+    // Lervo ADE rooms, "Bounds": held messages go out as the window slides or a decider resumes
+    // the loop; none waits on the owner.
+    case "room_exchange_held":
+      actor = item.stopped === null ? "room router" : item.deciders.join(", ") || "lead";
+      waitingSince = item.since;
+      recommendation =
+        item.stopped === null
+          ? "Release the held messages as the exchange window slides"
+          : "Decide the stopped loop in one turn and resume it with `lervo: resume exchange`";
+      break;
     case "document_freshness_applied":
       actor = "resident freshness cycle";
       inspectCommand = "lervo knowledge freshness status";

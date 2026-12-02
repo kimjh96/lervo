@@ -1,0 +1,474 @@
+import type { HostedDecodedEvent } from "@lervo/adapter-contract";
+import { describe, expect, it } from "vitest";
+
+import { deliveryDigest } from "../src/room-envelope.js";
+import type { RoomEvent } from "../src/room-events.js";
+import type { ProgressEvidence } from "../src/room-progress-evidence.js";
+import { LOOP_STREAK } from "../src/room-exchange-budget.js";
+import {
+  EXCHANGE_DEPTH,
+  EXCHANGE_LIMIT,
+  EXCHANGE_WINDOW_MS,
+  RoomRouter,
+  type RoomContext,
+  type RoomDelivery,
+} from "../src/room-router.js";
+import {
+  applyRoutingChange,
+  EMPTY_ROUTING_STATE,
+  type RoutingState,
+} from "../src/room-routing-state.js";
+import { RoomRoutingStore, type RoutingFile } from "../src/room-routing-store.js";
+
+const NAMES = ["yuna", "noel", "orin", "haru", "eren"] as const;
+type Name = (typeof NAMES)[number];
+const ROLES: Record<Name, string> = {
+  yuna: "Product Owner",
+  noel: "Core Engineer",
+  orin: "Adversarial Reviewer",
+  haru: "Core Engineer",
+  eren: "ADE Engineer",
+};
+const id = (name: Name) => `agt_${name}`;
+const display = (name: Name) => name[0]!.toUpperCase() + name.slice(1);
+const team = NAMES.map((name) => ({
+  agentId: id(name),
+  displayName: display(name),
+  roleName: ROLES[name],
+}));
+
+function context(name: Name): RoomContext {
+  return {
+    workspaceId: "wsp_1",
+    projectId: "prj_1",
+    repositoryRoot: "/repo",
+    provider: "claude",
+    agentId: id(name),
+    leadAgentId: id("yuna"),
+    team,
+    sessions: new Map(NAMES.map((other) => [id(other), `s-${other}`])),
+  };
+}
+
+function said(text: string): HostedDecodedEvent[] {
+  return [
+    { kind: "status", event: "turn_started" },
+    { kind: "item", content: { kind: "agent_message", text }, createdAtMs: 1 },
+    { kind: "status", event: "turn_finished" },
+  ];
+}
+
+const notices = (events: readonly HostedDecodedEvent[]) =>
+  events.flatMap((event) =>
+    event.kind === "item" && event.content.kind === "lervo_notice" ? [event.content] : [],
+  );
+
+/** A host whose resident process can end and start again over one routing state file. */
+function host() {
+  let kept: RoutingState = EMPTY_ROUTING_STATE;
+  const file: RoutingFile = {
+    update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
+  };
+  const clock = { now: 1_000_000_000 };
+  let next = 0;
+  const recorded: RoomEvent[] = [];
+  /** When each agent last made progress; absent agents made none. */
+  const progress = new Map<string, number>();
+  const evidence: ProgressEvidence = (query) =>
+    Promise.resolve({
+      agents: new Map(
+        query.agents.flatMap((agent) => {
+          const at = progress.get(agent.agentId);
+          return at === undefined ? [] : [[agent.agentId, at] as const];
+        }),
+      ),
+      planItems: new Map(),
+      unread: [],
+    });
+  /** The senders' transcripts, as the held read-back finds a message by its digest. */
+  const transcripts = new Map<string, string>();
+  const start = async (readable = true) => {
+    const routing = new RoomRoutingStore(() => clock.now, file);
+    await routing.sync();
+    const room = new RoomRouter(
+      () => clock.now,
+      () => `dlv_${++next}`,
+      (_root, events) => void recorded.push(...events),
+      () => undefined,
+      routing,
+      {
+        evidence,
+        readHeld: (hold) =>
+          Promise.resolve(readable ? (transcripts.get(hold.messageDigest) ?? null) : null),
+      },
+    );
+    for (const name of NAMES) room.know(`s-${name}`, context(name));
+    return { room, routing };
+  };
+  /** One turn of `name`: started by `startedBy`'s delivery, or by nothing (an owner-less turn). */
+  const turn = async (
+    room: RoomRouter,
+    name: Name,
+    text: string,
+    startedBy?: string,
+  ): Promise<{ events: HostedDecodedEvent[]; deliveries: RoomDelivery[] }> => {
+    transcripts.set(deliveryDigest(text), text);
+    room.sent(`s-${name}`, startedBy, []);
+    const routed = room.observe(`s-${name}`, said(text));
+    const later = await Promise.all(routed.later);
+    return {
+      events: [...routed.events, ...later.flatMap((item) => item.events)],
+      deliveries: [...routed.deliveries, ...later.flatMap((item) => item.deliveries)],
+    };
+  };
+  return { start, turn, clock, recorded, progress, transcripts };
+}
+
+/** Fills the window with deliveries from Noel to Haru, each a fresh chain an event woke. */
+async function fillWindow(
+  h: ReturnType<typeof host>,
+  room: RoomRouter,
+  routing: RoomRoutingStore,
+  count = EXCHANGE_LIMIT,
+) {
+  for (let index = 0; index < count; index += 1) {
+    const wake = `wake_${index}`;
+    routing.made({ deliveryId: wake, depth: 0, from: "Lervo", wake: true });
+    const out = await h.turn(room, "noel", `@Haru update ${index}`, wake);
+    expect(out.deliveries.map((item) => item.agentId)).toEqual([id("haru")]);
+  }
+}
+
+describe("the exchange budget holds instead of dropping", () => {
+  it("holds the 49th delivery, then releases it once the window slides, without anyone speaking", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    await fillWindow(h, room, routing);
+    routing.made({ deliveryId: "wake_last", depth: 0, from: "Lervo", wake: true });
+    const over = await h.turn(room, "noel", "@Haru one more: rebase on main", "wake_last");
+    expect(over.deliveries).toEqual([]);
+    expect(notices(over.events)).toContainEqual(
+      expect.objectContaining({
+        code: "room_exchange_held",
+        parameters: { waiting: 1, agent: "Haru", reason: "window" },
+      }),
+    );
+    // The mention is recorded and its answer owed while it waits.
+    expect(routing.owedBy("wsp_1", id("haru"))).toContain(id("noel"));
+    expect(h.recorded.filter((event) => event.type === "room.mention.recorded")).toHaveLength(
+      EXCHANGE_LIMIT + 1,
+    );
+    expect(await room.releaseDue()).toEqual([]);
+
+    h.clock.now += EXCHANGE_WINDOW_MS;
+    const released = await room.releaseDue();
+    expect(released.map((item) => [item.agentId, item.sessionId])).toEqual([
+      [id("haru"), "s-haru"],
+    ]);
+    expect(released[0]?.text).toContain("[Lervo room] From Noel (Core Engineer):\n@Haru one more");
+    expect(released[0]?.text).toContain("Held 10 min.");
+    expect(released[0]?.text).toContain("1 message was held at the exchange budget and comes now.");
+    expect(routing.exchangeHeld()).toEqual([]);
+    expect(h.recorded).toContainEqual(
+      expect.objectContaining({
+        type: "room.exchange.released",
+        payload: expect.objectContaining({ toAgentId: id("haru"), trigger: "window" }),
+      }),
+    );
+  });
+
+  it("keeps a mention made over the budget across a restart and delivers it in the batch", async () => {
+    const h = host();
+    const first = await h.start();
+    await fillWindow(h, first.room, first.routing);
+    first.routing.made({ deliveryId: "wake_last", depth: 0, from: "Lervo", wake: true });
+    await h.turn(first.room, "noel", "@Haru hold the merge of #912", "wake_last");
+    await first.routing.sync();
+
+    // The process ends; the next one reads the held mention from the routing state and its text
+    // from Noel's transcript.
+    const second = await h.start();
+    expect(second.routing.exchangeHeld().map((item) => item.exchange?.agentId)).toEqual([
+      id("haru"),
+    ]);
+    h.clock.now += EXCHANGE_WINDOW_MS;
+    const released = await second.room.releaseDue();
+    expect(released).toHaveLength(1);
+    expect(released[0]?.text).toContain("From Noel (Core Engineer):\n@Haru hold the merge of #912");
+    // Haru's turn on the batch answers Noel.
+    second.room.sent("s-haru", released[0]?.deliveryId, []);
+    const answered = second.room.observe("s-haru", said("Holding #912."));
+    const later = await Promise.all(answered.later);
+    expect(
+      [...answered.deliveries, ...later.flatMap((item) => item.deliveries)].map(
+        (item) => item.agentId,
+      ),
+    ).toEqual([id("noel")]);
+  });
+
+  it("tells the recipient, naming the sender, when a held message cannot be read back", async () => {
+    const h = host();
+    const first = await h.start();
+    await fillWindow(h, first.room, first.routing);
+    first.routing.made({ deliveryId: "wake_last", depth: 0, from: "Lervo", wake: true });
+    await h.turn(first.room, "noel", "@Haru the release is blocked", "wake_last");
+    await first.routing.sync();
+    const second = await h.start(false);
+    h.clock.now += EXCHANGE_WINDOW_MS;
+    const released = await second.room.releaseDue();
+    expect(released).toHaveLength(1);
+    expect(released[0]?.text).toContain("could not be read back");
+    expect(released[0]?.text).toContain("Noel (held at");
+  });
+
+  it("merges a recipient's oldest held messages into a count at the bound, and never drops one", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    await fillWindow(h, room, routing);
+    for (let index = 0; index < 30; index += 1) {
+      routing.made({ deliveryId: `over_${index}`, depth: 0, from: "Lervo", wake: true });
+      await h.turn(room, "noel", `@Haru held ${index}`, `over_${index}`);
+    }
+    expect(routing.exchangeHeld()).toHaveLength(24);
+    expect(routing.counted("wsp_1", id("haru"))).toMatchObject({ count: 6, senders: ["Noel"] });
+    expect(
+      h.recorded.some(
+        (event) => event.type === "room.exchange.held" && event.payload.coalesced === true,
+      ),
+    ).toBe(true);
+    h.clock.now += EXCHANGE_WINDOW_MS;
+    const [batch] = await room.releaseDue();
+    expect(batch?.text).toContain("@Haru held 29");
+    expect(batch?.text).toContain("And 6 older messages from Noel were held and only counted.");
+    expect(routing.counted("wsp_1", id("haru"))).toBeUndefined();
+  });
+
+  it("releases one batch per recipient, newest first, each marked with how long it was held", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    await fillWindow(h, room, routing);
+    const hold = async (text: string, startedAt: number) => {
+      h.clock.now = startedAt;
+      routing.made({ deliveryId: `w_${text}`, depth: 0, from: "Lervo", wake: true });
+      await h.turn(room, "noel", text, `w_${text}`);
+    };
+    const base = h.clock.now;
+    await hold("@Haru first request", base);
+    await hold("@Eren please check the line", base + 60_000);
+    await hold("@Haru second request supersedes the first", base + 120_000);
+    h.clock.now = base + EXCHANGE_WINDOW_MS + 180_000;
+    const released = await room.releaseDue();
+    expect(released.map((item) => item.agentId).toSorted()).toEqual([id("eren"), id("haru")]);
+    const haru = released.find((item) => item.agentId === id("haru"))?.text ?? "";
+    expect(haru.indexOf("second request")).toBeLessThan(haru.indexOf("first request"));
+    expect(haru).toContain("Held 11 min.");
+    expect(haru).toContain("Held 13 min.");
+  });
+});
+
+describe("loop detection per conversation", () => {
+  it("stops a three-agent acknowledgement loop while two committing agents keep flowing", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    const loop: [Name, Name][] = [
+      ["yuna", "noel"],
+      ["noel", "orin"],
+      ["orin", "yuna"],
+    ];
+    let stopped: { events: HostedDecodedEvent[]; deliveries: RoomDelivery[] } | undefined;
+    const last: Partial<Record<Name, string | undefined>> = {};
+    for (let round = 0; round < LOOP_STREAK && stopped === undefined; round += 1) {
+      const [from, to] = loop[round % loop.length]!;
+      h.clock.now += 1_000;
+      const acked = await h.turn(room, from, `@${display(to)} acknowledged #912`, last[from]);
+      if (notices(acked.events).some((notice) => notice.code === "room_paused")) stopped = acked;
+      else last[to] = acked.deliveries[0]?.deliveryId;
+      // Haru and Eren commit in between, in the same conversation.
+      const [worker, other] =
+        round % 2 === 0 ? (["haru", "eren"] as const) : (["eren", "haru"] as const);
+      h.clock.now += 1_000;
+      h.progress.set(id(worker), h.clock.now);
+      const working = await h.turn(room, worker, `@${display(other)} pushed the fix`, last[worker]);
+      expect(working.deliveries.map((item) => item.agentId)).toEqual([id(other)]);
+      last[other] = working.deliveries[0]?.deliveryId;
+      h.progress.set(id(other), h.clock.now + 1);
+    }
+    expect(stopped).toBeDefined();
+    const paused = notices(stopped!.events).find((notice) => notice.code === "room_paused");
+    expect(paused?.parameters).toMatchObject({
+      reason: "loop",
+      limit: LOOP_STREAK,
+      agents: "Yuna, Noel, Orin",
+      decider: "Yuna",
+    });
+    // One summary turn, to the product owner, naming every agent, the anchor, and the last turns.
+    expect(stopped!.deliveries.map((item) => item.agentId)).toEqual([id("yuna")]);
+    const summary = stopped!.deliveries[0]?.text ?? "";
+    expect(summary).toContain("[Lervo room] From Lervo (Coordination):");
+    expect(summary).toContain("Yuna, Noel, Orin exchanged 6 messages");
+    expect(summary).toContain("They are stuck on: #912.");
+    expect(summary).toContain('- Orin: "@Yuna acknowledged #912"');
+    expect(summary).toContain("lervo: resume exchange");
+    expect(routing.stopOf("wsp_1")?.agents).toEqual([id("yuna"), id("noel"), id("orin")]);
+
+    // The loop's own deliveries wait, Noel's answer to Yuna among them; the committing agents' go
+    // on.
+    const heldAck = await h.turn(room, "noel", "@Orin acknowledged again", last.noel);
+    expect(heldAck.deliveries).toEqual([]);
+    expect(notices(heldAck.events)).toContainEqual(
+      expect.objectContaining({
+        code: "room_exchange_held",
+        parameters: expect.objectContaining({ reason: "loop" }),
+      }),
+    );
+    h.progress.set(id("haru"), h.clock.now + 5_000);
+    h.clock.now += 5_000;
+    const still = await h.turn(room, "haru", "@Eren merged #913", last.haru);
+    expect(still.deliveries.map((item) => item.agentId)).toEqual([id("eren")]);
+    expect(await room.releaseDue()).toEqual([]);
+
+    // The product owner decides in its one turn and resumes the loop.
+    const resumed = await h.turn(
+      room,
+      "yuna",
+      "Noel owns #912; Orin reviews once it is pushed.\nlervo: resume exchange\n@Noel go ahead.",
+      stopped!.deliveries[0]?.deliveryId,
+    );
+    expect(notices(resumed.events)).toContainEqual(
+      expect.objectContaining({
+        code: "room_exchange_resumed",
+        parameters: { by: "Yuna", released: 3 },
+      }),
+    );
+    expect(resumed.deliveries.map((item) => item.agentId)).toEqual([id("noel")]);
+    expect(routing.stopOf("wsp_1")).toBeUndefined();
+    const released = await room.releaseDue();
+    // Orin's mention of Yuna and answer to Noel, and Noel's to Orin, each go as one batch.
+    expect(released.map((item) => item.agentId).toSorted()).toEqual([
+      id("noel"),
+      id("orin"),
+      id("yuna"),
+    ]);
+    expect(h.recorded).toContainEqual(
+      expect.objectContaining({
+        type: "room.exchange.released",
+        payload: expect.objectContaining({ toAgentId: null, trigger: "resume" }),
+      }),
+    );
+  });
+
+  it("ignores the resume line from an agent that is not the loop's decider", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    let last: string | undefined;
+    let stop: RoomDelivery[] = [];
+    for (let round = 0; round < LOOP_STREAK; round += 1) {
+      const [from, to] =
+        round % 2 === 0 ? (["noel", "orin"] as const) : (["orin", "noel"] as const);
+      const out = await h.turn(room, from, `@${display(to)} ok`, last);
+      last = out.deliveries[0]?.deliveryId;
+      if (routing.stopOf("wsp_1") !== undefined) stop = out.deliveries;
+    }
+    expect(stop.map((item) => item.agentId)).toEqual([id("yuna")]);
+    const out = await h.turn(room, "noel", "lervo: resume exchange\n@Orin go", undefined);
+    expect(out.deliveries).toEqual([]);
+    expect(routing.stopOf("wsp_1")).toBeDefined();
+  });
+});
+
+describe("depth resets", () => {
+  /** A chain of `hops` deliveries between `a` and `b`, every agent always making progress. */
+  async function chain(
+    h: ReturnType<typeof host>,
+    room: RoomRouter,
+    a: Name,
+    b: Name,
+    hops: number,
+    startedBy?: string,
+  ): Promise<{ last: string | undefined; paused: boolean; speaker: Name }> {
+    let last = startedBy;
+    let speaker = a;
+    for (let hop = 0; hop < hops; hop += 1) {
+      const to = speaker === a ? b : a;
+      h.clock.now += 1_000;
+      for (const name of NAMES) h.progress.set(id(name), h.clock.now);
+      const out = await h.turn(room, speaker, `@${display(to)} step ${hop}`, last);
+      if (notices(out.events).some((notice) => notice.code === "room_paused"))
+        return { last, paused: true, speaker };
+      last = out.deliveries.find((item) => item.agentId === id(to))?.deliveryId;
+      speaker = to;
+    }
+    return { last, paused: false, speaker };
+  }
+
+  it("stops a chain past the depth bound even when a product owner's turns are in it", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    expect((await chain(h, room, "yuna", "noel", EXCHANGE_DEPTH + 1)).paused).toBe(true);
+    expect(routing.stopOf("wsp_1")?.reason).toBe("depth");
+  });
+
+  it("starts depth again at the owner's turn", async () => {
+    const h = host();
+    const { room } = await h.start();
+    const first = await chain(h, room, "noel", "haru", EXCHANGE_DEPTH - 4);
+    room.sent(`s-${first.speaker}`, undefined, [
+      { kind: "item", content: { kind: "user_message", text: "Keep going." }, createdAtMs: 1 },
+    ]);
+    expect((await chain(h, room, first.speaker, "orin", EXCHANGE_DEPTH - 4)).paused).toBe(false);
+  });
+
+  it("starts depth again at an event wake", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    const first = await chain(h, room, "noel", "haru", EXCHANGE_DEPTH - 4);
+    routing.made({ deliveryId: "wake_ci", depth: 0, from: "Lervo", wake: true });
+    expect(
+      (await chain(h, room, first.speaker, "orin", EXCHANGE_DEPTH - 4, "wake_ci")).paused,
+    ).toBe(false);
+  });
+
+  it("starts depth again at the decider's explicit resume", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    expect((await chain(h, room, "noel", "haru", EXCHANGE_DEPTH + 1)).paused).toBe(true);
+    const resumed = await h.turn(room, "yuna", "lervo: resume exchange\n@Noel continue.");
+    const next = resumed.deliveries.find((item) => item.agentId === id("noel"))?.deliveryId;
+    expect(next).toBeDefined();
+    expect(routing.stopOf("wsp_1")).toBeUndefined();
+    expect((await chain(h, room, "noel", "haru", EXCHANGE_DEPTH - 2, next)).paused).toBe(false);
+  });
+
+  it("keeps work flowing for an hour without an owner turn", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    const end = h.clock.now + 60 * 60_000;
+    let last: string | undefined;
+    let speaker: Name = "noel";
+    let delivered = 0;
+    while (h.clock.now < end) {
+      const to: Name = speaker === "noel" ? "haru" : "noel";
+      h.clock.now += 2 * 60_000;
+      for (const name of NAMES) h.progress.set(id(name), h.clock.now);
+      const out = await h.turn(room, speaker, `@${display(to)} next slice`, last);
+      const summary = out.deliveries.find((item) => item.agentId === id("yuna"));
+      if (summary !== undefined) {
+        // The product owner decides without the owner, and the held mention goes out.
+        const resumed = await h.turn(
+          room,
+          "yuna",
+          `lervo: resume exchange\n@${display(to)} carry on.`,
+          summary.deliveryId,
+        );
+        expect(resumed.deliveries.map((item) => item.agentId)).toEqual([id(to)]);
+        const released = await room.releaseDue();
+        last = released.find((item) => item.agentId === id(to))?.deliveryId;
+      } else last = out.deliveries.find((item) => item.agentId === id(to))?.deliveryId;
+      expect(last).toBeDefined();
+      delivered += 1;
+      speaker = to;
+    }
+    expect(delivered).toBe(30);
+    expect(routing.exchangeHeld()).toEqual([]);
+  });
+});

@@ -5,7 +5,7 @@
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { deliveryDigest, PAUSED_SUMMARY, readEnvelope } from "./room-envelope.js";
+import { deliveryDigest, LEGACY_PAUSED_SUMMARY, readEnvelope } from "./room-envelope.js";
 import type { RoomRouter } from "./room-router.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 
@@ -43,7 +43,7 @@ export type TurnOver = "finished" | "delivery" | "exit";
 
 /**
  * Reads the turn delivered at `deliveredAtMs` out of a session's transcript. The turn's own
- * line is the first line written to the session from then on: a delivered turn or the paused
+ * line is the first line written to the session from then on: a delivered turn or the legacy paused
  * exchange's summary request, stamped right then, and the line with the delivery's `digest`
  * when that is known. When the first line is another, the provider never received this
  * delivery and the answer is null, so one delivery is never read as another.
@@ -59,7 +59,8 @@ export async function deliveredTurnEnd(
   deliveredAtMs: number,
   digest?: string,
 ): Promise<DeliveredTurnEnd | null> {
-  const delivered = (line: string) => readEnvelope(line) !== null || line.trim() === PAUSED_SUMMARY;
+  const delivered = (line: string) =>
+    readEnvelope(line) !== null || line.trim() === LEGACY_PAUSED_SUMMARY;
   const own = (item: HostedTranscriptItem, line: string): boolean =>
     item.createdAtMs <= deliveredAtMs + DELIVERY_LATEST_MS &&
     delivered(line) &&

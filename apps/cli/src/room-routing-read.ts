@@ -1,17 +1,23 @@
 // Reads a room's routing state back from its file (Lervo ADE rooms, "State, events, privacy, and
 // failure meaning"). Whatever is malformed or too old is dropped, so a damaged file never stops
 // routing: anything unreadable reads as an empty state.
+import {
+  EXCHANGE_STOPS_LIMIT,
+  isExchangeCounted,
+  isExchangeHold,
+  isExchangeStop,
+} from "./room-exchange-state.js";
 import type { HandOffOrigin } from "./room-handoffs.js";
 import type { RoomMention } from "./room-ledger.js";
 import {
   type AnsweredMention,
+  boundedDeliveries,
   type DeliveredTurn,
   EMPTY_ROUTING_STATE,
   newest,
   type OwedAnswer,
   type PendingDelivery,
   ROUTING_ANSWERED_LIMIT,
-  ROUTING_DELIVERY_LIMIT,
   ROUTING_KEPT_MS,
   ROUTING_OWED_LIMIT,
   ROUTING_RECEIPT_LIMIT,
@@ -104,11 +110,13 @@ function isDelivery(value: unknown): value is PendingDelivery {
     (delivery.digest === undefined || text(delivery.digest)) &&
     (delivery.owner === undefined || delivery.owner === true) &&
     (delivery.progress === undefined || delivery.progress === true) &&
+    (delivery.wake === undefined || delivery.wake === true) &&
     (delivery.origin === undefined || isOrigin(delivery.origin)) &&
     (delivery.mention === undefined || isMention(delivery.mention)) &&
     (delivery.members === undefined ||
       (Array.isArray(delivery.members) && delivery.members.every(text))) &&
-    (delivery.heldFor === undefined || isHeldFor(delivery.heldFor))
+    (delivery.heldFor === undefined || isHeldFor(delivery.heldFor)) &&
+    (delivery.exchange === undefined || isExchangeHold(delivery.exchange))
   );
 }
 
@@ -159,9 +167,12 @@ export function readRoutingState(value: unknown, nowMs: number): RoutingState {
       list(file.owed, isOwed).filter((owed) => kept(owed.atMs)),
       ROUTING_OWED_LIMIT,
     ),
-    deliveries: newest(
-      list(file.deliveries, isDelivery).filter((delivery) => kept(delivery.atMs)),
-      ROUTING_DELIVERY_LIMIT,
+    // What the exchange holds waits however long its loop stays stopped: it is bounded by
+    // count, never dropped by age.
+    deliveries: boundedDeliveries(
+      list(file.deliveries, isDelivery).filter(
+        (delivery) => delivery.exchange !== undefined || kept(delivery.atMs),
+      ),
     ),
     receipts: newest(
       list(file.receipts, isTurn).filter((turn) => kept(turn.deliveredAtMs)),
@@ -174,5 +185,7 @@ export function readRoutingState(value: unknown, nowMs: number): RoutingState {
     // Not dropped by age: an entry that is malformed is skipped, and without one the newest
     // launch record decides, as before the state kept this.
     worked: newest(list(file.worked, isWorked), ROUTING_WORKED_LIMIT),
+    counted: list(file.counted, isExchangeCounted),
+    stopped: newest(list(file.stopped, isExchangeStop), EXCHANGE_STOPS_LIMIT),
   };
 }

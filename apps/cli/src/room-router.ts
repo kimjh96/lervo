@@ -61,6 +61,8 @@ export class RoomRouter {
     note: (note: ConversationNote) => void = () => undefined,
     /** Keeps what routing must not lose when the process ends; in memory alone by default. */
     private readonly routing: RoomRoutingStore = new RoomRoutingStore(now),
+    /** Where loop detection reads the evidence of progress, and how held text is read back. */
+    exchangePorts: Parameters<RoomExchange["observeWith"]>[0] = {},
   ) {
     this.ledger = new RoomLedger(now, record, note);
     this.activity = new SessionActivity(now);
@@ -73,6 +75,7 @@ export class RoomRouter {
       (code, parameters) => this.notice(code, parameters),
       (workspaceId, agentId, sessions) => this.working(workspaceId, agentId, sessions),
     );
+    this.exchange.observeWith(exchangePorts);
     this.closings = new TurnClosing(routing, this.exchange, this.ledger, this.late, this.turns);
     this.waited = new WaitedTurns(now, newId, routing, this.activity, this.exchange, this.closings);
   }
@@ -82,12 +85,9 @@ export class RoomRouter {
     this.waited.checkAnchorsWith(check);
   }
 
-  /**
-   * The batches of busy sessions that wrote nothing for the hold limit, as after a turn end this
-   * process never saw; they ride the next decoder answer, as recovered deliveries do.
-   */
+  /** Batches due: a busy session's past the hold limit, and what the exchange held that may go. */
   releaseDue(): Promise<RoomDelivery[]> {
-    return this.waited.due();
+    return Promise.all([this.waited.due(), this.exchange.releaseDue()]).then((all) => all.flat());
   }
 
   /** Lervo's line for each held delivery a process that ended took with it. */
@@ -216,6 +216,7 @@ export class RoomRouter {
       streaming: running?.streaming ?? null,
       receipt,
       ...(delivery?.progress === true ? { progress: true as const } : {}),
+      ...(delivery?.wake === true ? { wake: true as const } : {}),
       ...(started === undefined ? {} : { delivery: started }),
       ...(members === undefined ? {} : { members }),
       ...(senders === undefined ? {} : { senders }),

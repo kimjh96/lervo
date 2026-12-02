@@ -40,7 +40,8 @@ import {
 } from "./room-sends.js";
 import { pendingStartsOf, pendingStartsPath } from "./room-starts.js";
 import { roomRoutingFile, roomRoutingPath } from "./room-routing-store.js";
-import { readDeliveredTurn } from "./room-turn-transcript.js";
+import { residentProgressEvidence } from "./room-progress-sources.js";
+import { readDeliveredTurn, readHeldMessage } from "./room-turn-transcript.js";
 
 const transcripts = new WorkspaceTranscripts();
 
@@ -132,6 +133,8 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     // Only the resident process keeps routing state: the handlers alone, as tests use them, do not.
     roomRouting: roomRoutingFile(roomRoutingPath()),
     readDeliveredTurn,
+    readHeldMessage,
+    progressEvidence: residentProgressEvidence,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
     // Only the resident process watches: it lives as long as its session host listens.
     watchListChanges: (report) => watchListChanges(report),

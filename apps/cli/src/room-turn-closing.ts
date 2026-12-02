@@ -29,6 +29,14 @@ export class TurnClosing {
    * write, so a process that ends before that leaves the claim for another to take over.
    */
   settle(context: RoomContext, ended: EndedTurn): Routed | Promise<Routed> {
+    // Loop detection reads the evidence of progress first, when this turn may end a streak.
+    const ready = this.exchange.prepare(context, ended);
+    return ready === null
+      ? this.settleNow(context, ended)
+      : ready.then(() => this.settleNow(context, ended));
+  }
+
+  private settleNow(context: RoomContext, ended: EndedTurn): Routed | Promise<Routed> {
     const { receipt } = ended;
     if (receipt === undefined) return this.exchange.route(context, ended);
     const route = (by: string | null) =>
@@ -68,6 +76,7 @@ export class TurnClosing {
     if (text === null) return this.closing(turn.mentionId, by, NOTHING);
     const receipt = receiptOf(turn);
     const progress = turn.progress === true ? { progress: true as const } : {};
+    await this.exchange.prepare(context, { depth: turn.depth, receipt, text });
     return this.closing(
       turn.mentionId,
       by,

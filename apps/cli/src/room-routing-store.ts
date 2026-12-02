@@ -8,6 +8,7 @@ import { dirname, resolve } from "node:path";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import type { ExchangeChange, ExchangeCounted, ExchangeStop } from "./room-exchange-state.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import {
   applyRoutingChange,
@@ -208,6 +209,43 @@ export class RoomRoutingStore {
   /** Every delivery still waiting to be sent. */
   allPending(): readonly PendingDelivery[] {
     return this.state.deliveries;
+  }
+
+  /** The deliveries the exchange holds, every conversation's or one's, oldest first. */
+  exchangeHeld(workspaceId?: string): PendingDelivery[] {
+    return this.state.deliveries
+      .filter(
+        (delivery) =>
+          delivery.exchange !== undefined &&
+          (workspaceId === undefined || delivery.exchange.workspaceId === workspaceId),
+      )
+      .toSorted((a, b) => a.atMs - b.atMs);
+  }
+
+  /** What a recipient's exchange queue only counts, or undefined. */
+  counted(workspaceId: string, agentId: string): ExchangeCounted | undefined {
+    return this.state.counted.find(
+      (item) => item.workspaceId === workspaceId && item.agentId === agentId,
+    );
+  }
+
+  /** Every count the exchange queues keep. */
+  allCounted(): readonly ExchangeCounted[] {
+    return this.state.counted;
+  }
+
+  /** The conversation's stopped loop, or undefined while it runs. */
+  stopOf(workspaceId: string): ExchangeStop | undefined {
+    return this.state.stopped.find((stop) => stop.workspaceId === workspaceId);
+  }
+
+  exchange(change: ExchangeChange): void {
+    this.change(change);
+  }
+
+  /** False when the last write of the file failed, so what changed since lives here alone. */
+  saved(): boolean {
+    return this.file === undefined || this.settled;
   }
 
   /** A delivery still waiting to be sent, which keeps waiting; undefined for one unknown. */

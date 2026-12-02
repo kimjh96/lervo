@@ -5,6 +5,7 @@ import type {
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
 } from "./conversation-cleanup-attention.js";
+import type { RoomExchangeHeldAttentionItemV1 } from "./room-exchange-attention.js";
 
 export type OperatingAttentionActionOwnerV1 =
   "agent" | "reviewer" | "user" | "unassigned" | "host resident";
@@ -384,6 +385,7 @@ export type OperatingAttentionItemV1 =
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
   | RoomRoutingUnreadableAttentionItemV1
+  | RoomExchangeHeldAttentionItemV1
   | CommitmentGateUncheckedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1

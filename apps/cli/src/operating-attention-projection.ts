@@ -8,6 +8,7 @@ import type {
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
   RepositoryReplicaDivergenceAttentionItemV1,
+  RoomExchangeHeldAttentionItemV1,
 } from "@lervo/application-contract";
 import {
   canonicalizationCandidateHeld,
@@ -247,6 +248,8 @@ export interface OperatingAttentionReportInput {
   staleGitIndexLock?: StaleGitIndexLock | null;
   /** The room routing state files the resident core could not read and set aside. */
   unreadableRoomRouting?: readonly UnreadableRouting[] | null;
+  /** Conversations whose agents' messages the exchange holds (Lervo ADE rooms, "Bounds"). */
+  roomExchangeHeld?: readonly RoomExchangeHeldAttentionItemV1[] | null;
   /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
   unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
@@ -299,6 +302,7 @@ export function createOperatingAttentionReport(
         ...heldEffectAttentionItems(input.heldEffects ?? []),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
+        ...(input.roomExchangeHeld ?? []),
         ...commitmentGateAttentionItems(input.unreadableLaunchRecordsGate),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),

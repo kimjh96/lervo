@@ -1,6 +1,7 @@
 // What an ended turn sets off in its conversation (Lervo ADE rooms, "Routing"): a delivery for
-// each agent it mentions, the answer back to each agent that asked, or a pause at the exchange
-// budget. The router follows the sessions; the exchange decides who a turn reaches.
+// each agent it mentions, and the answer back to each agent that asked. The exchange budget decides
+// whether each goes now or waits, never whether it is lost. The router follows the sessions; the
+// exchange decides who a turn reaches.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { type Crossing, Crossings, crossingText } from "./room-crossing.js";
@@ -10,24 +11,26 @@ import {
   deliveryDigest,
   envelopeText,
   interruptedMessage,
-  PAUSED_SUMMARY,
   type RoomTurn,
 } from "./room-envelope.js";
+import { EXCHANGE_DEPTH } from "./room-exchange-budget.js";
+import { ExchangeGate } from "./room-exchange-gate.js";
+import type { ReadHeldMessage } from "./room-exchange-held.js";
+import type { ExchangeHold } from "./room-exchange-state.js";
 import type { RoomLedger, RoomMention, RoomReceipt } from "./room-ledger.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
+import type { ProgressEvidence } from "./room-progress-evidence.js";
 import type { PendingDelivery } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { EndedTurn } from "./room-turn.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
-/**
- * ADR-0454's exchange budget, and the depth of a chain from the turn that started it: backstops
- * against agents looping, sized for a team that works in the conversation (ADR-0664). At 12 in 10
- * minutes and a depth of 8, a working room of five paused within minutes of real work.
- */
-export const EXCHANGE_LIMIT = 48;
-export const EXCHANGE_WINDOW_MS = 10 * 60_000;
-export const EXCHANGE_DEPTH = 24;
+export {
+  EXCHANGE_DEPTH,
+  EXCHANGE_LIMIT,
+  EXCHANGE_WINDOW_MS,
+  LOOP_STREAK,
+} from "./room-exchange-budget.js";
 const RECENT_KEPT = 16;
 const OWNER = "Owner";
 
@@ -37,19 +40,16 @@ export interface Routed {
   deliveries: RoomDelivery[];
 }
 
-/** What the process remembers of a conversation; a restart starts its budget's window again. */
+/** What the process remembers of a conversation's turns. */
 interface Room {
   recent: RoomTurn[];
-  /** When each agent-to-agent delivery of the current window went out. */
-  deliveredAt: number[];
-  /** The agent whose turn the owner started, which summarizes a paused exchange. */
-  opener: string | null;
-  paused: boolean;
 }
 
 export class RoomExchange {
   private readonly rooms = new Map<string, Room>();
   private readonly crossings = new Crossings();
+  /** The exchange budget, held deliveries, and stopped loops. */
+  private readonly gate: ExchangeGate;
 
   constructor(
     private readonly now: () => number,
@@ -63,7 +63,32 @@ export class RoomExchange {
       agentId: string,
       sessions: readonly string[],
     ) => string | null = () => null,
-  ) {}
+  ) {
+    this.gate = new ExchangeGate(
+      now,
+      newId,
+      ledger,
+      routing,
+      notice,
+      (workspaceId) => this.recentOf(workspaceId),
+      (context, agentId) => this.sessionOf(context, agentId),
+    );
+  }
+
+  /** Where the evidence of progress comes from, and how held text is read back. */
+  observeWith(ports: { evidence?: ProgressEvidence; readHeld?: ReadHeldMessage }): void {
+    this.gate.observeWith(ports);
+  }
+
+  /** The held deliveries due now, one batch per recipient. */
+  releaseDue(): Promise<RoomDelivery[]> {
+    return this.gate.queue.due();
+  }
+
+  /** Checks the evidence of progress a turn's routing needs first; null when it needs none. */
+  prepare(context: RoomContext, ended: EndedTurn): Promise<void> | null {
+    return this.gate.prepare(context, ended.text);
+  }
 
   /**
    * The session a turn for `agentId` goes to: of the agent's sessions in the conversation, the
@@ -79,7 +104,7 @@ export class RoomExchange {
   private room(workspaceId: string): Room {
     let room = this.rooms.get(workspaceId);
     if (room === undefined) {
-      room = { recent: [], deliveredAt: [], opener: null, paused: false };
+      room = { recent: [] };
       this.rooms.set(workspaceId, room);
     }
     return room;
@@ -98,13 +123,11 @@ export class RoomExchange {
     return [...(this.rooms.get(workspaceId)?.recent ?? [])];
   }
 
-  /** The owner's turn starts a new exchange in the conversation. */
+  /** The owner's turn starts a new exchange in the conversation, and resumes a stopped loop. */
   ownerSpoke(context: RoomContext, text: string): void {
     const room = this.room(context.workspaceId);
     this.remember(room, { speaker: OWNER, text });
-    room.deliveredAt = [];
-    room.paused = false;
-    room.opener = context.agentId;
+    this.gate.ownerSpoke(context);
   }
 
   /**
@@ -114,7 +137,7 @@ export class RoomExchange {
   route(context: RoomContext, ended: EndedTurn): Routed {
     const events: HostedDecodedEvent[] = [];
     const deliveries: RoomDelivery[] = [];
-    const { text, depth } = ended;
+    const { text } = ended;
     const self = context.team.find((agent) => agent.agentId === context.agentId);
     if (self === undefined) return { events, deliveries };
     const room = this.room(context.workspaceId);
@@ -123,7 +146,15 @@ export class RoomExchange {
     const mentioned = mentionedAgents(text, context.team).filter((id) => id !== self.agentId);
     // An agent whose mention waits for this agent's next turn is answered by that turn, unless
     // this turn received a message of its own too; what it owes stays for the next turn either way.
-    const unseen = ended.unseen ?? new Set<string>();
+    // A mention the exchange holds for this agent is unseen too: its turn never read it.
+    const unseen = new Set([
+      ...(ended.unseen ?? []),
+      ...this.routing
+        .exchangeHeld(context.workspaceId)
+        .flatMap((held) =>
+          held.exchange?.agentId === self.agentId ? [held.exchange.fromAgentId] : [],
+        ),
+    ]);
     const owed = new Set(
       this.routing
         .owedBy(context.workspaceId, self.agentId)
@@ -144,33 +175,20 @@ export class RoomExchange {
     for (const target of targets)
       if (target.reason === "progress")
         this.routing.tell(context.workspaceId, self.agentId, target.agentId);
-    if (targets.length === 0) return { events, deliveries };
-    const now = this.now();
-    room.deliveredAt = room.deliveredAt.filter((at) => now - at < EXCHANGE_WINDOW_MS);
-    if (room.paused) return { events, deliveries };
-    if (depth + 1 > EXCHANGE_DEPTH || room.deliveredAt.length + targets.length > EXCHANGE_LIMIT) {
-      room.paused = true;
-      events.push(
-        this.notice("room_paused", { turns: room.deliveredAt.length, limit: EXCHANGE_LIMIT }),
-      );
-      this.ledger.paused(context, {
-        agentTurnCount: room.deliveredAt.length,
-        limit: EXCHANGE_LIMIT,
-        openerAgentId: room.opener,
-      });
-      const opener = context.team.find((agent) => agent.agentId === room.opener);
-      if (opener !== undefined)
-        deliveries.push(this.deliver(context, opener.agentId, depth, self, PAUSED_SUMMARY));
-      return { events, deliveries };
-    }
+    // An event the agent waited on woke this turn: its chain starts again. A decider's resume
+    // starts it again too, and lets the stopped loop go on.
+    if (ended.wake === true) this.gate.woke(context.workspaceId);
+    const resumed = this.gate.resumedBy(context, self, text);
+    if (resumed !== null) events.push(...resumed);
+    const depth = resumed === null ? ended.depth : 0;
     for (const target of targets) {
       const agent = context.team.find((item) => item.agentId === target.agentId);
       if (agent === undefined) continue;
-      room.deliveredAt.push(now);
       // A report goes up to the agent that started this sub-conversation, and the answer to a
       // report goes back down, never joining a copy of the agent here (ADR-0666).
       const crossing = this.crossings.crossing(context, agent.agentId, ended.started);
       if (crossing !== null) {
+        this.gate.crossed(context);
         const { code, workspace } = crossing.line;
         events.push(this.notice(code, { agent: agent.displayName, workspace }));
         const crossed = crossingText(crossing, self, text);
@@ -181,7 +199,7 @@ export class RoomExchange {
         this.routing.owe(context.workspaceId, agent.agentId, self.agentId);
       if (!context.sessions.has(agent.agentId))
         events.push(this.notice("room_joined", { agent: agent.displayName, by: self.displayName }));
-      deliveries.push(
+      const make = (exchange?: ExchangeHold) =>
         this.deliver(
           context,
           agent.agentId,
@@ -195,8 +213,25 @@ export class RoomExchange {
             reason: target.reason,
           }),
           target.reason === "progress",
-        ),
+          exchange,
+        );
+      const admission = this.gate.admit(
+        context,
+        self.agentId,
+        agent.agentId,
+        depth + 1,
+        target.reason,
       );
+      if (admission === "send") {
+        this.gate.sent(context, self.agentId, agent.agentId, text, target.reason);
+        deliveries.push(make());
+        continue;
+      }
+      // Held, never dropped: its mention is recorded and its answer owed now, and it goes out
+      // when the window slides or its loop resumes.
+      const held = this.gate.hold(context, admission, self, target, text, make);
+      events.push(...held.events);
+      deliveries.push(...held.deliveries);
     }
     return { events, deliveries };
   }
@@ -208,6 +243,7 @@ export class RoomExchange {
     from: TeamAgent,
     text: string,
     progress = false,
+    exchange?: ExchangeHold,
   ): RoomDelivery {
     const deliveryId = this.newId();
     const mention = this.ledger.mentioned(
@@ -227,6 +263,7 @@ export class RoomExchange {
       digest: deliveryDigest(text),
       ...(mention === undefined ? {} : { mention }),
       ...(progress ? { progress: true as const } : {}),
+      ...(exchange === undefined ? {} : { exchange }),
     });
     return {
       deliveryId,
@@ -243,7 +280,7 @@ export class RoomExchange {
    * `self` is taken for it. The waiting agent mentions again if it still needs the answer.
    *
    * `sender` is the agent whose delivery started the cut turn. It is told only when `self` owes
-   * it an answer: a turn that an answer, or a paused exchange's request, started has a sender
+   * it an answer: a turn that an answer, or a stopped loop's summary, started has a sender
    * that asked nothing and waits for nothing.
    */
   interrupted(context: RoomContext, sender: string, depth: number): Routed {

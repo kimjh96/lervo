@@ -28,6 +28,7 @@ import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attentio
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
 import { roomRoutingPath } from "./room-routing-store.js";
+import { readHeldRouting, roomExchangeAttentionItems } from "./room-exchange-attention.js";
 import { readUnreadableRouting } from "./room-routing-unreadable.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
 import { readCommitmentGateAttention } from "./commitment-gate-attention.js";
@@ -74,6 +75,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       gitIndexLock,
       cliResidents,
       unreadableRoomRouting,
+      heldRoomRouting,
       foreignWorktrees,
       skippedGitHooks,
       unreadableLaunchRecordsGate,
@@ -126,6 +128,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readStaleGitIndexLock(input.repositoryRoot),
       observeCliResidents(),
       readUnreadableRouting(roomRoutingPath(), observedAt),
+      readHeldRouting(roomRoutingPath(), observedAt).catch(() => null),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
       Promise.resolve().then(
@@ -183,6 +186,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       heldEffects,
       staleGitIndexLock: gitIndexLock,
       unreadableRoomRouting,
+      roomExchangeHeld: roomExchangeAttentionItems(heldRoomRouting, input.repositoryRoot),
       unreadableLaunchRecordsGate,
       foreignWorktrees,
       skippedGitHooks,

@@ -6,7 +6,7 @@ import { type AnchorState, anchorKey } from "@lervo/repository-knowledge";
 import { readEnvelope, type RoomTurn } from "./room-envelope.js";
 import type { HeldDelivery } from "./room-held.js";
 import { anchorMark, stateLine, uncheckedLine } from "./room-waited-marks.js";
-import { waitedText, type WaitedMessage } from "./room-waited.js";
+import { type WaitedBatch, waitedText, type WaitedMessage } from "./room-waited.js";
 
 /** Checks the anchors each message names: one list of states per message, in the same order. */
 export type CheckWaitedAnchors = (messages: readonly string[]) => Promise<AnchorState[][]>;
@@ -47,7 +47,11 @@ export function buildWaited(
   recent: readonly RoomTurn[],
   checkedAtMs: number,
   early: boolean,
-  options: { readonly checkFailed?: boolean } = {},
+  options: {
+    readonly checkFailed?: boolean;
+    /** The exchange held them: each is marked with how long, and the counted ones are named. */
+    readonly held?: NonNullable<WaitedBatch["held"]>;
+  } = {},
 ): WaitedBuilt {
   const read = held.map((item, index) => ({
     item,
@@ -61,7 +65,12 @@ export function buildWaited(
     const key = `${message.from}\u0000${message.conversation}`;
     const followed = seen.has(key);
     seen.add(key);
-    const marks = entry.states.map(anchorMark).filter((mark): mark is string => mark !== null);
+    const marks = [
+      ...(options.held === undefined
+        ? []
+        : [`Held ${Math.max(0, Math.round((checkedAtMs - entry.item.heldAtMs) / 60_000))} min.`]),
+      ...entry.states.map(anchorMark).filter((mark): mark is string => mark !== null),
+    ];
     return { ...message, marks, ...(followed ? { followed: true as const } : {}) };
   });
   const all = newestFirst.flatMap((entry) => entry.states);
@@ -88,6 +97,7 @@ export function buildWaited(
     checkedAtMs,
     recent: recent.filter((turn) => !words.has(turn.text.trim())),
     ...(early ? { early: true as const } : {}),
+    ...(options.held === undefined ? {} : { held: options.held }),
   });
   return { text, members: newestFirst.map((entry) => entry.item.delivery.deliveryId) };
 }
