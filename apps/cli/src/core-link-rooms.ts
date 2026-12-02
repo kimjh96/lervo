@@ -40,7 +40,6 @@ export function coreLinkRooms(
     },
   );
   resume = eventResumeOver(rooms, handlers.eventResume);
-  const launches = handlers.eventResume?.launches;
-  if (launches !== undefined) captured = capturedWakeOver(rooms, handlers.capturedWake, launches);
+  captured = capturedWakeOver(rooms, handlers.capturedWake);
   return rooms;
 }

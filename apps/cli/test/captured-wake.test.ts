@@ -164,6 +164,36 @@ describe("the wake of a captured commitment's holder (ADR-0696)", () => {
     expect(later.state.delivered).toEqual([]);
   });
 
+  // Haru on #934: capture writes its version before it removes the queued turn.
+  it("keeps looking at a repository whose capture finishes during a look", async () => {
+    let captured = false;
+    let changed: (() => void) | null = null;
+    const { state, ports } = harness();
+    const wake = new CapturedWake({
+      ...ports,
+      // The store read sees no commitment; capture finishes right after it, removing the turn.
+      check: async () => {
+        const seen: CapturedWakeCheck = captured
+          ? { status: "checked", waking: [commitment] }
+          : { status: "idle" };
+        if (!captured) {
+          captured = true;
+          changed?.();
+        }
+        return seen;
+      },
+      queued: async () => !captured,
+      watchQueue: (_root, onChange) => {
+        changed = onChange;
+        return () => undefined;
+      },
+    });
+    await wake.wake("session-1");
+    await wake.look();
+    await wake.look();
+    expect(state.delivered.map(({ itemId }) => itemId)).toEqual([commitment.itemId]);
+  });
+
   it("leaves a holder whose turn runs to that turn's Stop, delivering nothing", async () => {
     const { state, wake } = harness({ running: true });
     await wake.start();

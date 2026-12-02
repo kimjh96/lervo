@@ -140,9 +140,15 @@ async function queued(root: string): Promise<boolean> {
 }
 
 export function residentCapturedWake(
-  ports: Pick<EventResumePorts, "repositories" | "repositoryOf" | "report" | "schedule" | "newId">,
-): Omit<CapturedWakePorts, "deliver" | "running"> {
+  ports: Pick<
+    EventResumePorts,
+    "repositories" | "repositoryOf" | "report" | "schedule" | "newId"
+  > & {
+    readonly launches: string;
+  },
+): Omit<CapturedWakePorts, "deliver" | "running"> & { readonly launches: string } {
   return {
+    launches: ports.launches,
     repositories: ports.repositories,
     repositoryOf: ports.repositoryOf,
     check: capturedWakeCheck,

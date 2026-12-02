@@ -134,6 +134,7 @@ function wakePorts(
 ): CapturedWakePorts {
   return {
     ...residentCapturedWake({
+      launches: `${root}/launches.json`,
       repositories: async () => [root],
       repositoryOf: async () => root,
       report: () => undefined,

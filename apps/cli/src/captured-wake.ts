@@ -18,6 +18,7 @@ import type { AgentCommitmentWokenEventPayload } from "@lervo/schemas";
 
 import { DELIVERY_ATTEMPTS, retryDelayMs, roomResumeDelivery } from "./event-resume.js";
 import { HOSTED_LAUNCH_FILE_BYTES, isHostedLaunchRecord } from "./hosted-launch-records.js";
+import type { SessionActivity } from "./room-activity.js";
 import type { RoomLink } from "./room-link.js";
 
 /** One repository's look: the commitments whose holders wake, or why it could not tell. */
@@ -206,6 +207,9 @@ export class CapturedWake {
   /** One repository's look; answers when it should be looked at again, or null. */
   private async lookAt(root: string): Promise<number | null> {
     const now = this.ports.now();
+    // The queue is read before the store: capture writes its version before it removes the turn,
+    // so a capture that finishes during the look keeps the repository looked at.
+    const pending = await this.ports.queued(root).catch(() => true);
     for (const [key, { root: of, payload }] of [...this.unrecorded])
       if (of === root) await this.record(key, root, payload);
     const checked = await this.ports
@@ -228,7 +232,7 @@ export class CapturedWake {
       this.missed.delete(root);
       this.failures.delete(root);
       this.notBefore.delete(root);
-      return this.afterLook(root);
+      return this.afterLook(root, pending);
     }
     if (!this.missed.has(root) || !noted)
       this.ports.report(
@@ -245,8 +249,8 @@ export class CapturedWake {
   }
 
   /** Whether the look is done with `root`: it stops once no turn there waits for capture. */
-  private async afterLook(root: string): Promise<number | null> {
-    if (await this.ports.queued(root).catch(() => true)) {
+  private async afterLook(root: string, pending: boolean): Promise<number | null> {
+    if (pending) {
       this.watch(root);
       return this.watches.get(root) === null ? UNWATCHED_LOOK_MS : null;
     }
@@ -351,13 +355,16 @@ async function sessionsOfAgent(launches: string, agentId: string): Promise<strin
  * resume does, and a holder runs a turn when any of its sessions does, as the room saw them.
  */
 export function capturedWakeOver(
-  rooms: Pick<RoomLink, "working" | "fromLervo" | "router">,
-  ports: Omit<CapturedWakePorts, "deliver" | "running"> | undefined,
-  launches: string,
+  rooms: Pick<RoomLink, "working" | "fromLervo"> & {
+    readonly router: { readonly activity: Pick<SessionActivity, "running"> };
+  },
+  ports:
+    (Omit<CapturedWakePorts, "deliver" | "running"> & { readonly launches: string }) | undefined,
 ): CapturedWake | undefined {
   if (ports === undefined) return undefined;
+  const { launches, ...rest } = ports;
   const wake = new CapturedWake({
-    ...ports,
+    ...rest,
     deliver: roomResumeDelivery(rooms, launches),
     running: async (agentId) =>
       rooms.router.activity.running(await sessionsOfAgent(launches, agentId)) !== null,
