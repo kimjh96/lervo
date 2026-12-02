@@ -12,7 +12,7 @@ This list says what to do with everything that depends on the Hub. It starts fro
 - **7 more packages only serve commands that come from the Hub.** They are 86 files and 8,957 lines. Sena's list and the first scan did not mark them for removal.
 - **The hard part is not deleting. It is the Node.** Today a Node cannot start without a Hub.
 - **Nobody removes code yet.** Orin must accept this list, and Sena must report on #921 that the Hub is stopped.
-- **lervo and argo both still use the Hub.** The Hub may stop only after both are detached.
+- **lervo still uses the Hub.** argo has switched to `standalone`, but its first cycle is **not confirmed** yet. The Hub may stop only after both are detached.
 - **Stopping the Hub waits for no release.** Sena detaches both projects by hand, with steps approved on #921.
 
 ## Files
@@ -77,12 +77,12 @@ This list says what to do with everything that depends on the Hub. It starts fro
 
 ## The order
 
-| Step | Pull request                                                   | Waits for                         |
-| ---- | -------------------------------------------------------------- | --------------------------------- |
-| 1    | This list                                                      | Orin                              |
-| 2    | The ADE line (D9). It can merge at any time                    | The ADE reviewer                  |
-| 3    | None. Sena detaches lervo and argo by hand, then stops the Hub | ADR-0694 steps 2 to 6. No release |
-| 4    | Code removal (ADR-0694 step 7)                                 | Sena's report on #921             |
+| Step | Pull request                                                      | Waits for                         |
+| ---- | ----------------------------------------------------------------- | --------------------------------- |
+| 1    | This list                                                         | Orin                              |
+| 2    | The ADE line (D9). It can merge at any time                       | The ADE reviewer                  |
+| 3    | None. Sena finishes argo, then detaches lervo, then stops the Hub | ADR-0694 steps 2 to 6. No release |
+| 4    | Code removal (ADR-0694 step 7)                                    | Sena's report on #921             |
 
 ## Can one pull request be reviewed?
 
@@ -122,24 +122,25 @@ Documents and `.changes` are not checked, because history names these packages. 
 
 **WSL must not work while the Mac is still `standalone`.** A `standalone` Mac does not ask the Hub, so both would change the same project.
 
-| Step | Do                                                                                                                                                       | Go on only when                                                         |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| 1    | Pin the Mac's follower to the tag being installed: `lervo host upgrade --follow --pin <tag>`. Hold every project                                         | The pin shows, every project is held, and no knowledge cycle is running |
-| 2    | Stop every Node                                                                                                                                          | No Node runs                                                            |
-| 3    | Install the last tag that shipped the Hub, or revert the pull request's merge. After other work lands on top, use the tag, because a revert may conflict | The CLI and the knowledge service both run that version                 |
-| 4    | Start the Hub from its backup, **without** the WSL residents                                                                                             | The Hub answers                                                         |
-| 5    | Put back each project's whole `nodes/` folder. For a removed Node, put back its registry entry and its login file too                                    | The knowledge service has let go of every project that has a Node       |
-| 6    | In each project, still held, run `lervo knowledge convergence delegation seed --json`                                                                    | **Every** project reports Hub mode                                      |
-| 7    | Release the holds and run `lervo upgrade` in each project. This also replaces and starts the Nodes                                                       | Every project is still in Hub mode, and each Node is `ready`            |
-| 8    | Start the WSL residents                                                                                                                                  | Both hosts show the same lease holder for each project                  |
+| Step | Do                                                                                                                                                                                   | Go on only when                                                         |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| 1    | Pin the Mac's follower to the tag being installed: `lervo host upgrade --follow --pin <tag>`. Hold every project                                                                     | The pin shows, every project is held, and no knowledge cycle is running |
+| 2    | Stop every Node                                                                                                                                                                      | No Node runs                                                            |
+| 3    | Install the last tag that shipped the Hub, or revert the pull request's merge. After other work lands on top, use the tag, because a revert may conflict                             | The CLI and the knowledge service both run that version                 |
+| 4    | Start the Hub from its backup, **without** the WSL residents                                                                                                                         | The Hub answers                                                         |
+| 5    | Put back each project's whole `nodes/` folder. Do not put back argo's Node once argo is at format 21. For any other removed Node, put back its registry entry and its login file too | The knowledge service has let go of every project that has a Node       |
+| 6    | In each project, still held, run `lervo knowledge convergence delegation seed --json`                                                                                                | **Every** project reports Hub mode                                      |
+| 7    | Release the holds and run `lervo upgrade` in each project. This also replaces and starts the Nodes                                                                                   | Every project is still in Hub mode, and each Node is `ready`            |
+| 8    | Start the WSL residents                                                                                                                                                              | Both hosts show the same lease holder for each project                  |
 
 - **Why step 2:** a Node from the removal release always chooses `standalone`. Left running, it would undo step 6. An upgrade cannot replace it while its project is held.
 - **Why step 6 uses `seed`:** `lervo upgrade` skips a held project. Nobody edits the owner file by hand.
+- **Why not argo's Node:** the old Node reads formats only up to 20, so after the raise to 21 it must **never start again**. Its login file would start it at login. Without a Node, the knowledge service runs argo in Hub mode from its `nodes/` folder.
 - **If a step fails:** hold every project again and keep the WSL residents off.
 
 Three things stay as they are after an undo:
 
-- A raised event format stays raised. The Hub from the last tag must read that format. v0.80.0 shares the event contract that reads 21, but its Hub was not tried.
+- A raised event format stays raised. The Hub that runs today cannot read 21. The Hub from the last tag must. v0.80.0 shares the event contract that reads 21, but its Hub was not tried.
 - Events written meanwhile are sent then. The Hub's position in the event chain is the starting point (`destination-reconciliation.ts`).
 - The Hub's data is as old as its backup.
 

@@ -4,13 +4,13 @@ Status: `proposed`
 As of: 2026-12-02, checked against `main` at `e6b82403c`
 Part of: [Hub removal](../hub-removal.md). It explains the decision, undo, and proof codes.
 
-Two projects on the Mac still use the Hub. They need different steps.
+Two projects on the Mac used the Hub when this list began. They need different steps.
 
 |                        | lervo                                                                       | argo                                                                        |
 | ---------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Coordination mode      | `hub`                                                                       | `hub`                                                                       |
-| Registered Node        | No                                                                          | Yes                                                                         |
-| Event format           | 21                                                                          | 20, held                                                                    |
+| Coordination mode      | `hub`                                                                       | `standalone` since 08:22Z on 2026-12-02. First cycle **not confirmed**      |
+| Registered Node        | No                                                                          | It had one. Removed at 08:22Z                                               |
+| Event format           | 21                                                                          | 20, not raised yet. Hold released                                           |
 | Can detach with 0.80.0 | Yes                                                                         | Yes, by hand                                                                |
 | Procedure              | [Part L](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339146808) | [Part A](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339146808) |
 
@@ -18,7 +18,14 @@ These facts are from Sena on #921 ([list](https://github.com/kimjh96/lervo/pull/
 
 Both parts count only together with the [edits Orin approved](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339253144). This page does not repeat the steps, so there is one copy of them.
 
-**Order:** [argo first](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339259157). Sena moves no argo file until Orin confirms Sena's answer to [two restart questions](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339405553). lervo comes after argo. Its waiting memory work (`pli_210443ad`) is copied, so it waits for nothing else. Never both at once.
+**Where it stands.** This is what #921 said at 08:37Z on 2026-12-02:
+
+- **argo:** steps A1 to A8 ran on the real argo, by [Sena's session in the main conversation](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339630454). Step A9, the first cycle, was waiting to retry. Until Sena reports A9 on #921, argo counts as **not confirmed**.
+- **No undo:** [Yuna decided](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339614035) that argo is not undone. The earlier condition about two restart questions no longer applies.
+- **lervo:** still in Hub mode. It starts only after argo is raised to 21 and checked.
+- **One operator:** only [that session](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339670459) changes argo, lervo or the Hub.
+
+**Before argo is raised to 21:** the new failure must match the old one in stage, cause code, cause name and message, and argo is backed up again. Any difference or empty value stops the work.
 
 **A project is detached** when its verdict is `role: owner`, its publication is `configured`, or `unavailable` with its cause, and one cycle started and ran as `standalone` with no write from another host. A cycle that ends with the known error from before is recorded as failed, not as passed, and does not block. Any other error stops the work.
 
@@ -52,7 +59,7 @@ Both parts count only together with the [edits Orin approved](https://github.com
 
 ## Case 2: argo, Hub mode with a Node
 
-Facts from Sena on #921: argo is held at format 20, and both followers are pinned to v0.79.0. Its Node runs an older runtime and is registered to `hub:wsl-primary`. Its knowledge runs inside that Node.
+Before the detach, argo was held at format 20, its knowledge ran inside its Node, and the Node was registered to `hub:wsl-primary`. Both followers were pinned to v0.79.0.
 
 ### Path A: detach before the Hub stops
 
@@ -61,7 +68,23 @@ Part A is the procedure. An earlier version of this list removed the Node's regi
 - **The settings file.** A Node fails at its next start if its settings are gone. Part A stops the Node and moves its login file away first, so nothing starts it.
 - **The knowledge service.** It takes argo over as soon as the registry entry is gone. Part A changes the mode before that.
 
-**A half-done detach.** The argo copy tests cover the settings move and `seed` (A4, A5), and then the registry entry (A6). The undo gave the same settings files, and the same number of records with the same last record. A2 and A3, the real service, cannot be tested on a copy, so A1 tries a stop and a start first. Between A2 and A7 nothing serves argo, and argo is held, so its knowledge work waits. **Not confirmed yet:** that an undo works after a stop at each of A2 to A6. Sena is asked to confirm it.
+#### Can a half-done detach be undone?
+
+These are [Sena's results](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339575058).
+
+| Stop after | Undo tested?                                        | Result                                                                                                                          |
+| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| A1         | Yes, on the real argo, once                         | The Node stopped, started again and was `ready` ([evidence](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339630454)) |
+| A2         | **No**, as its own case. A copy has no real service | [Orin accepted it](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339628128). The undo is the same start as in A1      |
+| A3         | Yes, on a copy, files only                          | Files identical                                                                                                                 |
+| A4         | Yes, on a copy, files only                          | Files identical                                                                                                                 |
+| A5         | Yes, on a copy, with `seed` under a hold            | Files identical, mode `hub` again                                                                                               |
+| A6         | Yes, on a copy, with `seed`, and files only         | Files identical                                                                                                                 |
+
+- **Not tested at any step from A3 on:** whether the real Node starts again after an undo. Yuna and Orin accepted this. Nobody undoes the real argo to find out.
+- **Record counts:** part A's first count, 76,583, included [2 records the copy itself wrote](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339682585). A rebuilt copy gave the same checksums at the start, after `seed` and after the undo.
+- **A2 cut off a running cycle.** Orin found that [it wrote no record and no commit](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339640972). argo was held.
+- **After argo is raised to 21, never start the old Node.** It reads formats only up to 20. argo also cannot go back to the Hub that runs today, because that Hub cannot read 21.
 
 From the first cycle on (A9, L6), an undo restores the mode only. Commits and pull requests of that cycle stay.
 
@@ -85,7 +108,7 @@ Never on the real lervo or argo. Sena makes one copy of each, the way Sena did f
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Case 1 on a copy of lervo                                     | Done by Sena with 0.80.0, without a cycle. Again with the removal release                                                                  |
 | Case 1, moving only `config.json`, or only the token          | Done by Sena: the mode stays `hub`                                                                                                         |
-| Case 2, path A, on a copy of argo                             | Done by Sena with 0.80.0, up to A6, with its undo                                                                                          |
+| Case 2, path A, on a copy of argo                             | Done by Sena with 0.80.0, up to A6. See the table above                                                                                    |
 | Case 2, path B, on a copy of argo                             | Every step, with the Hub address answering nothing                                                                                         |
 | Both, with a person's owner file                              | Read-only, reported, file unchanged byte for byte                                                                                          |
 | Case 2 with a broken `hub` block                              | The Node starts                                                                                                                            |
