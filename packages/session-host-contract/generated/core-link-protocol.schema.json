@@ -2126,7 +2126,8 @@
       "additionalProperties": false,
       "required": [
         "kind",
-        "id"
+        "id",
+        "running"
       ],
       "properties": {
         "kind": {
@@ -2138,6 +2139,14 @@
         "id": {
           "type": "integer",
           "minimum": 1
+        },
+        "running": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
         }
       }
     },

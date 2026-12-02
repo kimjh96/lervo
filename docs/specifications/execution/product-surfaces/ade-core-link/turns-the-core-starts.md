@@ -13,7 +13,7 @@ A turn for an agent used to ride the answer to something a session wrote. While 
 
 | Message        | From         | Fields                                                                                                         | Meaning                                                        |
 | -------------- | ------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `turns.watch`  | session host | `id`                                                                                                           | Send me each turn you start by yourself. Answer: `core.result` |
+| `turns.watch`  | session host | `id`, `running`                                                                                                | Send me each turn you start by yourself. Answer: `core.result` |
 | `core.turns`   | core         | `deliveries`, 1 to 16, no `id`                                                                                 | Start these turns, as if a decoder's answer carried them       |
 | `turns.report` | session host | `id`, `deliveryId`, `outcome` (`written`, `returned`, `unknown`), `sessionId` with `written`, `code` otherwise | How that turn went                                             |
 
@@ -22,7 +22,7 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
 ## Rules
 
 1. **Asked for first.** The session host sends `turns.watch` only to a core whose `workspace.list` advertises it, once per resident process. The core writes `core.turns` only after that, because an older session host ends the link on a message it does not know.
-2. **What already waits comes at once.** On `turns.watch` the core sends every due turn that was not reported `written`. `core.turns` may come before the answer.
+2. **What already waits comes at once.** `turns.watch` names in `running` every session whose turn runs now, so the core knows which turns were cut off and gives each of those once more. On `turns.watch` the core sends every due turn that was not reported `written`. `core.turns` may come before the answer.
 3. **One turn, one ID.** A `deliveryId` is made from the record and its revision, so the same turn has the same one after any restart, and from two cores that overlap during an upgrade.
 4. **Saved before it is written.** The session host saves the `deliveryId` and the session it is for on disk, then writes the turn, then reports `written`. A session host that starts and finds an ID saved and not reported looks for that turn in the conversation's own record first:
    - it is there: `written`, and the turn is not written again;

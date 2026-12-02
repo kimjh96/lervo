@@ -26,7 +26,7 @@ function pushLink(pending: () => readonly RoomDelivery[]) {
   let push: (turns: readonly RoomDelivery[]) => void = () => undefined;
   const stop = vi.fn();
   const reported = vi.fn(async ({ deliveryId }: TurnReport) => deliveryId === "wrk_1_1");
-  const start = vi.fn((sink: typeof push) => {
+  const start = vi.fn((sink: typeof push, _running: readonly string[]) => {
     push = sink;
     push(pending());
     return { reported, stop };
@@ -44,7 +44,8 @@ function pushLink(pending: () => readonly RoomDelivery[]) {
 
 describe("turns the core starts (core link, `turns.watch`)", () => {
   it("has a request and a message in the contract", () => {
-    expect(validRequest({ kind: "turns.watch", id: 1 })).toBe(true);
+    expect(validRequest({ kind: "turns.watch", id: 1, running: ["s1"] })).toBe(true);
+    expect(validRequest({ kind: "turns.watch", id: 1 })).toBe(false);
     expect(validResponse({ kind: "core.turns", deliveries: [turn(1)] })).toBe(true);
     expect(validResponse({ kind: "core.turns", deliveries: [] })).toBe(false);
     expect(validResponse({ kind: "core.turns", id: 1, deliveries: [turn(1)] })).toBe(false);
@@ -59,7 +60,7 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
 
   it("writes what already waits when asked, and each later turn when it is due", () => {
     const { link, written, push } = pushLink(() => [turn(1)]);
-    expect(link.watching()).toEqual({});
+    expect(link.watching([])).toEqual({});
     expect(written).toEqual([{ kind: "core.turns", deliveries: [turn(1)] }]);
     push([turn(2), turn(3)]);
     expect(written[1]).toEqual({ kind: "core.turns", deliveries: [turn(2), turn(3)] });
@@ -67,16 +68,22 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
     expect(written).toHaveLength(2);
   });
 
+  it("says which sessions run", () => {
+    const { link, start } = pushLink(() => []);
+    link.watching(["s1", "s2"]);
+    expect(start.mock.calls[0]!.slice(1)).toEqual([["s1", "s2"]]);
+  });
+
   it("starts one watch however often it is asked", () => {
     const { link, start } = pushLink(() => []);
-    link.watching();
-    link.watching();
+    link.watching([]);
+    link.watching([]);
     expect(start).toHaveBeenCalledTimes(1);
   });
 
   it("never writes more than one message may carry, and drops none", () => {
     const { link, written, push } = pushLink(() => []);
-    link.watching();
+    link.watching([]);
     const turns = Array.from({ length: PUSHED_AT_ONCE * 2 + 1 }, (_, n) => turn(n));
     push(turns);
     for (const message of written) expect(validResponse(message)).toBe(true);
@@ -89,7 +96,7 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
     await expect(
       link.reported({ ...report, outcome: "written", sessionId: "s1" }),
     ).rejects.toThrow();
-    link.watching();
+    link.watching([]);
     expect(await link.reported({ ...report, outcome: "written", sessionId: "s1" })).toEqual({});
     expect(await link.reported({ ...report, outcome: "returned", code: "owner_stopped" })).toEqual(
       {},
@@ -115,7 +122,7 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
 
   it("writes nothing after the link stopped", () => {
     const { link, written, stop, push } = pushLink(() => []);
-    link.watching();
+    link.watching([]);
     link.stop();
     push([turn(1)]);
     expect(stop).toHaveBeenCalledTimes(1);
@@ -132,7 +139,7 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
       );
       await server.serve(
         (async function* () {
-          yield `${JSON.stringify({ kind: "turns.watch", id: 4 })}\n`;
+          yield `${JSON.stringify({ kind: "turns.watch", id: 4, running: [] })}\n`;
         })(),
       );
       expect(written).toEqual([
