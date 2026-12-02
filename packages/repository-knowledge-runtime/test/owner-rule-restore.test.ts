@@ -205,6 +205,37 @@ describe("owner rules changed without the owner's words (pli_516191cb part 4)", 
     expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean always.\n");
   });
 
+  // pli_5c72f754: two worktrees note at once; a note one of them lost would be put back.
+  it("keeps both notes of two worktrees that write at the same moment", async () => {
+    const r = await repository();
+    await r.restore();
+    const lervo = (root: string, ...args: string[]) =>
+      execFileSync("git", [
+        "-C",
+        root,
+        "-c",
+        "user.name=Lervo Knowledge",
+        "-c",
+        "user.email=knowledge@lervo.invalid",
+        ...args,
+      ]);
+    const worktrees = [`${r.root}-one`, `${r.root}-two`];
+    const rules = [korean, pushes];
+    for (const [index, worktree] of worktrees.entries()) {
+      roots.push(worktree);
+      r.git("worktree", "add", "-q", "-b", `work-${index}`, worktree);
+      await mkdir(resolve(worktree, "docs/instructions/generated"), { recursive: true });
+      await writeFile(resolve(worktree, rules[index]!), `# Rule ${index}.\n`);
+      lervo(worktree, "add", rules[index]!);
+      lervo(worktree, "commit", "-q", "--no-verify", "-m", "docs: apply an owner rule");
+    }
+    await Promise.all(
+      worktrees.map((worktree, index) => noteOwnerRuleWrites(worktree, [rules[index]!])),
+    );
+    r.git("merge", "-q", "--no-edit", "work-0", "work-1");
+    expect(await r.restore()).toEqual({ status: "unchanged" });
+  });
+
   it("leaves a rule whose newest change is Lervo's", async () => {
     const r = await repository();
     await r.restore();

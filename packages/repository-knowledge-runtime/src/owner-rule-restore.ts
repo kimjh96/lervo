@@ -16,6 +16,7 @@ import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   loadRepositoryKnowledgeAuthority,
 } from "@lervo/repository-knowledge";
+import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import { checkoutOnBaseBranch } from "./checkout-base-branch.js";
 import { commitKnowledgePaths } from "./knowledge-effect-commit.js";
@@ -85,6 +86,25 @@ async function watchRoot(root: string): Promise<string> {
   return basename(common) === ".git" ? dirname(common) : root;
 }
 
+/** A writer holds it for seconds at most; a background check may wait behind several. */
+const WATCH_LOCK_WAIT_MS = 60_000;
+
+/**
+ * Runs `work` alone among every writer and reader of the repository's watch, in any worktree or
+ * process: a rule's commit and its note, or one whole check, so neither sees the other halfway.
+ */
+export async function withOwnerRuleWatchLock<T>(
+  checkout: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const lock = resolve(
+    await watchRoot(checkout),
+    INSTRUCTION_CAPTURE_ROOT,
+    "owner-rule-watch.lock",
+  );
+  return withSqliteFileLock(lock, work, { waitMs: WATCH_LOCK_WAIT_MS });
+}
+
 async function readWatch(checkout: string): Promise<Watch | null> {
   const root = await watchRoot(checkout);
   const watch = (await readPrivate(resolve(root, INSTRUCTION_CAPTURE_ROOT, WATCH_FILE))) as {
@@ -137,6 +157,11 @@ export async function noteOwnerRuleWrites(
   repositoryRoot: string,
   paths: readonly string[],
 ): Promise<void> {
+  await withOwnerRuleWatchLock(repositoryRoot, () => noteLocked(repositoryRoot, paths));
+}
+
+/** `noteOwnerRuleWrites` for a caller that holds the watch lock already. */
+export async function noteLocked(repositoryRoot: string, paths: readonly string[]): Promise<void> {
   const watch = await readWatch(repositoryRoot);
   if (watch === null) return;
   for (const path of paths.filter((item) => RULE_PATH.test(item))) {
@@ -168,6 +193,13 @@ export async function restoreOwnerRulesChangedWithoutWords(input: {
   repositoryRoot: string;
   now: Date;
 }): Promise<OwnerRuleRestoreOutcome> {
+  return withOwnerRuleWatchLock(input.repositoryRoot, () => restoreLocked(input));
+}
+
+async function restoreLocked(input: {
+  repositoryRoot: string;
+  now: Date;
+}): Promise<OwnerRuleRestoreOutcome> {
   const root = input.repositoryRoot;
   // Once the store holds the owner rules, the migration removes their files on purpose.
   if ((await loadRepositoryKnowledgeAuthority(root).catch(() => "repository")) === "store")
@@ -179,7 +211,6 @@ export async function restoreOwnerRulesChangedWithoutWords(input: {
     return { status: "watch_started", ruleCount: rules.size };
   }
   const rules = await changedRules(root, watch);
-  await writeWatch(root, watch);
   if (rules.length === 0) return { status: "unchanged" };
   const base = await checkoutOnBaseBranch(root);
   if (!base.onBase) {
