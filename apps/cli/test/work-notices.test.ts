@@ -69,7 +69,7 @@ describe("lines for a conversation (ADR-0700)", () => {
   ])("hold no value the link cannot take: %s", (_name, text, most) => {
     const { made, written, write } = notices();
     made.sendWith(write);
-    made.add("s1", "work_message_unsure", { text });
+    made.add("s1", "work_message_unsure", { text, message: `msg_${"a".repeat(24)}` });
     made.add("s1", "work_inactive", { reason: text });
     for (const message of written) expect(validateCoreLinkResponse(message)).toBe(true);
     const cut = noticeValue(text);

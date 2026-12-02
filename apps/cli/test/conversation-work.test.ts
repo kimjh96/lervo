@@ -20,8 +20,9 @@ import { describe, expect, it } from "vitest";
 import { runAgentCommand } from "../src/agent-command.js";
 import { conversationClosingEffects } from "../src/conversation-closing.js";
 import {
-  readConversationCleanupReport,
   conversationCleanupReportPath,
+  presentCleanupReport,
+  readConversationCleanupReport,
 } from "../src/conversation-cleanup-report.js";
 import { noteFinishedConversations } from "../src/conversation-finished.js";
 import { conversationWorkFinished, readWork, retireParties } from "../src/conversation-work.js";
@@ -158,6 +159,7 @@ async function setup() {
     conversation: {
       assertRetirable: async () => undefined,
       worktreeOf: async () => null,
+      holds: async () => async () => undefined,
       retire: async () => undefined,
     },
     closing: conversationClosingEffects(environment),
@@ -227,7 +229,7 @@ const KILLED = `
     deleteBranch: nothing,
     removeSessionSettings: nothing,
     markRetired: nothing,
-    conversation: { assertRetirable: nothing, worktreeOf: async () => null, retire: nothing },
+    conversation: { assertRetirable: nothing, worktreeOf: async () => null, holds: async () => nothing, retire: nothing },
     closing: conversationClosingEffects(),
   }, { finished: true });
 `;
@@ -294,12 +296,8 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     expect(await readFile(resolve(at.worktree, "parser.txt"), "utf8")).toBe("parser");
   });
 
-  it("comes back with its workstream, also after its branch is gone and Git has cleaned up", async () => {
+  it("comes back also after its branch is gone and Git has cleaned up", async () => {
     const at = await setup();
-    await writeFile(resolve(at.root, ".git/info/exclude"), ".lervo/state/\n");
-    await mkdir(resolve(at.worktree, ".lervo/state/workstreams"), { recursive: true });
-    const workstream = resolve(at.worktree, ".lervo/state/workstreams/current.json");
-    await writeFile(workstream, '{"title":"Parser"}');
     await writeFile(resolve(at.worktree, "parser.txt"), "parser");
     at.git(at.worktree, "add", "parser.txt");
     at.git(at.worktree, "commit", "-q", "-m", "parser");
@@ -312,7 +310,6 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     const [closed] = reading.status === "read" ? reading.report.removed : [];
     execFileSync("sh", ["-c", closed!.restore[0]!]);
     expect(await readFile(resolve(at.worktree, "parser.txt"), "utf8")).toBe("parser");
-    expect(await readFile(workstream, "utf8")).toBe('{"title":"Parser"}');
   });
 
   it("leaves what brings it back when the program is killed right after a worktree went", async () => {
@@ -357,11 +354,11 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     at.effects.removeWorktree = async () => {
       throw new Error("git refused");
     };
-    await expect(at.close()).rejects.toThrow("git refused");
+    expect(await at.close()).toMatchObject({ worktree: "kept" });
     const reading = await at.report();
     expect(reading.status === "read" && reading.report).toMatchObject({
       removed: [],
-      kept: [{ workspaceId: SUB, reason: "not_removed" }],
+      kept: [{ workspaceId: SUB, closed: true, reason: "not_removed" }],
     });
     expect(at.git(at.root, "for-each-ref", "refs/lervo/closed/")).toBe("");
   });
@@ -383,38 +380,59 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
   });
 
-  it("stays with the reason when something could be lost, and leaves the list once closed", async () => {
+  it("closes and leaves a worktree that may hold an only copy, until its folder is gone", async () => {
     const at = await setup();
     await writeFile(resolve(at.root, ".git/info/exclude"), ".env\n");
     await writeFile(resolve(at.worktree, ".env"), "SECRET=1");
     await finished(at);
-    await expect(at.close()).rejects.toMatchObject({ code: "conversation_kept" });
+    expect(await at.close()).toMatchObject({ worktree: "kept" });
     expect(await readFile(resolve(at.worktree, ".env"), "utf8")).toBe("SECRET=1");
+    const left = await at.report();
+    expect(left.status === "read" && left.report).toMatchObject({
+      removed: [],
+      kept: [{ workspaceId: SUB, closed: true, reason: "ignored_files", path: at.worktree }],
+    });
+    await rm(at.worktree, { recursive: true });
+    const gone = await presentCleanupReport(conversationCleanupReportPath(at.environment));
+    expect(gone.status === "read" && gone.report.kept).toEqual([]);
+  });
+
+  it("leaves a worktree an ignored file came into after the first look", async () => {
+    const at = await setup();
+    await writeFile(resolve(at.root, ".git/info/exclude"), ".env\n");
+    await finished(at);
+    const { inUse } = at.effects;
+    at.effects.inUse = async (worktree) => {
+      await writeFile(resolve(at.worktree, ".env"), "late");
+      return inUse(worktree);
+    };
+    expect(await at.close()).toMatchObject({ worktree: "kept" });
+    expect(await readFile(resolve(at.worktree, ".env"), "utf8")).toBe("late");
+  });
+
+  it("is tried again once what kept it open is gone and a record changes, with no clock", async () => {
+    const at = await setup();
+    await finished(at);
+    const first = await at.doneAt();
+    await writeFile(resolve(at.worktree, "draft.txt"), "draft");
+    await expect(at.close()).rejects.toBeDefined();
     const kept = await at.report();
     expect(kept.status === "read" && kept.report.kept).toMatchObject([
-      { workspaceId: SUB, reason: "ignored_files", path: at.worktree },
+      { workspaceId: SUB, closed: false, reason: "uncommitted_changes" },
     ]);
-    await rm(resolve(at.worktree, ".env"));
+    // Still there: nothing to try again.
+    await at.note();
+    expect(await at.doneAt()).toBe(first);
+    await rm(resolve(at.worktree, "draft.txt"));
+    await new Promise((done) => setTimeout(done, 5));
+    await at.note();
+    expect(await at.doneAt()).not.toBe(first);
     await at.close();
     const after = await at.report();
     expect(after.status === "read" && after.report).toMatchObject({
       kept: [],
       removed: [{ workspaceId: SUB }],
     });
-  });
-
-  it("stays when a file comes in after the first check", async () => {
-    const at = await setup();
-    await writeFile(resolve(at.root, ".git/info/exclude"), ".env\n");
-    await finished(at);
-    const { inUse } = at.effects;
-    // Between the first check and the removal, such as a process that was still leaving.
-    at.effects.inUse = async (worktree) => {
-      await writeFile(resolve(at.worktree, ".env"), "late");
-      return inUse(worktree);
-    };
-    await expect(at.close()).rejects.toMatchObject({ code: "conversation_kept" });
-    expect(await readFile(resolve(at.worktree, ".env"), "utf8")).toBe("late");
   });
 
   it("is not closed when the owner opened it, when it had no record, or when nothing can be recorded", async () => {
@@ -501,6 +519,17 @@ describe("where work goes when its conversation or agent goes (ADR-0700)", () =>
     const { records } = await readWork(at.root);
     expect(records.get(work)).toMatchObject({ requester: { kind: "owner" } });
     expect(records.get(ROOT_ITEM)).toMatchObject({ with: { kind: "owner" } });
+  });
+
+  it("is in no list of open conversations once the owner removed it", async () => {
+    const at = await setup();
+    await finished(at);
+    await writeFile(resolve(at.worktree, "draft.txt"), "draft");
+    await expect(at.close()).rejects.toBeDefined();
+    await rm(resolve(at.worktree, "draft.txt"));
+    await retireHostedWorkspace(SUB, at.effects);
+    const reading = await at.report();
+    expect(reading.status === "read" && reading.report.kept).toEqual([]);
   });
 
   it("goes back when its agent is retired, in every conversation at once", async () => {

@@ -152,11 +152,11 @@ export function workRoomPorts(
         await storage.close();
       }
     },
-    move: async (root, decide, digest = null, at = now()) => {
+    move: async (root, decide, digest = null) => {
       const storage = await openProjectStorage(root);
       try {
         const move = moveWork(storage, decide, {
-          now: at,
+          now: now(),
           providerSessionDigest: digest,
           read: readOf(root),
         });

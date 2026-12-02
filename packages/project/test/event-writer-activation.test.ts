@@ -408,6 +408,42 @@ describe("event writer activation", () => {
     },
   );
 
+  it.each(["staged", "published"] as const)(
+    "finishes a removal of the transaction that was cut off after %s",
+    async (checkpoint) => {
+      const root = await fixture();
+      const plan = await planEventWriterActivation({ repositoryRoot: root, evidence: evidence() });
+      await expect(
+        applyEventWriterActivationPlan({
+          plan,
+          approval: plan.planId,
+          failureInjector: (current) => (current === checkpoint ? "interrupt" : undefined),
+        }),
+      ).rejects.toMatchObject({ code: "event_writer_recovery_required" });
+      const transaction = resolve(root, ".lervo/data/.event-contract-activation");
+      for (const name of ["journal.json", "next.json"])
+        await rm(resolve(transaction, name), { force: true });
+      await expect(recoverEventWriterActivation(root)).resolves.toMatchObject({ planId: null });
+      await expect(inspectEventWriterCoordinate(root)).resolves.toMatchObject({
+        coordinate: { selectedEventSchemaVersion: checkpoint === "published" ? 2 : 1 },
+      });
+    },
+  );
+
+  it("never takes a transaction whose journal is missing for finished without its coordinate", async () => {
+    const root = await fixture();
+    const transaction = resolve(root, ".lervo/data/.event-contract-activation");
+    await mkdir(transaction, { recursive: true });
+    await writeFile(resolve(transaction, "before.json"), "{}");
+    await expect(recoverEventWriterActivation(root)).rejects.toMatchObject({
+      code: "event_writer_recovery_required",
+    });
+    await writeFile(resolve(root, ".lervo/data/event-contract.json"), "{}");
+    await expect(recoverEventWriterActivation(root)).rejects.toMatchObject({
+      code: "event_writer_recovery_required",
+    });
+  });
+
   it("restores an existing version 1 coordinate after its move is interrupted", async () => {
     const root = await fixture();
     await mkdir(resolve(root, ".lervo/data"), { recursive: true });

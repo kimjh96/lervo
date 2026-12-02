@@ -22,7 +22,7 @@ One item per open record of the project that waits for the owner or is not start
 
 One item per registered repository of the host whose records cannot be used, in every project's report, because a repository that calls nobody must not look like one with nothing to do. It carries the absolute host-local `path`, `reason`, and `code`.
 
-- `inactive` (`lervo_debt`): its event history is not upgraded, so it has no work records. `code` is what holds the upgrade back, or `work_inactive` when nothing does. The core upgrades every registered repository when it starts and tries again at its next start, so nothing waits for the owner. The instruction gives the reason in plain words and names no command.
+- `inactive` (`lervo_debt`): its event history is not upgraded, so it has no work records. `code` is what holds the upgrade back, or `work_inactive` when nothing does. The core upgrades every registered repository when it starts and tries again at its next start, so nothing waits for the owner. The instruction gives the reason in plain words and names no command. With `work_inactive` Lervo has not tried yet, so it says that Lervo upgrades it the next time it starts, not that it could not.
 - `unreadable` (`action_required`): the store does not open or read. `code` is the error's code, or `read_failed`. The owner asks an agent to look.
 
 Both are non-blocking.

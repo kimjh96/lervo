@@ -317,6 +317,7 @@ describe("attention authority at consequential effects", () => {
       workspaceId: "wsp_kept",
       path: "/work/kept",
       title: "Keep the env",
+      closed: true,
       reason: "ignored_files",
       since: healthNow.toISOString(),
     },

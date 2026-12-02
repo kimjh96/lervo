@@ -13,42 +13,41 @@ It is finished when it had work, and no open record names anyone in it as worker
 
 Each command that changes a record notes it in the conversation's profile, and takes it back when work comes in. A note looks at every sub-conversation of the project, so a missed one is made up by the next. No timer runs.
 
-## What is checked
+## What happens to it
 
-The core closes it only for `workspace.retire` with `finished: true`, which the ADE sends and the owner's own removal does not.
+Closing a conversation and removing its worktree are two things.
+
+| State                                                               | Conversation            | Worktree             |
+| ------------------------------------------------------------------- | ----------------------- | -------------------- |
+| Work is open, or a worktree holds changes or could not be looked at | Stays open, with reason | Stays                |
+| Finished, and something in a worktree may be the only copy          | Closes                  | Is left, with reason |
+| Finished, and everything is certain                                 | Closes                  | Goes                 |
+
+Only two things are certain: what Git on this host holds, and a directory the tool that made it marked as its own. Such a directory is a `node_modules` with a tracked `package.json` beside it and its installer's mark in it, or one with a valid `CACHEDIR.TAG`, with no other repository inside. A name such as `build` or `dist` says nothing. No remote is asked.
+
+- **Stays open:** `uncommitted_changes`, `operation_in_progress` (a rebase, merge, cherry-pick, revert, or bisect), `in_use` (a program runs in it), `waits_for_integration`, or `not_checked` when Git cannot be read.
+- **Is left:** `hidden_changes` (a file that differs although a flag of the index hides it), `reflog_only_commits` (a commit no branch holds), `worktree_refs`, `ignored_files`, `not_checked` (submodules, or a check that did not finish), or `not_removed` when Git refuses.
+
+A left worktree keeps its files, its branch, and its coordination records until it is gone, but it holds nobody up:
+
+- **Its files.** Closing empties its file claims when nothing in it is uncommitted. They stay for `hidden_changes`, `not_checked`, and `not_removed`, where an uncommitted change could not be ruled out.
+- **Its branch.** A closed conversation holds no branch, whatever the reason its worktree was left. Git opens a branch in one worktree at a time, so whoever takes it up starts with `git switch --detach <branch>` and pushes with `git push origin HEAD:<branch>`. The left worktree does not change.
+- **Opened again.** Its session claims a file again before it writes it, and is told who holds it meanwhile. It holds its branch again too.
+
+A conversation that claims a file while it is being closed stays open, its claims untouched. When the claims cannot be emptied, it stays open. A close that died before the end is tried again.
+
+A `lervo/…` branch of a removed one is deleted only when the default branch holds it.
+
+## How it closes
+
+The core closes a conversation only for `workspace.retire` with `finished: true`, which the ADE sends and the owner's own removal does not.
 
 1. It is a sub-conversation, and its records say it is finished. Otherwise `conversation_not_finished`.
-2. Every worktree of it, its members' included, is checked before anything is removed.
-3. Right before each worktree goes, the records and the worktree are both checked once more. Git itself also refuses one with changes.
+2. Every worktree of it, its members' included, is looked at before anything is removed. One that stays open stops it with `conversation_kept`.
+3. Right before each worktree goes, the records and the worktree are both looked at once more.
+4. Before it is removed, the report ([conversation cleanup](../../execution/operating-attention/report-contract.md#conversation-cleanup)) gets the command that brings it back, and a ref under `refs/lervo/closed/` holds its commit for as long, 30 days. A close that stops or is killed in between leaves what brings back every worktree that went. When that cannot be recorded, nothing is removed (`conversation_not_recorded`).
 
-A worktree may go when Git on this host holds its work and every other file is known to be written again. It stays, with `conversation_kept` and the reason, for:
-
-- a change, or a new file Git does not ignore, also one a flag of the index hides from Git;
-- a commit no branch holds, on `HEAD` or left by a checkout or a reset;
-- a rebase, merge, cherry-pick, revert, or bisect in progress, or a ref only the worktree has;
-- submodules, which are not looked at;
-- an ignored file that is not known to be written again, or another repository;
-- anything that could not be checked.
-
-A name alone says nothing. Known to be written again are only:
-
-| File                           | Known by                                                          |
-| ------------------------------ | ----------------------------------------------------------------- |
-| `node_modules`                 | a tracked `package.json` beside it, and an installer's mark in it |
-| Cargo's `target`               | a tracked `Cargo.toml` beside it, and Cargo's `CACHEDIR.TAG`      |
-| A compiled file under `dist`   | the tracked source under `src` of the same package                |
-| `*.tsbuildinfo`                | its content                                                       |
-| Lervo's caches, receipts, gate | their exact paths                                                 |
-| Claude Code's local settings   | exactly what the core writes                                      |
-| The worktree's workstream      | a copy that closing keeps                                         |
-
-No remote is asked. Local commits stay on their branch; a `lervo/…` branch is deleted only when the default branch holds it.
-
-## What is recorded
-
-Before each worktree is removed, the report ([conversation cleanup](../../execution/operating-attention/report-contract.md#conversation-cleanup)) gets the command that brings it back. Refs under `refs/lervo/closed/` hold its commit and its workstream for as long, 30 days. So a close that stops or is killed in between leaves what brings back every worktree that went. When that cannot be recorded, nothing is removed (`conversation_not_recorded`). A worktree that was not removed after all is taken off the record.
-
-Whatever stops a close is in the owner's list with its reason, and leaves the list when the conversation is closed or has work again. The ADE tries again when the work ends again, or when it starts.
+Whatever keeps a conversation open, or a worktree, is in the owner's list with its reason. It leaves the list when the conversation closes or has work again, or when the left worktree is gone. A conversation that was kept open is noted anew, and tried again, when a record of the project changes and what kept it is gone. Nothing looks by the clock.
 
 ## Where work goes
 

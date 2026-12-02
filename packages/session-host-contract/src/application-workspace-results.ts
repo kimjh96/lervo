@@ -323,8 +323,8 @@ export const workspaceRetireResultSchema = {
   required: ["workspaceId", "worktree", "branch"],
   properties: {
     workspaceId: identifierSchema,
-    /** `absent` when the worktree was already gone. */
-    worktree: { type: "string", enum: ["removed", "absent"] },
+    /** `absent` when it was already gone, `kept` when its conversation closed and it was left. */
+    worktree: { type: "string", enum: ["removed", "absent", "kept"] },
     /** `kept` when the branch holds commits the default branch lacks. */
     branch: { type: "string", enum: ["deleted", "kept", "absent"] },
     /**

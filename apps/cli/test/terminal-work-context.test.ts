@@ -6,12 +6,20 @@ import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage"
 import {
   askWork,
   assignWork,
+  dropWork,
+  finishWork,
   OWNER,
   ownerWrote,
+  retireParty,
   sha256,
   type WorkAgent,
 } from "@lervo/repository-knowledge";
-import { capturePlanItem, moveWork, recordWorkCalled } from "@lervo/repository-knowledge-runtime";
+import {
+  capturePlanItem,
+  moveWork,
+  readWorkLedger,
+  recordWorkCalled,
+} from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
@@ -127,6 +135,193 @@ describe("the work a turn is shown (ADR-0700)", () => {
       const input = { now, providerSessionDigest: digest(juno) };
       recordWorkCalled(storage, { itemId, revision: 2 }, input);
       expect(shown()).not.toContain(waiting[1]);
+    });
+  });
+
+  it("takes no other change of a record for the owner's message", async () => {
+    const { root, juno, orin } = await repository(22);
+    const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+    const to: WorkAgent = { ...by, agentId: orin };
+    const turnItemId = `pli_${"0".repeat(24)}`;
+    const waits = `pli_${"a".repeat(24)}`;
+    const given = `pli_${"b".repeat(24)}`;
+    await opened(root, (storage) => {
+      const now = new Date().toISOString();
+      const move = (decide: Parameters<typeof moveWork>[1]) => moveWork(storage, decide, { now });
+      const work = (itemId: string, receiver: WorkAgent, title: string) => ({
+        itemId,
+        by,
+        to: receiver,
+        turnItemId,
+        title,
+        doneWhen: title,
+        after: [],
+        now,
+      });
+      const called = (itemId: string) => {
+        const { revision } = readWorkLedger(storage).records.get(itemId)!;
+        recordWorkCalled(
+          storage,
+          { itemId, revision },
+          {
+            now,
+            providerSessionDigest: digest(juno),
+          },
+        );
+      };
+      const asked = () =>
+        terminalWorkContextLines(storage, session(juno), digest(juno)).join("\n").includes(waits);
+      wrote(storage, juno, 0);
+      move((ledger) => assignWork(ledger, work(waits, by, "Choose")));
+      move((ledger) => askWork(ledger, { itemId: waits, by, to: OWNER }));
+      move((ledger) => assignWork(ledger, work(given, to, "Write it")));
+      expect(asked()).toBe(true);
+      // A message that reached a turn which already ran has its own turn still to come.
+      move((ledger) =>
+        ownerWrote(ledger, { agent: by, itemId: given, title: "More", startsTurn: false, now }),
+      );
+      expect(asked()).toBe(false);
+      // A teammate's result calls for the same record.
+      move((ledger) => dropWork(ledger, { itemId: waits, by, aside: true }));
+      move((ledger) =>
+        finishWork(ledger, {
+          itemId: given,
+          by: to,
+          turnItemId: given,
+          result: { commit: null, branch: null, verdict: null, messageDigest: null },
+          now,
+        }),
+      );
+      called(turnItemId);
+      const ledger = readWorkLedger(storage);
+      expect(ledger.causedBy.get(turnItemId)?.kind).toBe("agent");
+      const waiting = `pli_${"c".repeat(24)}`;
+      move((latest) => assignWork(latest, work(waiting, by, "Again")));
+      move((latest) => askWork(latest, { itemId: waiting, by, to: OWNER }));
+      expect(
+        terminalWorkContextLines(storage, session(juno), digest(juno)).join("\n"),
+      ).not.toContain(waiting);
+    });
+  });
+
+  it("takes work that came back from a removed teammate for no word of the owner's", async () => {
+    const { root, juno, orin } = await repository(22);
+    const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+    const gone: WorkAgent = { ...by, agentId: orin };
+    const turnItemId = `pli_${"0".repeat(24)}`;
+    const given = `pli_${"b".repeat(24)}`;
+    await opened(root, (storage) => {
+      const now = new Date().toISOString();
+      const move = (decide: Parameters<typeof moveWork>[1]) => moveWork(storage, decide, { now });
+      wrote(storage, orin, 0);
+      move((ledger) =>
+        assignWork(ledger, {
+          itemId: given,
+          by: gone,
+          to: by,
+          turnItemId,
+          title: "Write it",
+          doneWhen: "written",
+          after: [],
+          now,
+        }),
+      );
+      // Its requester goes before Juno's turn begins, so the owner stands above it.
+      move((ledger) => retireParty(ledger, { party: gone, lead: gone }));
+      const { revision, requester } = readWorkLedger(storage).records.get(given)!;
+      expect(requester.kind).toBe("owner");
+      recordWorkCalled(
+        storage,
+        { itemId: given, revision },
+        {
+          now,
+          providerSessionDigest: digest(juno),
+        },
+      );
+      const waiting = `pli_${"c".repeat(24)}`;
+      move((ledger) =>
+        assignWork(ledger, {
+          itemId: waiting,
+          by,
+          to: by,
+          turnItemId: given,
+          title: "Choose",
+          doneWhen: "chosen",
+          after: [],
+          now,
+        }),
+      );
+      move((ledger) => askWork(ledger, { itemId: waiting, by, to: OWNER }));
+      expect(
+        terminalWorkContextLines(storage, session(juno), digest(juno)).join("\n"),
+      ).not.toContain(waiting);
+    });
+  });
+
+  it("takes an inherited result of its own for no word of the owner's", async () => {
+    const { root, juno, orin } = await repository(22);
+    const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+    const gone: WorkAgent = { ...by, agentId: orin };
+    const turnItemId = `pli_${"0".repeat(24)}`;
+    const given = `pli_${"b".repeat(24)}`;
+    const waiting = `pli_${"c".repeat(24)}`;
+    await opened(root, (storage) => {
+      const now = new Date().toISOString();
+      const move = (decide: Parameters<typeof moveWork>[1]) => moveWork(storage, decide, { now });
+      const work = { doneWhen: "done", after: [], now };
+      wrote(storage, orin, 0);
+      move((ledger) =>
+        assignWork(ledger, {
+          ...work,
+          itemId: given,
+          by: gone,
+          to: by,
+          turnItemId,
+          title: "Write",
+        }),
+      );
+      move((ledger) =>
+        assignWork(ledger, {
+          ...work,
+          itemId: waiting,
+          by,
+          to: by,
+          turnItemId: given,
+          title: "Choose",
+        }),
+      );
+      move((ledger) => askWork(ledger, { itemId: waiting, by, to: OWNER }));
+      const asked = readWorkLedger(storage).records.get(waiting)!;
+      expect(asked.with.kind).toBe("owner");
+      move((ledger) => ({
+        ok: true,
+        itemId: given,
+        events: [
+          {
+            type: "plan.work.changed",
+            payload: {
+              record: {
+                ...ledger.records.get(given)!,
+                revision: ledger.records.get(given)!.revision + 1,
+                with: gone,
+                result: { commit: null, branch: null, verdict: null, messageDigest: null },
+              },
+              cause: "done",
+              by,
+            },
+          },
+        ],
+      }));
+      // Its requester goes, and Juno, who leads, stands in: the owner's removal calls Juno.
+      move((ledger) => retireParty(ledger, { party: gone, lead: by }));
+      const record = readWorkLedger(storage).records.get(given)!;
+      expect(record).toMatchObject({ requester: by, worker: by, with: by });
+      expect(record.callRevision).toBe(record.revision);
+      const input = { now, providerSessionDigest: digest(juno) };
+      recordWorkCalled(storage, { itemId: given, revision: record.revision }, input);
+      expect(
+        terminalWorkContextLines(storage, session(juno), digest(juno)).join("\n"),
+      ).not.toContain(waiting);
     });
   });
 

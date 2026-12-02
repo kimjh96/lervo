@@ -26,8 +26,6 @@ export interface WorkRoomPorts {
     root: string,
     decide: (ledger: WorkLedger) => WorkMove,
     providerSessionDigest?: string | null,
-    /** When it happened; now by default. */
-    at?: string,
   ): Promise<WorkMove>;
   /** What the core knows of a conversation, or null when it cannot be loaded. */
   contextOf(workspaceId: string): Promise<RoomContext | null>;

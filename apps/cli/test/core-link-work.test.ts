@@ -40,7 +40,7 @@ async function serve(
 ) {
   const did: string[] = [];
   const kept_: object[] = [];
-  const dropped: object[] = [];
+  const settled: object[] = [];
   const written: Record<string, unknown>[] = [];
   const left = [...outputs];
   let now = left[0];
@@ -82,12 +82,17 @@ async function serve(
       return sessionId !== "s9";
     },
     exited: (sessionId: string) => did.push(`exited ${sessionId}`),
-    reported: async () => true,
+    reported: async ({ deliveryId, outcome }: { deliveryId: string; outcome: string }) =>
+      Boolean(did.push(`reported ${deliveryId} ${outcome}`)),
     message: async (id: string) => (id.startsWith("msg_a") ? "The whole." : null),
     watch: () => {
       // What cannot be saved while no session says anything.
       setTimeout(() => tell("s2", "work_stop_unsaved"), 0);
-      return { reported: async () => true, stop: () => undefined };
+      return {
+        reported: async ({ deliveryId, outcome }: { deliveryId: string; outcome: string }) =>
+          Boolean(did.push(`reported ${deliveryId} ${outcome}`)),
+        stop: () => undefined,
+      };
     },
   } as unknown as WorkLink;
   const handlers = {
@@ -116,7 +121,10 @@ async function serve(
       if (wordsFail) throw new Error("the disk is full");
       kept_.push(words);
     },
-    dropOwnerWords: async (words: object) => void dropped.push(words),
+    settleOwnerWords: async (message: object) => {
+      if (wordsFail) throw new Error("the disk is full");
+      settled.push(message);
+    },
   } as unknown as CoreLinkHandlers;
   const server = new CoreLinkServer(handlers, (line) => written.push(JSON.parse(line)));
   await server.serve(
@@ -131,7 +139,7 @@ async function serve(
   return {
     did,
     written,
-    dropped,
+    settled,
     words: kept_,
     answers: written.filter(({ kind }) => kind === "decoder.decoded"),
   };
@@ -276,20 +284,50 @@ describe("the core link and work records (ADR-0700)", () => {
     });
   });
 
-  it("takes out the words of a message its agent never got, and of no other", async () => {
-    const [first, second] = [`msg_${"a".repeat(24)}`, `msg_${"b".repeat(24)}`];
+  it("says of each numbered message whether its agent got it, and of no other turn", async () => {
+    const [first, second, third] = [
+      `msg_${"a".repeat(24)}`,
+      `msg_${"b".repeat(24)}`,
+      `msg_${"c".repeat(24)}`,
+    ];
     const report = { kind: "turns.report", sessionId: "s1" };
-    const { dropped } = await serve([
+    const { settled } = await serve([
       { ...report, deliveryId: first, outcome: "returned", code: "owner_stopped" },
       { kind: "turns.watch", running: [], unknown: [] },
-      { ...report, deliveryId: second, outcome: "returned", code: "session_ended" },
-      { ...report, deliveryId: `msg_${"c".repeat(24)}`, outcome: "written" },
-      { ...report, deliveryId: TURN.deliveryId, outcome: "returned", code: "session_ended" },
+      { ...report, deliveryId: second, outcome: "written" },
+      { ...report, deliveryId: third, outcome: "unknown", code: "session_ended" },
+      { ...report, deliveryId: TURN.deliveryId, outcome: "written" },
     ]);
-    expect(dropped).toEqual([
-      { sessionId: "s1", messageId: first },
-      { sessionId: "s1", messageId: second },
+    expect(settled).toEqual([
+      { messageId: first, given: false },
+      { messageId: second, given: true },
+      { messageId: third, given: false },
     ]);
+  });
+
+  it("takes a report although the owner's words cannot be settled, and says so", async () => {
+    const message = `msg_${"a".repeat(24)}`;
+    const report = { kind: "turns.report", sessionId: "s1", deliveryId: message };
+    const { did, written } = await serve(
+      [
+        { ...report, outcome: "returned", code: "owner_stopped" },
+        { kind: "turns.watch", running: [], unknown: [], notices: true },
+        { ...report, outcome: "written" },
+      ],
+      [],
+      false,
+      null,
+      true,
+    );
+    expect(did.filter((line) => line.startsWith("reported"))).toEqual([
+      `reported ${message} returned`,
+      `reported ${message} written`,
+    ]);
+    expect(written.filter(({ kind }) => kind === "core.failed")).toEqual([]);
+    expect(written.filter(({ kind }) => kind === "core.notices")).toContainEqual({
+      kind: "core.notices",
+      notices: [expect.objectContaining({ sessionId: "s1", code: "owner_words_unsaved" })],
+    });
   });
 
   it("reads a whole kept message by its number, and names one it does not have", async () => {

@@ -60,6 +60,7 @@ describe("conversationCleanupAttentionItems", () => {
           projectId: "prj_1",
           title: "Keep the env",
           path: "/work/env",
+          closed: true,
           reason: "ignored_files" as const,
           since: "2026-11-30T00:00:00Z",
         },

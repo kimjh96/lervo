@@ -21,11 +21,12 @@ export interface ConversationsCleanedAttentionItemV1 extends OperatingAttentionI
 }
 
 /**
- * Why a finished conversation was not closed. `not_checked`: it could not be told what it holds.
- * `not_removed`: Git, or another step, refused.
+ * Why a finished conversation stays open, or its worktree was left. `not_checked`: it could not be
+ * told what it holds. `not_removed`: Git, or another step, refused.
  */
 export type ConversationKeptReasonV1 =
   | "uncommitted_changes"
+  | "hidden_changes"
   | "reflog_only_commits"
   | "operation_in_progress"
   | "worktree_refs"
@@ -36,9 +37,9 @@ export type ConversationKeptReasonV1 =
   | "not_removed";
 
 /**
- * A finished conversation Lervo did not close, because removing its worktree could lose something
- * nothing else holds, or that could not be checked. One item per conversation of this project, at
- * most 16; it leaves once the conversation is closed.
+ * A finished conversation that stays open, or whose worktree was left when it closed, because
+ * something in it may be the only copy. At most 16 of this project; it leaves once the conversation
+ * closes or has work again, or once the left worktree is gone.
  */
 export interface ConversationsUnrecoverableAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "conversations_unrecoverable";
@@ -47,6 +48,8 @@ export interface ConversationsUnrecoverableAttentionItemV1 extends OperatingAtte
   /** The worktree: an absolute path on this host. */
   path: string;
   title: string;
+  /** Whether the conversation closed and only its worktree was left. */
+  closed: boolean;
   reason: ConversationKeptReasonV1;
   /** When it was first kept for this reason. */
   since: string;

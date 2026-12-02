@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
-
+import type { WorktreeState } from "../src/conversation-worktree-state.js";
 import type { HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import {
   retireHostedWorkspace,
@@ -22,6 +21,13 @@ const launch: HostedLaunchRecord = {
   mcpConfigDigest: null,
   preparedAt: "2026-11-24T00:00:00Z",
 };
+
+const REMOVE: WorktreeState = { kind: "remove" };
+const open = (reason: "uncommitted_changes" | "not_checked"): WorktreeState => ({
+  kind: "open",
+  reason,
+});
+const leave: WorktreeState = { kind: "leave", reason: "ignored_files" };
 
 /** Fake effects that record each change; `state` sets what the checks report. */
 function effects(state: {
@@ -45,10 +51,12 @@ function effects(state: {
   members?: Record<string, string[]>;
   /** Whether the conversation's work has ended; a list answers one check after the other. */
   finished?: boolean | boolean[];
-  /** What each check of a worktree finds, one after the other; nothing once they run out. */
-  losses?: (ConversationKeptReasonV1 | null)[];
+  /** What each look at a worktree finds, one after the other; it may go once they run out. */
+  states?: WorktreeState[];
   /** Whether Git refuses to remove the worktree. */
   removeFails?: boolean;
+  /** Whether ending the conversation's claims fails. */
+  releaseFails?: boolean;
   /** Whether handing the work on fails. */
   leaveFails?: boolean;
 }) {
@@ -93,6 +101,10 @@ function effects(state: {
           throw Object.assign(new Error("pending"), { code: "workspace_integration_pending" });
       },
       worktreeOf: async () => state.conversationWorktree ?? null,
+      holds: async (_root, conversationId) => async () => {
+        if (state.releaseFails === true) throw new Error("the store does not write");
+        changes.push(`released ${conversationId}`);
+      },
       retire: async (_root, conversationId) => void changes.push(`conversation ${conversationId}`),
     },
     closing: {
@@ -101,20 +113,20 @@ function effects(state: {
         if (now !== true)
           throw Object.assign(new Error("open work"), { code: "conversation_not_finished" });
       },
-      loss: async (_root, worktree) => {
+      state: async (worktree) => {
         checks.push(worktree);
-        return state.losses?.shift() ?? null;
+        return state.states?.shift() ?? REMOVE;
       },
       title: async () => "Fix the build",
-      kept: async (_launch, { reason }) => void reports.push(`kept ${reason}`),
-      notKept: async () => void reports.push("not kept"),
+      kept: async (_launch, { reason, closed }) =>
+        void reports.push(`${closed ? "left" : "open"} ${reason}`),
+      notOpen: async () => void reports.push("not open"),
       closing: async (_launch, { worktree }) => {
         changes.push(`recorded ${worktree}`);
         return {
           undo: async () => void changes.push(`forgot ${worktree}`),
         };
       },
-      closed: async () => void reports.push("closed"),
       leave: async (_root, workspaceId) => {
         if (state.leaveFails === true) throw new Error("the store does not write");
         reports.push(`handed on ${workspaceId}`);
@@ -267,91 +279,134 @@ describe("retiring a hosted workspace", () => {
 describe("closing a finished conversation (ADR-0700)", () => {
   const close = (port: WorkspaceRetireEffects) =>
     retireHostedWorkspace("wsp_a", port, { finished: true, leaveWaitMs: 20 });
+  const steps = (changes: readonly string[]) =>
+    changes.filter((change) => /^(?:recorded|forgot|worktree|retired)/u.test(change));
 
-  it("closes one whose work ended, checks each worktree again right before it goes, and reports it", async () => {
+  it("looks at every worktree first, again right before each goes, and records it before", async () => {
     const { port, changes, reports, checks } = effects({
       finished: true,
       merged: false,
       members: { wsp_a: ["wsp_member"] },
     });
-    await close(port);
-    // Each is recorded before it goes.
-    expect(changes.filter((change) => /^(?:recorded|worktree)/u.test(change))).toEqual([
+    expect(await close(port)).toMatchObject({ worktree: "removed" });
+    expect(steps(changes)).toEqual([
       "recorded /repo-wt/fix",
       "worktree /repo-wt/fix",
+      "retired wsp_member",
       "recorded /repo-wt/fix",
       "worktree /repo-wt/fix",
+      "retired wsp_a",
     ]);
-    // Both worktrees before anything, then each right before it goes.
     expect(checks).toHaveLength(4);
-    expect(reports).toEqual(["closed", "handed on wsp_a"]);
+    expect(reports).toEqual(["not open", "handed on wsp_a"]);
+  });
+
+  it("closes and leaves the worktree when something in it may be the only copy", async () => {
+    const { port, changes, reports } = effects({ finished: true, states: [leave, leave] });
+    expect(await close(port)).toMatchObject({ worktree: "kept", branch: "kept" });
+    // Nothing of it goes, neither the worktree, its branch, nor its records; only its claims end.
+    expect(changes).toEqual(["released wsp_a", "settings session-a,session-b", "retired wsp_a"]);
+    expect(reports).toEqual(["left ignored_files", "not open", "handed on wsp_a"]);
+  });
+
+  it.each(["hidden_changes", "not_checked"] as const)(
+    "keeps the claims of a worktree left for %s, which may hold an uncommitted change",
+    async (reason) => {
+      const left: WorktreeState = { kind: "leave", reason };
+      const { port, changes } = effects({ finished: true, states: [left, left] });
+      expect(await close(port)).toMatchObject({ worktree: "kept" });
+      expect(changes).not.toContain("released wsp_a");
+    },
+  );
+
+  it("stays open when its claims cannot be ended", async () => {
+    const { port, changes, reports } = effects({
+      finished: true,
+      states: [leave, leave],
+      releaseFails: true,
+    });
+    await expect(close(port)).rejects.toThrow("the store does not write");
+    expect(changes).toEqual([]);
+    expect(reports).toEqual(["open not_removed"]);
+  });
+
+  it("leaves only the worktree that holds it", async () => {
+    const { port, changes, reports } = effects({
+      finished: true,
+      members: { wsp_a: ["wsp_member"] },
+      states: [leave, REMOVE, leave, REMOVE],
+    });
+    await close(port);
+    expect(steps(changes)).toEqual([
+      "retired wsp_member",
+      "recorded /repo-wt/fix",
+      "worktree /repo-wt/fix",
+      "retired wsp_a",
+    ]);
+    expect(reports).toEqual(["left ignored_files", "not open", "handed on wsp_a"]);
+  });
+
+  it("leaves one Git does not remove, and takes its record back", async () => {
+    const { port, changes, reports } = effects({ finished: true, removeFails: true });
+    expect(await close(port)).toMatchObject({ worktree: "kept" });
+    expect(steps(changes)).toEqual([
+      "recorded /repo-wt/fix",
+      "forgot /repo-wt/fix",
+      "retired wsp_a",
+    ]);
+    expect(reports).toEqual(["left not_removed", "not open", "handed on wsp_a"]);
   });
 
   it("changes nothing while work is open", async () => {
     const { port, changes, reports, checks } = effects({ finished: false });
     await expect(close(port)).rejects.toMatchObject({ code: "conversation_not_finished" });
-    expect([changes, reports, checks]).toEqual([[], ["not kept"], []]);
+    expect([changes, reports, checks]).toEqual([[], ["not open"], []]);
   });
 
-  it("removes nothing when work came in after the first check", async () => {
+  it("removes nothing when work came in after the first look", async () => {
     const { port, changes, reports } = effects({ finished: [true, false] });
     await expect(close(port)).rejects.toMatchObject({ code: "conversation_not_finished" });
     expect(changes).toEqual([]);
-    expect(reports).toEqual(["not kept"]);
+    expect(reports).toEqual(["not open"]);
   });
 
   it.each([
-    ["the first check", [null, "ignored_files" as const], "kept ignored_files"],
-    ["the check that could not finish", ["not_checked" as const], "kept not_checked"],
-  ])("removes nothing, not even a member's worktree, after %s", async (_what, losses, report) => {
-    const { port, changes, reports } = effects({
-      finished: true,
-      losses,
-      members: { wsp_a: ["wsp_member"] },
-    });
-    await expect(close(port)).rejects.toMatchObject({ code: "conversation_kept" });
-    expect(changes).toEqual([]);
-    expect(reports).toEqual([report]);
-  });
-
-  it("keeps a worktree that changed between the first check and its removal", async () => {
-    const { port, changes, reports } = effects({
-      finished: true,
-      losses: [null, "uncommitted_changes"],
-    });
-    await expect(close(port)).rejects.toMatchObject({ code: "conversation_kept" });
-    expect(changes).toEqual([]);
-    expect(reports).toEqual(["kept uncommitted_changes"]);
-  });
+    [
+      "a change in any worktree",
+      { states: [REMOVE, open("uncommitted_changes")] },
+      "uncommitted_changes",
+    ],
+    ["a worktree that cannot be read", { states: [open("not_checked")] }, "not_checked"],
+    ["new files", { changes: true }, "uncommitted_changes"],
+    ["a program that runs in it", { inUse: true }, "in_use"],
+    ["a change that waits for integration", { pending: true }, "waits_for_integration"],
+  ])(
+    "stays open, with nothing removed and the reason listed, for %s",
+    async (_what, state, reason) => {
+      const { port, changes, reports } = effects({
+        finished: true,
+        members: { wsp_a: ["wsp_member"] },
+        ...state,
+      });
+      await expect(close(port)).rejects.toBeDefined();
+      expect(changes).toEqual([]);
+      expect(reports).toEqual([`open ${reason}`]);
+    },
+  );
 
   it("keeps on record what went before a later worktree stopped the close", async () => {
     const { port, changes, reports } = effects({
       finished: true,
-      losses: [null, null, null, "ignored_files"],
+      states: [REMOVE, REMOVE, REMOVE, open("uncommitted_changes")],
       members: { wsp_a: ["wsp_member"] },
     });
     await expect(close(port)).rejects.toMatchObject({ code: "conversation_kept" });
-    expect(changes.filter((change) => /^(?:recorded|forgot|worktree)/u.test(change))).toEqual([
+    expect(steps(changes)).toEqual([
       "recorded /repo-wt/fix",
       "worktree /repo-wt/fix",
+      "retired wsp_member",
     ]);
-    expect(reports).toEqual(["kept ignored_files"]);
-  });
-
-  it.each([
-    ["new files", { changes: true }, "kept uncommitted_changes"],
-    ["a program that runs in it", { inUse: true }, "kept in_use"],
-    ["a change that waits for integration", { pending: true }, "kept waits_for_integration"],
-    ["a worktree Git does not remove", { removeFails: true }, "kept not_removed"],
-  ])("says why it stays: %s", async (_what, state, report) => {
-    const { port, changes, reports } = effects({ finished: true, ...state });
-    await expect(close(port)).rejects.toBeDefined();
-    expect(reports).toEqual([report]);
-    expect(changes.filter((change) => change.startsWith("worktree"))).toEqual([]);
-    // What was recorded for a worktree that stayed is taken back.
-    expect(changes.filter((change) => change.startsWith("recorded"))).toHaveLength(
-      changes.filter((change) => change.startsWith("forgot")).length,
-    );
+    expect(reports).toEqual(["open uncommitted_changes"]);
   });
 
   it("hands the work on when the owner removes a conversation, and says so when it cannot", async () => {

@@ -22,6 +22,7 @@ import {
   hostedLaunchRecordsPath,
   recordHostedLaunch,
   roomSessionRecords,
+  markHostedWorkspaceRetired,
 } from "../src/hosted-launch-records.js";
 
 const execute = promisify(execFile);
@@ -669,6 +670,12 @@ describe("conversations an agent starts", () => {
     expect(await roomBlock(parent.sessionId)).toContain(
       `"Retry budget" (${sub.workspaceId}), led by`,
     );
+    // Closed with its worktree left on disk, it is no conversation of the list any more.
+    const at = new Date().toISOString();
+    await markHostedWorkspaceRetired(hostedLaunchRecordsPath(), sub.workspaceId, at);
+    const open = (await listWorkspaces()).workspaces.map(({ workspaceId }) => workspaceId);
+    expect(open).not.toContain(sub.workspaceId);
+    expect(open).toContain(parent.workspaceId);
   });
 
   it("prepares the agent's own conversation and opens its lead from the delivered first turn", async () => {

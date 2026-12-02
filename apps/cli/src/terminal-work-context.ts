@@ -48,6 +48,8 @@ function startedByOwner(ledger: WorkLedger, agent: WorkAgent, sessionDigest?: st
     record.requester.kind === "owner" &&
     sameParty(record.worker, agent) &&
     record.revision === call!.revision &&
+    // The owner's message is itself what calls; a change that only moved the record is not.
+    record.callRevision === record.revision &&
     ledger.causedBy.get(record.itemId)?.kind === "owner"
   );
 }

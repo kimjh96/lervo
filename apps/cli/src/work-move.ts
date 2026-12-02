@@ -43,6 +43,7 @@ export type WorkMoveCode =
   | "old_room_unreadable"
   | "old_room_uncopied"
   | "work_move_unreadable"
+  | "work_arrivals_unreadable"
   | "old_messages_unkept"
   | "old_conversation_unknown"
   | "work_records_inactive"

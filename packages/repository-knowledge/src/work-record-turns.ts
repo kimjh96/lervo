@@ -35,8 +35,8 @@ export interface WorkTurnEnd {
 
 /**
  * The owner's message starts a record, or joins the one open in that conversation (rule 1). It is
- * recorded once, by its `itemId`. One that is recorded late changes nothing the owner did since: a
- * later message stands for it, and a stop after it holds.
+ * recorded once, by its `itemId`. One that is recorded late changes nothing the owner did after it,
+ * which `later` says by order, never by a clock: a later message stands for it, and a stop holds.
  */
 export function ownerWrote(
   ledger: WorkLedger,
@@ -50,8 +50,10 @@ export function ownerWrote(
      */
     readonly startsTurn: boolean;
     readonly now: string;
-    /** When the owner wrote it; now, unless it is recorded late. */
-    readonly saidAt?: string;
+    /** What the owner did there after it, when it is recorded late. */
+    readonly later?: "message" | "stop";
+    /** It is recorded late: a stop that could not be put in order is taken to be after it. */
+    readonly left?: true;
     /** The agent was retired: it is gone for good, and gets no record. */
     readonly retired?: boolean;
   },
@@ -59,26 +61,28 @@ export function ownerWrote(
   const draft = new WorkDraft(ledger, OWNER);
   const { agentId, workspaceId } = input.agent;
   const key = partyKey(input.agent);
-  const saidAt = input.saidAt ?? input.now;
-  const message = { id: input.itemId, saidAt };
+  const message = { id: input.itemId };
   const recorded = ledger.messages.get(input.itemId);
   if (recorded !== undefined) {
     const record = ledger.records.get(recorded.itemId)!;
-    // Told of again, as to a core that started meanwhile: its agent gets it now.
+    // Told of again, as to a core that started meanwhile: its agent gets it now. What a core before
+    // left is only recorded, never called again: whether its agent got it is judged apart.
     const again =
       record.state === "open" &&
       sameParty(record.with, input.agent) &&
-      record.revision === recorded.revision;
+      record.revision === recorded.revision &&
+      input.later === undefined &&
+      input.left !== true;
     const called = ledger.called.get(record.itemId) ?? 0;
     if (again && input.startsTurn && called < recorded.revision)
       draft.add({ type: "plan.work.called", payload: recorded });
     return draft.move(recorded.itemId);
   }
-  if ((ledger.heard.get(key) ?? "") > saidAt) return draft.move(input.itemId);
+  if (input.later === "message") return draft.move(input.itemId);
   // A limit with a reset time is still there; the owner's word ends every other hold.
   const hold = ledger.holds.get(key);
   if (hold?.reason === "gone" && input.retired === true) return draft.move(input.itemId);
-  const stoppedSince = hold?.reason === "stopped" && hold.since > saidAt;
+  const stoppedSince = input.later === "stop" || (input.left === true && hold?.unordered === true);
   if (hold !== undefined && hold.until === null && !stoppedSince) {
     // What came for a stopped agent meanwhile waits for the owner too, and starts no turn now.
     if (hold.reason === "stopped") leaveToOwner(draft, input.agent);
@@ -166,14 +170,20 @@ function leaveToOwner(draft: WorkDraft, agent: WorkAgent): void {
 }
 
 /** The owner pressed stop, with or without a turn running. */
-export function ownerStopped(ledger: WorkLedger, agent: WorkAgent): WorkMove {
+export function ownerStopped(ledger: WorkLedger, agent: WorkAgent, ordered = true): WorkMove {
   const draft = new WorkDraft(ledger, OWNER);
   // An agent that is gone stays gone, and has nothing to stop.
   if (partyGone(ledger, agent)) return draft.move(agent.workspaceId);
   const { agentId, workspaceId } = agent;
   draft.add({
     type: "plan.work.held",
-    payload: { agentId, workspaceId, reason: "stopped", until: null },
+    payload: {
+      agentId,
+      workspaceId,
+      reason: "stopped",
+      until: null,
+      ...(ordered ? {} : { unordered: true as const }),
+    },
   });
   leaveToOwner(draft, agent);
   return draft.move(agent.workspaceId);

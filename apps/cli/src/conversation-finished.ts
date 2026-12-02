@@ -3,8 +3,14 @@
 // to close the conversation; closing checks everything again (`conversation-closing.ts`).
 import type { WorkLedger } from "@lervo/repository-knowledge";
 
-import { conversationCleanupReportPath, forgetKept } from "./conversation-cleanup-report.js";
+import {
+  conversationCleanupReportPath,
+  forgetOpen,
+  type KeptEntry,
+  readConversationCleanupReport,
+} from "./conversation-cleanup-report.js";
 import { conversationWorkFinished } from "./conversation-work.js";
+import { worktreeState } from "./conversation-worktree-state.js";
 import {
   changeHostedConversationProfile,
   hostedConversationProfilesPath,
@@ -29,9 +35,17 @@ async function projectSubConversations(path: string, projectId: string): Promise
     .map((record) => record.workspaceId);
 }
 
+/** Whether what kept a finished conversation open may be gone by now. */
+async function mayClose(kept: KeptEntry): Promise<boolean> {
+  // What runs in it, or waits for integration, only closing itself can tell.
+  if (kept.reason === "in_use" || kept.reason === "waits_for_integration") return true;
+  return (await worktreeState(kept.path)).kind !== "open";
+}
+
 /**
- * Notes which sub-conversations of a project are finished now. It looks at all of them, so a note
- * that was missed is made up by the next.
+ * Notes which sub-conversations of a project are finished now, after one of its records changed. It
+ * looks at all of them, so a note that was missed is made up by the next. One that was kept open is
+ * noted anew once what kept it is gone, so it is tried again; nothing looks by the clock.
  */
 export async function noteFinishedConversations(
   projectId: string,
@@ -41,14 +55,21 @@ export async function noteFinishedConversations(
 ): Promise<void> {
   const records = hostedLaunchRecordsPath(environment);
   const path = hostedConversationProfilesPath(environment);
+  const report = conversationCleanupReportPath(environment);
   const conversations = await projectSubConversations(records, projectId);
   if (conversations.length === 0) return;
   const profiles = await readHostedConversationProfiles(path);
+  const reading = await readConversationCleanupReport(report);
+  const open = reading.status === "read" ? reading.report.kept.filter((item) => !item.closed) : [];
   for (const workspaceId of conversations) {
     const finished = conversationWorkFinished(ledger, workspaceId);
-    if (finished === (profiles.get(workspaceId)?.doneAt !== undefined)) continue;
-    const kept = await hostedWorkspaceIds(records);
-    await changeHostedConversationProfile(path, workspaceId, { done: finished }, kept, now);
-    if (!finished) await forgetKept(conversationCleanupReportPath(environment), workspaceId);
+    const known = profiles.get(workspaceId)?.doneAt !== undefined;
+    const kept = open.find((entry) => entry.workspaceId === workspaceId);
+    const again = finished && known && kept !== undefined && (await mayClose(kept));
+    if (finished === known && !again) continue;
+    const doneAt = finished ? now.toISOString() : null;
+    const launched = await hostedWorkspaceIds(records);
+    await changeHostedConversationProfile(path, workspaceId, { doneAt }, launched, now);
+    if (!finished) await forgetOpen(report, workspaceId);
   }
 }

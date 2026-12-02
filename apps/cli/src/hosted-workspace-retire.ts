@@ -10,6 +10,7 @@ import { type KeptChanges, NestedRepositoryChanges } from "./retired-workspace-c
 
 import { CommandFailure, errorCode } from "./command-error-output.js";
 import type { ConversationClosingEffects } from "./conversation-closing.js";
+import type { WorktreeState } from "./conversation-worktree-state.js";
 import type { ConversationRetirementEffects } from "./conversation-retirement-effects.js";
 import type { HostedLaunchRecord } from "./hosted-launch-records.js";
 
@@ -100,47 +101,58 @@ interface Closing {
   readonly title: string;
 }
 
-/** Refuses to close a conversation whose worktree could lose something. */
-async function assertNothingLost(
-  effects: WorkspaceRetireEffects,
-  root: string,
-  { launch }: Closing,
-  worktree: string,
-): Promise<void> {
-  const reason = await effects.closing.loss(root, worktree);
-  if (reason === null) return;
+/** Refuses to close a conversation whose worktree still holds work that goes on. */
+function assertNotOpen({ launch }: Closing, worktree: string, state: WorktreeState): void {
+  if (state.kind !== "open") return;
   throw new CommandFailure(
     "conversation_kept",
-    "Removing the finished conversation could lose something nothing else holds, so it stays.",
-    { workspaceId: launch.workspaceId, reason, path: worktree },
+    "Work in the finished conversation's worktree still goes on, or could not be looked at, so it stays open.",
+    { workspaceId: launch.workspaceId, reason: state.reason, path: worktree },
   );
 }
 
-/** Checks the whole conversation, every member's worktree included, before anything is removed. */
+async function assertLeft(
+  effects: WorkspaceRetireEffects,
+  worktree: string,
+  workspaceId: string,
+  waitMs: number,
+): Promise<void> {
+  if (await leftOrIdle(effects, worktree, waitMs)) return;
+  throw new CommandFailure(
+    "workspace_in_use",
+    "A process still runs in the workspace. Stop its session, leave the directory, and retry.",
+    { workspaceId, path: worktree },
+  );
+}
+
+/** Looks at the whole conversation, every member's worktree included, before anything is removed. */
 async function assertClosable(
   effects: WorkspaceRetireEffects,
   root: string,
   closing: Closing,
-  own: string | null,
+  waitMs: number,
 ): Promise<void> {
   const { launch } = closing;
   await effects.closing.assertFinished(root, launch);
-  for (const member of await effects.membersOf(launch.workspaceId)) {
-    const joined = member === launch.workspaceId ? null : await effects.latestLaunch(member);
-    const worktree = joined === null ? null : await worktreeOf(effects, root, joined);
-    if (worktree !== null) await assertNothingLost(effects, root, closing, worktree);
+  const members = await effects.membersOf(launch.workspaceId);
+  for (const workspaceId of new Set([...members, launch.workspaceId])) {
+    await effects.conversation.assertRetirable(root, workspaceId);
+    const own = await effects.latestLaunch(workspaceId);
+    const worktree = own === null ? null : await worktreeOf(effects, root, own);
+    if (worktree === null) continue;
+    await assertLeft(effects, worktree, workspaceId, waitMs);
+    assertNotOpen(closing, worktree, await effects.closing.state(worktree));
   }
-  if (own !== null) await assertNothingLost(effects, root, closing, own);
 }
 
-const KEPT_BECAUSE: Readonly<Record<string, ConversationKeptReasonV1>> = {
+const OPEN_BECAUSE: Readonly<Record<string, ConversationKeptReasonV1>> = {
   workspace_has_changes: "uncommitted_changes",
   workspace_in_use: "in_use",
   workspace_use_unverifiable: "not_checked",
   workspace_integration_pending: "waits_for_integration",
 };
 
-/** Why a conversation was not closed, for the owner's list, whatever stopped it. */
+/** Why a conversation stays open, for the owner's list, whatever stopped the close. */
 async function explain(
   effects: WorkspaceRetireEffects,
   { launch, title }: Closing,
@@ -149,17 +161,18 @@ async function explain(
 ): Promise<void> {
   const code = errorCode(error);
   if (code === "work_not_handed_on") return;
-  if (code === "conversation_not_finished") return effects.closing.notKept(launch);
+  if (code === "conversation_not_finished") return effects.closing.notOpen(launch);
   const details = error instanceof CommandFailure ? error.details : {};
-  const reason = (details.reason as ConversationKeptReasonV1 | undefined) ?? KEPT_BECAUSE[code];
+  const reason = (details.reason as ConversationKeptReasonV1 | undefined) ?? OPEN_BECAUSE[code];
   await effects.closing.kept(launch, {
     path: typeof details.path === "string" ? details.path : (own ?? launch.branch),
     title,
+    closed: false,
     reason: reason ?? "not_removed",
   });
 }
 
-/** Closes a finished conversation, or keeps it and says why. */
+/** Closes a finished conversation, or leaves it open and says why. */
 async function closeConversation(
   workspaceId: string,
   effects: WorkspaceRetireEffects,
@@ -169,37 +182,55 @@ async function closeConversation(
   const own = await worktreeOf(effects, root, launch);
   const closing = { launch, title: await effects.closing.title(launch, own) };
   try {
-    await assertClosable(effects, root, closing, own);
+    await assertClosable(effects, root, closing, options.leaveWaitMs ?? LEAVE_WAIT_MS);
     // What the owner may discard is never discarded here.
-    return await removeWorkspace(
-      workspaceId,
-      effects,
-      { ...options, discardChanges: false },
-      closing,
-    );
+    const kept = { ...options, discardChanges: false };
+    return await removeWorkspace(workspaceId, effects, kept, closing);
   } catch (error) {
     await explain(effects, closing, own, error).catch(() => undefined);
     throw error;
   }
 }
 
-/** A worktree of a closing conversation: checked once more, recorded, and only then removed. */
-async function removeClosing(
+/** Why a worktree is left although nothing in it is uncommitted, so nothing keeps its files claimed. */
+const NOTHING_UNCOMMITTED: ReadonlySet<ConversationKeptReasonV1> = new Set([
+  "reflog_only_commits",
+  "worktree_refs",
+  "ignored_files",
+]);
+
+/**
+ * A worktree of a closing conversation, looked at once more: removed, recorded before it goes, or
+ * left and listed, because something in it may be the only copy. One that is left holds no file any
+ * more when nothing in it is uncommitted, so no other agent waits for a conversation that is closed.
+ */
+async function removeOrLeave(
   effects: WorkspaceRetireEffects,
   root: string,
   closing: Closing,
-  worktree: string,
-): Promise<void> {
-  // Work or a file may have come in since the first check.
-  await effects.closing.assertFinished(root, closing.launch);
-  await assertNothingLost(effects, root, closing, worktree);
+  { workspaceId, worktree }: { workspaceId: string; worktree: string },
+): Promise<"removed" | "kept"> {
   const { title, launch } = closing;
+  const leave = async (reason: ConversationKeptReasonV1) => {
+    await effects.closing.kept(launch, { path: worktree, title, closed: true, reason });
+    return "kept" as const;
+  };
+  // Work or a file may have come in since the first look.
+  await effects.closing.assertFinished(root, launch);
+  const endHolds = await effects.conversation.holds(root, workspaceId);
+  const state = await effects.closing.state(worktree);
+  assertNotOpen(closing, worktree, state);
+  if (state.kind === "leave") {
+    if (NOTHING_UNCOMMITTED.has(state.reason)) await endHolds();
+    return leave(state.reason);
+  }
   const recorded = await effects.closing.closing(launch, { root, title, worktree });
   try {
     await effects.removeWorktree(root, worktree, false);
-  } catch (error) {
+    return "removed";
+  } catch {
     await recorded.undo();
-    throw error;
+    return leave("not_removed");
   }
 }
 
@@ -254,13 +285,9 @@ async function removeWorkspace(
     if (joined !== workspaceId) await removeWorkspace(joined, effects, options, closing);
   const worktree = await worktreeOf(effects, root, launch);
   let keptChanges: KeptChanges | undefined;
+  let outcome: WorkspaceRetireResult["worktree"] = "absent";
   if (worktree !== null) {
-    if (!(await leftOrIdle(effects, worktree, options.leaveWaitMs ?? LEAVE_WAIT_MS)))
-      throw new CommandFailure(
-        "workspace_in_use",
-        "A process still runs in the workspace. Stop its session, leave the directory, and retry.",
-        { workspaceId },
-      );
+    await assertLeft(effects, worktree, workspaceId, options.leaveWaitMs ?? LEAVE_WAIT_MS);
     if (await effects.hasChanges(worktree)) {
       if (options.discardChanges !== true)
         throw new CommandFailure(
@@ -290,26 +317,32 @@ async function removeWorkspace(
           { workspaceId },
         );
     }
-    if (closing === null) await effects.removeWorktree(root, worktree, keptChanges !== undefined);
-    else await removeClosing(effects, root, closing, worktree);
+    if (closing === null) {
+      await effects.removeWorktree(root, worktree, keptChanges !== undefined);
+      outcome = "removed";
+    } else outcome = await removeOrLeave(effects, root, closing, { workspaceId, worktree });
   }
-  await effects.conversation.retire(root, workspaceId);
-  let branch: WorkspaceRetireResult["branch"] = "absent";
-  if (await effects.branchExists(root, launch.branch)) {
-    const removable =
-      HOSTED_BRANCH.test(launch.branch) && (await effects.branchMerged(root, launch.branch));
-    if (removable) await effects.deleteBranch(root, launch.branch);
-    branch = removable ? "deleted" : "kept";
+  let branch: WorkspaceRetireResult["branch"] = outcome === "kept" ? "kept" : "absent";
+  // A worktree that was left keeps its branch, and its records until it is gone. Others may push to
+  // that branch, because a closed conversation holds none.
+  if (outcome !== "kept") {
+    await effects.conversation.retire(root, workspaceId);
+    if (await effects.branchExists(root, launch.branch)) {
+      const removable =
+        HOSTED_BRANCH.test(launch.branch) && (await effects.branchMerged(root, launch.branch));
+      if (removable) await effects.deleteBranch(root, launch.branch);
+      branch = removable ? "deleted" : "kept";
+    }
   }
   await effects.removeSessionSettings(await effects.sessionsOf(workspaceId));
   await effects.markRetired(workspaceId);
   if (launch.room === undefined) {
-    if (closing !== null) await effects.closing.closed(launch);
+    if (closing !== null) await effects.closing.notOpen(launch);
     await handOn(effects, root, workspaceId);
   }
   return {
     workspaceId,
-    worktree: worktree === null ? "absent" : "removed",
+    worktree: outcome,
     branch,
     ...(keptChanges === undefined
       ? {}

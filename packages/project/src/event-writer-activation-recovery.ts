@@ -9,8 +9,28 @@ import {
   syncEventWriterDirectory,
   type EventWriterActivationJournal,
 } from "./event-writer-activation-transaction-io.js";
+import { readEventWriterCoordinate } from "./event-writer-coordinate-contract.js";
 import { EventWriterActivationError } from "./event-writer-errors.js";
 import { resolveProjectPaths } from "./layout.js";
+
+/** Whether the writer coordinate is whole: the selected one, or none before anything was selected. */
+async function settledWithoutJournal(
+  paths: ReturnType<typeof resolveProjectPaths>,
+  transaction: string,
+): Promise<boolean> {
+  if ((await eventWriterFileHash(paths.eventContract)) === null)
+    return (await eventWriterFileHash(resolve(transaction, "before.json"))) === null;
+  const manifest = await loadProjectManifest(paths.repositoryRoot);
+  try {
+    readEventWriterCoordinate(
+      JSON.parse(await readFile(paths.eventContract, "utf8")),
+      manifest.projectId,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function recoverEventWriterActivation(repositoryRoot: string): Promise<{
   schemaVersion: 1;
@@ -39,6 +59,15 @@ export async function recoverEventWriterActivation(repositoryRoot: string): Prom
     );
   } catch (error) {
     if (error instanceof EventWriterActivationError) throw error;
+    // The journal is there before the transaction is, so without one only its removal was left.
+    if (
+      (error as NodeJS.ErrnoException).code === "ENOENT" &&
+      (await settledWithoutJournal(paths, transaction))
+    ) {
+      await rm(transaction, { recursive: true });
+      await syncEventWriterDirectory(paths.data);
+      return { schemaVersion: 1, status: "completed", planId: null };
+    }
     throw new EventWriterActivationError(
       "event_writer_recovery_required",
       "The event writer activation journal cannot be read.",

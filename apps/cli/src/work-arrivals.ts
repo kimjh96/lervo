@@ -2,7 +2,8 @@
 // the moment it comes, with its ID and when it was written, and struck when its record is written and
 // a turn of its session ended after it. A core that stops in between looks at each at its next start:
 // none is lost, none is recorded twice, and nobody is called for words no agent got.
-import { dirname, resolve } from "node:path";
+import { readdir, rename } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
@@ -18,6 +19,7 @@ export interface WorkArrival {
   readonly sessionId: string;
   /** A turn of the session was running. */
   readonly busy: boolean;
+  /** Only for finding it in a transcript. */
   readonly saidAt: string;
   /** When the owner pressed Send, as the app says: a wait before it came here can be told. */
   readonly pressedAt?: string;
@@ -25,10 +27,20 @@ export interface WorkArrival {
   readonly text: string;
   /** Nobody knows whether the agent got it; the owner is shown it until they write there again. */
   readonly unsure?: true;
+  /** What the owner did there after it: a later message stands for it, a stop holds. */
+  readonly later?: "message" | "stop";
 }
 
 export function workArrivalsPath(environment: NodeJS.ProcessEnv = process.env): string {
   return resolve(dirname(hostedLaunchRecordsPath(environment)), "work-arrivals.json");
+}
+
+const UNREADABLE = ".unreadable.";
+
+/** Whether a file of kept messages that could not be read was set aside, and is still there. */
+export async function unreadableArrivals(path: string): Promise<boolean> {
+  const names = await readdir(dirname(path)).catch(() => []);
+  return names.some((name) => name.startsWith(`${basename(path)}${UNREADABLE}`));
 }
 
 const isArrival = (value: unknown): value is WorkArrival => {
@@ -66,30 +78,39 @@ export class WorkArrivals {
     if (file.status === "absent") return [];
     const arrivals =
       file.status === "read" ? (file.value as { arrivals?: unknown } | null)?.arrivals : null;
-    if (!Array.isArray(arrivals)) throw new Error("The owner's kept messages could not be read.");
-    return arrivals.filter(isArrival);
+    if (Array.isArray(arrivals)) return arrivals.filter(isArrival);
+    // Set aside, never written over: a new file keeps what comes from now on.
+    await rename(this.path, `${this.path}${UNREADABLE}${Date.now()}`);
+    this.report("work_arrivals_unreadable");
+    return [];
   }
 
   private change(next: (arrivals: WorkArrival[]) => WorkArrival[]): Promise<void> {
+    return this.write(next).catch(() => this.report("work_arrivals_unwritten"));
+  }
+
+  private write(next: (arrivals: WorkArrival[]) => WorkArrival[]): Promise<void> {
     const done = this.last.then(() =>
       withPrivateFileLock(this.path, async () =>
         writePrivateJsonFile(this.path, { schemaVersion: 1, arrivals: next(await this.read()) }),
       ),
     );
     this.last = done.catch(() => undefined);
-    return done.catch(() => this.report("work_arrivals_unwritten"));
+    return done;
   }
 
   /** Keeps a message that came, and answers the ID its record takes. */
   async keep({
     itemId = this.newItemId(),
     ...message
-  }: Omit<WorkArrival, "itemId" | "unsure"> & { itemId?: string }): Promise<string> {
+  }: Omit<WorkArrival, "itemId" | "unsure" | "later"> & { itemId?: string }): Promise<string> {
     await this.change((arrivals) => {
-      // The owner wrote there again, so what they were shown before is answered.
+      // The owner wrote there again, so what they were shown before is answered. The same message
+      // given once more is one.
       const others = arrivals.filter(
-        (kept) =>
-          kept.itemId !== itemId && (kept.unsure !== true || kept.sessionId !== message.sessionId),
+        (arrival) =>
+          arrival.itemId !== itemId &&
+          (arrival.unsure !== true || arrival.sessionId !== message.sessionId),
       );
       if (others.length < ARRIVALS_KEPT) return [...others, { itemId, ...message }];
       this.report("work_arrivals_full");
@@ -107,6 +128,17 @@ export class WorkArrivals {
   /** It is recorded and with its agent. */
   settled(itemIds: readonly string[]): Promise<void> {
     return this.change((arrivals) => arrivals.filter(({ itemId }) => !itemIds.includes(itemId)));
+  }
+
+  /** Notes what the owner did after these; it fails when that cannot be kept. */
+  later(itemIds: ReadonlySet<string>, what: NonNullable<WorkArrival["later"]>): Promise<void> {
+    return this.write((arrivals) =>
+      arrivals.map((arrival) =>
+        !itemIds.has(arrival.itemId) || arrival.later === "message"
+          ? arrival
+          : { ...arrival, later: what },
+      ),
+    );
   }
 
   /** Nobody knows whether its agent got it. */

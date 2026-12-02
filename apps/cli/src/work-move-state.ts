@@ -71,6 +71,9 @@ export function workMoveAttentionItems(
       actionOwner: "agent",
       requiresUserAction: false,
       blocking: false,
-      instruction: `Lervo debt: ${waiting === null ? "old records have" : `${waiting} old ${waiting === 1 ? "record has" : "records have"}`} not become work records (${code}) since ${since}. They stay where they are, nobody acts on them, and the next start tries again.`,
+      instruction:
+        code === "work_arrivals_unreadable"
+          ? `Lervo debt: the file of your messages on their way to agents could not be read, so a message from just before ${since} may have no record. It is kept beside the launch records as \`work-arrivals.json.unreadable.*\`; remove it once you have looked.`
+          : `Lervo debt: ${waiting === null ? "old records have" : `${waiting} old ${waiting === 1 ? "record has" : "records have"}`} not become work records (${code}) since ${since}. They stay where they are, nobody acts on them, and the next start tries again.`,
     }));
 }

@@ -58,7 +58,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   conversations_cleaned: (item) =>
     `${item.count} closed · since ${item.since} · ${item.titles.join(", ")}`,
   conversations_unrecoverable: (item) =>
-    `${item.path} · kept · ${item.reason} · since ${item.since}`,
+    `${item.path} · ${item.closed ? "left" : "open"} · ${item.reason} · since ${item.since}`,
   conversation_cleanup_degraded: (item) => `${item.cause} · since ${item.since}`,
   work_for_owner: (item) =>
     `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,

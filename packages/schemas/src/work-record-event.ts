@@ -146,12 +146,12 @@ export const planWorkChangedEventPayloadSchema = {
     },
     by: party,
     occurredAt: timestampSchema,
-    /** The owner's message that made the change, by its ID, and when the owner wrote it. */
+    /** The owner's message that made the change, by its ID. */
     message: {
       type: "object",
       additionalProperties: false,
-      properties: { id: itemId, saidAt: timestampSchema },
-      required: ["id", "saidAt"],
+      properties: { id: itemId },
+      required: ["id"],
     },
   },
   required: ["record", "cause", "by", "occurredAt"],
@@ -191,6 +191,8 @@ export const planWorkHeldEventPayloadSchema = {
     /** Null when the owner wrote and the hold ended. */
     reason: { enum: ["stopped", "limited", "gone", null] },
     until: { anyOf: [timestampSchema, { type: "null" }] },
+    /** Which of the owner's messages came before this stop could not be kept. */
+    unordered: { const: true },
     occurredAt: timestampSchema,
   },
   required: ["agentId", "workspaceId", "reason", "until", "occurredAt"],
