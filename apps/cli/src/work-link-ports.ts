@@ -49,7 +49,10 @@ export interface WorkLinkPorts {
   /** Why the repository has no work records yet, or null when that is not known. */
   notRaised?(repositoryRoot: string): string | null;
   /** Keeps the owner's messages until they are with their agent; absent, in memory alone. */
-  readonly arrivals?: Pick<WorkArrivals, "left" | "keep" | "settled" | "unsure" | "later">;
+  readonly arrivals?: Pick<
+    WorkArrivals,
+    "left" | "keep" | "settled" | "unsure" | "later" | "textOf"
+  >;
   newItemId(): string;
   /** Whether the session's transcript shows the message. */
   given?(arrival: WorkArrival): Promise<boolean>;
@@ -65,6 +68,7 @@ export type WorkNotice =
   | "work_message_unsure"
   | "work_call_unrecorded"
   | "work_turn_unrecorded"
+  | "owner_words_unsaved"
   | "work_inactive";
 
 /**

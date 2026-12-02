@@ -155,6 +155,9 @@
           "$ref": "#/$defs/DecoderAnswerRequest"
         },
         {
+          "$ref": "#/$defs/MessageReadRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderCloseRequest"
         }
       ]
@@ -2166,6 +2169,9 @@
         },
         "messageIds": {
           "type": "boolean"
+        },
+        "notices": {
+          "type": "boolean"
         }
       }
     },
@@ -2325,6 +2331,9 @@
         "messageId": {
           "type": "string",
           "pattern": "^msg_[a-f0-9]{24}$"
+        },
+        "pressedAtMs": {
+          "$ref": "#/$defs/EpochMilliseconds"
         }
       }
     },
@@ -2419,6 +2428,32 @@
             "minLength": 1,
             "maxLength": 4096
           }
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
+        }
+      }
+    },
+    "MessageReadRequest": {
+      "title": "MessageReadRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "messageId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "message.read"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
         },
         "messageId": {
           "type": "string",

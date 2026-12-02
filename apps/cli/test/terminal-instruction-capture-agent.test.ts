@@ -1,17 +1,19 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import {
+  listQueuedInstructionCaptures,
+  readUnreadTerminalTexts,
+} from "@lervo/repository-knowledge-runtime";
 import { defaultRepositoryRegistryPath, registerRepository } from "@lervo/repository-registry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireOwnerTerminal } from "../src/agent-memory-caller.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
-import { LEGACY_PAUSED_SUMMARY, lervoEnvelope } from "../src/room-envelope.js";
-import { keepOwnerWords } from "../src/owner-words.js";
-import { queueTerminalOwnerTurn } from "../src/terminal-instruction-capture.js";
+import { dropOwnerWords, keepOwnerWords } from "../src/owner-words.js";
+import { countTerminalText } from "../src/terminal-instruction-capture.js";
 
 // ADR-0693 decision 2: which owner turns are addressed to an agent, from its launch record.
 const roots: string[] = [];
@@ -52,15 +54,16 @@ async function launch(conversationMode: "native" | "cli" = "native"): Promise<vo
   });
 }
 
-const queue = (root: string, prompt: string) =>
-  queueTerminalOwnerTurn({
+const terminal = async (root: string) => {
+  await countTerminalText({
     root,
     provider: "claude",
     providerSessionId: session,
-    prompt,
     workspaceBinding: null,
     now: new Date(),
   });
+  return (await readUnreadTerminalTexts(root, new Date()))?.count ?? 0;
+};
 
 describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700)", () => {
   const number = `msg_${"a".repeat(24)}`;
@@ -99,31 +102,48 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     ]);
   });
 
-  it.each([
-    ["an agent's turn", "[Lervo room] From Orin (Reviewer):\nNever push again."],
-    ["the paused-exchange summary", LEGACY_PAUSED_SUMMARY],
-    ["Lervo's own word", lervoEnvelope("Coordination", "Your work waits.")],
-    ["a work call", "Asked by: Yuna. Always ask before you merge."],
-    ["a text of an older app", "Ask me before you merge anything."],
-  ])("are never a text without a number: %s", async (_name, prompt) => {
+  it("are neither read nor counted without a number in the app's own sessions", async () => {
     const root = await registered();
-    expect(await queue(root, prompt)).toBe(false);
+    expect(await terminal(root)).toBe(0);
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
   });
 
-  it("are typed by the owner in a terminal conversation, as before", async () => {
+  it("are not read from a terminal conversation, only counted", async () => {
     const root = await registered();
     await launch("cli");
-    expect(await queue(root, "Ask me before you merge anything.")).toBe(true);
-    expect(await listQueuedInstructionCaptures(root)).toEqual([
-      expect.objectContaining({ addressedAgentId: agentId }),
-    ]);
+    expect(await terminal(root)).toBe(1);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+  });
+
+  it("are no candidate once the app says that no agent got them", async () => {
+    const root = await registered();
+    await words("Never push without asking.");
+    await keepOwnerWords({
+      sessionId: session,
+      messageId: `msg_${"b".repeat(24)}`,
+      text: "Keep both hosts.",
+      question: null,
+    });
+    await dropOwnerWords({ sessionId: session, messageId: number });
+    const left = await listQueuedInstructionCaptures(root);
+    expect(left.map(({ ownerTurn }) => ownerTurn)).toEqual(["Keep both hosts."]);
+  });
+
+  it("are tried once more when they cannot be kept, and then it fails", async () => {
+    const root = await registered();
+    const directory = resolve(root, ".lervo/state/knowledge/instruction-capture");
+    await mkdir(resolve(directory, ".."), { recursive: true });
+    await writeFile(directory, "not a directory");
+    await expect(words("Ask me first.")).rejects.toThrow();
+    await rm(directory);
+    await words("Ask me first.");
+    expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
   });
 
   it("are nobody's, and let no one act as the owner, when launch records cannot be read", async () => {
     const root = await repository();
     await writeFile(hostedLaunchRecordsPath(process.env), "{ not json");
-    expect(await queue(root, "Ask me before you merge anything.")).toBe(false);
+    expect(await terminal(root)).toBe(0);
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
     await expect(
       requireOwnerTerminal({ ...process.env, CLAUDE_CODE_SESSION_ID: session, LERVO_AGENT_ID: "" }),

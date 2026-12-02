@@ -35,9 +35,12 @@ async function serve(
   notices = false,
   /** Settles when the owner's words are kept. */
   kept: Promise<void> | null = null,
+  /** The owner's words cannot be kept for a rule. */
+  wordsFail = false,
 ) {
   const did: string[] = [];
   const kept_: object[] = [];
+  const dropped: object[] = [];
   const written: Record<string, unknown>[] = [];
   const left = [...outputs];
   let now = left[0];
@@ -79,6 +82,8 @@ async function serve(
       return sessionId !== "s9";
     },
     exited: (sessionId: string) => did.push(`exited ${sessionId}`),
+    reported: async () => true,
+    message: async (id: string) => (id.startsWith("msg_a") ? "The whole." : null),
     watch: () => {
       // What cannot be saved while no session says anything.
       setTimeout(() => tell("s2", "work_stop_unsaved"), 0);
@@ -107,7 +112,11 @@ async function serve(
       if (notices) notice("s1", "work_message_unrecorded");
       return work;
     },
-    keepOwnerWords: async (words: object) => void kept_.push(words),
+    keepOwnerWords: async (words: object) => {
+      if (wordsFail) throw new Error("the disk is full");
+      kept_.push(words);
+    },
+    dropOwnerWords: async (words: object) => void dropped.push(words),
   } as unknown as CoreLinkHandlers;
   const server = new CoreLinkServer(handlers, (line) => written.push(JSON.parse(line)));
   await server.serve(
@@ -122,6 +131,7 @@ async function serve(
   return {
     did,
     written,
+    dropped,
     words: kept_,
     answers: written.filter(({ kind }) => kind === "decoder.decoded"),
   };
@@ -233,14 +243,65 @@ describe("the core link and work records (ADR-0700)", () => {
   });
 
   it("tells a conversation at once what could not be saved, though no session says anything", async () => {
-    const { written, answers } = await serve([
-      { kind: "turns.watch", running: [], unknown: [] },
-      { kind: "core.command", command: "nothing" },
-    ]);
+    const watch = { kind: "turns.watch", running: [], unknown: [] };
+    const idle = { kind: "core.command", command: "nothing" };
+    const { written, answers } = await serve([{ ...watch, notices: true }, idle]);
     expect(written.filter(({ kind }) => kind === "core.notices")).toMatchObject([
       { notices: [{ sessionId: "s2", code: "work_stop_unsaved", parameters: {} }] },
     ]);
     expect(answers).toHaveLength(1);
+    // An app that does not say it reads them would drop the link on a message it does not know.
+    const older = await serve([watch, idle]);
+    expect(older.written.filter(({ kind }) => kind === "core.notices")).toEqual([]);
+  });
+
+  it("gives the owner's words although they cannot be kept for a rule, and says so", async () => {
+    const message = `msg_${"a".repeat(24)}`;
+    const { written, answers } = await serve(
+      [
+        { kind: "turns.watch", running: [], unknown: [], notices: true },
+        { kind: "decoder.send", decoderId: "d1", text: "Please do this.", messageId: message },
+      ],
+      [],
+      false,
+      null,
+      true,
+    );
+    expect(answers).toHaveLength(2);
+    expect(written.filter(({ kind }) => kind === "core.notices")).toContainEqual({
+      kind: "core.notices",
+      notices: [
+        expect.objectContaining({ sessionId: "s1", code: "owner_words_unsaved", parameters: {} }),
+      ],
+    });
+  });
+
+  it("takes out the words of a message its agent never got, and of no other", async () => {
+    const [first, second] = [`msg_${"a".repeat(24)}`, `msg_${"b".repeat(24)}`];
+    const report = { kind: "turns.report", sessionId: "s1" };
+    const { dropped } = await serve([
+      { ...report, deliveryId: first, outcome: "returned", code: "owner_stopped" },
+      { kind: "turns.watch", running: [], unknown: [] },
+      { ...report, deliveryId: second, outcome: "returned", code: "session_ended" },
+      { ...report, deliveryId: `msg_${"c".repeat(24)}`, outcome: "written" },
+      { ...report, deliveryId: TURN.deliveryId, outcome: "returned", code: "session_ended" },
+    ]);
+    expect(dropped).toEqual([
+      { sessionId: "s1", messageId: first },
+      { sessionId: "s1", messageId: second },
+    ]);
+  });
+
+  it("reads a whole kept message by its number, and names one it does not have", async () => {
+    const { written } = await serve([
+      { kind: "message.read", messageId: `msg_${"a".repeat(24)}` },
+      { kind: "message.read", messageId: `msg_${"b".repeat(24)}` },
+    ]);
+    expect(written.find(({ id }) => id === 2)).toMatchObject({ result: { text: "The whole." } });
+    expect(written.find(({ id }) => id === 3)).toMatchObject({
+      kind: "core.failed",
+      code: "message_unknown",
+    });
   });
 
   it("keeps what the owner wrote or chose by its number, and nothing without one", async () => {

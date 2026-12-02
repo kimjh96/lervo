@@ -16,6 +16,7 @@ import { conversationModeSchema } from "./session.js";
 import {
   decoderAnswerRequestSchema,
   decoderSendRequestSchema,
+  messageReadRequestSchema,
   textSchema,
 } from "./core-link-owner-words.js";
 import {
@@ -202,6 +203,7 @@ export const advertisedCoreRequestNames = [
   "session.activity",
   "decoder.stop_input",
   "decoder.message_id",
+  "message.read",
 ] as const;
 
 export const coreLinkRequestSchemas = [
@@ -218,6 +220,7 @@ export const coreLinkRequestSchemas = [
   decoderInterruptRequestSchema,
   decoderOutputRequestSchema,
   decoderAnswerRequestSchema,
+  messageReadRequestSchema,
   decoderCloseRequestSchema,
 ] as const;
 

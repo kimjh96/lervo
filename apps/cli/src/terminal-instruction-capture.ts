@@ -1,9 +1,7 @@
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
-  requestKnowledgeResidentCycle,
-  enqueueInstructionCapture,
+  countUnreadTerminalText,
   listQueuedInstructionCaptures,
-  readPrecedingAgentTurn,
   recordPrecedingAgentTurn,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -14,7 +12,7 @@ import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js
 /**
  * Whether the session's turns come from the app. What the owner writes there the core keeps by its
  * number (`keepOwnerWords`); every other text in it is an agent's or Lervo's. A session whose launch
- * record cannot be read may be one of those, so nothing in it counts as the owner's.
+ * record cannot be read may be one of those.
  */
 async function saidInApp(
   provider: TerminalIntegrationProvider,
@@ -31,42 +29,20 @@ async function saidInApp(
 }
 
 /**
- * The hook-side half of ADR-0467 owner-turn capture. It only queues the owner's prompt, with the
- * agent reply that preceded it, for the knowledge resident; it never calls a provider, never
- * classifies text, and never writes an event. Sessions bound to an assignment workspace are
- * excluded because their prompts come from Lervo or another agent, not from the owner.
+ * Counts a text given to a session in a terminal. It is read for no rule: nothing proves that the
+ * owner wrote it. What the owner writes in the app the core keeps by its number, so a text there is
+ * not counted, and neither is one in an assignment workspace.
  */
-export async function queueTerminalOwnerTurn(input: {
+export async function countTerminalText(input: {
   root: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
-  prompt: string;
   workspaceBinding: TerminalWorkspaceBinding | null;
   now: Date;
-}): Promise<boolean> {
-  if (input.workspaceBinding !== null) return false;
-  if (await saidInApp(input.provider, input.providerSessionId)) return false;
-  const precedingAgentTurn = await readPrecedingAgentTurn({
-    repositoryRoot: input.root,
-    provider: input.provider,
-    providerSessionId: input.providerSessionId,
-    now: input.now,
-  });
-  // ADR-0693: a turn typed into an agent's own session is addressed to that agent, whose reply
-  // preceded it; a correction of its own work can then become its memory rather than a rule.
-  const agent = await lookUpSessionAgent(input.provider, input.providerSessionId).catch(() => null);
-  const result = await enqueueInstructionCapture({
-    repositoryRoot: input.root,
-    source: "terminal_prompt",
-    provider: input.provider,
-    ownerTurn: input.prompt,
-    precedingAgentTurn,
-    addressedAgentId: agent?.status === "agent" ? agent.agent.agentId : null,
-    now: input.now,
-  });
-  // ADR-0606: the queue appends no event, so the resident is asked to look at it.
-  if (result.status === "queued") await requestKnowledgeResidentCycle(input.root);
-  return result.status === "queued" || result.status === "already_queued";
+}): Promise<void> {
+  if (input.workspaceBinding !== null) return;
+  if (await saidInApp(input.provider, input.providerSessionId)) return;
+  await countUnreadTerminalText(input.root, input.now);
 }
 
 /**

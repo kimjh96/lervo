@@ -33,6 +33,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.captureSource} · ${item.title} · ${item.targetPath}`,
   captured_decision: (item) =>
     `${item.captureSource} · ${item.title} · captured ${item.capturedAt}`,
+  terminal_texts_unread: (item) => `${item.count} read for no rule · since ${item.since}`,
   instruction_capture_blocked: (item) =>
     `${item.reasonCode} · queued ${item.queuedCount} · since ${item.since}`,
   held_effect: (item) =>

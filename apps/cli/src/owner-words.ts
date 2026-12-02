@@ -5,6 +5,7 @@
 import {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,
+  removeCaptureOfMessage,
   requestKnowledgeResidentCycle,
 } from "@lervo/repository-knowledge-runtime";
 import {
@@ -23,15 +24,39 @@ export interface OwnerWords {
   readonly question: string | null;
 }
 
-export async function keepOwnerWords(words: OwnerWords, now = new Date()): Promise<void> {
-  const { sessionId, messageId, text, question } = words;
+/** The session's provider and its repository; null where the owner's words are kept for no rule. */
+async function placeOf(sessionId: string) {
   const launch = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
-  if (launch === null || (launch.provider !== "claude" && launch.provider !== "codex")) return;
-  const { provider, projectId } = launch;
+  if (launch === null || (launch.provider !== "claude" && launch.provider !== "codex")) return null;
   const { repositoryRoot } = await resolveRegisteredRepository({
     registryPath: defaultRepositoryRegistryPath(),
-    projectId,
+    projectId: launch.projectId,
   });
+  return { provider: launch.provider, repositoryRoot } as const;
+}
+
+/** Keeps them; tried once more when that fails, and then it throws. */
+export async function keepOwnerWords(words: OwnerWords, now = new Date()): Promise<void> {
+  try {
+    await keep(words, now);
+  } catch {
+    await keep(words, now);
+  }
+}
+
+/** No agent got the message, and its words went back to the owner: they are no candidate. */
+export async function dropOwnerWords(
+  words: Pick<OwnerWords, "sessionId" | "messageId">,
+): Promise<void> {
+  const place = await placeOf(words.sessionId);
+  if (place !== null) await removeCaptureOfMessage(place.repositoryRoot, words.messageId);
+}
+
+async function keep(words: OwnerWords, now: Date): Promise<void> {
+  const { sessionId, messageId, text, question } = words;
+  const place = await placeOf(sessionId);
+  if (place === null) return;
+  const { provider, repositoryRoot } = place;
   const agent = await lookUpSessionAgent(provider, sessionId);
   const queued = await enqueueInstructionCapture({
     repositoryRoot,
@@ -50,5 +75,6 @@ export async function keepOwnerWords(words: OwnerWords, now = new Date()): Promi
     messageId,
     now,
   });
-  if (queued.status === "queued") await requestKnowledgeResidentCycle(repositoryRoot);
+  if (queued.status === "queued")
+    await requestKnowledgeResidentCycle(repositoryRoot).catch(() => undefined);
 }

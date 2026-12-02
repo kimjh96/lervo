@@ -78,6 +78,11 @@ export function attributeOperatingAttention(
           : "Keep the rejected rule as debt until the owner states it again";
       inspectCommand = "lervo knowledge instruction capture";
       break;
+    case "terminal_texts_unread":
+      actor = "knowledge resident";
+      waitingSince = item.since;
+      recommendation = "None: rules come from what the owner writes in the app";
+      break;
     case "instruction_capture_blocked":
       actor = "knowledge resident";
       waitingSince = item.since;

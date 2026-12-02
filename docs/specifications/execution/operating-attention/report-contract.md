@@ -56,6 +56,8 @@ These items carry candidate identifiers, relative paths, classes, and counts, ne
 
 Under [ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), instruction candidates and held items belong to the knowledge resident as Lervo debt, with `requiresUserAction: false`. They are non-blocking and carry normalized titles, never owner or agent turn text.
 
+`terminal_texts_unread` (`informational`) appears while texts given to sessions in a terminal were read for no rule in the last day ([turns the core starts](../product-surfaces/ade-core-link/turns-the-core-starts.md)). It carries `count` and `since`, never a word of them, and requires nothing.
+
 `instruction_capture_blocked` (`lervo_debt`) appears once per host while owner turns are queued but the host lacks delegation to assess them. It carries the queued count and since when, and never requires owner action.
 
 ## Held foreground effects
