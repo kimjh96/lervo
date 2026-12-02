@@ -3,8 +3,10 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { fittedStage } from "../src/features/conversation/view/WorkingAgents";
 import {
   type LineAgent,
+  type LineForm,
   type LineShape,
   lineShapeOf,
   orderedAgents,
@@ -26,21 +28,33 @@ const agent = (
   startedAtMs: null,
 });
 
-/** A shape as text, as the line reads it in one of its forms. */
-function read(shape: LineShape | null, form: "wide" | "middle" | "narrow" = "wide"): string {
-  if (shape === null) return "";
-  if (shape.kind === "alone") return shape.agent.activity;
-  const shown = shape[form];
-  const named = shown.named.map((each) => `${each.name} · ${each.activity}`).join(", ");
-  if (shown.chip === null) return named;
-  const groups = shown.groups.map((group) => `${group.count} ${group.group}`);
-  if (shown.other > 0) groups.push(`${shown.other} other`);
-  const more = shown.groups.length === 0 ? " more" : "";
-  const chip = `[${shown.chip.waiting ? "!" : ""}${shown.chip.agents.length}${more}]`;
+/** A form as text, as the line reads it. */
+function readForm(form: LineForm | undefined): string {
+  if (form === undefined) return "";
+  if (form.alone === true) return form.named[0]?.activity ?? "";
+  const named = form.named.map((each) => `${each.name} · ${each.activity}`).join(", ");
+  if (form.chip === null) return named;
+  const groups = form.groups.map((group) => `${group.count} ${group.group}`);
+  if (form.other > 0) groups.push(`${form.other} other`);
+  const more = form.groups.length === 0 ? " more" : "";
+  const chip = `[${form.chip.waiting ? "!" : ""}${form.chip.agents.length}${more}]`;
   return [named || null, chip, groups.join(" · ") || null]
     .filter((part) => part !== null)
     .join(" ");
 }
+
+/** Every stage of a shape, fullest first, as text. */
+const stagesOf = (shape: LineShape | null): string[] =>
+  shape === null
+    ? []
+    : shape.stages.map((stage) =>
+        stage.background === null
+          ? readForm(stage.form)
+          : `${readForm(stage.form)} + ${stage.background}`,
+      );
+
+/** The fullest stage, as the widest line reads it. */
+const read = (shape: LineShape | null): string => stagesOf(shape)[0] ?? "";
 
 // The eight agents of Mira's mockup, in the order their turns started, Yuna leading.
 const yuna = agent("Yuna", "Thinking", { lead: true });
@@ -58,28 +72,28 @@ const orin = agent("Orin", "Needs you", { needsYou: true });
 
 describe("the working line with many agents (option B, owner, 2026-12-02)", () => {
   it("reads a lead at work alone as its state alone, as before", () => {
-    expect(read(lineShapeOf([yuna]))).toBe("Thinking");
+    expect(stagesOf(lineShapeOf([yuna]))).toEqual(["Thinking"]);
     expect(lineShapeOf([])).toBeNull();
   });
 
-  it("names everyone while three or fewer work", () => {
+  it("names everyone while three or fewer work and fit", () => {
     expect(read(lineShapeOf(eight.slice(0, 3)))).toBe(
       "Yuna · Thinking, Juno · Retrying (2/10), Eren · Read",
     );
   });
 
-  it("names those standing forward and counts the rest by state, three states at most", () => {
+  it("names those standing forward and counts the rest by state past three", () => {
     expect(read(lineShapeOf(eight.slice(0, 5)))).toBe(
       "Yuna · Thinking, Juno · Retrying (2/10) [3] 1 Read · 1 Writing · 1 Thinking",
     );
     expect(read(lineShapeOf(eight))).toBe(
-      "Yuna · Thinking, Juno · Retrying (2/10) [6] 2 Writing · 2 Thinking · 1 Read · 1 other",
+      "Yuna · Thinking, Juno · Retrying (2/10) [6] 2 Writing · 2 Thinking · 1 Read · 1 Waiting",
     );
   });
 
-  it("stands an agent waiting on the owner forward, and keeps its wait in sight in the chip", () => {
+  it("stands an agent waiting on the owner forward, in amber words", () => {
     expect(read(lineShapeOf([...eight, orin]))).toBe(
-      "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6] 2 Writing · 2 Thinking · 1 Read · 1 other",
+      "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6] 2 Writing · 2 Thinking · 1 Read · 1 Waiting",
     );
     expect(orderedAgents([...eight, orin]).map((each) => each.name)).toEqual([
       "Yuna",
@@ -92,45 +106,51 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
       "Bora",
       "Mira",
     ]);
-    // Past three standing forward, the rest fold into the chip, which shows the amber dot.
-    const waits = ["Ciel", "Dara", "Eli"].map((name) =>
-      agent(name, "Needs you", { needsYou: true }),
-    );
-    expect(read(lineShapeOf([yuna, ...waits, ...eight.slice(3)]))).toBe(
-      "Yuna · Thinking, Ciel · Needs you, Dara · Needs you [!6] 2 Writing · 2 Thinking · 1 Waiting",
-    );
   });
 
-  it("has Mira's three stages as forms the line's width picks", () => {
-    // As Mira's reference shots read at 1440, 820, and 640 px windows.
-    const shape = lineShapeOf([...eight, orin]);
-    expect(read(shape, "wide")).toBe(
+  it("folds in Mira's order: small states, then the states, then retries, then the owner's waits", () => {
+    expect(stagesOf(lineShapeOf([...eight, orin]))).toEqual([
+      "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6] 2 Writing · 2 Thinking · 1 Read · 1 Waiting",
       "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6] 2 Writing · 2 Thinking · 1 Read · 1 other",
-    );
-    expect(read(shape, "middle")).toBe(
+      "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6] 2 Writing · 2 Thinking · 2 other",
+      // "2 Writing · 4 other" would explain less than half of the chip, so the states give way.
       "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6 more]",
-    );
-    expect(read(shape, "narrow")).toBe("Yuna · Thinking [!8 more]");
-    // Three or fewer stay named until the narrow form, which keeps only the lead.
-    const three = lineShapeOf(eight.slice(0, 3));
-    expect(read(three, "middle")).toBe("Yuna · Thinking, Juno · Retrying (2/10), Eren · Read");
-    expect(read(three, "narrow")).toBe("Yuna · Thinking [2 more]");
-    // The same agents give the same forms however long their words are.
-    expect(lineShapeOf([...eight, orin])).toEqual(shape);
+      "Yuna · Thinking, Orin · Needs you [7] 2 Writing · 2 Thinking · 1 Retrying · 1 Read · 1 Waiting",
+      "Yuna · Thinking, Orin · Needs you [7] 2 Writing · 2 Thinking · 1 Retrying · 1 Read · 1 other",
+      "Yuna · Thinking, Orin · Needs you [7] 2 Writing · 2 Thinking · 1 Retrying · 2 other",
+      "Yuna · Thinking, Orin · Needs you [7] 2 Writing · 2 Thinking · 3 other",
+      "Yuna · Thinking, Orin · Needs you [7 more]",
+      // A chip that holds Orin keeps the amber dot, and the lead never folds.
+      "Yuna · Thinking [!8] 2 Writing · 2 Thinking · 1 Retrying · 1 Read · 1 Waiting",
+      "Yuna · Thinking [!8] 2 Writing · 2 Thinking · 1 Retrying · 1 Read · 1 other",
+      "Yuna · Thinking [!8] 2 Writing · 2 Thinking · 1 Retrying · 2 other",
+      "Yuna · Thinking [!8] 2 Writing · 2 Thinking · 3 other",
+      "Yuna · Thinking [!8 more]",
+    ]);
   });
 
-  it("says nothing by state when the counts explain less than half of the chip", () => {
-    const scattered = [
-      yuna,
-      ...["Read", "Edit", "Grep", "Bash", "Write", "Glob", "Task"].map((tool, index) =>
-        agent(`A${index}`, tool),
-      ),
-    ];
-    expect(read(lineShapeOf(scattered))).toBe("Yuna · Thinking [7 more]");
-    // Three states that count more than the rest still show.
-    expect(read(lineShapeOf(scattered.slice(0, 6)))).toBe(
-      "Yuna · Thinking [5] 1 Read · 1 Edit · 1 Grep · 2 other",
-    );
+  it("shrinks the background part first, and keeps it as a count after", () => {
+    const stages = stagesOf(lineShapeOf(eight.slice(0, 5), true));
+    expect(stages.slice(0, 4)).toEqual([
+      "Yuna · Thinking, Juno · Retrying (2/10) [3] 1 Read · 1 Writing · 1 Thinking + full",
+      "Yuna · Thinking, Juno · Retrying (2/10) [3] 1 Read · 1 Writing · 1 Thinking + names",
+      "Yuna · Thinking, Juno · Retrying (2/10) [3] 1 Read · 1 Writing · 1 Thinking + count",
+      "Yuna · Thinking, Juno · Retrying (2/10) [3] 1 Read · 1 Writing · 1 other + count",
+    ]);
+    // Work in the background shows alone while no agent is on the line.
+    expect(stagesOf(lineShapeOf([], true))).toEqual([" + full", " + names", " + count"]);
+  });
+
+  it("shows the first stage that fits, and steps back only with 24 px to spare", () => {
+    const widths = [700, 600, 500, 400];
+    expect(fittedStage(widths, 720, null)).toBe(0);
+    expect(fittedStage(widths, 650, null)).toBe(1);
+    expect(fittedStage(widths, 300, null)).toBe(3);
+    // Narrowing shows the next stage at once.
+    expect(fittedStage(widths, 590, 1)).toBe(2);
+    // Widening by less than 24 px keeps the stage shown; past it, the fuller stage returns.
+    expect(fittedStage(widths, 610, 2)).toBe(2);
+    expect(fittedStage(widths, 624, 2)).toBe(1);
   });
 
   it("leaves off the agents the shown team does not name", () => {
@@ -153,7 +173,7 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     expect(turnStartedAt([{ kind: "agent_message", createdAtMs: 2 }])).toBeNull();
   });
 
-  it("opens the list above the line, out of the flow, and narrows by the row's width", () => {
+  it("opens the list above the line, out of the flow, on a row that never wraps", () => {
     const css = readFileSync(
       join(import.meta.dirname, "../src/features/conversation/view/WorkingAgents.module.css"),
       "utf8",
@@ -161,14 +181,10 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     const above = /\.above \{([^}]*)\}/u.exec(css)?.[1] ?? "";
     expect(above).toContain("position: absolute;");
     expect(above).toContain("inset-block-end: calc(100% + var(--space-8));");
-    // The row never wraps, so it keeps one line's height at any count.
+    // The backstop: one line that hides what overflows, so a late measurement never grows it.
     const row =
       /\.row \{([^}]*)\}/u.exec(css.replace(/\.row \{\s*position: relative;\s*\}/u, ""))?.[1] ?? "";
     expect(row).toContain("white-space: nowrap;");
     expect(row).toContain("overflow: hidden;");
-    // The forms follow the row's own width, not a measurement.
-    expect(css).toContain("container-type: inline-size;");
-    expect(css).toMatch(/@container \(max-width: [^)]+\) \{\s*\.wide \{\s*display: none;/u);
-    expect(css).toMatch(/@container \(max-width: [^)]+\) \{\s*\.middle \{\s*display: none;/u);
   });
 });

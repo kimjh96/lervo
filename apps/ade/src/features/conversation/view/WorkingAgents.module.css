@@ -4,7 +4,6 @@
 .place {
   position: relative;
   min-width: 0;
-  container-type: inline-size;
 }
 
 .row {
@@ -119,39 +118,18 @@
   transform: rotate(180deg);
 }
 
-/* The line's three forms; its width shows one (Mira's stages, Yuna, 2026-12-02). Mira sets the
-   two widths: below the first the chip reads "N more", below the second only the lead is named. */
-.wide,
-.middle,
-.narrow {
-  display: inline-flex;
-  flex: none;
+/* Every stage laid out once, out of sight, so the row can show the first that fits. */
+.measure {
+  position: absolute;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.candidate {
+  display: flex;
   align-items: center;
-}
-
-.middle,
-.narrow {
-  display: none;
-}
-
-@container (max-width: 680px) {
-  .wide {
-    display: none;
-  }
-
-  .middle {
-    display: inline-flex;
-  }
-}
-
-@container (max-width: 440px) {
-  .middle {
-    display: none;
-  }
-
-  .narrow {
-    display: inline-flex;
-  }
+  width: max-content;
 }
 
 .groups {

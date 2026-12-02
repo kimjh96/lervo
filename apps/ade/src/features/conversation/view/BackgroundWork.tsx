@@ -6,6 +6,7 @@ import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
 import { AgentMark, useAgentStore } from "../../agents";
 import { type BackgroundLine, groupedNames } from "../model/background-line";
+import type { BackgroundForm } from "../model/working-line";
 import { runningForOf } from "../model/elapsed";
 import styles from "./BackgroundWork.module.css";
 import { grouped } from "./messages";
@@ -20,8 +21,14 @@ const TICK_MS = 30_000;
  * above the line: each agent, then each task's own description, its kind, and how long it has run.
  * The list offers no actions; stopping the work stays the agent's.
  */
-export function BackgroundWork(props: { line: BackgroundLine; afterTurns: boolean }) {
-  const intl = useIntl();
+export function BackgroundWork(props: {
+  line: BackgroundLine;
+  afterTurns: boolean;
+  /** How much the part says, as the working line's width allows (Mira's stage 0). */
+  form: BackgroundForm;
+  /** Laid out only to measure, never read or pressed. */
+  measuring?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const place = useRef<HTMLSpanElement>(null);
   const places = useMemo(() => [place], []);
@@ -30,11 +37,14 @@ export function BackgroundWork(props: { line: BackgroundLine; afterTurns: boolea
     open,
     useCallback(() => setOpen(false), []),
   );
-  const { shown, more } = groupedNames(props.line.agents.map((agent) => agent.name));
-  const kinds = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(
-    props.line.counts.map(({ kind, count }) =>
-      intl.formatMessage({ id: "conversation.background.kind" }, { kind, count }),
-    ),
+  const label = (
+    <>
+      <span className={styles.dot} aria-hidden="true" />
+      <BackgroundLabel line={props.line} form={props.form} />
+      <span className={styles.caret} data-open={open ? "true" : undefined} aria-hidden="true">
+        <ChevronDownIcon size="sm" />
+      </span>
+    </>
   );
   return (
     <span ref={place} className={styles.part}>
@@ -44,44 +54,49 @@ export function BackgroundWork(props: { line: BackgroundLine; afterTurns: boolea
           <FormattedMessage id="conversation.background.separator" />
         </span>
       ) : null}
-      <button
-        type="button"
-        className={styles.toggle}
-        aria-expanded={open}
-        onClick={() => setOpen((opened) => !opened)}
-      >
-        <span className={styles.dot} aria-hidden="true" />
-        {/* The part shrinks before the turns do, by the line's width (Mira, spec-b, stage 0). */}
-        <span className={styles.wide}>
-          <FormattedMessage
-            id="conversation.background.line"
-            values={{
-              names: <span className={styles.names}>{grouped(intl, shown, more)}</span>,
-              kinds,
-            }}
-          />
-        </span>
-        <span className={styles.middle}>
-          <FormattedMessage
-            id="conversation.background.lineShort"
-            values={{ names: <span className={styles.names}>{grouped(intl, shown, more)}</span> }}
-          />
-        </span>
-        <span className={styles.narrow}>
-          <FormattedMessage
-            id="conversation.background.count"
-            values={{ count: props.line.agents.length }}
-          />
-        </span>
-        <span className={styles.caret} data-open={open ? "true" : undefined} aria-hidden="true">
-          <ChevronDownIcon size="sm" />
-        </span>
-      </button>
-      <Presence className={styles.place}>
-        {open ? <BackgroundList line={props.line} /> : null}
-      </Presence>
+      {/* motion: Fixed parts */}
+      {props.measuring === true ? (
+        <span className={styles.toggle}>{label}</span>
+      ) : (
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-expanded={open}
+          onClick={() => setOpen((opened) => !opened)}
+        >
+          {label}
+        </button>
+      )}
+      {/* motion: Fixed parts */}
+      {props.measuring === true ? null : (
+        <Presence className={styles.place}>
+          {open ? <BackgroundList line={props.line} /> : null}
+        </Presence>
+      )}
     </span>
   );
+}
+
+/** The part's words: who and what kinds, who alone, or how many (Mira, spec-b, stage 0). */
+function BackgroundLabel(props: { line: BackgroundLine; form: BackgroundForm }) {
+  const intl = useIntl();
+  const { shown, more } = groupedNames(props.line.agents.map((agent) => agent.name));
+  const names = <span className={styles.names}>{grouped(intl, shown, more)}</span>;
+  if (props.form === "count")
+    return (
+      <FormattedMessage
+        id="conversation.background.count"
+        values={{ count: props.line.agents.length }}
+      />
+    );
+  if (props.form === "names")
+    return <FormattedMessage id="conversation.background.lineShort" values={{ names }} />;
+  const kinds = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(
+    props.line.counts.map(({ kind, count }) =>
+      intl.formatMessage({ id: "conversation.background.kind" }, { kind, count }),
+    ),
+  );
+  return <FormattedMessage id="conversation.background.line" values={{ names, kinds }} />;
 }
 
 function BackgroundList(props: { line: BackgroundLine }) {

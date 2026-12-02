@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { useDismiss } from "../../../ui/dismiss";
@@ -7,15 +7,18 @@ import { Presence } from "../../../ui/Presence";
 import { StatusRing } from "../../../ui/StatusRing";
 import { AgentMark, useAgentStore } from "../../agents";
 import { runningForOf } from "../model/elapsed";
+import type { BackgroundLine } from "../model/background-line";
 import {
   type LineAgent,
   type LineChip,
   type LineForm,
   type LineGroup,
   type LineShape,
+  type LineStage,
   orderedAgents,
   pinned,
 } from "../model/working-line";
+import { BackgroundWork } from "./BackgroundWork";
 import styles from "./WorkingAgents.module.css";
 
 /** How often the opened list's times move on. */
@@ -23,16 +26,22 @@ const TICK_MS = 30_000;
 /** The most marks the chip shows. */
 const CHIP_MARKS = 3;
 
+/** The room a fuller stage needs beyond its width before the line steps back to it. */
+const STEP_BACK_PX = 24;
+
 /**
- * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). The row
- * never wraps; a narrow row counts only the largest state, by a container query on its width. The
- * chip that holds the agents the row does not name opens every agent's state, in place above the
- * line, so the conversation never moves.
+ * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). Every
+ * stage is laid out once, out of sight, and the row shows the first that fits its width (Mira's
+ * measured fold, Yuna, 2026-12-02). It measures with a `ResizeObserver` and fits again only when its
+ * width or the words change, and it steps back to a fuller stage only with 24 px to spare, so it
+ * never flips back and forth. The row never wraps and hides what overflows, so a measurement a
+ * frame late never grows it. The chip that holds the agents the row does not name opens every
+ * agent's state, in place above the line, so the conversation never moves.
  */
 export function WorkingAgents(props: {
-  shape: LineShape | null;
+  shape: LineShape;
   agents: readonly LineAgent[];
-  trailing?: ReactNode;
+  background: BackgroundLine | null;
 }) {
   const [open, setOpen] = useState(false);
   // Pressing the background part opens its own list and closes this one: one list at a time.
@@ -44,56 +53,120 @@ export function WorkingAgents(props: {
     open,
     useCallback(() => setOpen(false), []),
   );
-  const { shape } = props;
+  const { stages } = props.shape;
+  const [row, measured, index] = useFittedStage(stages.map(stageKey).join("|"));
+  const stage = stages[Math.min(index, stages.length - 1)];
+  const toggle = () => setOpen((opened) => !opened);
+  const background = props.background;
   return (
     <div className={styles.place}>
-      <div className={styles.row} role="status">
+      <div ref={row} className={styles.row} role="status">
         <span className={styles.dot} aria-hidden="true" />
         <span ref={own} className={styles.own}>
           {/* motion: Working status */}
-          {shape === null ? null : (
-            <Shape shape={shape} open={open} onToggle={() => setOpen((opened) => !opened)} />
-          )}
+          {stage === undefined ? null : <Form form={stage.form} open={open} onToggle={toggle} />}
         </span>
-        {props.trailing}
+        {/* motion: Working status */}
+        {background === null || stage === undefined || stage.background === null ? null : (
+          <BackgroundWork
+            line={background}
+            afterTurns={stage.form.named.length > 0 || stage.form.chip !== null}
+            form={stage.background}
+          />
+        )}
+        <span ref={measured} className={styles.measure} aria-hidden="true">
+          {stages.map((candidate) => (
+            <span key={stageKey(candidate)} className={styles.candidate}>
+              <span className={styles.dot} />
+              <Form form={candidate.form} open={false} onToggle={toggle} measuring />
+              {/* motion: Fixed parts */}
+              {background === null || candidate.background === null ? null : (
+                <BackgroundWork
+                  line={background}
+                  afterTurns={candidate.form.named.length > 0 || candidate.form.chip !== null}
+                  form={candidate.background}
+                  measuring
+                />
+              )}
+            </span>
+          ))}
+        </span>
       </div>
       <div ref={list}>
         <Presence className={styles.above}>
-          {open && shape?.kind === "forms" ? <AgentList agents={props.agents} /> : null}
+          {open && stage !== undefined && stage.form.chip !== null ? (
+            <AgentList agents={props.agents} />
+          ) : null}
         </Presence>
       </div>
     </div>
   );
 }
 
-function Shape(props: { shape: LineShape; open: boolean; onToggle: () => void }) {
-  const { shape } = props;
-  if (shape.kind === "alone")
-    return shape.agent.needsYou ? (
-      <span className={styles.waits}>{shape.agent.activity}</span>
-    ) : (
-      <span className={styles.works}>{shape.agent.activity}</span>
-    );
-  // Each form is laid out, and the line's width shows one by a container query.
-  return (
-    <>
-      <Form form={shape.wide} place={styles.wide} open={props.open} onToggle={props.onToggle} />
-      <Form form={shape.middle} place={styles.middle} open={props.open} onToggle={props.onToggle} />
-      <Form form={shape.narrow} place={styles.narrow} open={props.open} onToggle={props.onToggle} />
-    </>
-  );
+/** A stage's words, which change only when what it shows changes. */
+const stageKey = (stage: LineStage): string =>
+  [
+    stage.form.named.map((agent) => `${agent.agentId}=${agent.activity}`).join(","),
+    stage.form.chip?.agents.length ?? "",
+    stage.form.groups.map((group) => `${group.group}${group.count}`).join(","),
+    stage.form.other,
+    stage.background ?? "",
+  ].join(";");
+
+/**
+ * The index of the first stage that fits the row, fit again when the row's width or the stages'
+ * words change. Stepping back to a fuller stage than the one shown takes 24 px beyond its width.
+ */
+function useFittedStage(key: string) {
+  const row = useRef<HTMLDivElement>(null);
+  const measured = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState({ key, index: 0 });
+  useEffect(() => {
+    const line = row.current;
+    const shapes = measured.current;
+    if (line === null || shapes === null) return;
+    // The observer answers once it starts and again with each change, before the frame paints.
+    const observer = new ResizeObserver(() => {
+      const room = line.clientWidth;
+      const widths = [...shapes.children].map((each) => each.getBoundingClientRect().width);
+      setFit((last) => ({
+        key,
+        index: fittedStage(widths, room, last.key === key ? last.index : null),
+      }));
+    });
+    observer.observe(line);
+    observer.observe(shapes);
+    return () => observer.disconnect();
+  }, [key]);
+  return [row, measured, fit.key === key ? fit.index : 0] as const;
+}
+
+/**
+ * The stage to show for stage `widths` in `room`: the first that fits, or the last when none does.
+ * A stage fuller than the one `shown` takes 24 px beyond its width, so the line never flips.
+ */
+export function fittedStage(widths: readonly number[], room: number, shown: number | null): number {
+  const fits = widths.findIndex((width) => width <= room + 0.5);
+  const first = fits === -1 ? Math.max(0, widths.length - 1) : fits;
+  if (shown === null || first >= shown) return first;
+  const roomy = widths.findIndex((width) => width + STEP_BACK_PX <= room);
+  return roomy === -1 || roomy > shown ? shown : roomy;
 }
 
 /** One form of the line: its names, then the chip and the states it counts. */
 function Form(props: {
   form: LineForm;
-  place: string | undefined;
   open: boolean;
   onToggle: () => void;
+  /** Laid out only to measure, never read or pressed. */
+  measuring?: boolean;
 }) {
   const { form } = props;
+  const lead = form.named[0];
+  if (form.alone === true && lead !== undefined)
+    return <span className={lead.needsYou ? styles.waits : styles.works}>{lead.activity}</span>;
   return (
-    <span className={props.place}>
+    <>
       <Named agents={form.named} />
       {/* motion: Working status */}
       {form.chip === null ? null : (
@@ -109,11 +182,12 @@ function Form(props: {
             more={form.groups.length === 0}
             open={props.open}
             onToggle={props.onToggle}
+            measuring={props.measuring === true}
           />
           <Groups groups={form.groups} other={form.other} />
         </>
       )}
-    </span>
+    </>
   );
 }
 
@@ -175,7 +249,13 @@ function Named(props: { agents: readonly LineAgent[] }) {
   ));
 }
 
-function Chip(props: { chip: LineChip; more: boolean; open: boolean; onToggle: () => void }) {
+function Chip(props: {
+  chip: LineChip;
+  more: boolean;
+  open: boolean;
+  onToggle: () => void;
+  measuring: boolean;
+}) {
   const intl = useIntl();
   const known = useAgentStore((store) => store.agents);
   const marks = props.chip.agents
@@ -185,6 +265,7 @@ function Chip(props: { chip: LineChip; more: boolean; open: boolean; onToggle: (
   return (
     <button
       type="button"
+      tabIndex={props.measuring ? -1 : undefined}
       className={styles.chip}
       aria-expanded={props.open}
       aria-label={intl.formatMessage({ id: "conversation.working.open" })}

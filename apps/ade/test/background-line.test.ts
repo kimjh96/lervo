@@ -75,20 +75,18 @@ describe("work left in the background", () => {
         },
       },
     ]);
-    const render = (afterTurns: boolean) =>
+    const render = (afterTurns: boolean, form: "full" | "names" | "count") =>
       renderToStaticMarkup(
         createElement(
           IntlProvider,
           { locale: "en", messages: everyMessage },
-          createElement(BackgroundWork, { line: line!, afterTurns }),
+          createElement(BackgroundWork, { line: line!, afterTurns, form }),
         ),
       ).replace(/<[^>]+>/gu, "");
-    expect(render(false)).toBe(
-      "Haru · In background: 1 command, 2 subagentsHaru · In background1 in background",
-    );
-    expect(render(true)).toBe(
-      "·Haru · In background: 1 command, 2 subagentsHaru · In background1 in background",
-    );
+    expect(render(false, "full")).toBe("Haru · In background: 1 command, 2 subagents");
+    expect(render(true, "full")).toBe("·Haru · In background: 1 command, 2 subagents");
+    expect(render(false, "names")).toBe("Haru · In background");
+    expect(render(false, "count")).toBe("1 in background");
   });
 });
 
