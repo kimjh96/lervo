@@ -69,7 +69,7 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
 
   it("writes what already waits when asked, and each later turn when it is due", () => {
     const { link, written, push } = pushLink(() => [turn(1)]);
-    expect(link.watching(NONE)).toEqual({});
+    expect(link.watching({ ...NONE })).toEqual({});
     expect(written).toEqual([{ kind: "core.turns", deliveries: [turn(1)] }]);
     push([turn(2), turn(3)]);
     expect(written[1]).toEqual({ kind: "core.turns", deliveries: [turn(2), turn(3)] });
@@ -85,14 +85,14 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
 
   it("starts one watch however often it is asked", () => {
     const { link, start } = pushLink(() => []);
-    link.watching(NONE);
-    link.watching(NONE);
+    link.watching({ ...NONE });
+    link.watching({ ...NONE });
     expect(start).toHaveBeenCalledTimes(1);
   });
 
   it("never writes more than one message may carry, and drops none", () => {
     const { link, written, push } = pushLink(() => []);
-    link.watching(NONE);
+    link.watching({ ...NONE });
     const turns = Array.from({ length: PUSHED_AT_ONCE * 2 + 1 }, (_, n) => turn(n));
     push(turns);
     for (const message of written) expect(validResponse(message)).toBe(true);
@@ -105,7 +105,7 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
     await expect(
       link.reported({ ...report, outcome: "written", sessionId: "s1" }),
     ).rejects.toThrow();
-    link.watching(NONE);
+    link.watching({ ...NONE });
     expect(await link.reported({ ...report, outcome: "written", sessionId: "s1" })).toEqual({});
     expect(await link.reported({ ...report, outcome: "returned", code: "owner_stopped" })).toEqual(
       {},
@@ -131,7 +131,7 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
 
   it("writes nothing after the link stopped", () => {
     const { link, written, stop, push } = pushLink(() => []);
-    link.watching(NONE);
+    link.watching({ ...NONE });
     link.stop();
     push([turn(1)]);
     expect(stop).toHaveBeenCalledTimes(1);
@@ -139,11 +139,11 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
   });
 
   it("answers `turns.watch`, and fails it alone for a core that starts no turns", async () => {
-    const watch = () => ({ reported: async () => true, stop: () => undefined });
-    for (const watchTurns of [watch, undefined]) {
+    const work = { watch: () => ({ reported: async () => true, stop: () => undefined }) };
+    for (const workLink of [() => work, undefined]) {
       const written: Record<string, unknown>[] = [];
       const server = new CoreLinkServer(
-        (watchTurns === undefined ? {} : { watchTurns }) as unknown as CoreLinkHandlers,
+        (workLink === undefined ? {} : { workLink }) as unknown as CoreLinkHandlers,
         (line) => written.push(JSON.parse(line)),
       );
       await server.serve(
@@ -152,7 +152,7 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
         })(),
       );
       expect(written).toEqual([
-        watchTurns === undefined
+        workLink === undefined
           ? { kind: "core.failed", id: 4, code: "command_unsupported" }
           : { kind: "core.result", id: 4, result: {} },
       ]);
