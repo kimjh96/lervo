@@ -48,6 +48,8 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
    - A session with nothing left that was given to it runs no turn. Without this the core took the end of the next message's turn for the end of one that never was, and the agent stayed busy for good.
    - A report may come late, also after the next turn's end. It ends no stop, and the core then judges that end as the next turn's. The session host still sends it as soon as it knows, and before what it writes next to that session when it can.
    - The same holds for a turn: a call that was recorded when it was written and is then `returned` is not taken as given any more.
+   - On a new link the session host reports what it knows of the owner's messages **before** `turns.watch`, as it tells of a stop. The core judges what a core before it left only after that, so it never says that nobody knows of a message whose words went back.
+   - A message the core did not answer, as when it ended meanwhile, may be sent again with the same number. It is the same message and makes one record, and its agent gets it then.
    - Used only with a core that advertises `decoder.message_id`. The session host then says `messageIds: true` in `turns.watch`, and the core takes a text without a number as not the owner's. With an older app it tells the owner's words as before.
    - The owner's answer to a question with choices (`decoder.answer`) has a number too. It goes to the turn that asked, so it makes no record.
    - What has a number is the owner's, and is what the owner's rules are read from: the core keeps it, with the number and, for an answer, the question the owner saw. No text without a number in an app's conversation is kept for a rule, whatever it looks like. With an older app that is every text. In a terminal, where the owner types, the prompt hook keeps it as before.
@@ -75,6 +77,20 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
 ## Programs Lervo runs behind a session
 
 A provider's hook starts programs of Lervo's that may serve other agents too. Each carries `LERVO_BACKGROUND=1` in its environment, and so does what it starts. A session host that ends a provider leaves every program with that mark, and what came from one; it goes by no name and no path. Where it cannot read a program's environment, it ends nothing there and says that something may be left. On macOS `ps -wwE` shows the environment of the owner's own programs.
+
+## What cannot be saved or read
+
+Each is tried once more. Then the conversation shows it, and nothing is dropped.
+
+| Line                                      | What could not be saved                                      | What holds meanwhile                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `work_stop_unsaved`                       | The owner's stop, also where the conversation cannot be read | The core starts nothing there, and the session host tells of the stop again on the next link |
+| `work_message_unrecorded`                 | The record of the owner's message                            | The words stay on disk, and the next core records them                                       |
+| `work_call_unrecorded`                    | That an agent was given its work                             | The session host's own list says that it was                                                 |
+| `work_turn_unrecorded`                    | What a turn's end does to the records                        | The turn counts as given and not ended; the next core gives the work once more               |
+| `work_inactive`, with `reason` when known | Anything: the repository has no work records yet             | Once in a conversation; each start of the core tries to upgrade it                           |
+
+A session without an agent's conversation has no records. That is only a readable answer: where the launch records or the list of repositories cannot be read, the conversation is unreadable, and not none.
 
 ## Failure meaning
 

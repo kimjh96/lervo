@@ -440,6 +440,60 @@ describe("the number of a message (ADR-0700)", () => {
   });
 });
 
+describe("a number the app tells of again (ADR-0700)", () => {
+  const number = `msg_${"a".repeat(24)}`;
+  const numbered = { running: [], unknown: [], messageIds: true };
+  const says = async (link: WorkLink) => {
+    await link.sent("s1", undefined, true, "one", number);
+    await link.settled();
+  };
+  async function coreEndsAfterKeeping(write: Host["write"]) {
+    const host = await Host.make();
+    host.write = write;
+    const first = host.start();
+    first.watch(() => undefined, numbered);
+    await first.sent("s1", undefined, true, "one", number);
+    expect(await host.kept()).toEqual(["one"]);
+    host.write = "works";
+    return host;
+  }
+
+  it.each(["hangs", "writes, then the core stops"] as const)(
+    "is given anew by a core that follows one that %s, and its turn's end counts",
+    async (write) => {
+      const host = await coreEndsAfterKeeping(write);
+      const link = host.start();
+      link.watch(() => undefined, numbered);
+      await says(link);
+      expect(host.shown).toEqual([]);
+      expect(await host.kept()).toEqual(["one"]);
+      expect(host.records).toHaveLength(1);
+      await turnEnds(link);
+      await link.settled();
+      expect(host.records).toEqual([expect.objectContaining({ again: true })]);
+      expect(await host.kept()).toEqual([]);
+    },
+  );
+
+  it("is judged after what the app says of it", async () => {
+    const host = await coreEndsAfterKeeping("writes, then the core stops");
+    const link = host.start();
+    expect(
+      await link.reported({
+        deliveryId: number,
+        outcome: "returned",
+        sessionId: "s1",
+        code: "session_ended",
+      }),
+    ).toBe(true);
+    link.watch(() => undefined, numbered);
+    await link.settled();
+    expect(host.shown).toEqual([]);
+    expect(await host.kept()).toEqual([]);
+    expect(host.records.map(({ state }) => state)).toEqual(["cancelled"]);
+  });
+});
+
 describe("a stop pressed while repositories are raised (ADR-0700)", () => {
   it("is kept, and holds once they are", async () => {
     const host = await Host.make();

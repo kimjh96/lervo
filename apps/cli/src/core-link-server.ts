@@ -66,7 +66,7 @@ export class CoreLinkServer {
     );
     this.changes = new ListChangeLink(handlers.watchListChanges, write);
     this.work = new CoreLinkWork(handlers, (task) => this.wait(task));
-    this.turns = new TurnPushLink(this.work.watchTurns(), write);
+    this.turns = new TurnPushLink(this.work.watchTurns(), write, this.work.reported);
     this.rooms = coreLinkRooms(handlers, this.work, (task) => this.wait(task));
   }
 

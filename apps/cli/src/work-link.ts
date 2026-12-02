@@ -7,7 +7,7 @@ import type { TurnReport, TurnWatch, WatchedSessions } from "./core-link-turn-pu
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { followTurn } from "./room-turn.js";
 import type { WorkArrival } from "./work-arrivals.js";
-import type { NoticeShown, WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
+import type { WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
 import { isInactive, OwnerMessages } from "./work-messages.js";
 import { callOf } from "./work-room-deliveries.js";
 import { type SessionEnd, WorkSession } from "./work-session.js";
@@ -97,37 +97,34 @@ export class WorkLink {
     unsaved: WorkNotice,
     work: (context: RoomContext) => Promise<void>,
   ): Promise<boolean> {
-    const context = await this.contextOf(sessionId);
-    if (context === null) return true;
+    let context: RoomContext | null = null;
     for (let tries = 1; ; tries += 1)
       try {
-        await work(context);
+        context = await this.contextOf(sessionId);
+        if (context !== null) await work(context);
         return true;
       } catch (error) {
-        const inactive = isInactive(error);
-        if (!inactive && tries === 1) continue;
-        // Once in a conversation: until the next start of the core nothing changes it.
-        if (!inactive || !this.toldInactive.has(sessionId))
-          this.ports.notice(
-            sessionId,
-            inactive ? "work_inactive" : unsaved,
-            inactive ? this.whyInactive(context) : undefined,
-          );
-        if (inactive) this.toldInactive.add(sessionId);
+        if (isInactive(error)) this.tellInactive(sessionId, context);
+        else if (tries === 1) continue;
+        else this.ports.notice(sessionId, unsaved);
         return false;
       }
   }
 
-  private whyInactive({ repositoryRoot }: RoomContext): NoticeShown | undefined {
-    const reason =
-      repositoryRoot === undefined ? null : (this.ports.notRaised?.(repositoryRoot) ?? null);
-    return reason === null ? undefined : { reason };
+  /** Once in a conversation: until the next start of the core nothing changes it. */
+  private tellInactive(sessionId: string, context: RoomContext | null): void {
+    if (this.toldInactive.has(sessionId)) return;
+    this.toldInactive.add(sessionId);
+    const root = context?.repositoryRoot;
+    const reason = root === undefined ? null : (this.ports.notRaised?.(root) ?? null);
+    this.ports.notice(sessionId, "work_inactive", reason === null ? undefined : { reason });
   }
 
   /** The owner's message gets its record, and stays kept until a turn ended after it. */
   private async ownerWrote(arrival: WorkArrival): Promise<void> {
     const { sessionId, busy, itemId, saidAt } = arrival;
     let inactive = false;
+    this.unsaved.delete(sessionId);
     const passed = await this.pass(sessionId, "work_message_unrecorded", async (context) => {
       this.unsaved.delete(keyOf(context));
       try {
@@ -163,7 +160,9 @@ export class WorkLink {
     // An app that numbers the owner's messages numbers all of them, and nothing else.
     const owners = messageId !== undefined || (owner && !this.numbered);
     if (!owners && (deliveryId === undefined || callOf(deliveryId) === null)) return null;
-    void this.inOrder(() => this.messages.lookAtLeft([])).catch(() => undefined);
+    // An app that numbers messages says first what became of those a core before this one left.
+    if (messageId === undefined)
+      void this.inOrder(() => this.messages.lookAtLeft([])).catch(() => undefined);
     // A stopped turn is over for the owner, though its end is still to come.
     const { busy } = session;
     session.gave(messageId ?? deliveryId ?? null);
@@ -201,10 +200,9 @@ export class WorkLink {
     for (const end of ends) due.push(...(await this.ended(sessionId, session, end)));
     if (ends.length === 0 && had > 0 && session.tasks === 0)
       due.push(
-        ...(await this.inOrder(async () => {
-          const context = await this.contextOf(sessionId);
-          return context === null ? [] : this.room.backgroundEnded(context, sessionId);
-        })),
+        ...(await this.turned(sessionId, (context) =>
+          this.room.backgroundEnded(context, sessionId),
+        )),
       );
     return this.given(due);
   }
@@ -214,18 +212,30 @@ export class WorkLink {
     session.turn.last = null;
     if (end.kind !== "cut_off")
       void this.inOrder(() => this.messages.turnEnded(sessionId)).catch(() => undefined);
-    return session.ended(ended) ? this.judged(sessionId, ended) : Promise.resolve([]);
+    // The stopped turn says nothing more, but what waited for its last words may start now.
+    return session.ended(ended)
+      ? this.judged(sessionId, ended)
+      : this.inOrder(() => this.room.due()).catch(() => []);
   }
 
   private judged(sessionId: string, ended: SessionEnd<End>): Promise<readonly RoomDelivery[]> {
-    return this.inOrder(async () => {
-      const context = await this.contextOf(sessionId);
-      return context === null ? [] : this.room.ended(context, sessionId, ended);
+    return this.turned(sessionId, (context) => this.room.ended(context, sessionId, ended));
+  }
+
+  /** What a turn's end sets off; an end that could not be saved is tried once more, and shown. */
+  private async turned(
+    sessionId: string,
+    work: (context: RoomContext) => Promise<readonly RoomDelivery[]>,
+  ): Promise<readonly RoomDelivery[]> {
+    let due: readonly RoomDelivery[] = [];
+    await this.with(sessionId, "work_turn_unrecorded", async (context) => {
+      due = await work(context);
     });
+    return due;
   }
 
   /** How the app says a call, or a message of the owner's, went. */
-  private async reported(report: TurnReport): Promise<boolean> {
+  async reported(report: TurnReport): Promise<boolean> {
     const { deliveryId, outcome } = report;
     const held = [...this.sessions].find(([, session]) => session.holds(deliveryId))?.[0];
     const sessionId = report.sessionId ?? held ?? null;
@@ -258,10 +268,15 @@ export class WorkLink {
     const session = this.of(sessionId);
     session.stop();
     const at = this.stamp();
-    return this.with(sessionId, "work_stop_unsaved", async (context) => {
-      this.unsaved.add(keyOf(context));
-      await this.room.stopped(context, at);
-      this.unsaved.delete(keyOf(context));
+    return this.inOrder(() => {
+      // Held by its session too, for a conversation that cannot be read.
+      this.unsaved.add(sessionId);
+      return this.pass(sessionId, "work_stop_unsaved", async (context) => {
+        this.unsaved.add(keyOf(context));
+        await this.room.stopped(context, at);
+        this.unsaved.delete(keyOf(context));
+        this.unsaved.delete(sessionId);
+      });
     });
   }
 
@@ -338,7 +353,9 @@ export class WorkLink {
 
   /** The turns of agents whose stop is not waiting to be saved. */
   private free(turns: readonly RoomDelivery[]): readonly RoomDelivery[] {
-    return turns.filter((turn) => !this.unsaved.has(keyOf(turn)));
+    return turns.filter(
+      (turn) => !this.unsaved.has(keyOf(turn)) && !this.unsaved.has(turn.sessionId ?? ""),
+    );
   }
 
   /** What rides this answer: nothing when the app has them already. */

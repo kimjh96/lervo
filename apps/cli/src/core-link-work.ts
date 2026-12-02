@@ -10,7 +10,7 @@ import {
 
 import { CommandFailure } from "./command-error-output.js";
 import { KEEP_WAIT_MS, within } from "./core-link-wait.js";
-import { type WatchTurns } from "./core-link-turn-push.js";
+import type { TurnReport, WatchTurns } from "./core-link-turn-push.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
 import type { LastWorked } from "./room-link.js";
@@ -42,6 +42,10 @@ export class CoreLinkWork {
   lines(sessionId: string | undefined): HostedDecodedEvent[] {
     return this.notices.lines(sessionId);
   }
+
+  /** How a message went, told before the app asks for turns. */
+  readonly reported = async (report: TurnReport): Promise<boolean> =>
+    (await this.link?.reported(report)) ?? false;
 
   /** How an app watches the turns the core starts by itself. */
   watchTurns(): WatchTurns | undefined {

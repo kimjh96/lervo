@@ -7,8 +7,8 @@ import {
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
 
-import { loadRoomContext } from "./room-context.js";
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
+import { readWorkContext } from "./work-context.js";
 import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
 import { raiseRepositoriesAtStart, type RepositoryNotRaised } from "./work-raise.js";
@@ -78,7 +78,7 @@ export function residentWorkLink(
     notRaised = await raiseRepositoriesAtStart(report);
     await moveOldRecords();
   });
-  link = new WorkLink(room, loadRoomContext, {
+  link = new WorkLink(room, readWorkContext, {
     now: Date.now,
     schedule,
     notice,

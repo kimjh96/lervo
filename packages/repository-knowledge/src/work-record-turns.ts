@@ -62,7 +62,18 @@ export function ownerWrote(
   const saidAt = input.saidAt ?? input.now;
   const message = { id: input.itemId, saidAt };
   const recorded = ledger.messages.get(input.itemId);
-  if (recorded !== undefined) return draft.move(recorded.itemId);
+  if (recorded !== undefined) {
+    const record = ledger.records.get(recorded.itemId)!;
+    // Told of again, as to a core that started meanwhile: its agent gets it now.
+    const again =
+      record.state === "open" &&
+      sameParty(record.with, input.agent) &&
+      record.revision === recorded.revision;
+    const called = ledger.called.get(record.itemId) ?? 0;
+    if (again && input.startsTurn && called < recorded.revision)
+      draft.add({ type: "plan.work.called", payload: recorded });
+    return draft.move(recorded.itemId);
+  }
   if ((ledger.heard.get(key) ?? "") > saidAt) return draft.move(input.itemId);
   // A limit with a reset time is still there; the owner's word ends every other hold.
   const hold = ledger.holds.get(key);

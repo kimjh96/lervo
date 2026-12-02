@@ -86,7 +86,8 @@ export class WorkArrivals {
     await this.change((arrivals) => {
       // The owner wrote there again, so what they were shown before is answered.
       const others = arrivals.filter(
-        ({ sessionId, unsure }) => unsure !== true || sessionId !== message.sessionId,
+        (kept) =>
+          kept.itemId !== itemId && (kept.unsure !== true || kept.sessionId !== message.sessionId),
       );
       if (others.length < ARRIVALS_KEPT) return [...others, { itemId, ...message }];
       this.report("work_arrivals_full");

@@ -47,6 +47,8 @@ export class TurnPushLink {
   constructor(
     private readonly start: WatchTurns | undefined,
     private readonly write: (line: string) => void,
+    /** Takes a report of a message before turns are asked for. */
+    private readonly report?: (report: TurnReport) => Promise<boolean>,
   ) {}
 
   /** Answers `turns.watch` and `turns.report`. */
@@ -79,12 +81,10 @@ export class TurnPushLink {
         "arguments_invalid",
         "A report names its session or its code, and a message's always its session.",
       );
-    const known = await this.watch?.reported({
-      deliveryId,
-      outcome,
-      sessionId: sessionId ?? null,
-      code: code ?? null,
-    });
+    const report = { deliveryId, outcome, sessionId: sessionId ?? null, code: code ?? null };
+    const known = await (this.watch === null && message
+      ? this.report?.(report)
+      : this.watch?.reported(report));
     if (known !== true) throw new CommandFailure("turn_unknown", "The core has no such turn.");
     return {};
   }
