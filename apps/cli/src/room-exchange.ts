@@ -14,11 +14,10 @@ import {
   type RoomTurn,
 } from "./room-envelope.js";
 import { EXCHANGE_DEPTH } from "./room-exchange-budget.js";
-import { ExchangeGate } from "./room-exchange-gate.js";
+import { ExchangeGate, type ExchangePorts } from "./room-exchange-gate.js";
 import { HeldStore } from "./room-held.js";
 import type { RoomLedger, RoomMention, RoomReceipt } from "./room-ledger.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
-import type { ExchangePorts } from "./room-exchange-gate.js";
 import { type PendingDelivery, reasonOf } from "./room-routing-state.js";
 import type { WaitedPorts } from "./room-waited-turns.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
@@ -146,7 +145,8 @@ export class RoomExchange {
   route(context: RoomContext, ended: EndedTurn): Routed {
     const events: HostedDecodedEvent[] = [];
     const deliveries: RoomDelivery[] = [];
-    const { text } = ended;
+    const { text, endedAtMs } = ended;
+    const sent = endedAtMs === undefined ? {} : { sentAtMs: endedAtMs };
     const self = context.team.find((agent) => agent.agentId === context.agentId);
     if (self === undefined) return { events, deliveries };
     const room = this.room(context.workspaceId);
@@ -199,7 +199,7 @@ export class RoomExchange {
         this.gate.crossed(context);
         const { code, workspace } = crossing.line;
         events.push(this.notice(code, { agent: agent.displayName, workspace }));
-        const crossed = crossingText(crossing, self, text, now);
+        const crossed = crossingText(crossing, self, text, endedAtMs);
         deliveries.push(this.cross(context, crossing, agent.agentId, self, crossed, depth + 1));
         continue;
       }
@@ -217,11 +217,12 @@ export class RoomExchange {
             from: self.displayName,
             role: self.roleName,
             message: text,
-            sentAtMs: now,
+            ...sent,
             recent: recalled,
             reason: target.reason,
           }),
           target.reason === "progress",
+          sent,
         );
       const admission = this.gate.admit(
         context,
@@ -251,6 +252,7 @@ export class RoomExchange {
     from: TeamAgent,
     text: string,
     progress = false,
+    sent: { readonly sentAtMs?: number } = {},
   ): RoomDelivery {
     const deliveryId = this.newId();
     const mention = this.ledger.mentioned(
@@ -268,6 +270,7 @@ export class RoomExchange {
       depth,
       from: from.displayName,
       digest: deliveryDigest(text),
+      ...sent,
       ...(mention === undefined ? {} : { mention }),
       ...(progress ? { progress: true as const } : {}),
     });

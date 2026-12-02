@@ -204,6 +204,9 @@ describe("the exchange budget holds instead of dropping", () => {
     const released = await second.room.releaseDue();
     expect(released).toHaveLength(1);
     expect(released[0]?.text).toContain("From Noel (Core Engineer):\n@Haru hold the merge of #912");
+    // It waited ten minutes and a restart, and still shows when Noel sent it (#734).
+    const sent = new Date(h.clock.now - EXCHANGE_WINDOW_MS).toISOString().slice(11, 19);
+    expect(released[0]?.text).toContain(`the message above was sent at ${sent}Z`);
     // Haru's turn on the batch answers Noel.
     second.room.sent("s-haru", released[0]?.deliveryId, []);
     const answered = second.room.observe("s-haru", said("Holding #912."));

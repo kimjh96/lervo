@@ -12,6 +12,8 @@ import {
 } from "../src/room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "../src/room-routing-store.js";
 import { HELD_PER_SESSION } from "../src/room-held.js";
+import { envelopeText } from "../src/room-envelope.js";
+import { buildWaited } from "../src/room-waited-batch.js";
 import { HOLD_LIMIT_MS } from "../src/room-waited-turns.js";
 import { readWaited } from "../src/room-waited.js";
 
@@ -178,6 +180,45 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
     expect(unchecked?.text).toContain(
       "The anchors these messages name were not checked: the check failed.",
     );
+  });
+
+  it("shows and orders messages by when they were sent, not when they were held (#734)", () => {
+    const at = (time: string) => Date.parse("2026-12-01T" + time + "Z");
+    const entry = (deliveryId: string, from: string, message: string) => ({
+      delivery: {
+        deliveryId,
+        workspaceId: "wsp_1",
+        agentId: "agt_ciel",
+        sessionId: "s-ciel",
+        text: envelopeText({ from, role: "Developer", message, recent: [], reason: "mention" }),
+      },
+    });
+    const built = buildWaited(
+      [
+        {
+          ...entry("new", "Arin", "The newer one."),
+          heldAtMs: at("09:00:00"),
+          sentAtMs: at("09:00:00"),
+        },
+        // Sent first, but routed late after a restart, so it was held last.
+        {
+          ...entry("old", "Elio", "The older one."),
+          heldAtMs: at("09:30:00"),
+          sentAtMs: at("08:19:00"),
+        },
+      ],
+      [],
+      [],
+      at("09:31:00"),
+      false,
+    );
+    expect(readWaited(built.text)?.map((item) => item.message)).toEqual([
+      "The newer one.",
+      "The older one.",
+    ]);
+    expect(built.members).toEqual(["new", "old"]);
+    expect(built.text).toContain("the message above was sent at 09:00:00Z");
+    expect(built.text).toContain("From Elio (Developer), sent 08:19:00Z in");
   });
 
   it("says so when a restart took a held message with it", async () => {

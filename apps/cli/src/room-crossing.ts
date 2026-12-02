@@ -137,13 +137,13 @@ export function crossingText(
   crossing: Crossing,
   from: TeamAgent,
   message: string,
-  sentAtMs: number,
+  sentAtMs: number | undefined,
 ): string {
   return envelopeText({
     from: from.displayName,
     role: from.roleName,
     message,
-    sentAtMs,
+    ...(sentAtMs === undefined ? {} : { sentAtMs }),
     recent: [],
     reason: crossing.reason,
     source: crossing.origin.workspace,

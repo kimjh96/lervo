@@ -24,7 +24,7 @@ export function heldMessage(held: HeldDelivery): Omit<WaitedMessage, "marks" | "
     role: first[3] as string,
     answer: first[1] === "Answer from",
     message: read.message,
-    sentAtMs: held.heldAtMs,
+    sentAtMs: held.sentAtMs ?? held.heldAtMs,
     // A turn that crossed names the conversation it came from; any other came from here.
     conversation: read.origin?.workspaceId ?? workspaceId,
   };
@@ -60,7 +60,12 @@ export function buildWaited(
     states: states[index] ?? [],
     message: heldMessage(item),
   }));
-  const newestFirst = read.filter((entry) => entry.message !== null).toReversed();
+  // By when each was sent: one routed late, as after a restart, is no newer for being held last.
+  const sentAt = (entry: (typeof read)[number]) => entry.item.sentAtMs ?? entry.item.heldAtMs;
+  const newestFirst = read
+    .filter((entry) => entry.message !== null)
+    .toReversed()
+    .toSorted((left, right) => sentAt(right) - sentAt(left));
   const seen = new Set<string>();
   const messages: WaitedMessage[] = newestFirst.map((entry) => {
     const message = entry.message as Omit<WaitedMessage, "marks" | "followed">;

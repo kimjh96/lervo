@@ -147,6 +147,7 @@ export class RoomRouter {
         depth: 0,
         from: self.displayName,
         origin: handOff.origin,
+        ...(Number.isFinite(handOff.sentAtMs) ? { sentAtMs: handOff.sentAtMs } : {}),
       });
     return handOffOutput(made, (code, parameters) => this.notice(code, parameters));
   }
@@ -302,7 +303,7 @@ export class RoomRouter {
       routed.events.push(event);
       followTurn(turn, event);
       if (event.kind !== "status" || event.event !== "turn_finished") continue;
-      const ended = endTurn(turn);
+      const ended = endTurn(turn, this.now());
       // The session that just ended a turn is the agent's session that worked last.
       if (context !== undefined)
         this.routing.worked(context.workspaceId, context.agentId, sessionId);
@@ -379,8 +380,8 @@ export class RoomRouter {
   }
 
   /** Routes a delivered turn from its transcript's end ({@link TurnClosing.recover}). */
-  recover(context: RoomContext, turn: DeliveredTurn, text: string | null): Promise<Routed> {
-    return this.closings.recover(context, turn, text);
+  recover(...end: Parameters<TurnClosing["recover"]>): Promise<Routed> {
+    return this.closings.recover(...end);
   }
 
   /** Closes a delivered turn that was cut off ({@link TurnClosing.interrupt}). */

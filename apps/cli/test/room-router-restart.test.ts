@@ -62,14 +62,15 @@ function host() {
     update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
   };
   let id = 0;
+  const clock = { now: 1_000_000 };
   const notes: ConversationNote[] = [];
   const recorded: RoomEvent[] = [];
   /** Starts a resident process, which reads what the one before it left. */
   const start = async (known: readonly string[] = ["agt_elio", "agt_ciel"]) => {
-    const routing = new RoomRoutingStore(() => 1_000_000, file);
+    const routing = new RoomRoutingStore(() => clock.now, file);
     await routing.sync();
     const room = new RoomRouter(
-      () => 1_000_000,
+      () => clock.now,
       () => `dlv_${++id}`,
       (_root, events) => void recorded.push(...events),
       (note) => void notes.push(note),
@@ -78,7 +79,7 @@ function host() {
     for (const agentId of known) room.know(`s-${agentId.slice(4)}`, context(agentId));
     return { room, routing };
   };
-  return { start, notes, recorded };
+  return { start, notes, recorded, clock };
 }
 
 /** Elio's turn mentions Ciel; answers the delivery the session host is to send. */
@@ -195,6 +196,28 @@ describe("a room across a restart of the resident core", () => {
     expect(notes).toHaveLength(1);
   });
 
+  it("shows when a recovered message was sent, not when it was recovered (#734)", async () => {
+    for (const known of [true, false]) {
+      const { start, clock } = host();
+      const before = await start();
+      const delivery = mentionCiel(before.room);
+      before.room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
+      await before.routing.sync();
+      // Ciel's turn ended at 00:16:45; the core starts again 70 minutes later.
+      clock.now += 70 * 60_000;
+      const after = await start();
+      const open = after.room.open()[0]!;
+      const recovered = known
+        ? await after.room.recover(context("agt_ciel"), open.turn, "Implemented.", 1_005_000)
+        : await after.room.recover(context("agt_ciel"), open.turn, "Implemented.");
+      const text = recovered.deliveries[0]?.text ?? "";
+      expect(text).toContain("Implemented.");
+      if (known) expect(text).toContain("[Lervo room] Sent 1970-01-01 00:16:45Z. ");
+      // An unknown time is left out: a wrong one would make an old message look new.
+      else expect(text).not.toContain("[Lervo room] Sent ");
+    }
+  });
+
   it("holds a delivered turn that still runs, so only its own end routes it", async () => {
     const { start } = host();
     const before = await start();
@@ -232,7 +255,7 @@ describe("a room across a restart of the resident core", () => {
   });
 
   it("routes a turn that ended before its conversation loaded, once it loads", async () => {
-    const { start, notes } = host();
+    const { start, notes, clock } = host();
     const { room } = await start(["agt_elio"]);
     const delivery = mentionCiel(room);
     room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
@@ -240,10 +263,12 @@ describe("a room across a restart of the resident core", () => {
     expect(room.hasLate("s-ciel")).toBe(true);
     expect((await room.routeLate("s-ciel")).deliveries).toEqual([]);
 
+    // The conversation loads ten minutes late; the message keeps the time its turn ended.
+    clock.now += 10 * 60_000;
     room.know("s-ciel", context("agt_ciel"));
-    expect((await room.routeLate("s-ciel")).deliveries.map((item) => item.agentId)).toEqual([
-      "agt_elio",
-    ]);
+    const late = (await room.routeLate("s-ciel")).deliveries;
+    expect(late.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(late[0]?.text).toContain("[Lervo room] Sent 1970-01-01 00:16:40Z. ");
     expect((await room.routeLate("s-ciel")).deliveries).toEqual([]);
     expect(notes).toHaveLength(1);
   });

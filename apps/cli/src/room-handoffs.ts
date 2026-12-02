@@ -27,6 +27,8 @@ function towardTarget(relation: SendRelation): SendRelation {
 /** One handed-out turn: its delivery, the line it leaves here, and the line it opens with there. */
 export interface HandOff {
   readonly delivery: RoomDelivery;
+  /** When its work was prepared. */
+  readonly sentAtMs: number;
   readonly line: { readonly code: string; readonly parameters: Record<string, string> };
   readonly origin: HandOffOrigin;
 }
@@ -41,6 +43,7 @@ export function startHandOffs(
   return starts
     .filter((start) => starterOf(start) === self.agentId)
     .map((start) => ({
+      sentAtMs: Date.parse(start.preparedAt),
       delivery: {
         deliveryId: newId(),
         workspaceId: start.workspaceId,
@@ -73,6 +76,7 @@ export function sendHandOffs(
   return sends
     .filter((send) => send.sentBy === self.agentId)
     .map((send) => ({
+      sentAtMs: Date.parse(send.preparedAt),
       delivery: {
         deliveryId: newId(),
         workspaceId: send.workspaceId,

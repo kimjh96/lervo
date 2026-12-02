@@ -69,6 +69,8 @@ export interface PendingDelivery {
   readonly wake?: true;
   /** For a batch: the merged mentions it counts, which close with it. */
   readonly countedMentions?: readonly CountedMention[];
+  /** When its message was sent, when that is known; a held one shows it however late it goes. */
+  readonly sentAtMs?: number;
   readonly atMs: number;
 }
 
