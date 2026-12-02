@@ -1,3 +1,4 @@
+import { returnWork } from "../src/work-record-answers.js";
 import {
   foldWorkLedger,
   EMPTY_WORK_LEDGER,
@@ -6,14 +7,7 @@ import {
   type WorkLedger,
 } from "../src/work-record.js";
 import type { WorkMove } from "../src/work-record-draft.js";
-import {
-  askWork,
-  assignWork,
-  dropWork,
-  finishWork,
-  handWork,
-  returnWork,
-} from "../src/work-record-moves.js";
+import { askWork, assignWork, dropWork, finishWork, handWork } from "../src/work-record-moves.js";
 import {
   endWorkTurn,
   ownerStopped,
@@ -46,6 +40,9 @@ export class Room {
   }
   record(itemId: string) {
     return this.ledger.records.get(itemId)!;
+  }
+  allEnded(): boolean {
+    return [...this.ledger.records.values()].every(({ state }) => state !== "open");
   }
   newId(): string {
     return id(this.next++);

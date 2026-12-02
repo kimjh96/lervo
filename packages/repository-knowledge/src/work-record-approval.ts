@@ -1,4 +1,4 @@
-import { partyGone, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { openReviews, partyGone, type WorkLedger, type WorkRecord } from "./work-record.js";
 
 /**
  * ADR-0700: whether what a record brings is approved. A result may always be given; it closes only
@@ -39,9 +39,7 @@ export function unapprovedBy(
   record: WorkRecord,
   commit: string | null,
 ): string[] {
-  const pending = [...ledger.records.values()].filter(
-    (item) => item.reviews === record.itemId && item.state === "open" && item.result === null,
-  );
+  const pending = openReviews(ledger, record.itemId);
   if (pending.length > 0) return pending.map(({ itemId }) => itemId);
   const all = words(ledger, record, commit);
   // Nobody approves its own work, and another may speak for a reviewer that is gone.

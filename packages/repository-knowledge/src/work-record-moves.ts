@@ -3,7 +3,10 @@ import {
   callWaiting,
   FRESH,
   moveUp,
+  openWork,
+  refused,
   refuseWork,
+  stoppedAgent,
   WorkDraft,
   type WorkMove,
 } from "./work-record-draft.js";
@@ -27,14 +30,6 @@ import {
 } from "./work-record.js";
 
 /** ADR-0700: what an agent does to a record with `lervo work`, decided from one copy of the ledger. */
-function open(ledger: WorkLedger, itemId: string): WorkRecord | WorkMove {
-  const record = ledger.records.get(itemId);
-  if (record === undefined) return refuseWork("work_unknown", itemId);
-  return record.state === "open" ? record : refuseWork("work_ended", itemId);
-}
-
-const refused = (value: WorkRecord | WorkMove): value is WorkMove => "ok" in value;
-
 /** The agents no new work under `record` may be given to: everyone who asked for what is above. */
 function above(ledger: WorkLedger, record: WorkRecord | undefined): WorkParty[] {
   if (record === undefined) return [];
@@ -59,6 +54,7 @@ export function assignWork(
     readonly now: string;
   },
 ): WorkMove {
+  if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", null);
   if (partyGone(ledger, input.to)) return refuseWork("work_worker_gone", null);
   const same = [...ledger.records.values()].find(
     (item) =>
@@ -80,7 +76,7 @@ export function assignWork(
   const toSelf = sameParty(input.by, input.to);
   if (!toSelf && above(ledger, parent).some((party) => sameAgent(party, input.to)))
     return refuseWork("work_upward", parent.itemId);
-  const reviewed = input.reviews == null ? null : open(ledger, input.reviews);
+  const reviewed = input.reviews == null ? null : openWork(ledger, input.reviews);
   if (reviewed !== null) {
     if (refused(reviewed)) return reviewed;
     if (sameAgent(reviewed.worker, input.to)) return refuseWork("work_own_review", reviewed.itemId);
@@ -127,11 +123,16 @@ export function handWork(
     readonly changedFiles?: boolean;
   },
 ): WorkMove {
-  const record = open(ledger, input.itemId);
+  const record = openWork(ledger, input.itemId);
   if (refused(record)) return record;
+  if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
   if (partyGone(ledger, input.to)) return refuseWork("work_worker_gone", record.itemId);
   if (sameParty(record.worker, input.to)) return refuseWork("work_same_worker", record.itemId);
-  if (record.stopped !== null) return refuseWork("work_stopped", record.itemId);
+  if (record.stopped !== null)
+    return refuseWork(
+      partyGone(ledger, record.stopped) ? "work_stopped_gone" : "work_stopped",
+      record.itemId,
+    );
   const reviewed = record.reviews === null ? undefined : ledger.records.get(record.reviews);
   if (reviewed !== undefined && sameAgent(reviewed.worker, input.to))
     return refuseWork("work_own_review", record.itemId);
@@ -184,10 +185,14 @@ export function finishWork(
     readonly now: string;
   },
 ): WorkMove {
-  const record = open(ledger, input.itemId);
+  const record = openWork(ledger, input.itemId);
   if (refused(record)) return record;
+  if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
   if (!sameParty(record.worker, input.by) || !sameParty(record.with, input.by))
     return refuseWork("work_not_yours", record.itemId);
+  // A review says nothing by ending: only its verdict does.
+  if (record.reviews !== null && input.result.verdict === null)
+    return refuseWork("work_verdict_needed", record.itemId);
   const waits = waitingFor(ledger, record);
   if (waits.length > 0)
     return refuseWork(
@@ -251,8 +256,9 @@ export function askWork(
     readonly changedFiles?: boolean;
   },
 ): WorkMove {
-  const record = open(ledger, input.itemId);
+  const record = openWork(ledger, input.itemId);
   if (refused(record)) return record;
+  if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
   if (!sameParty(record.with, input.by) || record.result !== null)
     return refuseWork("work_not_yours", record.itemId);
   const parties = partiesAbove(ledger, record);
@@ -273,93 +279,6 @@ export function askWork(
   return draft.move(record.itemId);
 }
 
-/**
- * Gives a record that waits for the owner back, in the turn the owner's message started: to the
- * agent whose move it was when the owner stopped it, and otherwise to its worker or, with a result,
- * its requester. The worker may take its own work up again as well.
- */
-function ownerAnswered(
-  ledger: WorkLedger,
-  record: WorkRecord,
-  input: { readonly by: WorkAgent; readonly turnItemId?: string | null },
-): WorkMove | null {
-  const turn = input.turnItemId == null ? undefined : ledger.records.get(input.turnItemId);
-  const ownerTurn =
-    turn?.requester.kind === "owner" &&
-    sameParty(turn.worker, input.by) &&
-    turn.state === "open" &&
-    turn.itemId !== record.itemId;
-  if (!ownerTurn) return null;
-  const draft = new WorkDraft(ledger, input.by);
-  if (record.stopped !== null && sameParty(record.stopped, input.by)) {
-    draft.change(record.itemId, "answered", { with: input.by, stopped: null }, true);
-    return draft.move(record.itemId);
-  }
-  const to = record.result === null ? record.worker : record.requester;
-  if (!sameParty(to, input.by)) return null;
-  draft.change(
-    record.itemId,
-    "answered",
-    { ...FRESH, with: to, question: false, stopped: null },
-    true,
-  );
-  return draft.move(record.itemId);
-}
-
-/** Answers a question, or sends a result or stopped work back to its worker. */
-export function returnWork(
-  ledger: WorkLedger,
-  input: {
-    readonly itemId: string;
-    readonly by: WorkAgent;
-    /** The record the turn is for. */
-    readonly turnItemId?: string | null;
-    /** A commit that is new since the record was last sent back. */
-    readonly commit?: string | null;
-  },
-): WorkMove {
-  const record = open(ledger, input.itemId);
-  if (refused(record)) return record;
-  if (record.with.kind === "owner") {
-    const answered = ownerAnswered(ledger, record, input);
-    if (answered !== null) return answered;
-  }
-  const fromOwner =
-    record.with.kind === "owner" &&
-    record.stopped === null &&
-    inParties(partiesAbove(ledger, record), input.by);
-  if (sameParty(record.worker, input.by) || !(fromOwner || sameParty(record.with, input.by)))
-    return refuseWork("work_not_yours", record.itemId);
-  if (partyGone(ledger, record.worker)) return refuseWork("work_worker_gone", record.itemId);
-  const draft = new WorkDraft(ledger, input.by);
-  if (record.question) {
-    draft.change(
-      record.itemId,
-      "answered",
-      { with: record.worker, question: false, again: false },
-      true,
-    );
-    return draft.move(record.itemId);
-  }
-  const commit = input.commit ?? null;
-  const isNew = record.sentBack === null || (commit !== null && commit !== record.sentBack.commit);
-  const before = isNew ? [] : record.sentBack!.by;
-  if (inParties(before, input.by)) moveUp(draft, record, record.with);
-  else
-    draft.change(
-      record.itemId,
-      "returned",
-      {
-        with: record.worker,
-        result: null,
-        again: false,
-        sentBack: { commit: commit ?? record.sentBack?.commit ?? null, by: [...before, input.by] },
-      },
-      true,
-    );
-  return draft.move(record.itemId);
-}
-
 /** Cancels the record and what is under it, or puts it aside as a plan item with no worker. */
 export function dropWork(
   ledger: WorkLedger,
@@ -370,8 +289,9 @@ export function dropWork(
     readonly turnItemId?: string | null;
   },
 ): WorkMove {
-  const record = open(ledger, input.itemId);
+  const record = openWork(ledger, input.itemId);
   if (refused(record)) return record;
+  if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
   const mayDrop = partiesAbove(ledger, record).some((party) => sameParty(party, input.by));
   const own = sameParty(record.worker, input.by) && sameParty(record.requester, input.by);
   if (!mayDrop && !own) return refuseWork("work_not_yours", record.itemId);
