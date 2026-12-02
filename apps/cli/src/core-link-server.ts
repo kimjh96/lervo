@@ -16,6 +16,7 @@ import { DecoderTable } from "./core-link-decoder-table.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
+import { TurnPushLink } from "./core-link-turn-push.js";
 import { DECODER_ROOM_WAIT_MS, ROOM_RESTORE_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
 import { coreLinkRooms } from "./core-link-rooms.js";
@@ -49,6 +50,7 @@ export class CoreLinkServer {
   private readonly pending = new Set<Promise<void>>();
   private readonly rooms: RoomLink;
   private readonly changes: ListChangeLink;
+  private readonly turns: TurnPushLink;
   readonly usage: TurnUsageQueue;
 
   constructor(
@@ -59,6 +61,7 @@ export class CoreLinkServer {
       this.handlers.recordTurnUsage(sessionId, accounting, usage),
     );
     this.changes = new ListChangeLink(handlers.watchListChanges, write);
+    this.turns = new TurnPushLink(handlers.watchTurns, write);
     this.rooms = coreLinkRooms(handlers, (task) => this.wait(task));
   }
 
@@ -76,6 +79,7 @@ export class CoreLinkServer {
       }
     }
     this.changes.stop();
+    this.turns.stop();
     await Promise.allSettled([...this.pending]);
     await this.usage.idle();
     return end;
@@ -115,6 +119,12 @@ export class CoreLinkServer {
         return;
       case "changes.watch":
         this.respond(request.id, () => this.changes.watching());
+        return;
+      case "turns.watch":
+        this.respond(request.id, async () => this.turns.watching(request.running as string[]));
+        return;
+      case "turns.report":
+        this.respond(request.id, () => this.turns.reported(request));
         return;
       case "session.exited":
         this.decoders.sessionExited(request.sessionId as string);

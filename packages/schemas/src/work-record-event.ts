@@ -1,0 +1,180 @@
+import { sha256Schema, timestampSchema } from "./common.js";
+
+/**
+ * ADR-0700: the events of work records. A change carries the whole record after it, so the fold
+ * never depends on a missing one. No event carries message text.
+ */
+export const workRecordEventTypes = [
+  "plan.work.changed",
+  "plan.work.called",
+  "plan.work.held",
+  "plan.work.adopted",
+] as const;
+
+const itemId = { type: "string", pattern: "^pli_[a-f0-9]{24}$" } as const;
+const agentId = { type: "string", pattern: "^agt_[a-z0-9]{1,64}$" } as const;
+const workspaceId = { type: "string", pattern: "^wsp_[a-z0-9]{1,64}$" } as const;
+const revision = { type: "integer", minimum: 1 } as const;
+const line = { type: "string", minLength: 1, maxLength: 240 } as const;
+const commit = { anyOf: [{ type: "string", pattern: "^[a-f0-9]{40,64}$" }, { type: "null" }] };
+
+const agentProperties = { kind: { const: "agent" }, agentId, workspaceId } as const;
+const agent = {
+  type: "object",
+  additionalProperties: false,
+  properties: agentProperties,
+  required: ["kind", "agentId", "workspaceId"],
+} as const;
+const party = {
+  anyOf: [
+    agent,
+    {
+      type: "object",
+      additionalProperties: false,
+      properties: { kind: { const: "owner" } },
+      required: ["kind"],
+    },
+  ],
+} as const;
+
+const result = {
+  anyOf: [
+    {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        commit,
+        /** The branch the commit was on when it was given. */
+        branch: {
+          anyOf: [
+            { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$" },
+            { type: "null" },
+          ],
+        },
+        verdict: { enum: ["approve", "problem", null] },
+        /** Finds the final message in its transcript. */
+        messageDigest: { anyOf: [sha256Schema, { type: "null" }] },
+      },
+      required: ["commit", "branch", "verdict", "messageDigest"],
+    },
+    { type: "null" },
+  ],
+} as const;
+
+const recordProperties = {
+  itemId,
+  revision,
+  title: line,
+  doneWhen: line,
+  requester: party,
+  worker: agent,
+  with: party,
+  parentId: { anyOf: [itemId, { type: "null" }] },
+  after: { type: "array", maxItems: 64, uniqueItems: true, items: itemId },
+  state: { enum: ["open", "done", "cancelled", "aside"] },
+  result,
+  again: { type: "boolean" },
+  asked: { type: "boolean" },
+  handed: { type: "boolean" },
+  sentBack: {
+    anyOf: [
+      {
+        type: "object",
+        additionalProperties: false,
+        properties: { commit },
+        required: ["commit"],
+      },
+      { type: "null" },
+    ],
+  },
+  question: { type: "boolean" },
+  problem: { type: "boolean" },
+  callRevision: { type: "integer", minimum: 0 },
+  createdAt: timestampSchema,
+} as const;
+
+export const planWorkChangedEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    record: {
+      type: "object",
+      additionalProperties: false,
+      properties: recordProperties,
+      required: Object.keys(recordProperties),
+    },
+    cause: {
+      enum: [
+        "assigned",
+        "added",
+        "done",
+        "asked",
+        "answered",
+        "returned",
+        "again",
+        "up",
+        "ready",
+        "problem",
+        "stopped",
+        "limited",
+        "dropped",
+        "handed",
+        "gone",
+        "closed",
+      ],
+    },
+    occurredAt: timestampSchema,
+  },
+  required: ["record", "cause", "occurredAt"],
+} as const;
+
+export const planWorkCalledEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    itemId,
+    revision,
+    /** sha256 of the provider session id, or null for a call the owner's own message made. */
+    providerSessionDigest: { anyOf: [sha256Schema, { type: "null" }] },
+    occurredAt: timestampSchema,
+  },
+  required: ["itemId", "revision", "providerSessionDigest", "occurredAt"],
+} as const;
+
+export const planWorkHeldEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    agentId,
+    workspaceId,
+    /** Null when the owner wrote and the hold ended. */
+    reason: { enum: ["stopped", "limited", null] },
+    until: { anyOf: [timestampSchema, { type: "null" }] },
+    occurredAt: timestampSchema,
+  },
+  required: ["agentId", "workspaceId", "reason", "until", "occurredAt"],
+  /** Only a limit has a time; a stop ends when the owner writes and not before. */
+  if: { properties: { until: { type: "string" } } },
+  then: { properties: { reason: { const: "limited" } } },
+} as const;
+
+const count = { type: "integer", minimum: 0 } as const;
+const counts = {
+  type: "object",
+  additionalProperties: false,
+  properties: { commitments: count, guesses: count, owedAnswers: count, unreadable: count },
+  required: ["commitments", "guesses", "owedAnswers", "unreadable"],
+} as const;
+
+export const planWorkAdoptedEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    read: counts,
+    written: counts,
+    /** One digest for each old source, as it was when it was read for the last time. */
+    sources: { type: "array", minItems: 1, maxItems: 8, uniqueItems: true, items: sha256Schema },
+    occurredAt: timestampSchema,
+  },
+  required: ["read", "written", "sources", "occurredAt"],
+} as const;

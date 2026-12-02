@@ -10,7 +10,7 @@
 # choices and the reply "allow\n", and answers `decoder.answer` with "Blue\n".
 # "watching" also advertises `changes.watch`, answers it, and then reports one project's agents
 # as changed; "unwatching" advertises it and refuses it.
-# "calling" advertises `decoder.deliveries` and `deliveries.watch`, answers the watch, and then
+# "calling" advertises `decoder.deliveries` and `turns.watch`, answers the watch, and then
 # sends one delivery; "uncalling" advertises it and refuses it.
 # "fragile" is "watching" and "brittle" is "current", except that the first process of either
 # exits as it starts, as a resident core that is not ready yet does.
@@ -88,7 +88,7 @@ while IFS= read -r line; do
             naming) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder"]}}\n' "$id" ;;
             closing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder","room.interrupted"]}}\n' "$id" ;;
             watching|unwatching|fragile) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","changes.watch"]}}\n' "$id" ;;
-            calling|uncalling) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","deliveries.watch"]}}\n' "$id" ;;
+            calling|uncalling) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch"]}}\n' "$id" ;;
             joins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join"]}}\n' "$id" ;;
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;
             signals) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.background","session.activity"]}}\n' "$id" ;;
@@ -117,15 +117,15 @@ while IFS= read -r line; do
           printf '{"kind":"core.changed","list":"agents","projectId":"prj_1"}\n' ;;
         *) printf '{"kind":"core.failed","id":%s,"code":"command_unsupported"}\n' "$id" ;;
       esac ;;
-    deliveries.watch)
+    turns.watch)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release" in
         calling)
           printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
-          printf '{"kind":"core.deliveries","deliveries":[{"deliveryId":"call_pli_1_4","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}]}\n' ;;
+          printf '{"kind":"core.turns","deliveries":[{"deliveryId":"call_pli_1_4","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}]}\n' ;;
         *) printf '{"kind":"core.failed","id":%s,"code":"command_unsupported"}\n' "$id" ;;
       esac ;;
-    delivery.written|delivery.returned|session.stopped)
+    turns.report)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release" in calling) ;; *) exit 1 ;; esac
       printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;

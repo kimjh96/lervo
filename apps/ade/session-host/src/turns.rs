@@ -1,0 +1,203 @@
+//! The turns of this session host: which run now, which it is writing or wrote without the core
+//! having heard, and which sessions the owner stopped (core link, "Turns the core starts"). The
+//! last two are kept on disk, so a session host that was cut off starts no turn twice and starts
+//! nothing for an agent the owner stopped.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+mod ledger;
+
+pub(crate) use ledger::Entry;
+use ledger::{Ledger, Phase};
+
+/// One per session host, shared by its native sessions and its delivery worker.
+pub(crate) struct Turns {
+    path: PathBuf,
+    running: Mutex<BTreeSet<String>>,
+    ledger: Mutex<Ledger>,
+    /// One save at a time, so an older state never replaces a newer one.
+    saving: tokio::sync::Mutex<()>,
+}
+
+impl Turns {
+    /// Reads what an earlier session host left at `path`. An unreadable file is moved aside and
+    /// named as the second value: what it knew is lost, so its turns may start again.
+    pub(crate) fn open(path: PathBuf) -> (Self, bool) {
+        let (ledger, unreadable) = ledger::read(&path);
+        let turns = Self {
+            path,
+            running: Mutex::default(),
+            ledger: Mutex::new(ledger),
+            saving: tokio::sync::Mutex::new(()),
+        };
+        (turns, unreadable)
+    }
+
+    /// Records whether the session's turn runs.
+    pub(crate) fn runs(&self, session: &str, runs: bool) {
+        let mut running = lock(&self.running);
+        if runs {
+            running.insert(session.to_owned());
+        } else {
+            running.remove(session);
+        }
+    }
+
+    pub(crate) fn running(&self) -> Vec<String> {
+        lock(&self.running).iter().cloned().collect()
+    }
+
+    /// Saves that `session` is about to write the turn. False when it could not be saved, so the
+    /// turn must not be written.
+    pub(crate) async fn begin(self: &Arc<Self>, delivery: &str, session: &str) -> bool {
+        lock(&self.ledger).begin(delivery, session);
+        if self.save().await {
+            return true;
+        }
+        lock(&self.ledger).settle(delivery);
+        false
+    }
+
+    /// Saves that the provider has the turn. A save that fails leaves it as being written, which
+    /// a later session host reports as unknown.
+    pub(crate) async fn wrote(self: &Arc<Self>, delivery: &str, session: &str) {
+        lock(&self.ledger).wrote(delivery, session);
+        self.save().await;
+    }
+
+    /// Forgets the turn: the core heard what became of it, or it reached no provider.
+    pub(crate) async fn settle(self: &Arc<Self>, delivery: &str) {
+        if lock(&self.ledger).settle(delivery) {
+            self.save().await;
+        }
+    }
+
+    /// The turns the core may not have heard about: those written, and those an earlier session
+    /// host was cut off in.
+    pub(crate) fn unheard(&self) -> Vec<Entry> {
+        lock(&self.ledger).unheard()
+    }
+
+    /// Saves that the owner stopped the session, or wrote there again.
+    pub(crate) async fn stopped(self: &Arc<Self>, session: &str, stopped: bool) {
+        if lock(&self.ledger).stop(session, stopped) {
+            self.save().await;
+        }
+    }
+
+    pub(crate) fn is_stopped(&self, session: &str) -> bool {
+        lock(&self.ledger).is_stopped(session)
+    }
+
+    async fn save(self: &Arc<Self>) -> bool {
+        let _one = self.saving.lock().await;
+        let text = lock(&self.ledger).text();
+        let path = self.path.clone();
+        tokio::task::spawn_blocking(move || ledger::write(&path, &text).is_ok())
+            .await
+            .unwrap_or(false)
+    }
+}
+
+impl Entry {
+    /// Whether an earlier session host was cut off while it wrote the turn.
+    pub(crate) fn cut_off(&self) -> bool {
+        self.phase == Phase::CutOff
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    // A failing setup step should stop the test at once, so this test module may unwrap.
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Arc;
+
+    use super::Turns;
+
+    fn open(directory: &tempfile::TempDir) -> Arc<Turns> {
+        let (turns, unreadable) = Turns::open(directory.path().join("turns.json"));
+        assert!(!unreadable);
+        Arc::new(turns)
+    }
+
+    #[tokio::test]
+    async fn tells_a_written_turn_from_one_it_was_cut_off_in_after_a_restart() {
+        let directory = tempfile::tempdir().unwrap();
+        let before = open(&directory);
+        assert!(before.begin("wrk_1", "ses_a").await);
+        before.wrote("wrk_1", "ses_a").await;
+        assert!(before.begin("wrk_2", "ses_b").await);
+        assert!(before.begin("wrk_3", "ses_c").await);
+        before.settle("wrk_3").await;
+        // This session host still writes the second, so it is not unheard of yet.
+        let unheard = before.unheard();
+        assert_eq!(unheard.len(), 1);
+        assert!(!unheard[0].cut_off());
+
+        let after = open(&directory);
+        let unheard = after.unheard();
+        let seen: Vec<_> = unheard
+            .iter()
+            .map(|entry| {
+                (
+                    entry.delivery.as_str(),
+                    entry.session.as_str(),
+                    entry.cut_off(),
+                )
+            })
+            .collect();
+        assert_eq!(seen, [("wrk_1", "ses_a", false), ("wrk_2", "ses_b", true)]);
+        after.settle("wrk_1").await;
+        after.settle("wrk_2").await;
+        assert!(open(&directory).unheard().is_empty());
+    }
+
+    #[tokio::test]
+    async fn keeps_the_owners_stop_over_a_restart_until_the_owner_writes() {
+        let directory = tempfile::tempdir().unwrap();
+        open(&directory).stopped("ses_a", true).await;
+        let after = open(&directory);
+        assert!(after.is_stopped("ses_a"));
+        assert!(!after.is_stopped("ses_b"));
+        after.stopped("ses_a", false).await;
+        assert!(!open(&directory).is_stopped("ses_a"));
+    }
+
+    #[tokio::test]
+    async fn writes_no_turn_it_cannot_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let (turns, _) = Turns::open(directory.path().join("missing").join("turns.json"));
+        let turns = Arc::new(turns);
+        assert!(!turns.begin("wrk_1", "ses_a").await);
+        assert!(turns.unheard().is_empty());
+    }
+
+    #[tokio::test]
+    async fn moves_an_unreadable_file_aside() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("turns.json");
+        std::fs::write(&path, "{half").unwrap();
+        let (turns, unreadable) = Turns::open(path.clone());
+        assert!(unreadable);
+        assert!(turns.unheard().is_empty());
+        let aside = path.with_extension("unreadable");
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), "{half");
+    }
+
+    #[test]
+    fn knows_which_turns_run() {
+        let directory = tempfile::tempdir().unwrap();
+        let turns = open(&directory);
+        turns.runs("ses_b", true);
+        turns.runs("ses_a", true);
+        turns.runs("ses_b", false);
+        assert_eq!(turns.running(), ["ses_a"]);
+    }
+}

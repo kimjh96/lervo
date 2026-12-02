@@ -1,3 +1,4 @@
+import type { WatchTurns } from "./core-link-turn-push.js";
 import type { CapturedWakePorts } from "./captured-wake.js";
 import type { EventResumePorts } from "./event-resume.js";
 import type { CommitmentNotice } from "./commitment-notices.js";
@@ -88,6 +89,8 @@ export interface CoreLinkHandlers {
   eventResume?: Omit<EventResumePorts, "deliver"> & { readonly launches: string };
   /** The captured-commitment wake's ports but delivery and turn state, from the room link. */
   capturedWake?: Omit<CapturedWakePorts, "deliver" | "running"> & { readonly launches: string };
+  /** Watches the turns the core starts by itself (`turns.watch`); absent, it starts none. */
+  watchTurns?: WatchTurns;
   /** Keeps a room's records in its repository (schema 15); it never throws. */
   recordRoomEvents?(repositoryRoot: string, events: readonly RoomEvent[]): Promise<unknown>;
   /** Writes an agent's note after a turn a mention delivered (schema 16); it never throws. */

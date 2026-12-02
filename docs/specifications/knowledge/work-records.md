@@ -1,0 +1,136 @@
+# Work records: events, removals, the move of old records, and tests
+
+Status: `planned`
+As of: 2026-12-02
+
+The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md).
+
+## Events
+
+All at the next event schema version.
+
+| Event               | Fields                                                             | What fails without it                                  |
+| ------------------- | ------------------------------------------------------------------ | ------------------------------------------------------ |
+| `plan.work.changed` | `record` (all its fields), `cause`, `occurredAt`                   | There is no record                                     |
+| `plan.work.called`  | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`        | A restart cannot tell which calls were delivered       |
+| `plan.work.held`    | `agentId`, `workspaceId`, `reason`, `until`, `occurredAt`          | Work given to a stopped agent later would start anyway |
+| `plan.work.adopted` | What was read and written, by kind, and digests of the old sources | Nobody can tell whether the old records have moved     |
+
+`cause` is `assigned`, `added` (an owner message joined it), `done`, `asked`, `answered`, `returned`, `again` (once more), `up`, `ready` (what it waited for ended), `problem`, `stopped` (by the owner), `limited`, `handed`, `dropped`, `gone` (a party was removed), or `closed`. A record keeps its `parentId`, the record it was assigned under, because that says who stands above it. Closing writes `plan.item.closed` with the change itself as its evidence, so no commit or release is asked for. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
+
+**Privacy.** `title` and `doneWhen` pass the sanitizer plan titles pass today. Agents are IDs. Message text stays in the transcripts and is found by its digest.
+
+**Failure meaning.** `work_changed`: the record moved on; the command prints it. `work_upward`: the receiver is above the caller. `work_circle`: the link would be a circle; the command prints it. `work_waits`: open work is under it. `work_not_approved`: not the approved commit. `work_unreachable`: no session took the call yet. `work_unchecked`: the records could not be read; the turn ends, nothing is closed, and the next turn says so.
+
+**Reading.** One projection, advanced from its last event and rebuilt when it does not match the store.
+
+## GitHub
+
+What goes away (Haru's inventory of main, 2026-12-02):
+
+| What asks or watches                                                   | Where                                                                                        |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Asking once a minute, and waking                                       | `event-resume*`, `forge-poll`, `commitment-resume`                                           |
+| Asking every ten minutes about pull requests and tags                  | `agent-memory-anchor-cycle`, `agent-memory-anchors`                                          |
+| Asking at a turn's end, before a wake, and at session start            | `terminal-commitment-gate`, `captured-wake-resident`, `commitment-wait-inputs`               |
+| CI results of pull requests; tags of the remote                        | `anchor-probes`                                                                              |
+| Reading agents' `gh` commands                                          | `forge-observation*`, `terminal-observation-handler`                                         |
+| Pull requests that close or prove a commitment or a memory             | `agent-memory-closure`, `agent-memory-evidence`, `agent-memory-command`, `agent-memory-refs` |
+| Closing a plan item by pull request number                             | `plan-ledger-closure`                                                                        |
+| Pull request state of waited messages                                  | `room-waited-marks`                                                                          |
+| Merges and tags as progress                                            | `room-progress-sources`                                                                      |
+| Commands that wait for a pull request                                  | `agent-commitment-command`                                                                   |
+| Instructions that tell an agent to use pull requests as ground or wait | `agent-memory-capture-contract`, `agent-memory-turn`, and the prompt of #970                 |
+| Pull request state in cleanup                                          | `conversation-sweep*`                                                                        |
+| `--observe` in installed settings                                      | `terminal-integration-provider`, `terminal-hook-command`                                     |
+
+**Installed settings.** A line is removed only when the whole command equals what Lervo wrote. Anything else is left and reported, and comments stay. A session still running with the old line gets an empty answer.
+
+**Memory.** Old pull request evidence stays as text, "not checked". Staleness is judged by commits and files here. #975 is closed; its fix for an old turn overwriting newer memory is kept.
+
+**Knowledge publication** by pull request is removed under ADR-0687.
+
+**Not collaboration, and not changed here:** the check for a new version, release and CI scripts, and recognizing `gh pr merge` as a consequential command, which only reads the command.
+
+## Moving old records
+
+| Old record                              | Becomes                                                                                   |
+| --------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Commitment an agent recorded            | Record: that agent and conversation as worker, the lead as requester, and the lead's move |
+| Commitment the AI guessed               | Plan item with no worker, marked as a guess                                               |
+| Commitment that waited for GitHub       | As its row above, with the old wait as text                                               |
+| Commitment half handed over             | One record, the receiver as worker                                                        |
+| Owed answer                             | Record "answer <sender>"; the move of the agent that owes it                              |
+| Message held by a stopped loop          | Text, shown with its reader's next turn                                                   |
+| Plan item, open or closed, all 645 open | Unchanged, no worker                                                                      |
+| Assignment                              | Unchanged; it says which files are edited                                                 |
+| Unreadable                              | Record of the lead's, naming what could not be read                                       |
+
+The commitments, the owed answers, and the records are in three stores, so one transaction cannot cover them. The order is:
+
+1. **Stop old writes.** The next schema version is activated on the event store and the knowledge store once every reader on the host supports it. From there every process refuses to write commitments and owed answers. A 0.80.0 process cannot write to either store.
+2. **Read** all old records again and note a digest of each source.
+3. **Write** all new records and `plan.work.adopted`, with the digests, in one event store transaction. If number and content do not match what was read, nothing is written.
+4. **Check** the digests against the sources once more. A source that changed is read again and what is missing is added.
+
+**One authority.** The old rules end at step 1, because the new release does not contain them. From there only records decide. An old record that has not moved yet waits; nobody acts on it, so it never has two owners.
+
+**Messages during the move.** The move runs when the core starts, before it delivers anything. Messages that arrive until step 4 ends are kept on disk in the order they came. Then each owner message starts or joins a record (rule 1), and agents' messages are text. Each kept message has an ID, so a stop in the middle neither loses nor repeats one.
+
+**If the move fails,** the kept messages go out and new work goes on as records. The old records stay where they are, the owner's list says what has not moved and why, and the next start tries again.
+
+A stop at any point is continued from step 1. An ID comes from the old record's ID, so twice is the same. Nobody is called: records show with each agent's next turn, and in the lead's and owner's lists at once. Nothing old is deleted.
+
+## Size
+
+Lines of the files named, counted on main at `1d9460794`. Parts of some files stay, so "removed" is an upper bound; #978 alone, on item 5 and parts of 2 and 3, removes 6,731 lines and adds 846.
+
+| #     | Source removed, at most | Tests removed, at most |
+| ----- | ----------------------- | ---------------------- |
+| 1     | 1,863                   | 976                    |
+| 2     | 1,595                   | 719                    |
+| 3     | 953                     | 1,081                  |
+| 4     | 212                     | 154                    |
+| 5     | 3,778                   | 3,619                  |
+| 6     | 1,519                   | 1,667                  |
+| 7     | 47                      | 0                      |
+| Total | 9,967                   | 8,216                  |
+| Added | about 1,500 (estimate)  | about 1,500 (estimate) |
+
+Of item 6 the checks of local Git stay. The pull request must remove more than it adds.
+
+## Turns started on 2026-12-02
+
+860 turns were started by a teammate's message or by Lervo between 00:00Z and 09:36Z. Every 11th, 78 in all, was read and labelled by hand. [The list of the 78](../../evidence/operations/started-turns-2026-12-02.md) has no labels, so that Orin can label them alone.
+
+| The turn was started by                                           | Before | After                                                                |
+| ----------------------------------------------------------------- | ------ | -------------------------------------------------------------------- |
+| Work given, a result, a question, sent back, or a wait that ended | 52     | 45 to 52: at most 7 were results that could wait for the others      |
+| An acknowledgement, copy, correction, or status                   | 17     | 0                                                                    |
+| "Lervo stopped a loop"                                            | 5      | 0                                                                    |
+| Lervo's retry of a change check, outside this design              | 4      | 4                                                                    |
+| Rule 2: the same agent once more                                  | 0      | 5 to 7: given work, ended with no result, question, or work under it |
+| Total                                                             | 78     | 54 to 63                                                             |
+
+That is 19% to 31% fewer, before the sample's own error of about 10 points. Two rows are ranges because the text does not settle them. In 9 more turns the agent answered that the work was already done. The record would show that to the sender; that effect is not in the total.
+
+Turns the owner started are not among the 860. Of the owner's 44 in this project, 16 only asked what the team was doing or told it to go on. Rules 1 and 2 are for those. How often an agent will forget to say a short answer is done is not known, and is not in the total.
+
+## Tests
+
+1. **Real work.** Before any release, several agents do real work with the new build: assign, work, review, send back, approve, land, and one that stops early.
+2. **Acknowledgements.** The loop of 00:11Z ends at its first answer. The 20 wrong stops do not happen.
+3. **Random commands.** 10,000 sequences, two processes writing, one killed at every write: `with` is always one side, no circle, nothing goes upward, every open record reaches an agent or the owner, and one conversation works on each.
+4. **Restart and lost notices** in every state: each call is delivered once.
+5. **No GitHub.** Every test runs with a `gh` that fails the test when started, network sockets refused, and no remote. A second test reads the imports: no module of this flow or of memory reaches the forge.
+6. **No polling.** No timer while nothing changes (ADR-0602), except the one reset time of a usage limit.
+7. **Moving** a copy of this Mac's stores, with a write and an owner message during each step, and a kill after each: number and content match, twice is the same, no turn starts. No release is made before this copy has moved without a failure.
+8. **Several things at once.** The owner gives several pieces of work in one message and does not speak again: all are done.
+9. **A short question** uses one turn, and the count of forgotten "done" is reported.
+10. **Rule 2.** An agent that stops, a requester that stays silent, a question asked twice, and a result sent back twice with nothing new each go up, and end in the owner's list. An empty commit and a merge change nothing in that.
+11. **Work without a commit** closes with what really ended it, the final message, and no commit or release is asked for.
+12. **Work given to oneself** closes without a call.
+13. **Nearly the same request** makes a second record; an identical one does not.
+14. **The owner's stop.** Nothing starts for that agent in that conversation, also after a restart and when a result under it arrives, until the owner writes there.
+15. **A usage limit** in a turn, in the turn given once more, and for every agent at once: no record moves up, and each is started once at the reset, also after a restart. With no reset time nothing starts, and the owner's list shows why.
+16. **Settings.** A user's command on the same line, in the same group, and a comment all survive byte for byte.

@@ -1,5 +1,6 @@
 export * from "./practice-event.js";
 export * from "./plan-ledger-event.js";
+export * from "./work-record-event.js";
 export * from "./hosted-session-event.js";
 export * from "./terminal-base-delivery-event.js";
 export * from "./terminal-unobserved-turn-event.js";

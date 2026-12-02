@@ -27,6 +27,7 @@ mod start_failures;
 mod stored_range;
 mod subscriber;
 mod terminal;
+mod turns;
 mod watch;
 
 /// Where the session host keeps its state, shared with its clients.

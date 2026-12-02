@@ -43,9 +43,25 @@ pub enum CoreCall {
     Deliver(RoomDelivery),
     /// The core answers: a process started, so a turn it did not answer for may succeed now.
     Reached,
+    /// The core sends turns from now on and takes reports.
+    Watching,
     /// The process that sends turns ended, so nothing starts one until the core is reached.
     Lost,
 }
+
+/// What became of a turn, as the core hears it (core link, "Turns the core starts").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TurnOutcome {
+    /// The provider of this session has it.
+    Written(String),
+    /// It reached no provider, and why.
+    Returned(String),
+    /// The session host was cut off while it wrote, so nobody can tell; why.
+    Unknown(String),
+}
+
+/// Every session whose turn runs now, asked when the core starts sending turns.
+pub type RunningTurns = Box<dyn Fn() -> Vec<String> + Send + Sync>;
 
 /// Where a core sends its calls. It is called from the core's own task, so it must not block.
 pub type CallSink = Box<dyn Fn(CoreCall) + Send + Sync>;

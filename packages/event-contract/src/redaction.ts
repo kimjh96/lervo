@@ -20,6 +20,7 @@ import {
   coordinationPayloadSchemas,
 } from "./coordination-payload.js";
 import { planLedgerPayloadAllowlists, planLedgerPayloadSchemas } from "./plan-ledger-payload.js";
+import { workRecordPayloadAllowlists, workRecordPayloadSchemas } from "./work-record-payload.js";
 import {
   knowledgeStorePayloadAllowlists,
   knowledgeStorePayloadSchemas,
@@ -66,6 +67,7 @@ export const eventPayloadAllowlists = {
   ...terminalSkillPayloadAllowlists,
   ...practicePayloadAllowlists,
   ...planLedgerPayloadAllowlists,
+  ...workRecordPayloadAllowlists,
   ...hostedSessionPayloadAllowlists,
   ...terminalBaseDeliveryPayloadAllowlists,
   ...terminalUnobservedTurnPayloadAllowlists,
@@ -1497,6 +1499,7 @@ const eventPayloadSchemas: Partial<Record<EventType, SchemaName>> = {
   ...terminalSkillPayloadSchemas,
   ...practicePayloadSchemas,
   ...planLedgerPayloadSchemas,
+  ...workRecordPayloadSchemas,
   ...hostedSessionPayloadSchemas,
   ...terminalBaseDeliveryPayloadSchemas,
   ...terminalUnobservedTurnPayloadSchemas,

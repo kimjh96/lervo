@@ -31,7 +31,8 @@ use std::time::Duration;
 
 use lervo_session_core::ports::{
     CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
-    CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, TranscriptPage,
+    CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, RunningTurns, TranscriptPage,
+    TurnOutcome,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -194,7 +195,7 @@ fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
         CoreLinkResponse::DecoderDecodedResponse(_)
         | CoreLinkResponse::TranscriptPageResponse(_)
         | CoreLinkResponse::CoreChangedMessage(_)
-        | CoreLinkResponse::CoreDeliveriesMessage(_) => {
+        | CoreLinkResponse::CoreTurnsMessage(_) => {
             Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
@@ -322,20 +323,20 @@ impl Core for CoreLink {
         self.link.changes().listen(sink);
     }
 
-    fn report_calls(&self, sink: CallSink) {
-        self.link.calls().listen(sink);
+    fn report_calls(&self, sink: CallSink, running: RunningTurns) {
+        self.link.calls().listen(sink, running);
     }
 
     fn wake(&self) {
         self.start_again();
     }
 
-    async fn delivery_written(&self, delivery_id: &str, session_id: &str) {
-        self.report_written(delivery_id, session_id).await;
+    async fn report_turn(&self, delivery_id: &str, outcome: &TurnOutcome) -> bool {
+        self.send_turn_report(delivery_id, outcome).await
     }
 
-    async fn delivery_returned(&self, delivery_id: &str, code: &str) {
-        self.report_returned(delivery_id, code).await;
+    fn takes_returns(&self) -> bool {
+        self.link.calls().ever_armed()
     }
 
     fn report_to(&self, reports: CoreReports) {
@@ -386,7 +387,7 @@ impl Core for CoreLink {
             CoreLinkResponse::CoreResultResponse(_)
             | CoreLinkResponse::DecoderDecodedResponse(_)
             | CoreLinkResponse::CoreChangedMessage(_)
-            | CoreLinkResponse::CoreDeliveriesMessage(_) => {
+            | CoreLinkResponse::CoreTurnsMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }

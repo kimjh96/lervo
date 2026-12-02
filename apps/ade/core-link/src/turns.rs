@@ -1,24 +1,31 @@
-//! What the adapter does so a core can start turns on its own (core-link protocol, "Turns the
-//! core starts"): it asks each resident process for them, and reports what became of each.
+//! What the adapter does so a core can start turns on its own (core link, "Turns the core
+//! starts"): it asks each resident process for them, and reports what became of each.
 
+use lervo_session_core::ports::TurnOutcome;
 use lervo_session_protocol::core_link::CoreLinkResponse;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::advertised::Ask;
-use crate::link::{LinkError, Route};
-use crate::names::DELIVERIES_WATCH;
-use crate::{CLOSE_DEADLINE, COMMAND_DEADLINE, CoreLink};
+use crate::link::Route;
+use crate::names::TURNS_WATCH;
+use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
+
+/// The running sessions `turns.watch` names.
+const NAMED_RUNNING_TURNS: usize = 512;
 
 impl CoreLink {
     /// Asks the resident process of `generation` to send its turns, when it advertised that it
     /// can: once per process and without holding up the answer that advertised it.
-    pub(crate) fn watch_deliveries(&self, generation: u64) {
-        if !self.advertised_by(generation, DELIVERIES_WATCH) || !self.link.calls().ask(generation) {
+    pub(crate) fn watch_turns(&self, generation: u64) {
+        if !self.advertised_by(generation, TURNS_WATCH) || !self.link.calls().ask(generation) {
             return;
         }
         let core = self.clone();
         tokio::spawn(async move {
-            let request = json!({"kind": DELIVERIES_WATCH});
+            let mut running = core.link.calls().running();
+            running.sort();
+            running.dedup();
+            running.truncate(NAMED_RUNNING_TURNS);
+            let request = json!({"kind": TURNS_WATCH, "running": running});
             let asked = core
                 .ask_on(request, COMMAND_DEADLINE, Some(generation), false)
                 .await;
@@ -27,46 +34,27 @@ impl CoreLink {
         });
     }
 
-    /// Whether the resident process running now takes back a turn that reached no provider.
-    pub fn takes_returns(&self) -> bool {
-        self.advertiser_of(DELIVERIES_WATCH).is_some()
-    }
-
-    /// Reports that the owner pressed Stop in the session.
-    pub async fn owner_stopped(&self, session_id: &str) {
-        self.report_turn(json!({"kind": "session.stopped", "sessionId": session_id}))
-            .await;
-    }
-
-    pub(crate) async fn report_written(&self, delivery_id: &str, session_id: &str) {
-        let kind = "delivery.written";
-        self.report_turn(json!({"kind": kind, "deliveryId": delivery_id, "sessionId": session_id}))
-            .await;
-    }
-
-    pub(crate) async fn report_returned(&self, delivery_id: &str, code: &str) {
-        let kind = "delivery.returned";
-        self.report_turn(json!({"kind": kind, "deliveryId": delivery_id, "code": code}))
-            .await;
-    }
-
-    /// Sends a report only to the resident process that advertised `deliveries.watch`; an older
-    /// one ends the link on a request it cannot validate. A report the process never took needs
-    /// no repeat: the next one sends every turn again that was never reported as written.
-    async fn report_turn(&self, request: Value) {
-        for _ in 0..2 {
-            let _ = self.learn_current(CLOSE_DEADLINE, Ask::Once).await;
-            let Some(generation) = self.advertiser_of(DELIVERIES_WATCH) else {
-                return;
-            };
-            let route = Route::Only(generation);
-            match self
-                .ask_along(request.clone(), CLOSE_DEADLINE, route, false)
-                .await
-            {
-                Err(LinkError::Replaced) => {}
-                _ => return,
-            }
-        }
+    /// Sends a report only to the process that sends turns. False when none does or it did not
+    /// answer. A process that knows no such turn has taken the report too: nothing is left to
+    /// say to it.
+    pub(crate) async fn send_turn_report(&self, delivery_id: &str, outcome: &TurnOutcome) -> bool {
+        let Some(generation) = self.link.calls().armed() else {
+            return false;
+        };
+        let (outcome, named, value) = match outcome {
+            TurnOutcome::Written(session) => ("written", "sessionId", session),
+            TurnOutcome::Returned(code) => ("returned", "code", code),
+            TurnOutcome::Unknown(code) => ("unknown", "code", code),
+        };
+        let request = json!({
+            "kind": "turns.report",
+            "deliveryId": delivery_id,
+            "outcome": outcome,
+            named: value,
+        });
+        let route = Route::Only(generation);
+        self.ask_along(request, DECODE_DEADLINE, route, false)
+            .await
+            .is_ok()
     }
 }

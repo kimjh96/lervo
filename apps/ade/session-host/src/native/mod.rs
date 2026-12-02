@@ -18,7 +18,7 @@ use crate::images;
 use crate::index::Index;
 use crate::items::to_wire;
 use crate::messages;
-use crate::rooms::RoomWork;
+use crate::rooms::Room;
 use crate::session::{Command, Fanout, Reply, linger, undelivered};
 use deliveries::Outage;
 use lervo_session_core::ports::{Decoded, Failure, SentImage, StreamDecoder};
@@ -61,8 +61,8 @@ struct Native<D> {
     decoder: D,
     on_exit: Option<ExitReport>,
     /// Where the turns this session's mentions set off go: the session host's delivery worker.
-    /// It also hears of each delivery this session took and did not write.
-    deliveries: mpsc::UnboundedSender<RoomWork>,
+    /// It also hears what became of each delivery this session took.
+    room: Room,
     /// The delivery the first instruction performs, for an agent that joined with it.
     initial_delivery: Option<String>,
     /// Between a turn's start and its finish; a delivered turn waits until the turn ends.
@@ -71,8 +71,6 @@ struct Native<D> {
     waiting: VecDeque<(String, String)>,
     /// What is known of a core that did not answer for the first of them.
     outage: Outage,
-    /// The owner pressed Stop and has written nothing here since.
-    owner_stopped: bool,
     /// Whether the run's provider finished a turn yet, which tells a start failure.
     first_turn: FirstTurn,
 }
@@ -153,7 +151,7 @@ impl<D: StreamDecoder> Native<D> {
                             reply.send(messages::failed(&request, RequestFailedMessageCode::MessageEmpty));
                             continue;
                         }
-                        self.owner_stopped = false;
+                        self.go_on_for_owner().await;
                         let encoded = self.encode(&text, &images).await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::sent).await;
                     }
@@ -166,11 +164,11 @@ impl<D: StreamDecoder> Native<D> {
                     }
                     Some(Command::Interrupt { request, reply }) => {
                         let encoded = self.decoder.interrupt().await;
-                        self.stop_for_owner();
+                        self.stop_for_owner().await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::interrupted).await;
                     }
                     Some(Command::Answer { request, question, answers, reply }) => {
-                        self.owner_stopped = false;
+                        self.go_on_for_owner().await;
                         let encoded = self.decoder.answer(&question, &answers).await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::sent).await;
                     }
@@ -199,6 +197,7 @@ impl<D: StreamDecoder> Native<D> {
         if let Some(outcome) = unreported {
             self.first_turn_ended(outcome);
         }
+        self.set_turn(false);
         self.drop_waiting();
         process.close_input();
         let exit = match tokio::time::timeout(EXIT_GRACE, process.wait()).await {
@@ -318,9 +317,9 @@ impl<D: StreamDecoder> Native<D> {
                 Decoded::Status(event) => {
                     self.flush(&mut pending);
                     match event {
-                        SessionEvent::TurnStarted => self.in_turn = true,
+                        SessionEvent::TurnStarted => self.set_turn(true),
                         SessionEvent::TurnFinished => {
-                            self.in_turn = false;
+                            self.set_turn(false);
                             self.outage.over();
                         }
                         _ => {}

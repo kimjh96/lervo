@@ -1,0 +1,79 @@
+// The core link's side of the turns the core starts by itself (core link, "Turns the core starts").
+// Before it, a turn could only ride the answer to something a session wrote, so nothing started
+// while every agent was idle. It writes only to a session host that asked with `turns.watch`.
+import { CommandFailure } from "./command-error-output.js";
+import type { RoomDelivery } from "./room-delivery.js";
+
+/** The most turns one `core.turns` message carries (core-link contract). */
+export const PUSHED_AT_ONCE = 16;
+
+/** How the session host says a turn went. */
+export interface TurnReport {
+  readonly deliveryId: string;
+  readonly outcome: "written" | "returned" | "unknown";
+  readonly sessionId: string | null;
+  readonly code: string | null;
+}
+
+export interface TurnWatch {
+  /** Takes a report; false when the core has no such turn. */
+  reported(report: TurnReport): Promise<boolean>;
+  stop(): void;
+}
+
+/**
+ * Tells `push` every turn that waits now, and each later one when it is due, until stopped.
+ * `running` is every session whose turn runs now: one given out that runs nowhere was cut off.
+ */
+export type WatchTurns = (
+  push: (turns: readonly RoomDelivery[]) => void,
+  running: readonly string[],
+) => TurnWatch;
+
+export class TurnPushLink {
+  private watch: TurnWatch | null = null;
+  private stopped = false;
+
+  constructor(
+    private readonly start: WatchTurns | undefined,
+    private readonly write: (line: string) => void,
+  ) {}
+
+  /** Answers `turns.watch`; the turns that already wait may be written before the answer. */
+  watching(running: readonly string[]): object {
+    if (this.start === undefined)
+      throw new CommandFailure("command_unsupported", "This core starts no turns by itself.");
+    this.watch ??= this.start((turns) => this.push(turns), running);
+    return {};
+  }
+
+  /** Answers `turns.report`. A `written` without its session, or another without a code, is refused. */
+  async reported(request: Readonly<Record<string, unknown>>): Promise<object> {
+    const { deliveryId, outcome, sessionId, code } = request as unknown as TurnReport;
+    const named = outcome === "written" ? sessionId : code;
+    if (typeof named !== "string")
+      throw new CommandFailure("arguments_invalid", "A turn report names its session or its code.");
+    const known = await this.watch?.reported({
+      deliveryId,
+      outcome,
+      sessionId: sessionId ?? null,
+      code: code ?? null,
+    });
+    if (known !== true) throw new CommandFailure("turn_unknown", "The core has no such turn.");
+    return {};
+  }
+
+  private push(turns: readonly RoomDelivery[]): void {
+    if (this.stopped) return;
+    for (let at = 0; at < turns.length; at += PUSHED_AT_ONCE)
+      this.write(
+        JSON.stringify({ kind: "core.turns", deliveries: turns.slice(at, at + PUSHED_AT_ONCE) }),
+      );
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.watch?.stop();
+    this.watch = null;
+  }
+}

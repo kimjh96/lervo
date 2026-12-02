@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use lervo_session_core::ports::{CallSink, CoreCall, RoomDelivery};
+use lervo_session_core::ports::{CallSink, CoreCall, RoomDelivery, RunningTurns};
 
 use crate::changes::Changes;
 
@@ -20,6 +20,8 @@ pub(crate) struct Unasked {
 pub(crate) struct Calls {
     /// Set once, by the session host.
     sink: OnceLock<CallSink>,
+    /// What tells which turns run, set with the sink.
+    running: OnceLock<RunningTurns>,
     watched: Mutex<Watched>,
 }
 
@@ -28,12 +30,34 @@ pub(crate) struct Calls {
 struct Watched {
     asked: Option<u64>,
     armed: bool,
+    /// Whether any process ever agreed.
+    ever: bool,
 }
 
 impl Calls {
     /// Sends calls to `sink` from now on. Only the first sink is kept.
-    pub(crate) fn listen(&self, sink: CallSink) {
+    pub(crate) fn listen(&self, sink: CallSink, running: RunningTurns) {
+        let _ = self.running.set(running);
         let _ = self.sink.set(sink);
+    }
+
+    /// Every session whose turn runs now.
+    pub(crate) fn running(&self) -> Vec<String> {
+        self.running
+            .get()
+            .map_or_else(Vec::new, |running| running())
+    }
+
+    /// The process that sends turns and takes reports, by its generation.
+    pub(crate) fn armed(&self) -> Option<u64> {
+        let watched = self.watched();
+        watched.asked.filter(|_| watched.armed)
+    }
+
+    /// Whether a process ever sent turns. It stays so while the next one starts, so a turn that
+    /// goes back in between is not kept for an older core's sake.
+    pub(crate) fn ever_armed(&self) -> bool {
+        self.watched().ever
     }
 
     /// Whether to ask the process of `generation` to send its turns: once per process, and only
@@ -43,22 +67,26 @@ impl Calls {
         if self.sink.get().is_none() || watched.asked == Some(generation) {
             return false;
         }
-        *watched = Watched {
-            asked: Some(generation),
-            armed: false,
-        };
+        watched.asked = Some(generation);
+        watched.armed = false;
         true
     }
 
     /// Records whether the process of `generation` sends its turns. A refusal lets its next
     /// advertisement ask again.
     pub(crate) fn answered(&self, generation: u64, armed: bool) {
-        let mut watched = self.watched();
-        if watched.asked == Some(generation) {
-            watched.armed = armed;
-            if !armed {
-                watched.asked = None;
+        let watching = {
+            let mut watched = self.watched();
+            let asked = watched.asked == Some(generation);
+            if asked {
+                watched.armed = armed;
+                watched.ever |= armed;
+                watched.asked = watched.asked.filter(|_| armed);
             }
+            asked && armed
+        };
+        if watching {
+            self.call(CoreCall::Watching);
         }
     }
 
@@ -79,7 +107,8 @@ impl Calls {
             let mut watched = self.watched();
             let lost = watched.asked == Some(generation) && watched.armed;
             if watched.asked == Some(generation) {
-                *watched = Watched::default();
+                watched.asked = None;
+                watched.armed = false;
             }
             lost
         };
@@ -132,7 +161,10 @@ mod tests {
         assert!(!calls.ask(1), "nothing listens yet");
         let seen: Arc<Mutex<Vec<CoreCall>>> = Arc::default();
         let sink = Arc::clone(&seen);
-        calls.listen(Box::new(move |call| sink.lock().unwrap().push(call)));
+        calls.listen(
+            Box::new(move |call| sink.lock().unwrap().push(call)),
+            Box::new(Vec::new),
+        );
         assert!(calls.ask(1));
         assert!(!calls.ask(1), "once per process");
         calls.answered(1, false);
@@ -147,12 +179,17 @@ mod tests {
         calls.ended(2);
         assert_eq!(
             *seen.lock().unwrap(),
-            [CoreCall::Deliver(turn("call_1"))],
+            [CoreCall::Watching, CoreCall::Deliver(turn("call_1"))],
             "a process that never agreed loses nothing"
         );
+        assert_eq!(calls.armed(), None);
+        assert!(calls.ever_armed());
         assert!(calls.ask(3));
         calls.answered(3, true);
         calls.ended(3);
-        assert_eq!(seen.lock().unwrap().last(), Some(&CoreCall::Lost));
+        assert_eq!(
+            seen.lock().unwrap()[2..],
+            [CoreCall::Watching, CoreCall::Lost]
+        );
     }
 }

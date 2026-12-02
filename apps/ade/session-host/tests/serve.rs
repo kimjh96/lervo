@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use lervo_session_core::ports::{
     CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreCall, Decoded, DeliveredTurn,
-    Failure, FailureCode, Launch, ListChange, RoomDelivery, StreamDecoder, TranscriptPage,
+    Failure, FailureCode, Launch, ListChange, RoomDelivery, RunningTurns, StreamDecoder,
+    TranscriptPage, TurnOutcome,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
@@ -36,6 +37,10 @@ use tokio::sync::oneshot;
 struct FakeCore {
     changes: OnceLock<ChangeSink>,
     calls: Arc<OnceLock<CallSink>>,
+    /// What tells this core which turns run.
+    running: Arc<OnceLock<RunningTurns>>,
+    /// Whether this core takes no report, as one that ended.
+    deaf: Arc<std::sync::atomic::AtomicBool>,
     /// How often the host reached this core by itself.
     woken: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -347,6 +352,10 @@ impl StreamDecoder for LineDecoder {
 
     /// Stops a turn with a line the fake provider answers like any other.
     async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
+        // Long enough for a turn to reach the session behind the owner's Stop.
+        if self.id == "dec_ses_call_stop" {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
         Ok((b"stop-turn\n".to_vec(), Vec::new()))
     }
 }
@@ -632,6 +641,9 @@ impl Core for FakeCore {
             "wks_call_stop" => "ses_call_stop",
             "wks_call_end" => "ses_call_end",
             "wks_old_stop" => "ses_old_stop",
+            "wks_call_cut" => "ses_call_cut",
+            "wks_call_back" => "ses_call_back",
+            "wks_call_full" => "ses_call_full",
             _ => "ses_room_arin",
         };
         let script = if matches!(session_id, "ses_call_stop" | "ses_old_stop") {
@@ -675,23 +687,29 @@ impl Core for FakeCore {
         let _ = self.changes.set(sink);
     }
 
-    fn report_calls(&self, sink: CallSink) {
+    fn report_calls(&self, sink: CallSink, running: RunningTurns) {
+        let _ = self.running.set(running);
         let _ = self.calls.set(sink);
+    }
+
+    fn takes_returns(&self) -> bool {
+        true
     }
 
     fn wake(&self) {
         self.woken.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
-    async fn delivery_written(&self, delivery_id: &str, session_id: &str) {
-        let told = format!("written:{delivery_id}:{session_id}");
-        TOLD.lock().unwrap().push(told);
-    }
-
-    async fn delivery_returned(&self, delivery_id: &str, code: &str) {
-        TOLD.lock()
-            .unwrap()
-            .push(format!("returned:{delivery_id}:{code}"));
+    async fn report_turn(&self, delivery_id: &str, outcome: &TurnOutcome) -> bool {
+        if self.deaf.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
+        TOLD.lock().unwrap().push(match outcome {
+            TurnOutcome::Written(session) => format!("written:{delivery_id}:{session}"),
+            TurnOutcome::Returned(code) => format!("returned:{delivery_id}:{code}"),
+            TurnOutcome::Unknown(code) => format!("unknown:{delivery_id}:{code}"),
+        });
+        true
     }
 
     async fn session_exited(
@@ -2436,6 +2454,7 @@ async fn starts_nothing_for_an_agent_the_owner_stopped_until_the_owner_writes() 
     let directory = tempfile::tempdir().unwrap();
     let core = FakeCore::default();
     let calls = Arc::clone(&core.calls);
+    let running = Arc::clone(&core.running);
     let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
     let mut client = Client::connect(&layout).await;
     let session = "ses_call_stop";
@@ -2444,6 +2463,11 @@ async fn starts_nothing_for_an_agent_the_owner_stopped_until_the_owner_writes() 
         told_with("stop_", 1).await,
         ["written:stop_1:ses_call_stop"]
     );
+    assert_eq!(
+        running.get().unwrap()(),
+        [session],
+        "the core can ask what runs"
+    );
     // The second waits behind the running turn when the owner presses Stop.
     let next = |id: &str| call(id, "wks_call_stop", "agt_arin", Some(session));
     says(&calls, next("stop_2")).await;
@@ -2451,10 +2475,14 @@ async fn starts_nothing_for_an_agent_the_owner_stopped_until_the_owner_writes() 
     client
         .send(json!({"kind": "session.interrupt", "requestId": "req_1", "sessionId": session}))
         .await;
-    assert_eq!(
-        told_with("stop_2", 1).await,
-        ["returned:stop_2:owner_stopped"]
-    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    says(&calls, next("stop_7")).await;
+    for id in ["stop_2", "stop_7"] {
+        assert_eq!(
+            told_with(id, 1).await,
+            [format!("returned:{id}:owner_stopped")]
+        );
+    }
     // A turn that was on its way goes back too, after the stopped turn has ended.
     tokio::time::sleep(Duration::from_millis(300)).await;
     says(&calls, next("stop_3")).await;
@@ -2469,17 +2497,52 @@ async fn starts_nothing_for_an_agent_the_owner_stopped_until_the_owner_writes() 
     let items = conversation_of(&mut client, session).await;
     assert_eq!(peers(items), ["peer:Elio:stop_1"]);
 
+    // The stop outlasts the session and the session host.
+    client
+        .send(json!({"kind": "session.stop", "requestId": "req_4", "sessionId": session}))
+        .await;
+    for _ in 0..200 {
+        if EXITS.lock().unwrap().iter().any(|exit| exit.0 == session) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    says(&calls, next("stop_5")).await;
+    assert_eq!(
+        told_with("stop_5", 1).await,
+        ["returned:stop_5:owner_stopped"]
+    );
+    says(&calls, call("stop_6", "wks_call_stop", "agt_arin", None)).await;
+    assert_eq!(
+        told_with("stop_6", 1).await,
+        ["returned:stop_6:owner_stopped"]
+    );
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "application.command", "requestId": "req_3", "command": "room.join", "arguments": {"workspaceId": "wks_call_stop", "agentId": "agt_arin"}}))
+        .await;
+    loop {
+        if let HostMessage::SessionOpenedMessage(_) = client.next_message().await {
+            break;
+        }
+    }
+
     // Once the owner writes there, the next turn starts, and no returned one comes back alone.
     client
         .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": session, "text": "go on"}))
         .await;
-    conversation_with(&mut client, session, 4).await;
+    conversation_with(&mut client, session, 3).await;
     says(&calls, next("stop_4")).await;
     assert_eq!(
         told_with("stop_4", 1).await,
         ["written:stop_4:ses_call_stop"]
     );
-    let items = conversation_with(&mut client, session, 6).await;
+    let items = conversation_with(&mut client, session, 5).await;
     assert_eq!(peers(items), ["peer:Elio:stop_1", "peer:Elio:stop_4"]);
     // Offered again after the owner wrote, the returned one is a turn like any other.
     says(&calls, next("stop_2")).await;
@@ -2542,6 +2605,101 @@ async fn returns_the_turns_a_session_ended_before_writing() {
         told_with("end_2", 1).await,
         ["returned:end_2:session_ended"]
     );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starts_no_turn_twice_after_the_session_host_was_cut_off() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("host");
+    std::fs::create_dir_all(&state).unwrap();
+    // The session host before this one wrote `cut_1` and was cut off while it wrote `cut_2`.
+    std::fs::write(
+        state.join("turns.json"),
+        r#"{"turns":[{"id":"cut_1","session":"ses_call_cut","written":true},{"id":"cut_2","session":"ses_call_cut","written":false}],"stopped":[]}"#,
+    )
+    .unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(state, core).await;
+    // The core that starts offers both before it heard of either.
+    for id in ["cut_1", "cut_2"] {
+        says(&calls, call(id, "wks_call_cut", "agt_arin", None)).await;
+    }
+    says(&calls, CoreCall::Watching).await;
+    let told = told_with("cut_", 2).await;
+    assert!(
+        told.contains(&"written:cut_1:ses_call_cut".to_owned()),
+        "{told:?}"
+    );
+    assert!(
+        told.contains(&"unknown:cut_2:cut_off".to_owned()),
+        "{told:?}"
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(joins_of("wks_call_cut"), 0, "neither was started again");
+    // Once the core heard, nothing is left, and the owner can start the unknown one again.
+    let kept = std::fs::read_to_string(&layout.turns).unwrap();
+    assert_eq!(kept, r#"{"stopped":[],"turns":[]}"#);
+    says(&calls, call("cut_2", "wks_call_cut", "agt_arin", None)).await;
+    for _ in 0..100 {
+        if joins_of("wks_call_cut") == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(joins_of("wks_call_cut"), 1);
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reports_again_to_the_next_core_what_the_last_one_did_not_take() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let (calls, deaf) = (Arc::clone(&core.calls), Arc::clone(&core.deaf));
+    let running = Arc::clone(&core.running);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    deaf.store(true, std::sync::atomic::Ordering::SeqCst);
+    says(&calls, call("back_1", "wks_call_back", "agt_arin", None)).await;
+    let mut client = Client::connect(&layout).await;
+    conversation_with(&mut client, "ses_call_back", 2).await;
+    let kept = std::fs::read_to_string(&layout.turns).unwrap();
+    assert!(kept.contains("back_1") && kept.contains("true"), "{kept}");
+    assert_eq!(told("back_"), Vec::<String>::new());
+    assert_eq!(
+        running.get().unwrap()(),
+        Vec::<String>::new(),
+        "its turn ended"
+    );
+    deaf.store(false, std::sync::atomic::Ordering::SeqCst);
+    says(&calls, CoreCall::Watching).await;
+    assert_eq!(
+        told_with("back_", 1).await,
+        ["written:back_1:ses_call_back"]
+    );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn writes_no_turn_it_could_not_save_first() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().join("host");
+    // A directory where the saved state is written first, so no save succeeds.
+    std::fs::create_dir_all(state.join("turns.tmp")).unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(state, core).await;
+    says(&calls, call("full_1", "wks_call_full", "agt_arin", None)).await;
+    assert_eq!(
+        told_with("full_", 1).await,
+        ["returned:full_1:turn_not_saved"]
+    );
+    let mut client = Client::connect(&layout).await;
+    let items = conversation_of(&mut client, "ses_call_full").await;
+    assert_eq!(items, Vec::<String>::new());
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

@@ -7,12 +7,12 @@ use lervo_session_core::ports::{DeliveredTurn, RoomDelivery, StreamDecoder};
 use lervo_session_stream::StreamProcess;
 
 use super::{Native, Outcome};
-use crate::rooms::RoomWork;
+use crate::rooms::{OWNER_STOPPED, RoomWork};
 
 /// Why a turn reached no provider, as the core hears it (core-link protocol, `delivery.returned`).
-const OWNER_STOPPED: &str = "owner_stopped";
 const SESSION_ENDED: &str = "session_ended";
 const TURN_REFUSED: &str = "turn_refused";
+const TURN_NOT_SAVED: &str = "turn_not_saved";
 
 /// Whether a delivered turn reached the provider.
 pub(super) enum Written {
@@ -42,7 +42,7 @@ impl<D: StreamDecoder> Native<D> {
     /// Sends a turn one of this session's mentions set off to the delivery worker.
     pub(super) fn send_delivery(&self, delivery: RoomDelivery) {
         // The worker outlives every session; a host shutting down drops the turn.
-        let _ = self.deliveries.send(RoomWork::Deliver(delivery));
+        let _ = self.room.work.send(RoomWork::Deliver(delivery));
     }
 
     /// Gives the session the oldest delivered turn once no turn runs. One at a time: the turn it
@@ -56,9 +56,15 @@ impl<D: StreamDecoder> Native<D> {
             };
             if let Written::Yes = self.deliver_turn(process, delivery_id, text).await {
                 // The turn counts as running from now, so a second delivery waits for it.
-                self.in_turn = true;
+                self.set_turn(true);
             }
         }
+    }
+
+    /// Whether the session's turn runs, also for the core when it starts sending turns.
+    pub(super) fn set_turn(&mut self, runs: bool) {
+        self.in_turn = runs;
+        self.room.turns.runs(self.fanout.session().as_str(), runs);
     }
 
     /// Takes a turn delivered to this session. While the owner stopped the agent, it goes back.
@@ -68,7 +74,8 @@ impl<D: StreamDecoder> Native<D> {
         delivery_id: String,
         text: String,
     ) {
-        if self.owner_stopped {
+        let stopped = self.room.turns.is_stopped(self.fanout.session().as_str());
+        if stopped && self.decoder.takes_returns() {
             self.unwritten(delivery_id, OWNER_STOPPED);
             return;
         }
@@ -79,11 +86,18 @@ impl<D: StreamDecoder> Native<D> {
     /// The owner pressed Stop: what waited would start the agent again as soon as its turn ends,
     /// so it goes back, and so does what comes until the owner writes here. A core that takes no
     /// turn back would lose them, so for it they stay.
-    pub(super) fn stop_for_owner(&mut self) {
+    pub(super) async fn stop_for_owner(&mut self) {
         if self.decoder.takes_returns() {
-            self.owner_stopped = true;
             self.return_waiting(OWNER_STOPPED);
         }
+        let session = self.fanout.session().as_str();
+        self.room.turns.stopped(session, true).await;
+    }
+
+    /// The owner wrote here, so the agent may go on.
+    pub(super) async fn go_on_for_owner(&mut self) {
+        let session = self.fanout.session().as_str();
+        self.room.turns.stopped(session, false).await;
     }
 
     /// Writes a delivered turn to the provider, or keeps it first in line when the core did not
@@ -98,12 +112,23 @@ impl<D: StreamDecoder> Native<D> {
         match self.decoder.send_delivery(&text, &delivery_id).await {
             DeliveredTurn::Encoded(bytes, decoded) => {
                 self.outage = Outage::default();
+                // Saved before it is written, so a session host cut off in between does not start
+                // the turn twice (core link, "Turns the core starts").
+                let session = self.fanout.session().as_str().to_owned();
+                let saves = self.decoder.takes_returns();
+                if saves && !self.room.turns.begin(&delivery_id, &session).await {
+                    self.unwritten(delivery_id, TURN_NOT_SAVED);
+                    return Written::No;
+                }
                 if process.input(&bytes).await.is_err() {
                     self.unwritten(delivery_id, SESSION_ENDED);
                     return Written::No;
                 }
+                if saves {
+                    self.room.turns.wrote(&delivery_id, &session).await;
+                }
                 self.apply(decoded);
-                self.written(delivery_id);
+                self.written(delivery_id, session);
                 Written::Yes
             }
             DeliveredTurn::Unanswered(shown) => {
@@ -134,7 +159,8 @@ impl<D: StreamDecoder> Native<D> {
         let session = self.fanout.session().as_str().to_owned();
         // The worker outlives every session; a host shutting down drops the report.
         let _ = self
-            .deliveries
+            .room
+            .work
             .send(RoomWork::FirstTurn { session, outcome });
     }
 
@@ -144,14 +170,14 @@ impl<D: StreamDecoder> Native<D> {
         let code = code.to_owned();
         // The worker outlives every session; a host shutting down drops the note.
         let _ = self
-            .deliveries
+            .room
+            .work
             .send(RoomWork::Unwritten { delivery_id, code });
     }
 
     /// Tells the delivery worker that the provider has the turn.
-    fn written(&self, delivery_id: String) {
-        let session = self.fanout.session().as_str().to_owned();
-        let _ = self.deliveries.send(RoomWork::Written {
+    fn written(&self, delivery_id: String, session: String) {
+        let _ = self.room.work.send(RoomWork::Written {
             delivery_id,
             session,
         });

@@ -15,10 +15,11 @@ use crate::claims::Claims;
 use crate::connection;
 use crate::core_errors;
 use crate::diagnostics::{Diagnostics, Field, LOG_FILE_BYTES};
-use crate::host::Host;
+use crate::host::{Host, Kept};
 use crate::reports;
 use crate::resident;
 use crate::rooms::RoomWork;
+use crate::turns::Turns;
 use lervo_session_core::ports::Core;
 use lervo_session_transport::paths::Layout;
 
@@ -79,14 +80,24 @@ pub async fn run<C: Core>(
         layout.core_errors.clone(),
         core_errors::LOG_FILE_BYTES,
     ));
+    let turns = layout.turns.clone();
+    let (turns, unreadable) = tokio::task::spawn_blocking(move || Turns::open(turns))
+        .await
+        .map_err(std::io::Error::other)?;
+    if unreadable {
+        diagnostics.record("turns.unreadable", &[]);
+    }
     let host = Arc::new(Host::new(
         core,
         codec,
         connection_token,
         identity,
-        layout.indexes.clone(),
         diagnostics.clone(),
-        claims,
+        Kept {
+            indexes: layout.indexes.clone(),
+            claims,
+            turns,
+        },
     ));
     // Before any request, so the first resident process is asked to watch.
     let watch = host.watch.clone();
@@ -94,10 +105,17 @@ pub async fn run<C: Core>(
         .report_changes(Box::new(move |change| watch.lists(change)));
     // Likewise for the turns it sends, and then the core is reached, so work goes on after a
     // restart with no window open.
-    let deliveries = host.deliveries.clone();
-    host.core.report_calls(Box::new(move |call| {
-        let _ = deliveries.send(RoomWork::Call(call));
-    }));
+    let work = host.room.work.clone();
+    let running = Arc::downgrade(&host);
+    host.core.report_calls(
+        Box::new(move |call| {
+            let _ = work.send(RoomWork::Call(call));
+        }),
+        Box::new(move || {
+            let host = running.upgrade();
+            host.map_or_else(Vec::new, |host| host.running_turns())
+        }),
+    );
     host.core.wake();
     if let Some(delivered) = host.take_deliveries() {
         tokio::spawn(Arc::clone(&host).deliver_all(delivered));

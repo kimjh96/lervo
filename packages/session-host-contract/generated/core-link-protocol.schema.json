@@ -131,16 +131,10 @@
           "$ref": "#/$defs/ChangesWatchRequest"
         },
         {
-          "$ref": "#/$defs/DeliveriesWatchRequest"
+          "$ref": "#/$defs/TurnsWatchRequest"
         },
         {
-          "$ref": "#/$defs/DeliveryWrittenRequest"
-        },
-        {
-          "$ref": "#/$defs/DeliveryReturnedRequest"
-        },
-        {
-          "$ref": "#/$defs/SessionStoppedRequest"
+          "$ref": "#/$defs/TurnsReportRequest"
         },
         {
           "$ref": "#/$defs/DecoderOpenRequest"
@@ -181,7 +175,7 @@
           "$ref": "#/$defs/CoreChangedMessage"
         },
         {
-          "$ref": "#/$defs/CoreDeliveriesMessage"
+          "$ref": "#/$defs/CoreTurnsMessage"
         }
       ]
     },
@@ -2126,42 +2120,51 @@
         }
       }
     },
-    "DeliveriesWatchRequest": {
-      "title": "DeliveriesWatchRequest",
+    "TurnsWatchRequest": {
+      "title": "TurnsWatchRequest",
       "type": "object",
       "additionalProperties": false,
       "required": [
         "kind",
-        "id"
+        "id",
+        "running"
       ],
       "properties": {
         "kind": {
           "type": "string",
           "enum": [
-            "deliveries.watch"
+            "turns.watch"
           ]
         },
         "id": {
           "type": "integer",
           "minimum": 1
+        },
+        "running": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
         }
       }
     },
-    "DeliveryWrittenRequest": {
-      "title": "DeliveryWrittenRequest",
+    "TurnsReportRequest": {
+      "title": "TurnsReportRequest",
       "type": "object",
       "additionalProperties": false,
       "required": [
         "kind",
         "id",
         "deliveryId",
-        "sessionId"
+        "outcome"
       ],
       "properties": {
         "kind": {
           "type": "string",
           "enum": [
-            "delivery.written"
+            "turns.report"
           ]
         },
         "id": {
@@ -2170,63 +2173,21 @@
         },
         "deliveryId": {
           "$ref": "#/$defs/Identifier"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "written",
+            "returned",
+            "unknown"
+          ]
         },
         "sessionId": {
-          "$ref": "#/$defs/Identifier"
-        }
-      }
-    },
-    "DeliveryReturnedRequest": {
-      "title": "DeliveryReturnedRequest",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "kind",
-        "id",
-        "deliveryId",
-        "code"
-      ],
-      "properties": {
-        "kind": {
-          "type": "string",
-          "enum": [
-            "delivery.returned"
-          ]
-        },
-        "id": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "deliveryId": {
           "$ref": "#/$defs/Identifier"
         },
         "code": {
-          "$ref": "#/$defs/Code"
-        }
-      }
-    },
-    "SessionStoppedRequest": {
-      "title": "SessionStoppedRequest",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "kind",
-        "id",
-        "sessionId"
-      ],
-      "properties": {
-        "kind": {
           "type": "string",
-          "enum": [
-            "session.stopped"
-          ]
-        },
-        "id": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "sessionId": {
-          "$ref": "#/$defs/Identifier"
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
         }
       }
     },
@@ -2748,8 +2709,8 @@
         }
       }
     },
-    "CoreDeliveriesMessage": {
-      "title": "CoreDeliveriesMessage",
+    "CoreTurnsMessage": {
+      "title": "CoreTurnsMessage",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -2760,7 +2721,7 @@
         "kind": {
           "type": "string",
           "enum": [
-            "core.deliveries"
+            "core.turns"
           ]
         },
         "deliveries": {

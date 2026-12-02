@@ -6,9 +6,7 @@
 #![cfg(unix)]
 
 use lervo_core_link::CoreLink;
-use lervo_session_core::ports::{
-    ConversationMode, Core, CoreCall, Launch, RoomDelivery, StreamDecoder,
-};
+use lervo_session_core::ports::{Core, CoreCall, RoomDelivery, TurnOutcome};
 use serde_json::{Map, Value};
 
 /// The stand-in of `release` that collects the requests it receives in `reports`.
@@ -28,9 +26,12 @@ fn none() -> Map<String, Value> {
 /// What `core` says about delivered turns from now on.
 fn calls(core: &CoreLink) -> tokio::sync::mpsc::UnboundedReceiver<CoreCall> {
     let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-    core.report_calls(Box::new(move |call| {
-        let _ = sender.send(call);
-    }));
+    core.report_calls(
+        Box::new(move |call| {
+            let _ = sender.send(call);
+        }),
+        Box::new(|| vec!["ses_b".to_owned(), "ses_a".to_owned()]),
+    );
     receiver
 }
 
@@ -85,67 +86,81 @@ async fn starts_the_core_by_itself_and_passes_on_the_turns_it_sends() {
     let mut seen = calls(&core);
     // No window, no session, and no command: the session host only says that it serves.
     core.wake();
-    let seen = next_calls(&mut seen, 2).await;
-    assert!(seen.contains(&CoreCall::Reached), "{seen:?}");
-    assert!(seen.contains(&pushed()), "{seen:?}");
-    core.command("workspace.list", none()).await.unwrap();
-    assert_eq!(
-        collected(&reports, "deliveries.watch").len(),
-        1,
-        "once per process"
-    );
-    let _ = std::fs::remove_file(&reports);
-}
-
-#[tokio::test]
-async fn asks_a_core_that_takes_no_calls_for_none_and_reports_nothing_to_it() {
-    let reports = scratch("older");
-    let core = reporting("current", &reports);
-    let mut seen = calls(&core);
-    core.command("workspace.list", none()).await.unwrap();
-    core.delivery_written("dlv_1", "ses_1").await;
-    core.delivery_returned("dlv_2", "owner_stopped").await;
-    core.owner_stopped("ses_1").await;
-    assert!(!core.takes_returns());
-    // It still says that the core answers, for the turns an earlier outage left waiting.
-    assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Reached]);
-    for kind in [
-        "deliveries.watch",
-        "delivery.written",
-        "delivery.returned",
-        "session.stopped",
-    ] {
-        assert_eq!(collected(&reports, kind), Vec::<String>::new(), "{kind}");
+    let seen = next_calls(&mut seen, 3).await;
+    for call in [CoreCall::Reached, CoreCall::Watching, pushed()] {
+        assert!(seen.contains(&call), "{seen:?}");
     }
     core.command("workspace.list", none()).await.unwrap();
+    let asked = collected(&reports, "turns.watch");
+    assert_eq!(asked.len(), 1, "once per process");
+    assert!(
+        asked[0].contains(r#""running":["ses_a","ses_b"]"#),
+        "{asked:?}"
+    );
     let _ = std::fs::remove_file(&reports);
 }
 
 #[tokio::test]
-async fn reports_what_became_of_each_turn_and_the_owners_stop() {
+async fn asks_a_core_that_starts_no_turns_for_none_and_reports_nothing_to_it() {
+    for release in ["current", "uncalling"] {
+        let reports = scratch(release);
+        let core = reporting(release, &reports);
+        let mut seen = calls(&core);
+        core.command("workspace.list", none()).await.unwrap();
+        // It still says that the core answers, for the turns an earlier outage left waiting.
+        assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Reached]);
+        // A core that advertises turns and refuses the watch has answered by now.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let asked = collected(&reports, "turns.watch").len();
+        assert_eq!(asked, usize::from(release == "uncalling"));
+        let written = TurnOutcome::Written("ses_1".to_owned());
+        assert!(!core.report_turn("wrk_1", &written).await, "{release}");
+        assert!(
+            !core.takes_returns(),
+            "{release} would lose a turn it got back"
+        );
+        assert_eq!(collected(&reports, "turns.report"), Vec::<String>::new());
+        core.command("workspace.list", none()).await.unwrap();
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn reports_what_became_of_each_turn() {
     let reports = scratch("reports");
     let core = reporting("calling", &reports);
-    let _seen = calls(&core);
+    let mut seen = calls(&core);
     core.command("workspace.list", none()).await.unwrap();
+    next_calls(&mut seen, 3).await;
     assert!(core.takes_returns());
-    core.delivery_written("dlv_1", "ses_1").await;
-    core.delivery_returned("dlv_2", "session_ended").await;
-    core.owner_stopped("ses_1").await;
-    let written = collected(&reports, "delivery.written");
-    assert!(
-        written[0].contains("\"deliveryId\":\"dlv_1\""),
-        "{written:?}"
-    );
-    assert!(
-        written[0].contains("\"sessionId\":\"ses_1\""),
-        "{written:?}"
-    );
-    let returned = collected(&reports, "delivery.returned");
-    assert!(
-        returned[0].contains("\"code\":\"session_ended\""),
-        "{returned:?}"
-    );
-    assert_eq!(collected(&reports, "session.stopped").len(), 1);
+    for (id, outcome) in [
+        ("wrk_1", TurnOutcome::Written("ses_1".to_owned())),
+        ("wrk_2", TurnOutcome::Returned("session_ended".to_owned())),
+        ("wrk_3", TurnOutcome::Unknown("cut_off".to_owned())),
+    ] {
+        assert!(core.report_turn(id, &outcome).await);
+    }
+    let told = collected(&reports, "turns.report");
+    for (line, expected) in told.iter().zip([
+        [
+            r#""deliveryId":"wrk_1""#,
+            r#""outcome":"written""#,
+            r#""sessionId":"ses_1""#,
+        ],
+        [
+            r#""deliveryId":"wrk_2""#,
+            r#""outcome":"returned""#,
+            r#""code":"session_ended""#,
+        ],
+        [
+            r#""deliveryId":"wrk_3""#,
+            r#""outcome":"unknown""#,
+            r#""code":"cut_off""#,
+        ],
+    ]) {
+        assert!(expected.iter().all(|part| line.contains(part)), "{line}");
+    }
+    assert_eq!(told.len(), 3);
     let _ = std::fs::remove_file(&reports);
 }
 
@@ -161,46 +176,16 @@ async fn starts_the_core_again_by_itself_after_it_ended() {
     let core = CoreLink::new(program, arguments.to_vec()).unwrap();
     let mut seen = calls(&core);
     core.wake();
-    assert_eq!(next_calls(&mut seen, 2).await.len(), 2);
+    assert_eq!(next_calls(&mut seen, 3).await.len(), 3);
     // The process ends. Nothing asks the core for anything after that.
     let crash = Map::from_iter([("instruction".to_owned(), Value::from("crash"))]);
     assert!(core.command("workspace.start", crash).await.is_err());
     assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Lost]);
     core.wake();
-    let again = next_calls(&mut seen, 2).await;
+    let again = next_calls(&mut seen, 3).await;
     assert!(again.contains(&pushed()), "{again:?}");
-    assert_eq!(collected(&reports, "deliveries.watch").len(), 2);
+    assert_eq!(collected(&reports, "turns.watch").len(), 2);
     for path in [reports, starts] {
         let _ = std::fs::remove_file(path);
     }
-}
-
-#[tokio::test]
-async fn says_that_the_owner_stopped_an_agent_without_a_turn_before_the_owners_next_message() {
-    let reports = scratch("stopped");
-    let core = reporting("calling", &reports);
-    let _seen = calls(&core);
-    core.command("workspace.list", none()).await.unwrap();
-    let mut decoder = core.decoder(&Launch {
-        session_id: "ses_stopped".to_owned(),
-        workspace_id: "wsp_1".to_owned(),
-        mode: ConversationMode::Native,
-        program: "/opt/claude".to_owned(),
-        arguments: Vec::new(),
-        environment: Vec::new(),
-        working_directory: std::env::temp_dir(),
-        provider: "claude".to_owned(),
-        initial_input: None,
-        initial_images: Vec::new(),
-        environment_remove: Vec::new(),
-        transcript: false,
-    });
-    let (bytes, _) = decoder.interrupt().await.unwrap();
-    assert!(bytes.is_empty(), "no turn runs");
-    decoder.send("go on").await;
-    let lines = std::fs::read_to_string(&reports).unwrap();
-    let stopped = lines.find("\"kind\":\"session.stopped\"");
-    assert!(lines.contains("ses_stopped"));
-    assert!(stopped.is_some() && stopped < lines.find("\"kind\":\"decoder.send\""));
-    let _ = std::fs::remove_file(&reports);
 }

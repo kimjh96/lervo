@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
 
-pub use crate::deliveries::{CallSink, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery};
+pub use crate::deliveries::{
+    CallSink, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery, RunningTurns, TurnOutcome,
+};
 use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;
 use crate::transcript::Input;
@@ -325,31 +327,28 @@ pub trait Core: Send + Sync + 'static {
     /// unseen. A core that watches nothing never calls it.
     fn report_changes(&self, _sink: ChangeSink) {}
 
-    /// Takes the place to send the turns that start while no session writes. A core that sends
-    /// none never calls it.
-    fn report_calls(&self, _sink: CallSink) {}
+    /// Takes the place to send the turns that start while no session writes, and what tells
+    /// which turns run. A core that sends none never calls either.
+    fn report_calls(&self, _sink: CallSink, _running: RunningTurns) {}
 
     /// Reaches the core without a request to make, so work it holds starts again after a restart
     /// even while no window is open.
     fn wake(&self) {}
 
-    /// Reports that a delivered turn reached its provider, in `session_id`.
-    fn delivery_written(
+    /// Reports what became of a delivered turn. False when the core did not take the report, so
+    /// it is made again once the core watches.
+    fn report_turn(
         &self,
         _delivery_id: &str,
-        _session_id: &str,
-    ) -> impl Future<Output = ()> + Send {
-        async {}
+        _outcome: &TurnOutcome,
+    ) -> impl Future<Output = bool> + Send {
+        async { true }
     }
 
-    /// Reports that a delivered turn reached no provider, and why. A core that takes no turn
-    /// back ignores it.
-    fn delivery_returned(
-        &self,
-        _delivery_id: &str,
-        _code: &str,
-    ) -> impl Future<Output = ()> + Send {
-        async {}
+    /// Whether the core takes back a delivered turn that reached no provider. One that does not
+    /// would lose it.
+    fn takes_returns(&self) -> bool {
+        false
     }
 }
 

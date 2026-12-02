@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::{
-    Decoded, DeliveredTurn, Failure, FailureCode, SentImage, StreamDecoder,
+    Core, Decoded, DeliveredTurn, Failure, FailureCode, SentImage, StreamDecoder,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_protocol::core_link::CoreLinkResponse;
@@ -182,7 +182,7 @@ impl LinkDecoder {
                 CoreLinkResponse::CoreResultResponse(_)
                 | CoreLinkResponse::TranscriptPageResponse(_)
                 | CoreLinkResponse::CoreChangedMessage(_)
-                | CoreLinkResponse::CoreDeliveriesMessage(_) => {
+                | CoreLinkResponse::CoreTurnsMessage(_) => {
                     return Err(Failure::new(FailureCode::ApplicationFailed));
                 }
             }
@@ -288,18 +288,12 @@ impl StreamDecoder for LinkDecoder {
     /// that process advertised `decoder.interrupt`. A decoder never opened has run no turn, so
     /// there is nothing to stop. During a turn this decoder holds its process, which knows it
     /// even when a newer one became current.
-    ///
-    /// The core also hears that the owner stopped the agent, with or without a turn to stop. The
-    /// answer waits for that, at most `CLOSE_DEADLINE`, so the owner's next message, which lets
-    /// the agent go on, reaches the core after it.
     async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        let stopped = self.stop_turn().await;
-        self.core.owner_stopped(&self.session_id).await;
-        stopped
+        self.stop_turn().await
     }
 
     fn takes_returns(&self) -> bool {
-        self.core.takes_returns()
+        Core::takes_returns(&self.core)
     }
 
     /// Asks the resident process that decoded the question for the bytes that answer it, when

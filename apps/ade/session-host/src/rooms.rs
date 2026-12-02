@@ -2,13 +2,12 @@
 //! host"): a native session's mention reaches the mentioned agent's session, which joins the
 //! conversation first when it has none.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use lervo_session_core::ports::{
     CommandOutcome, ConversationMode, Core, CoreCall, Launch, RUNNING_SESSIONS, RoomDelivery,
+    TurnOutcome,
 };
-use lervo_session_core::transcript::NoticeValue;
 use lervo_session_protocol::{HostMessage, Identifier};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
@@ -19,20 +18,26 @@ use crate::lifecycle::Role;
 use crate::messages;
 use crate::native::Outcome;
 use crate::session::{Command, SessionHandle};
+use crate::turns::{Entry, Turns};
 
+mod failures;
 mod performed;
 mod reports;
 mod starts;
 
 use performed::Performed;
-use reports::{Reports, TurnReport};
-use starts::{StartFailure, Starts};
-
-/// The room line's `stage` for an agent whose session failed at start.
-const STAGE_START: &str = "start";
+use reports::Reports;
+use starts::Starts;
 
 /// Running sessions a `room.join` names, the newest first.
 const NAMED_RUNNING_SESSIONS: usize = 256;
+
+/// What a native session holds of its host's delivery worker and turns.
+#[derive(Clone)]
+pub(crate) struct Room {
+    pub(crate) work: mpsc::UnboundedSender<RoomWork>,
+    pub(crate) turns: Arc<Turns>,
+}
 
 /// What a native session, or the core itself, sends the delivery worker.
 pub(crate) enum RoomWork {
@@ -49,8 +54,24 @@ pub(crate) enum RoomWork {
     /// it, the session ended first, or the write failed. The worker forgets it, so it is
     /// performed when it is offered again.
     Unwritten { delivery_id: String, code: String },
+    /// The core heard that nobody can tell whether a turn was written, so it may offer it anew.
+    Settled(String),
     /// How the first finished turn of a session's run went, by session.
     FirstTurn { session: String, outcome: Outcome },
+}
+
+/// Why a turn goes back while the owner stopped its agent.
+pub(crate) const OWNER_STOPPED: &str = "owner_stopped";
+/// Why nobody can tell whether a turn was written: the session host ended in between.
+const CUT_OFF: &str = "cut_off";
+
+/// What the core hears of a turn it may not have heard about.
+fn outcome_of(entry: &Entry) -> TurnOutcome {
+    if entry.cut_off() {
+        TurnOutcome::Unknown(CUT_OFF.to_owned())
+    } else {
+        TurnOutcome::Written(entry.session.clone())
+    }
 }
 
 /// Gives the delivered turn to the session. False when the session cannot take it: its actor is
@@ -74,7 +95,10 @@ impl<C: Core> Host<C> {
     ) {
         let mut performed = Performed::default();
         let mut starts = Starts::default();
-        let reports = Reports::new(Arc::clone(&self.core));
+        let reports = Reports::new(Arc::clone(&self.core), self.room.clone());
+        for left in self.room.turns.unheard() {
+            performed.left(&left);
+        }
         while let Some(work) = delivered.recv().await {
             let delivery = match work {
                 RoomWork::Deliver(delivery) | RoomWork::Call(CoreCall::Deliver(delivery)) => {
@@ -82,6 +106,12 @@ impl<C: Core> Host<C> {
                 }
                 RoomWork::Call(CoreCall::Reached) => {
                     self.core_reached().await;
+                    continue;
+                }
+                RoomWork::Call(CoreCall::Watching) => {
+                    for unheard in self.room.turns.unheard() {
+                        reports.send(unheard.delivery.clone(), outcome_of(&unheard));
+                    }
                     continue;
                 }
                 RoomWork::Call(CoreCall::Lost) => {
@@ -93,12 +123,16 @@ impl<C: Core> Host<C> {
                     session,
                 } => {
                     performed.wrote(&delivery_id, &session);
-                    reports.send(TurnReport::Written(delivery_id, session));
+                    reports.send(delivery_id, TurnOutcome::Written(session));
                     continue;
                 }
                 RoomWork::Unwritten { delivery_id, code } => {
                     performed.forget(&delivery_id);
-                    reports.send(TurnReport::Returned(delivery_id, code));
+                    reports.send(delivery_id, TurnOutcome::Returned(code));
+                    continue;
+                }
+                RoomWork::Settled(delivery_id) => {
+                    performed.forget(&delivery_id);
                     continue;
                 }
                 RoomWork::FirstTurn { session, outcome } => {
@@ -111,10 +145,9 @@ impl<C: Core> Host<C> {
                     "room.delivery_repeated",
                     &[("delivery", Field::Code(&delivery.delivery_id))],
                 );
-                // The core that offers it again did not hear that it was written.
-                if let Some(session) = performed.writer(&delivery.delivery_id) {
-                    let session = session.to_owned();
-                    reports.send(TurnReport::Written(delivery.delivery_id, session));
+                // The core that offers it again did not hear what became of it.
+                if let Some(outcome) = performed.outcome(&delivery.delivery_id) {
+                    reports.send(delivery.delivery_id, outcome);
                 }
                 continue;
             }
@@ -125,10 +158,27 @@ impl<C: Core> Host<C> {
                 }
                 Err(code) => {
                     self.report_failed(&delivery, code.clone()).await;
-                    reports.send(TurnReport::Returned(delivery.delivery_id, code));
+                    reports.send(delivery.delivery_id, TurnOutcome::Returned(code));
                 }
             }
         }
+    }
+
+    /// Every session whose turn runs now. A terminal session does not say, so each that runs
+    /// counts.
+    pub(crate) fn running_turns(&self) -> Vec<String> {
+        let mut running = self.room.turns.running();
+        let registry = self.registry();
+        let terminal =
+            |handle: &&SessionHandle| handle.mode == ConversationMode::Cli && handle.is_running();
+        for (session, _) in registry
+            .sessions
+            .iter()
+            .filter(|(_, handle)| terminal(handle))
+        {
+            running.push(session.as_str().to_owned());
+        }
+        running
     }
 
     /// Tells every running session that the core answers.
@@ -222,6 +272,9 @@ impl<C: Core> Host<C> {
     /// answers the session that took it. A delivery that fails answers the code that names the
     /// cause best.
     async fn deliver(&self, delivery: &RoomDelivery) -> Result<String, String> {
+        if let Some(session) = delivery.session_id.as_deref() {
+            self.refuse_stopped(session)?;
+        }
         // A named session that ends before it takes the turn joins again below.
         if let Some(session) = delivery.session_id.as_deref()
             && let Some(handle) = self.running_session(session)
@@ -253,6 +306,7 @@ impl<C: Core> Host<C> {
                     .unwrap_or_else(unavailable));
             }
         };
+        self.refuse_stopped(&launch.session_id)?;
         // A new session starts from the delivered turn; a resumed one receives it.
         let initial = launch
             .initial_input
@@ -300,58 +354,12 @@ impl<C: Core> Host<C> {
         Ok(launch.session_id)
     }
 
-    /// Records a delivery that failed and shows it as a line in the session whose mention set it
-    /// off.
-    async fn report_failed(&self, delivery: &RoomDelivery, code: String) {
-        self.diagnostics
-            .record("room.delivery_failed", &[("code", Field::Code(&code))]);
-        let source = delivery
-            .source_session_id
-            .as_deref()
-            .and_then(|id| self.running_session(id));
-        if let Some(source) = source {
-            let parameters = BTreeMap::from([("code".to_owned(), NoticeValue::Text(code))]);
-            source
-                .send(Command::Notice {
-                    code: "room_delivery_failed".to_owned(),
-                    parameters,
-                })
-                .await;
+    /// Refuses a turn for a session the owner stopped, which would start its agent again. A core
+    /// that takes no turn back would lose it.
+    fn refuse_stopped(&self, session: &str) -> Result<(), String> {
+        if self.core.takes_returns() && self.room.turns.is_stopped(session) {
+            return Err(OWNER_STOPPED.to_owned());
         }
-    }
-
-    /// Shows an agent's session that failed at start as one `room_delivery_failed` line in the
-    /// session whose mention set off its first turn, with the agent, the provider's reason as
-    /// `code`, and the failures in a row. An interface that knows no `stage` shows the code as any
-    /// failed delivery's.
-    async fn report_start_failed(&self, failure: &StartFailure, reason: String) {
-        let source = failure
-            .source_session_id
-            .as_deref()
-            .and_then(|id| self.running_session(id));
-        let Some(source) = source else {
-            return;
-        };
-        let parameters = BTreeMap::from([
-            ("code".to_owned(), NoticeValue::Text(reason)),
-            (
-                "stage".to_owned(),
-                NoticeValue::Text(STAGE_START.to_owned()),
-            ),
-            (
-                "agentId".to_owned(),
-                NoticeValue::Text(failure.agent_id.clone()),
-            ),
-            (
-                "attempts".to_owned(),
-                NoticeValue::Integer(i64::from(failure.attempts)),
-            ),
-        ]);
-        source
-            .send(Command::Notice {
-                code: "room_delivery_failed".to_owned(),
-                parameters,
-            })
-            .await;
+        Ok(())
     }
 }

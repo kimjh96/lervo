@@ -3,17 +3,22 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use lervo_session_core::ports::TurnOutcome;
+
+use super::outcome_of;
+use crate::turns::Entry;
+
 /// Performed deliveries the worker remembers, the oldest forgotten first.
 const REMEMBERED_DELIVERIES: usize = 1024;
 
-/// The deliveries a session took, by `deliveryId`, with the session that wrote each. The core cannot always tell whether the
+/// The deliveries a session took, by `deliveryId`, with what became of each. The core cannot always tell whether the
 /// session host read a delivery, so it may offer one again; the agent still gets the turn once.
 /// A delivery no session took, or one its session reports as unwritten, is not remembered. The
 /// memory lasts as long as the session host runs.
 #[derive(Default)]
 pub(super) struct Performed {
     order: VecDeque<String>,
-    known: HashMap<String, Option<String>>,
+    known: HashMap<String, Option<TurnOutcome>>,
 }
 
 impl Performed {
@@ -21,15 +26,23 @@ impl Performed {
         self.known.contains_key(delivery_id)
     }
 
-    /// The session that wrote the delivery's turn; none while it waits.
-    pub(super) fn writer(&self, delivery_id: &str) -> Option<&str> {
-        self.known.get(delivery_id)?.as_deref()
+    /// What became of the delivery's turn; none while it waits.
+    pub(super) fn outcome(&self, delivery_id: &str) -> Option<TurnOutcome> {
+        self.known.get(delivery_id)?.clone()
     }
 
     pub(super) fn wrote(&mut self, delivery_id: &str, session: &str) {
+        self.ended(delivery_id, TurnOutcome::Written(session.to_owned()));
+    }
+
+    /// Takes over a turn an earlier session host left.
+    pub(super) fn left(&mut self, entry: &Entry) {
+        self.ended(&entry.delivery, outcome_of(entry));
+    }
+
+    fn ended(&mut self, delivery_id: &str, outcome: TurnOutcome) {
         self.remember(delivery_id);
-        let writer = Some(session.to_owned());
-        self.known.insert(delivery_id.to_owned(), writer);
+        self.known.insert(delivery_id.to_owned(), Some(outcome));
     }
 
     pub(super) fn remember(&mut self, delivery_id: &str) {
@@ -54,6 +67,8 @@ impl Performed {
 
 #[cfg(test)]
 mod tests {
+    use lervo_session_core::ports::TurnOutcome;
+
     use super::{Performed, REMEMBERED_DELIVERIES};
 
     #[test]
@@ -74,10 +89,11 @@ mod tests {
     fn knows_which_session_wrote_a_turn_and_none_for_one_that_waits() {
         let mut performed = Performed::default();
         performed.remember("call_1");
-        assert_eq!(performed.writer("call_1"), None);
+        assert_eq!(performed.outcome("call_1"), None);
         performed.wrote("call_1", "ses_arin");
         performed.remember("call_1");
-        assert_eq!(performed.writer("call_1"), Some("ses_arin"));
+        let written = TurnOutcome::Written("ses_arin".to_owned());
+        assert_eq!(performed.outcome("call_1"), Some(written));
         assert_eq!(performed.order.len(), 1);
     }
 

@@ -232,7 +232,7 @@ async fn read(
                     .heard(generation, events::list_change(changed));
                 continue;
             }
-            CoreLinkResponse::CoreDeliveriesMessage(message) => {
+            CoreLinkResponse::CoreTurnsMessage(message) => {
                 let deliveries = message.deliveries.into_iter().map(events::room_delivery);
                 unasked.calls.heard(generation, deliveries.collect());
                 continue;
