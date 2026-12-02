@@ -62,27 +62,22 @@ export function agentParties(ledger: WorkLedger, agentId: string): WorkAgent[] {
 }
 
 /**
- * Removes several parties in one move. Who leads goes first, so nothing is left to a lead that is
- * removed in the same move: its records, and everyone's whose requester is gone, go to the owner.
+ * Removes several parties in one move. Each is judged as the ones before it left the ledger, so
+ * what a removed party would have inherited goes on from it in the same move.
  */
 export function retireParties(
   ledger: WorkLedger,
   parties: readonly { readonly party: WorkAgent; readonly lead: WorkAgent }[],
 ): WorkMove {
-  const ordered = [...parties].sort(
-    (left, right) =>
-      Number(partyKey(left.party) !== partyKey(left.lead)) -
-      Number(partyKey(right.party) !== partyKey(right.lead)),
-  );
   const events: WorkLedgerEvent[] = [];
   let current = ledger;
-  for (const input of ordered) {
+  for (const input of parties) {
     const move = retireParty(current, input);
     if (!move.ok) return move;
     events.push(...move.events);
     current = foldWorkLedger(move.events, current);
   }
-  return { ok: true, itemId: ordered[0]?.party.workspaceId ?? "", events };
+  return { ok: true, itemId: parties[0]?.party.workspaceId ?? "", events };
 }
 
 async function withStorage<T>(root: string, use: (storage: ProjectStorage) => T): Promise<T> {

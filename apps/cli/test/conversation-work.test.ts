@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import {
   assignWork,
   finishWork,
+  foldWorkLedger,
   ownerWrote,
   type WorkAgent,
   type WorkLedger,
@@ -21,7 +22,7 @@ import {
   conversationCleanupReportPath,
 } from "../src/conversation-cleanup-report.js";
 import { noteFinishedConversations } from "../src/conversation-finished.js";
-import { conversationWorkFinished, readWork } from "../src/conversation-work.js";
+import { conversationWorkFinished, readWork, retireParties } from "../src/conversation-work.js";
 import {
   hostedConversationProfilesPath,
   readHostedConversationProfiles,
@@ -317,6 +318,43 @@ describe("where work goes when its conversation or agent goes (ADR-0700)", () =>
     expect(conversationWorkFinished(ledger, SUB)).toBe(false);
     // Nothing is given to the one that is gone.
     await expect(at.give("Another")).rejects.toThrow("work_worker_gone");
+  });
+
+  it("goes to the owner whichever of a conversation's agents is removed first", async () => {
+    const at = await setup();
+    const work = await at.give();
+    const inner = (agentId: string) => party(agentId, SUB);
+    await at
+      .move((ledger) =>
+        assignWork(ledger, {
+          itemId: `pli_${"9".repeat(24)}`,
+          by: inner(at.orin),
+          to: inner(at.juno),
+          turnItemId: work,
+          title: "Inside",
+          doneWhen: "done",
+          after: [],
+          now: now(),
+        }),
+      )
+      .catch((error: Error) => expect(error.message).toBe("work_upward"));
+    const ledger = await readWork(at.root);
+    const lead = inner(at.orin);
+    const parties = [inner(at.orin), inner(at.juno), party(at.juno)].map((item) => ({
+      party: item,
+      lead,
+    }));
+    const endings = [parties, [...parties].reverse()].map((order) => {
+      const move = retireParties(ledger, order);
+      const after = move.ok ? foldWorkLedger(move.events, ledger) : ledger;
+      return [...after.records.values()].map(({ itemId, with: whose, requester }) => ({
+        itemId,
+        with: whose,
+        requester,
+      }));
+    });
+    expect(endings[0]).toEqual(endings[1]);
+    expect(endings[0]!.every((record) => record.with.kind === "owner")).toBe(true);
   });
 
   it("goes to the owner when everyone who asked is gone with it", async () => {
