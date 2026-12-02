@@ -16,7 +16,8 @@ import {
   checkoutOnBaseBranch,
   commitRetiredInstruction,
   instructionCandidateApplyAuthority,
-  noteOwnerRuleWrites,
+  noteOwnerRuleWritesLocked,
+  withOwnerRuleWatchLock,
   repositoryCommittable,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -124,21 +125,26 @@ export async function retireDurableInstruction(input: {
   };
   if (!(await repositoryCommittable(input.repositoryRoot)))
     return { ...retired, commitHash: null, commit: "outside_git" };
-  const commitHash = await commitRetiredInstruction({
-    repositoryRoot: input.repositoryRoot,
-    path,
-    ruleId: input.ruleId,
+  // The commit and its note in the watch are one step a concurrent check never splits.
+  const commitHash = await withOwnerRuleWatchLock(input.repositoryRoot, async () => {
+    const committed = await commitRetiredInstruction({
+      repositoryRoot: input.repositoryRoot,
+      path,
+      ruleId: input.ruleId,
+    });
+    // A rule no commit had carried yet leaves nothing to commit once deleted.
+    if (committed === null && (await uncommitted(input.repositoryRoot, path))) {
+      // The deletion did not land in a commit, so the rule goes back rather than stay deleted.
+      // The commit may have failed after staging the deletion, as when signing fails, so the
+      // index is restored too: from HEAD for a rule HEAD carries, else from the bytes read above.
+      await restore(input.repositoryRoot, path, content);
+      throw new Error(
+        `The retirement of ${input.ruleId} could not be committed; the rule is kept.`,
+      );
+    }
+    await noteOwnerRuleWritesLocked(input.repositoryRoot, [path]);
+    return committed;
   });
-  // A rule no commit had carried yet leaves nothing to commit once deleted.
-  if (commitHash === null && (await uncommitted(input.repositoryRoot, path))) {
-    // The deletion did not land in a commit, so the rule goes back rather than stay deleted. The
-    // commit may have failed after staging the deletion, as when signing fails, so the index is
-    // restored too: from HEAD for a rule HEAD carries, else from the bytes read above.
-    await restore(input.repositoryRoot, path, content);
-    throw new Error(`The retirement of ${input.ruleId} could not be committed; the rule is kept.`);
-  }
-  // The watch for rules changed without the owner's words sees the deletion as Lervo's.
-  await noteOwnerRuleWrites(input.repositoryRoot, [path]);
   return commitHash === null
     ? { ...retired, commitHash: null, commit: "unknown" }
     : { ...retired, commitHash, commit: "committed" };

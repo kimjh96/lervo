@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_40ff748b36db36cf9c54a76a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Your reply goes out once and stays in the reply card, read-only, until the agent has it; after a restart the app asks what became of it before you can send it again, and a reply that did not arrive comes back with a line that opens to its code"

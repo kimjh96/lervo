@@ -1,4 +1,6 @@
-import { createIntl } from "react-intl";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { createIntl, RawIntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +10,7 @@ import {
   numberReply,
   ReplySending,
 } from "../src/features/conversation/model/reply-sending";
+import { FailureLine } from "../src/features/conversation/view/FailureLine";
 import { activityText } from "../src/features/conversation/view/messages";
 import { everyMessage } from "./every-message";
 
@@ -178,5 +181,24 @@ describe("the reply card's words (Mira's words.md, \"Reply card while a message 
       { code: "session_ended" },
     );
     expect(failed).toBe("Your message did not reach the agent, so it is back here. Send it again.");
+  });
+});
+
+describe('a failed reply\'s line (ADE convention, "Core failures stay visible")', () => {
+  it("reads as a sentence, with its code a press away", () => {
+    const intl = createIntl({ locale: "en", messages: everyMessage });
+    const failure = {
+      id: "conversation.reply.failed",
+      code: "core_failed",
+      parameters: { stage: "decoder" },
+      key: "failure_1",
+    };
+    const line = renderToString(
+      createElement(RawIntlProvider, { value: intl }, createElement(FailureLine, { failure })),
+    );
+    expect(line).toContain("Your message did not reach the agent, so it is back here.");
+    expect(line).toContain('aria-expanded="false"');
+    expect(line).toContain('role="alert"');
+    expect(line).not.toContain("core_failed");
   });
 });

@@ -479,4 +479,8 @@ export {
   readDocumentProposalContent,
   type StoredDocumentProposal,
 } from "./knowledge-store-document-proposal.js";
-export { noteOwnerRuleWrites } from "./owner-rule-restore.js";
+export {
+  noteLocked as noteOwnerRuleWritesLocked,
+  noteOwnerRuleWrites,
+  withOwnerRuleWatchLock,
+} from "./owner-rule-restore.js";

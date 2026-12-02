@@ -1,0 +1,77 @@
+/* A failed command's line under the reply card: the failed color at the meta size, pressed to see
+   its code, like a notice the interface has no words for. */
+.failure {
+  display: grid;
+  min-width: 0;
+  color: var(--color-status-failed);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-self: start;
+  gap: var(--space-4);
+  min-width: 0;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+  margin-inline: calc(var(--space-4) * -1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: transparent;
+  cursor: pointer;
+}
+
+.line:hover {
+  background: var(--color-surface-hover);
+}
+
+.line:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+.caret {
+  display: inline-flex;
+  flex: none;
+  /* On the first line of a sentence that wraps. */
+  align-self: start;
+  align-items: center;
+  height: calc(var(--type-meta-size) * var(--type-meta-line-height));
+  width: var(--size-icon-sm);
+  transform: rotate(-90deg);
+  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.caret[data-open="true"] {
+  transform: none;
+}
+
+.sentence {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  margin: 0;
+  padding-block-start: var(--space-2);
+  padding-inline-start: calc(var(--size-icon-sm) + var(--space-4));
+  color: var(--color-text-tertiary);
+}
+
+.code {
+  font-family: var(--font-family-mono);
+  font-size: var(--type-mono-size);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    transition: none;
+  }
+}
