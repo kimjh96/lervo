@@ -121,7 +121,7 @@ Documents and `.changes` are not checked, because history names these packages. 
 
 ## Undo after the removal
 
-See [Undo](hub-removal/undo.md). WSL starts last. After the raise to format 21, argo does not go back to the Hub, and its old Node never starts again.
+See [Undo](hub-removal/undo.md). The owner decides first, and WSL starts last. A project at format 21, which includes lervo, does not go back until a copy test shows that the Hub reads 21. The old Node of argo never starts again after its raise to 21.
 
 ## ADR-0694's status
 
