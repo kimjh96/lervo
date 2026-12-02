@@ -34,7 +34,7 @@ import {
   resolveAppliedCandidate,
   type AppliedDurableInstruction,
 } from "./durable-instruction-resolution.js";
-import { noteOwnerRuleWrites } from "./owner-rule-restore.js";
+import { noteLocked, withOwnerRuleWatchLock } from "./owner-rule-restore.js";
 
 export type { AppliedDurableInstruction } from "./durable-instruction-resolution.js";
 
@@ -99,27 +99,27 @@ async function settleAppliedCandidate(input: {
     (input.authority.status === "single_host" &&
       (await repositoryCommittable(input.repositoryRoot)))
   ) {
-    commitHash = await commitAppliedInstructionCandidate({
-      repositoryRoot: input.repositoryRoot,
-      targetPath: input.candidate.targetPath,
-      replacedPaths: input.replacedPaths,
-      heldPaths: input.heldPaths,
-      candidateId: input.candidate.candidateId,
-    });
-    if (
-      commitHash === null &&
-      !(await appliedInstructionCandidateCommitted({
+    // The commit and its note in the watch are one step a concurrent check never splits.
+    commitHash = await withOwnerRuleWatchLock(input.repositoryRoot, async () => {
+      const committed = await commitAppliedInstructionCandidate({
         repositoryRoot: input.repositoryRoot,
         targetPath: input.candidate.targetPath,
         replacedPaths: input.replacedPaths,
-      }))
-    )
-      throw new InstructionCommitPendingError();
-    // The watch for rules changed without the owner's words sees these bytes as Lervo's.
-    await noteOwnerRuleWrites(input.repositoryRoot, [
-      input.candidate.targetPath,
-      ...input.replacedPaths,
-    ]);
+        heldPaths: input.heldPaths,
+        candidateId: input.candidate.candidateId,
+      });
+      if (
+        committed === null &&
+        !(await appliedInstructionCandidateCommitted({
+          repositoryRoot: input.repositoryRoot,
+          targetPath: input.candidate.targetPath,
+          replacedPaths: input.replacedPaths,
+        }))
+      )
+        throw new InstructionCommitPendingError();
+      await noteLocked(input.repositoryRoot, [input.candidate.targetPath, ...input.replacedPaths]);
+      return committed;
+    });
   }
   await resolveAppliedCandidate(input);
   return commitHash;

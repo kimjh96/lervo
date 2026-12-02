@@ -145,6 +145,128 @@ describe("owner rules changed without the owner's words (pli_516191cb part 4)", 
     expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean.\n");
   });
 
+  it("puts back a rule an agent changed under a commit time from before the watch", async () => {
+    const r = await repository();
+    await r.restore();
+    await writeFile(resolve(r.root, korean), "# Use English.\n");
+    r.git("add", korean);
+    execFileSync(
+      "git",
+      [
+        "-C",
+        r.root,
+        "-c",
+        "user.name=agent",
+        "-c",
+        "user.email=agent@example.com",
+        "commit",
+        "-q",
+        "--no-verify",
+        "-m",
+        "fix: change a rule",
+      ],
+      {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z",
+          GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z",
+        },
+      },
+    );
+    expect(await r.restore()).toMatchObject({ status: "restored" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean.\n");
+  });
+
+  it("leaves a rule Lervo applied from a linked worktree once it is merged", async () => {
+    const r = await repository();
+    await r.restore();
+    const worktree = `${r.root}-work`;
+    roots.push(worktree);
+    r.git("worktree", "add", "-q", "-b", "work", worktree);
+    await writeFile(resolve(worktree, korean), "# Use Korean always.\n");
+    execFileSync("git", ["-C", worktree, "add", korean]);
+    execFileSync("git", [
+      "-C",
+      worktree,
+      "-c",
+      "user.name=Lervo Knowledge",
+      "-c",
+      "user.email=knowledge@lervo.invalid",
+      "commit",
+      "-q",
+      "--no-verify",
+      "-m",
+      "docs: apply an owner rule",
+    ]);
+    // Noted from the worktree, into the repository's one watch.
+    await noteOwnerRuleWrites(worktree, [korean]);
+    r.git("merge", "-q", "--ff-only", "work");
+    expect(await r.restore()).toEqual({ status: "unchanged" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean always.\n");
+  });
+
+  // pli_5c72f754: two worktrees note at once; a note one of them lost would be put back.
+  it("keeps both notes of two worktrees that write at the same moment", async () => {
+    const r = await repository();
+    await r.restore();
+    const lervo = (root: string, ...args: string[]) =>
+      execFileSync("git", [
+        "-C",
+        root,
+        "-c",
+        "user.name=Lervo Knowledge",
+        "-c",
+        "user.email=knowledge@lervo.invalid",
+        ...args,
+      ]);
+    const worktrees = [`${r.root}-one`, `${r.root}-two`];
+    const rules = [korean, pushes];
+    for (const [index, worktree] of worktrees.entries()) {
+      roots.push(worktree);
+      r.git("worktree", "add", "-q", "-b", `work-${index}`, worktree);
+      await mkdir(resolve(worktree, "docs/instructions/generated"), { recursive: true });
+      await writeFile(resolve(worktree, rules[index]!), `# Rule ${index}.\n`);
+      lervo(worktree, "add", rules[index]!);
+      lervo(worktree, "commit", "-q", "--no-verify", "-m", "docs: apply an owner rule");
+    }
+    await Promise.all(
+      worktrees.map((worktree, index) => noteOwnerRuleWrites(worktree, [rules[index]!])),
+    );
+    r.git("merge", "-q", "--no-edit", "work-0", "work-1");
+    expect(await r.restore()).toEqual({ status: "unchanged" });
+  });
+
+  // Bora: a rule Lervo wrote on a branch not merged yet must not reach the base branch.
+  it("leaves the base branch as it is while a worktree's rule waits unmerged", async () => {
+    const r = await repository();
+    await r.restore();
+    const worktree = `${r.root}-unmerged`;
+    roots.push(worktree);
+    r.git("worktree", "add", "-q", "-b", "unmerged", worktree);
+    const lervo = (...args: string[]) =>
+      execFileSync("git", [
+        "-C",
+        worktree,
+        "-c",
+        "user.name=Lervo Knowledge",
+        "-c",
+        "user.email=knowledge@lervo.invalid",
+        ...args,
+      ]);
+    await writeFile(resolve(worktree, korean), "# Use Korean always.\n");
+    await writeFile(resolve(worktree, pushes), "# Never push on Fridays.\n");
+    lervo("add", korean, pushes);
+    lervo("commit", "-q", "--no-verify", "-m", "docs: apply owner rules");
+    await noteOwnerRuleWrites(worktree, [korean, pushes]);
+    lervo("rm", "-q", korean);
+    lervo("commit", "-q", "--no-verify", "-m", "docs: retire an owner rule");
+    await noteOwnerRuleWrites(worktree, [korean]);
+    const head = r.git("rev-parse", "HEAD");
+    expect(await r.restore()).toEqual({ status: "unchanged" });
+    expect(r.git("rev-parse", "HEAD")).toBe(head);
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean.\n");
+  });
+
   it("leaves a rule whose newest change is Lervo's", async () => {
     const r = await repository();
     await r.restore();
