@@ -71,7 +71,12 @@ export class TurnClosing {
    * here, so it is routed once however often this is asked, whether or not its own end arrives
    * later, and whichever process asks.
    */
-  async recover(context: RoomContext, turn: DeliveredTurn, text: string | null): Promise<Routed> {
+  async recover(
+    context: RoomContext,
+    turn: DeliveredTurn,
+    text: string | null,
+    endedAtMs?: number,
+  ): Promise<Routed> {
     const by = await this.takeUp(turn);
     if (text === null) return this.closing(turn.mentionId, by, NOTHING);
     const receipt = receiptOf(turn);
@@ -86,6 +91,7 @@ export class TurnClosing {
           receipt,
           text,
           sessionId: turn.sessionId,
+          ...(endedAtMs === undefined ? {} : { endedAtMs }),
           ...progress,
         }),
       () => this.ledger.answered(receipt, text),

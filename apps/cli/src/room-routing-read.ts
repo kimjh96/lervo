@@ -136,6 +136,7 @@ function isDelivery(value: unknown): value is PendingDelivery {
     (delivery.mention === undefined || isMention(delivery.mention)) &&
     (delivery.members === undefined ||
       (Array.isArray(delivery.members) && delivery.members.every(text))) &&
+    (delivery.sentAtMs === undefined || time(delivery.sentAtMs)) &&
     (delivery.heldFor === undefined || isHeldFor(delivery.heldFor))
   );
 }

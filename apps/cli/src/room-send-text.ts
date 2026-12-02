@@ -31,7 +31,8 @@ export interface DeliveryNotes {
   readonly unconfirmed: boolean;
 }
 
-const time = (at: string): string => `${at.slice(11, 19)}Z`;
+/** With its date: a message may be held for days, and its time of day alone would look new. */
+const time = (at: string): string => `${at.slice(0, 10)} ${at.slice(11, 19)}Z`;
 const quoted = (title: string): string => JSON.stringify(title);
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -86,6 +87,8 @@ function singleText(message: SendMessage, notes: DeliveryNotes): string {
     from,
     role,
     message: bodyOf(message),
+    // When its sender sent it, however long Lervo held it (GitHub issue 734).
+    sentAtMs: Date.parse(send.preparedAt),
     recent: [],
     ...(said.length === 0 ? {} : { notice: said }),
     ...(send.source === undefined ? {} : { source: send.source }),

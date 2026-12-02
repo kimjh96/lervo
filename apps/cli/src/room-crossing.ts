@@ -133,11 +133,17 @@ export class Crossings {
 }
 
 /** The text of a crossing turn: the sender's message, without the other conversation's turns. */
-export function crossingText(crossing: Crossing, from: TeamAgent, message: string): string {
+export function crossingText(
+  crossing: Crossing,
+  from: TeamAgent,
+  message: string,
+  sentAtMs: number | undefined,
+): string {
   return envelopeText({
     from: from.displayName,
     role: from.roleName,
     message,
+    ...(sentAtMs === undefined ? {} : { sentAtMs }),
     recent: [],
     reason: crossing.reason,
     source: crossing.origin.workspace,

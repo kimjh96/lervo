@@ -23,6 +23,8 @@ export interface WaitedMessage {
   readonly answer: boolean;
   readonly message: string;
   readonly sentAtMs: number;
+  /** When it was sent is not known: the time is when it was held, and the batch says so. */
+  readonly timeIsHeld?: true;
   /** The title of the conversation it was sent in. */
   readonly conversation: string;
   /** What moved, closed, or was not checked among the anchors it names. */
@@ -62,6 +64,7 @@ export const waitedWords = (message: Pick<WaitedMessage, "message">): string =>
   message.message.trim().replaceAll(`\n\n${MARK} `, `\n\n ${MARK} `);
 
 const time = (ms: number): string => `${new Date(ms).toISOString().slice(11, 19)}Z`;
+const stamp = (message: WaitedMessage): string => (message.timeIsHeld === true ? "held" : "sent");
 const quoted = (title: string): string => JSON.stringify(title);
 
 function marksOf(message: WaitedMessage): string[] {
@@ -84,7 +87,7 @@ export function waitedText(batch: WaitedBatch): string {
   if (newest === undefined) throw new Error("A waited batch holds at least one message.");
   const marks = marksOf(newest);
   const waited = [
-    `${MARK} Waited: the message above was sent at ${time(newest.sentAtMs)} in ${quoted(newest.conversation)}.${
+    `${MARK} Waited: the message above was ${stamp(newest)} at ${time(newest.sentAtMs)} in ${quoted(newest.conversation)}.${
       marks.length === 0 ? "" : ` Marks: ${marks.join(" ")}`
     }`,
     ...batch.unchecked,
@@ -119,7 +122,7 @@ export function waitedText(batch: WaitedBatch): string {
   older.slice(0, WAITED_SHOWN - 1).forEach((message, index) => {
     const head = senderLine(
       message,
-      `, sent ${time(message.sentAtMs)} in ${quoted(message.conversation)}`,
+      `, ${stamp(message)} ${time(message.sentAtMs)} in ${quoted(message.conversation)}`,
     );
     const lines = [head];
     const shown = marksOf(message);
@@ -173,7 +176,8 @@ const TRAILERS = [
   `${MARK} Earlier in this conversation:`,
   `${MARK} Answer each sender here;`,
 ];
-const OLDER = /^\[Lervo room\] (?:From|Answer from) (.+) \((.+)\), sent \d\d:\d\d:\d\dZ in .+:$/u;
+const OLDER =
+  /^\[Lervo room\] (?:From|Answer from) (.+) \((.+)\), (?:sent|held) (?:\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\dZ in .+:$/u;
 
 /**
  * The messages of a waited batch, newest first, or null for text that is no batch. A reader that

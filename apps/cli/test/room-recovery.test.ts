@@ -45,7 +45,11 @@ describe("reading a delivered turn back from its transcript", () => {
       ]),
       10_000,
     );
-    expect(end).toEqual({ text: "Implemented with a 2 s default.", ended: true });
+    expect(end).toEqual({
+      text: "Implemented with a 2 s default.",
+      endedAtMs: 10_200,
+      ended: true,
+    });
   });
 
   it("says a turn still runs when nothing marks its end", async () => {
@@ -56,7 +60,7 @@ describe("reading a delivered turn back from its transcript", () => {
       ]),
       10_000,
     );
-    expect(end).toEqual({ text: "Reading the code.", ended: false });
+    expect(end).toEqual({ text: "Reading the code.", endedAtMs: 10_100, ended: false });
   });
 
   it("takes the next delivered turn as the end of a turn whose provider marks none", async () => {
@@ -70,7 +74,7 @@ describe("reading a delivered turn back from its transcript", () => {
       ]),
       10_000,
     );
-    expect(end).toEqual({ text: "Implemented.", ended: true });
+    expect(end).toEqual({ text: "Implemented.", endedAtMs: 10_100, ended: true });
   });
 
   it("says a turn was cut off when another delivery follows it without its own end mark", async () => {
@@ -86,7 +90,7 @@ describe("reading a delivered turn back from its transcript", () => {
           ? ([agent("Another turn."), 900_100, true] as const)
           : ([agent("Another turn."), 900_100] as const),
       ] as const;
-    const cut = { text: "Reading the code.", ended: true, cut: true };
+    const cut = { text: "Reading the code.", endedAtMs: 10_100, ended: true, cut: true };
     // The transcript marks other turns' ends, so the missing mark means the turn never ended.
     const earlier = [
       [user("An earlier turn."), 100] as const,
@@ -100,6 +104,7 @@ describe("reading a delivered turn back from its transcript", () => {
     // A transcript that marks nothing anywhere cannot tell, and the later delivery is the end.
     expect(await deliveredTurnEnd(transcript([...cutTurn, ...next(false)]), 10_000)).toEqual({
       text: "Reading the code.",
+      endedAtMs: 10_100,
       ended: true,
     });
   });
@@ -113,6 +118,7 @@ describe("reading a delivered turn back from its transcript", () => {
     ] as const;
     expect(await deliveredTurnEnd(transcript(spoken), 10_000)).toEqual({
       text: "Implemented, with a test.",
+      endedAtMs: 20_100,
       ended: false,
     });
     expect(
@@ -120,7 +126,7 @@ describe("reading a delivered turn back from its transcript", () => {
         transcript([...spoken, [agent("All done."), 30_000, true] as const]),
         10_000,
       ),
-    ).toEqual({ text: "All done.", ended: true });
+    ).toEqual({ text: "All done.", endedAtMs: 30_000, ended: true });
   });
 
   it("keeps the turn open across the person's answer to its question", async () => {
@@ -133,7 +139,7 @@ describe("reading a delivered turn back from its transcript", () => {
       ]),
       10_000,
     );
-    expect(end).toEqual({ text: "Implemented in seconds.", ended: true });
+    expect(end).toEqual({ text: "Implemented in seconds.", endedAtMs: 10_300, ended: true });
   });
 
   it("reads the paused exchange's summary turn by its own line", async () => {
@@ -146,7 +152,7 @@ describe("reading a delivered turn back from its transcript", () => {
       ]),
       10_000,
     );
-    expect(end).toEqual({ text: "Summary for the owner.", ended: true });
+    expect(end).toEqual({ text: "Summary for the owner.", endedAtMs: 10_500, ended: true });
   });
 
   it("never reads another delivery when the provider did not receive this one", async () => {
@@ -171,6 +177,7 @@ describe("reading a delivered turn back from its transcript", () => {
     expect(await deliveredTurnEnd(transcript(soon), 10_000, deliveryDigest(delivered))).toBeNull();
     expect(await deliveredTurnEnd(transcript(soon), 10_000, deliveryDigest(other))).toEqual({
       text: "In seconds.",
+      endedAtMs: 10_500,
       ended: true,
     });
   });

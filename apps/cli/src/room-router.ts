@@ -8,7 +8,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import { type ExchangePorts, RoomExchange, type Routed } from "./room-exchange.js";
-import { handOffOutput, startHandOffs } from "./room-handoffs.js";
+import { handedOut, handOffOutput, startHandOffs } from "./room-handoffs.js";
 import { LateTurns } from "./room-late-turns.js";
 import { RoomLedger } from "./room-ledger.js";
 import { OwnerTurns } from "./room-owner-turns.js";
@@ -127,13 +127,7 @@ export class RoomRouter {
     const self = context?.team.find((agent) => agent.agentId === context.agentId);
     if (context === undefined || self === undefined) return NOTHING();
     const made = startHandOffs(self, context.workspaceId, starts, this.newId);
-    for (const handOff of made)
-      this.routing.made({
-        deliveryId: handOff.delivery.deliveryId,
-        depth: 0,
-        from: self.displayName,
-        origin: handOff.origin,
-      });
+    for (const handOff of made) this.routing.made(handedOut(handOff, self.displayName));
     return handOffOutput(made, (code, parameters) => this.notice(code, parameters));
   }
 
@@ -288,7 +282,7 @@ export class RoomRouter {
       routed.events.push(event);
       followTurn(turn, event);
       if (event.kind !== "status" || event.event !== "turn_finished") continue;
-      const ended = endTurn(turn);
+      const ended = endTurn(turn, this.now());
       // The session that just ended a turn is the agent's session that worked last.
       if (context !== undefined)
         this.routing.worked(context.workspaceId, context.agentId, sessionId);
@@ -365,8 +359,8 @@ export class RoomRouter {
   }
 
   /** Routes a delivered turn from its transcript's end ({@link TurnClosing.recover}). */
-  recover(context: RoomContext, turn: DeliveredTurn, text: string | null): Promise<Routed> {
-    return this.closings.recover(context, turn, text);
+  recover(...end: Parameters<TurnClosing["recover"]>): Promise<Routed> {
+    return this.closings.recover(...end);
   }
 
   /** Closes a delivered turn that was cut off ({@link TurnClosing.interrupt}). */
