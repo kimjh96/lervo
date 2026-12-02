@@ -171,8 +171,17 @@ it("verifies a pull request again when its base changes, and only then", async (
   assert.equal(verify.uses, "./.github/workflows/code-quality.yml");
   assert.equal(verify.if, "github.event.changes.base != null");
   assert.ok("workflow_call" in workflow.on);
-  // A push after the base change supersedes it, as it supersedes any pull request run.
-  assert.equal(caller.concurrency.group, "code-quality-Code quality-${{ github.ref }}");
+  // A push after the base change supersedes it, as it supersedes any pull request run; any other
+  // edit must not join that group, or it would cancel the running Code quality and skip itself.
+  assert.equal(
+    caller.concurrency.group,
+    "${{ github.event.changes.base != null && format('code-quality-Code quality-{0}', github.ref) || format('code-quality-edit-{0}', github.run_id) }}",
+  );
+  assert.match(
+    workflow.concurrency.group,
+    /^code-quality-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}/u,
+  );
+  assert.equal(workflow.name, "Code quality");
   assert.equal(caller.concurrency["cancel-in-progress"], true);
   // The caller grants every permission a called job asks for, or GitHub refuses the whole run.
   const levels = { none: 0, read: 1, write: 2 };

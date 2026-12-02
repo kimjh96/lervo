@@ -17,9 +17,12 @@ permissions:
   actions: write
   statuses: write
 
-# Code quality's own pull request group, so a push after the base change supersedes this run.
+# A base change joins Code quality's own pull request group, so a push afterwards supersedes it.
+# Any other edit takes a group of its own: concurrency applies when the run is created, before the
+# job's condition, so sharing the group would cancel the running Code quality on every title or body
+# edit and leave no run.
 concurrency:
-  group: code-quality-Code quality-${{ github.ref }}
+  group: ${{ github.event.changes.base != null && format('code-quality-Code quality-{0}', github.ref) || format('code-quality-edit-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
