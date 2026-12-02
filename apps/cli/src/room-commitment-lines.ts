@@ -26,3 +26,17 @@ export function commitmentLines(
     }),
   );
 }
+
+/** The lines of notices still being read, as a turn's answer adds them; none when that fails. */
+export function takenLines(
+  notices: ReturnType<TakeCommitmentNotices>,
+  agent: string,
+  room: { notice: Parameters<typeof commitmentLines>[2] },
+): Promise<{ events: ReturnType<typeof commitmentLines> }> {
+  return notices.then(
+    (taken) => ({
+      events: commitmentLines(taken, agent, (code, parameters) => room.notice(code, parameters)),
+    }),
+    () => ({ events: [] }),
+  );
+}

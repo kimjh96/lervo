@@ -1,6 +1,6 @@
-// Work an agent sends to a conversation a teammate already leads (ADR-0657): the request waits
-// beside the pending starts and reaches the lead, as the sender's message, when the sender's turn
-// ends, so the work goes on where its owner already holds the context.
+// Work an agent sends to a conversation a teammate already leads (ADR-0657): the request is
+// recorded and reaches the lead, as the sender's message, when the sender's turn ends, so the work
+// goes on where its owner already holds the context. A limit only holds it (ADR-0698).
 import { CommandFailure } from "./command-error-output.js";
 import {
   hostedConversationProfilesPath,
@@ -8,12 +8,10 @@ import {
 } from "./hosted-conversation-profiles.js";
 import { isConversationLead, roomSessionRecords } from "./hosted-launch-records.js";
 import {
-  AGENT_SENDS_PER_HOUR,
-  pendingSendsPath,
-  type SendRelation,
   recordPendingSend,
-  SELF_SEND_CHAIN_LIMIT,
-  selfSendChain,
+  roomSendsDirectory,
+  type SendHold,
+  type SendRelation,
 } from "./room-sends.js";
 import { locateWorkspaceSession } from "./workspace-launch-service.js";
 import { resolveParticipants } from "./workspace-participants.js";
@@ -21,21 +19,22 @@ import { workstreamTitle } from "./workstream-title.js";
 
 export interface WorkspaceSendResult {
   readonly schemaVersion: 1;
-  readonly status: "queued";
+  readonly status: "queued" | "held";
   readonly sendId: string;
   readonly workspaceId: string;
   /** The lead the work goes to. */
   readonly agentId: string;
+  /** Why it is held, and the earliest time it goes out by time alone. */
+  readonly reason?: SendHold["reason"];
+  readonly notBefore?: string;
 }
 
 /**
- * Queues `text` for the lead of `workspaceId`. Only the calling session's own agent may send
+ * Records `text` for the lead of `workspaceId`. Only the calling session's own agent may send
  * (`agent_not_caller`), to a conversation an active teammate leads (`send_target_invalid`,
- * `participant_invalid`), at most {@link AGENT_SENDS_PER_HOUR} an hour
- * (`conversation_send_limited`). The caller may lead it too when it sends from another
- * conversation's session (ADR-0670); never to its own conversation, or from a session that names
- * none (`send_target_self`), and at most {@link SELF_SEND_CHAIN_LIMIT} times in a row between the
- * two (`conversation_send_loop_limited`).
+ * `participant_invalid`). The caller may lead it too when it sends from another conversation's
+ * session (ADR-0670); never to its own conversation, or from a session that names none
+ * (`send_target_self`). A limit never refuses it: it is then `held` (ADR-0698).
  */
 export async function sendToConversation(
   options: { readonly workspaceId: string; readonly from: string; readonly text: string },
@@ -56,20 +55,18 @@ export async function sendToConversation(
   );
   if (lead?.agentId === undefined)
     throw new CommandFailure("send_target_invalid", "No agent leads that conversation.");
-  const sends = pendingSendsPath(environment);
   const from =
     lead.agentId === options.from
       ? await ownOtherConversation(
           { workspaceId: options.workspaceId, records: path, lead },
-          sends,
           environment,
-          now,
         )
       : undefined;
+  const source = environment.LERVO_CONVERSATION_ID;
   // The sender and the lead are both active teammates of the conversation's project.
   await resolveParticipants(repositoryRoot, [...new Set([options.from, lead.agentId])]);
   const send = await recordPendingSend(
-    sends,
+    roomSendsDirectory(environment),
     {
       workspaceId: options.workspaceId,
       agentId: lead.agentId,
@@ -77,21 +74,20 @@ export async function sendToConversation(
       title: await conversationTitle(options.workspaceId, environment, workingDirectory, previous),
       sentBy: options.from,
       text: options.text,
+      ...(source === undefined || source.length === 0 ? {} : { source }),
       ...(from === undefined ? {} : { from }),
     },
     now,
   );
-  if (send === null)
-    throw new CommandFailure(
-      "conversation_send_limited",
-      `An agent sends work at most ${AGENT_SENDS_PER_HOUR} times an hour.`,
-    );
   return {
     schemaVersion: 1,
-    status: "queued",
+    status: send.held === undefined ? "queued" : "held",
     sendId: send.sendId,
     workspaceId: send.workspaceId,
     agentId: send.agentId,
+    ...(send.held === undefined
+      ? {}
+      : { reason: send.held.reason, notBefore: send.held.notBefore }),
   };
 }
 
@@ -128,9 +124,7 @@ async function ownOtherConversation(
     readonly records: string;
     readonly lead: { readonly sessionId: string; readonly parent?: string };
   },
-  sends: string,
   environment: NodeJS.ProcessEnv,
-  now: Date,
 ): Promise<{
   readonly workspaceId: string;
   readonly title: string;
@@ -145,14 +139,6 @@ async function ownOtherConversation(
   );
   // Without its own record the caller cannot show that the lead's session is another one.
   if (own === undefined || own.sessionId === target.lead.sessionId) throw refusedSelf();
-  if (
-    (await selfSendChain(sends, agentId, { from: caller, to: target.workspaceId }, now)) >=
-    SELF_SEND_CHAIN_LIMIT
-  )
-    throw new CommandFailure(
-      "conversation_send_loop_limited",
-      `Your conversations already sent each other work ${SELF_SEND_CHAIN_LIMIT} times in a row; do the next step here. The run ends when the owner speaks or another agent sends in one of them, or an hour after it began.`,
-    );
   // Read from the sub-conversation links ADR-0666 already records, never stored anew.
   const relation: SendRelation =
     own?.parent === target.workspaceId ? "sub" : target.lead.parent === caller ? "parent" : "own";

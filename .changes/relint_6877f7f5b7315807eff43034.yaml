@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6877f7f5b7315807eff43034"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Work sent to another conversation is never refused for a limit and never lost: it is held, kept until the provider has it, and delivered with a note of how long it waited."

@@ -20,13 +20,7 @@ export function coreLinkRooms(
     undefined,
     handlers.recordRoomEvents,
     handlers.writeConversationNote,
-    handlers.pendingSends === undefined || handlers.settleSend === undefined
-      ? undefined
-      : {
-          load: handlers.pendingSends,
-          settle: handlers.settleSend,
-          ...(handlers.noteOwnerTurn === undefined ? {} : { ownerSpoke: handlers.noteOwnerTurn }),
-        },
+    handlers.roomSends,
     handlers.roomRouting === undefined || handlers.readDeliveredTurn === undefined
       ? undefined
       : {

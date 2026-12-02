@@ -17,6 +17,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "apps/cli/src/operating-attention-projection.ts",
+      "contentHash": "sha256:2297ab7583feae1f7b979309d15aadb838df268c9bec1ee14bf0b3d97aa27095",
+      "responsibility": "Operating attention report projection",
+      "rationale": "The module only turns already observed sources into the ordered items, summary, and digest of one report. Each source is read elsewhere, and each item family with rules of its own, such as sent work, is projected in its own module and only joined here.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "apps/cli/src/terminal-hook-launcher.mjs",
       "contentHash": "sha256:5d0b5a0c2c8418ef7bd58e5f8d4202b60cce1e4125e34d7ade74d39fddeb7f0d",
       "responsibility": "Standalone terminal hook launcher: verify and load the runtime, delegate, or ask the context server",
@@ -52,6 +59,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/adapter-claude/src/hosted-stream.ts",
+      "contentHash": "sha256:b38a2cc8a6036445c1352d3e67a5ecf8e83068bd9909152d91588e085d5f5838",
+      "responsibility": "Decoding Claude Code's stream-json conversation",
+      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, and usage live in linked modules. What it adds for receipts is the text of a repeated message, taken once.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/adapter-codex/src/codex-adapter.ts",
       "contentHash": "sha256:74b7fc0888c760ac9067c58a48ca71d633723c7aa0d6c07d2590c2289eb44a23",
       "responsibility": "Codex managed-provider adapter",
@@ -67,9 +81,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:a9787baf5e66eaf68b5bb11767da138d27d12fc5116b6ee6b0f4c8abd562ba7d",
+      "contentHash": "sha256:0e6a215d9877400f75cad28cc7d5a1a3cc57e887af963acb2b8b6c619f2648f5",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {

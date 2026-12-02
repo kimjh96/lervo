@@ -7,6 +7,11 @@ import type {
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
 } from "./conversation-cleanup-attention.js";
+import type {
+  RoomSendsHeldAttentionItemV1,
+  RoomSendsUnreadableAttentionItemV1,
+  RoomSendUndeliverableAttentionItemV1,
+} from "./room-sends-attention.js";
 import type { RoomExchangeHeldAttentionItemV1 } from "./room-exchange-attention.js";
 
 export type OperatingAttentionActionOwnerV1 =
@@ -418,6 +423,9 @@ export type OperatingAttentionItemV1 =
   | KnowledgeProposalAgedAttentionItemV1
   | KnowledgeProposalUncheckedAttentionItemV1
   | RoomRoutingUnreadableAttentionItemV1
+  | RoomSendsHeldAttentionItemV1
+  | RoomSendsUnreadableAttentionItemV1
+  | RoomSendUndeliverableAttentionItemV1
   | RoomExchangeHeldAttentionItemV1
   | CommitmentGateUncheckedAttentionItemV1
   | CommitmentWakeUnrecordedAttentionItemV1

@@ -2,21 +2,20 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { ClaimLines } from "./claim-lines.js";
-import { commitmentLines, type TakeCommitmentNotices } from "./room-commitment-lines.js";
+import { takenLines, type TakeCommitmentNotices } from "./room-commitment-lines.js";
 import type { ConversationNote } from "./conversation-notes.js";
-import { isDeliveredTurn } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import type { RoomKept, RoomOutput } from "./room-link-ports.js";
 import { RoomRecovery, type TurnOver } from "./room-recovery.js";
 import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
 import { RoomRouter, type RoomContext, type RoomDelivery } from "./room-router.js";
 import { RoomRoutingStore } from "./room-routing-store.js";
-import { PendingHandOffs, type RoomSends } from "./room-pending-handoffs.js";
+import { PendingHandOffs } from "./room-pending-handoffs.js";
+import type { RoomSends } from "./room-send-desk.js";
+import { RoomSendLink } from "./room-send-link.js";
 import type { PendingStart } from "./room-starts.js";
 import { withoutOrigin } from "./room-transcript-content.js";
 import { TurnCheckRetries, type TurnCheckRetryPorts } from "./turn-check-retry.js";
-
-export type { RoomSends } from "./room-pending-handoffs.js";
 
 export { type RoomKept, type RoomOutput, roomReads } from "./room-link-ports.js";
 
@@ -36,8 +35,10 @@ export class RoomLink {
   /** Decoders whose session host reads a peer message's `origin` (ADR-0670). */
   private readonly peerOrigin = new Set<string>();
   private readonly sessions = new Map<string, string>();
-  /** The starts and sends a finished turn hands out, each once. */
+  /** The starts a finished turn hands out, each once. */
   private readonly handOffs: PendingHandOffs;
+  /** Work sent between conversations, when the resident keeps any. */
+  private readonly sends: RoomSendLink | undefined;
   private readonly routing: RoomRoutingStore;
   private readonly recovery: RoomRecovery | undefined;
   /** Turns a recovered turn's end set off, waiting for a decoder's answer to carry them. */
@@ -56,7 +57,7 @@ export class RoomLink {
     recordEvents?: (repositoryRoot: string, events: readonly RoomEvent[]) => Promise<unknown>,
     /** Writes an agent's note after a turn a mention delivered; absent, no note is written. */
     writeNote?: (note: ConversationNote) => Promise<unknown>,
-    private readonly roomSends?: RoomSends,
+    roomSends?: RoomSends,
     /** Absent, the room keeps nothing across a restart, as before. */
     kept?: RoomKept,
     checks?: Omit<TurnCheckRetryPorts, "deliver">,
@@ -77,7 +78,7 @@ export class RoomLink {
           () => undefined,
         ),
       );
-    this.handOffs = new PendingHandOffs(this.track, loadStarts, roomSends);
+    this.handOffs = new PendingHandOffs(this.track, loadStarts);
     this.routing = new RoomRoutingStore(Date.now, kept?.file, this.track, kept?.alive);
     this.router = new RoomRouter(
       undefined,
@@ -94,6 +95,10 @@ export class RoomLink {
         ...(kept?.readHeld === undefined ? {} : { readHeld: kept.readHeld }),
       },
     );
+    this.sends =
+      roomSends === undefined
+        ? undefined
+        : new RoomSendLink(roomSends, this.router.sentWork, this.track, this.load);
     this.recovery =
       kept === undefined || this.load === undefined
         ? undefined
@@ -111,6 +116,7 @@ export class RoomLink {
         // What a process before this one held for a busy session is gone with its memory.
         // What a process before this one held is read back from its senders' transcripts and
         // goes out with the next release.
+        this.sends?.due();
         return this.router.restoreHeld().then(() => this.look(undefined, null));
       }),
     );
@@ -241,6 +247,7 @@ export class RoomLink {
     deliveryId: string | undefined,
     events: readonly HostedDecodedEvent[],
   ): readonly HostedDecodedEvent[] {
+    if (deliveryId !== undefined) this.sends?.sent(deliveryId);
     if (sessionId === undefined || !this.delivering.has(decoderId)) {
       // A session whose decoder does not route still received the owner's turn: the lead's
       // turn must not give it to that agent a second time.
@@ -252,7 +259,8 @@ export class RoomLink {
     // or the terminal, is no longer mentioned when this turn ends.
     void this.refresh(sessionId);
     this.checks?.started(sessionId);
-    if (deliveryId === undefined) this.noteOwnerTurn(sessionId, events);
+    const conversation = this.router.conversationOf(sessionId);
+    if (deliveryId === undefined) this.sends?.ownerTurn(conversation, events);
     const shown = this.router.sent(sessionId, deliveryId, events);
     this.settle(sessionId, deliveryId);
     return this.peerOrigin.has(decoderId) ? shown : shown.map(withoutOrigin);
@@ -279,26 +287,13 @@ export class RoomLink {
   /** The turn's own deliveries, then the recovered ones that fit the answer's bound. */
   private withRecovered(deliveries: readonly RoomDelivery[]): RoomDelivery[] {
     const room = Math.max(0, ANSWER_DELIVERIES - deliveries.length);
-    return [...deliveries, ...this.recovered.splice(0, room)];
+    const carried = [...deliveries, ...this.recovered.splice(0, room)];
+    return [...carried, ...(this.sends?.carry(ANSWER_DELIVERIES - carried.length) ?? [])];
   }
 
-  /** A turn the owner typed, not one a delivery carried, ends a lead's run of sends there. */
-  private noteOwnerTurn(sessionId: string, events: readonly HostedDecodedEvent[]): void {
-    const ownerSpoke = this.roomSends?.ownerSpoke;
-    const workspaceId = this.router.conversationOf(sessionId);
-    if (ownerSpoke === undefined || workspaceId === null) return;
-    // A turn Lervo delivered is never the owner's, even without its delivery.
-    const spoke = (event: HostedDecodedEvent) =>
-      event.kind === "item" &&
-      event.content.kind === "user_message" &&
-      !isDeliveredTurn(event.content.text);
-    if (!events.some(spoke)) return;
-    this.track(
-      ownerSpoke(workspaceId).then(
-        () => undefined,
-        () => undefined,
-      ),
-    );
+  /** The messages a session's provider repeated, which shows that it received them. */
+  received(sessionId: string | undefined, texts: readonly string[]): void {
+    this.sends?.received(sessionId, texts);
   }
 
   /** What a decoder's output sets off; `settled` when the answer has to wait for a claim. */
@@ -310,6 +305,7 @@ export class RoomLink {
     // A busy session that wrote nothing for the hold limit gets what it held, as one turn that
     // rides the next decoder answer, as recovered deliveries do.
     this.track(this.router.releaseDue().then((released) => this.keep(released)));
+    this.sends?.output(events);
     if (sessionId === undefined || !this.delivering.has(decoderId)) {
       // A decoder that names no session, or does not route, cannot say whose turn ended. That
       // turn may be a delivered one still open, so every open turn's transcript is asked.
@@ -318,7 +314,11 @@ export class RoomLink {
     }
     const { later, lines, ...routed } = this.routed(sessionId, events);
     const carried = (more: readonly RoomOutput[]): RoomOutput => ({
-      events: [...routed.events, ...more.flatMap((item) => item.events)],
+      events: [
+        ...(this.sends?.late(sessionId) ?? []),
+        ...routed.events,
+        ...more.flatMap((item) => item.events),
+      ],
       deliveries: this.withRecovered([
         ...routed.deliveries,
         ...more.flatMap((item) => item.deliveries ?? []),
@@ -366,11 +366,11 @@ export class RoomLink {
       void this.handOffs.refresh(agentId);
     if (!ended) return routed;
     const started = this.router.starts(sessionId, this.handOffs.startsToOpen(agentId));
-    const sent = this.router.sends(sessionId, this.handOffs.sendsToDeliver(agentId));
+    const sent = this.sends?.turnEnded(sessionId, agentId);
     return {
-      events: [...routed.events, ...started.events, ...sent.events],
-      deliveries: [...routed.deliveries, ...started.deliveries, ...sent.deliveries],
-      later: routed.later,
+      events: [...routed.events, ...started.events],
+      deliveries: [...routed.deliveries, ...started.deliveries],
+      later: sent === undefined ? routed.later : [...routed.later, sent],
       lines: this.gateLines(sessionId, agentId),
     };
   }
@@ -380,14 +380,7 @@ export class RoomLink {
     const take = this.commitmentNotices;
     if (take === undefined) return null;
     const agent = this.router.nameOf(sessionId, agentId) ?? agentId;
-    return take(agentId, this.router.conversationOf(sessionId)).then(
-      (notices) => ({
-        events: commitmentLines(notices, agent, (code, parameters) =>
-          this.router.notice(code, parameters),
-        ),
-      }),
-      () => ({ events: [] }),
-    );
+    return takenLines(take(agentId, this.router.conversationOf(sessionId)), agent, this.router);
   }
 }
 

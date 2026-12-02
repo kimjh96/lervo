@@ -36,6 +36,7 @@ import {
   type CommitmentDeliveryFailures,
 } from "./commitment-delivery-attention.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
+import type { RoomSendsAttentionItem } from "./room-sends-attention.js";
 import type { RoomRoutingAttention } from "./room-exchange-attention.js";
 import { roomRoutingAttentionItems } from "./room-routing-unreadable.js";
 import {
@@ -254,6 +255,8 @@ export interface OperatingAttentionReportInput extends RoomRoutingAttention {
   knowledgeProposals?: Parameters<typeof knowledgeProposalAttentionItems>[0];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
+  /** ADR-0698: sent work that waits, has nowhere to go, or could not be read; null when unseen. */
+  roomSends?: readonly RoomSendsAttentionItem[] | null;
   /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
   unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
   /** ADR-0696: wakes of captured commitments' holders that wait for their record. */
@@ -311,6 +314,7 @@ export function createOperatingAttentionReport(
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
         ...(input.roomExchangeHeld ?? []),
+        ...(input.roomSends ?? []),
         ...commitmentGateAttentionItems(input.unreadableLaunchRecordsGate),
         ...capturedWakeAttentionItems(input.capturedWakeMisses),
         ...commitmentDeliveryAttentionItems(input.commitmentDeliveryFailures),

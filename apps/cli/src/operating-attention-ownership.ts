@@ -6,6 +6,8 @@ import type {
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
+import { knowledgePublicationStep } from "./knowledge-publication-step.js";
+import { roomSendsStep } from "./room-sends-attention.js";
 import { exchangeHeldStep } from "./room-exchange-attention.js";
 
 const ATTENTION = "lervo application attention --json";
@@ -128,20 +130,19 @@ export function attributeOperatingAttention(
       break;
     }
     case "knowledge_publication":
-      actor = "knowledge publisher";
-      waitingSince = item.firstObservedAt;
-      inspectCommand = "lervo knowledge convergence owner status";
-      // A forge failure classed `auth` needs the owner's gh login; Lervo cannot repair credentials.
-      if (/^gh \S+ exit \S+ auth$/u.test(item.detail ?? "")) {
-        consequence = "credentials";
-        recommendation = "Log gh in with an account that can push and merge this repository";
-      }
+      ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
+        knowledgePublicationStep(item, recommendation));
       break;
     // ADR-0561: the coordinator backs up the losing side and prefers the configured one itself.
     case "repository_replica_divergence":
       actor = "replica coordinator";
       waitingSince = item.openedAt;
       recommendation = "Save the losing side to a backup branch and apply the configured side";
+      break;
+    case "room_sends_held":
+    case "room_send_undeliverable":
+    case "room_sends_unreadable":
+      ({ actor, consequence, waitingSince, recommendation } = roomSendsStep(item));
       break;
     // The resident retries a knowledge lifecycle issue within its delegation: the defaults hold.
     case "knowledge_lifecycle":

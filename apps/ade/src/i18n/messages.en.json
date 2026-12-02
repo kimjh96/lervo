@@ -1779,6 +1779,10 @@
     "defaultMessage": "{agent} has no session here to resume. Mention {agent} to start again.",
     "description": "A room line: when the conversation opened, a joined agent had no session left to resume here, such as after its worktree was removed; a turn that mentions it starts it again. {agent} is the agent's name."
   },
+  "room.workHeld": {
+    "defaultMessage": "{reason, select, loop {Work for <link>{title}</link> is held because these conversations keep answering each other. It goes out by itself, not before {time}.} other {Work for <link>{title}</link> is held because {agent} sent a lot this hour. It goes out by itself, not before {time}.}}",
+    "description": "A room line: an agent sent work to another conversation and Lervo holds it. Nothing is lost. {reason} is loop (two conversations of one agent keep answering each other) or hour (the hourly limit); {time} is the earliest time it goes out; the title opens the other conversation."
+  },
   "room.workSent": {
     "defaultMessage": "{relation, select, sub {Sent work to the sub-conversation <link>{title}</link>} parent {Sent work to the parent conversation <link>{title}</link>} other {{agent} sent work to <link>{title}</link>}}",
     "description": "A room line: an agent sent work to a conversation a teammate leads, or to its own sub-conversation or parent, named by that relation instead of by agent; the title opens it."
