@@ -165,22 +165,28 @@ async function readStoredObservations(path: string): Promise<ForgeObservationLog
 }
 
 /**
- * Where the watermark goes when markers that do not read are removed: now, or later while one of
- * them could still be a start whose call may post. A marker is written when its call starts or
+ * Where the watermark goes when markers that do not read are removed: never earlier than it is,
+ * and past every window such a marker could hold. A marker is written when its call starts or
  * ends, and its window ends at most `OPEN_HOOK_RECORD_MS` after that, so its file's modification
- * time bounds it; a file whose time does not read counts as written now (pli_f1277f70).
+ * time bounds it (pli_f1277f70). A file already gone was cleared by its handler after recording;
+ * one whose time cannot be read otherwise counts as written now.
  */
-async function unreadableMarkersThrough(files: readonly string[], now: Date): Promise<string> {
+async function unreadableMarkersThrough(
+  files: readonly string[],
+  stored: string | null,
+  now: Date,
+): Promise<string> {
   const written = await Promise.all(
     files.map((file) =>
       stat(file).then(
-        (status) => status.mtimeMs,
-        () => now.getTime(),
+        (status) => status.mtimeMs + OPEN_HOOK_RECORD_MS,
+        (error: NodeJS.ErrnoException) =>
+          error.code === "ENOENT" ? now.getTime() : now.getTime() + OPEN_HOOK_RECORD_MS,
       ),
     ),
   );
   return new Date(
-    Math.max(now.getTime(), ...written.map((time) => time + OPEN_HOOK_RECORD_MS)),
+    Math.max(now.getTime(), stored === null ? 0 : Date.parse(stored), ...written),
   ).toISOString();
 }
 
@@ -211,7 +217,11 @@ function updateForgeObservations(
         ? stored
         : {
             ...stored,
-            hookEvictedThrough: await unreadableMarkersThrough(read.unreadableFiles, now),
+            hookEvictedThrough: await unreadableMarkersThrough(
+              read.unreadableFiles,
+              stored.hookEvictedThrough,
+              now,
+            ),
           };
     const abandoned = read.markers.filter(
       ({ marker }) => now.getTime() - Date.parse(marker.occurredAt) > MARKER_ABANDONED_MS,

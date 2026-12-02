@@ -312,4 +312,23 @@ describe("the forge observation file", () => {
       new Date(written.getTime() + 15 * 60_000).toISOString(),
     );
   });
+
+  it("never moves the watermark back when a later marker that does not read is older", async () => {
+    const path = await file();
+    const directory = forgeObservationMarkersDirectory(path);
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const recent = new Date(now.getTime() - 2 * 60_000);
+    await writeFile(join(directory, "1-bad.json"), "{", { mode: 0o600 });
+    await utimes(join(directory, "1-bad.json"), recent, recent);
+    await keepForgeHookRecordsAfter(path, null, now);
+    const through = new Date(recent.getTime() + 15 * 60_000).toISOString();
+    // A second marker that does not read, written an hour ago, recovered five minutes later.
+    const later = new Date(now.getTime() + 5 * 60_000);
+    const anHourAgo = new Date(now.getTime() - 60 * 60_000);
+    await writeFile(join(directory, "2-bad.json"), "{", { mode: 0o600 });
+    await utimes(join(directory, "2-bad.json"), anHourAgo, anHourAgo);
+    await keepForgeHookRecordsAfter(path, null, later);
+    expect(await readdir(directory)).toEqual([]);
+    expect((await readForgeObservations(path, later))?.hookEvictedThrough).toBe(through);
+  });
 });
