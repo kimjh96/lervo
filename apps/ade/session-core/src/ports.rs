@@ -276,6 +276,17 @@ pub trait Core: Send + Sync + 'static {
         false
     }
 
+    /// The whole of a message of the owner's the core keeps, by its number. A core that keeps none
+    /// fails with `ApplicationUnavailable` and the reason `command_unsupported`.
+    fn read_message(
+        &self,
+        _message_id: &str,
+    ) -> impl Future<Output = Result<String, Failure>> + Send {
+        async {
+            Err(Failure::new(FailureCode::ApplicationUnavailable).because("command_unsupported"))
+        }
+    }
+
     /// Tells the core that the owner pressed Stop in the session, whether or not a turn runs. The
     /// first poll sends it or finds that no core runs, so what is asked of the core next comes
     /// after it.

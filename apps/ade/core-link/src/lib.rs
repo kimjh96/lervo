@@ -338,6 +338,10 @@ impl Core for CoreLink {
         self.send_turn_report(report).await
     }
 
+    async fn read_message(&self, message_id: &str) -> Result<String, Failure> {
+        self.read_owner_message(message_id).await
+    }
+
     async fn owner_stopped(&self, session_id: &str) -> StopHeard {
         self.tell_stop(session_id).await
     }

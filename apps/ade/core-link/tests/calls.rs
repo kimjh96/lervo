@@ -503,6 +503,27 @@ async fn passes_on_the_lines_the_core_says_at_once() {
 }
 
 #[tokio::test]
+async fn reads_a_whole_message_from_a_core_that_keeps_it() {
+    for release in ["numbering", "calling"] {
+        let reports = scratch(&format!("read-{release}"));
+        let core = reporting(release, &reports);
+        core.command("workspace.list", none()).await.unwrap();
+        let read = core.read_message("msg_0123456789abcdef01234567").await;
+        if release == "calling" {
+            assert_eq!(read.unwrap_err().reason, Some("command_unsupported"));
+            continue;
+        }
+        assert_eq!(read.unwrap(), "The whole message.");
+        let unknown = core.read_message("msg_ffffffffffffffffffffffff").await;
+        assert_eq!(
+            unknown.unwrap_err().core_code.as_deref(),
+            Some("message_unknown")
+        );
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
 async fn fails_a_message_the_core_cannot_be_reached_for() {
     let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
     let mut decoder = core.decoder(&launch("ses_gone"));

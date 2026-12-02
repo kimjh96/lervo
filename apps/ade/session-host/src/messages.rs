@@ -201,6 +201,17 @@ pub fn image_data(
         .unwrap_or_else(|| failed(request, RequestFailedMessageCode::ImageNotFound))
 }
 
+/// The answer to a `message.read`: the whole of the message.
+pub fn message_text(request: &Identifier, message_id: &str, text: &str) -> HostMessage {
+    serde_json::from_value(serde_json::json!({
+        "kind": "message.text",
+        "requestId": request.as_str(),
+        "messageId": message_id,
+        "text": text,
+    }))
+    .unwrap_or_else(|_| failed(request, RequestFailedMessageCode::ApplicationFailed))
+}
+
 pub fn sent(request: &Identifier, session: &Identifier) -> HostMessage {
     HostMessage::from(SessionSentMessage {
         kind: SessionSentMessageKind::SessionSent,

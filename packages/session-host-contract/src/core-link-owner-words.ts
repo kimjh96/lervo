@@ -8,7 +8,7 @@ import { epochMillisecondsSchema, identifierSchema } from "./primitives.js";
 export const textSchema = { type: "string", maxLength: 262144 } as const;
 
 /** `msg_` and 24 hex digits, made by the app for each message of the owner's. */
-const messageIdSchema = { type: "string", pattern: "^msg_[a-f0-9]{24}$" } as const;
+export const messageIdSchema = { type: "string", pattern: "^msg_[a-f0-9]{24}$" } as const;
 
 /**
  * Asks the decoder for the bytes of the user's message, as `input`. `images` goes only to a core

@@ -47,6 +47,8 @@ pub(crate) const SESSION_STOPPED: &str = "session.stopped";
 /// `decoder.send`'s `messageId`, the number of a message of the owner's, and `turns.watch`'s
 /// `messageIds`. No other process hears either.
 pub(crate) const DECODER_MESSAGE_ID: &str = "decoder.message_id";
+/// `message.read`, which answers the whole of a message of the owner's that the core keeps.
+pub(crate) const MESSAGE_READ: &str = "message.read";
 /// `decoder.open`'s `stopInput`: the bytes that stop a turn, with the opening's answer.
 pub(crate) const DECODER_STOP_INPUT: &str = "decoder.stop_input";
 /// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's

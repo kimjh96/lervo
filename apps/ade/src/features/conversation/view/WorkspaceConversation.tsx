@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
-import { useHostKnows } from "../../connection";
+import { type HostFeature, useHostKnows } from "../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { ConversationController } from "../model/controller";
 import { imageMarks, remember, sentImages } from "../model/images";
@@ -73,10 +73,7 @@ export function WorkspaceConversation(props: {
   const starting = sessionId === null;
   // Only a session host that knows `session.interrupt`, and a core that advertises
   // `decoder.interrupt`, can stop a turn.
-  const hostStops = useHostKnows("interrupt");
-  const coreStops = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("decoder.interrupt") === true,
-  );
+  const stops = useBothKnow("interrupt", "decoder.interrupt");
   // Only a core that advertises `turn.summary` keeps the records a turn summary reads.
   const coreSummarizes = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("turn.summary") === true,
@@ -106,12 +103,10 @@ export function WorkspaceConversation(props: {
       shown();
     }
   };
-  // Only a core that advertises `decoder.images` carries images, through a session host that knows
-  // them.
-  const hostTakesImages = useHostKnows("images");
-  const coreTakesImages = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("decoder.images") === true,
-  );
+  // Only a core that advertises `decoder.images` carries images, and only one that advertises
+  // `message.read` keeps the whole of a message, each through a session host that knows it.
+  const takesImages = useBothKnow("images", "decoder.images");
+  const readsMessages = useBothKnow("messages", "message.read");
   const summarize = useMemo(
     () =>
       workspaceId === null || sessionId === null || !coreSummarizes
@@ -131,13 +126,10 @@ export function WorkspaceConversation(props: {
   const line = people.lineAgents(lead);
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a
   // session host that knows `session.answer`. A joined agent's question goes to its own session.
-  const hostAnswers = useHostKnows("answers");
-  const coreAnswers = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("decoder.questions") === true,
-  );
+  const answers = useBothKnow("answers", "decoder.questions");
   const answer = useMemo(
     () =>
-      sessionId === null || !hostAnswers || !coreAnswers
+      sessionId === null || !answers
         ? undefined
         : async (itemId: string, questionId: string, answers: Readonly<Record<string, string>>) => {
             await host.request({
@@ -147,7 +139,7 @@ export function WorkspaceConversation(props: {
               answers: { ...answers },
             });
           },
-    [host, sessionId, hostAnswers, coreAnswers],
+    [host, sessionId, answers],
   );
   return (
     <ConversationPane
@@ -157,11 +149,12 @@ export function WorkspaceConversation(props: {
       paused={room.pause}
       draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
       waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
-      onStop={working && !starting && !stopping && hostStops && coreStops ? stop : undefined}
+      onStop={working && !starting && !stopping && stops ? stop : undefined}
       continues={firstMessage !== undefined}
       summarize={summarize}
       onSend={send}
-      acceptsImages={hostTakesImages && coreTakesImages}
+      acceptsImages={takesImages}
+      readsMessages={readsMessages}
       mentionables={room.mentionables}
       onAnswer={answer}
       queuedSince={queuedSince}
@@ -190,4 +183,11 @@ function useStop(source: ConversationSource, working: boolean) {
     }
   };
   return { stopping: stopped === source, stop };
+}
+
+/** Whether the session host knows `feature` and the core advertises `command`. */
+function useBothKnow(feature: HostFeature, command: string): boolean {
+  const host = useHostKnows(feature);
+  const core = useWorkspaceStore((store) => store.advertisedCommands?.includes(command) === true);
+  return host && core;
 }

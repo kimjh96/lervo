@@ -103,6 +103,16 @@ impl<C: Core> Host<C> {
                     ));
                 });
             }
+            ClientMessage::MessageReadMessage(read) => {
+                let host = Arc::clone(self);
+                tokio::spawn(async move {
+                    let id = read.message_id.to_string();
+                    reply.send(match host.core.read_message(&id).await {
+                        Ok(text) => messages::message_text(&read.request_id, &id, &text),
+                        Err(failure) => messages::core_failed(&read.request_id, &failure),
+                    });
+                });
+            }
             ClientMessage::SessionOpenMessage(open) => {
                 let host = Arc::clone(self);
                 tokio::spawn(async move {
