@@ -4,7 +4,7 @@
 import type { ApplicationCommands, Choosers, Files, Images, ProjectMemory } from "../../../ports";
 import { bytesOf, keepMark } from "../../projects/model";
 import { changeAgent } from "./controller";
-import { showProjectAgents } from "./listing";
+import { refreshProjectAgents } from "./listing";
 import { useAgentStore } from "./store";
 
 export interface AgentMarkDependencies {
@@ -90,7 +90,7 @@ export async function chooseAgentMark(
         item.agentId === agent.agentId ? { ...item, mark: changed.mark ?? null } : item,
       ),
     });
-  await showProjectAgents(dependencies.commands, projectId);
+  await refreshProjectAgents(dependencies.commands, projectId);
 }
 
 /** Clears the agent's image, so its first letter shows again; rejects on failure. */

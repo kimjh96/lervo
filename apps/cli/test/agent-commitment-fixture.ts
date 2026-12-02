@@ -10,7 +10,8 @@ import {
   openKnowledgeStoreStorage,
   resolveRepositoryCoordinationHome,
 } from "@lervo/project-storage";
-import { readAgentMemory } from "@lervo/repository-knowledge-runtime";
+import { sha256, type AgentMemoryWait } from "@lervo/repository-knowledge";
+import { readAgentMemory, recordAgentMemory } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
@@ -101,6 +102,50 @@ export async function memory(root: string, agentId: string) {
   const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
   try {
     return (await readAgentMemory(storage, agentId)).entries.map((stored) => stored.entry);
+  } finally {
+    await storage.close();
+  }
+}
+
+/**
+ * Writes what the resident's capture writes after a turn ended: a `turn_capture` commitment of
+ * `agentId` on `subject`, with no anchor to close it and `waitsOn` (none by default). The turn's
+ * `Stop` already passed, so nothing in that turn saw it.
+ */
+export async function captureCommitment(
+  root: string,
+  agentId: string,
+  subject: string,
+  /** `turn` names the turn it came from, so a later capture of the same work is a new version. */
+  options: { waitsOn?: AgentMemoryWait | null; recordedAt?: Date; turn?: string } = {},
+) {
+  const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+  try {
+    return await recordAgentMemory(storage, {
+      entry: {
+        schemaVersion: 1,
+        agentId,
+        workspaceId: CONVERSATION,
+        subject,
+        kind: "commitment",
+        text: `Finish ${subject}.`,
+        scope: { paths: [], actions: [] },
+        source: {
+          origin: "turn_capture",
+          sessionDigest: sha256(sessionOf(agentId)),
+          workDigest: sha256(
+            `turn:${subject}${options.turn === undefined ? "" : `:${options.turn}`}`,
+          ),
+          evidence: [],
+        },
+        anchors: [],
+        closesOn: [],
+        waitsOn: options.waitsOn ?? null,
+        level: "agent",
+        recordedAt: (options.recordedAt ?? new Date()).toISOString(),
+      },
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
   } finally {
     await storage.close();
   }

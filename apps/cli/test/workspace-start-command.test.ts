@@ -417,13 +417,19 @@ describe("lervo workspace start and open", () => {
     const hooks = JSON.parse(await readFile(settings, "utf8")) as {
       hooks: Record<string, { hooks: { command: string }[] }[]>;
     };
-    // The fixture commits no project hooks, so Lervo's terminal hooks join for every event.
+    // The fixture commits no project hooks, so Lervo's terminal hooks join for every event, and
+    // the observation handler of event resume (ADR-0696 part 2) at each end of a tool call.
     expect(Object.keys(hooks.hooks)).toEqual([
       "SessionStart",
       "SessionEnd",
       "UserPromptSubmit",
       "Stop",
+      "PreToolUse",
+      "PostToolUse",
+      "PostToolUseFailure",
     ]);
+    for (const event of ["PreToolUse", "PostToolUse", "PostToolUseFailure"])
+      expect(hooks.hooks[event]?.[0]?.hooks[0]?.command, event).toMatch(/ --observe$/u);
     // The host launcher runs where the install has one, and the CLI's hook where it has none.
     expect(hooks.hooks.UserPromptSubmit?.[0]?.hooks[0]?.command).toMatch(
       /^(?:lervo terminal hook|node '.*\/launcher\.mjs') --provider claude --contract 2$/u,

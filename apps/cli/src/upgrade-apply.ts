@@ -5,14 +5,12 @@ import { applyWorkforceRoleBindingMigration } from "@lervo/agent-workforce";
 
 import type { KnowledgeMaterializationSettlement } from "@lervo/repository-knowledge";
 
-import { CommandFailure } from "./command-error-output.js";
 import { applyEventWriterStage } from "./event-writer-activation-stage.js";
 import {
   applyEventWriterBackupRetention,
   type EventWriterBackupRetentionOutcome,
 } from "./event-writer-backup-retention.js";
-import { effectBackupUndoCommand } from "./effect-backup.js";
-import { holdEffect, releaseHeldEffects } from "./held-effect-debt.js";
+import { releaseHeldEffects } from "./held-effect-debt.js";
 import { applyKnowledgeStages } from "./upgrade-knowledge-apply.js";
 import { applyKnowledgeStoreStep } from "./upgrade-knowledge-store-stage.js";
 import { pendingStages } from "./upgrade-pending-stages.js";
@@ -23,7 +21,6 @@ import {
   applyRepositoryReplicaService,
   inspectRepositoryReplicaService,
 } from "./repository-replica-service.js";
-import { applyTerminalIntegrationStage } from "./terminal-integration-stage.js";
 import type { UpgradeReceipt } from "./upgrade-format.js";
 import type { UpgradeHost } from "./upgrade-host.js";
 import { applyRegisteredNodeUpgrade, inspectRegisteredNodeUpgrade } from "./upgrade-node.js";
@@ -34,12 +31,8 @@ import {
   type RepositoryUpgradePlan,
 } from "./upgrade-plan.js";
 import type { UpgradeResidentExclusion } from "./upgrade-resident-exclusion.js";
-import { terminalIntegrationHoldSubject } from "./upgrade-terminal-inspection.js";
-import {
-  inspectTerminalIntegration,
-  inspectWorkforce,
-  lintKnowledge,
-} from "./upgrade-stage-inspection.js";
+import { applyTerminalStages } from "./upgrade-terminal-apply.js";
+import { inspectWorkforce, lintKnowledge } from "./upgrade-stage-inspection.js";
 import { knowledgeLintSkipReason, type UpgradeStageName } from "./upgrade-stage-policy.js";
 import type { UpgradeStageClock } from "./upgrade-stage-timing.js";
 import type { CliServices } from "./types.js";
@@ -212,58 +205,12 @@ export async function applyRepositoryUpgrade(
   }
   clock.lap("workforce");
 
-  const terminalNow =
-    approved.stages.terminalIntegration.disposition === "safe_apply"
-      ? await inspectTerminalIntegration(root)
-      : null;
-  if (
-    terminalNow !== null &&
-    terminalNow.stage.planId !== approved.stages.terminalIntegration.planId
-  )
-    throw new Error("The terminal integration plan changed before apply.");
-  // ADR-0610: a checkout that left the base branch since planning holds the stage instead.
-  if (terminalNow !== null && terminalNow.stage.disposition !== "safe_apply")
-    skippedStages.push({ stage: "terminal_integration", reason: terminalNow.stage.reason });
-  else if (terminalNow !== null) {
-    const terminal = terminalNow;
-    await confirmExclusion("terminal_integration");
-    try {
-      const { backupId, commit } = await applyTerminalIntegrationStage({
-        repositoryRoot: root,
-        prepared: terminal.prepared,
-        now: new Date(),
-      });
-      appliedStages.push("terminal_integration");
-      if (commit.status === "not_committed" && commit.reason !== "nothing_to_commit")
-        notices.push({
-          stage: "terminal_integration",
-          summary: `The refreshed launcher and hook files verified current but were not committed (${commit.reason}); the next upgrade on the base branch commits them.`,
-          undo: "git restore -- .lervo/generated/terminal-hooks",
-        });
-      await releaseHeldEffects(root, "upgrade_terminal_integration");
-      if (backupId !== null)
-        notices.push({
-          stage: "terminal_integration",
-          summary:
-            "Merged the Lervo hooks into the provider hook files after backing them up; the result verified current.",
-          undo: effectBackupUndoCommand(backupId),
-        });
-    } catch (error) {
-      if (!(
-        error instanceof CommandFailure && error.code === "terminal_integration_verification_failed"
-      ))
-        throw error;
-      // The backup is already restored; the independent stages still apply.
-      await holdEffect({
-        repositoryRoot: root,
-        effect: "upgrade_terminal_integration",
-        subject: terminalIntegrationHoldSubject(terminal.prepared.plan),
-        reasonCode: "verification_failed",
-      });
-      skippedStages.push({ stage: "terminal_integration", reason: "verification_failed_restored" });
-    }
-  }
-  clock.lap("terminal_integration");
+  await applyTerminalStages(approved, {
+    held,
+    confirmExclusion,
+    clock,
+    receipt: { appliedStages, skippedStages, notices },
+  });
 
   // ADR-0610: where the knowledge stage waits, the plan already shows it as debt for this reason.
   const knowledgeWait = held

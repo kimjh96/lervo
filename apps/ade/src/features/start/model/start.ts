@@ -8,7 +8,7 @@ import {
 import { remember, routeFirstTurn, sentImages, withAttachedFiles } from "../../conversation/model";
 import { reloadWorkspaces, useWorkspaceStore } from "../../workspaces/model";
 import { useStartStore } from "./store";
-import { HIRE_PRODUCT_OWNER, PRODUCT_OWNER_ROLE, showProjectAgents } from "../../agents/model";
+import { HIRE_PRODUCT_OWNER, PRODUCT_OWNER_ROLE, refreshProjectAgents } from "../../agents/model";
 
 /**
  * What the start screen collects. The conversation mode is not chosen here: the core uses the
@@ -53,7 +53,7 @@ async function withHiredOwner(
   } catch (failure) {
     hireFailure = failureCode(failure);
   }
-  if (hired !== null) void showProjectAgents(commands, projectId);
+  if (hired !== null) void refreshProjectAgents(commands, projectId);
   const participants = chosen.flatMap((id) =>
     id !== HIRE_PRODUCT_OWNER ? [id] : hired === null ? [] : [hired],
   );

@@ -10,6 +10,11 @@ export interface AgentState {
   readonly projectId: string | null;
   /** Counts the lists asked for; only the latest ask's answer shows. */
   readonly asks: number;
+  /**
+   * The project the latest list asked for, which shows once it answers; null before the first.
+   * A list asked again follows it, never `projectId`, which still names the project shown before.
+   */
+  readonly asked: string | null;
   readonly agents: readonly AgentSummary[];
   readonly roles: readonly HireableRole[];
   /** Whether the shown project's list arrived. */
@@ -29,6 +34,7 @@ export interface AgentState {
 export const useAgentStore = create<AgentState>(() => ({
   projectId: null,
   asks: 0,
+  asked: null,
   agents: [],
   roles: [],
   loaded: false,

@@ -8,6 +8,9 @@ use std::time::Duration;
 
 use lervo_session_core::paging::Direction;
 use lervo_session_core::sequence::SequenceCounter;
+use lervo_session_core::signals::{BackgroundCounts, Signals};
+
+use crate::signals::BackgroundHold;
 use lervo_session_core::status::{SessionEvent, SessionStatus};
 use lervo_session_protocol::{HostMessage, Identifier};
 use tokio::sync::{mpsc, watch};
@@ -183,8 +186,12 @@ impl SessionHandle {
 pub(crate) struct Fanout {
     session: Identifier,
     status: SessionStatus,
-    /// The sequence at which the status last changed.
+    /// The sequence at which the status, its activity, or its background work last changed.
     status_at: u64,
+    /// What the turn does and the work the provider left running, which the status carries.
+    signals: Signals,
+    /// How long that work keeps the session from resting.
+    hold: BackgroundHold,
     sequences: SequenceCounter,
     subscribers: Vec<Subscriber>,
     ended: watch::Sender<bool>,
@@ -201,6 +208,8 @@ impl Fanout {
             session,
             status: SessionStatus::Starting,
             status_at: 0,
+            signals: Signals::default(),
+            hold: BackgroundHold::default(),
             sequences: SequenceCounter::new(),
             subscribers: Vec::new(),
             ended,
@@ -228,10 +237,40 @@ impl Fanout {
             return;
         };
         self.status = next;
-        self.status_at = self.sequences.advance().get();
         if next.is_ended() {
             self.ended.send_replace(true);
         }
+        self.report_status();
+    }
+
+    /// Applies `change` to the session's activity and background work, and reports the status
+    /// again when what it carries changed. A session that ended carries neither.
+    pub(crate) fn signal(&mut self, change: impl FnOnce(&mut Signals) -> bool) {
+        let changed = change(&mut self.signals);
+        self.hold.follow(&self.signals, tokio::time::Instant::now());
+        if changed && !self.status.is_ended() {
+            self.report_status();
+        }
+    }
+
+    /// Whether work the provider runs in the background keeps the session from resting now: as
+    /// far as its last report said, and for at most `UNCONFIRMED_HOLD` once that is unconfirmed.
+    pub(crate) fn holds_background(&self) -> bool {
+        self.hold.holds(&self.signals, tokio::time::Instant::now())
+    }
+
+    /// When unconfirmed background work stops keeping the session from resting, while it does.
+    pub(crate) fn background_deadline(&self) -> Option<tokio::time::Instant> {
+        self.hold.deadline()
+    }
+
+    /// The background work's counts for the exit report; none when it was never reported.
+    pub(crate) fn background_counts(&self) -> Option<BackgroundCounts> {
+        self.signals.exit_counts()
+    }
+
+    fn report_status(&mut self) {
+        self.status_at = self.sequences.advance().get();
         let message = self.status_message();
         self.watchers.status(message.clone());
         self.broadcast(&message);
@@ -281,7 +320,7 @@ impl Fanout {
 
     fn status_message(&self) -> HostMessage {
         let sequence = NonZeroU64::new(self.status_at).unwrap_or(NonZeroU64::MIN);
-        messages::status(&self.session, sequence, self.status)
+        messages::status(&self.session, sequence, self.status, &self.signals)
     }
 }
 

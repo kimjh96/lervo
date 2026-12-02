@@ -183,6 +183,27 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 600,
       count: 2,
     },
+    commitment_wake_unrecorded: {
+      ...base,
+      kind: "commitment_wake_unrecorded",
+      state: "action_required",
+      itemId: "commitment_wake_unrecorded_record_unwritable",
+      reason: "record_unwritable",
+      commitmentIds: [`memory_${"a".repeat(24)}`],
+      since: healthNow.toISOString(),
+      lastAt: healthNow.toISOString(),
+    },
+    commitment_delivery_failed: {
+      ...base,
+      kind: "commitment_delivery_failed",
+      state: "action_required",
+      itemId: "commitment_delivery_failed_captured_wake",
+      reason: "delivery_failed",
+      source: "captured_wake",
+      commitmentIds: [`memory_${"a".repeat(24)}`],
+      since: healthNow.toISOString(),
+      lastAt: healthNow.toISOString(),
+    },
     agent_memory_unattributed: {
       ...base,
       kind: "agent_memory_unattributed",
@@ -203,6 +224,17 @@ describe("attention authority at consequential effects", () => {
       itemId: "workspace_worktree_foreign_wsp_0123456789abcdef01234567",
       path: "/home/owner/lervo/workspaces/app/fix-1a2b3c",
       workspaceId: "wsp_0123456789abcdef01234567",
+    },
+    git_hook_skipped_user_owned: {
+      ...base,
+      actionOwner: "unassigned",
+      requiresUserAction: false,
+      kind: "git_hook_skipped_user_owned",
+      state: "observed",
+      itemId: "git_hook_skipped_user_owned_pre-commit",
+      hook: "pre-commit",
+      path: "/home/owner/lervo/app/.git/hooks/pre-commit",
+      reason: "user_owned_hook",
     },
     cli_resident_stale: {
       ...base,
@@ -304,10 +336,16 @@ describe("attention authority at consequential effects", () => {
     ["room_routing_unreadable", "owner", true],
     // The hosted launch records are the owner's host file; Lervo never rewrites them.
     ["commitment_gate_unchecked", "owner", true],
+    // The event store and Lervo state are the owner's; the resident tries the wake again.
+    ["commitment_wake_unrecorded", "owner", true],
+    // No session of the agent took its wake; only the owner can open one.
+    ["commitment_delivery_failed", "owner", true],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
+    // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.
+    ["git_hook_skipped_user_owned", "repository upgrade", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     ["knowledge_convergence_owner", "knowledge resident", false],

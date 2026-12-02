@@ -1,5 +1,5 @@
-// The conversation items Claude Code's stream and transcript share: relayed peer messages and
-// compaction notices.
+// The conversation items Claude Code's stream and transcript share: relayed peer messages,
+// compaction notices, and the placeholders that stand for a message's images.
 import type { HostedDecodedContent } from "@lervo/adapter-contract";
 
 import { text, type Line } from "./hosted-stream-lines.js";
@@ -31,4 +31,9 @@ export function compacted(trigger: unknown): HostedDecodedContent {
     code: "context_compacted",
     parameters: { trigger: trigger === "manual" ? "manual" : "auto" },
   };
+}
+
+/** Claude Code's placeholders for `count` images, as its terminal writes them into a prompt. */
+export function imagePlaceholders(count: number): string {
+  return Array.from({ length: count }, (_, index) => `[Image #${index + 1}]`).join(" ");
 }

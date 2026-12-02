@@ -1,0 +1,13 @@
+{
+  "kind": "session.status",
+  "sessionId": "ses_1",
+  "sequence": 12,
+  "status": "working",
+  "activity": { "state": "retrying", "attempt": 4, "maxAttempts": 10, "delayMs": 30000 },
+  "background": {
+    "tasks": [
+      { "id": "b1", "kind": "command", "description": "pnpm test --watch", "startedAtMs": 7 }
+    ],
+    "unconfirmed": true
+  }
+}

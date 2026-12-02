@@ -30,6 +30,7 @@ import {
   doneCommitment,
   handedCommitment,
   waitingCommitment,
+  withdrawnCommitment,
   type CommitmentCaller,
 } from "./agent-commitment-entries.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
@@ -43,6 +44,7 @@ export const agentCommitmentUsage = [
   "  lervo agent commitment done <item> --evidence <ref>... [--root <path>] [--json]",
   "  lervo agent commitment wait <item> (--on <event> --anchor <ref> | --on room_answered --from <agent-id>) [--root <path>] [--json]",
   "  lervo agent commitment hand <item> --to <agent-id> [--root <path>] [--json]",
+  "  lervo agent commitment withdraw <item> [--root <path>] [--json]   (only a commitment Lervo captured from a turn that held none)",
   "    <item>: an argument starting memory_ is the commitment's item ID; any other is a subject of the caller's own items. The caller is the session's agent (LERVO_AGENT_ID), never a flag.",
 ].join("\n");
 
@@ -124,10 +126,13 @@ interface CommitmentContext {
   readonly executionRoot: string;
   readonly evidenceRoot: string;
   readonly storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>;
-  /** `handoff` lets the giver's `decision` end its open commitment once the receiver holds it. */
+  /**
+   * `handoff` lets the giver's `decision` end its open commitment once the receiver holds it, and
+   * `withdrawal` lets a `decision` end a commitment Lervo captured from a turn.
+   */
   readonly record: (
     entry: AgentMemoryEntry,
-    handoff?: { receiverId: string },
+    options?: { handoff?: { receiverId: string }; withdrawal?: true },
   ) => ReturnType<typeof recordAgentMemory>;
   readonly now: Date;
 }
@@ -235,7 +240,10 @@ async function hand(context: CommitmentContext) {
   // The receiver first: if the giver's write fails, both hold it, and running hand again ends it.
   const first = { entry: receiver, recorded: await context.record(receiver) };
   try {
-    return [first, { entry: giver, recorded: await context.record(giver, { receiverId: to }) }];
+    return [
+      first,
+      { entry: giver, recorded: await context.record(giver, { handoff: { receiverId: to } }) },
+    ];
   } catch (error) {
     if (!(error instanceof AgentMemoryError) || error.code !== "agent_memory_handoff_unmatched")
       throw error;
@@ -249,10 +257,28 @@ async function hand(context: CommitmentContext) {
   }
 }
 
-const actions = { add, done, wait, hand } as const;
+/**
+ * `withdraw`: a commitment Lervo captured from a turn that held none, such as a turn whose "I'll
+ * look" was an answer, ends as a `decision` that says so. One the agent recorded is refused.
+ */
+async function withdraw(context: CommitmentContext) {
+  const held = await heldCommitment(context);
+  const entry = withdrawnCommitment(context.caller, held, context.now);
+  try {
+    return [{ entry, recorded: await context.record(entry, { withdrawal: true }) }];
+  } catch (error) {
+    if (!(error instanceof AgentMemoryError) || error.code !== "agent_memory_withdrawal_refused")
+      throw error;
+    throw new CommandFailure(error.code, error.message, {
+      itemId: agentMemoryItemId(context.caller.agentId, held.subject),
+    });
+  }
+}
+
+const actions = { add, done, wait, hand, withdraw } as const;
 
 /**
- * `lervo agent commitment add|done|wait|hand` (ADR-0696 part 1): the caller's commitments,
+ * `lervo agent commitment add|done|wait|hand|withdraw` (ADR-0696 part 1): the caller's commitments,
  * recorded at once through ADR-0693's store write, so its `Stop` gate reads them in the same turn.
  * Agent bookkeeping, never asked of the owner.
  */
@@ -266,7 +292,9 @@ export async function runAgentCommitmentCommand(
     const { values, positionals } = parseCommitmentArguments(args);
     const [action, item, ...rest] = positionals;
     if (action === undefined || !Object.hasOwn(actions, action) || rest.length > 0)
-      throw new CommitmentUsageError("Specify a commitment action: add, done, wait, or hand.");
+      throw new CommitmentUsageError(
+        "Specify a commitment action: add, done, wait, hand, or withdraw.",
+      );
     if ((action === "add") !== (item === undefined))
       throw new CommitmentUsageError(
         action === "add" ? "add takes no <item>." : `${action} takes one <item>.`,
@@ -295,12 +323,8 @@ export async function runAgentCommitmentCommand(
         executionRoot: roots.executionRoot,
         evidenceRoot: roots.evidenceRoot,
         storage,
-        record: (entry, handoff) =>
-          recordAgentMemory(storage, {
-            entry,
-            checkEvidence,
-            ...(handoff === undefined ? {} : { handoff }),
-          }),
+        record: (entry, options = {}) =>
+          recordAgentMemory(storage, { entry, checkEvidence, ...options }),
         now: new Date(),
       });
       io.stdout(
