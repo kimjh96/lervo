@@ -138,6 +138,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use lervo_session_core::ports::ListChange;
+    use lervo_session_core::signals::Signals;
     use lervo_session_core::status::SessionStatus;
     use lervo_session_protocol::codec::MessageCodec;
     use lervo_session_protocol::{HostMessage, Identifier};
@@ -149,7 +150,12 @@ mod tests {
 
     fn status(session: &str, value: SessionStatus) -> Event {
         let session = Identifier::try_from(session).unwrap();
-        Event::Status(messages::status(&session, NonZeroU64::MIN, value))
+        Event::Status(messages::status(
+            &session,
+            NonZeroU64::MIN,
+            value,
+            &Signals::default(),
+        ))
     }
 
     #[test]

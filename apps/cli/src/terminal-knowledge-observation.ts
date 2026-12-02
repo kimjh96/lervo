@@ -115,15 +115,15 @@ async function observeSession(
   currentRules: ReadonlyMap<string, { contentHash: string; text: string }>,
   currentMemory: ReadonlyMap<string, { contentHash: string; subjectLine: string; text: string }>,
 ): Promise<number> {
-  const reading = knowledgeReading(observation.provider);
-  if (reading === null) return 0;
+  const modelContexts = knowledgeReading(observation.provider)?.modelContexts;
+  if (modelContexts === undefined) return 0;
   const offset = Math.min(...observation.pending.map((entry) => entry.transcriptOffset));
   const transcript = await transcriptLines(observation.transcriptPath, offset);
   if (transcript === null) return 0;
   const settled = settleKnowledgeObservations({
     pending: observation.pending,
     transcriptSize: transcript.size,
-    contexts: reading.modelContexts(transcript.lines),
+    contexts: modelContexts(transcript.lines),
     currentRules,
     currentMemory,
   });

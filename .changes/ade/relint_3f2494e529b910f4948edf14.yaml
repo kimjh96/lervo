@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3f2494e529b910f4948edf14"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Name every working agent: a project switch no longer leaves the last project's team in the sidebar, and the working line never shows an activity without its agent"

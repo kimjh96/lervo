@@ -11,6 +11,7 @@
       "@lervo/application-contract": ["packages/application-contract/src/index.ts"],
       "@lervo/request-grounding": ["packages/request-grounding/src/index.ts"],
       "@lervo/adapter-contract": ["packages/adapter-contract/src/index.ts"],
+      "@lervo/adapter-contract/shell": ["packages/adapter-contract/src/shell.ts"],
       "@lervo/session-host-contract": ["packages/session-host-contract/src/index.ts"],
       "@lervo/adapter-claude": ["packages/adapter-claude/src/index.ts"],
       "@lervo/adapter-claude/claims": ["packages/adapter-claude/src/hosted-claims.ts"],
@@ -25,6 +26,7 @@
         "packages/adapter-claude/src/transcript-activity.ts"
       ],
       "@lervo/adapter-codex": ["packages/adapter-codex/src/index.ts"],
+      "@lervo/adapter-codex/knowledge": ["packages/adapter-codex/src/knowledge-reading.ts"],
       "@lervo/provider-writing-evaluator": ["packages/provider-writing-evaluator/src/index.ts"],
       "@lervo/cas": ["packages/cas/src/index.ts"],
       "@lervo/capabilities": ["packages/capabilities/src/index.ts"],

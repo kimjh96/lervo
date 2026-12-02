@@ -3,17 +3,16 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::time::Duration;
 
 use lervo_session_core::paging::item_id;
+use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_core::status::{EndReason, SessionEvent};
 use lervo_session_core::transcript::{Change, Content, Input, Transcript, coalesce};
 use lervo_session_protocol::codec::encode;
 use lervo_session_protocol::{HostMessage, Identifier, RequestFailedMessageCode};
 use lervo_session_stream::StreamProcess;
 use tokio::sync::mpsc;
-use tokio::time::Sleep;
 
 use crate::images;
 use crate::index::Index;
@@ -24,6 +23,7 @@ use crate::session::{Command, Fanout, Reply, linger, undelivered};
 use lervo_session_core::ports::{Decoded, Failure, SentImage, StreamDecoder};
 
 mod deliveries;
+mod ending;
 mod first_turn;
 mod prepare;
 mod range;
@@ -31,23 +31,20 @@ mod range;
 pub(crate) use first_turn::Outcome;
 pub(crate) use prepare::{IndexPlace, StartError, prepare};
 
+use ending::ask_to_end;
 use first_turn::FirstTurn;
 
 /// How long a provider may run after closing its output before the session host stops it.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
-/// How long a provider asked to end with SIGTERM may take to run its own shutdown, such as its
-/// session-end hook, before the session host kills it. It stays below the lifecycle's 10-second
-/// stop deadline, so a mode switch never times out on a slow hook; a hook cut short leaves the
-/// end to the exit report.
-const STOP_GRACE: Duration = Duration::from_secs(8);
-
 /// How long a session no one shows and no work holds keeps its provider running (Lervo ADE
 /// sessions, "Idle sessions"). Each provider process holds about 150 MB; reopening the
 /// conversation resumes the session, and a mention joins the agent again.
 const IDLE_STOP: Duration = Duration::from_secs(10 * 60);
 
-/// Called once with the provider's exit code, or none after a signal, when its process ended.
-pub(crate) type ExitReport = Box<dyn FnOnce(Option<u8>, Option<String>) + Send>;
+/// Called once with the provider's exit code, or none after a signal, when its process ended,
+/// with the run's decoder and the counts of the work it still ran in the background.
+pub(crate) type ExitReport =
+    Box<dyn FnOnce(Option<u8>, Option<String>, Option<BackgroundCounts>) + Send>;
 
 struct Native<D> {
     fanout: Fanout,
@@ -120,16 +117,28 @@ impl<D: StreamDecoder> Native<D> {
         tokio::pin!(idle);
         let mut idle_armed = false;
         let mut idled = false;
+        // Wakes the loop when unconfirmed background work stops keeping the session from resting.
+        let unheld = tokio::time::sleep(Duration::ZERO);
+        tokio::pin!(unheld);
         loop {
+            // Work the provider left running would end with it.
             let rests = !stopped
                 && !self.fanout.attended()
                 && !self.in_turn
+                && !self.fanout.holds_background()
                 && !self.fanout.needs_user()
                 && self.waiting.is_empty();
             if rests && !idle_armed {
                 idle.as_mut().reset(tokio::time::Instant::now() + IDLE_STOP);
             }
             idle_armed = rests;
+            let held_until = self
+                .fanout
+                .background_deadline()
+                .filter(|deadline| *deadline > tokio::time::Instant::now());
+            if let Some(deadline) = held_until {
+                unheld.as_mut().reset(deadline);
+            }
             tokio::select! {
                 output = process.output() => match output {
                     Ok(Some(bytes)) => {
@@ -180,6 +189,7 @@ impl<D: StreamDecoder> Native<D> {
                     kill_armed = false;
                     let _ = process.kill().await;
                 }
+                () = &mut unheld, if held_until.is_some() => {}
                 () = &mut idle, if idle_armed => {
                     // The provider ends as a stop ends it; the conversation and its index stay.
                     stopped = true;
@@ -212,7 +222,7 @@ impl<D: StreamDecoder> Native<D> {
         // no turn that this run still follows.
         let decoder = self.decoder.close().await;
         if let Some(report) = self.on_exit.take() {
-            report(code, decoder);
+            report(code, decoder, self.fanout.background_counts());
         }
         let exited_cleanly = exit.ok().map(|exit| exit.success);
         // A run that never finished a turn ends as failed, not as one that worked and exited.
@@ -324,6 +334,15 @@ impl<D: StreamDecoder> Native<D> {
                         .get_or_insert_with(|| self.fanout.session().as_str().to_owned());
                     self.send_delivery(delivery);
                 }
+                // Neither is a conversation change or a status change, so neither makes the
+                // session look busy; the status carries them.
+                Decoded::Activity(activity) => {
+                    self.fanout.signal(|signals| signals.activity(activity))
+                }
+                Decoded::Background(tasks) => {
+                    self.fanout.signal(|signals| signals.background(tasks))
+                }
+                Decoded::Reset { lost } => self.fanout.signal(|signals| signals.reopened(lost)),
             }
         }
         self.flush(&mut pending);
@@ -362,21 +381,6 @@ impl<D: StreamDecoder> Native<D> {
             }
         };
         self.fanout.broadcast(&message);
-    }
-}
-
-/// Asks the provider to end with SIGTERM, so it runs its own shutdown, such as a session-end
-/// hook, and arms the kill that follows `STOP_GRACE` later. A provider that cannot be signalled
-/// is killed at once.
-async fn ask_to_end(process: &mut StreamProcess, kill: Pin<&mut Sleep>, armed: &mut bool) {
-    if *armed {
-        return;
-    }
-    if process.terminate().is_ok() {
-        kill.reset(tokio::time::Instant::now() + STOP_GRACE);
-        *armed = true;
-    } else {
-        let _ = process.kill().await;
     }
 }
 

@@ -15,12 +15,12 @@ import { sha256, type KnowledgeWriteRequest } from "@lervo/repository-knowledge"
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  acknowledgeKnowledge,
   KnowledgeStoreError,
   readKnowledgeContent,
   readKnowledgeStore,
   writeKnowledge,
 } from "../src/knowledge-store.js";
+import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
 import { knowledgeOwnerWriteRoute } from "../src/knowledge-write-route.js";
 
 const roots: string[] = [];
@@ -58,6 +58,33 @@ const ruleId = `rule_${"a".repeat(24)}`;
 const sessionDigest = `sha256:${"7".repeat(64)}`;
 const agentId = `agt_${"c".repeat(24)}`;
 const requestId = (letter: string) => `kwr_${letter.repeat(24)}`;
+
+const checkoutRuleSetDigest = `sha256:${"5".repeat(64)}`;
+
+/** Records the project's move to `store` authority, as `lervo upgrade` apply does. */
+function migrateToStore(storage: ProjectStorage): void {
+  storage.events.append({
+    eventId: "evt_knowledgemigrated02",
+    projectId: storage.manifest.projectId,
+    runId: "run_knowledgemigrate2",
+    sessionId: "ses_knowledgemigrate2",
+    type: "knowledge.migration.recorded",
+    schemaVersion: 20,
+    occurredAt: "2026-12-01T07:00:00.000Z",
+    actor: { kind: "system" },
+    policyVersion: sha256("lervo.knowledge-store.v1"),
+    payload: {
+      projectId: storage.manifest.projectId,
+      repositoryId: storage.manifest.projectId,
+      planId: `kmp_${"3".repeat(24)}`,
+      phase: "applied",
+      itemCount: 0,
+      planDigest: sha256("plan"),
+      storeVersion: 0,
+      occurredAt: "2026-12-01T07:00:00.000Z",
+    },
+  });
+}
 
 function rule(text: string) {
   const bytes = new TextEncoder().encode(`# Rule\n\n${text}\n`);
@@ -165,11 +192,13 @@ describe("knowledge store over project storage (ADR-0687)", () => {
 
   it("acknowledges a version by its rule-set digest, including the empty store", async () => {
     const storage = await project();
+    migrateToStore(storage);
     const empty = acknowledgeKnowledge(storage, {
       sessionDigest,
       agentId,
       version: 0,
       appliedRuleIds: [],
+      checkoutRuleSetDigest,
     });
     const korean = rule("Respond to the owner in Korean.");
     await writeKnowledge(storage, {
@@ -182,16 +211,41 @@ describe("knowledge store over project storage (ADR-0687)", () => {
       agentId,
       version: 1,
       appliedRuleIds: [ruleId, ruleId],
+      checkoutRuleSetDigest,
     });
     expect(acknowledged.ruleSetDigest).not.toBe(empty.ruleSetDigest);
+    expect(acknowledged.ruleSetDigest).not.toBe(checkoutRuleSetDigest);
     expect(readKnowledgeStore(storage).acknowledgements.get(sessionDigest)).toMatchObject({
       version: 1,
       ruleSetDigest: acknowledged.ruleSetDigest,
       appliedRuleIds: [ruleId],
     });
     expect(() =>
-      acknowledgeKnowledge(storage, { sessionDigest, agentId, version: 2, appliedRuleIds: [] }),
+      acknowledgeKnowledge(storage, {
+        sessionDigest,
+        agentId,
+        version: 2,
+        appliedRuleIds: [],
+        checkoutRuleSetDigest,
+      }),
     ).toThrow(KnowledgeStoreError);
+  });
+
+  it("acknowledges the checkout's rule files while the repository holds its rules", async () => {
+    // The store's versions carry none of the repository's rules, so their digest would hold every
+    // session forever; the acknowledgement keeps the digest delivery named instead.
+    const storage = await project();
+    const acknowledged = acknowledgeKnowledge(storage, {
+      sessionDigest,
+      agentId,
+      version: 0,
+      appliedRuleIds: [],
+      checkoutRuleSetDigest,
+    });
+    expect(acknowledged.ruleSetDigest).toBe(checkoutRuleSetDigest);
+    expect(readKnowledgeStore(storage).acknowledgements.get(sessionDigest)?.ruleSetDigest).toBe(
+      checkoutRuleSetDigest,
+    );
   });
 
   it("writes nothing before the repository activates writer 20", async () => {
@@ -205,7 +259,13 @@ describe("knowledge store over project storage (ADR-0687)", () => {
       }),
     ).rejects.toMatchObject({ code: "knowledge_store_inactive" });
     expect(() =>
-      acknowledgeKnowledge(storage, { sessionDigest, agentId, version: 0, appliedRuleIds: [] }),
+      acknowledgeKnowledge(storage, {
+        sessionDigest,
+        agentId,
+        version: 0,
+        appliedRuleIds: [],
+        checkoutRuleSetDigest,
+      }),
     ).toThrow(KnowledgeStoreError);
     expect(readKnowledgeStore(storage).version).toBe(0);
   });

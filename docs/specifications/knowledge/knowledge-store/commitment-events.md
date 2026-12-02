@@ -3,7 +3,7 @@
 Status: `active`
 As of: 2026-12-01
 
-These are the five events of [ADR-0696](https://github.com/kimjh96/lervo/pull/886), at event schema 21. They ride on 21, with ADR-0693's agent memory, because they ship in the same CLI release as its readers; if a release ships schema 21 without them, they move to 22. Schemas 1 through 20 reject the types ([event envelope compatibility](../../execution/events-and-privacy/event-envelope-compatibility.md)). Below 21 the store holds no memory, so the `Stop` gate is off and records nothing.
+These are the six events of [ADR-0696](https://github.com/kimjh96/lervo/pull/886), at event schema 21. They ride on 21, with ADR-0693's agent memory, because they ship in the same CLI release as its readers; if a release ships schema 21 without them, they move to 22. Schemas 1 through 20 reject the types ([event envelope compatibility](../../execution/events-and-privacy/event-envelope-compatibility.md)). Below 21 the store holds no memory, so the `Stop` gate is off and records nothing.
 
 Each event is recorded in the repository's event store with `actor.kind: system` and carries `occurredAt`. None carries message text, comment text, commitment text, or a provider session UUID: agents appear by ID, a session only as `providerSessionDigest` (the sha256 of the provider and its session ID, as room events name it), and a commitment by its ADR-0693 item ID (`memory_…`). The payload screen drops any other field before validation.
 
@@ -28,12 +28,19 @@ These three are recorded by the gate ([agent commitments and the Stop gate](agen
 
 ## Event resume and routing
 
-Event resume and one session per task (ADR-0696 parts 2 and 3) record these two. Their payloads are defined here so the gate and their writers read one shape.
+Event resume, the wake of a captured commitment's holder, and one session per task (ADR-0696 parts 1 to 3) record these three. Their payloads are defined here so the gate and their writers read one shape.
 
 ### `agent.commitment.resumed`
 
 - **Required fields:** `agentId`, `itemId`, `event` (one of the six wait events), `anchor` (a pull request or a tag in the anchor check's shape, or `null` for `room_answered`), `fromAgentId` and `conversationId` (for `room_answered`; `null` otherwise), and `deliveryId`. Every key is always present, with `null` where a field does not apply.
 - **Failure meaning:** the session that held the commitment is gone, and the delivery goes to the agent's session that worked last, as any turn does. This record ends only a `room_answered` wait: when its `itemId` and `event` match the wait, it is newer than the wait's `since`, and its `fromAgentId` is the awaited agent. It never ends another wait. `ci_completed` is decided from the CI summary on the pull request's state in the anchor check (`anchorStates`), and `review_commented` from the observed reviews and comments, through the walk of the commitment's holders ([agent commitments and the Stop gate](agent-commitments.md#the-stop-gate)).
+
+### `agent.commitment.woken`
+
+- **Required fields:** `agentId` (the holder), `itemId`, `contentHash` (the `sha256:` hash of the item version the wake is for), `deliveryId` (the room delivery that carries it), and `occurredAt`.
+- **Meaning:** a commitment Lervo captured from a turn after that turn's `Stop`, waiting on nothing, became its holder's next turn ([commitment waits](commitment-waits.md#a-commitment-captured-after-its-turn)). It is recorded after the delivery, once per item version: a look that finds a record for the version wakes no one.
+- **Failure meaning:** a record the event store cannot take after the delivery raises the `commitment_wake_unrecorded` attention item, which names the commitments, and is written again at each look until the store takes it. The resident never delivers that version again meanwhile; one that starts again before the record is written delivers it at most once more. A wake no session takes is retried under the same `deliveryId`; past 8 attempts it raises `commitment_delivery_failed` and is tried every 15 minutes, never dropped.
+- **Privacy:** identifiers, a content hash, and a time; never the commitment's subject or text.
 
 ### `room.mention.redirected`
 

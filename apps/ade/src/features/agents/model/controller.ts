@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 
 import { type ApplicationCommands, failureCode } from "../../../ports";
-import { showProjectAgents } from "./listing";
+import { refreshProjectAgents } from "./listing";
 import { useAgentStore } from "./store";
 
 /**
@@ -27,7 +27,7 @@ export async function changeAgent(
   try {
     await change();
   } finally {
-    await showProjectAgents(commands, projectId);
+    await refreshProjectAgents(commands, projectId);
   }
 }
 
@@ -90,7 +90,7 @@ export async function hireAgent(
     useAgentStore.setState({ failure: failureCode(failure) });
     return;
   }
-  await showProjectAgents(commands, projectId);
+  await refreshProjectAgents(commands, projectId);
 }
 
 /** Pauses an agent or lets it work again; rejects on failure. */

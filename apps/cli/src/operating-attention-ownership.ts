@@ -91,9 +91,16 @@ export function attributeOperatingAttention(
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
       break;
+    // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
+    case "git_hook_skipped_user_owned":
+      actor = "repository upgrade";
+      recommendation = `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`;
+      break;
     case "git_index_lock_stale":
     case "room_routing_unreadable":
     case "commitment_gate_unchecked":
+    case "commitment_wake_unrecorded":
+    case "commitment_delivery_failed":
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
@@ -278,6 +285,8 @@ function ownerStep(
         | "git_index_lock_stale"
         | "room_routing_unreadable"
         | "commitment_gate_unchecked"
+        | "commitment_wake_unrecorded"
+        | "commitment_delivery_failed"
         | "agent_memory_unattributed"
         | "workspace_worktree_foreign"
         | "cli_resident_stale";
@@ -300,6 +309,24 @@ function ownerStep(
       consequence: "owner_host_file",
       waitingSince: item.since,
       recommendation: "Make the hosted launch records readable again",
+      inspectCommand: ATTENTION,
+    };
+  // ADR-0696: the event store and Lervo state are the owner's; the resident tries the wake again.
+  if (item.kind === "commitment_wake_unrecorded")
+    return {
+      actor: "owner",
+      consequence: "owner_host_file",
+      waitingSince: item.since,
+      recommendation: "Make the repository's event store and Lervo state readable and writable",
+      inspectCommand: ATTENTION,
+    };
+  // ADR-0696: no session of the agent took the wake; opening its conversation gives it one.
+  if (item.kind === "commitment_delivery_failed")
+    return {
+      actor: "owner",
+      consequence: "owner_process",
+      waitingSince: item.since,
+      recommendation: "Open the agent's conversation, or message the agent there",
       inspectCommand: ATTENTION,
     };
   // ADR-0693: a hook cannot repair the host's launch records; only the owner can look at them.

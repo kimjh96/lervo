@@ -10,6 +10,7 @@ import { hostedLaunchRecordsPath } from "../src/hosted-launch-records.js";
 import {
   CONVERSATION,
   caller,
+  captureCommitment,
   commitmentStateDirectory,
   launchSession,
   memory,
@@ -261,5 +262,62 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
     });
     expect(await memory(root, juno)).toMatchObject([{ kind: "commitment" }]);
     expect(await memory(root, orin)).toMatchObject([{ text: "Orin's own plan for work/a." }]);
+  });
+
+  it("withdraws only a commitment Lervo captured, as a decision, and refuses the agent's own", async () => {
+    const { root, juno, orin } = await repository();
+    await captureCommitment(root, juno, "parser/merge");
+    await run(root, ["add", "--subject", "parser/own", "--closes-on", "pr:o/r#1"], caller(juno));
+    // The agent's own word is not withdrawn: it ends by done, wait, or hand.
+    const own = await run(root, ["withdraw", "parser/own"], caller(juno));
+    expect(own).toMatchObject({
+      code: 1,
+      output: {
+        error: {
+          code: "agent_memory_withdrawal_refused",
+          itemId: agentMemoryItemId(juno, "parser/own"),
+        },
+      },
+    });
+    // Another agent's commitment is not the caller's to withdraw.
+    await captureCommitment(root, orin, "parser/theirs");
+    const theirs = await run(
+      root,
+      ["withdraw", agentMemoryItemId(orin, "parser/theirs")],
+      caller(juno),
+    );
+    expect(theirs).toMatchObject({ code: 1, output: { error: { code: "commitment_not_held" } } });
+    const withdrawn = await run(root, ["withdraw", "parser/merge"], caller(juno));
+    expect(withdrawn).toMatchObject({
+      code: 0,
+      output: { action: "withdraw", entries: [{ kind: "decision", subject: "parser/merge" }] },
+    });
+    expect(await memory(root, juno)).toContainEqual(
+      expect.objectContaining({
+        subject: "parser/merge",
+        kind: "decision",
+        text: "Withdrawn: not a commitment.",
+        source: expect.objectContaining({ origin: "agent_record" }),
+        waitsOn: null,
+      }),
+    );
+    // Once withdrawn, nothing is left to withdraw.
+    const again = await run(root, ["withdraw", "parser/merge"], caller(juno));
+    expect(again).toMatchObject({ code: 1, output: { error: { code: "commitment_not_held" } } });
+    // The store refuses a withdrawal in any other form, such as a decision with other text.
+    await captureCommitment(root, juno, "parser/form");
+    const storage = await openKnowledgeStoreStorage(root, { home: commitmentStateDirectory() });
+    try {
+      const [held] = (await memory(root, juno)).filter((entry) => entry.subject === "parser/form");
+      await expect(
+        recordAgentMemory(storage, {
+          entry: { ...held!, kind: "decision", text: "Not mine.", waitsOn: null },
+          checkEvidence: async () => ({ verdict: "verified" }),
+          withdrawal: true,
+        }),
+      ).rejects.toMatchObject({ code: "agent_memory_withdrawal_refused" });
+    } finally {
+      await storage.close();
+    }
   });
 });

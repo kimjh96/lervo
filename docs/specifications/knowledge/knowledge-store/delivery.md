@@ -14,7 +14,11 @@ Core reads two values and never names a provider.
 
 Change delivery is per session, not per provider, because the hook is not always there:
 
-- Codex supports `PreToolUse` with `deny`, but only with a `.codex/hooks.json` entry and Codex's per-path hook trust. No `~/.lervo/workspaces/...` path is trusted today. The enforcement half of PR 2 adds the entry; until then a Codex session gets its rules with its prompts. Lervo worktrees are new paths each time, so if trust needs the owner's approval per path, Lervo does not ask: those sessions stay `consequential_action_only`, because asking for every worktree would interrupt the owner's work (`rule_304aa2496fe08f7935fb1c8c`).
+- Codex supports `PreToolUse` with `deny`, but only with a `.codex/hooks.json` entry and Codex's per-path hook trust. No `~/.lervo/workspaces/...` path is trusted today.
+  - Lervo adds the entry: one `PreToolUse` group with the matcher `Bash|apply_patch`, whose only handler runs the terminal hook with `--knowledge`. The user's own groups stay as they are.
+  - Lervo worktrees are new paths each time, so if trust needs the owner's approval per path, Lervo does not ask. Those sessions stay `consequential_action_only`: their prompts carry their rules, and Lervo's Git hooks and the claim check hold their actions. Asking for every worktree would interrupt the owner's work (`rule_304aa2496fe08f7935fb1c8c`).
+  - The Codex reading classifies the consequential actions in a shell command, and the files an `apply_patch` call adds, updates, deletes, or moves to. It does not classify a shell read, so a read brings only the rules with no narrower scope.
+  - Lervo observes neither Codex's compaction nor what reached its model. Each Codex prompt empties the session's delivered set, and a Codex delivery is never `observed`.
 - The hosted and managed Codex adapters run with `hooks: false`, so their sessions are `consequential_action_only`.
 - The hosted Claude matcher covers `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, and `Bash`. A change waits for the next of those tools. `Bash` covers `git` and `gh`.
 
@@ -76,42 +80,96 @@ A rule or memory delivered to a session is not delivered to it again, with two e
 
 The delivered set is host-private state per provider session, beside the session epochs under `.lervo/state/terminal-integration/`, at most 256 sessions. It keeps each rule's content hash, so a changed text is delivered again. Two tool calls the provider runs at once may both deliver a rule; a rule is never withheld that way.
 
+The same state keeps three values for enforcement. They stay on the host and never enter an event.
+
+- `baseline`: the delivery-set digest and version the session was first given, at any delivery. A compaction does not empty it.
+- `changeToldDigest`: the delivery-set digest whose change the session was last told in full.
+- `writtenPaths`: the repository-relative paths this turn's tool calls wrote, newest last, at most 64. Each prompt empties it.
+
+An unreadable state reads as a session that received nothing and has no baseline. An agent session is then held until it acknowledges, never let through on a guess.
+
 ### Next tool call after a change
 
-When the session's acknowledged rule-set digest differs from the current one, and the session is `next_tool_call`, the next pre-tool hook delivers the changes that concern this session: rules it already received, and rules whose scope matches the action it is taking.
+A session is compared from its acknowledgement, or else its baseline ([Acknowledgement](#acknowledgement)). When that digest differs from the current delivery-set digest, and the session is `next_tool_call`, the next pre-tool hook tells the change once, before the call's own rules:
 
-- Added, changed, and removed rule text, with the old text of a changed rule.
-- The paths this turn has already written or staged that fall in a changed rule's scope. This is a candidate list, not a finding.
+- Each rule the session received whose text changed, with the text it received and the text now. Each rule it received that no longer applies, with the text it received. A superseded or retired rule counts as no longer applying.
+- The paths this turn wrote, and the paths the checkout has staged, that fall in a changed rule's earlier or current scope. A rule without paths covers all of them. This is a candidate list, not a finding.
+- For a session the gate holds, how to acknowledge.
+
+A rule whose file or lifecycle profile cannot be read is never reported as changed or removed, because whether it changed is unknown. The change names it instead, with the text the session last received, which still applies, and keeps that text in the session's delivered set. An unreadable rule the session never received is named by ID. While the repository holds its rules, an unreadable rule file leaves the rule-set digest, so this is also what a held action's reason says when nothing else changed. A rule the session has not received is not a change to it. Delivery brings it before the reads and actions its scope covers, including the same call, by the selection above. A change with no received rule, such as a new rule or a lifecycle change, still tells the session that the rules changed.
+
+The change shares the call's 1,500-character budget. A change that does not fit is named by ID and comes with the next call, and the session is marked told only once every change fit. The session's delivered set takes each change it was told. While the repository holds its rules, the hook keeps the text of each rule file it delivers in this host's content store, so the earlier text stays readable after the file changes. A change whose earlier text this host no longer has says so.
 
 For Claude and Codex alike, `PreToolUse` context reaches the model together with the result of the tool that triggered the hook. That tool has already run on the old rules. The delivery says so.
 
-The hook's fast path reads only the store's current rule-set digest and the session's acknowledged one. PR 2 measures its latency on the Mac under the team's normal load before enabling it for every tool. If the 95th percentile exceeds 100 ms, the hook is limited to the tools that write or run commands, and the measured value is recorded in the baseline.
+The hook's fast path compares the current digest with the session's in memory, after the rules the hook already reads for its delivery. It adds no read of its own. Measured on the Mac on 2026-12-01 at a load average of 11 to 18, in four runs of 120 calls per tool, the hook answered in process with a 95th percentile of 3 to 21 ms. The exception was a run started right after a full build, at 113 ms. Telling a change took 28 to 55 ms, 216 ms after the build. That includes the `git diff --cached` it runs to list staged paths. A whole hook process, which pays Node's start, took 181 to 533 ms at the 95th percentile. That cost is 2a's: the same process already runs on every tool call the matcher covers, and the installed launcher sends it to the resident context server when one runs. The fast path stays under 100 ms, so the hook keeps every tool, and [the baseline](../../../evidence/quality/knowledge-store-baseline.md#pre-tool-hook-latency) records the values.
 
 ### Acknowledgement
 
-`lervo knowledge ack --version <n> [--applied <rule-id>...]` records that the session saw version `n` and its rule-set digest: the hash of the applicable owner rules' text. Every later comparison uses the digest, not the version number. A version that changes only rebuildable items, or a reconnect that republishes the same rule text under a new number, holds nothing. Once rules have lifecycle profiles, the gate compares the delivery-set digest, which also covers each rule's state and weight ([rule lifecycle](rule-lifecycle.md#where-the-lifecycle-is-stored)).
+`lervo knowledge ack --version <n> [--applied <rule-id>...]` records that the session saw version `n` and its rule-set digest: the hash of the applicable owner rules' text.
+
+- While the repository holds its rules, the store's versions carry none of them. The acknowledgement records the digest of the rules the session's checkout delivers, which is the digest its version line names.
+- The command finds the session from `--session`, or the provider session variables (`CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`) through the same resolver as the gate. It finds the agent from `--agent`, else the session's hosted launch record. `LERVO_AGENT_ID` alone names no agent.
+
+The gate compares delivery-set digests, which also cover each rule's state and weight ([rule lifecycle](rule-lifecycle.md#where-the-lifecycle-is-stored)). It never compares version numbers. A version that changes only rebuildable items, or a reconnect that republishes the same rule text under a new number, holds nothing. A session is compared from the first of these that it has:
+
+1. Its newest acknowledgement.
+   - In the store, the delivery set is restored at the acknowledged version from the versions' item changes. It is used only when that version's rule-set digest equals the one the acknowledgement recorded. An acknowledgement made while the repository held the rules names a store version whose history is another set, so after the move it is no basis.
+   - While the repository holds its rules, its rules have no profiles, and the recorded digest is compared as it is.
+2. Its baseline, the delivery set it was first given. A baseline is not an acknowledgement, and a check records none for it.
+3. Nothing. An agent session that never received rules is held until it acknowledges.
 
 ## Enforcement points
 
-The gate compares the session's acknowledged rule-set digest with the current one. If they differ, the action is refused with the pending change as the reason. A refusal is a deny decision, never injected context, so the action does not run.
+The gate compares the session's digest ([Acknowledgement](#acknowledgement)) with the current delivery-set digest. If they differ, the action is refused with the pending change as the reason. After the version line, the reason says "Held:" and names the action that did not run. A refusal is a deny decision, never injected context, so the action does not run.
+
+Who acts:
+
+- The provider names its session in the hook input and in every command the session runs.
+- The session's agent is the one its hosted launch record names, read through the same resolver memory and the commitment gate use (ADR-0696 part 1). `LERVO_AGENT_ID` alone names no agent: a hook the resident context server answers runs with the server's environment, and a command's environment is its caller's.
+- A command whose environment names two provider sessions, as when one provider runs inside another, is the session whose record names an agent.
+- A session no record names, including the owner's own terminal, is `unmanaged`. Its action is recorded as `allowed` and never held.
+- When the launch records do not read, whose session it is stays unknown. Each commit, push, merge, or claim then runs unchecked and is recorded as `failed_open` and `unverified`, with null digests, as for a check that missed its deadline. It is never recorded as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`).
+
+Each enforcement point records `knowledge.action.checked` for each action it checks, once the store takes schema 20 events. Before that, no session can acknowledge, so the gate holds and records nothing.
+
+A provider hook that runs out of its 3-second budget, or fails, answers nothing, and the call runs. The hook classifies the call before its deadline starts. Each commit, push, merge, or claim the call runs is recorded as `failed_open` at `provider_hook`. A record that cannot be written within one more second leaves the failed-open marker instead (owner rule `rule_71ba2fb394f82b0827829cd2`). This matters most where the provider hook is the only gate: `gh pr merge`, and a checkout where Lervo installed no Git hook. A check that finishes after its deadline records nothing, because its answer was never used.
 
 | Action                    | Claude, direct terminal                                          | Claude, managed                           | Codex, direct terminal                                      | Codex, managed                                                                                                                                        |
 | ------------------------- | ---------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `git commit`              | `PreToolUse` deny on the matched command; Lervo Git `pre-commit` | `PreToolUse` deny; Lervo Git `pre-commit` | `PreToolUse` deny in a trusted path; Lervo Git `pre-commit` | Lervo Git `pre-commit`                                                                                                                                |
 | `git push`                | `PreToolUse` deny; Lervo Git `pre-push`                          | `PreToolUse` deny; Lervo Git `pre-push`   | `PreToolUse` deny in a trusted path; Lervo Git `pre-push`   | Lervo Git `pre-push`                                                                                                                                  |
 | `gh pr merge`             | `PreToolUse` deny                                                | `PreToolUse` deny                         | `PreToolUse` deny in a trusted path; otherwise none         | Unreachable: a managed Codex session cannot run it ([ADR-0013](../../../decisions/execution/providers/0013-provider-neutral-managed-write-bridge.md)) |
-| Assignment or lease claim | The Lervo CLI checks before writing                              | Same                                      | Same                                                        | Same                                                                                                                                                  |
+| Assignment or lease claim | `lervo assignment claim` checks before writing                   | Same                                      | Same                                                        | Same                                                                                                                                                  |
 
 ### Lervo Git hooks
 
-- Lervo installs them in the checkout's Git hooks directory (`git rev-parse --git-path hooks`), which is not repository content.
-- An existing hook there is kept and called first; Lervo never overwrites it.
-- When `core.hooksPath` points somewhere Lervo does not own, such as a husky directory, Lervo installs nothing there and the checkout relies on the provider hook alone.
-- A hook finds the agent session through the Lervo workspace binding of the worktree it runs in.
+- `lervo upgrade --apply` installs `pre-commit` and `pre-push` in the checkout's Git hooks directory (`git rev-parse --git-path hooks`). That directory is not repository content, and every worktree of the repository shares it. Each install is reported after the fact with its undo.
+- Lervo owns only a hook file whose second line names it as Lervo's, and replaces only such a file.
+- **A hook of the user's:** when one is at the path, Lervo installs nothing there and neither moves nor wraps it. The checkout relies on the provider hook. The attention report shows `git_hook_skipped_user_owned` with the hook path, and says that a person's commits or pushes in that repository stay unrecorded. Nothing is the owner's to do (`rule_9e8793dd03de606e27251917`).
+- **A foreign `core.hooksPath`:** when `core.hooksPath` is set, such as to a husky directory, Lervo installs nothing and the checkout relies on the provider hook alone. The same attention item names the directory with the reason `foreign_hooks_path`.
+- The hook runs `lervo knowledge gate --action commit|push`. The gate finds the checkout's store and session state through the Lervo workspace binding of the worktree it runs in, and the agent session as described above. Exit status 0 lets the action run. Status 3 holds it, and the hook prints the reason.
 - **No agent session:** a commit or push with no bound agent session, a person's included, is allowed. It is recorded as `knowledge.action.checked` with `actor: unmanaged` and `outcome: allowed`. A person never has to run `lervo knowledge ack`.
-- **Fail open:** the hook gives its Lervo call 2 seconds. If `lervo` is missing, fails, or times out, the hook lets the action run and records `outcome: failed_open` when it can. When it cannot write the event, it leaves a marker file under the checkout's Git directory (`git rev-parse --git-path lervo/failed-open`) with the action kind and time. The next Lervo call in that checkout reads the marker, records the missing `knowledge.action.checked` with `outcome: failed_open`, and removes the marker. A broken install never blocks a commit. The gate is a backstop, never an admission gate on a person.
+- **Fail open:** the hook gives its Lervo call 2 seconds. If `lervo` is missing, fails, or times out, the hook lets the action run. The gate writes its output to a temporary file, not to Git, so a process it leaves behind never keeps Git waiting.
+  - A gate that fails itself records `outcome: failed_open` when it can.
+  - Otherwise, and whenever the hook could not run the gate, the hook appends `<action> git_hook <UTC time>` to a marker file under the checkout's Git directory (`git rev-parse --git-path lervo/failed-open`). The claim check and the provider hook append their own point the same way. A line from an earlier hook, `<action> <UTC time>`, reads as `git_hook`.
+  - The next gate, claim check, or pre-tool hook in that checkout replays the marker. It first renames the marker to a name of its own, so a line a gate appends meanwhile starts a new marker. It then records each line and removes the renamed file. A renamed file a stopped replay left behind is replayed later; each record's identity is its file and line, so nothing is recorded twice.
+  - Each line becomes `knowledge.action.checked` at the point the line names, with `actor: unmanaged`, null digests, `outcome: failed_open`, and `versionVerification: unverified`. The gate could not tell whose session ran the action, and nothing was compared.
+  - A broken install never blocks a commit. The gate is a backstop, never an admission gate on a person.
+- **The claim:** a claim check that cannot finish lets the claim proceed, says so on standard error, and records `failed_open` the same way.
 
-Each pair marked "none," `git commit --no-verify`, an unbound agent session, a failed-open hook, and a checkout whose `core.hooksPath` Lervo does not own run on a possibly stale version. ADR-0687 lists these under Limits.
+Each pair marked "none," `git commit --no-verify`, an unbound agent session, a failed-open hook, a checkout whose hook path holds a hook of the user's, and a checkout whose `core.hooksPath` Lervo does not own run on a possibly stale version. ADR-0687 lists these under Limits.
+
+### Order with the commitment gate
+
+ADR-0696's commitment gate and this acknowledgement gate share the terminal hooks and the launch-record resolver that names a session's agent. They answer different events, so their order is fixed:
+
+1. **Before an action:** the acknowledgement gate answers `PreToolUse`, Lervo's Git hooks, and the claim check. It holds a commit, push, merge, or claim before it runs.
+2. **When the turn would end:** the commitment gate answers `Stop`. It refuses the stop while the agent holds work it can do now.
+
+Neither runs inside the other's answer. A `PreToolUse` answer carries no commitment decision, and a `Stop` answer carries no acknowledgement. In a turn, every action the acknowledgement gate holds is decided before the commitment gate sees the turn end.
+
+The gates cannot hold each other. A commitment whose action was held stays open, so a refused `Stop` sends the agent back to work that includes acknowledging. `lervo knowledge ack` is never itself a held action.
 
 ## Proposals for repository documents
 
