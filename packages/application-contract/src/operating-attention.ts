@@ -238,7 +238,7 @@ export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 
 /**
  * ADR-0687: stored document proposals pending in this checkout for 7 days or more, which no pull
  * request has applied or declined (`knowledge_proposal_aged`). Lervo debt with the count and the
- * oldest one's time, never owner work; the commit gate and `Stop` keep offering them. One item.
+ * oldest one's time, never owner work; the commit gate and a prompt keep offering them. One item.
  */
 export interface KnowledgeProposalAgedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "knowledge_proposal_aged";
@@ -250,7 +250,7 @@ export interface KnowledgeProposalAgedAttentionItemV1 extends OperatingAttention
 }
 
 /**
- * ADR-0687: a proposal check at the commit gate or `Stop` that could not finish, because the
+ * ADR-0687: a proposal check at the commit gate or a prompt that could not finish, because the
  * launch records, the store, its writer, or Git did not answer in time. Nothing was offered and
  * nothing passed as checked; the item stays until a later check finishes. One item.
  */

@@ -1,4 +1,4 @@
-// Offering stored document proposals at the commit gate and Stop, and recording what follows
+// Offering stored document proposals at the commit gate and a prompt, and recording what follows
 // (ADR-0687, delivery.md "Proposals for repository documents"): offered once per session, applied
 // with its commit, declined with a reason, aged after 7 days, and never passed when unchecked.
 import { execFileSync } from "node:child_process";
@@ -41,9 +41,9 @@ import {
   defaultProposalOfferPorts,
 } from "../src/knowledge-proposal-offer.js";
 import { attentionLervoDebt } from "../src/repository-health-lervo-debt.js";
+import { runCli } from "../src/main.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
-import { gateStop } from "../src/terminal-stop-decision.js";
-import { proposalStopAnswer } from "../src/terminal-proposal-gate.js";
+import { proposalContextAtPrompt } from "../src/terminal-proposal-gate.js";
 import type { CliIo } from "../src/types.js";
 // The store-mode format check CI runs (scripts/quality/run-prettier.mjs), an untyped script.
 const formatOwnership = "../../../scripts/quality/lib/format-ownership.mjs";
@@ -215,15 +215,6 @@ describe("the proposal gate", () => {
         kind: "normalization",
       }),
     ]);
-    // At Stop the offer refuses the turn once; a turn with nothing to offer ends as before.
-    expect(proposalStopAnswer(first)).toEqual({
-      blockReason: first.status === "offered" ? first.text : null,
-      systemMessage: null,
-    });
-    expect(proposalStopAnswer({ status: "none" })).toEqual({
-      blockReason: null,
-      systemMessage: null,
-    });
   });
 
   it("applies the merge as the agent's own commit and records it applied with that commit", async () => {
@@ -393,11 +384,6 @@ describe("the proposal gate", () => {
     });
     expect(unreadable).toMatchObject({ status: "unchecked", reason: "knowledge_store_unreadable" });
     expect(unreadable.status === "unchecked" && unreadable.text).toContain("could not check");
-    // At Stop an unchecked gate lets the turn end and says so.
-    expect(proposalStopAnswer(unreadable)).toEqual({
-      blockReason: null,
-      systemMessage: unreadable.status === "unchecked" ? unreadable.text : null,
-    });
     const records = await offer(root, at, {
       ...defaultProposalOfferPorts(),
       sessionAgent: async () => ({ status: "unreadable" }),
@@ -417,7 +403,7 @@ describe("the proposal gate", () => {
     expect((await readKnowledgeProposalAttention(root, root, at)).unchecked).toBeNull();
   });
 
-  it("offers at the PreToolUse of a commit the gates let run, and at a Stop they let end", async () => {
+  it("offers at the PreToolUse of a commit the gates let run, and not again at a prompt", async () => {
     const { root, proposalId } = await checkoutWithProposal();
     await writeFile(join(root, "docs/guide.md"), STAGED);
     git(root, "add", "docs/guide.md");
@@ -443,26 +429,77 @@ describe("the proposal gate", () => {
     const commit = await answer("git commit -m 'docs: edit the guide'");
     expect(commit).toContain(proposalId);
     expect(JSON.parse(commit).hookSpecificOutput.permissionDecision).not.toBe("deny");
-    // Offered at the commit gate, the same session is not refused at Stop for it again.
-    const roots = { evidenceRoot: root, executionRoot: root };
-    const input = { providerSessionId: SESSION, providerTurnId: null };
-    expect(await gateStop(input, "claude", roots, null)).toMatchObject({ blockReason: null });
-    // A conversation that refuses the turn is answered first, and no offer joins its refusal.
-    expect(await gateStop(input, "claude", roots, "reconcile first")).toEqual({
-      blockReason: "reconcile first",
-      systemMessage: null,
-    });
+    expect(await atPrompt(root)).toBeNull();
   });
 
-  it("refuses a Stop once to offer a proposal no earlier gate offered this session", async () => {
+  const atPrompt = (root: string, deadline = performance.now() + 60_000) =>
+    proposalContextAtPrompt({
+      evidenceRoot: root,
+      executionRoot: root,
+      provider: "claude",
+      providerSessionId: SESSION,
+      now: at,
+      deadline,
+    });
+
+  it("shows a proposal no commit was offered at the session's next prompt, once", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    expect(await atPrompt(root)).toBeNull();
+    await writeFile(join(root, "docs/guide.md"), STAGED);
+    git(root, "add", "docs/guide.md");
+    expect(await atPrompt(root)).toContain(proposalId);
+    expect(await atPrompt(root)).toBeNull();
+    // It stays in the store until a commit applies it or an agent declines it.
+    expect(await documentProposals(root)).toHaveLength(1);
+  });
+
+  it("never refuses the end of a turn for a proposal, and shows it in the next turn", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    const hook = async (event: "UserPromptSubmit" | "Stop", again = false) => {
+      const { value, out, err } = io(root);
+      const stdin = {
+        hook_event_name: event,
+        session_id: SESSION,
+        ...(event === "Stop"
+          ? { stop_hook_active: again, last_assistant_message: "Done." }
+          : { prompt: "Go on." }),
+      };
+      const code = await runCli(["terminal", "hook", "--provider", "claude", "--contract", "2"], {
+        ...value,
+        stdin: async () => JSON.stringify(stdin),
+      });
+      expect(code, err.join("")).toBe(0);
+      return out.join("");
+    };
+    expect(await hook("UserPromptSubmit")).not.toContain(proposalId);
+    await writeFile(join(root, "docs/guide.md"), STAGED);
+    git(root, "add", "docs/guide.md");
+    expect(JSON.parse(await hook("Stop"))).toEqual({});
+    expect(JSON.parse(await hook("Stop", true))).toEqual({});
+    expect(await proposalEvents(root)).toEqual([]);
+    // A prompt whose context could not be made shows nothing, so it does not count as an offer.
+    const degraded = await hook("UserPromptSubmit");
+    expect(degraded).toContain("Lervo context degraded");
+    expect(degraded).not.toContain(proposalId);
+    expect(await proposalEvents(root)).toEqual([]);
+    await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
+    expect(await hook("UserPromptSubmit")).toContain(proposalId);
+    expect(await proposalEvents(root)).toEqual([
+      expect.objectContaining({ proposalId, state: "offered" }),
+    ]);
+  });
+
+  it("shows it at a later prompt when there was no time to show it", async () => {
     const { root, proposalId } = await checkoutWithProposal();
     await writeFile(join(root, "docs/guide.md"), STAGED);
     git(root, "add", "docs/guide.md");
-    const roots = { evidenceRoot: root, executionRoot: root };
-    const input = { providerSessionId: SESSION, providerTurnId: null };
-    const first = await gateStop(input, "claude", roots, null);
-    expect(first.blockReason).toContain(proposalId);
-    expect((await gateStop(input, "claude", roots, null)).blockReason).toBeNull();
+    for (const deadline of [performance.now() - 1, performance.now() + 1]) {
+      expect(await atPrompt(root, deadline)).toContain("knowledge_proposal_check_timed_out");
+      // What ran on after the answer records no offer nobody was shown.
+      await new Promise((done) => setTimeout(done, 1500));
+      expect(await proposalEvents(root)).toEqual([]);
+    }
+    expect(await atPrompt(root)).toContain(proposalId);
   });
 
   async function preToolUse(root: string, command: string): Promise<string> {
@@ -501,15 +538,10 @@ describe("the proposal gate", () => {
         GIT_COMMITTER_EMAIL: "t@lervo.invalid",
       },
     });
-    const stop = await gateStop(
-      { providerSessionId: SESSION },
-      "claude",
-      { evidenceRoot: root, executionRoot: root },
-      null,
-    );
-    // Nothing was staged before the command; the branch's commit touches the document after it.
-    expect(`${before}\n${stop.blockReason ?? ""}`).toContain(proposalId);
-    expect(stop.blockReason).toContain(proposalId);
+    // Nothing was staged before the command; the branch's commit touches the document after it,
+    // so the turn ends and the next one shows the proposal.
+    expect(before).not.toContain(proposalId);
+    expect(await atPrompt(root)).toContain(proposalId);
   });
 
   it("carries a proposal Prettier would reformat through apply, format:check, and settling", async () => {

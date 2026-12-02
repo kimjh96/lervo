@@ -1,5 +1,5 @@
 // Offering stored document proposals (ADR-0687, delivery.md "Proposals for repository
-// documents"). At the commit gate and at `Stop`, an agent session whose branch or index touches a
+// documents"). At the commit gate and at a prompt, an agent session whose branch or index touches a
 // document with a proposal pending on the base branch is offered it once, merged three ways with
 // what it holds, and a commit that brought a proposal to the base branch settles it as `applied`.
 // A check that cannot finish says so and is kept as Lervo debt; it never passes (rule_71ba2fb3).
@@ -37,8 +37,6 @@ import {
   withUncheckedGate,
 } from "./knowledge-proposal-state.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
-
-export type ProposalOccasion = "commit_gate" | "stop";
 
 export type ProposalOfferAnswer =
   | { status: "none" }
@@ -161,6 +159,7 @@ async function offerWithStore(input: {
   executionRoot: string;
   sessionDigest: string;
   now: Date;
+  deadline?: number;
 }): Promise<ProposalOfferAnswer> {
   const { storage } = input;
   if (knowledgeAuthority(readKnowledgeStore(storage), storage.manifest.projectId) !== "store")
@@ -204,7 +203,10 @@ async function offerWithStore(input: {
     if (documentProposalOffered(storage, proposal, input.sessionDigest)) continue;
     offers.push({ proposal, merge: await merged(storage, input.executionRoot, proposal) });
   }
-  // Recorded only once every merge finished, so an offer is never recorded without its text.
+  // Recorded only once every merge finished and while someone still waits for the answer, so an
+  // offer is never recorded that nobody is shown.
+  if (input.deadline !== undefined && performance.now() >= input.deadline)
+    throw new UncheckedProposalCheck("knowledge_proposal_check_timed_out");
   for (const { proposal } of offers)
     recordDocumentProposalOffered(storage, proposal, input.sessionDigest, input.now);
   if (offers.length === 0) return NONE;
@@ -227,6 +229,8 @@ export async function offerDocumentProposals(input: {
   providerSessionId: string;
   now: Date;
   ports?: ProposalOfferPorts;
+  /** When the caller stops waiting for the answer (`performance.now()`); later nothing is offered. */
+  deadline?: number;
 }): Promise<ProposalOfferAnswer> {
   const ports = input.ports ?? defaultProposalOfferPorts();
   let answer: ProposalOfferAnswer;
@@ -245,6 +249,7 @@ export async function offerDocumentProposals(input: {
         executionRoot: input.executionRoot,
         sessionDigest: providerSessionDigest(input.provider, input.providerSessionId),
         now: input.now,
+        ...(input.deadline === undefined ? {} : { deadline: input.deadline }),
       });
     } finally {
       await storage.close();

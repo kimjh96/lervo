@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { gateStop } from "../src/terminal-stop-decision.js";
+import { runCli } from "../src/main.js";
 import {
   captureCommitment,
-  sessionStateDirectory,
+  io,
   launchSession,
   memory,
   repository,
@@ -16,19 +16,24 @@ useSessionFixture();
 describe("a Stop (ADR-0700)", () => {
   it("ends the turn of an agent that holds open commitments, every time, and changes none", async () => {
     const { root, juno } = await repository();
-    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", sessionStateDirectory());
     await launchSession(juno);
     await captureCommitment(root, juno, "parser/merge");
     await captureCommitment(root, juno, "release/0.78");
     const before = await memory(root, juno);
-    const input = { providerSessionId: sessionOf(juno) };
-    const roots = { evidenceRoot: root, executionRoot: root };
-    for (let stop = 0; stop < 4; stop += 1)
-      expect(await gateStop(input, "claude", roots, null)).toEqual({
-        blockReason: null,
-        systemMessage: null,
-      });
+    const hook = async (input: object) => {
+      const session = io(root, JSON.stringify({ session_id: sessionOf(juno), ...input }));
+      const code = await runCli(
+        ["terminal", "hook", "--provider", "claude", "--contract", "2"],
+        session.value,
+      );
+      expect(code, session.stderr.join("")).toBe(0);
+      return JSON.parse(session.stdout.join("")) as unknown;
+    };
+    for (const again of [false, true, false]) {
+      await hook({ hook_event_name: "UserPromptSubmit", prompt: "Go on." });
+      const stop = { hook_event_name: "Stop", stop_hook_active: again };
+      expect(await hook({ ...stop, last_assistant_message: "I will go on." })).toEqual({});
+    }
     expect(await memory(root, juno)).toEqual(before);
-    vi.unstubAllEnvs();
   });
 });

@@ -29,6 +29,7 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
+import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
@@ -103,7 +104,16 @@ async function promptContextWithKnowledge(input: {
       }),
     ).catch(() => null),
   ]);
-  const extra = [knowledge, memory].filter((part): part is string => part !== null);
+  // After the rest, so a prompt whose context fails never counts as having shown a proposal.
+  const proposals = await proposalContextAtPrompt({
+    evidenceRoot: input.root,
+    executionRoot: input.executionRoot,
+    provider: input.provider,
+    providerSessionId: input.providerSessionId,
+    now: new Date(input.occurredAt),
+    deadline: input.deadlineMs,
+  });
+  const extra = [knowledge, memory, proposals].filter((part): part is string => part !== null);
   return extra.length === 0
     ? assembled
     : {
