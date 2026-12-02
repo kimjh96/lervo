@@ -208,7 +208,8 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
       expect.objectContaining({
         count: 3,
         requiresUserAction: false,
-        instruction: expect.stringContaining("3 messages of yours were read for no rule"),
+        instruction:
+          "3 of your messages were not used to learn your rules, because Lervo could not tell whether the agent got them. If one of them set a rule that still holds, say it again.",
       }),
     ]);
     // Settled words are no loss, and a day after the last loss the line leaves.

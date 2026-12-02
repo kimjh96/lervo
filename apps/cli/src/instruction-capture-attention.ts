@@ -179,7 +179,7 @@ function droppedWordsItem({ count, since }: DroppedOwnerWords): OwnerWordsDroppe
     actionOwner: "host resident",
     requiresUserAction: false,
     blocking: false,
-    instruction: `${count} ${one ? "message" : "messages"} of yours ${one ? "was" : "were"} read for no rule, because the app never said whether ${one ? "its" : "their"} agent got ${one ? "it" : "them"}. If one stated a rule that still holds, write it again.`,
+    instruction: `${count} of your messages ${one ? "was" : "were"} not used to learn your rules, because Lervo could not tell whether the agent got ${one ? "it" : "them"}. If one of them set a rule that still holds, say it again.`,
   };
 }
 
