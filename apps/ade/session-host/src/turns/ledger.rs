@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 
 use super::kept_notices;
 
+/// How the number of a message of the owner's starts.
+const MESSAGE: &str = "msg_";
+
 /// Turns, stopped sessions, and lines kept, the oldest forgotten first.
 const KEPT: usize = 1024;
 
@@ -53,6 +56,22 @@ pub(super) struct Ledger {
     turns: Vec<Entry>,
     stopped: Vec<Stop>,
     notices: Vec<ConversationNotice>,
+    /// What became of each message of the owner's, kept after the core heard of it, so the
+    /// interface can ask after a restart.
+    ended: Vec<(String, Phase)>,
+}
+
+/// What became of a message of the owner's, as `message.check` answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MessageOutcome {
+    /// This session host is giving it to its agent now.
+    Pending,
+    Written,
+    Returned,
+    /// An earlier session host was cut off while it gave it.
+    Unknown,
+    /// Never had, or forgotten long ago.
+    Absent,
 }
 
 /// A session the owner stopped, until the owner writes there.
@@ -66,6 +85,12 @@ struct Stop {
 impl Ledger {
     pub(super) fn put(&mut self, id: &str, session: &str, phase: Phase) {
         self.settle(id);
+        if id.starts_with(MESSAGE) && matches!(phase, Phase::Written | Phase::Returned) {
+            self.ended.retain(|(ended, _)| ended != id);
+            self.ended.push((id.to_owned(), phase));
+            let over = self.ended.len().saturating_sub(KEPT);
+            self.ended.drain(..over);
+        }
         self.turns.push(Entry {
             id: id.to_owned(),
             session: session.to_owned(),
@@ -80,6 +105,27 @@ impl Ledger {
         let before = self.turns.len();
         self.turns.retain(|entry| entry.id != id);
         self.turns.len() < before
+    }
+
+    pub(super) fn message_outcome(&self, id: &str) -> MessageOutcome {
+        let phase = self
+            .turns
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.phase);
+        let ended = || {
+            self.ended
+                .iter()
+                .find(|(ended, _)| ended == id)
+                .map(|(_, phase)| *phase)
+        };
+        match phase.or_else(ended) {
+            Some(Phase::Asking | Phase::Writing) => MessageOutcome::Pending,
+            Some(Phase::Written) => MessageOutcome::Written,
+            Some(Phase::Returned) => MessageOutcome::Returned,
+            Some(Phase::CutOff) => MessageOutcome::Unknown,
+            None => MessageOutcome::Absent,
+        }
     }
 
     pub(super) fn unheard(&self) -> Vec<Entry> {
@@ -153,7 +199,12 @@ impl Ledger {
             .map(|stop| json!({"session": stop.session, "saved": stop.saved}))
             .collect();
         let notices: Vec<Value> = self.notices.iter().map(kept_notices::written).collect();
-        json!({"turns": turns, "stopped": stopped, "notices": notices}).to_string()
+        let ended: Vec<Value> = self
+            .ended
+            .iter()
+            .map(|(id, phase)| json!({"id": id, "phase": phase.name()}))
+            .collect();
+        json!({"turns": turns, "stopped": stopped, "notices": notices, "ended": ended}).to_string()
     }
 
     fn parse(text: &str) -> Option<Self> {
@@ -180,12 +231,26 @@ impl Ledger {
         });
         let notices = value.get("notices")?.as_array()?;
         let notices = notices.iter().map(kept_notices::read);
+        // A file from before it keeps none.
+        let ended = value
+            .get("ended")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        let ended = ended.iter().map(|ended| {
+            let phase = match ended.get("phase")?.as_str()? {
+                "written" => Phase::Written,
+                "returned" => Phase::Returned,
+                _ => return None,
+            };
+            Some((named(ended.get("id")?)?, phase))
+        });
         let mut turns = turns.collect::<Option<Vec<_>>>()?;
         turns.retain(|entry| entry.phase != Phase::Asking);
         Some(Self {
             turns,
             stopped: stopped.collect::<Option<_>>()?,
             notices: notices.collect::<Option<_>>()?,
+            ended: ended.collect::<Option<_>>()?,
         })
     }
 }

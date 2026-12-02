@@ -149,6 +149,9 @@
           "$ref": "#/$defs/MessageReadMessage"
         },
         {
+          "$ref": "#/$defs/MessageCheckMessage"
+        },
+        {
           "$ref": "#/$defs/SessionResizeMessage"
         },
         {
@@ -194,6 +197,9 @@
         },
         {
           "$ref": "#/$defs/MessageTextMessage"
+        },
+        {
+          "$ref": "#/$defs/MessageCheckedMessage"
         },
         {
           "$ref": "#/$defs/SessionResyncRequiredMessage"
@@ -442,6 +448,10 @@
           "items": {
             "$ref": "#/$defs/SentImage"
           }
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
         }
       }
     },
@@ -550,6 +560,31 @@
           "type": "string",
           "enum": [
             "message.read"
+          ]
+        },
+        "requestId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
+        }
+      }
+    },
+    "MessageCheckMessage": {
+      "title": "MessageCheckMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "requestId",
+        "messageId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "message.check"
           ]
         },
         "requestId": {
@@ -1129,6 +1164,41 @@
         "text": {
           "type": "string",
           "maxLength": 262144
+        }
+      }
+    },
+    "MessageCheckedMessage": {
+      "title": "MessageCheckedMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "requestId",
+        "messageId",
+        "outcome"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "message.checked"
+          ]
+        },
+        "requestId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "written",
+            "returned",
+            "unknown",
+            "absent"
+          ]
         }
       }
     },

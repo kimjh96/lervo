@@ -37,12 +37,17 @@ export const KNOWLEDGE_OUTPUT_COMMIT_AUTHOR = {
   email: LERVO_KNOWLEDGE_COMMIT_EMAIL,
 };
 // Lervo both authors and commits its own outputs, so the commit never depends on a developer or
-// runner identity; without one, `git commit` fails before writing anything.
+// runner identity; without one, `git commit` fails before writing anything. A resident started
+// from an AI's session inherits its variables; they are cleared so the commit gate, which holds an
+// AI's commit that changes an owner rule, sees Lervo's own commit as no AI's.
 export const KNOWLEDGE_OUTPUT_COMMIT_IDENTITY = {
   GIT_AUTHOR_NAME: KNOWLEDGE_OUTPUT_COMMIT_AUTHOR.name,
   GIT_AUTHOR_EMAIL: KNOWLEDGE_OUTPUT_COMMIT_AUTHOR.email,
   GIT_COMMITTER_NAME: KNOWLEDGE_OUTPUT_COMMIT_AUTHOR.name,
   GIT_COMMITTER_EMAIL: KNOWLEDGE_OUTPUT_COMMIT_AUTHOR.email,
+  LERVO_AGENT_ID: "",
+  CLAUDE_CODE_SESSION_ID: "",
+  CODEX_THREAD_ID: "",
 };
 
 const sha256 = (bytes: Buffer | string) =>

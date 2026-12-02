@@ -247,6 +247,14 @@
     "defaultMessage": "Stopping",
     "description": "The working line after the person stopped the agent's turn, until the turn ends."
   },
+  "conversation.activity.reopening": {
+    "defaultMessage": "Starting the agent",
+    "description": "The working line while a message written during a stop waits for the agent to start again and take it."
+  },
+  "conversation.activity.sending": {
+    "defaultMessage": "Sending your message",
+    "description": "The working line while the person's reply is on its way to the agent; the reply card reads only meanwhile."
+  },
   "conversation.activity.compacting": {
     "defaultMessage": "Compacting",
     "description": "The working line while the provider compacts the agent's conversation, before the next step or outside a turn. The agent's name, when shown, already says whose."

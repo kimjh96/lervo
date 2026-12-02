@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
@@ -19,7 +19,9 @@ const CLOSED_CHARACTERS = 160;
  */
 export function UnsureMessage(props: { line: string; text: string; message: string | undefined }) {
   const read = useReadMessage();
-  const opens = read !== undefined && props.message !== undefined;
+  // The core cuts a long message and ends it with "…"; a whole one has nothing more to show.
+  const cut = props.text.trimEnd().endsWith("…");
+  const opens = read !== undefined && props.message !== undefined && cut;
   const [opened, toggle] = useToolLine(props.line);
   const start = <p className={styles.detail}>{clippedWords(props.text, CLOSED_CHARACTERS)}</p>;
   const sentence = (
@@ -27,7 +29,7 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
       <span className={styles.source}>
         <FormattedMessage id="app.name" />
       </span>
-      <span>
+      <span className={styles.sentence}>
         <FormattedMessage id="notice.work_message_unsure" />
       </span>
     </>
@@ -36,7 +38,9 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
     return (
       <div className={styles.unknown}>
         <p className={styles.still}>{sentence}</p>
-        {start}
+        <p className={`${styles.detail} ${styles.flush}`}>
+          {clippedWords(props.text, CLOSED_CHARACTERS)}
+        </p>
       </div>
     );
   return (
@@ -47,20 +51,26 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
         </span>
         {sentence}
       </button>
-      <Presence enterOnMount={false}>{opened ? null : start}</Presence>
-      <Presence enterOnMount={false}>
-        {opened ? <WholeMessage read={read} message={props.message} /> : null}
-      </Presence>
+      <WholeMessage read={read} message={props.message} opened={opened} start={start} />
     </div>
   );
 }
 
-/** The whole message, read when it opens; a failed reading says so and is tried again on a press. */
-function WholeMessage(props: { read: NonNullable<ReadMessage>; message: string }) {
-  const { read, message } = props;
+/**
+ * The beginning until the line opens, then the whole message once it is read. A failed reading
+ * keeps the beginning and says so under it; pressing that tries again.
+ */
+function WholeMessage(props: {
+  read: NonNullable<ReadMessage>;
+  message: string;
+  opened: boolean;
+  start: ReactNode;
+}) {
+  const { read, message, opened } = props;
   const [whole, setWhole] = useState<string | "failed" | null>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
+    if (!opened) return;
     let current = true;
     read(message).then(
       (text) => current && setWhole(text),
@@ -69,20 +79,28 @@ function WholeMessage(props: { read: NonNullable<ReadMessage>; message: string }
     return () => {
       current = false;
     };
-  }, [read, message, tries]);
-  if (whole === null) return null;
-  if (whole === "failed")
-    return (
-      <button
-        type="button"
-        className={styles.retry}
-        onClick={() => {
-          setWhole(null);
-          setTries((count) => count + 1);
-        }}
-      >
-        <FormattedMessage id="notice.work_message_unsure.unread" />
-      </button>
-    );
-  return <p className={styles.words}>{whole}</p>;
+  }, [read, message, opened, tries]);
+  const shown = opened && whole !== null && whole !== "failed";
+  return (
+    <>
+      <Presence enterOnMount={false}>{shown ? null : props.start}</Presence>
+      <Presence enterOnMount={false}>
+        {shown ? <p className={styles.words}>{whole}</p> : null}
+      </Presence>
+      <Presence enterOnMount={false}>
+        {opened && whole === "failed" ? (
+          <button
+            type="button"
+            className={styles.retry}
+            onClick={() => {
+              setWhole(null);
+              setTries((count) => count + 1);
+            }}
+          >
+            <FormattedMessage id="notice.work_message_unsure.unread" />
+          </button>
+        ) : null}
+      </Presence>
+    </>
+  );
 }

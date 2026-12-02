@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3a22592b0657e943adf6ce59"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The commit gate holds an AI session's commit that adds, changes, or deletes an owner rule file; a rule changes only through intake or retire with the owner's words"

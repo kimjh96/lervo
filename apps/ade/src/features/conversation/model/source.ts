@@ -12,7 +12,13 @@ export interface ConversationSource {
    * Sends a reply, with the images it carries; it resolves once the provider received it and
    * rejects with the failure.
    */
-  send(text: string, images?: readonly SentImage[]): Promise<void>;
+  send(
+    text: string,
+    images?: readonly SentImage[],
+    numbered?: (messageId: string) => void,
+  ): Promise<void>;
+  /** What became of the message `messageId` numbers, as after a restart. */
+  checkMessage(messageId: string): Promise<"written" | "returned" | "unknown" | "absent">;
   /**
    * Stops the running turn and keeps the session; it resolves once the provider received the
    * request, and the turn's end follows as status.

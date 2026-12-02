@@ -11,16 +11,17 @@ import { WholeMessages } from "../src/features/conversation/view/whole-messages"
 import { type HostTransport, SessionHostClient } from "../src/platform/session-host";
 import { everyMessage } from "./every-message";
 
-const words = `${"word ".repeat(40)}and the end`;
-const unsure: ConversationItem = {
+/** The beginning the core sends of a long message: cut between words, ending with "…". */
+const beginning = `${"word ".repeat(31).trim()}…`;
+const unsureOf = (text: string): ConversationItem => ({
   kind: "lervo_notice",
   itemId: "n1",
   createdAtMs: 1,
   state: "complete",
   code: "work_message_unsure",
-  parameters: { text: words, message: "msg_0123456789abcdef01234567" },
-};
-const render = (opened: readonly string[], reads = true) =>
+  parameters: { text, message: "msg_0123456789abcdef01234567" },
+});
+const render = (opened: readonly string[], reads = true, text = beginning) =>
   renderToStaticMarkup(
     createElement(
       IntlProvider,
@@ -31,7 +32,7 @@ const render = (opened: readonly string[], reads = true) =>
         createElement(
           ToolLinesProvider,
           { conversation: {}, opened },
-          createElement(ConversationItemView, { item: unsure }),
+          createElement(ConversationItemView, { item: unsureOf(text) }),
         ),
       ),
     ),
@@ -41,8 +42,7 @@ describe("a message nobody can tell the agent got", () => {
   it("shows how it starts, cut between words, and all the words it has once opened", () => {
     const closed = render([]);
     expect(closed).toContain("Lervo does not know if the agent got this message.");
-    expect(closed).toContain(`${"word ".repeat(31).trim()}…`);
-    expect(closed).not.toContain("and the end");
+    expect(closed).toContain(beginning);
     expect(closed).not.toContain("work_message_unsure");
     expect(closed).toContain('aria-expanded="false"');
     // Open, it reads the whole message, which arrives after the first render.
@@ -52,8 +52,13 @@ describe("a message nobody can tell the agent got", () => {
   it("opens to nothing where the whole message cannot be read", () => {
     const shown = render(["n1"], false);
     expect(shown).not.toContain("aria-expanded");
-    expect(shown).toContain(`${"word ".repeat(31).trim()}…`);
-    expect(shown).not.toContain("and the end");
+    expect(shown).toContain(beginning);
+  });
+
+  it("has nothing to open for a message it shows whole", () => {
+    const shown = render(["n1"], true, "Fix the build.");
+    expect(shown).not.toContain("aria-expanded");
+    expect(shown).toContain("Fix the build.");
   });
 
   it("reads the whole of it from the session host by its number", async () => {
