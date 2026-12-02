@@ -87,9 +87,19 @@ describe("knowledge store migration inventory", () => {
     expect(knowledgeStoreMigrationDecision(".lervo/roles/reviewer.json")).toMatchObject({
       decision: "stays",
     });
+    // Compiler claims and relations move as their own kinds (pli_cd614736).
     expect(knowledgeStoreMigrationDecision(".lervo/knowledge/claims/c.json")).toEqual({
-      decision: "unlisted",
+      decision: "moves",
       root: ".lervo/knowledge/claims/",
+      kind: "claim",
+    });
+    expect(knowledgeStoreMigrationDecision(".lervo/knowledge/relations/r.json")).toMatchObject({
+      decision: "moves",
+      kind: "relation",
+    });
+    expect(knowledgeStoreMigrationDecision(".lervo/knowledge/bundles/c.json")).toEqual({
+      decision: "unlisted",
+      root: ".lervo/knowledge/bundles/",
     });
     expect(knowledgeStoreMigrationDecision("docs/guide.md")).toBeNull();
   });

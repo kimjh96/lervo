@@ -5,6 +5,14 @@ import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/pr
 import { knowledgeAuthority } from "@lervo/repository-knowledge";
 
 import { knowledgeStoreWritable, readKnowledgeStore } from "./knowledge-store.js";
+import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
+
+/**
+ * Stores opened from inside a convergence view. Every writer there writes the view's repository
+ * bytes, and harvest alone carries the verified result to the store (knowledge-store.md
+ * "Convergence under store authority"), so the store has one writer of convergence results.
+ */
+const viewStores = new WeakSet<KnowledgeStoreStorage>();
 
 /**
  * Where an owner rule captured in this checkout goes (product owner, 2026-12-01). Two clones of a
@@ -24,6 +32,7 @@ export type KnowledgeOwnerWriteRoute =
     };
 
 export function knowledgeOwnerWriteRoute(storage: KnowledgeStoreStorage): KnowledgeOwnerWriteRoute {
+  if (viewStores.has(storage)) return { route: "repository" };
   if (knowledgeAuthority(readKnowledgeStore(storage), storage.manifest.projectId) === "repository")
     return { route: "repository" };
   if (knowledgeStoreWritable(storage)) return { route: "store" };
@@ -58,6 +67,8 @@ export async function withKnowledgeStoreAt<T>(
   use: (storage: KnowledgeStoreStorage) => Promise<T>,
 ): Promise<T> {
   const storage = await openKnowledgeStoreStorage(repositoryRoot);
+  if ((await knowledgeStoreViewOf(repositoryRoot).catch(() => null)) !== null)
+    viewStores.add(storage);
   try {
     return await use(storage);
   } finally {

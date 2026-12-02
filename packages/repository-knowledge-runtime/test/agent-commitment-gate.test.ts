@@ -210,6 +210,19 @@ describe("the Stop gate's commitment check (ADR-0696 part 1)", () => {
     });
   });
 
+  it("names a review wait whose observations could not be read, never as nothing seen", async () => {
+    const storage = await project();
+    await record(storage, commitment("work/review", [pr(9)], wait("review_commented", pr(8))));
+    const checked = await gate(storage, [prState(9, "open"), prState(8, "open")], {
+      comments: () => null,
+    }).result;
+    expect(checked).toMatchObject({
+      status: "checked",
+      actionable: [],
+      unchecked: [{ itemId: id("work/review"), reason: "observations_unreadable" }],
+    });
+  });
+
   it("passes each wait the observed comments and resumed records, and names what ended", async () => {
     const storage = await project();
     await record(

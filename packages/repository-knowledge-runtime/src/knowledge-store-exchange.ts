@@ -16,6 +16,7 @@ import {
   type KnowledgeStoreLedger,
 } from "@lervo/repository-knowledge";
 
+import { documentProposalBlobHashes } from "./knowledge-store-document-proposal.js";
 import {
   KnowledgeStoreError,
   readKnowledgeContent,
@@ -76,7 +77,12 @@ export async function exportKnowledgeStore(
   const events = ledgerEvents(storage);
   const ledger = foldKnowledgeStore(events);
   const contents: Record<string, string> = {};
-  for (const hash of [...namedContents(ledger)].sort())
+  // A document proposal names its base and proposed bytes by hash; they travel with it.
+  const named = new Set([
+    ...namedContents(ledger),
+    ...(await documentProposalBlobHashes(storage, ledger)),
+  ]);
+  for (const hash of [...named].sort())
     contents[hash] = Buffer.from(await readKnowledgeContent(storage, hash)).toString("base64");
   const bundle: KnowledgeStoreBundle = {
     format: FORMAT,
