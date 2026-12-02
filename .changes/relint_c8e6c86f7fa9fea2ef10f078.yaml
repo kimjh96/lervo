@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c8e6c86f7fa9fea2ef10f078"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Record agent memory (ADR-0693): `lervo agent memory record` stores evidence-checked entries per agent and subject."

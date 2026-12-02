@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c7dd9017a92023ec7458694f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge store restore: a rule retired, superseded, or made dormant in the store comes back that way, learned skills come back too, and a publication pull request's own files stay in that pull request instead of the checkout."

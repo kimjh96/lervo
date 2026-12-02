@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_35aaf671e8714f97a4ef799b"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "The core reports a native Claude session's background commands, subagents, and monitors to a session host that asks, apart from its turn"

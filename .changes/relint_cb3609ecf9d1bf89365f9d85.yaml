@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cb3609ecf9d1bf89365f9d85"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Read event schema 21 for agent memory (ADR-0693); `lervo upgrade` moves the writer to 21 once every reader reads it. Rollback floor: this release."
