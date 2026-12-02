@@ -84,7 +84,7 @@ These are [Sena's results](https://github.com/kimjh96/lervo/pull/921#issuecommen
 - **Not tested at any step from A3 on:** whether the real Node starts again after an undo. Yuna and Orin accepted this. Nobody undoes the real argo to find out.
 - **Record counts:** part A's first count, 76,583, included [2 records the copy itself wrote](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339682585). A rebuilt copy gave the same checksums at the start, after `seed` and after the undo.
 - **A2 cut off a running cycle.** Orin found that [it wrote no record and no commit](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339640972). argo was held.
-- **After argo is raised to 21, never start the old Node.** It reads formats only up to 20. argo also cannot go back to the Hub that runs today, because that Hub cannot read 21.
+- **After argo is raised to 21, never start the old Node.** It reads formats only up to 20. argo also does not go back to the Hub then. [Undo](undo.md) says when that may change.
 
 From the first cycle on (A9, L6), an undo restores the mode only. Commits and pull requests of that cycle stay.
 
