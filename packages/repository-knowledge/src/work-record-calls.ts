@@ -18,7 +18,7 @@ export interface WorkCall {
 
 export function holdInForce(hold: WorkHold | undefined, now: string): boolean {
   if (hold === undefined) return false;
-  // The owner's stop, and a limit with no named reset, end only when the owner writes.
+  // A stop, a limit with no named reset, and a party that is gone end only when the owner writes.
   return hold.until === null || Date.parse(now) < Date.parse(hold.until);
 }
 
@@ -41,7 +41,7 @@ function callable(ledger: WorkLedger, record: WorkRecord): boolean {
     );
   if (record.callRevision <= (ledger.called.get(record.itemId) ?? 0)) return false;
   // Only its worker waits for what is under it; whoever it went up to decides now.
-  if (!sameParty(record.with, record.worker) || record.problem) return true;
+  if (!sameParty(record.with, record.worker) || record.urgent) return true;
   return waitingFor(ledger, record).length === 0;
 }
 

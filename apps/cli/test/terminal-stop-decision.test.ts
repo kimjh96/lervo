@@ -27,7 +27,7 @@ describe("a Stop (ADR-0700)", () => {
       caller(juno),
     );
     const before = await memory(root, juno);
-    const input = { providerSessionId: sessionOf(juno), providerTurnId: null };
+    const input = { providerSessionId: sessionOf(juno) };
     const roots = { evidenceRoot: root, executionRoot: root };
     for (let stop = 0; stop < 4; stop += 1)
       expect(await gateStop(input, "claude", roots, null)).toEqual({

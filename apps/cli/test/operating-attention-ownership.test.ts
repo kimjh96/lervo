@@ -1,5 +1,6 @@
 import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 import { describe, expect, it } from "vitest";
+import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { attributeOperatingAttention } from "../src/operating-attention-ownership.js";
 import { healthNow } from "./repository-health-fixture.js";
 
@@ -347,6 +348,35 @@ describe("attention authority at consequential effects", () => {
       lastSeenAt: healthNow.toISOString(),
     },
   } satisfies Record<OperatingAttentionItemV1["kind"], OperatingAttentionItemV1>;
+
+  it.each(Object.values(items))("describes a $kind item in the report", (item) => {
+    const report = formatOperatingAttention({
+      schemaVersion: 1,
+      kind: "operating_attention.report",
+      projectId: "prj_test",
+      workstream: null,
+      observedAt: healthNow.toISOString(),
+      reportDigest: `sha256:${"d".repeat(64)}`,
+      status: "current",
+      coverage: {
+        workstream: "missing",
+        canonicalization: "complete",
+        knowledgeLifecycle: "complete",
+      },
+      summary: {
+        totalCount: 1,
+        truncatedCount: 0,
+        blockingCount: 0,
+        userActionCount: 0,
+        staleCount: 0,
+      },
+      items: [item],
+      limitations: [],
+    });
+    const line = report.split("\n").find((each) => each.startsWith(`  ${item.kind} `));
+    expect(line).toMatch(/ · owner [^·]+ · \S/u);
+    expect(line).not.toContain("undefined");
+  });
 
   it.each([
     ["workstream_approval", "working agent", false],

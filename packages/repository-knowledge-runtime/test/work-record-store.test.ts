@@ -59,7 +59,6 @@ async function open(root: string, writableEventSchemaVersion: 21 | 22 = 22) {
     artifacts,
     close: async () => {
       events.close();
-      await artifacts.close?.();
     },
   };
   opened.push(storage);

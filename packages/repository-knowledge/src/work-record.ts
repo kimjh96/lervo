@@ -44,15 +44,22 @@ export interface WorkRecord {
   readonly result: WorkResult | null;
   /** The worker was given the record once more and has brought nothing new since. */
   readonly again: boolean;
-  /** The worker asked, or handed the record over, and nothing new came since. */
-  readonly asked: boolean;
-  readonly handed: boolean;
-  /** The record was sent back, with the commit that was new then, if any. */
-  readonly sentBack: { readonly commit: string | null } | null;
+  /** Who was asked, and who handed the record over, since anything new came. */
+  readonly askedOf: readonly WorkParty[];
+  readonly handedBy: readonly WorkParty[];
+  /** Who sent the record back, and the last commit that was new then, if any. */
+  readonly sentBack: {
+    readonly commit: string | null;
+    readonly by: readonly WorkParty[];
+  } | null;
   /** A question waits for its answer. */
   readonly question: boolean;
-  /** Work under it found a problem: its worker is called although other work is still open. */
-  readonly problem: boolean;
+  /** A problem below, or the owner's word: its worker is called although it waits for work. */
+  readonly urgent: boolean;
+  /** The owner stopped it: only the turn the owner's next message starts may take it up again. */
+  readonly stopped: boolean;
+  /** The record whose result this one reviews. */
+  readonly reviews: string | null;
   /** The latest revision that calls whoever has the move. */
   readonly callRevision: number;
   readonly createdAt: string;
@@ -81,11 +88,14 @@ export interface WorkChange {
   readonly cause: WorkCause;
 }
 
-/** Why an agent's conversation starts nothing: the owner stopped it, or a usage limit is reached. */
+/**
+ * Why an agent's conversation starts nothing: the owner stopped it, a usage limit is reached, or it
+ * is gone.
+ */
 export interface WorkHold {
   readonly agentId: string;
   readonly workspaceId: string;
-  readonly reason: "stopped" | "limited";
+  readonly reason: "stopped" | "limited" | "gone";
   /** The reset time the provider named, for `limited` only; null when it named none. */
   readonly until: string | null;
 }
@@ -175,14 +185,17 @@ export function childrenOf(ledger: WorkLedger, itemId: string): WorkRecord[] {
   return [...ledger.records.values()].filter((item) => item.parentId === itemId);
 }
 
-/** What the record still waits for: the work under it, and what must end first. */
-export function waitingFor(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+/** The work under the record, and what must end before it. */
+function linkedTo(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
   const first = record.after
     .map((itemId) => ledger.records.get(itemId))
     .filter((item): item is WorkRecord => item !== undefined);
-  return [...new Set([...childrenOf(ledger, record.itemId), ...first])].filter(
-    (item) => !workEnded(item),
-  );
+  return [...new Set([...childrenOf(ledger, record.itemId), ...first])];
+}
+
+/** What the record still waits for. */
+export function waitingFor(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+  return linkedTo(ledger, record).filter((item) => !workEnded(item));
 }
 
 /** The record and those above it, nearest first; a broken or circular chain ends. */
@@ -198,18 +211,28 @@ export function withAncestors(ledger: WorkLedger, record: WorkRecord): WorkRecor
   return chain;
 }
 
-/** Who stands above the worker of a record, nearest first, and the owner last. */
+export function partyGone(ledger: WorkLedger, party: WorkParty): boolean {
+  return ledger.holds.get(partyKey(party))?.reason === "gone";
+}
+
+export function inParties(parties: readonly WorkParty[], party: WorkParty): boolean {
+  return parties.some((item) => sameParty(item, party));
+}
+
+/** Who stands above the worker of a record and is still here, nearest first, the owner last. */
 export function partiesAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[] {
   const above: WorkParty[] = [];
   for (const item of withAncestors(ledger, record)) {
-    if (sameParty(item.requester, record.worker)) continue;
-    if (!above.some((party) => sameParty(party, item.requester))) above.push(item.requester);
+    if (sameParty(item.requester, record.worker) || partyGone(ledger, item.requester)) continue;
+    if (!inParties(above, item.requester)) above.push(item.requester);
   }
-  if (!above.some((party) => party.kind === "owner")) above.push(OWNER);
-  return above;
+  return inParties(above, OWNER) ? above : [...above, OWNER];
 }
 
-/** Whether waiting for `target` would make `from` wait for itself; the circle, or null. */
+/**
+ * Whether waiting for `target` would make `from` wait for itself; the circle, or null. A result that
+ * is not closed may be sent back, so a record with one still counts.
+ */
 export function workCircle(
   ledger: WorkLedger,
   from: string,
@@ -223,7 +246,8 @@ export function workCircle(
     const item = ledger.records.get(itemId);
     if (item !== undefined && !seen.has(itemId)) {
       seen.add(itemId);
-      for (const next of waitingFor(ledger, item)) if (visit(next.itemId)) return true;
+      for (const next of linkedTo(ledger, item))
+        if (next.state === "open" && visit(next.itemId)) return true;
     }
     path.pop();
     return false;

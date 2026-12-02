@@ -2,7 +2,7 @@
 // recorded a session's own GitHub calls. Lervo records none now, so each settings write removes it.
 // Only a handler whose whole command is the one Lervo wrote goes; anything else is left and
 // reported. The text around it stays byte for byte, the user's comments included.
-import { createScanner, type Node, parseTree, SyntaxKind } from "jsonc-parser";
+import { createScanner, type Node, type ParseError, parseTree, SyntaxKind } from "jsonc-parser";
 
 const OBSERVATION_HOOK_EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const;
 const GROUP_KEYS: readonly unknown[] = ["matcher", "hooks"];
@@ -73,6 +73,12 @@ function without(text: string, span: Span, parent: Span): string {
   return blank ? next.slice(0, start) + next.slice(end + 1) : next;
 }
 
+/** Whether `text` is one whole JSON document; comments and trailing commas are allowed. */
+function reads(text: string): boolean {
+  const errors: ParseError[] = [];
+  return parseTree(text, errors, { allowTrailingComma: true }) !== undefined && errors.length === 0;
+}
+
 /** The next thing to remove at `event`, and what holds it; null when Lervo's handler is gone. */
 function nextRemoval(
   text: string,
@@ -107,6 +113,7 @@ export function removeObservationHandler(
   output: string,
   command: string,
 ): { content: string; left: string[] } {
+  if (!reads(output)) return { content: output, left: [] };
   let content = output;
   const left: string[] = [];
   for (const event of OBSERVATION_HOOK_EVENTS) {

@@ -189,7 +189,7 @@ describe("no work disappears (ADR-0700)", () => {
     expect(room.calls()).toEqual([`yuna:${root}`]);
     room.end(yuna, root);
     expect(room.record(one).state).toBe("done");
-    expect(room.record(root)).toMatchObject({ with: yuna, again: false, problem: false });
+    expect(room.record(root)).toMatchObject({ with: yuna, again: false, urgent: false });
     room.done(haru, two);
     expect(room.calls()).toEqual([`yuna:${root}`]);
   });
@@ -294,7 +294,7 @@ describe("questions and reviews (ADR-0700)", () => {
     const room = new Room();
     const root = room.owner(yuna);
     const work = room.given(yuna, juno, root);
-    const review = room.given(juno, orin, work);
+    const review = room.review(juno, orin, work, work);
     room.done(orin, review, first, "approve");
     room.end(juno, work, { changedFiles: true });
     expect(room.done(juno, work, second)).toMatchObject({ code: "work_not_approved" });
@@ -325,15 +325,17 @@ describe("the owner's stop and usage limits (ADR-0700)", () => {
   it("starts nothing for a stopped agent in that conversation until the owner writes there", () => {
     const { room, root, work } = stopped();
     room.end(juno, work, { ending: { kind: "stopped" } });
-    expect(room.record(work)).toMatchObject({ with: juno, again: false });
+    expect(room.record(work)).toMatchObject({ with: OWNER, stopped: true });
     expect(room.calls()).toEqual([]);
     room.given(yuna, juno, root, "later");
     expect(room.calls()).toEqual([]);
     const elsewhere = agent("juno", "wsp_other");
     const other = room.given(yuna, elsewhere, root, "elsewhere");
     expect(room.calls()).toEqual([`juno:${other}`]);
-    room.owner(juno);
-    expect(room.calls()).toContain(`juno:${work}`);
+    const message = room.owner(juno);
+    expect(room.calls()).toEqual([]);
+    room.answeredByOwner(juno, work, message);
+    expect(room.calls()).toEqual([`juno:${work}`]);
   });
 
   it("keeps the stop when a result under the stopped work arrives", () => {
