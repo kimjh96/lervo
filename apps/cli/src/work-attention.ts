@@ -4,6 +4,7 @@
 import type {
   WorkForOwnerAttentionItemV1,
   WorkRecordsUnavailableAttentionItemV1,
+  WorkRecordsUnmovedAttentionItemV1,
 } from "@lervo/application-contract";
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
@@ -129,8 +130,19 @@ export function workAttentionItems(
 
 /** The owner's step, or the resident's for work that only waits for the app. */
 export function workStep(
-  item: WorkForOwnerAttentionItemV1 | WorkRecordsUnavailableAttentionItemV1,
+  item:
+    | WorkForOwnerAttentionItemV1
+    | WorkRecordsUnavailableAttentionItemV1
+    | WorkRecordsUnmovedAttentionItemV1,
 ) {
+  if (item.kind === "work_records_unmoved")
+    return {
+      actor: "room resident",
+      consequence: null,
+      waitingSince: item.since,
+      recommendation: "Move the old records at the next start of the core",
+      inspectCommand: "lervo application attention --json",
+    };
   if (item.kind === "work_records_unavailable")
     return {
       actor: "owner",

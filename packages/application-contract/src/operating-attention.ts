@@ -13,6 +13,7 @@ import type { RoomExchangeHeldAttentionItemV1 } from "./room-exchange-attention.
 import type {
   WorkForOwnerAttentionItemV1,
   WorkRecordsUnavailableAttentionItemV1,
+  WorkRecordsUnmovedAttentionItemV1,
 } from "./work-attention.js";
 
 export type OperatingAttentionActionOwnerV1 =
@@ -299,20 +300,6 @@ export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttention
   /** When the file was set aside. */
   since: string;
   ageSeconds: number;
-}
-
-/**
- * Old commitments, owed answers, or held messages that have not become work records (ADR-0700). They
- * stay where they are and nobody acts on them; each start of the core tries again. One item per
- * reason and repository.
- */
-export interface WorkRecordsUnmovedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
-  kind: "work_records_unmoved";
-  state: "lervo_debt";
-  code: string;
-  /** How many wait, when that is known. */
-  waiting: number | null;
-  since: string;
 }
 
 /**

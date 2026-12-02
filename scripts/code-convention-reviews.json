@@ -74,7 +74,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:deb0a6e378a412a6797cc42fb708bf64e3174b1444e36193ccd29d972ddde099",
+      "contentHash": "sha256:e2500c22f40e8496278748d2f9f4caf2bb1859fba0ce2e2b34555812ffe08b73",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
