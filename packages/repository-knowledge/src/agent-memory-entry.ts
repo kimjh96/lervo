@@ -17,7 +17,9 @@ export const AGENT_MEMORY_KINDS: readonly AgentMemoryKind[] = [
 ];
 
 /** Where an entry came from: the agent's own record, capture from its turn, or an observation. */
-export type AgentMemoryOrigin = "agent_record" | "turn_capture" | "observed" | "owner_feedback";
+/** `rise` is a lesson that rose from several agents' entries (ADR-0693 decision 8). */
+export type AgentMemoryOrigin =
+  "agent_record" | "turn_capture" | "observed" | "owner_feedback" | "rise";
 
 /**
  * A piece of evidence an entry rests on. `commit`, `pull_request`, `tag`, and a `done` plan item
@@ -68,6 +70,15 @@ export interface AgentMemoryWait {
   since: string;
 }
 
+export type AgentMemoryLevel = "agent" | "role" | "repository";
+
+export interface AgentMemoryRise {
+  role: string | null;
+  sources: string[];
+  shape: "procedure" | "instruction" | "fact";
+  at: string;
+}
+
 export interface AgentMemoryEntry {
   schemaVersion: 1;
   agentId: string;
@@ -100,8 +111,24 @@ export interface AgentMemoryEntry {
    * canon"): the entry is held back from delivery and named to its agent to supersede.
    */
   heldAgainstCanon?: { ruleIds: string[]; ruleSetDigest: string; checkedAt: string } | null;
+  /**
+   * Set when evidence shows the entry no longer holds (ADR-0693 decision 5), such as a result a
+   * revert undid. A dormant entry is not delivered; `lervo agent memory recall` still finds it,
+   * marked dormant. For a revert, `revertCommit` is the revert itself and `revertedCommits` the
+   * result's commits it undid; reverting that revert wakes the entry.
+   */
+  dormant?:
+    | { reason: "reverted"; revertCommit: string; revertedCommits: string[]; at: string }
+    | { reason: "retired"; at: string }
+    | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
-  level: "agent";
+  level: AgentMemoryLevel;
+  /**
+   * For a risen entry: the role it holds across (null at `repository`), the entries it rose from,
+   * and whether it reads as a procedure, a standing instruction, or a fact. `agentId` is then the
+   * first source's agent, kept for provenance.
+   */
+  rise?: AgentMemoryRise | null;
   recordedAt: string;
 }
 
@@ -158,9 +185,59 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
     return "Only a commitment names what closes it.";
   const waitProblem = agentMemoryWaitProblem(entry);
   if (waitProblem !== null) return waitProblem;
+  const riseProblem = agentMemoryRiseProblem(entry);
+  if (riseProblem !== null) return riseProblem;
   if (entry.kind === "result" && !entry.source.evidence.some(provesResult))
     return "A result names a commit, a pull request, a tag, or a done plan item as evidence.";
   return null;
+}
+
+const MEMORY_ID = /^memory_[a-f0-9]{24}$/u;
+
+/** Only a lesson rises, from at least two entries, and an agent-level entry carries no rise. */
+function agentMemoryRiseProblem(entry: AgentMemoryEntry): string | null {
+  const rise = entry.rise ?? null;
+  if (entry.level === "agent") return rise === null ? null : "An agent's own entry has not risen.";
+  if (rise === null) return "A risen entry names what it rose from.";
+  if (entry.kind !== "decision" && entry.kind !== "feedback")
+    return "Only a decision or feedback rises.";
+  if (entry.anchors.length > 0) return "An entry tied to one event does not rise.";
+  if ((entry.level === "role") !== (rise.role !== null))
+    return "A role entry names its role, and a repository entry none.";
+  if (rise.sources.length < 2 || rise.sources.some((id) => !MEMORY_ID.test(id)))
+    return "A risen entry rose from at least two entries.";
+  if (!["procedure", "instruction", "fact"].includes(rise.shape))
+    return "A risen entry reads as a procedure, an instruction, or a fact.";
+  return null;
+}
+
+/** The item of a risen lesson: its level, its role, and its subject. */
+export function agentMemoryRiseItemId(
+  level: "role" | "repository",
+  role: string | null,
+  subject: string,
+): string {
+  return `memory_${sha256(`${level}\n${role ?? ""}\n${subject}`).slice("sha256:".length, "sha256:".length + 24)}`;
+}
+
+/** The item an entry is a version of: its agent's and subject's, or its level's for a lesson. */
+export function agentMemoryEntryItemId(
+  entry: Pick<AgentMemoryEntry, "agentId" | "subject" | "level" | "rise">,
+): string {
+  return entry.level === "agent"
+    ? agentMemoryItemId(entry.agentId, entry.subject)
+    : agentMemoryRiseItemId(entry.level, entry.rise?.role ?? null, entry.subject);
+}
+
+/** Whether an agent of `role` receives `entry`: its own, its role's, or the repository's. */
+export function agentMemoryReaches(
+  entry: Pick<AgentMemoryEntry, "agentId" | "level" | "rise">,
+  agentId: string,
+  role: string | null,
+): boolean {
+  if (entry.level === "repository") return true;
+  if (entry.level === "role") return role !== null && entry.rise?.role === role;
+  return entry.agentId === agentId;
 }
 
 function agentMemoryWaitProblem(entry: AgentMemoryEntry): string | null {
@@ -237,7 +314,7 @@ export function parseAgentMemoryEntry(bytes: Uint8Array): AgentMemoryEntry | nul
     !Array.isArray(value.source.evidence) ||
     !Array.isArray(value.anchors) ||
     !Array.isArray(value.closesOn) ||
-    value.level !== "agent" ||
+    !["agent", "role", "repository"].includes(value.level) ||
     typeof value.recordedAt !== "string"
   )
     return null;

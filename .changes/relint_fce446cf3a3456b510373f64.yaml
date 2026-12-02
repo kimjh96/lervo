@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fce446cf3a3456b510373f64"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A checkout whose origin names no default branch no longer reads its own HEAD as the base for stored document proposals; the gate reports proposal_base_ref_unresolved and nothing settles as applied."

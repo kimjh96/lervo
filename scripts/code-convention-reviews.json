@@ -130,7 +130,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:8ef18cf3031455a9866a0c8d510d4dc3796b2326ec949c25ebd2eb6a9005837d",
+      "contentHash": "sha256:9fe5495465780c1b6e09db9ef06108c5790d8582c841011c9074b1aa67ab5b24",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"
@@ -235,7 +235,7 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:d714c411559cb2b03966f8738b23e1ee323d68530e4154a72b6bec87c694baff",
+      "contentHash": "sha256:6ace8777c996234b0e5786e299f6b8b0582b1a4b0bbca059bb24f66d28f839a9",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
@@ -256,7 +256,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:a9bd7132e950ae79fa98d7767cd1a5e1bb03aaa8c7c882e3503a2ff8490a2041",
+      "contentHash": "sha256:134fa314b110c23aa601c3b47e2319d6fb376fbbabf568f60adfec00eb9c987c",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, and agent commitment ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"

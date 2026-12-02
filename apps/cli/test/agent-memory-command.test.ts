@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -315,7 +315,7 @@ describe("lervo agent memory record (ADR-0693)", () => {
 
   it("promotes only the owner's routed correction, and only from the owner's terminal", async () => {
     const { root } = await repository();
-    const record = async (origin: "owner_feedback" | "agent_record", subject: string) => {
+    const record = async (origin: "owner_feedback" | "agent_record" | "rise", subject: string) => {
       const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
       try {
         return (
@@ -331,7 +331,17 @@ describe("lervo agent memory record (ADR-0693)", () => {
               source: { origin, sessionDigest: null, workDigest: null, evidence: [] },
               anchors: [],
               closesOn: [],
-              level: "agent",
+              ...(origin === "rise"
+                ? {
+                    level: "repository" as const,
+                    rise: {
+                      role: null,
+                      sources: [`memory_${"1".repeat(24)}`, `memory_${"2".repeat(24)}`],
+                      shape: "instruction" as const,
+                      at: "2026-11-01T10:00:00.000Z",
+                    },
+                  }
+                : { level: "agent" as const }),
               recordedAt: "2026-12-01T10:00:00.000Z",
             },
             checkEvidence: async () => ({ verdict: "verified" }),
@@ -343,7 +353,16 @@ describe("lervo agent memory record (ADR-0693)", () => {
     };
     const routed = await record("owner_feedback", "merge/ask-first");
     const agents = await record("agent_record", "merge/own-words");
+    const lesson = await record("rise", "merge/team-lesson");
     const owner = {};
+    // A team lesson Lervo never offered as a rule is not promoted either.
+    const unoffered = io(root);
+    expect(
+      await runAgentMemoryPromoteCommand(["promote", lesson, "--json"], unoffered.value, owner),
+    ).toBe(1);
+    expect(JSON.parse(unoffered.stdout.join(""))).toMatchObject({
+      error: { code: "memory_not_owner_feedback" },
+    });
     // An agent session never promotes, and an agent's own words never become an owner rule.
     const fromAgent = io(root);
     expect(
@@ -388,6 +407,29 @@ describe("lervo agent memory record (ADR-0693)", () => {
         owner,
       ),
     ).toBe(1);
+    // The same lesson, once Lervo offered it at its current version, is promoted.
+    const offered = io(root);
+    const offeredStorage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    const contentHash = (await readAgentMemory(offeredStorage, null)).entries.find(
+      (stored) => stored.itemId === lesson,
+    )!.contentHash;
+    await offeredStorage.close();
+    await mkdir(resolve(root, ".lervo/state/knowledge/agent-memory"), { recursive: true });
+    await writeFile(
+      resolve(root, ".lervo/state/knowledge/agent-memory/offers.json"),
+      JSON.stringify({ schemaVersion: 1, offered: { [lesson]: contentHash } }),
+    );
+    expect(await runAgentMemoryPromoteCommand(["promote", lesson], offered.value, owner)).toBe(0);
+    // Retiring is the owner's act too.
+    const agentRetires = io(root);
+    expect(
+      await runAgentMemoryPromoteCommand(["retire", agents], agentRetires.value, environment),
+    ).toBe(1);
+    const retired = io(root);
+    expect(await runAgentMemoryPromoteCommand(["retire", agents], retired.value, owner)).toBe(0);
+    expect(
+      (await stored(root)).memory.find((item) => item.itemId === agents)?.entry.dormant,
+    ).toMatchObject({ reason: "retired" });
   });
 
   it("records from a Codex session started inside a Claude session, as its launch record says", async () => {

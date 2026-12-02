@@ -21,3 +21,9 @@ export type SessionStatus = SessionStatusMessage["status"];
  * only while the session works, or compacts outside a turn, and only from a core that observes it.
  */
 export type SessionActivity = NonNullable<SessionStatusMessage["activity"]>;
+
+/**
+ * The work a session's provider left running, as the session host reports it with the status:
+ * every task of the provider's last report, and whether output was lost since.
+ */
+export type SessionBackground = NonNullable<SessionStatusMessage["background"]>;

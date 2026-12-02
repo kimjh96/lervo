@@ -73,6 +73,7 @@ const eventLabels = {
   "knowledge.delivery.recorded": "Knowledge delivered to an agent",
   "knowledge.delivery.observed": "Knowledge delivery observed",
   "knowledge.delivery.acknowledged": "Knowledge version acknowledged",
+  "knowledge.memory.effect_recorded": "What followed an agent memory entry recorded",
   "knowledge.action.checked": "Consequential action checked",
   "knowledge.proposal.recorded": "Document proposal recorded",
   "knowledge.intake.turn.dropped": "Intake turn dropped unevaluated",

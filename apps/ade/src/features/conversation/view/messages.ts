@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import type { IntlShape, MessageDescriptor } from "react-intl";
 
 import { type Activity, SHOWN_RETRY_WAIT_MS } from "../model/activity";
+import type { LineChip } from "../model/working-line";
 
 /** The working line's text for each activity, with static IDs the catalog check can see. */
 const activityMessages = {
@@ -53,3 +54,48 @@ export const toolMessages: Readonly<
   succeeded: { id: "conversation.tool.succeeded" },
   failed: { id: "conversation.tool.failed" },
 };
+
+/** Entries on one line, and past the shown ones how many more (Lervo ADE rooms, "The working line"). */
+export function grouped(
+  intl: Pick<IntlShape, "formatMessage" | "locale">,
+  entries: readonly string[],
+  more: number,
+): string {
+  const shown = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(entries);
+  return more === 0
+    ? shown
+    : intl.formatMessage({ id: "conversation.working.more" }, { shown, more });
+}
+
+/**
+ * An activity's state as the working line groups it: the tool's name, "Writing", or "Retrying",
+ * and otherwise the activity's own word, such as "Thinking".
+ */
+export function activityGroup(
+  intl: Pick<IntlShape, "formatMessage">,
+  activity: Activity | { readonly kind: "starting" | "stopping" },
+): string {
+  switch (activity.kind) {
+    case "tool":
+      return activity.name;
+    case "writing":
+      return intl.formatMessage({ id: "conversation.activity.writingGroup" });
+    case "retrying":
+      return intl.formatMessage({ id: "conversation.activity.retryingGroup" });
+    default:
+      return activityText(intl, activity);
+  }
+}
+
+/**
+ * The chip's accessible name: its visible words, then how many in it wait on the owner, which the
+ * amber dot shows, then what pressing it does.
+ */
+export function chipName(intl: IntlShape, chip: LineChip, more: boolean): string {
+  const count = chip.agents.length;
+  const shown = more
+    ? intl.formatMessage({ id: "conversation.working.chipMore" }, { count })
+    : intl.formatMessage({ id: "conversation.working.chipCount" }, { count });
+  const needs = chip.agents.filter((agent) => agent.needsYou).length;
+  return intl.formatMessage({ id: "conversation.working.open" }, { shown, needs });
+}
