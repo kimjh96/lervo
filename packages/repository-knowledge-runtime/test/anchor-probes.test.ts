@@ -63,13 +63,13 @@ describe("the probes the anchor check reads live state through", () => {
       readPlanLedger: noPlan,
       gh: forge.run,
     });
-    // This forge does not know the commit, so its checks are null.
     expect(await probes.pullRequest(REPO, 865, "e8fb9354a")).toEqual({
       state: "open",
       head: "ca2f5721c00",
       commitOnBranch: false,
-      ci: null,
     });
+    // It asks for no checks (ADR-0699).
+    expect(forge.asked).not.toContain("graphql");
     expect(await probes.pullRequest(REPO, 865, "d91cd4b92")).toMatchObject({
       commitOnBranch: true,
     });
@@ -84,107 +84,6 @@ describe("the probes the anchor check reads live state through", () => {
     });
     // An issue number answers 404 from `pulls/N`: it names no pull request.
     expect(await probes.pullRequest(REPO, 734)).toBeNull();
-  });
-
-  it("reads the checks of an open pull request's head, or of the commit its anchor names", async () => {
-    const rollup = (oid: string, state: string | null, totalCount = 3) =>
-      JSON.stringify({
-        data: {
-          repository: {
-            object: {
-              oid,
-              statusCheckRollup: state === null ? null : { state, contexts: { totalCount } },
-            },
-          },
-        },
-      });
-    const probesAnswering = (answers: Record<string, string>) => {
-      const forge = gh({ [`repos/${REPO}/pulls/865`]: pull("open", "ca2f5721c00"), ...answers });
-      const probes = createAnchorProbes({
-        repositoryRoot: "/",
-        readPlanLedger: noPlan,
-        gh: async (args) => {
-          // The rollup request names its commit as the last field.
-          if (args[1] === "graphql") forge.asked.push(`graphql:${args.at(-1)}`);
-          return forge.run(args);
-        },
-      });
-      return { probes, asked: forge.asked };
-    };
-    const finished = probesAnswering({ graphql: rollup("CA2F5721C00", "FAILURE") });
-    expect((await finished.probes.pullRequest(REPO, 865))?.ci).toEqual({
-      headSha: "ca2f5721c00",
-      checkCount: 3,
-      allCompleted: true,
-      conclusion: "failure",
-    });
-    expect(finished.asked).toContain("graphql:commit=ca2f5721c00");
-    const running = probesAnswering({ graphql: rollup("ca2f5721c00", "PENDING") });
-    expect((await running.probes.pullRequest(REPO, 865))?.ci).toMatchObject({
-      allCompleted: false,
-      conclusion: null,
-    });
-    // Right after a push the forge has made no checks yet.
-    const none = probesAnswering({ graphql: rollup("ca2f5721c00", null) });
-    expect((await none.probes.pullRequest(REPO, 865))?.ci).toEqual({
-      headSha: "ca2f5721c00",
-      checkCount: 0,
-      allCompleted: false,
-      conclusion: null,
-    });
-    const named = probesAnswering({ graphql: rollup("ca2f5721c00", "SUCCESS") });
-    expect((await named.probes.pullRequest(REPO, 865, "CA2F5721C"))?.ci?.conclusion).toBe(
-      "success",
-    );
-    expect(named.asked).toContain("graphql:commit=ca2f5721c");
-    // A merged or closed pull request is not asked for its checks.
-    const merged = gh({ [`repos/${REPO}/pulls/866`]: pull("closed", "2b077161b", true) });
-    const mergedProbes = createAnchorProbes({
-      repositoryRoot: "/",
-      readPlanLedger: noPlan,
-      gh: merged.run,
-    });
-    expect((await mergedProbes.pullRequest(REPO, 866))?.ci).toBeUndefined();
-    expect(merged.asked).not.toContain("graphql");
-  });
-
-  it("counts a commit's checks unfinished while one of its check suites is still queued", async () => {
-    const answer = (suites: { totalCount: number; nodes: { status: string }[] }) =>
-      JSON.stringify({
-        data: {
-          repository: {
-            object: {
-              oid: "ca2f5721c00",
-              statusCheckRollup: { state: "SUCCESS", contexts: { totalCount: 1 } },
-              checkSuites: suites,
-            },
-          },
-        },
-      });
-    const ci = async (suites: { totalCount: number; nodes: { status: string }[] }) => {
-      const forge = gh({
-        [`repos/${REPO}/pulls/865`]: pull("open", "ca2f5721c00"),
-        graphql: answer(suites),
-      });
-      return (
-        await createAnchorProbes({
-          repositoryRoot: "/",
-          readPlanLedger: noPlan,
-          gh: forge.run,
-        }).pullRequest(REPO, 865)
-      )?.ci;
-    };
-    // A fast check finished, and a workflow's suite is queued with no runs yet: not finished.
-    expect(
-      await ci({ totalCount: 2, nodes: [{ status: "COMPLETED" }, { status: "QUEUED" }] }),
-    ).toMatchObject({ allCompleted: false, conclusion: null });
-    expect(
-      await ci({ totalCount: 2, nodes: [{ status: "COMPLETED" }, { status: "COMPLETED" }] }),
-    ).toMatchObject({ allCompleted: true, conclusion: "success" });
-    // More suites than were read are never judged finished.
-    expect(await ci({ totalCount: 60, nodes: [{ status: "COMPLETED" }] })).toMatchObject({
-      allCompleted: false,
-    });
   });
 
   it("tells a forge Lervo cannot use from one that did not answer", async () => {

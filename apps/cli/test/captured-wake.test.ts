@@ -18,7 +18,7 @@ import {
   readCapturedWakeMisses,
 } from "../src/captured-wake-attention.js";
 import { WOKEN_RECORDS, wokenIn } from "../src/captured-wake-resident.js";
-import { DELIVERY_ATTEMPTS } from "../src/event-resume.js";
+import { DELIVERY_ATTEMPTS } from "../src/commitment-delivery.js";
 
 const ROOT = "/repository";
 const commitment: CapturedCommitment = {
@@ -27,6 +27,7 @@ const commitment: CapturedCommitment = {
   workspaceId: `wsp_${"c".repeat(24)}`,
   subject: "parser/merge",
   contentHash: `sha256:${"d".repeat(64)}`,
+  retiredWait: null,
 };
 
 /** Ports over an event store that takes records only while `writable`, and a store of wakes. */

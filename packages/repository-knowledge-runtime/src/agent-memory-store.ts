@@ -32,6 +32,7 @@ export type AgentMemoryEvidenceCheck = (
 
 export type AgentMemoryErrorCode =
   | "agent_memory_invalid"
+  | "agent_memory_wait_retired"
   /** Named evidence that does not exist. */
   | "agent_memory_evidence_missing"
   /** Evidence a check could not finish; the entry waits for a check that can. */

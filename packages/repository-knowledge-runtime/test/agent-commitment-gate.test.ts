@@ -116,7 +116,7 @@ function gate(
       return states;
     },
     checkEvidence: verified,
-    resumed: [],
+    answers: [],
     now,
     ...overrides,
   });
@@ -145,36 +145,26 @@ describe("the Stop gate's commitment check (ADR-0696 part 1)", () => {
     expect(await gate(unreadable, []).result).toEqual({ status: "unreadable" });
   });
 
-  it("names a commitment that waits on nothing, and one whose awaited merge happened", async () => {
+  it("names a commitment that waits on nothing, and one whose wait is no longer watched", async () => {
     const storage = await project();
+    const retired = wait("pr_merged", pr(3));
     await record(
       storage,
       commitment("work/now", [pr(1)]),
-      commitment("work/merged", [pr(9)], wait("pr_merged", pr(2))),
-      commitment("work/open", [pr(9)], wait("pr_merged", pr(3))),
-      commitment("work/closed", [pr(9)], wait("pr_closed", pr(4))),
+      commitment("work/open", [pr(9)], retired),
+      commitment("work/answer", [pr(9)], wait("room_answered", null)),
       commitment("work/other", [pr(1)], null, otherId),
     );
-    const { result, asked } = gate(storage, [
-      prState(1, "open"),
-      prState(2, "merged"),
-      prState(3, "open"),
-      prState(4, "merged"),
-      prState(9, "open"),
-    ]);
+    const { result, asked } = gate(storage, [prState(1, "open"), prState(9, "open")]);
     const checked = await result;
     expect(checked.status).toBe("checked");
     if (checked.status !== "checked") return;
-    expect(checked.actionable.map((commitment) => commitment.subject).sort()).toEqual([
-      "work/merged",
-      "work/now",
-    ]);
+    const named = checked.actionable.map(({ subject, retiredWait }) => [subject, retiredWait]);
+    expect(Object.fromEntries(named)).toEqual({ "work/now": null, "work/open": retired });
     expect(checked.unchecked).toEqual([]);
-    // One check covers what closes each commitment and what each waits on, never another agent's.
+    // One check covers what closes each commitment, never what it waits on or another agent's.
     expect(asked).toHaveLength(1);
-    expect(asked[0]!.map((anchor) => (anchor as { number: number }).number).sort()).toEqual([
-      1, 2, 3, 4, 9,
-    ]);
+    expect(asked[0]!.map((anchor) => (anchor as { number: number }).number).sort()).toEqual([1, 9]);
   });
 
   it("closes a commitment whose merge already landed as a result instead of naming it", async () => {
@@ -196,73 +186,28 @@ describe("the Stop gate's commitment check (ADR-0696 part 1)", () => {
     });
   });
 
-  it("keeps a wait it could not check waiting, and names it with its reason", async () => {
+  it("names a commitment once its awaited answer reached the holder after the wait began", async () => {
     const storage = await project();
-    await record(storage, commitment("work/merge", [pr(9)], wait("pr_merged", pr(7))));
-    const checked = await gate(storage, [
-      prState(9, "open"),
-      { verdict: "unverified", anchor: pr(7), reason: "forge_unreachable", checkedAtMs: 0 },
-    ]).result;
-    expect(checked).toMatchObject({
-      status: "checked",
-      actionable: [],
-      unchecked: [{ itemId: id("work/merge"), reason: "forge_unreachable" }],
-    });
-  });
-
-  it("names a review wait whose observations could not be read, never as nothing seen", async () => {
-    const storage = await project();
-    await record(storage, commitment("work/review", [pr(9)], wait("review_commented", pr(8))));
-    const checked = await gate(storage, [prState(9, "open"), prState(8, "open")], {
-      comments: () => null,
-    }).result;
-    expect(checked).toMatchObject({
-      status: "checked",
-      actionable: [],
-      unchecked: [{ itemId: id("work/review"), reason: "observations_unreadable" }],
-    });
-  });
-
-  it("passes each wait the observed comments and resumed records, and names what ended", async () => {
-    const storage = await project();
-    await record(
-      storage,
-      commitment("work/review", [pr(9)], wait("review_commented", pr(8))),
-      commitment("work/answer", [pr(9)], wait("room_answered", null)),
-      commitment("work/ci", [pr(9)], wait("ci_completed", pr(8))),
-    );
-    // An answer recorded before the wait began ends nothing; a review seen by polling does.
-    const resumed = [
-      {
-        itemId: id("work/answer"),
-        event: "room_answered",
-        fromAgentId: otherId,
-        occurredAt: "2026-12-01T10:30:00.000Z",
-      },
-    ] as const;
-    const comments = (waited: AgentMemoryWait) =>
-      waited.event === "review_commented" ? [{ at: now.toISOString(), authorAgentId: null }] : [];
-    const checked = await gate(storage, [prState(9, "open"), prState(8, "open")], {
-      resumed,
-      comments,
-    }).result;
-    // The CI wait has no CI summary yet, so it waits rather than going unchecked.
-    expect(checked).toMatchObject({
-      status: "checked",
-      actionable: [{ subject: "work/review" }],
-      unchecked: [],
+    await record(storage, commitment("work/answer", [pr(9)], wait("room_answered", null)));
+    const answered = (deliveredAt: string) =>
+      gate(storage, [prState(9, "open")], {
+        answers: [{ fromAgentId: otherId, toAgentId: agentId, deliveredAt }],
+      }).result;
+    expect(await answered("2026-12-01T10:30:00.000Z")).toMatchObject({ actionable: [] });
+    expect(await answered("2026-12-01T11:30:00.000Z")).toMatchObject({
+      actionable: [{ subject: "work/answer" }],
     });
   });
 
   it("calls a hand-off whose giver's decision was not written unchecked, handoff_incomplete", async () => {
     const storage = await project();
-    const shared = wait("pr_merged", pr(3));
+    const shared = wait("room_answered", null);
     await record(
       storage,
       commitment("work/handed", [pr(9)], shared),
       commitment("work/handed", [pr(9)], shared, otherId),
     );
-    const checked = await gate(storage, [prState(9, "open"), prState(3, "merged")]).result;
+    const checked = await gate(storage, [prState(9, "open")]).result;
     expect(checked).toMatchObject({
       status: "checked",
       actionable: [],

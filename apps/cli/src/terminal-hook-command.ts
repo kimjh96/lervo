@@ -45,7 +45,6 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
 import { answerSessionStart } from "./terminal-session-start-hook.js";
 import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
-import { answerObservationHook } from "./forge-observation-hook.js";
 
 /**
  * Claims at first write (Lervo ADE coordination). A claim that took the scheduler lock finishes
@@ -86,7 +85,10 @@ async function answerPreToolUse(
   return 0;
 }
 
-/** A tool call's hook: its claim or rules before it, and its forge events at both ends. */
+/**
+ * A tool call's hook: its claim or rules before it. The observation handler is retired (ADR-0699);
+ * a session started with CLI 0.80.0 still runs it, and gets an empty answer.
+ */
 function answerToolHook(
   handler: "claim" | "knowledge" | "observe" | null,
   input: ParsedPreToolUseInput | ParsedPostToolUseInput,
@@ -95,9 +97,11 @@ function answerToolHook(
   observation: TerminalStageObservationPort,
   startedAt: number,
 ): Promise<number> {
-  return handler === "observe" || input.event === "PostToolUse"
-    ? answerObservationHook(input, provider, io)
-    : answerPreToolUse(handler, input, provider, io, observation, startedAt);
+  if (handler !== "observe" && input.event === "PreToolUse")
+    return answerPreToolUse(handler, input, provider, io, observation, startedAt);
+  if (io.answer === undefined) io.stdout("{}\n");
+  else io.answer("{}\n");
+  return Promise.resolve(0);
 }
 
 /**
@@ -134,10 +138,9 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
     throw new Error("Unsupported terminal integration contract.");
   if (io.stdin === undefined) throw new Error("Provider hook input is unavailable.");
   const input = parseTerminalHookIngress(await io.stdin());
-  // Only the claim, knowledge, and observation handlers answer a tool call, so the launcher can
-  // defer a claim unread; each handler is its own provider hook entry. The observation handler
-  // (ADR-0696 part 2) answers both ends of a call, and it alone answers PostToolUse and
-  // PostToolUseFailure.
+  // Only the claim and knowledge handlers answer a tool call, so the launcher can defer a claim
+  // unread; each handler is its own provider hook entry. The retired observation handler
+  // (ADR-0699) is still accepted, at both ends of a call, and answers nothing.
   const flags = (["claim", "knowledge", "observe"] as const).filter(
     (flag) => parsed.values[flag] === true,
   );

@@ -7,7 +7,6 @@ import {
   AnchorProbeError,
   type AnchorProbes,
   type PlanLedger,
-  type PullRequestCiSummary,
   type PullRequestNow,
 } from "@lervo/repository-knowledge";
 
@@ -59,18 +58,13 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
       }
       const read = pullRequestOf(pull);
       const named = commit !== undefined && COMMIT.test(commit) ? commit.toLowerCase() : undefined;
-      // The checks and the branch comparison are independent, so they run at once, within the
-      // probe's limit.
-      const [ci, commitOnBranch] = await Promise.all([
-        read.state === "open" ? checksOf(gh, repository, named ?? read.head) : undefined,
+      const commitOnBranch =
         commit === undefined
           ? null
           : named === undefined || read.head.startsWith(named)
             ? true
-            : onBranch(gh, repository, commit, read.head),
-      ]);
-      // A commit the forge does not know, as after a force-push, has a null summary.
-      return { ...read, commitOnBranch, ...(ci === undefined ? {} : { ci }) };
+            : await onBranch(gh, repository, commit, read.head);
+      return { ...read, commitOnBranch };
     },
     planItems: async (prefix) =>
       [...options.readPlanLedger().items.values()].filter((item) => item.itemId.startsWith(prefix)),
@@ -125,52 +119,6 @@ function pullRequestOf(text: string): Omit<PullRequestNow, "commitOnBranch"> {
   };
 }
 
-/** Check suites read per commit; a commit with more is never counted as finished. */
-const CHECK_SUITES_READ = 50;
-/**
- * A commit's checks as the summary reads them: the status-check rollup, and the check suites,
- * since a suite queued for a workflow that has not created its runs yet is not in the rollup.
- */
-export const ROLLUP_FIELDS =
-  "oid statusCheckRollup { state contexts { totalCount } } " +
-  `checkSuites(first: ${CHECK_SUITES_READ}) { totalCount nodes { status } }`;
-const CHECKS_QUERY = `query($owner: String!, $name: String!, $commit: String!) {
-  repository(owner: $owner, name: $name) {
-    object(expression: $commit) {
-      ... on Commit { ${ROLLUP_FIELDS} }
-    }
-  }
-}`;
-
-/**
- * One commit's checks in one request: GitHub's rollup counts check runs and commit statuses
- * together, and its state is pending while a check run has not completed or a status is
- * `PENDING` or `EXPECTED`. Null when the checks could not be read, such as for a commit a
- * force-push removed.
- */
-async function checksOf(
-  gh: Runner,
-  repository: string,
-  commit: string,
-): Promise<PullRequestCiSummary | null> {
-  const [owner, name] = repository.split("/") as [string, string];
-  const answer = await forgeRequest(() =>
-    gh([
-      "api",
-      "graphql",
-      "-f",
-      `query=${CHECKS_QUERY}`,
-      "-f",
-      `owner=${owner}`,
-      "-f",
-      `name=${name}`,
-      "-f",
-      `commit=${commit}`,
-    ]),
-  );
-  return answer === null ? null : ciOf(answer);
-}
-
 /** Whether the named commit is on the branch: the head is ahead of it or the same. */
 async function onBranch(
   gh: Runner,
@@ -185,47 +133,6 @@ async function onBranch(
   // it is not on the branch.
   const status = compared?.trim();
   return status === "ahead" || status === "identical";
-}
-
-/** The summary from the rollup answer; null when the forge does not know the commit. */
-function ciOf(text: string): PullRequestCiSummary | null {
-  const answer = JSON.parse(text) as {
-    data?: { repository?: { object?: RollupCommit | null } | null };
-  };
-  const commit = answer.data?.repository?.object;
-  return commit == null ? null : ciOfCommit(commit);
-}
-
-/** A commit as GitHub's GraphQL answers it with its status-check rollup. */
-export interface RollupCommit {
-  oid?: string;
-  statusCheckRollup?: { state?: string; contexts?: { totalCount?: number } } | null;
-  checkSuites?: { totalCount?: number; nodes?: { status?: string }[] } | null;
-}
-
-/** One commit's check summary; a commit with no rollup has no checks yet. */
-export function ciOfCommit(commit: RollupCommit): PullRequestCiSummary | null {
-  if (typeof commit.oid !== "string") return null;
-  const rollup = commit.statusCheckRollup ?? null;
-  const checkCount = rollup?.contexts?.totalCount ?? 0;
-  const suites = commit.checkSuites?.nodes ?? [];
-  // A suite queued, requested, or in progress has runs still to come, which a fast check that
-  // already finished does not speak for; a commit with more suites than were read is not judged.
-  const suitesCompleted =
-    (commit.checkSuites?.totalCount ?? 0) <= suites.length &&
-    suites.every((suite) => suite.status === "COMPLETED");
-  // `EXPECTED` is a required status nothing has reported yet; it has not finished either.
-  const allCompleted =
-    checkCount > 0 &&
-    rollup?.state !== "PENDING" &&
-    rollup?.state !== "EXPECTED" &&
-    suitesCompleted;
-  return {
-    headSha: commit.oid.toLowerCase(),
-    checkCount,
-    allCompleted,
-    conclusion: !allCompleted ? null : rollup?.state === "SUCCESS" ? "success" : "failure",
-  };
 }
 
 /** The commit a tag points at, from `git ls-remote`: the peeled line of an annotated tag first. */
@@ -245,7 +152,7 @@ export function tagCommit(listed: string, name: string): string | null {
  * reason it could not answer. A missing `gh` or a missing login is `forge_unavailable`, which
  * the caller reports once; anything else that failed is `forge_unreachable`.
  */
-export async function forgeRequest(request: () => Promise<string>): Promise<string | null> {
+async function forgeRequest(request: () => Promise<string>): Promise<string | null> {
   try {
     return await request();
   } catch (error) {

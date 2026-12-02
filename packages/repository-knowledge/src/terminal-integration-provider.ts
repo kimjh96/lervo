@@ -5,7 +5,7 @@ import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { sha256 } from "./integrity.js";
 import { isObject } from "./terminal-integration-files.js";
 import { mergeKnowledgeHandler } from "./terminal-knowledge-handler.js";
-import { mergeObservationHandler } from "./terminal-observation-handler.js";
+import { removeObservationHandler } from "./terminal-observation-handler.js";
 import {
   FORMAT,
   terminalIntegrationEvents,
@@ -177,14 +177,8 @@ export function mergeTarget(
   );
   if ("blocker" in knowledge) return blockedTarget(provider, existing, knowledge.blocker);
   output = knowledge.content;
-  // ADR-0696 part 2: the post-tool hook that records a session's own forge events.
-  const observation = mergeObservationHandler(
-    output,
-    provider,
-    `${terminalHookCommand(provider)} --observe`,
-  );
-  if ("blocker" in observation) return blockedTarget(provider, existing, observation.blocker);
-  output = observation.content;
+  // ADR-0699: Lervo records no forge calls any more, so its handler for them goes.
+  output = removeObservationHandler(output);
   const afterHash = sha256(output);
   return {
     target: {

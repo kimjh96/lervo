@@ -76,7 +76,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
   });
 
   it("adds, waits, and finishes a commitment, each written at once", async () => {
-    const { root, commit, juno } = await repository();
+    const { root, commit, juno, orin } = await repository();
     const added = await run(
       root,
       ["add", "--subject", "release/0.78", "--closes-on", "pr:o/r#5"],
@@ -96,14 +96,14 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
     ]);
     const waited = await run(
       root,
-      ["wait", itemId, "--on", "ci_completed", "--anchor", "pr:o/r#5"],
+      ["wait", itemId, "--on", "room_answered", "--from", orin],
       caller(juno),
     );
     expect(waited.code).toBe(0);
     const [waiting] = await memory(root, juno);
     expect(waiting).toMatchObject({
       kind: "commitment",
-      waitsOn: { event: "ci_completed", anchor: { kind: "pull_request", number: 5 } },
+      waitsOn: { event: "room_answered", anchor: null, fromAgentId: orin },
     });
     // The subject names the item as well as its ID.
     const done = await run(
@@ -175,10 +175,12 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
     });
   });
 
-  it("waits on an answer with --from only, and on every other event with --anchor only", async () => {
+  it("waits on an answer with --from only, and refuses a wait on GitHub (ADR-0699)", async () => {
     const { root, juno, orin } = await repository();
     await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
     for (const args of [
+      ["--on", "pr_merged", "--anchor", "pr:o/r#1"],
+      ["--on", "ci_completed", "--anchor", "pr:o/r#1"],
       ["--on", "pr_merged", "--from", orin],
       ["--on", "pr_merged", "--anchor", "pr:o/r#1", "--from", orin],
       ["--on", "room_answered", "--anchor", orin],

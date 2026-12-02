@@ -186,9 +186,9 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     // `hand` wrote the receiver's commitment with the giver's wait, and its second write failed:
     // the giver's commitment stays, with no `decision` naming the receiver.
     const wait: AgentMemoryWait = {
-      event: "tag_published",
-      anchor: { kind: "tag", name: "v9.9.9" },
-      fromAgentId: null,
+      event: "room_answered",
+      anchor: null,
+      fromAgentId: `agt_${"f".repeat(24)}`,
       conversationId: null,
       since: "2026-12-01T10:00:00.000Z",
     };
@@ -222,7 +222,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     servedBy(null);
     const start = (await sessionStart(root, "startup")).hookSpecificOutput!.additionalContext!;
     expect(start).toContain(
-      "commitment release/v9.9.9 (waiting on tag_published v9.9.9, unchecked: handoff_incomplete)",
+      `commitment release/v9.9.9 (waiting on room_answered agt_${"f".repeat(24)}, unchecked: handoff_incomplete)`,
     );
   });
 

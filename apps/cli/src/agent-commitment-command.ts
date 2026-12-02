@@ -3,14 +3,12 @@ import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
-  AGENT_MEMORY_WAIT_EVENTS,
   agentMemoryItemId,
   canonicalJson,
   parseAgentMemoryRef,
   sha256,
   type AgentMemoryEntry,
   type AgentMemoryRef,
-  type AgentMemoryWaitEvent,
 } from "@lervo/repository-knowledge";
 import {
   AgentMemoryError,
@@ -42,7 +40,7 @@ import { teamAgents } from "./workspace-participants.js";
 export const agentCommitmentUsage = [
   "  lervo agent commitment add --subject <subject> --closes-on <ref>... [--text <text>] [--anchor <ref>...] [--root <path>] [--json]",
   "  lervo agent commitment done <item> --evidence <ref>... [--root <path>] [--json]",
-  "  lervo agent commitment wait <item> (--on <event> --anchor <ref> | --on room_answered --from <agent-id>) [--root <path>] [--json]",
+  "  lervo agent commitment wait <item> --on room_answered --from <agent-id> [--root <path>] [--json]",
   "  lervo agent commitment hand <item> --to <agent-id> [--root <path>] [--json]",
   "  lervo agent commitment withdraw <item> [--root <path>] [--json]   (only a commitment Lervo captured from a turn that held none)",
   "    <item>: an argument starting memory_ is the commitment's item ID; any other is a subject of the caller's own items. The caller is the session's agent (LERVO_AGENT_ID), never a flag.",
@@ -189,23 +187,15 @@ async function done(context: CommitmentContext) {
 
 async function wait(context: CommitmentContext) {
   const held = await heldCommitment(context);
-  const on = context.values.on as AgentMemoryWaitEvent | undefined;
-  if (on === undefined || !AGENT_MEMORY_WAIT_EVENTS.includes(on))
-    throw new CommitmentUsageError(`--on is one of ${AGENT_MEMORY_WAIT_EVENTS.join(", ")}.`);
-  const anchors = context.values.anchor ?? [];
-  const from = context.values.from;
-  // An answer is awaited from an agent in this conversation; every other event on an anchor.
-  if (on === "room_answered" && (anchors.length > 0 || from === undefined))
-    throw new CommitmentUsageError("room_answered takes --from <agent-id> and no --anchor.");
-  if (on !== "room_answered" && (from !== undefined || anchors.length !== 1))
-    throw new CommitmentUsageError(
-      `${on} takes one --anchor (pr:<ref> or tag:<name>) and no --from.`,
-    );
-  const target = on === "room_answered" ? from : anchors[0];
-  const waitsOn = await resolveAgentMemoryWait(context.executionRoot, `${on}:${target}`, {
+  const { on, from } = context.values;
+  if (on === undefined) throw new CommitmentUsageError("--on is room_answered.");
+  // A GitHub event is refused by name (ADR-0699); anything else is not a wait at all.
+  const waitsOn = resolveAgentMemoryWait(`${on}:${from ?? ""}`, {
     since: context.now.toISOString(),
     conversationId: context.caller.workspaceId,
   });
+  if (from === undefined || (context.values.anchor ?? []).length > 0)
+    throw new CommitmentUsageError("room_answered takes --from <agent-id> and no --anchor.");
   const entry = waitingCommitment(context.caller, held, waitsOn, context.now);
   return [{ entry, recorded: await context.record(entry) }];
 }

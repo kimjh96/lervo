@@ -13,11 +13,9 @@ import {
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   agentMemoryItemId,
-  anchorKey,
   type AgentMemoryEntry,
   type AgentMemoryWait,
   type Anchor,
-  type AnchorState,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -36,8 +34,6 @@ const juno = `agt_${"a".repeat(24)}`;
 const orin = `agt_${"b".repeat(24)}`;
 const verified: AgentMemoryEvidenceCheck = async () => ({ verdict: "verified" });
 const since = "2026-12-01T11:00:00.000Z";
-const now = new Date("2026-12-01T12:00:00.000Z");
-const pr = (number: number): Anchor => ({ kind: "pull_request", repository: "o/r", number });
 
 async function project(schema: 20 | 21 = 21): Promise<ProjectStorage> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-commitment-wait-checks-"));
@@ -83,36 +79,16 @@ function commitment(subject: string, wait: AgentMemoryWait, owner = juno): Agent
   };
 }
 
-function prState(number: number, value: "open" | "merged"): [string, AnchorState] {
-  return [
-    anchorKey(pr(number)),
-    {
-      verdict: value === "open" ? "current" : "closed",
-      anchor: pr(number),
-      now: {
-        kind: "pull_request",
-        pullRequest: { state: value, head: "a".repeat(40), commitOnBranch: null },
-      },
-      checkedAtMs: now.getTime(),
-    },
-  ];
-}
-
 describe("session start's wait labels (ADR-0696)", () => {
-  async function checks(entries: AgentMemoryEntry[], states: [string, AnchorState][] = []) {
+  async function checks(
+    entries: AgentMemoryEntry[],
+    answers: Parameters<typeof commitmentWaitChecks>[0]["answers"] = [],
+  ) {
     const storage = await project();
     for (const entry of entries)
       await recordAgentMemory(storage, { entry, checkEvidence: verified });
     const { entries: all } = await readAgentMemory(storage, null);
-    const check = await commitmentWaitChecks({
-      storage,
-      all,
-      anchorStates: new Map(states),
-      resumed: [],
-      comments: () => [],
-      unrecordedAgents: new Set(),
-      now,
-    });
+    const check = commitmentWaitChecks({ all, answers });
     return (subject: string, owner = juno) =>
       check({
         itemId: agentMemoryItemId(owner, subject),
@@ -121,22 +97,20 @@ describe("session start's wait labels (ADR-0696)", () => {
   }
 
   it("labels each wait as the wait function decides it", async () => {
+    const answer = waitOn("room_answered", null);
     const label = await checks(
       [
-        commitment("merge/9", waitOn("pr_merged", pr(9))),
-        commitment("merge/7", waitOn("pr_merged", pr(7))),
-        commitment("merge/6", waitOn("pr_merged", pr(6))),
+        commitment("answer/9", answer),
+        commitment("answer/7", { ...answer, since: "2026-12-01T11:45:00.000Z" }),
       ],
-      [prState(9, "merged"), prState(7, "open")],
+      [{ fromAgentId: orin, toAgentId: juno, deliveredAt: "2026-12-01T11:30:00.000Z" }],
     );
-    expect(label("merge/9")).toEqual({ happened: true });
-    expect(label("merge/7")).toEqual({ happened: false });
-    // An anchor the check did not reach is named with the function's reason.
-    expect(label("merge/6")).toEqual({ unchecked: "not_checked" });
+    expect(label("answer/9")).toEqual({ happened: true });
+    expect(label("answer/7")).toEqual({ happened: false });
   });
 
   it("names a wait two agents hold after an unfinished hand-off with its reason", async () => {
-    const shared = waitOn("review_commented", pr(8));
+    const shared = waitOn("room_answered", null);
     const label = await checks([
       commitment("review/8", shared),
       commitment("review/8", shared, orin),

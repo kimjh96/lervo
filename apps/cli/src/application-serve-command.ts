@@ -1,6 +1,5 @@
 import { commitmentNoticesPath, takeCommitmentNotices } from "./commitment-notices.js";
 import { residentCapturedWake } from "./captured-wake-resident.js";
-import { residentEventResume } from "./event-resume-resident.js";
 import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
 import { dropWritesToClosedPipes } from "./core-link-pipes.js";
@@ -86,8 +85,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   roomSends: new SendDesk(roomSendsDirectory(), findSendRecipient()),
   takeCommitmentNotices: (agentId, workspaceId) =>
     takeCommitmentNotices(commitmentNoticesPath(), agentId, workspaceId),
-  eventResume: residentEventResume(),
-  capturedWake: residentCapturedWake(residentEventResume()),
+  capturedWake: residentCapturedWake(),
   recordRoomEvents,
   writeConversationNote: (note) => writeConversationNote(note),
   routeRoom: routeRoomTurn,

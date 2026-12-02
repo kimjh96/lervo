@@ -1,6 +1,6 @@
-// The owner's record of wakes Lervo could not deliver (ADR-0696): a captured commitment's wake, or
-// a commitment's resume on the event it waited on, that no session of its holder took after the
-// delivery bound. The core-link resident keeps one private record per source while such a wake
+// The owner's record of wakes Lervo could not deliver (ADR-0696): a commitment's wake that no
+// session of its holder took after the delivery bound. `event_resume` is CLI 0.80.0's record; its
+// commitments wake through `captured_wake` now (ADR-0699), and the first look removes it. The core-link resident keeps one private record per source while such a wake
 // waits, keeps trying it, and removes the record once every named wake is delivered. It holds
 // identifiers, an enumerated source, and times, never commitment text.
 import { rm } from "node:fs/promises";

@@ -18,24 +18,18 @@ Juno, PR 908.
 - [ ] Below event schema 21 the gate records nothing and lets the turn end. A store it cannot read, or launch records that do not read, end the turn with `agent.commitment.gate_unchecked`, never a silent pass.
 - [ ] `lervo agent commitment done`, `wait`, and `hand` take effect within the turn: the gate refuses before them and lets the turn end after them. A commitment whose merge already landed closes as a result instead of being refused.
 - [ ] A hand-off keeps the giver's `closesOn` and `waitsOn` with the same `since`. Repeated hand-offs produce no risen entry, and a hand-off onto a different commitment of the receiver on the same subject is refused with `commitment_subject_taken`.
-- [ ] A commitment captured after its turn's `Stop`, with nothing to wait on, wakes its holder once per item version through event resume's delivery, unless a turn of the holder runs. The woken turn's gate refuses it; `withdraw` closes one capture got wrong. The wake is delivered first and recorded after; a record that cannot be written raises `commitment_wake_unrecorded` until it is, and a wake no session takes raises `commitment_delivery_failed` past 8 attempts and is never dropped, in both the captured wake and event resume (`pli_4cf0548c`).
+- [ ] A commitment captured after its turn's `Stop`, with nothing to wait on, wakes its holder once per item version, unless a turn of the holder runs. The woken turn's gate refuses it; `withdraw` closes one capture got wrong. The wake is delivered first and recorded after; a record that cannot be written raises `commitment_wake_unrecorded` until it is, and a wake no session takes raises `commitment_delivery_failed` past 8 attempts and is never dropped (`pli_4cf0548c`).
 
-## Part 2: event resume
+## Part 2: waking without GitHub
 
-Haru, PR 923.
+Haru, [ADR-0699](../../decisions/coordination/conversations/agent-organization/0699-wake-agents-from-lervo-not-from-github.md) (`pli_23bbf0bb`). It replaces the GitHub waits of PR 923.
 
-- [ ] A merge, close, review, comment, or release tag push made by one agent's session resumes another agent's commitment waiting on it, as that agent's next turn, with no one prompting it. `agent.commitment.resumed` records it with the delivery's ID.
-- [ ] A `ci_completed` wait resumes its holder once every check and check suite on the waited commit finished, found by the forge poll while the holder is idle.
-- [ ] While the waiting agent is busy, the line arrives after its turn ends, and a wait that ended is delivered once.
-- [ ] Every case in [commitment waits' Verification](../../specifications/knowledge/knowledge-store/commitment-waits.md#verification) holds, including a holder's own comment never ending its own review wait, and the owner's web review ending it while no agent's execution window is open.
-- [ ] The forge poll makes one request a minute for every waited anchor only while a wait can still change, backs off and reports when it fails, starts with the resident, and makes no request while no commitment waits.
-- [ ] Session start names each wait as happened, waiting, or unchecked with its reason, from the same wait function as the gate.
+- [ ] Lervo asks GitHub nothing to wake an agent, takes no wait on a pull request, its checks, a review, or a tag, and adds no hook around shell calls.
+- [ ] A wait for a teammate's answer ends when that teammate's message was delivered (`pli_9066255d55d9fa0f682e18c2`).
+- [ ] A wait CLI 0.80.0 stored on GitHub wakes its holder once, and its turn names it until it is settled.
+- [ ] After the upgrade, a repository's provider settings hold no `--observe` handler, and the user's own handlers are unchanged.
+- [ ] Session start names each wait as happened, waiting, unchecked with its reason, or no longer watched, from the same wait function as the gate.
 
 ## Open follow-ups
 
-- `pli_9066255d55d9fa0f682e18c2`: record `agent.commitment.resumed` for a `room_answered` wait when the router delivers the awaited answer.
-- `pli_7d54e4d8158b0bc83dde2e85`: record the `anchor_forge_unavailable` attention item when a forge poll fails.
-- `pli_5162d5bdff93792bc09a9957`: fold the resume line into the batch turn's text.
-- `pli_c0efda3755d5057de8665f72`: when the observation hook cannot write its record, leave a failure marker and read that call's window as `sessionUnknown`. It lands before part 2 ships in a CLI release, in the pull request stacked on #923.
-- `pli_61f3cd72d052e9fde7c60ca2`: a hook source for providers without `PostToolUse`, which lifts the unattributed rule for Codex holders.
-- Measure the observation hooks' `PostToolUse` time per Bash call after release, now that the resident context server answers them (Haru).
+- `pli_5162d5bdff93792bc09a9957`: fold the wake line into the batch turn's text.

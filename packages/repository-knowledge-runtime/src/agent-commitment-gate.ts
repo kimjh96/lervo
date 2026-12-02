@@ -2,19 +2,17 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   ANCHOR_LIMIT,
   agentMemoryCommitmentState,
+  agentMemoryWaitRetired,
   anchorKey,
   type AgentMemoryWait,
   type Anchor,
-  type AnchorState,
 } from "@lervo/repository-knowledge";
 
 import {
   commitmentWaitOutcome,
+  type AnswerDelivered,
   type CommitmentWaitOutcome,
-  type ObservedReviewComment,
-  type ResumedCommitmentRecord,
 } from "./agent-commitment-wait.js";
-import { subjectHistory } from "./agent-commitment-history.js";
 import { closeFulfilledCommitments, type AnchorCheck } from "./agent-memory-closure.js";
 import {
   readAgentMemory,
@@ -25,7 +23,7 @@ import { agentMemoryWritable } from "./knowledge-store-writability.js";
 
 /**
  * The `Stop` gate's check of one agent's commitments (ADR-0696 part 1), provider-neutral. It reads
- * the agent's open commitments, runs one anchor check over what closes them and what they wait on,
+ * the agent's open commitments, runs one anchor check over what closes them,
  * closes each whose condition already holds as a `result`, and sorts the rest into actionable,
  * waiting, and unchecked. It records nothing itself: the caller records events only from what this
  * check confirmed.
@@ -34,6 +32,8 @@ export interface GateCommitment {
   itemId: string;
   subject: string;
   closesOn: Anchor[];
+  /** The wait Lervo no longer watches (ADR-0699), which the holder must settle; null otherwise. */
+  retiredWait: AgentMemoryWait | null;
 }
 
 /** A wait the check could not decide, and why; it keeps the commitment waiting. */
@@ -62,30 +62,17 @@ export interface CommitmentGateInput {
   agentId: string;
   checkAnchors: AnchorCheck;
   checkEvidence: AgentMemoryEvidenceCheck;
-  /** The `agent.commitment.resumed` records event resume (ADR-0696 part 2) wrote. */
-  resumed: readonly ResumedCommitmentRecord[];
-  /**
-   * The reviews and comments observed on a wait's pull request, or null when the forge
-   * observations could not be read; none until event resume reads them.
-   */
-  comments?: (wait: AgentMemoryWait) => readonly ObservedReviewComment[] | null;
-  /** Agents whose sessions record none of their own forge calls (ADR-0696, commitment waits). */
-  unrecordedAgents?: ReadonlySet<string>;
+  /** Messages between agents that were delivered, which end a wait on an answer. */
+  answers: readonly AnswerDelivered[];
   now: Date;
 }
 
 const ENDED = { outcome: "ended" } as const;
-/** The anchors one check covers: what closes each commitment, then what each waits on. */
+/** The anchors one check covers: what closes each commitment. */
 function gateAnchors(commitments: readonly StoredAgentMemory[]): Anchor[] {
   const anchors = new Map<string, Anchor>();
-  const add = (anchor: Anchor) => {
+  for (const anchor of commitments.flatMap((stored) => stored.entry.closesOn))
     if (anchors.size < ANCHOR_LIMIT) anchors.set(anchorKey(anchor), anchor);
-  };
-  for (const stored of commitments) stored.entry.closesOn.forEach(add);
-  for (const stored of commitments) {
-    const anchor = stored.entry.waitsOn?.anchor ?? null;
-    if (anchor !== null) add(anchor);
-  }
   return [...anchors.values()];
 }
 
@@ -101,47 +88,33 @@ async function readAll(storage: KnowledgeStoreStorage): Promise<StoredAgentMemor
   }
 }
 
-/** Sorts the agent's open commitments; null when a subject's history does not read. */
-async function sortCommitments(
+/** Sorts the agent's open commitments into what it can act on and what could not be checked. */
+function sortCommitments(
   input: CommitmentGateInput,
   all: readonly StoredAgentMemory[],
-  states: ReadonlyMap<string, AnchorState>,
-): Promise<{ actionable: GateCommitment[]; unchecked: UncheckedWait[] } | null> {
+): { actionable: GateCommitment[]; unchecked: UncheckedWait[] } {
   const actionable: GateCommitment[] = [];
   const unchecked: UncheckedWait[] = [];
   for (const stored of all) {
     if (!isCommitment(stored) || stored.entry.agentId !== input.agentId) continue;
     const { itemId, entry } = stored;
+    const { agentId, subject } = entry;
     const wait = entry.waitsOn ?? null;
-    let outcome: CommitmentWaitOutcome = ENDED;
-    if (wait !== null) {
-      const history = await subjectHistory(input.storage, entry.subject, all).catch(() => null);
-      if (history === null) return null;
-      outcome = commitmentWaitOutcome({
-        itemId,
-        wait,
-        anchorStates: states,
-        resumed: input.resumed,
-        // Null, observations that could not be read, reaches the wait function as it is.
-        comments: input.comments === undefined ? [] : input.comments(wait),
-        history: history.versions,
-        historyComplete: history.complete,
-        ...(input.unrecordedAgents === undefined
-          ? {}
-          : { unrecordedAgents: input.unrecordedAgents }),
-        now: input.now,
-      });
-      if (outcome.outcome === "unchecked")
-        unchecked.push({ itemId, subject: entry.subject, wait, reason: outcome.reason });
-    }
+    const outcome: CommitmentWaitOutcome =
+      wait === null
+        ? ENDED
+        : commitmentWaitOutcome({ itemId, agentId, subject, wait, answers: input.answers, all });
+    if (wait !== null && outcome.outcome === "unchecked")
+      unchecked.push({ itemId, subject, wait, reason: outcome.reason });
     // The entry's check shape (ADR-0693): an unchecked wait keeps the commitment waiting.
     const state = agentMemoryCommitmentState(entry, () =>
       outcome.outcome === "unchecked"
         ? { unchecked: outcome.reason }
         : { happened: outcome.outcome === "ended" },
     );
+    const retiredWait = wait !== null && agentMemoryWaitRetired(wait) ? wait : null;
     if (state === "actionable")
-      actionable.push({ itemId, subject: entry.subject, closesOn: entry.closesOn });
+      actionable.push({ itemId, subject, closesOn: entry.closesOn, retiredWait });
   }
   return { actionable, unchecked };
 }
@@ -164,7 +137,6 @@ export async function checkCommitmentGate(
   if (own.length === 0) return { status: "checked", closed: [], actionable: [], unchecked: [] };
   const anchors = gateAnchors(own);
   const checked = anchors.length === 0 ? [] : await input.checkAnchors(anchors);
-  const states = new Map(checked.map((state) => [anchorKey(state.anchor), state]));
   // A commitment whose condition already holds closes as a result instead of blocking.
   await closeFulfilledCommitments({
     storage: input.storage,
@@ -181,6 +153,5 @@ export async function checkCommitmentGate(
       .map((stored) => stored.itemId),
   );
   const closed = own.map((stored) => stored.itemId).filter((itemId) => !stillOpen.has(itemId));
-  const sorted = await sortCommitments(input, after, states);
-  return sorted === null ? { status: "unreadable" } : { status: "checked", closed, ...sorted };
+  return { status: "checked", closed, ...sortCommitments(input, after) };
 }

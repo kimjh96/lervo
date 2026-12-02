@@ -29,9 +29,9 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const agentMemoryUsage = [
-  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on <event>:<ref|agent-id>] [--path <glob>...] [--action <edit|commit|push|merge|claim>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
+  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on room_answered:<agent-id>] [--path <glob>...] [--action <edit|commit|push|merge|claim>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
   "    <ref>: commit:<sha> | pr:[<owner>/<repo>#]<n>[@<sha>] | plan:<pli_…> | tag:<name> | file:<path>",
-  "    --waits-on: ci_completed, review_commented, pr_merged, or pr_closed with pr:<ref>; tag_published with tag:<name>; room_answered with an agent ID",
+  "    --waits-on: the teammate whose answer the commitment waits on",
 ].join("\n");
 
 const ACTIONS: readonly KnowledgeRuleAction[] = ["edit", "commit", "push", "merge", "claim"];
@@ -115,7 +115,7 @@ async function entryOf(
     waitsOn:
       values["waits-on"] === undefined
         ? null
-        : await resolveAgentMemoryWait(root, values["waits-on"], {
+        : resolveAgentMemoryWait(values["waits-on"], {
             since: new Date().toISOString(),
             conversationId: values.conversation ?? caller.agent.conversationId,
           }),

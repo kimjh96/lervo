@@ -49,7 +49,7 @@ const answer: AgentMemoryWait = {
 };
 
 describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
-  it("accepts a wait on a pull request, a tag, or an agent's answer, on a commitment only", () => {
+  it("reads a stored wait on an answer, or on an event no longer watched, on a commitment only", () => {
     expect(agentMemoryEntryProblem(commitment(ci))).toBeNull();
     expect(agentMemoryEntryProblem(commitment(answer))).toBeNull();
     expect(
@@ -74,11 +74,14 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
     expect(agentMemoryCommitmentState(commitment(null), () => ({ happened: false }))).toBe(
       "actionable",
     );
-    expect(agentMemoryCommitmentState(commitment(ci), () => happened)).toBe("actionable");
-    expect(agentMemoryCommitmentState(commitment(ci), () => ({ happened: false }))).toBe("waiting");
-    expect(agentMemoryCommitmentState(commitment(ci), () => ({ unchecked: "gh failed" }))).toBe(
-      "waiting",
-    );
+    const state = (wait: AgentMemoryWait, check: AgentMemoryWaitCheck) =>
+      agentMemoryCommitmentState(commitment(wait), () => check);
+    expect(state(answer, happened)).toBe("actionable");
+    expect(state(answer, { happened: false })).toBe("waiting");
+    expect(state(answer, { unchecked: "store_unreadable" })).toBe("waiting");
+    // An event Lervo no longer watches keeps no one waiting, whatever a check would say.
+    expect(state(ci, { happened: false })).toBe("actionable");
+    expect(state(ci, { unchecked: "gh failed" })).toBe("actionable");
     expect(
       agentMemoryCommitmentState(
         { ...commitment(null), kind: "result", closesOn: [] },
@@ -108,25 +111,22 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
       })
         .text.split("\n")
         .slice(1);
-    expect(start((wait) => ({ happened: wait.event === "room_answered" }))).toEqual([
+    const retired = "- commitment a/waiting (waited on ci_completed PR #888, no longer watched)";
+    expect(start(() => ({ happened: true }))).toEqual([
+      retired,
       `- commitment a/answered (room_answered ${orin} happened)`,
       "- commitment a/actionable",
-      "- commitment a/waiting (waiting on ci_completed PR #888)",
     ]);
     // A wait no check could settle is named unchecked, with why, never as a plain wait.
-    expect(
-      start((wait) =>
-        wait.event === "ci_completed" ? { unchecked: "gh timed out" } : { happened: false },
-      ),
-    ).toEqual([
+    expect(start(() => ({ unchecked: "store_unreadable" }))).toEqual([
+      retired,
       "- commitment a/actionable",
-      "- commitment a/waiting (waiting on ci_completed PR #888, unchecked: gh timed out)",
-      `- commitment a/answered (waiting on room_answered ${orin})`,
+      `- commitment a/answered (waiting on room_answered ${orin}, unchecked: store_unreadable)`,
     ]);
-    expect(start()[1]).toBe(
-      "- commitment a/waiting (waiting on ci_completed PR #888, unchecked: no event check yet)",
+    expect(start()[2]).toBe(
+      `- commitment a/answered (waiting on room_answered ${orin}, unchecked: no event check yet)`,
     );
-    // The check gets each waiting item, so it can answer from that item's own history.
+    // The check gets only the items that still wait.
     const asked: string[] = [];
     selectAgentMemoryAtStart({
       entries,
@@ -135,7 +135,7 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
       characterLimit: 2000,
       checkWait: ({ itemId }) => (asked.push(itemId), { happened: false }),
     });
-    expect(asked.sort()).toEqual([entries[0]!.itemId, entries[2]!.itemId].sort());
+    expect(asked).toEqual([entries[2]!.itemId]);
   });
 
   it("captures a commitment's wait, and refuses a wait on anything else", () => {
@@ -152,9 +152,11 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
       parseAgentMemoryCaptureResponse({ schemaVersion: 1, entries: [proposal] })[0]?.waitsOn,
     ).toBe(`room_answered:${orin}`);
     for (const invalid of [
-      { ...proposal, waitsOn: "ci_completed:tag:v1" },
+      { ...proposal, waitsOn: "ci_completed:pr:888" },
+      { ...proposal, waitsOn: "pr_merged:pr:888" },
+      { ...proposal, waitsOn: "tag_published:tag:v1" },
       { ...proposal, waitsOn: "lunch" },
-      { ...proposal, kind: "decision", waitsOn: "pr_merged:pr:888" },
+      { ...proposal, kind: "decision", waitsOn: `room_answered:${orin}` },
     ])
       expect(() =>
         parseAgentMemoryCaptureResponse({ schemaVersion: 1, entries: [invalid] }),

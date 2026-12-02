@@ -2,6 +2,7 @@
 // look at a repository's captured commitments and its wake records, the wake's record, the owner's
 // attention record, and the capture queue's watch. Delivery and whether a holder's turn runs come
 // from the room link (`capturedWakeOver`).
+import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -18,6 +19,10 @@ import {
   watchFiles,
 } from "@lervo/repository-knowledge-runtime";
 import type { ProjectStorage } from "@lervo/project-storage";
+import {
+  defaultRepositoryRegistryPath,
+  listRegisteredRepositories,
+} from "@lervo/repository-registry";
 
 import {
   appendCommitmentEvents,
@@ -27,7 +32,8 @@ import {
 import { noteCapturedWakeMiss } from "./captured-wake-attention.js";
 import { noteCommitmentDeliveryFailures } from "./commitment-delivery-attention.js";
 import type { CapturedWakeCheck, CapturedWakePorts } from "./captured-wake.js";
-import type { EventResumePorts } from "./event-resume.js";
+import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { loadRoomContext } from "./room-context.js";
 
 /** The most wake records one look reads, newest first. */
 export const WOKEN_RECORDS = 1_000;
@@ -95,6 +101,8 @@ export async function capturedWakeCheck(root: string, now: Date): Promise<Captur
   // The marker is read before the store: a gate records its events in the store before it clears
   // the marker, so an event that moves between the two reads is still seen in one of them.
   const pending = await readPendingCommitmentGateEvents(root);
+  // CLI 0.80.0's record of resumes it could not deliver; those commitments wake here now.
+  await noteCommitmentDeliveryFailures(root, "event_resume", [], now);
   if (pending === null) return { status: "unreadable", reason: "records_unreadable" };
   const storage = await openKnowledgeStoreStorage(root);
   const project = await openProjectStorage(root).catch(async (error: unknown) => {
@@ -151,17 +159,15 @@ async function queued(root: string): Promise<boolean> {
 }
 
 export function residentCapturedWake(
-  ports: Pick<
-    EventResumePorts,
-    "repositories" | "repositoryOf" | "report" | "schedule" | "newId"
-  > & {
-    readonly launches: string;
-  },
+  environment: NodeJS.ProcessEnv = process.env,
 ): Omit<CapturedWakePorts, "deliver" | "running"> & { readonly launches: string } {
   return {
-    launches: ports.launches,
-    repositories: ports.repositories,
-    repositoryOf: ports.repositoryOf,
+    launches: hostedLaunchRecordsPath(environment),
+    repositories: async () =>
+      (await listRegisteredRepositories(defaultRepositoryRegistryPath(environment))).map(
+        (registration) => registration.repositoryRoot,
+      ),
+    repositoryOf: async (sessionId) => (await loadRoomContext(sessionId))?.repositoryRoot ?? null,
     check: capturedWakeCheck,
     record: async (root, payload) =>
       appendCommitmentEvents(root, [{ type: "agent.commitment.woken", payload }]),
@@ -175,9 +181,16 @@ export function residentCapturedWake(
       return null;
     },
     queued,
-    report: (root, message) => ports.report(root, `captured wake: ${message}`),
-    schedule: ports.schedule,
-    newId: ports.newId,
+    // The resident's standard error is its log; its standard output carries the core link.
+    report: (root, message) => {
+      process.stderr.write(`lervo commitment wake (${root}): ${message}\n`);
+    },
+    schedule: (run, delayMs) => {
+      const timer = setTimeout(run, delayMs);
+      timer.unref();
+      return () => clearTimeout(timer);
+    },
+    newId: () => randomUUID(),
     now: () => new Date(),
   };
 }
