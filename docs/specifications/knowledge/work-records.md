@@ -123,7 +123,7 @@ Turns the owner started are not among the 860. Of the owner's 44 in this project
 4. **Restart and lost notices** in every state: each call is delivered once.
 5. **No GitHub.** Every test runs with a `gh` that fails the test when started, network sockets refused, and no remote. A second test reads the imports: no module of this flow or of memory reaches the forge.
 6. **No polling.** No timer while nothing changes (ADR-0602), except the one reset time of a usage limit.
-7. **Moving** a copy of this Mac's stores, with a write and an owner message during each step, and a kill after each: number and content match, twice is the same, no turn starts.
+7. **Moving** a copy of this Mac's stores, with a write and an owner message during each step, and a kill after each: number and content match, twice is the same, no turn starts. No release is made before this copy has moved without a failure.
 8. **Several things at once.** The owner gives several pieces of work in one message and does not speak again: all are done.
 9. **A short question** uses one turn, and the count of forgotten "done" is reported.
 10. **Rule 2.** An agent that stops, a requester that stays silent, a question asked twice, and a result sent back twice with nothing new each go up, and end in the owner's list. An empty commit and a merge change nothing in that.
@@ -131,5 +131,5 @@ Turns the owner started are not among the 860. Of the owner's 44 in this project
 12. **Work given to oneself** closes without a call.
 13. **Nearly the same request** makes a second record; an identical one does not.
 14. **The owner's stop.** Nothing starts for that agent in that conversation, also after a restart and when a result under it arrives, until the owner writes there.
-15. **A usage limit** in a turn, in the turn given once more, and for every agent at once: no record moves up, and each goes on once at the reset, also after a restart.
+15. **A usage limit** in a turn, in the turn given once more, and for every agent at once: no record moves up, and each is started once at the reset, also after a restart. With no reset time nothing starts, and the owner's list shows why.
 16. **Settings.** A user's command on the same line, in the same group, and a comment all survive byte for byte.

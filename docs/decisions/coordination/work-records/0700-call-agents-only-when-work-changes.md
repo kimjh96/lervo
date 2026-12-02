@@ -45,7 +45,7 @@ A commit of the agent's own that changes files, a result, or a result from work 
 Two things are not stopping, and nothing goes up for them:
 
 - **The owner pressed stop.** That agent starts nothing in that conversation, not even for a result it waited for, until the owner writes there again.
-- **The provider's usage limit is reached.** The record stays where it is and goes on at the reset time the provider names. When it names none, it goes on when that provider next completes a turn on this host, or when the owner writes.
+- **The provider's usage limit is reached.** The record stays where it is and is started once, at the reset time the provider names. When it names none, the record is not started; the owner's list shows why, and it goes on when the owner writes. Nothing asks whether the limit has ended.
 
 A question to the owner waits in the owner's list, and the answer goes to the worker.
 
