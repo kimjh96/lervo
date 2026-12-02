@@ -17,13 +17,6 @@
       "disposition": "cohesive"
     },
     {
-      "path": "apps/cli/src/operating-attention-projection.ts",
-      "contentHash": "sha256:2297ab7583feae1f7b979309d15aadb838df268c9bec1ee14bf0b3d97aa27095",
-      "responsibility": "Operating attention report projection",
-      "rationale": "The module only turns already observed sources into the ordered items, summary, and digest of one report. Each source is read elsewhere, and each item family with rules of its own, such as sent work, is projected in its own module and only joined here.",
-      "disposition": "cohesive"
-    },
-    {
       "path": "apps/cli/src/terminal-hook-launcher.mjs",
       "contentHash": "sha256:5d0b5a0c2c8418ef7bd58e5f8d4202b60cce1e4125e34d7ade74d39fddeb7f0d",
       "responsibility": "Standalone terminal hook launcher: verify and load the runtime, delegate, or ask the context server",
@@ -81,7 +74,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:0e6a215d9877400f75cad28cc7d5a1a3cc57e887af963acb2b8b6c619f2648f5",
+      "contentHash": "sha256:095d3c8105bf33a1621d0e3ef01cdf86abd53be6b912eabf0d36acf11f469188",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
