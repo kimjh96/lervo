@@ -220,7 +220,7 @@
     "description": "Sidebar footer notice, beside Try again: the shell could not start or reach the session host. When it doesn't fit beside +N and Try again, Try again moves to a second row; never an ellipsis."
   },
   "connection.notice.startFailed.core": {
-    "defaultMessage": "Work that waits for Lervo does not start until this works.",
+    "defaultMessage": "Waiting work cannot start until Lervo starts.",
     "description": "The opened detail under \"Lervo could not start\" when the app runs and Lervo's core could not be started."
   },
   "connection.notice.startFailed.detail": {
