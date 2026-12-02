@@ -26,7 +26,11 @@ import {
   holdOwnerRule,
   readHeldCaptures,
 } from "../src/instruction-capture-held-rule.js";
-import { findOwnerTurns, recordOwnerTurn } from "../src/instruction-capture-owner-turn.js";
+import {
+  findOwnerTurnByMessageId,
+  findOwnerTurns,
+  recordOwnerTurn,
+} from "../src/instruction-capture-owner-turn.js";
 import { readRuleSource } from "../src/instruction-capture-rule-source.js";
 import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
@@ -848,6 +852,46 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       ]);
     },
   );
+
+  // The app may report how a message went long after the owner sent it, as after a restart: the
+  // owner's words keep the time they were sent, while the queue's own time stays the report's.
+  it("keeps when the owner sent a message, not when the app reported it", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", ownerTurn),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    const sent = new Date(Date.now() - 2 * 86_400_000);
+    const messageId = `msg_${"6".repeat(24)}`;
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      messageId,
+      saidAt: sent,
+      now: new Date(),
+    });
+    expect(await findOwnerTurnByMessageId(f.root, messageId, new Date())).toMatchObject({
+      recordedAt: sent.toISOString(),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
+      messages: [{ messageId, saidAt: sent.toISOString() }],
+    });
+  });
 
   // Before the app numbered the owner's words, every prompt was queued: a call, a program's notice,
   // or a command's output too. None is assessed, and none is removed before it expires.
