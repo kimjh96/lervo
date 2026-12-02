@@ -167,6 +167,47 @@ describe("host resident service stage", () => {
     expect(JSON.parse(await readFile(configPath, "utf8")).provider).toBe("claude");
   });
 
+  it("leaves alone a host service another Lervo state directory installed", async () => {
+    const host = await fixture();
+    await applyHostResidentService(await inspectHostResidentService(host.ports), host.ports);
+    const writes = host.manage.mock.calls.length;
+    // A copy of Lervo under the same home, with its own state directory.
+    host.ports.environment = {
+      ...host.ports.environment,
+      LERVO_USER_STATE_DIRECTORY: `${host.state}-copy`,
+    };
+    const stage = await inspectHostResidentService(host.ports);
+    expect(stage).toMatchObject({
+      disposition: "lervo_debt",
+      reason: "host_service_owned_elsewhere",
+      action: "none",
+      blockers: [expect.objectContaining({ code: "host_service_owned_elsewhere" })],
+    });
+    // The plan names no path (ADR-0470).
+    expect(stage.blockers[0]!.message).not.toContain(host.state);
+    expect(host.manage.mock.calls.slice(writes).map((call) => (call[0] as string[])[1])).toEqual([
+      "status",
+    ]);
+  });
+
+  it("leaves alone a host service launchd loaded from another home's definition", async () => {
+    const host = await fixture();
+    const theirs = "/Users/someone/Library/LaunchAgents/com.lervo.knowledge.host.plist";
+    Object.assign(host.status, { active: true, loadedFrom: theirs });
+    const stage = await inspectHostResidentService(host.ports);
+    expect(stage).toMatchObject({
+      disposition: "lervo_debt",
+      reason: "host_service_owned_elsewhere",
+    });
+    expect(stage.blockers[0]!.message).not.toContain("/Users/");
+    // Its own definition under this home, loaded from there, is this state's again.
+    Object.assign(host.status, { active: false, loadedFrom: host.target });
+    expect(await inspectHostResidentService(host.ports)).toMatchObject({
+      disposition: "safe_apply",
+      action: "install",
+    });
+  });
+
   it("replaces an installed definition that froze an old provider directory into PATH", async () => {
     const host = await fixture();
     await applyHostResidentService(await inspectHostResidentService(host.ports), host.ports);
