@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 
-import { type Drafts, failureCode, type PreparedImage, useDrafts, useFiles } from "../../../ports";
+import {
+  type Drafts,
+  failureCode,
+  type PreparedImage,
+  RequestFailure,
+  useDrafts,
+  useFiles,
+} from "../../../ports";
 import { IconButton } from "../../../ui/IconButton";
 import { AttachmentTray } from "../../../ui/AttachmentTray";
 import { ArrowUpIcon, StopIcon } from "../../../ui/icons";
@@ -14,6 +21,7 @@ import { withAttachedFiles } from "../model/files";
 import { attachmentNoticeValues, useAttachments } from "./attachments";
 import { useOpenImages } from "./ConversationImages";
 import { useDraft } from "./draft";
+import { type CommandFailure, FailureLine } from "./FailureLine";
 import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
@@ -68,7 +76,7 @@ export function Composer(props: ComposerProps) {
     field,
     mentionables: props.mentionables ?? [],
   });
-  const [failure, setFailure] = useState<{ id: string; code: string } | null>(null);
+  const [failure, setFailure] = useState<ReplyFailure | null>(null);
   const { busy, replies, keepNumber } = useReplies({
     draftKey: props.draftKey,
     onCheck: props.onCheck,
@@ -92,7 +100,7 @@ export function Composer(props: ComposerProps) {
       : () => {
           setFailure(null);
           onStop().catch((error: unknown) => {
-            setFailure({ id: "conversation.stop.failed", code: failureCode(error) });
+            setFailure(commandFailure({ id: "conversation.stop.failed" }, error));
           });
         };
   const empty = text.trim().length === 0 && !attachments.holds;
@@ -120,7 +128,7 @@ export function Composer(props: ComposerProps) {
       (error: unknown) => {
         keepNumber("");
         attachments.restore(sending);
-        setFailure({ id: "conversation.reply.failed", code: failureCode(error) });
+        setFailure(commandFailure({ id: "conversation.reply.failed" }, error));
       },
     );
   };
@@ -199,13 +207,23 @@ export function Composer(props: ComposerProps) {
 }
 
 /**
+ * What failed under the reply card: a command the session host or the core refused, which opens to
+ * its code, or a line that says what it is in its own words, such as a reply the core could not
+ * route or one nobody can tell about.
+ */
+type ReplyFailure = CommandFailure | { readonly id: string; readonly code: string };
+
+/** A sending or stopping that failed, with the code and parameters it opens to. */
+function commandFailure(message: { id: string }, error: unknown): CommandFailure {
+  const parameters = error instanceof RequestFailure ? error.parameters : {};
+  return { id: message.id, code: failureCode(error), parameters };
+}
+
+/**
  * The line under the reply card: a failure to send or route, else an attachment notice. One
  * replacing another crossfades in place (ADE motion, "Changing in place").
  */
-function ReplyAlert(props: {
-  alert: { id: string; code: string } | null;
-  notice: MessageDescriptor | null;
-}) {
+function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescriptor | null }) {
   const { alert, notice } = props;
   return (
     <Presence
@@ -218,6 +236,8 @@ function ReplyAlert(props: {
             <FormattedMessage {...notice} values={attachmentNoticeValues} />
           </InlineAlert>
         )
+      ) : "parameters" in alert ? (
+        <FailureLine failure={alert} />
       ) : (
         <InlineAlert size="meta">
           <FormattedMessage id={alert.id} values={{ code: alert.code }} />
@@ -235,7 +255,7 @@ function useReplies(input: {
   draftKey: string | undefined;
   onCheck: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
   setText: (text: string) => void;
-  setFailure: (failure: { id: string; code: string } | null) => void;
+  setFailure: (failure: ReplyFailure | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [replies] = useState(() => new ReplySending(setBusy));
@@ -260,7 +280,7 @@ function useResumedReply(input: {
   replies: ReplySending;
   onCheck: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
   setText: (text: string) => void;
-  setFailure: (failure: { id: string; code: string } | null) => void;
+  setFailure: (failure: ReplyFailure | null) => void;
 }) {
   const { numberKey, drafts, replies, onCheck, setText, setFailure } = input;
   useEffect(() => {
