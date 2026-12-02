@@ -177,10 +177,16 @@ export async function heldOwnerWordsOf(
   return (await read(path)).held.find((words) => words.messageId === messageId) ?? null;
 }
 
-export async function forgetOwnerWords(path: string, messageId: string): Promise<void> {
-  await change(path, (file) =>
-    file.held.some((words) => words.messageId === messageId)
-      ? { ...file, held: file.held.filter((words) => words.messageId !== messageId) }
-      : file,
-  );
+/** Takes them out; `lost` counts them for the owner's list, as words that taught no rule. */
+export async function forgetOwnerWords(
+  path: string,
+  messageId: string,
+  lost?: Date,
+): Promise<void> {
+  await change(path, (file) => {
+    const words = file.held.find((held) => held.messageId === messageId);
+    if (words === undefined) return file;
+    const held = file.held.filter((other) => other !== words);
+    return { ...file, held, dropped: lost ? counted(file.dropped, [words], lost) : file.dropped };
+  });
 }

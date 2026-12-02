@@ -105,14 +105,17 @@ async function hold(words: OwnerWords, now: Date, path: string): Promise<ReportO
 async function queue(messageId: string, path: string): Promise<void> {
   const words = await heldOwnerWordsOf(path, messageId);
   if (words === null) return;
-  const { repositoryRoot, keptAt, ...capture } = words;
+  const { repositoryRoot, keptAt: _keptAt, ...capture } = words;
   const queued = await enqueueInstructionCapture({
     ...capture,
     repositoryRoot,
     source: "terminal_prompt",
-    now: new Date(keptAt),
+    // As of the report: a report late by more than the queue keeps a record must not expire it.
+    now: new Date(),
   });
-  await forgetOwnerWords(path, messageId);
+  // Words the queue turns away, as too large, taught no rule: the owner's list counts them.
+  const lost = queued.status === "skipped" && queued.reason !== "empty_turn";
+  await forgetOwnerWords(path, messageId, lost ? new Date() : undefined);
   if (queued.status === "queued")
     await requestKnowledgeResidentCycle(repositoryRoot).catch(() => undefined);
 }
