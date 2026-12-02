@@ -10,7 +10,7 @@ import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // See ADR-0539. Raise the version on any behavior change.
-const launcherVersion = 9;
+const launcherVersion = 10;
 const fail = () => {
   throw new Error("integrity");
 };
@@ -206,7 +206,13 @@ const environmentNames = [
   "XDG_STATE_HOME",
 ];
 const sessionNames = ["PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
-const servedEvents = { UserPromptSubmit: "prompt", Stop: "stop", PreToolUse: "tool" };
+const servedEvents = {
+  UserPromptSubmit: "prompt",
+  Stop: "stop",
+  PreToolUse: "tool",
+  PostToolUse: "tool_end",
+  PostToolUseFailure: "tool_failure",
+};
 function sessionEnvironment() {
   const values = Object.fromEntries(sessionNames.map((name) => [name, process.env[name] ?? null]));
   for (const [name, value] of Object.entries(process.env))
@@ -277,7 +283,6 @@ async function delegated() {
   await import(pathToFileURL(await realpath(host)).href);
   return true;
 }
-// Why a hook went unserved, for `delivery`.
 const offer = Symbol.for("lervo.terminalHook.offer");
 let input, hookInput;
 async function readInput() {
@@ -422,7 +427,6 @@ async function cached() {
   if (input === undefined) await readInput();
   if (hookInput?.hook_event_name !== "UserPromptSubmit") return null;
   const answer = await bytes(`${file}.json`, 65536);
-  // Markers for the server and the Stop.
   const leave = (path, text) => writeFile(path, text, { mode: 0o600 }).catch(() => undefined);
   const note = { reason, age: Math.max(age, 0) };
   await leave(`${file}.${Date.now()}.${process.pid}.unserved`, JSON.stringify(note));
