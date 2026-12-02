@@ -1,6 +1,7 @@
 import {
   answersQuestions,
   interruptsTurns,
+  reportsReceipts,
   reportsUsage,
   sendsImages,
   type HostedDecodedEvent,
@@ -339,6 +340,8 @@ export class CoreLinkServer {
       return;
     }
     const output = decoder.output(Buffer.from(request.data as string, "base64"));
+    // What the provider repeated proves which deliveries reached it, before the room goes on.
+    if (reportsReceipts(decoder)) this.rooms.received(decoderId, decoder.takeReceived());
     const background = this.decoders.takeBackground(decoderId);
     const activity = this.decoders.takeActivity(decoderId);
     const routed = this.rooms.output(decoderId, this.decoders.sessionOf(decoderId), output);

@@ -257,12 +257,13 @@ Work for a conversation a teammate already leads goes there rather than to a new
    - Both must be active teammates (`participant_invalid`).
    - A limit never refuses a send ([ADR-0698](../../../decisions/coordination/conversations/agent-organization/0698-hold-sends-over-a-limit-and-never-lose-one.md), proposed). The command records it and answers `queued`, or `held` with `reason` and `notBefore`.
    - `hour`: a sender's 25th turn of work within an hour is held until the window slides. It never delays another sender's message.
-   - `loop`: between conversations one agent leads, `A` to `B` is a repeat only if `B` has sent something in the run since the last `A` to `B`. Each repeat after the first 6 is held for one hour. It goes out earlier when the owner speaks or another agent sends in one of those conversations. First handoffs and unanswered corrections never count.
+   - `loop`: between conversations one agent leads, `A` to `B` is a repeat only if `B` has sent something since the last `A` to `B`. Each direction has its own count. After 3 repeats, each later one is held for one hour. It goes out earlier when the owner speaks or another agent sends in `A` or `B`. First handoffs and unanswered corrections never count.
    - A send that cannot be stored fails with `conversation_send_not_stored` or `conversation_sends_unreadable`.
 3. **The delivery.** The command records a pending send beside the pending starts: the lead, its session, and the conversation's title. When the sender's turn ends, the core delivers the request to the lead's session as the sender's message. The message tells the lead to do the work there and to mention the sender when it needs it or when the work is done. A send between one lead's own conversations also records the sender's conversation and how the two relate (`sub`, `parent`, or `own`, from the sub-conversation links), and its message says the work comes from the lead's parent or sub-conversation and asks for one send back when the work is done. The send stays in the store until the provider shows that it received it. Until then the core offers it again with the same delivery ID. The lead and its session are found again at each offer. Everything due for one recipient that fits in full is one saved batch, newest first; the rest waits for the next batch. A message too long for a delivery is a file in the recipient's worktree, or is split. On a host where no session writes, a due send waits for the next decoder answer until the session host supports `deliveries.watch` (ADR-0698).
 4. **A stopped lead.** A lead whose session stopped, such as one that rested, resumes through `room.join` as the conversation's own session, not as a joined agent's, and then receives the turn.
 5. **What the conversations show.**
    - The sender's conversation shows "Bora sent work to Port the verifier".
+   - When the send is held, the sender's conversation shows why and the earliest time instead (`work_held`, with `reason` `hour` or `loop` and `notBefore`).
    - The lead's conversation opens the turn with "Sent by Bora from Rebuild plan", then the request as Bora's message.
    - When the core names how the two conversations relate (`relation` `sub` or `parent` on `work_sent` and `work_sent_from`, ADR-0670), the lines name the relation instead of the agent: "Sent work to the sub-conversation Checker" and "From the parent conversation Rebuild plan". A request that this conversation's own lead sent from such a conversation shows without "From <name>", since the line above names where it came from. Each title opens its conversation.
    - Each title opens the other conversation.
@@ -305,6 +306,8 @@ Work for a conversation a teammate already leads goes there rather than to a new
 
   Message text stays in the providers' transcripts. The mention log and the routing state hold no text. The routing state holds a session's ID, which never leaves the host, and no event carries it.
 
+  - work sent between conversations, `room-sends/`, directory mode 0700 and files 0600 ([ADR-0698](../../../decisions/coordination/conversations/agent-organization/0698-hold-sends-over-a-limit-and-never-lose-one.md), "State, events, privacy, and failure meaning"): a file per message with its text, a file per saved delivery, and an index without text. A message leaves once the provider shows that it has it. A sender keeps at most 256 messages or 64 MiB there, and the host 1,024 messages or 256 MiB.
+
 - **When the routing state fails.**
   - A file that is missing, unreadable, or malformed when a process starts reads as empty: the room works as it did before the state was kept, and an entry that is malformed is skipped alone. While a process runs, such a file holds what the process holds, and the next change writes it whole again, so deleting the file or one failed read never empties the room.
   - A file that is there and cannot be read as a whole is set aside, not written over. That covers a file that does not parse, one over 4 MiB, and one whose content is no routing state at all. The core renames it beside the routing state, under the file's lock, and goes on as above. A missing file sets nothing aside.
@@ -331,14 +334,16 @@ Work for a conversation a teammate already leads goes there rather than to a new
   - `room.mention.failed` has no writer yet: the session host shows a failed delivery in the conversation, but does not report it to the core.
 - **Failures.** A mention that cannot be delivered shows as a room line and as attention, and is never retried silently.
 
-| Code                         | Meaning                                                                                                                          |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `mention_target_inactive`    | The mentioned agent is suspended or retired.                                                                                     |
-| `room_session_unavailable`   | The agent's session could not start, such as when no one is signed in to its provider.                                           |
-| `room_delivery_failed`       | The session host could not write the turn to the agent's session, or, with `stage` `start`, the agent's session failed at start. |
-| `exchange_paused`            | The exchange budget or depth bound stopped the chain.                                                                            |
-| `agent_not_caller`           | `--started-by` names an agent other than the calling session's. Nothing was prepared.                                            |
-| `conversation_start_limited` | The agent started 4 conversations in the last hour. Nothing was prepared.                                                        |
+| Code                            | Meaning                                                                                                                          |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `mention_target_inactive`       | The mentioned agent is suspended or retired.                                                                                     |
+| `room_session_unavailable`      | The agent's session could not start, such as when no one is signed in to its provider.                                           |
+| `room_delivery_failed`          | The session host could not write the turn to the agent's session, or, with `stage` `start`, the agent's session failed at start. |
+| `exchange_paused`               | The exchange budget or depth bound stopped the chain.                                                                            |
+| `agent_not_caller`              | `--started-by` names an agent other than the calling session's. Nothing was prepared.                                            |
+| `conversation_send_not_stored`  | The send could not be written, or its sender has too much waiting. It is not recorded; send it again.                            |
+| `conversation_sends_unreadable` | The index of sent work cannot be read or set aside. The send is not recorded.                                                    |
+| `conversation_start_limited`    | The agent started 4 conversations in the last hour. Nothing was prepared.                                                        |
 
 - A mention grants no repository authority. Work a mention asks for runs under the mentioned agent's own assignment and lease.
 

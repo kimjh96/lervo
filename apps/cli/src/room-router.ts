@@ -8,19 +8,18 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { readEnvelope } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import { RoomExchange, type Routed } from "./room-exchange.js";
-import { type HandOff, handOffOutput, sendHandOffs, startHandOffs } from "./room-handoffs.js";
+import { handOffOutput, offeredDelivery, sendLine, startHandOffs } from "./room-handoffs.js";
 import { LateTurns } from "./room-late-turns.js";
 import { RoomLedger } from "./room-ledger.js";
 import { OwnerTurns } from "./room-owner-turns.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore } from "./room-routing-store.js";
 import { NOTHING, TurnClosing } from "./room-turn-closing.js";
-import type { PendingSend } from "./room-sends.js";
+import type { SendLine, SendOffer } from "./room-send-desk.js";
 import type { PendingStart } from "./room-starts.js";
 import { endTurn, followTurn, resumedTurn, type SessionTurn } from "./room-turn.js";
 import type { CheckWaitedAnchors } from "./room-waited-batch.js";
 import { WaitedTurns } from "./room-waited-turns.js";
-import type { TeamAgent } from "./workspace-participants.js";
 
 export type { RoomContext, RoomDelivery } from "./room-delivery.js";
 export {
@@ -121,26 +120,10 @@ export class RoomRouter {
    * (Lervo ADE rooms, "How an agent starts a conversation"), and the line each adds here.
    */
   starts(sessionId: string, starts: readonly PendingStart[]): Routed {
-    return this.handOut(sessionId, (self, workspaceId) =>
-      startHandOffs(self, workspaceId, starts, this.newId),
-    );
-  }
-
-  /** The deliveries of the work a session's agent sent to teammates' conversations (ADR-0657). */
-  sends(sessionId: string, sends: readonly PendingSend[]): Routed {
-    return this.handOut(sessionId, (self, workspaceId) =>
-      sendHandOffs(self, workspaceId, sends, this.newId),
-    );
-  }
-
-  private handOut(
-    sessionId: string,
-    handOffs: (self: TeamAgent, workspaceId: string) => HandOff[],
-  ): Routed {
     const context = this.contexts.get(sessionId);
     const self = context?.team.find((agent) => agent.agentId === context.agentId);
     if (context === undefined || self === undefined) return NOTHING();
-    const made = handOffs(self, context.workspaceId);
+    const made = startHandOffs(self, context.workspaceId, starts, this.newId);
     for (const handOff of made)
       this.routing.made({
         deliveryId: handOff.delivery.deliveryId,
@@ -149,6 +132,25 @@ export class RoomRouter {
         origin: handOff.origin,
       });
     return handOffOutput(made, (code, parameters) => this.notice(code, parameters));
+  }
+
+  /**
+   * The deliveries of sent work (ADR-0698), each under the ID it was saved with. Naming its
+   * members keeps a delivery whole: a busy session's hold never rewrites it.
+   */
+  sendOffers(offers: readonly SendOffer[]): RoomDelivery[] {
+    return offers.map((offer) => {
+      this.routing.made(offeredDelivery(offer));
+      const { deliveryId, workspaceId, agentId, sessions, text } = offer;
+      const sessionId = this.working(workspaceId, agentId, sessions) ?? sessions.at(-1) ?? null;
+      return { deliveryId, workspaceId, agentId, sessionId, text };
+    });
+  }
+
+  /** The lines a session's conversation shows for what its turn sent. */
+  sendLines(sessionId: string, lines: readonly SendLine[]): HostedDecodedEvent[] {
+    const made = lines.map((line) => sendLine(line, this.nameOf(sessionId, line.sentBy)));
+    return made.map((line) => this.notice(line.code, line.parameters));
   }
 
   /** Forgets a session whose decoder closed. */

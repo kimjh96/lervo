@@ -10,12 +10,12 @@ import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
 import { RoomRouter, type RoomContext, type RoomDelivery } from "./room-router.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "./room-routing-store.js";
-import { PendingHandOffs, type RoomSends } from "./room-pending-handoffs.js";
+import { PendingHandOffs } from "./room-pending-handoffs.js";
+import type { RoomSends } from "./room-send-desk.js";
+import { RoomSendLink } from "./room-send-link.js";
 import type { PendingStart } from "./room-starts.js";
 import { withoutOrigin } from "./room-transcript-content.js";
 import { TurnCheckRetries, type TurnCheckRetryPorts } from "./turn-check-retry.js";
-
-export type { RoomSends } from "./room-pending-handoffs.js";
 
 /** What a decoder's session host reads: deliveries (ADR-0657) and a peer's origin (ADR-0670). */
 export const roomReads = (request: Readonly<Record<string, unknown>>) =>
@@ -59,8 +59,10 @@ export class RoomLink {
   /** Decoders whose session host reads a peer message's `origin` (ADR-0670). */
   private readonly peerOrigin = new Set<string>();
   private readonly sessions = new Map<string, string>();
-  /** The starts and sends a finished turn hands out, each once. */
+  /** The starts a finished turn hands out, each once. */
   private readonly handOffs: PendingHandOffs;
+  /** Work sent between conversations, when the resident keeps any. */
+  private readonly sends: RoomSendLink | undefined;
   private readonly routing: RoomRoutingStore;
   private readonly recovery: RoomRecovery | undefined;
   /** Turns a recovered turn's end set off, waiting for a decoder's answer to carry them. */
@@ -79,7 +81,7 @@ export class RoomLink {
     recordEvents?: (repositoryRoot: string, events: readonly RoomEvent[]) => Promise<unknown>,
     /** Writes an agent's note after a turn a mention delivered; absent, no note is written. */
     writeNote?: (note: ConversationNote) => Promise<unknown>,
-    private readonly roomSends?: RoomSends,
+    roomSends?: RoomSends,
     /** Absent, the room keeps nothing across a restart, as before. */
     kept?: RoomKept,
     checks?: Omit<TurnCheckRetryPorts, "deliver">,
@@ -100,7 +102,7 @@ export class RoomLink {
           () => undefined,
         ),
       );
-    this.handOffs = new PendingHandOffs(this.track, loadStarts, roomSends);
+    this.handOffs = new PendingHandOffs(this.track, loadStarts);
     this.routing = new RoomRoutingStore(Date.now, kept?.file, this.track, kept?.alive);
     this.router = new RoomRouter(
       undefined,
@@ -113,6 +115,10 @@ export class RoomLink {
       },
       this.routing,
     );
+    this.sends =
+      roomSends === undefined
+        ? undefined
+        : new RoomSendLink(roomSends, this.router, this.track, (made) => this.keep(made));
     this.recovery =
       kept === undefined || this.load === undefined
         ? undefined
@@ -129,6 +135,7 @@ export class RoomLink {
       read.then(() => {
         // What a process before this one held for a busy session is gone with its memory.
         this.keep(this.router.lostHeld());
+        this.sends?.due();
         return this.look(undefined, null);
       }),
     );
@@ -185,6 +192,7 @@ export class RoomLink {
    * process ended. A session's earlier decoder closing late leaves the session as it is.
    */
   closed(decoderId: string, sessionId: string | undefined): void {
+    this.sends?.closed(decoderId);
     this.delivering.delete(decoderId);
     this.peerOrigin.delete(decoderId);
     if (sessionId === undefined || this.sessions.get(sessionId) !== decoderId) return;
@@ -248,6 +256,7 @@ export class RoomLink {
     deliveryId: string | undefined,
     events: readonly HostedDecodedEvent[],
   ): readonly HostedDecodedEvent[] {
+    if (deliveryId !== undefined) this.sends?.sent(decoderId, deliveryId, events);
     if (sessionId === undefined || !this.delivering.has(decoderId)) {
       // A session whose decoder does not route still received the owner's turn: the lead's
       // turn must not give it to that agent a second time.
@@ -259,7 +268,8 @@ export class RoomLink {
     // or the terminal, is no longer mentioned when this turn ends.
     void this.refresh(sessionId);
     this.checks?.started(sessionId);
-    if (deliveryId === undefined) this.noteOwnerTurn(sessionId, events);
+    const conversation = this.router.conversationOf(sessionId);
+    if (deliveryId === undefined) this.sends?.ownerTurn(conversation, events);
     const shown = this.router.sent(sessionId, deliveryId, events);
     this.settle(sessionId, deliveryId);
     return this.peerOrigin.has(decoderId) ? shown : shown.map(withoutOrigin);
@@ -289,19 +299,9 @@ export class RoomLink {
     return [...deliveries, ...this.recovered.splice(0, room)];
   }
 
-  /** A turn the owner typed, not one a delivery carried, ends a lead's run of sends there. */
-  private noteOwnerTurn(sessionId: string, events: readonly HostedDecodedEvent[]): void {
-    const ownerSpoke = this.roomSends?.ownerSpoke;
-    const workspaceId = this.router.conversationOf(sessionId);
-    if (ownerSpoke === undefined || workspaceId === null) return;
-    if (!events.some((event) => event.kind === "item" && event.content.kind === "user_message"))
-      return;
-    this.track(
-      ownerSpoke(workspaceId).then(
-        () => undefined,
-        () => undefined,
-      ),
-    );
+  /** The messages a decoder's provider repeated, which shows that it received them. */
+  received(decoderId: string, texts: readonly string[]): void {
+    this.sends?.received(decoderId, texts);
   }
 
   /** What a decoder's output sets off; `settled` when the answer has to wait for a claim. */
@@ -313,6 +313,7 @@ export class RoomLink {
     // A busy session that wrote nothing for the hold limit gets what it held, as one turn that
     // rides the next decoder answer, as recovered deliveries do.
     this.track(this.router.releaseDue().then((released) => this.keep(released)));
+    this.sends?.output(events);
     if (sessionId === undefined || !this.delivering.has(decoderId)) {
       // A decoder that names no session, or does not route, cannot say whose turn ended. That
       // turn may be a delivered one still open, so every open turn's transcript is asked.
@@ -369,11 +370,11 @@ export class RoomLink {
       void this.handOffs.refresh(agentId);
     if (!ended) return routed;
     const started = this.router.starts(sessionId, this.handOffs.startsToOpen(agentId));
-    const sent = this.router.sends(sessionId, this.handOffs.sendsToDeliver(agentId));
+    const sent = this.sends?.turnEnded(sessionId, agentId);
     return {
-      events: [...routed.events, ...started.events, ...sent.events],
-      deliveries: [...routed.deliveries, ...started.deliveries, ...sent.deliveries],
-      later: routed.later,
+      events: [...routed.events, ...started.events],
+      deliveries: [...routed.deliveries, ...started.deliveries],
+      later: sent === undefined ? routed.later : [...routed.later, sent],
       lines: this.gateLines(sessionId, agentId),
     };
   }

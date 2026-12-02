@@ -3464,6 +3464,82 @@
       "value": " times in a row)."
     }
   ],
+  "room.workHeld": [
+    {
+      "type": 5,
+      "value": "reason",
+      "options": {
+        "loop": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Work for "
+            },
+            {
+              "type": 8,
+              "value": "link",
+              "children": [
+                {
+                  "type": 1,
+                  "value": "title"
+                }
+              ]
+            },
+            {
+              "type": 0,
+              "value": " is held because these conversations keep answering each other. It goes out by itself, not before "
+            },
+            {
+              "type": 1,
+              "value": "time"
+            },
+            {
+              "type": 0,
+              "value": "."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Work for "
+            },
+            {
+              "type": 8,
+              "value": "link",
+              "children": [
+                {
+                  "type": 1,
+                  "value": "title"
+                }
+              ]
+            },
+            {
+              "type": 0,
+              "value": " is held because "
+            },
+            {
+              "type": 1,
+              "value": "agent"
+            },
+            {
+              "type": 0,
+              "value": " sent a lot this hour. It goes out by itself, not before "
+            },
+            {
+              "type": 1,
+              "value": "time"
+            },
+            {
+              "type": 0,
+              "value": "."
+            }
+          ]
+        }
+      }
+    }
+  ],
   "room.workSent": [
     {
       "type": 5,

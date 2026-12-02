@@ -191,6 +191,38 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    room_sends_held: {
+      ...base,
+      kind: "room_sends_held",
+      state: "lervo_debt",
+      itemId: "room_sends_held",
+      reason: "loop",
+      workspaceId: "wsp_b",
+      fromWorkspaceId: "wsp_a",
+      agentId: "agt_a",
+      waiting: 1,
+      holds: 2,
+      since: healthNow.toISOString(),
+    },
+    room_sends_unreadable: {
+      ...base,
+      kind: "room_sends_unreadable",
+      state: "action_required",
+      itemId: "room_sends_unreadable",
+      path: "/home/owner/.config/lervo/room-sends/index.json.unreadable.1",
+      ageSeconds: 3600,
+      since: healthNow.toISOString(),
+    },
+    room_send_undeliverable: {
+      ...base,
+      kind: "room_send_undeliverable",
+      state: "lervo_debt",
+      itemId: "room_send_undeliverable",
+      workspaceId: "wsp_b",
+      agentId: "agt_a",
+      waiting: 1,
+      since: healthNow.toISOString(),
+    },
     commitment_gate_unchecked: {
       ...base,
       kind: "commitment_gate_unchecked",
@@ -352,6 +384,10 @@ describe("attention authority at consequential effects", () => {
     ["git_index_lock_stale", "owner", true],
     // The file set aside is the only record of what the room lost, so only the owner removes it.
     ["room_routing_unreadable", "owner", true],
+    // Sent work goes out by itself; only a file Lervo could not read is the owner's.
+    ["room_sends_held", "room resident", false],
+    ["room_send_undeliverable", "room resident", false],
+    ["room_sends_unreadable", "owner", true],
     // The hosted launch records are the owner's host file; Lervo never rewrites them.
     ["commitment_gate_unchecked", "owner", true],
     // The event store and Lervo state are the owner's; the resident tries the wake again.

@@ -51,7 +51,7 @@ export interface WaitedBatch {
  * otherwise end there, and a quoted older-message header would credit words to someone who never
  * sent them.
  */
-const words = (message: WaitedMessage): string =>
+export const waitedWords = (message: Pick<WaitedMessage, "message">): string =>
   message.message.trim().replaceAll(`\n\n${MARK} `, `\n\n ${MARK} `);
 
 const time = (ms: number): string => `${new Date(ms).toISOString().slice(11, 19)}Z`;
@@ -99,7 +99,7 @@ export function waitedText(batch: WaitedBatch): string {
         ]),
   ].join("\n");
 
-  const blocks = [`${senderLine(newest, "")}\n${words(newest)}`, waited];
+  const blocks = [`${senderLine(newest, "")}\n${waitedWords(newest)}`, waited];
   let bytes = Buffer.byteLength(newest.message);
   older.slice(0, WAITED_SHOWN - 1).forEach((message, index) => {
     const head = senderLine(
@@ -112,7 +112,7 @@ export function waitedText(batch: WaitedBatch): string {
     const size = Buffer.byteLength(message.message);
     if (index + 1 < WAITED_FULL && bytes + size <= WAITED_BYTES) {
       bytes += size;
-      lines.push(words(message));
+      lines.push(waitedWords(message));
     } else {
       lines.push(
         `(${message.message.trim().length} characters left out. Ask ${message.from} to repeat it if you need it.)`,

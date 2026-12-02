@@ -249,6 +249,26 @@ describe("Claude Code stream decoding", () => {
     ]);
   });
 
+  it("names the messages Claude Code repeated once, and no other session's", () => {
+    const decoder = new ClaudeHostedStreamDecoder(() => 5);
+    decoder.output(
+      bytes([
+        { type: "system", subtype: "init", cwd: "/work" },
+        { type: "user", isReplay: true, message: { content: [{ type: "text", text: "Fix it." }] } },
+        { type: "user", isReplay: true, message: { content: "Then test it." } },
+        {
+          type: "user",
+          isReplay: true,
+          origin: { kind: "peer", name: "lervo-b9", body: "Released." },
+          message: { content: "Another Claude session sent a message." },
+        },
+        { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t" }] } },
+      ]),
+    );
+    expect(decoder.takeReceived()).toEqual(["Fix it.", "Then test it."]);
+    expect(decoder.takeReceived()).toEqual([]);
+  });
+
   it("sends images after the text in one user line and shows what the conversation keeps", () => {
     const decoder = new ClaudeHostedStreamDecoder(() => 7);
     const png = Buffer.from(

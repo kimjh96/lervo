@@ -36,6 +36,7 @@ import {
   type CommitmentDeliveryFailures,
 } from "./commitment-delivery-attention.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
+import type { RoomSendsAttentionItem } from "./room-sends-attention.js";
 import { roomRoutingAttentionItems, type UnreadableRouting } from "./room-routing-unreadable.js";
 import {
   commitmentGateAttentionItems,
@@ -255,6 +256,8 @@ export interface OperatingAttentionReportInput {
   staleGitIndexLock?: StaleGitIndexLock | null;
   /** The room routing state files the resident core could not read and set aside. */
   unreadableRoomRouting?: readonly UnreadableRouting[] | null;
+  /** ADR-0698: sent work that waits, has nowhere to go, or could not be read; null when unseen. */
+  roomSends?: readonly RoomSendsAttentionItem[] | null;
   /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
   unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
   /** ADR-0696: wakes of captured commitments' holders that wait for their record. */
@@ -311,6 +314,7 @@ export function createOperatingAttentionReport(
         ...knowledgeProposalAttentionItems(input.knowledgeProposals),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
+        ...(input.roomSends ?? []),
         ...commitmentGateAttentionItems(input.unreadableLaunchRecordsGate),
         ...capturedWakeAttentionItems(input.capturedWakeMisses),
         ...commitmentDeliveryAttentionItems(input.commitmentDeliveryFailures),
