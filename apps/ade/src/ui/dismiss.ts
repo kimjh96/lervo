@@ -2,10 +2,10 @@ import { type RefObject, useEffect } from "react";
 
 /**
  * Closes something opened in place, such as a list above the working line, when the person presses
- * Escape or presses anywhere outside `place`, as a menu closes. It listens only while `open`.
+ * Escape or presses anywhere outside `places`, as a menu closes. It listens only while `open`.
  */
 export function useDismiss(
-  place: RefObject<HTMLElement | null>,
+  places: readonly RefObject<HTMLElement | null>[],
   open: boolean,
   close: () => void,
 ): void {
@@ -15,7 +15,8 @@ export function useDismiss(
       if (event.key === "Escape") close();
     };
     const onPointer = (event: PointerEvent) => {
-      if (place.current !== null && !place.current.contains(event.target as Node)) close();
+      const target = event.target as Node;
+      if (!places.some((place) => place.current?.contains(target) === true)) close();
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
@@ -23,5 +24,5 @@ export function useDismiss(
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointer);
     };
-  }, [place, open, close]);
+  }, [places, open, close]);
 }

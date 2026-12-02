@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { useDismiss } from "../../../ui/dismiss";
@@ -35,26 +35,33 @@ export function WorkingAgents(props: {
   trailing?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const place = useRef<HTMLDivElement>(null);
+  // Pressing the background part opens its own list and closes this one: one list at a time.
+  const own = useRef<HTMLSpanElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const places = useMemo(() => [own, list], []);
   useDismiss(
-    place,
+    places,
     open,
     useCallback(() => setOpen(false), []),
   );
   const { shape } = props;
   return (
-    <div ref={place} className={styles.place}>
+    <div className={styles.place}>
       <div className={styles.row} role="status">
         <span className={styles.dot} aria-hidden="true" />
-        {/* motion: Working status */}
-        {shape === null ? null : (
-          <Shape shape={shape} open={open} onToggle={() => setOpen((opened) => !opened)} />
-        )}
+        <span ref={own} className={styles.own}>
+          {/* motion: Working status */}
+          {shape === null ? null : (
+            <Shape shape={shape} open={open} onToggle={() => setOpen((opened) => !opened)} />
+          )}
+        </span>
         {props.trailing}
       </div>
-      <Presence className={styles.above}>
-        {open && shape?.kind === "forms" ? <AgentList agents={props.agents} /> : null}
-      </Presence>
+      <div ref={list}>
+        <Presence className={styles.above}>
+          {open && shape?.kind === "forms" ? <AgentList agents={props.agents} /> : null}
+        </Presence>
+      </div>
     </div>
   );
 }

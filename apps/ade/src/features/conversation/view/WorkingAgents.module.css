@@ -27,6 +27,11 @@
   margin-inline: var(--space-4);
 }
 
+/* The line's own part, apart from the background part after it; its box is its parts'. */
+.own {
+  display: contents;
+}
+
 .dot {
   flex: none;
   width: var(--size-dot-default);

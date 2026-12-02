@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { useDismiss } from "../../../ui/dismiss";
@@ -24,8 +24,9 @@ export function BackgroundWork(props: { line: BackgroundLine; afterTurns: boolea
   const intl = useIntl();
   const [open, setOpen] = useState(false);
   const place = useRef<HTMLSpanElement>(null);
+  const places = useMemo(() => [place], []);
   useDismiss(
-    place,
+    places,
     open,
     useCallback(() => setOpen(false), []),
   );
