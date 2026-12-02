@@ -179,7 +179,9 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
  * `decoder.stop_input` names `decoder.open`'s `stopInput`.
- * `decoder.message_id` names `decoder.send`'s `messageId`.
+ * `decoder.message_id` names `decoder.send`'s `messageId`, `decoder.pressed_at` names its
+ * `pressedAtMs`, and `core.notices` names `turns.watch`'s `notices`: a core that knows message
+ * numbers may still end the link on these two fields, so each has its own name.
  * `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
@@ -203,6 +205,8 @@ export const advertisedCoreRequestNames = [
   "session.activity",
   "decoder.stop_input",
   "decoder.message_id",
+  "decoder.pressed_at",
+  "core.notices",
   "message.read",
 ] as const;
 

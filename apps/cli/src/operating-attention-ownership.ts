@@ -83,6 +83,11 @@ export function attributeOperatingAttention(
       waitingSince = item.since;
       recommendation = "None: rules come from what the owner writes in the app";
       break;
+    case "owner_words_dropped":
+      actor = "knowledge resident";
+      waitingSince = item.since;
+      recommendation = "None: the owner writes a rule again in the app if it still holds";
+      break;
     case "instruction_capture_blocked":
       actor = "knowledge resident";
       waitingSince = item.since;
