@@ -52,6 +52,9 @@ export const TERMINAL_CONTEXT_KINDS = {
   prompt: "UserPromptSubmit",
   stop: "Stop",
   tool: "PreToolUse",
+  // ADR-0696 part 2: the observation handler at a tool call's end, served as its start is.
+  tool_end: "PostToolUse",
+  tool_failure: "PostToolUseFailure",
 } as const;
 
 export type TerminalContextKind = keyof typeof TERMINAL_CONTEXT_KINDS;

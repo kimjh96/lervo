@@ -99,7 +99,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.proposal.recorded`
 
-- **Required fields:** `projectId`, `proposalId`, `documentPathDigest`, `kind` (`freshness` or `normalization`), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionDigest` for `offered`, `applied`, and `declined`, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
+- **Required fields:** `projectId`, `proposalId`, `documentPathDigest`, `kind` (`freshness`, `normalization`, or `canonicalization`, which needs schema 21), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionDigest` for `offered`, `applied`, and `declined`, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
 - **Failure meaning:** none. `aged` also raises `knowledge_proposal_aged` attention.
 
 ## Intake

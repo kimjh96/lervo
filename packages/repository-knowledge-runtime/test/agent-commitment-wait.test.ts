@@ -1,4 +1,8 @@
 import {
+  EMPTY_FORGE_OBSERVATION_LOG,
+  retainForgeObservations,
+  reviewCommentsOn,
+  unknownSessionWindow,
   agentMemoryHandOffText,
   agentMemoryItemId,
   anchorKey,
@@ -6,6 +10,7 @@ import {
   type AgentMemoryWait,
   type Anchor,
   type AnchorState,
+  type ForgeObservation,
   type PullRequestCiSummary,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
@@ -97,7 +102,7 @@ function input(
 
 function prWith(
   state: "open" | "merged" | "closed",
-  ci?: PullRequestCiSummary,
+  ci?: PullRequestCiSummary | null,
   anchor: Anchor = pr,
 ): Map<string, AnchorState> {
   return new Map([
@@ -172,13 +177,31 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
       outcome: "unchecked",
       reason: "no_checks",
     });
-    // A run on another head than the commit the wait names does not end it.
+    // A run on another commit than the one the wait names, or than the head, never ends it.
     const named: Anchor = { ...pr, commit: "b".repeat(40) } as Anchor;
     expect(
       commitmentWaitOutcome(
         input(waitOn("ci_completed", named), { anchorStates: prWith("open", ci({}), named) }),
       ),
-    ).toEqual({ outcome: "waiting" });
+    ).toEqual({ outcome: "unchecked", reason: "checks_other_commit" });
+    expect(outcome(prWith("open", ci({ headSha: "c".repeat(40) })))).toEqual({
+      outcome: "unchecked",
+      reason: "checks_other_commit",
+    });
+    // A commit the forge does not know, as after a force-push, is named.
+    expect(outcome(prWith("open", null))).toEqual({
+      outcome: "unchecked",
+      reason: "commit_unknown",
+    });
+    // A merged or closed pull request's checks are not read: named, never a silent stall.
+    expect(outcome(prWith("merged"))).toEqual({
+      outcome: "unchecked",
+      reason: "pull_request_ended",
+    });
+    expect(outcome(prWith("closed"))).toEqual({
+      outcome: "unchecked",
+      reason: "pull_request_ended",
+    });
   });
 
   it("ends review_commented on a review after since that no holder made while it held it", () => {
@@ -213,6 +236,312 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
     expect(outcome([{ at: at(25), authorAgentId: juno }], back)).toEqual({ outcome: "waiting" });
     expect(outcome([{ at: at(15), authorAgentId: juno }], back)).toEqual({ outcome: "ended" });
     expect(outcome([{ at: at(15), authorAgentId: haru }], back)).toEqual({ outcome: "waiting" });
+  });
+
+  it("leaves a review wait unchecked when its observations cannot settle it", () => {
+    const wait = waitOn("review_commented");
+    const outcome = (comments: ObservedReviewComment[] | null) =>
+      commitmentWaitOutcome(input(wait, { comments }));
+    expect(outcome(null)).toEqual({ outcome: "unchecked", reason: "observations_unreadable" });
+    // Polled as the shared account's before the file dropped a hook record: maybe the holder's.
+    const dropped: ObservedReviewComment = { at: at(5), authorAgentId: null, unattributed: true };
+    expect(outcome([dropped])).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+    // Another agent's review, or one no session wrote, still ends it.
+    expect(outcome([dropped, { at: at(6), authorAgentId: orin }])).toEqual({ outcome: "ended" });
+    expect(outcome([dropped, { at: at(6), authorAgentId: null }])).toEqual({ outcome: "ended" });
+    // The holder's own comment leaves the dropped one undecided.
+    expect(outcome([dropped, { at: at(6), authorAgentId: juno }])).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+    // Before since, it is not read at all.
+    expect(outcome([{ ...dropped, at: at(-5) }])).toEqual({ outcome: "waiting" });
+  });
+
+  it("never ends the holder's wait on its own review whose hook record the log dropped", () => {
+    const wait = waitOn("review_commented");
+    const review = {
+      anchor: { kind: "pull_request" as const, repository: "o/r", number: 908 },
+      event: "review_commented" as const,
+      occurredAt: at(5),
+    };
+    const now = new Date(Date.parse(since) + 9 * 86_400_000);
+    // Juno, the holder, reviewed after since; 9 days on, the bound drops Juno's hook record.
+    const log = retainForgeObservations(
+      EMPTY_FORGE_OBSERVATION_LOG,
+      [{ ...review, agentId: juno, source: "hook" }],
+      now,
+    );
+    // A poll sees the review again, as the shared account's, with no hook record left.
+    const polled = retainForgeObservations(
+      log,
+      [{ ...review, agentId: null, source: "poll", forgeId: "PRR_1", ownAccount: true }],
+      new Date(at(6)),
+    );
+    const comments = reviewCommentsOn(polled, { repository: "o/r", number: 908 });
+    expect(commitmentWaitOutcome(input(wait, { comments, now }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
+  it("never ends the holder's wait when its command overlaps another agent's on the pull request", () => {
+    // Juno's example: Orin's review at 3 s from a command running 0-5 s; Juno, the holder, comments
+    // at 4 s from a command that started at 2 s and still runs.
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const second = (value: number) => new Date(Date.parse(at(1)) + value * 1000).toISOString();
+    const hook = (agentId: string, start: number, end?: number) => ({
+      anchor: pull,
+      event: "review_commented" as const,
+      agentId,
+      source: "hook" as const,
+      occurredAt: second(start),
+      toolUseId: `toolu_${agentId}`,
+      ...(end === undefined ? {} : { endedAt: second(end) }),
+    });
+    const poll = (value: number) => ({
+      anchor: pull,
+      event: "review_commented" as const,
+      agentId: null,
+      source: "poll" as const,
+      occurredAt: second(value),
+      forgeId: `PRR_${value}`,
+      ownAccount: true,
+    });
+    const log = {
+      ...EMPTY_FORGE_OBSERVATION_LOG,
+      observations: [hook(orin, 0, 5), hook(juno, 2), poll(3), poll(4)],
+    };
+    const comments = reviewCommentsOn(log, { repository: "o/r", number: 908 });
+    expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
+  it("ends a wait on the owner's web review, and never on a review a Codex holder may have made", () => {
+    const wait = waitOn("review_commented");
+    const owner: ObservedReviewComment = { at: at(5), authorAgentId: null, sharedAccount: true };
+    // No agent's session was posting or calling the forge then: someone else's, such as the owner.
+    expect(commitmentWaitOutcome(input(wait, { comments: [owner] }))).toEqual({ outcome: "ended" });
+    // Juno, the holder, works through a provider that records none of its own calls.
+    expect(
+      commitmentWaitOutcome(input(wait, { comments: [owner], unrecordedAgents: new Set([juno]) })),
+    ).toEqual({ outcome: "unchecked", reason: "observation_unattributed" });
+    // Another provider's agent outside the chain changes nothing.
+    expect(
+      commitmentWaitOutcome(input(wait, { comments: [owner], unrecordedAgents: new Set([orin]) })),
+    ).toEqual({ outcome: "ended" });
+  });
+
+  it("never ends a wait on an owner review posted while an agent's window was open", () => {
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const log = {
+      ...EMPTY_FORGE_OBSERVATION_LOG,
+      observations: [
+        // Juno's `curl` to the API ran from minute 4 to 6; the owner reviewed at minute 5.
+        {
+          anchor: null,
+          event: "forge_call" as const,
+          agentId: juno,
+          source: "hook" as const,
+          occurredAt: at(4),
+          endedAt: at(6),
+          toolUseId: "toolu_curl",
+        },
+        {
+          anchor: pull,
+          event: "review_commented" as const,
+          agentId: null,
+          source: "poll" as const,
+          occurredAt: at(5),
+          forgeId: "PRR_owner",
+          ownAccount: true,
+        },
+      ],
+    };
+    const comments = reviewCommentsOn(log, { repository: "o/r", number: 908 });
+    expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
+  it("ends a wait on the owner terminal's comment only while no agent's window is open", () => {
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const owner = {
+      anchor: pull,
+      event: "review_commented" as const,
+      agentId: null,
+      source: "hook" as const,
+      occurredAt: at(4),
+      endedAt: at(6),
+      toolUseId: "toolu_owner",
+    };
+    const review = {
+      anchor: pull,
+      event: "review_commented" as const,
+      agentId: null,
+      source: "poll" as const,
+      occurredAt: at(5),
+      forgeId: "PRR_owner",
+      ownAccount: true,
+    };
+    const outcome = (observations: ForgeObservation[]) =>
+      commitmentWaitOutcome(
+        input(wait, {
+          comments: reviewCommentsOn(
+            { ...EMPTY_FORGE_OBSERVATION_LOG, observations },
+            { repository: "o/r", number: 908 },
+          ),
+        }),
+      );
+    expect(outcome([owner, review])).toEqual({ outcome: "ended" });
+    const curl = {
+      anchor: null,
+      event: "forge_call" as const,
+      agentId: juno,
+      source: "hook" as const,
+      occurredAt: at(3),
+      endedAt: at(7),
+      toolUseId: "toolu_curl",
+    };
+    expect(outcome([owner, review, curl])).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
+  it("never ends a wait on a comment inside a window of a session whose launch record did not read", () => {
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const review: ForgeObservation = {
+      anchor: pull,
+      event: "review_commented",
+      agentId: null,
+      source: "poll",
+      occurredAt: at(5),
+      forgeId: "PRR_unknown",
+      ownAccount: true,
+    };
+    // The session may be the holder's own: an unreadable launch record is never no record.
+    const unknown = { ...unknownSessionWindow(at(3), "toolu_unknown"), endedAt: at(7) };
+    const outcome = (observations: ForgeObservation[]) =>
+      commitmentWaitOutcome(
+        input(wait, {
+          comments: reviewCommentsOn(
+            { ...EMPTY_FORGE_OBSERVATION_LOG, observations },
+            { repository: "o/r", number: 908 },
+          ),
+        }),
+      );
+    expect(outcome([review])).toEqual({ outcome: "ended" });
+    expect(outcome([review, unknown])).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
+  it("never ends a holder's wait on its own comment the forge stamped beside another agent's command", () => {
+    // Juno's example: the holder ran 0-5 s, the forge stamped its comment at 8 s, Orin ran 7-12 s.
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const second = (value: number) => new Date(Date.parse(at(1)) + value * 1000).toISOString();
+    const record = (agentId: string, start: number, end: number): ForgeObservation => ({
+      anchor: pull,
+      event: "review_commented",
+      agentId,
+      source: "hook",
+      occurredAt: second(start),
+      endedAt: second(end),
+      toolUseId: `toolu_${agentId}_${start}`,
+    });
+    const comment: ForgeObservation = {
+      anchor: pull,
+      event: "review_commented",
+      agentId: null,
+      source: "poll",
+      occurredAt: second(8),
+      forgeId: "PRR_8",
+      ownAccount: true,
+    };
+    const comments = reviewCommentsOn(
+      {
+        ...EMPTY_FORGE_OBSERVATION_LOG,
+        observations: [record(juno, 0, 5), record(orin, 7, 12), comment],
+      },
+      { repository: "o/r", number: 908 },
+    );
+    expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
+  it("keeps the holder's wait when its one command made two comments beside another agent's", () => {
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const second = (value: number) => new Date(Date.parse(at(1)) + value * 1000).toISOString();
+    const record = (agentId: string, start: number, end?: number): ForgeObservation => ({
+      anchor: pull,
+      event: "review_commented",
+      agentId,
+      source: "hook",
+      occurredAt: second(start),
+      toolUseId: `toolu_${agentId}_${start}`,
+      ...(end === undefined ? {} : { endedAt: second(end) }),
+    });
+    const poll = (value: number): ForgeObservation => ({
+      anchor: pull,
+      event: "review_commented",
+      agentId: null,
+      source: "poll",
+      occurredAt: second(value),
+      forgeId: `PRR_${value}`,
+      ownAccount: true,
+    });
+    const commentsBeside = (orinStart: number, orinEnd: number) =>
+      reviewCommentsOn(
+        {
+          ...EMPTY_FORGE_OBSERVATION_LOG,
+          observations: [record(juno, 0), record(orin, orinStart, orinEnd), poll(10), poll(20)],
+        },
+        { repository: "o/r", number: 908 },
+      );
+    // Juno, the holder, posts a review and its comment in one call; Orin's call is 10 s+ away.
+    const comments = commentsBeside(31, 34);
+    expect(comments.map((comment) => comment.authorAgentId)).toEqual([juno, juno]);
+    expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({ outcome: "waiting" });
+    // Orin's call ending within the clock skew of the comments makes them nobody's: never ended.
+    expect(commitmentWaitOutcome(input(wait, { comments: commentsBeside(11, 14) }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
+  it("keeps a review wait event resume ended, after the log dropped its comment", () => {
+    const wait = waitOn("review_commented");
+    const resumed = (occurredAt: string) => [
+      {
+        itemId: agentMemoryItemId(juno, subject),
+        event: "review_commented" as const,
+        fromAgentId: null,
+        occurredAt,
+      },
+    ];
+    expect(commitmentWaitOutcome(input(wait, { comments: [], resumed: resumed(at(5)) }))).toEqual({
+      outcome: "ended",
+    });
+    // A record from before the wait began ends nothing.
+    expect(commitmentWaitOutcome(input(wait, { comments: [], resumed: resumed(at(-5)) }))).toEqual({
+      outcome: "waiting",
+    });
   });
 
   it("calls a review wait whose hand-off chain was cut at the history bound unchecked", () => {

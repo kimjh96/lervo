@@ -75,13 +75,13 @@ describe("knowledge store migration", () => {
 
   it("fails a tracked .lervo root the inventory does not name instead of guessing", async () => {
     const { context, checkout, storage } = await fixture();
-    await write(checkout, ".lervo/knowledge/claims/c.json", "{}\n");
+    await write(checkout, ".lervo/knowledge/bundles/c.json", "{}\n");
     git(checkout, "add", "-A");
     git(checkout, "commit", "--quiet", "-m", "chore: claim");
     git(checkout, "push", "--quiet", "origin", "main");
     const planned = await planKnowledgeStoreMigration(context, { record: true });
     expect(planned.blockers).toEqual([
-      { code: "knowledge_store_migration_root_unlisted", path: ".lervo/knowledge/claims/" },
+      { code: "knowledge_store_migration_root_unlisted", path: ".lervo/knowledge/bundles/" },
     ]);
     expect(planned.recorded).toBe(false);
     expect(readKnowledgeStore(storage).migrations.size).toBe(0);
@@ -90,11 +90,24 @@ describe("knowledge store migration", () => {
     });
   });
 
-  it("waits for stored convergence proposals before any repository moves", async () => {
-    const { context } = await fixture();
+  it("waits for every rollout condition before any repository moves", async () => {
+    const { context, storage } = await fixture();
     await expect(
       applyKnowledgeStoreMigration({ ...context, convergenceProposalsStored: false }),
     ).rejects.toMatchObject({ code: "knowledge_store_convergence_pending" });
+    await expect(
+      applyKnowledgeStoreMigration({ ...context, restoreReady: false }),
+    ).rejects.toMatchObject({ code: "knowledge_store_restore_pending" });
+    await expect(
+      applyKnowledgeStoreMigration({ ...context, proposalOfferingReady: false }),
+    ).rejects.toMatchObject({ code: "knowledge_store_proposal_offering_pending" });
+    await expect(
+      applyKnowledgeStoreMigration({
+        ...context,
+        storage: { ...storage, writableEventSchemaVersion: 20 },
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_store_writer_pending" });
+    expect(readKnowledgeStore(storage).authorities.size).toBe(0);
   });
 
   it("imports items from an open publication pull request and closes it after apply", async () => {

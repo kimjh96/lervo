@@ -92,16 +92,21 @@ class FakeForge implements KnowledgeStoreMigrationForge {
 
 const forge = vi.hoisted(() => ({ current: null as unknown }));
 
-// GitHub stands in for `gh`, and the rollout gate is open, as it is once pli_cd614736 lands.
+// GitHub stands in for `gh`, and every rollout condition is open, as it is once they all land.
 vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/repository-knowledge-runtime")>();
   return {
     ...actual,
-    KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED: true,
+    knowledgeStoreMigrationGate: () => null,
     ghKnowledgeStoreMigrationForge: () => forge.current,
     applyKnowledgeStoreMigration: ((context, options) =>
       actual.applyKnowledgeStoreMigration(
-        { ...context, convergenceProposalsStored: true },
+        {
+          ...context,
+          convergenceProposalsStored: true,
+          restoreReady: true,
+          proposalOfferingReady: true,
+        },
         options,
       )) satisfies typeof actual.applyKnowledgeStoreMigration,
   };
@@ -154,14 +159,14 @@ function io(root: string, stdin = "") {
   return { value, stdout, stderr };
 }
 
-/** Activates the checkout's event writer at schema 20, as the upgrade's event writer stage does. */
-async function activateSchema20(root: string): Promise<void> {
+/** Activates the checkout's event writer at schema 21, as the upgrade's event writer stage does. */
+async function activateSchema21(root: string): Promise<void> {
   const evidence = io(root);
   expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
   const plan = io(root, evidence.stdout.join(""));
   expect(
     await runEventContractCommand(
-      ["activate", "--stdin", "--schema-version", "20", "--json"],
+      ["activate", "--stdin", "--schema-version", "21", "--json"],
       plan.value,
     ),
     plan.stderr.join(""),
@@ -170,7 +175,7 @@ async function activateSchema20(root: string): Promise<void> {
   const applied = io(root, evidence.stdout.join(""));
   expect(
     await runEventContractCommand(
-      ["activate", "--stdin", "--schema-version", "20", "--apply", planId, "--json"],
+      ["activate", "--stdin", "--schema-version", "21", "--apply", planId, "--json"],
       applied.value,
     ),
     applied.stderr.join(""),
@@ -203,7 +208,7 @@ async function repository(
   git(checkout, "remote", "add", "origin", remote);
   git(checkout, "push", "--quiet", "origin", "main");
   git(checkout, "remote", "set-head", "origin", "main");
-  await activateSchema20(checkout);
+  await activateSchema21(checkout);
   return checkout;
 }
 

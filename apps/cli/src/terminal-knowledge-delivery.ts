@@ -164,6 +164,8 @@ export async function deliverTerminalKnowledge(input: {
           executionRoot: input.executionRoot,
           agentId: input.agentId,
           now: input.now,
+          // Only session start names each wait's state (ADR-0696); a tool call reads no forge.
+          checkWaits: input.calls.some((call) => call.kind === "session_start"),
         }).catch(() => null);
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
