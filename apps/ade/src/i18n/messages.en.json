@@ -740,8 +740,8 @@
     "description": "The chip that holds the agents the working line does not name, when the line is too narrow to count their states."
   },
   "conversation.working.open": {
-    "defaultMessage": "Show every agent",
-    "description": "Accessible name of the working line's chip, which opens the list of every agent on the line."
+    "defaultMessage": "{shown}, show every agent",
+    "description": "Accessible name of the working line's chip, which opens the list of every agent on the line; {shown} is the chip's visible count, such as \"6\" or \"6 more\", so the name contains the visible words."
   },
   "conversation.working.listHeading": {
     "defaultMessage": "{working, plural, one {# working} other {# working}}{needs, plural, =0 {} other { · # needs you}}",

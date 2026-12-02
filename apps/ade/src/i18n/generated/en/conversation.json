@@ -2024,8 +2024,12 @@
   ],
   "conversation.working.open": [
     {
+      "type": 1,
+      "value": "shown"
+    },
+    {
       "type": 0,
-      "value": "Show every agent"
+      "value": ", show every agent"
     }
   ],
   "conversation.working.other": [

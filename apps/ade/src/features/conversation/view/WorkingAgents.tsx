@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { useDismiss } from "../../../ui/dismiss";
@@ -56,6 +56,8 @@ export function WorkingAgents(props: {
   const { stages } = props.shape;
   const [row, measured, index] = useFittedStage(stages.map(stageKey).join("|"));
   const stage = stages[Math.min(index, stages.length - 1)];
+  // The list closes with the chip that opened it, so a later fold never opens it unasked.
+  if (open && stage?.form.chip == null) setOpen(false);
   const toggle = () => setOpen((opened) => !opened);
   const background = props.background;
   return (
@@ -121,7 +123,8 @@ function useFittedStage(key: string) {
   const row = useRef<HTMLDivElement>(null);
   const measured = useRef<HTMLSpanElement>(null);
   const [fit, setFit] = useState({ key, index: 0 });
-  useEffect(() => {
+  // Observed before the frame paints, so new words never show the fullest stage for a frame.
+  useLayoutEffect(() => {
     const line = row.current;
     const shapes = measured.current;
     if (line === null || shapes === null) return;
@@ -262,13 +265,17 @@ function Chip(props: {
     .slice(0, CHIP_MARKS)
     .flatMap((agent) => known.filter((candidate) => candidate.agentId === agent.agentId));
   const count = props.chip.agents.length;
+  // The chip's name starts with its visible words, so a spoken command finds it.
+  const shown = props.more
+    ? intl.formatMessage({ id: "conversation.working.chipMore" }, { count })
+    : intl.formatMessage({ id: "conversation.working.chipCount" }, { count });
   return (
     <button
       type="button"
       tabIndex={props.measuring ? -1 : undefined}
       className={styles.chip}
       aria-expanded={props.open}
-      aria-label={intl.formatMessage({ id: "conversation.working.open" })}
+      aria-label={intl.formatMessage({ id: "conversation.working.open" }, { shown })}
       onClick={props.onToggle}
     >
       {/* motion: Working status */}
