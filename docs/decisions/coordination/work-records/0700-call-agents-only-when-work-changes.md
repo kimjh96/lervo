@@ -75,7 +75,7 @@ The agent writes its message as always; the command says only what changed.
 - **`lervo work return`** gives the answer, or sends a result back.
 - **`lervo work drop`** cancels, or puts aside. What waited for it goes on.
 
-Lervo never refuses the end of a turn.
+Lervo never refuses the end of a turn because work is left. The overlap check alone may refuse it: when two conversations really changed the same file, or when the check could not finish.
 
 **Reviewed work** is done with exactly the approved commit. Landing it is a separate record.
 
