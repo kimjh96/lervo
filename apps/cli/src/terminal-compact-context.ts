@@ -50,6 +50,26 @@ const compactQueryProjector = {
 };
 
 /**
+ * What a turn is shown when its budget allows, in the order it yields. ADR-0549: the learned notice
+ * is information, so it yields to owner rules and find pointers. ADR-0700: the agent's own work
+ * comes last. The governance check and the learned notice are short and count as shown only once
+ * delivered; the work is one `lervo work list` away.
+ */
+function optionalTurnLines(
+  pointers: Parameters<typeof formatTerminalFindPointer>[0][],
+  governance: { readonly line: string } | null,
+  learned: { readonly line: string } | null,
+  work: readonly string[],
+): string[] {
+  return [
+    ...pointers.map(formatTerminalFindPointer),
+    ...(governance === null ? [] : [governance.line]),
+    ...(learned === null ? [] : [learned.line]),
+    ...work,
+  ];
+}
+
+/**
  * Compact terminal context keeps every prompt fast and small: the continuation headline, decisions
  * the user owns, and blocking attention. It runs no provider projection and no document retrieval;
  * repository rules stay on demand through `lervo knowledge query`, as AGENTS.md requires.
@@ -172,15 +192,7 @@ export async function prepareCompactTerminalPromptContext(input: {
     preamble,
     maximumBytes: 4096,
     prompt: input.prompt,
-    // ADR-0549: the learned notice is information, so it yields to owner rules and find pointers.
-    // ADR-0700: the agent's own work comes last. The governance check and the learned notice are
-    // short and count as shown only once delivered; the work is one `lervo work list` away.
-    optionalLines: [
-      ...anchors.pointers.map(formatTerminalFindPointer),
-      ...(governance === null ? [] : [governance.line]),
-      ...(learned === null ? [] : [learned.line]),
-      ...query.workLines,
-    ],
+    optionalLines: optionalTurnLines(anchors.pointers, governance, learned, query.workLines),
     sourceSnapshotId,
   });
   // Only pointers that reached the context are selected; their bodies are never loaded here.
