@@ -9,6 +9,7 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
 import { withPrivateFileLock } from "./private-file-lock.js";
+import { WORKSTREAM_FILE } from "./rebuildable-files.js";
 
 /** How long a closed conversation stays restorable from the report. */
 export const REMOVED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -28,11 +29,18 @@ export interface RemovedWorktree {
   repositoryRoot: string;
   /** The worktree's absolute path on this host. */
   path: string;
-  /** What it had checked out: its branch, unless that was deleted, else its commit. */
+  /** The branch it had checked out, or null on a detached `HEAD`. */
   branch: string | null;
   head: string;
+  /** The ref that keeps `head`, and the one of its workstream file's bytes, for as long as this. */
+  headRef: string;
+  workstreamRef: string | null;
 }
 
+/**
+ * A conversation that was closed, or whose close stopped in between. Each worktree is added before
+ * it is removed, so a close that dies at any point leaves what brings every removed one back.
+ */
 export interface RemovedEntry extends Closed {
   removedAt: string;
   worktrees: RemovedWorktree[];
@@ -76,7 +84,10 @@ const KEPT_REASONS: ReadonlySet<unknown> = new Set<ConversationKeptReasonV1>([
   "operation_in_progress",
   "worktree_refs",
   "ignored_files",
+  "in_use",
+  "waits_for_integration",
   "not_checked",
+  "not_removed",
 ]);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -88,8 +99,9 @@ const listOf = (value: unknown, holds: (item: unknown) => boolean) =>
 const optionalString = (value: unknown) => value === null || typeof value === "string";
 
 const isWorktree = (value: unknown) =>
-  strings(value, ["repositoryRoot", "path", "head"]) &&
-  optionalString((value as RemovedWorktree).branch);
+  strings(value, ["repositoryRoot", "path", "head", "headRef"]) &&
+  optionalString((value as RemovedWorktree).branch) &&
+  optionalString((value as RemovedWorktree).workstreamRef);
 
 const isRemoved = (value: unknown) =>
   strings(value, ["workspaceId", "projectId", "title", "removedAt"]) &&
@@ -118,14 +130,24 @@ export async function readConversationCleanupReport(path: string): Promise<Repor
   return report === null ? { status: "unreadable" } : { status: "read", report };
 }
 
-/** The command that brings a removed worktree back, at its path, on its branch or last commit. */
+const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/**
+ * The command that brings a removed worktree back, at its path: on its branch while that holds the
+ * commit it had, and else on that commit, then with its workstream file.
+ */
 export function restoreCommand(worktree: RemovedWorktree): string {
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  const target =
+  const git = `git -C ${quote(worktree.repositoryRoot)}`;
+  const path = quote(worktree.path);
+  const detached = `${git} worktree add --detach ${path} ${quote(worktree.headRef)}`;
+  const add =
     worktree.branch === null
-      ? `--detach ${quote(worktree.path)} ${quote(worktree.head)}`
-      : `${quote(worktree.path)} ${quote(worktree.branch)}`;
-  return `git -C ${quote(worktree.repositoryRoot)} worktree add ${target}`;
+      ? detached
+      : `{ ${git} merge-base --is-ancestor ${quote(worktree.headRef)} ${quote(`refs/heads/${worktree.branch}`)} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}; }`;
+  if (worktree.workstreamRef === null) return add;
+  const directory = quote(`${worktree.path}/.lervo/state/workstreams`);
+  const file = quote(`${worktree.path}/${WORKSTREAM_FILE}`);
+  return `${add} && mkdir -p ${directory} && ${git} cat-file blob ${quote(worktree.workstreamRef)} > ${file}`;
 }
 
 /** Rewrites the report under its file lock. One that cannot be read is never written over. */
@@ -144,24 +166,58 @@ async function update(
   });
 }
 
-/** Records a conversation that was closed. */
-export function recordClosed(
-  path: string,
-  closed: Closed & { worktrees: RemovedWorktree[] },
-  now: Date,
-): Promise<"written" | "unreadable"> {
+/** Drops what is past its 30 days; `dropped` gets their worktrees, whose refs go with them. */
+function current(report: ConversationCleanupReport, now: Date, dropped: RemovedWorktree[]) {
   const cutoff = now.getTime() - REMOVED_RETENTION_MS;
+  const stays = report.removed
+    .filter((entry) => Date.parse(entry.removedAt) >= cutoff)
+    .slice(-MAXIMUM_REMOVED);
+  for (const entry of report.removed) if (!stays.includes(entry)) dropped.push(...entry.worktrees);
+  return stays;
+}
+
+/** Adds a worktree that is about to be removed to its conversation's entry. */
+export async function recordClosing(
+  path: string,
+  closed: Closed,
+  worktree: RemovedWorktree,
+  now: Date,
+): Promise<{ written: "written" | "unreadable"; dropped: RemovedWorktree[] }> {
+  const dropped: RemovedWorktree[] = [];
+  const written = await update(path, (report) => {
+    const stays = current(report, now, dropped);
+    const last = stays.at(-1);
+    const open = last?.workspaceId === closed.workspaceId ? last : null;
+    const worktrees = [
+      ...(open?.worktrees.filter((entry) => entry.path !== worktree.path) ?? []),
+      worktree,
+    ];
+    const entry = {
+      ...closed,
+      removedAt: now.toISOString(),
+      worktrees,
+      restore: worktrees.map(restoreCommand),
+    };
+    return { ...report, removed: [...stays.filter((item) => item !== open), entry] };
+  });
+  return { written, dropped };
+}
+
+/** Takes a worktree back off the record, because it was not removed. */
+export function recordNotClosed(
+  path: string,
+  workspaceId: string,
+  worktree: string,
+): Promise<"written" | "unreadable"> {
   return update(path, (report) => ({
     ...report,
-    kept: report.kept.filter((entry) => entry.workspaceId !== closed.workspaceId),
-    removed: [
-      ...report.removed.filter((entry) => Date.parse(entry.removedAt) >= cutoff),
-      {
-        ...closed,
-        removedAt: now.toISOString(),
-        restore: closed.worktrees.map(restoreCommand),
-      },
-    ].slice(-MAXIMUM_REMOVED),
+    removed: report.removed.flatMap((entry) => {
+      if (entry.workspaceId !== workspaceId) return [entry];
+      const worktrees = entry.worktrees.filter((item) => item.path !== worktree);
+      return worktrees.length === 0
+        ? []
+        : [{ ...entry, worktrees, restore: worktrees.map(restoreCommand) }];
+    }),
   }));
 }
 

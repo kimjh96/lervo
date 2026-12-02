@@ -20,7 +20,10 @@ const KEPT_REASON_TEXT: Readonly<
   reflog_only_commits: "it holds commits no branch holds",
   operation_in_progress: "a rebase, merge, cherry-pick, or bisect in it is unfinished",
   worktree_refs: "it holds refs only its worktree has",
+  in_use: "a program still runs in it",
+  waits_for_integration: "a change of it waits for integration",
   not_checked: "Lervo could not check what it holds",
+  not_removed: "its worktree could not be removed",
 };
 
 function cleanedItem(

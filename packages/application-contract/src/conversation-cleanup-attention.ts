@@ -20,14 +20,20 @@ export interface ConversationsCleanedAttentionItemV1 extends OperatingAttentionI
   lastRemovedAt: string;
 }
 
-/** Why a finished conversation was not closed. `not_checked`: Git could not be read. */
+/**
+ * Why a finished conversation was not closed. `not_checked`: it could not be told what it holds.
+ * `not_removed`: Git, or another step, refused.
+ */
 export type ConversationKeptReasonV1 =
   | "uncommitted_changes"
   | "reflog_only_commits"
   | "operation_in_progress"
   | "worktree_refs"
   | "ignored_files"
-  | "not_checked";
+  | "in_use"
+  | "waits_for_integration"
+  | "not_checked"
+  | "not_removed";
 
 /**
  * A finished conversation Lervo did not close, because removing its worktree could lose something

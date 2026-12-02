@@ -151,6 +151,18 @@ async function statusAction(values: AgentValues, root: string, io: CliIo): Promi
     !["active", "suspended", "retired"].includes(values.status ?? "")
   )
     throw new Error("Agent status requires exact transition coordinates and --write.");
+  // One that is retired already stays so; retiring it again only hands on what is left of its work.
+  const retired =
+    values.status === "retired"
+      ? (await listAgents(root)).find(
+          (item) => item.agentId === values.agent && item.status === "retired",
+        )
+      : undefined;
+  if (retired !== undefined) {
+    await handOnAgentWork(root, retired.agentId);
+    output(io, retired, values.json, `Agent ${retired.agentId} is retired; its work is handed on.`);
+    return;
+  }
   const agent = await mutateWorkforceState(root, (recordEvent) =>
     changeAgentStatus({
       repositoryRoot: root,

@@ -40,6 +40,6 @@ The rules trust the commit they are given, so the commands check it first.
 
 A terminal turn of an agent's session is always told how much of its own work it has in that conversation, and nothing when it has none. The line is near the top of the context, so no cut leaves it out. The records follow while they fit, six of each at most, and work that waits for other work says so.
 
-A turn whose prompt holds the owner's words is also told what waits for the owner that the agent may take up again. Which words are the owner's is decided in one place, `ownerPartOfPrompt`.
+A turn the owner's message started is also told what waits for the owner that the agent may take up again. The records say so: the core wrote the owner's message and the session before it gave the message to the agent. No text is read for it.
 
 A session that is no agent's is told none. Records that cannot be read give one line with `work_unchecked`, never an empty list. A turn whose context could not be made says that no work is shown, and names `lervo work list`.

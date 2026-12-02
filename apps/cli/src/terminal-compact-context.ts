@@ -34,8 +34,7 @@ import {
   repositoryKnowledgeSnapshotId,
   terminalKnowledgeSnapshotId,
 } from "./terminal-knowledge-snapshot.js";
-import type { SessionAgent } from "./session-agent.js";
-import { terminalWorkContext } from "./terminal-work-context.js";
+import { terminalWorkOf, type TerminalWorkSession } from "./terminal-work-context.js";
 
 export {
   terminalKnowledgeSnapshotId,
@@ -83,8 +82,7 @@ export async function prepareCompactTerminalPromptContext(input: {
   workspaceBinding: TerminalWorkspaceBinding | null;
   timing: TerminalStageObservationPort;
   declarationInstruction: string;
-  /** The agent the session runs as, whose own work the turn is shown; none shows no work. */
-  sessionAgent?: Promise<SessionAgent | null>;
+  workSession?: TerminalWorkSession;
 }): Promise<PreparedTerminalPromptContext> {
   const requestDigest = sha256(input.prompt);
   const observedAt = new Date();
@@ -138,7 +136,7 @@ export async function prepareCompactTerminalPromptContext(input: {
             queryProjection,
             currentWorkstream,
             workstreamFreshness,
-            work: terminalWorkContext(storage, (await input.sessionAgent) ?? null, input.prompt),
+            work: await terminalWorkOf(storage, input.workSession),
             projectId: storage.manifest.projectId,
           };
         } finally {

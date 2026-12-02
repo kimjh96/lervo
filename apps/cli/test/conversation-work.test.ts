@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   assignWork,
@@ -11,6 +12,7 @@ import {
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
+import { changeAgentStatus } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
 import { moveWork } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
@@ -98,22 +100,28 @@ async function setup() {
       await storage.close();
     }
   };
-  await move((ledger) =>
-    ownerWrote(ledger, {
-      agent: party(juno),
-      itemId: ROOT_ITEM,
-      title: "The owner's message",
-      startsTurn: true,
-      now: now(),
-    }),
-  );
+  let turnItem = ROOT_ITEM;
+  let messages = 0;
+  const owner = async () => {
+    messages += 1;
+    turnItem = await move((ledger) =>
+      ownerWrote(ledger, {
+        agent: party(juno),
+        itemId: `pli_${messages.toString(16).repeat(24).slice(0, 24)}`,
+        title: "The owner's message",
+        startsTurn: true,
+        now: now(),
+      }),
+    );
+  };
+  await owner();
   const give = (title = "Write the parser") =>
     move((ledger) =>
       assignWork(ledger, {
         itemId: `pli_${Buffer.from(title).toString("hex").padEnd(24, "0").slice(0, 24)}`,
         by: party(juno),
         to: party(orin, SUB),
-        turnItemId: ROOT_ITEM,
+        turnItemId: turnItem,
         title,
         doneWhen: "it is written",
         after: [],
@@ -163,6 +171,7 @@ async function setup() {
     worktree,
     git,
     move,
+    owner,
     give,
     finish,
     effects,
@@ -184,6 +193,44 @@ async function finished(at: Setup): Promise<void> {
   await at.finish(ROOT_ITEM, party(at.juno));
   await at.note();
 }
+
+const hooks = fileURLToPath(
+  new URL(
+    "../../../packages/event-store-sqlite/test/support/register-workspace-source.mjs",
+    import.meta.url,
+  ),
+);
+/** Closes the conversation and, once its worktree is gone, waits to be killed. */
+const KILLED = `
+  const [root, worktree, source] = process.argv.slice(1);
+  const { execFileSync } = await import("node:child_process");
+  const { conversationClosingEffects } = await import(source + "/conversation-closing.ts");
+  const { hostedLaunchRecordsPath, latestHostedLaunch } = await import(source + "/hosted-launch-records.ts");
+  const { retireHostedWorkspace } = await import(source + "/hosted-workspace-retire.ts");
+  const records = hostedLaunchRecordsPath();
+  const nothing = async () => undefined;
+  await retireHostedWorkspace("${SUB}", {
+    latestLaunch: (id) => latestHostedLaunch(records, id),
+    sessionsOf: async () => [],
+    membersOf: async () => [],
+    repositoryRoot: async () => root,
+    worktreeOf: async () => worktree,
+    inUse: async () => false,
+    hasChanges: async () => false,
+    removeWorktree: async () => {
+      execFileSync("git", ["-C", root, "worktree", "remove", worktree]);
+      process.stdout.write("removed\\n");
+      await new Promise((settle) => setTimeout(settle, 60000));
+    },
+    branchExists: async () => true,
+    branchMerged: async () => false,
+    deleteBranch: nothing,
+    removeSessionSettings: nothing,
+    markRetired: nothing,
+    conversation: { assertRetirable: nothing, worktreeOf: async () => null, retire: nothing },
+    closing: conversationClosingEffects(),
+  }, { finished: true });
+`;
 
 describe("a sub-conversation whose work has ended (ADR-0700)", () => {
   it("is finished only once it had work and none of it is open, a result that waits included", async () => {
@@ -247,6 +294,95 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     expect(await readFile(resolve(at.worktree, "parser.txt"), "utf8")).toBe("parser");
   });
 
+  it("comes back with its workstream, also after its branch is gone and Git has cleaned up", async () => {
+    const at = await setup();
+    await writeFile(resolve(at.root, ".git/info/exclude"), ".lervo/state/\n");
+    await mkdir(resolve(at.worktree, ".lervo/state/workstreams"), { recursive: true });
+    const workstream = resolve(at.worktree, ".lervo/state/workstreams/current.json");
+    await writeFile(workstream, '{"title":"Parser"}');
+    await writeFile(resolve(at.worktree, "parser.txt"), "parser");
+    at.git(at.worktree, "add", "parser.txt");
+    at.git(at.worktree, "commit", "-q", "-m", "parser");
+    await finished(at);
+    await at.close();
+    at.git(at.root, "branch", "-q", "-D", "lervo/sub-abcdef");
+    at.git(at.root, "reflog", "expire", "--expire=now", "--all");
+    at.git(at.root, "gc", "-q", "--prune=now");
+    const reading = await at.report();
+    const [closed] = reading.status === "read" ? reading.report.removed : [];
+    execFileSync("sh", ["-c", closed!.restore[0]!]);
+    expect(await readFile(resolve(at.worktree, "parser.txt"), "utf8")).toBe("parser");
+    expect(await readFile(workstream, "utf8")).toBe('{"title":"Parser"}');
+  });
+
+  it("leaves what brings it back when the program is killed right after a worktree went", async () => {
+    const at = await setup();
+    await writeFile(resolve(at.worktree, "parser.txt"), "parser");
+    at.git(at.worktree, "add", "parser.txt");
+    at.git(at.worktree, "commit", "-q", "-m", "parser");
+    await finished(at);
+    const child = spawn(
+      process.execPath,
+      [
+        "--no-warnings",
+        "--import",
+        pathToFileURL(hooks).href,
+        "--input-type=module",
+        "-e",
+        KILLED,
+        at.root,
+        at.worktree,
+        pathToFileURL(resolve(import.meta.dirname, "../src")).href,
+      ],
+      { env: { ...process.env, ...at.environment }, stdio: ["ignore", "pipe", "inherit"] },
+    );
+    await new Promise<void>((settle, fail) => {
+      child.stdout.on("data", (text: Buffer) => text.includes("removed") && settle());
+      child.on("exit", (code) => fail(new Error(`ended early: ${code}`)));
+    });
+    const ended = new Promise((settle) => child.on("exit", settle));
+    child.kill("SIGKILL");
+    await ended;
+    expect(at.git(at.root, "worktree", "list")).not.toContain(at.worktree);
+    const reading = await at.report();
+    const [left] = reading.status === "read" ? reading.report.removed : [];
+    expect(left).toMatchObject({ workspaceId: SUB, worktrees: [{ path: at.worktree }] });
+    execFileSync("sh", ["-c", left!.restore[0]!]);
+    expect(await readFile(resolve(at.worktree, "parser.txt"), "utf8")).toBe("parser");
+  }, 60_000);
+
+  it("takes the record back when the worktree was not removed after all", async () => {
+    const at = await setup();
+    await finished(at);
+    at.effects.removeWorktree = async () => {
+      throw new Error("git refused");
+    };
+    await expect(at.close()).rejects.toThrow("git refused");
+    const reading = await at.report();
+    expect(reading.status === "read" && reading.report).toMatchObject({
+      removed: [],
+      kept: [{ workspaceId: SUB, reason: "not_removed" }],
+    });
+    expect(at.git(at.root, "for-each-ref", "refs/lervo/closed/")).toBe("");
+  });
+
+  it("stays when work comes in after the first check", async () => {
+    const at = await setup();
+    await finished(at);
+    const { inUse } = at.effects;
+    let given = false;
+    at.effects.inUse = async (worktree) => {
+      if (!given) {
+        given = true;
+        await at.owner();
+        await at.give("Late work");
+      }
+      return inUse(worktree);
+    };
+    await expect(at.close()).rejects.toMatchObject({ code: "conversation_not_finished" });
+    expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
+  });
+
   it("stays with the reason when something could be lost, and leaves the list once closed", async () => {
     const at = await setup();
     await writeFile(resolve(at.root, ".git/info/exclude"), ".env\n");
@@ -291,8 +427,9 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     const path = conversationCleanupReportPath(at.environment);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, "{ not json", { mode: 0o600 });
-    await expect(at.close()).rejects.toMatchObject({ code: "conversation_not_finished" });
+    await expect(at.close()).rejects.toMatchObject({ code: "conversation_not_recorded" });
     expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
+    expect(at.git(at.root, "for-each-ref", "refs/lervo/closed/")).toBe("");
   });
 
   it("is noted by the command that ends its last work", async () => {
@@ -381,8 +518,42 @@ describe("where work goes when its conversation or agent goes (ADR-0700)", () =>
       await runAgentCommand([...status, "--revision", String(revision), "--write"], retired.value),
       retired.stderr.join(""),
     ).toBe(0);
-    const ledger = await readWork(at.root);
-    expect(ledger.records.get(work)).toMatchObject({ with: party(at.juno) });
+    expect((await readWork(at.root)).records.get(work)).toMatchObject({ with: party(at.juno) });
+    // Retired again, it hands on what is left and refuses nothing.
+    const again = io(at.root);
+    expect(
+      await runAgentCommand([...status, "--revision", String(revision), "--write"], again.value),
+      again.stderr.join(""),
+    ).toBe(0);
+    expect(again.stdout.join("")).toContain("its work is handed on");
+  });
+
+  it("hands a retired agent's work on at the second try when the first could not", async () => {
+    const at = await setup();
+    const work = await at.give();
+    const listed = io(at.root);
+    await runAgentCommand(["list", "--json"], listed.value);
+    const { agents } = JSON.parse(listed.stdout.join("")) as {
+      agents: { agentId: string; revision: number }[];
+    };
+    const { revision } = agents.find(({ agentId }) => agentId === at.orin)!;
+    // The agent was retired, and the program ended before its work was handed on.
+    await changeAgentStatus({
+      repositoryRoot: at.root,
+      agentId: at.orin,
+      expectedRevision: revision,
+      status: "retired",
+    });
+    expect((await readWork(at.root)).records.get(work)).toMatchObject({
+      with: party(at.orin, SUB),
+    });
+    const retire = ["status", "--agent", at.orin, "--status", "retired", "--write", "--revision"];
+    const again = io(at.root);
+    expect(
+      await runAgentCommand([...retire, String(revision)], again.value),
+      again.stderr.join(""),
+    ).toBe(0);
+    expect((await readWork(at.root)).records.get(work)).toMatchObject({ with: party(at.juno) });
   });
 
   it("moves nothing in a repository whose records are not on", async () => {

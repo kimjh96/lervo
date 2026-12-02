@@ -75,7 +75,10 @@ async function promptContextWithKnowledge(input: {
       workspaceBinding: input.workspaceBinding,
       timing: input.timing,
       observationId: input.observationId,
-      sessionAgent,
+      workSession: {
+        agent: sessionAgent,
+        digest: sha256(`${input.provider}\0${input.providerSessionId}`),
+      },
     }),
     agent.then((agentId) =>
       promptKnowledge({

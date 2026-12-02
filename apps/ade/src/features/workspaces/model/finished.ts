@@ -39,11 +39,17 @@ function leaving(failure: unknown): boolean {
   return failure instanceof RequestFailure && failure.parameters.coreCode === "workspace_in_use";
 }
 
+/** One ending of a conversation's work: when work comes in and ends again, it is another one. */
+export function endingOf(workspace: Pick<Workspace, "workspaceId" | "doneAt">): string {
+  return `${workspace.workspaceId} ${workspace.doneAt ?? ""}`;
+}
+
 /**
  * Closes each finished sub-conversation, so finished work never piles up under its parent. The core
  * checks that its work has ended and that nothing is lost. A close refused while the stopped
  * sessions' processes still leave is tried again a little later; one refused for another reason is
- * not tried again while the interface runs, and the person's list says why it stays.
+ * tried again when its work ends again or the interface starts, and the person's list says why it
+ * stays.
  */
 export function useClosesFinishedSubConversations(ports: {
   host: SessionHost;
@@ -53,18 +59,19 @@ export function useClosesFinishedSubConversations(ports: {
   const tried = useRef(new Map<string, number>());
   const finished = useWorkspaceStore((store) =>
     finishedSubConversations(store.workspaces, store.statuses, store.selected)
-      .map((workspace) => workspace.workspaceId)
+      .map(endingOf)
       .join(","),
   );
   useEffect(() => {
-    const close = (workspaceId: string) => {
-      const attempts = (tried.current.get(workspaceId) ?? 0) + 1;
-      tried.current.set(workspaceId, attempts);
+    const close = (ending: string) => {
+      const attempts = (tried.current.get(ending) ?? 0) + 1;
+      tried.current.set(ending, attempts);
+      const workspaceId = ending.split(" ")[0]!;
       void retireWorkspace({ ...ports, workspaceId, finished: true }).catch((failure: unknown) => {
-        if (leaving(failure) && attempts < ATTEMPTS) setTimeout(() => close(workspaceId), RETRY_MS);
+        if (leaving(failure) && attempts < ATTEMPTS) setTimeout(() => close(ending), RETRY_MS);
       });
     };
-    for (const workspaceId of finished === "" ? [] : finished.split(","))
-      if (!tried.current.has(workspaceId)) close(workspaceId);
+    for (const ending of finished === "" ? [] : finished.split(","))
+      if (!tried.current.has(ending)) close(ending);
   }, [finished, ports]);
 }

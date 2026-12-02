@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { rebuildableIgnoredPath, worktreeLoss } from "../src/conversation-worktree-losses.js";
+import { worktreeLoss } from "../src/conversation-worktree-losses.js";
 
 const roots: string[] = [];
 let root = "";
@@ -55,11 +55,111 @@ afterEach(async () => {
 });
 
 describe("what removing a conversation's worktree could lose", () => {
-  it("is nothing in a clean worktree, with what a build writes again", async () => {
+  /** Writes a file of the worktree, with the directories it needs. */
+  async function put(worktree: string, path: string, text = "x"): Promise<void> {
+    await mkdir(dirname(resolve(worktree, path)), { recursive: true });
+    await writeFile(resolve(worktree, path), text);
+  }
+
+  /** A package with one source, committed. */
+  async function packaged(worktree: string): Promise<void> {
+    await put(
+      worktree,
+      ".gitignore",
+      "node_modules/\ndist/\nbuild/\ntarget/\n.env\n*.tsbuildinfo\n.lervo/\n",
+    );
+    await put(worktree, "pkg/package.json", "{}");
+    await put(worktree, "pkg/src/deep/a.ts", "export {};");
+    await put(worktree, "crate/Cargo.toml", "[package]");
+    git(worktree, "add", ".");
+    git(worktree, "commit", "-q", "-m", "package");
+  }
+
+  it("is nothing in a clean worktree with only what is known to be written again", async () => {
     const worktree = await conversation("clean");
-    await mkdir(resolve(worktree, "node_modules/x"), { recursive: true });
-    await writeFile(resolve(worktree, "node_modules/x/index.js"), "");
+    await packaged(worktree);
+    for (const path of [
+      "pkg/node_modules/.modules.yaml",
+      "pkg/node_modules/x/index.js",
+      "pkg/dist/deep/a.js",
+      "pkg/dist/deep/a.d.ts",
+      "pkg/dist/deep/a.js.map",
+      "pkg/dist/deep/a.d.ts.map",
+      ".lervo/state/cache/snapshot.json",
+      ".lervo/state/terminal-integration/receipt.json",
+      ".lervo/state/workstreams/current.json",
+      ".lervo/run/resident.pid",
+      ".lervo/data/repository-source-gate.sqlite",
+    ])
+      await put(worktree, path);
+    await put(worktree, "pkg/dist/.tsbuildinfo", '{"version":"5.9.0"}');
+    await put(
+      worktree,
+      "crate/target/CACHEDIR.TAG",
+      "Signature: 8a477f597d28d172789f06886806bc55\n",
+    );
+    await put(worktree, "crate/target/debug/a.o");
     expect(await worktreeLoss(root, worktree)).toBeNull();
+  });
+
+  it.each([
+    ["a note under a directory named build", "notes/build/mine.md"],
+    ["a file of dist with no source", "pkg/dist/mine.js"],
+    ["a note in dist beside its sources", "pkg/dist/deep/mine.md"],
+    ["a directory named node_modules with no package", "notes/node_modules/mine.md"],
+    ["node_modules no installer wrote", "pkg/node_modules/mine.md"],
+    ["a target cargo did not write", "crate/target/mine.md"],
+    ["a build record that is none", "mine.tsbuildinfo"],
+    ["Lervo's data", ".lervo/data/store.sqlite"],
+    ["Lervo's state that is not known", ".lervo/state/knowledge/queue.json"],
+    ["an environment file", ".env"],
+  ])("is %s", async (_what, path) => {
+    const worktree = await conversation("unknown");
+    await packaged(worktree);
+    await put(worktree, path);
+    expect(await worktreeLoss(root, worktree)).toBe("ignored_files");
+  });
+
+  it.each([
+    ["dist", "pkg/dist/other"],
+    ["node_modules", "pkg/node_modules/other"],
+    ["target", "crate/target/other"],
+  ])("is another repository inside %s", async (_what, path) => {
+    const worktree = await conversation("nested");
+    await packaged(worktree);
+    await put(worktree, "pkg/node_modules/.modules.yaml");
+    await put(
+      worktree,
+      "crate/target/CACHEDIR.TAG",
+      "Signature: 8a477f597d28d172789f06886806bc55\n",
+    );
+    const nested = resolve(worktree, path);
+    await mkdir(nested, { recursive: true });
+    git(nested, "init", "-q");
+    commit(nested, "inside");
+    expect(await worktreeLoss(root, worktree)).toBe("ignored_files");
+  });
+
+  it.each(["--assume-unchanged", "--skip-worktree"])(
+    "is a change Git was told not to look at: %s",
+    async (flag) => {
+      const worktree = await conversation("hidden");
+      await packaged(worktree);
+      git(worktree, "update-index", flag, "pkg/src/deep/a.ts");
+      expect(await worktreeLoss(root, worktree)).toBeNull();
+      await put(worktree, "pkg/src/deep/a.ts", "changed");
+      expect(git(worktree, "status", "--porcelain")).toBe("");
+      expect(await worktreeLoss(root, worktree)).toBe("uncommitted_changes");
+    },
+  );
+
+  it("is not checked when the repository has submodules", async () => {
+    const worktree = await conversation("submodule");
+    const head = git(root, "rev-parse", "HEAD");
+    git(worktree, "update-index", "--add", "--cacheinfo", `160000,${head},vendor/lib`);
+    git(worktree, "commit", "-q", "-m", "submodule");
+    await mkdir(resolve(worktree, "vendor/lib"), { recursive: true });
+    expect(await worktreeLoss(root, worktree)).toBe("not_checked");
   });
 
   it("is nothing for commits a branch here holds, and needs no remote to say so", async () => {
@@ -76,16 +176,6 @@ describe("what removing a conversation's worktree could lose", () => {
     await writeFile(resolve(worktree, "draft.txt"), "draft");
     expect(await worktreeLoss(root, worktree)).toBe("uncommitted_changes");
   });
-
-  it.each([".env", "capture/frame.png"])(
-    "is an ignored file nothing writes again: %s",
-    async (name) => {
-      const worktree = await conversation("ignored");
-      await mkdir(resolve(worktree, "capture"), { recursive: true });
-      await writeFile(resolve(worktree, name), "x");
-      expect(await worktreeLoss(root, worktree)).toBe("ignored_files");
-    },
-  );
 
   it("is what a detached HEAD holds, now or before", async () => {
     const worktree = await conversation("detached");
@@ -152,18 +242,5 @@ describe("what removing a conversation's worktree could lose", () => {
     expect(await worktreeLoss(root, worktree)).toBeNull();
     await writeFile(path, JSON.stringify({ ...lervo, permissions: { allow: ["Bash(ls:*)"] } }));
     expect(await worktreeLoss(root, worktree)).toBe("ignored_files");
-  });
-
-  it("judges an ignored file by its own path, never by its top directory", () => {
-    for (const path of [
-      "node_modules/x/index.js",
-      "apps/ade/dist/app.js",
-      "src-tauri/gen/schemas/a.json",
-      "tsconfig.tsbuildinfo",
-      ".lervo/run/resident.pid",
-    ])
-      expect(rebuildableIgnoredPath(path, false), path).toBe(true);
-    for (const path of [".env", "notes/dist", "src-tauri/gen", ".lervo/other/file"])
-      expect(rebuildableIgnoredPath(path, false), path).toBe(false);
   });
 });

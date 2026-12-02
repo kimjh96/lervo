@@ -17,24 +17,41 @@ Each command that changes a record notes it in the conversation's profile, and t
 
 The core closes it only for `workspace.retire` with `finished: true`, which the ADE sends and the owner's own removal does not.
 
-1. It is a sub-conversation, its records say it is finished, and the report can be written. Otherwise `conversation_not_finished`.
+1. It is a sub-conversation, and its records say it is finished. Otherwise `conversation_not_finished`.
 2. Every worktree of it, its members' included, is checked before anything is removed.
-3. Each is checked once more right before it is removed, and Git itself refuses one with changes.
+3. Right before each worktree goes, the records and the worktree are both checked once more. Git itself also refuses one with changes.
 
-A worktree may go when Git on this host holds its work. It stays, with `conversation_kept` and the reason, for:
+A worktree may go when Git on this host holds its work and every other file is known to be written again. It stays, with `conversation_kept` and the reason, for:
 
-- a change, or a new file Git does not ignore;
-- a commit no branch holds, on `HEAD` or only in its reflog;
+- a change, or a new file Git does not ignore, also one a flag of the index hides from Git;
+- a commit no branch holds, on `HEAD` or left by a checkout or a reset;
 - a rebase, merge, cherry-pick, revert, or bisect in progress, or a ref only the worktree has;
-- an ignored file that nothing writes again, such as `.env`. Files under `node_modules`, `target`, `dist`, `build`, `coverage`, or `.turbo`, `*.tsbuildinfo`, generated Tauri files, Lervo's own state, and settings that hold only Lervo's hook are written again;
+- submodules, which are not looked at;
+- an ignored file that is not known to be written again, or another repository;
 - anything that could not be checked.
+
+A name alone says nothing. Known to be written again are only:
+
+| File                           | Known by                                                          |
+| ------------------------------ | ----------------------------------------------------------------- |
+| `node_modules`                 | a tracked `package.json` beside it, and an installer's mark in it |
+| Cargo's `target`               | a tracked `Cargo.toml` beside it, and Cargo's `CACHEDIR.TAG`      |
+| A compiled file under `dist`   | the tracked source under `src` of the same package                |
+| `*.tsbuildinfo`                | its content                                                       |
+| Lervo's caches, receipts, gate | their exact paths                                                 |
+| Claude Code's local settings   | exactly what the core writes                                      |
+| The worktree's workstream      | a copy that closing keeps                                         |
 
 No remote is asked. Local commits stay on their branch; a `lervo/…` branch is deleted only when the default branch holds it.
 
-Every closed and every kept conversation is in the report ([conversation cleanup](../../execution/operating-attention/report-contract.md#conversation-cleanup)).
+## What is recorded
+
+Before each worktree is removed, the report ([conversation cleanup](../../execution/operating-attention/report-contract.md#conversation-cleanup)) gets the command that brings it back. Refs under `refs/lervo/closed/` hold its commit and its workstream for as long, 30 days. So a close that stops or is killed in between leaves what brings back every worktree that went. When that cannot be recorded, nothing is removed (`conversation_not_recorded`). A worktree that was not removed after all is taken off the record.
+
+Whatever stops a close is in the owner's list with its reason, and leaves the list when the conversation is closed or has work again. The ADE tries again when the work ends again, or when it starts.
 
 ## Where work goes
 
 When a conversation is removed, or an agent is retired, its records move in one write by the rules: to whoever asked, or to the owner when that one is gone too. Whoever is gone is given nothing until the owner writes to it.
 
-The worktree or the agent goes first. If the records then cannot be written, twice in a row, the command fails with `work_not_handed_on`; the work waits in the owner's list, and running the command again retries. A repository whose records are not on has none to move.
+The worktree or the agent goes first. If the records then cannot be written, twice in a row, the command fails with `work_not_handed_on`, and the work waits in the owner's list. Running the command again retries: an agent that is retired already only has its work handed on. A repository whose records are not on has none to move.

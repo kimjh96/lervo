@@ -2,16 +2,14 @@
 // here"): changes, commits no branch here holds, Git state that lives in the worktree's own
 // `.git/worktrees/<name>`, and ignored files that cannot be rebuilt. It only reads, and it asks no
 // remote. What it cannot read counts as something that could be lost.
-import { access, readFile } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
-import { holdsOnlyClaimHandler } from "@lervo/repository-knowledge";
 
+import { rebuildableDirectory, rebuildableFile } from "./rebuildable-files.js";
 import { runGit } from "./workspace-base-git.js";
 
-/** Files in one ignored directory judged one by one; past this, the directory counts as a loss. */
-const MAXIMUM_IGNORED_FILES = 20_000;
 /** Git's files for an operation that is still in progress. */
 const OPERATIONS = [
   "rebase-merge",
@@ -20,48 +18,11 @@ const OPERATIONS = [
   "CHERRY_PICK_HEAD",
   "REVERT_HEAD",
   "BISECT_LOG",
+  "sequencer",
 ];
 const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const CHECKOUT = "checkout: moving from ";
 const RESET = "reset: moving to ";
-
-/** Directories whose contents a build or an install writes again. */
-const REBUILT_DIRECTORIES = new Set([
-  "node_modules",
-  "target",
-  "dist",
-  "build",
-  "coverage",
-  ".turbo",
-]);
-/** Paths under which every file is generated: Tauri's schemas and the bundled sidecars. */
-const REBUILT_PREFIXES = [
-  ["src-tauri", "gen"],
-  ["src-tauri", "binaries"],
-] as const;
-/** Lervo's own state in a worktree. */
-const LERVO_REBUILT = new Set(["data", "run", "state"]);
-/** Claude Code's local settings, which Lervo writes for a hosted session. */
-const LOCAL_SETTINGS_FILE = ".claude/settings.local.json";
-
-/**
- * Whether an ignored file can be rebuilt, judged by its own path relative to the worktree, never by
- * its top-level directory. `.claude/settings.local.json` counts only when its bytes are the core's,
- * because the owner may have added permissions there (invariant 5).
- */
-export function rebuildableIgnoredPath(path: string, localSettingsAreLervos: boolean): boolean {
-  const parts = path.split("/").filter((part) => part !== "");
-  if (path === LOCAL_SETTINGS_FILE) return localSettingsAreLervos;
-  if (parts.at(-1)?.endsWith(".tsbuildinfo") === true) return true;
-  if (parts[0] === ".lervo" && parts[1] !== undefined && LERVO_REBUILT.has(parts[1])) return true;
-  // The file's own name is not a directory that a build writes.
-  if (parts.slice(0, -1).some((part) => REBUILT_DIRECTORIES.has(part))) return true;
-  return REBUILT_PREFIXES.some(([first, second]) =>
-    parts.some(
-      (part, index) => part === first && parts[index + 1] === second && index + 2 < parts.length,
-    ),
-  );
-}
 
 const lines = (text: string) => text.split("\n").filter((line) => line !== "");
 const exists = (path: string) =>
@@ -109,48 +70,53 @@ async function onlyInReflog(root: string, commits: readonly string[]): Promise<b
   return found !== "";
 }
 
-/** How many ignored files under the worktree cannot be rebuilt. */
-async function unrebuildableIgnored(worktree: string): Promise<number> {
-  const listed = lines(
-    await runGit(worktree, [
-      "ls-files",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "--directory",
-    ]),
-  );
-  const settings = await readFile(resolve(worktree, LOCAL_SETTINGS_FILE), "utf8").catch(() => null);
-  const lervos = settings !== null && holdsOnlyClaimHandler(settings);
-  // Git can list a directory and a file inside it both, so each file counts once.
-  const unrebuildable = new Set<string>();
-  for (const entry of listed) {
-    if (!entry.endsWith("/")) {
-      if (!rebuildableIgnoredPath(entry, lervos)) unrebuildable.add(entry);
-      continue;
+/** Every entry a NUL-separated list of Git holds. */
+async function listed(worktree: string, ...arguments_: string[]): Promise<string[]> {
+  const output = await runGit(worktree, ["ls-files", "-z", ...arguments_], { raw: true });
+  return output.split("\0").filter((entry) => entry !== "");
+}
+
+const IGNORED = ["--others", "--ignored", "--exclude-standard"];
+
+/** Whether the worktree holds a file Git ignores that is not known to be written again. */
+async function holdsUnknownIgnored(worktree: string): Promise<boolean> {
+  const tracked = new Set(await listed(worktree, "--cached"));
+  for (const entry of await listed(worktree, ...IGNORED, "--directory")) {
+    if (entry.endsWith("/") && (await rebuildableDirectory(worktree, entry, tracked))) continue;
+    const files = entry.endsWith("/") ? await listed(worktree, ...IGNORED, "--", entry) : [entry];
+    for (const file of files) {
+      // Git lists another repository as a directory and never looks into it.
+      if (file.endsWith("/") || !(await rebuildableFile(worktree, file, tracked))) return true;
     }
-    // A directory a build writes holds nothing else; any other is judged file by file.
-    if (rebuildableIgnoredPath(`${entry}file`, lervos)) continue;
-    const files = lines(
-      await runGit(worktree, [
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "--",
-        entry,
-      ]),
-    );
-    if (files.length > MAXIMUM_IGNORED_FILES) unrebuildable.add(entry);
-    else
-      for (const file of files) if (!rebuildableIgnoredPath(file, lervos)) unrebuildable.add(file);
   }
-  return unrebuildable.size;
+  return false;
+}
+
+/** Whether a file differs that Git was told not to look at, with a flag of its index. */
+async function holdsHiddenChange(worktree: string): Promise<boolean> {
+  for (const entry of await listed(worktree, "-v")) {
+    const [flag = "", path = ""] = [entry.slice(0, 1), entry.slice(2)];
+    const assumed = flag !== flag.toUpperCase();
+    if (!assumed && flag !== "S") continue;
+    if (!(await exists(resolve(worktree, path)))) continue;
+    const [file, index] = await Promise.all([
+      runGit(worktree, ["hash-object", "--", path]),
+      runGit(worktree, ["rev-parse", `:./${path}`]),
+    ]);
+    if (file !== index) return true;
+  }
+  return false;
 }
 
 async function firstLoss(root: string, worktree: string): Promise<ConversationKeptReasonV1 | null> {
-  if ((await runGit(worktree, ["status", "--porcelain", "--untracked-files=normal"])) !== "")
-    return "uncommitted_changes";
+  // No setting of the repository may hide a change here.
+  const status = ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"];
+  const plain = ["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"];
+  if ((await runGit(worktree, [...plain, ...status])) !== "") return "uncommitted_changes";
+  if (await holdsHiddenChange(worktree)) return "uncommitted_changes";
+  // A submodule has commits, changes, and stashes of its own, which nothing here looks at.
+  if ((await listed(worktree, "--stage")).some((entry) => entry.startsWith("160000 ")))
+    return "not_checked";
   const reflog = await checkouts(worktree);
   // A reflog that does not read may hold the only reference to a commit.
   if (reflog === null) return "not_checked";
@@ -163,7 +129,7 @@ async function firstLoss(root: string, worktree: string): Promise<ConversationKe
   if (operations.some(Boolean)) return "operation_in_progress";
   if ((await runGit(worktree, ["for-each-ref", "--count=1", "refs/worktree/"])) !== "")
     return "worktree_refs";
-  return (await unrebuildableIgnored(worktree)) > 0 ? "ignored_files" : null;
+  return (await holdsUnknownIgnored(worktree)) ? "ignored_files" : null;
 }
 
 /** The first thing that removing the worktree could lose, or null when Git here holds its work. */
