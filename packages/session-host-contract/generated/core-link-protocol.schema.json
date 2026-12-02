@@ -2270,6 +2270,9 @@
         },
         "activity": {
           "type": "boolean"
+        },
+        "stopInput": {
+          "type": "boolean"
         }
       }
     },
@@ -2526,6 +2529,10 @@
         "input": {
           "type": "string",
           "maxLength": 1398104
+        },
+        "stopInput": {
+          "type": "string",
+          "maxLength": 65536
         },
         "deliveries": {
           "type": "array",

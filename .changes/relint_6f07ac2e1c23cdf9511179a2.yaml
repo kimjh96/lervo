@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6f07ac2e1c23cdf9511179a2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Carry the messages with which Lervo starts an agent's turn in the app, and hears what became of it, in the core link contract"

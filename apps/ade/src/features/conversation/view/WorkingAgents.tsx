@@ -17,9 +17,11 @@ import {
   type LineGroup,
   type LineShape,
   type LineStage,
+  lineWorks,
   orderedAgents,
   pinned,
 } from "../model/working-line";
+import { BackgroundList } from "./BackgroundList";
 import { BackgroundWork } from "./BackgroundWork";
 import { useFittedStage } from "./fitted-stage";
 import { chipName } from "./messages";
@@ -44,15 +46,15 @@ export function WorkingAgents(props: {
   agents: readonly LineAgent[];
   background: BackgroundLine | null;
 }) {
-  const [open, setOpen] = useState(false);
-  // Pressing the background part opens its own list and closes this one: one list at a time.
-  const own = useRef<HTMLSpanElement>(null);
+  // One list is open at a time: opening one closes the other.
+  const [open, setOpen] = useState<"agents" | "background" | null>(null);
+  const parts = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const places = useMemo(() => [own, list], []);
+  const places = useMemo(() => [parts, list], []);
   useDismiss(
     places,
-    open,
-    useCallback(() => setOpen(false), []),
+    open !== null,
+    useCallback(() => setOpen(null), []),
   );
   const { stages } = props.shape;
   const key = stages.map(stageKey).join("|");
@@ -60,9 +62,12 @@ export function WorkingAgents(props: {
   const stage = stages[Math.min(index, stages.length - 1)];
   // The list closes with the chip that opened it, so a later fold never opens it unasked; words not
   // measured yet never close it.
-  if (open && listCloses(fresh, stage?.form.chip != null)) setOpen(false);
-  const toggle = () => setOpen((opened) => !opened);
+  if (open === "agents" && listCloses(fresh, stage?.form.chip != null)) setOpen(null);
+  const works = lineWorks(props.agents);
   const background = props.background;
+  if (open === "background" && background === null) setOpen(null);
+  const toggle = (list: "agents" | "background") => () =>
+    setOpen((opened) => (opened === list ? null : list));
   return (
     <div className={styles.place}>
       {/* Read aloud only when who is on the line changes, never at each new activity. */}
@@ -70,30 +75,38 @@ export function WorkingAgents(props: {
         <Announcement agents={props.agents} />
       </span>
       <div ref={row} className={styles.row}>
-        <span className={styles.dot} aria-hidden="true" />
-        <span ref={own} className={styles.own}>
-          {/* motion: Working status */}
-          {stage === undefined ? null : <Form form={stage.form} open={open} onToggle={toggle} />}
-        </span>
         {/* motion: Working status */}
-        {background === null || stage === undefined || stage.background === null ? null : (
-          <BackgroundWork
-            line={background}
-            afterTurns={stage.form.named.length > 0 || stage.form.chip !== null}
-            form={stage.background}
-          />
-        )}
+        {works ? <span className={styles.dot} aria-hidden="true" /> : null}
+        <span ref={parts} className={styles.own}>
+          {/* motion: Working status */}
+          {stage === undefined ? null : (
+            <Form form={stage.form} open={open === "agents"} onToggle={toggle("agents")} />
+          )}
+          {/* motion: Working status */}
+          {background === null || stage === undefined || stage.background === null ? null : (
+            <BackgroundWork
+              line={background}
+              afterTurns={stage.form.named.length > 0 || stage.form.chip !== null}
+              form={stage.background}
+              open={open === "background"}
+              onToggle={toggle("background")}
+            />
+          )}
+        </span>
         <span ref={measured} className={styles.measure} aria-hidden="true">
           {stages.map((candidate) => (
             <span key={stageKey(candidate)} className={styles.candidate}>
-              <span className={styles.dot} />
-              <Form form={candidate.form} open={false} onToggle={toggle} measuring />
+              {/* motion: Fixed parts */}
+              {works ? <span className={styles.dot} /> : null}
+              <Form form={candidate.form} open={false} onToggle={toggle("agents")} measuring />
               {/* motion: Fixed parts */}
               {background === null || candidate.background === null ? null : (
                 <BackgroundWork
                   line={background}
                   afterTurns={candidate.form.named.length > 0 || candidate.form.chip !== null}
                   form={candidate.background}
+                  open={false}
+                  onToggle={toggle("background")}
                   measuring
                 />
               )}
@@ -103,7 +116,12 @@ export function WorkingAgents(props: {
       </div>
       <div ref={list}>
         <Presence className={styles.above}>
-          {open ? <AgentList agents={props.agents} /> : null}
+          {open === "agents" ? <AgentList agents={props.agents} /> : null}
+        </Presence>
+        <Presence className={styles.above}>
+          {open === "background" && background !== null ? (
+            <BackgroundList line={background} />
+          ) : null}
         </Presence>
       </div>
     </div>
@@ -150,7 +168,13 @@ function Form(props: {
   const { form } = props;
   const lead = form.named[0];
   if (form.alone === true && lead !== undefined)
-    return <span className={lead.needsYou ? styles.waits : styles.works}>{lead.activity}</span>;
+    return (
+      <span className={lead.needsYou ? styles.waits : styles.works}>
+        {/* motion: Working status */}
+        {lead.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
+        {lead.activity}
+      </span>
+    );
   return (
     <>
       <Named agents={form.named} />

@@ -78,6 +78,12 @@ export const decoderOpenRequestSchema = request(
      * answers carry its changes. It sends it only to a core that advertised `session.activity`.
      */
     activity: { type: "boolean" },
+    /**
+     * Whether the session host wants the bytes that stop a turn with the opening's answer, so it
+     * stops the provider without waiting for the core. It sends it only to a core that advertised
+     * `decoder.stop_input`.
+     */
+    stopInput: { type: "boolean" },
   },
   ["decoderId", "provider"],
 );
@@ -198,6 +204,7 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.open` and `transcript.read`, and `room.running` names `room.join`'s
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
+ * `decoder.stop_input` names `decoder.open`'s `stopInput`.
  * `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
@@ -219,6 +226,7 @@ export const advertisedCoreRequestNames = [
   "room.interrupted",
   "session.background",
   "session.activity",
+  "decoder.stop_input",
 ] as const;
 
 export const coreLinkRequestSchemas = [

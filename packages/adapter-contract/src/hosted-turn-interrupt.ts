@@ -9,6 +9,12 @@ export interface HostedTurnInterrupting {
    * running, `input` is empty and nothing is sent.
    */
   interrupt(): { readonly input: Uint8Array; readonly events: readonly HostedDecodedEvent[] };
+  /**
+   * The bytes that ask the provider to stop its running turn, whichever it is. The session host
+   * keeps them, so a stop reaches the provider while the core is slow or gone. With no turn
+   * running they change nothing.
+   */
+  stopInput(): Uint8Array;
 }
 
 /** Whether a decoder can stop a running turn. */

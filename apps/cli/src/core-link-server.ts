@@ -126,6 +126,9 @@ export class CoreLinkServer {
         this.respond(request.id, () => this.turns.answer(request));
         return;
       case "session.stopped":
+        // The session host stopped the provider itself, so the turn's end says it was stopped.
+        for (const decoder of this.decoders.ofSession(request.sessionId as string))
+          if (interruptsTurns(decoder)) decoder.interrupt();
         this.respond(request.id, () => this.work.stopped(request.sessionId as string));
         return;
       case "session.exited":
@@ -266,13 +269,13 @@ export class CoreLinkServer {
         if (pending.length > 0 && reportsUsage(existing))
           this.usage.push(request.sessionId, existing.usageAccounting(), pending);
         this.decoders.setReads(decoderId, reads);
-        this.openedOnce(request.id, known);
+        this.openedOnce(request, known);
         return;
       }
       this.decoders.open(decoderId, this.handlers.createDecoder(request.provider as string));
       const known = typeof request.sessionId === "string" ? this.name(decoderId, request) : null;
       this.decoders.setReads(decoderId, reads);
-      this.openedOnce(request.id, known);
+      this.openedOnce(request, known);
     } catch (error) {
       this.fail(request.id, error);
     }
@@ -284,9 +287,13 @@ export class CoreLinkServer {
    * after this answer, so a turn that ends at once is routed, as is one a restart's reopening
    * sends again. Other requests are answered meanwhile.
    */
-  private openedOnce(id: number, known: Promise<void> | null): void {
-    if (known === null) this.decoded(id, []);
-    else this.wait(within(known, DECODER_ROOM_WAIT_MS).then(() => this.decoded(id, [])));
+  private openedOnce(request: Request, known: Promise<void> | null): void {
+    const decoder = this.decoders.get(request.decoderId as string);
+    const stops = request.stopInput === true && decoder !== undefined && interruptsTurns(decoder);
+    const extras = stops ? { stopInput: Buffer.from(decoder.stopInput()).toString("base64") } : {};
+    const answer = () => this.decoded(request.id, [], extras);
+    if (known === null) answer();
+    else this.wait(within(known, DECODER_ROOM_WAIT_MS).then(answer));
   }
 
   private decode(request: Request): void {

@@ -185,6 +185,8 @@ impl Terminal {
             Command::Input(_)
             | Command::Resize { .. }
             | Command::Stop
+            | Command::CoreReached
+            | Command::OwnerStopped
             | Command::Release
             | Command::Deliver { .. }
             | Command::Notice { .. } => {}

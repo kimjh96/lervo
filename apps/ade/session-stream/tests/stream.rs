@@ -35,7 +35,7 @@ async fn echoes_structured_lines_through_stdin_and_stdout() {
     let mut process =
         StreamProcess::spawn(&shell("while read line; do printf '%s\\n' \"$line\"; done")).unwrap();
     process.input(b"{\"type\":\"user\"}\n").await.unwrap();
-    process.close_input();
+    process.close_input().await;
     assert_eq!(all_output(&mut process).await, "{\"type\":\"user\"}\n");
     assert!(process.wait().await.unwrap().success);
 }

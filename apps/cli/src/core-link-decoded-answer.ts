@@ -14,6 +14,8 @@ import type { RoomDelivery } from "./room-delivery.js";
 /** What a `decoder.decoded` answer carries besides its events. */
 export interface DecodedExtras {
   readonly input?: string | undefined;
+  /** The bytes that stop a turn, only for the opening of a decoder that asked for them. */
+  readonly stopInput?: string | undefined;
   readonly deliveries?: readonly RoomDelivery[] | undefined;
   /** The provider's background tasks, only when the decoder's output changed them. */
   readonly background?: readonly HostedBackgroundTask[] | null;
@@ -36,7 +38,7 @@ export function decodedAnswer(
   annotate: ((content: HostedDecodedContent) => HostedDecodedContent) | undefined,
   extras: DecodedExtras = {},
 ): string {
-  const { input, deliveries, background, activity } = extras;
+  const { input, stopInput, deliveries, background, activity } = extras;
   return JSON.stringify({
     kind: "decoder.decoded",
     id,
@@ -46,6 +48,7 @@ export function decodedAnswer(
         : event,
     ),
     ...(input === undefined ? {} : { input }),
+    ...(stopInput === undefined ? {} : { stopInput }),
     ...(deliveries === undefined || deliveries.length === 0 ? {} : { deliveries }),
     ...(background === undefined || background === null
       ? {}

@@ -17,6 +17,7 @@ import { WorkingAgents } from "../src/features/conversation/view/WorkingAgents";
 import { everyMessage } from "./every-message";
 import {
   announcedAgents,
+  lineWorks,
   type LineAgent,
   type LineForm,
   type LineShape,
@@ -196,6 +197,17 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
       "8 more, 1 needs you, show every agent",
     );
     expect(chipName(intl, chip(eight.slice(2)), false)).toBe("6, show every agent");
+  });
+
+  it("says someone works only while an agent on the line does (Mira, #960)", () => {
+    const waitingLead = { ...yuna, needsYou: true };
+    expect(lineWorks([])).toBe(false);
+    expect(lineWorks([waitingLead])).toBe(false);
+    expect(lineWorks([waitingLead, orin])).toBe(false);
+    expect(lineWorks([waitingLead, eight[1]!])).toBe(true);
+    // A lead the team does not name yet still shows its state; another agent does not.
+    expect(lineWorks([agent(null, "Thinking", { lead: true })])).toBe(true);
+    expect(lineWorks([agent(null, "Thinking")])).toBe(false);
   });
 
   it("reads the line aloud again only when who is on it changes, not at a retry", () => {

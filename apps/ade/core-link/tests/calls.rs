@@ -1,0 +1,343 @@
+//! The turns a resident core sends on its own, and what it is told of them, against a stand-in
+//! resident process.
+
+// A failing setup step should stop the test at once, so this test file may unwrap.
+#![allow(clippy::unwrap_used)]
+#![cfg(unix)]
+
+use lervo_core_link::CoreLink;
+use lervo_session_core::ports::{
+    ConversationMode, Core, CoreCall, Launch, RoomDelivery, Running, StopHeard, StreamDecoder,
+    TurnOutcome,
+};
+use serde_json::{Map, Value};
+
+/// The stand-in of `release` that collects the requests it receives in `reports`.
+fn reporting(release: &str, reports: &std::path::Path) -> CoreLink {
+    let path = format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR"));
+    CoreLink::new(
+        path,
+        vec![release.to_owned(), reports.display().to_string()],
+    )
+    .unwrap()
+}
+
+fn none() -> Map<String, Value> {
+    Map::new()
+}
+
+/// What `core` says about delivered turns from now on.
+fn calls(core: &CoreLink) -> tokio::sync::mpsc::UnboundedReceiver<CoreCall> {
+    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    core.report_calls(
+        Box::new(move |call| {
+            let _ = sender.send(call);
+        }),
+        Box::new(|| Running {
+            turns: vec!["ses_b".to_owned(), "ses_a".to_owned()],
+            unknown: vec!["ses_terminal".to_owned()],
+            unsaved_stops: Vec::new(),
+        }),
+    );
+    receiver
+}
+
+/// The next `count` calls, or those that came within ten seconds.
+async fn next_calls(
+    calls: &mut tokio::sync::mpsc::UnboundedReceiver<CoreCall>,
+    count: usize,
+) -> Vec<CoreCall> {
+    let mut seen = Vec::new();
+    while seen.len() < count {
+        match tokio::time::timeout(std::time::Duration::from_secs(10), calls.recv()).await {
+            Ok(Some(call)) => seen.push(call),
+            _ => break,
+        }
+    }
+    seen
+}
+
+fn pushed() -> CoreCall {
+    CoreCall::Deliver(RoomDelivery {
+        delivery_id: "call_pli_1_4".to_owned(),
+        workspace_id: "wsp_1".to_owned(),
+        agent_id: "agt_arin".to_owned(),
+        session_id: None,
+        source_session_id: None,
+        text: "Review the fix.".to_owned(),
+    })
+}
+
+/// The lines of `kind` the stand-in collected.
+fn collected(reports: &std::path::Path, kind: &str) -> Vec<String> {
+    let kind = format!("\"kind\":\"{kind}\"");
+    std::fs::read_to_string(reports)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains(&kind))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A file for this test alone, removed first.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("lervo-calls-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    path
+}
+
+#[tokio::test]
+async fn starts_the_core_by_itself_and_passes_on_the_turns_it_sends() {
+    let reports = scratch("wake");
+    let core = reporting("calling", &reports);
+    let mut seen = calls(&core);
+    // No window, no session, and no command: the session host only says that it serves.
+    core.wake();
+    let seen = next_calls(&mut seen, 3).await;
+    for call in [CoreCall::Reached, CoreCall::Watching, pushed()] {
+        assert!(seen.contains(&call), "{seen:?}");
+    }
+    core.command("workspace.list", none()).await.unwrap();
+    let asked = collected(&reports, "turns.watch");
+    assert_eq!(asked.len(), 1, "once per process");
+    assert!(
+        asked[0].contains(r#""running":["ses_a","ses_b"]"#)
+            && asked[0].contains(r#""unknown":["ses_terminal"]"#),
+        "{asked:?}"
+    );
+    let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
+async fn asks_a_core_that_starts_no_turns_for_none_and_reports_nothing_to_it() {
+    for release in ["current", "uncalling"] {
+        let reports = scratch(release);
+        let core = reporting(release, &reports);
+        let mut seen = calls(&core);
+        core.command("workspace.list", none()).await.unwrap();
+        // It still says that the core answers, for the turns an earlier outage left waiting.
+        assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Reached]);
+        // A core that advertises turns and refuses the watch has answered by now.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let asked = collected(&reports, "turns.watch").len();
+        assert_eq!(asked, usize::from(release == "uncalling"));
+        let written = TurnOutcome::Written("ses_1".to_owned());
+        assert!(!core.report_turn("wrk_1", &written).await, "{release}");
+        assert!(
+            !core.takes_returns(),
+            "{release} would lose a turn it got back"
+        );
+        assert_eq!(collected(&reports, "turns.report"), Vec::<String>::new());
+        core.command("workspace.list", none()).await.unwrap();
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn reports_what_became_of_each_turn() {
+    let reports = scratch("reports");
+    let core = reporting("calling", &reports);
+    let mut seen = calls(&core);
+    core.command("workspace.list", none()).await.unwrap();
+    next_calls(&mut seen, 3).await;
+    assert!(core.takes_returns());
+    for (id, outcome) in [
+        ("wrk_1", TurnOutcome::Written("ses_1".to_owned())),
+        ("wrk_2", TurnOutcome::Returned("session_ended".to_owned())),
+        ("wrk_3", TurnOutcome::Unknown("cut_off".to_owned())),
+    ] {
+        assert!(core.report_turn(id, &outcome).await);
+    }
+    let told = collected(&reports, "turns.report");
+    for (line, expected) in told.iter().zip([
+        [
+            r#""deliveryId":"wrk_1""#,
+            r#""outcome":"written""#,
+            r#""sessionId":"ses_1""#,
+        ],
+        [
+            r#""deliveryId":"wrk_2""#,
+            r#""outcome":"returned""#,
+            r#""code":"session_ended""#,
+        ],
+        [
+            r#""deliveryId":"wrk_3""#,
+            r#""outcome":"unknown""#,
+            r#""code":"cut_off""#,
+        ],
+    ]) {
+        assert!(expected.iter().all(|part| line.contains(part)), "{line}");
+    }
+    assert_eq!(told.len(), 3);
+    let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
+async fn starts_the_core_again_by_itself_after_it_ended() {
+    let (reports, starts) = (scratch("ended"), scratch("ended-starts"));
+    let program = format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR"));
+    let arguments = [
+        "calling".to_owned(),
+        reports.display().to_string(),
+        starts.display().to_string(),
+    ];
+    let core = CoreLink::new(program, arguments.to_vec()).unwrap();
+    let mut seen = calls(&core);
+    core.wake();
+    assert_eq!(next_calls(&mut seen, 3).await.len(), 3);
+    // The process ends. Nothing asks the core for anything after that.
+    let crash = Map::from_iter([("instruction".to_owned(), Value::from("crash"))]);
+    assert!(core.command("workspace.start", crash).await.is_err());
+    assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Lost]);
+    core.wake();
+    let again = next_calls(&mut seen, 3).await;
+    assert!(again.contains(&pushed()), "{again:?}");
+    assert_eq!(collected(&reports, "turns.watch").len(), 2);
+    for path in [reports, starts] {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// The launch of a session the stand-in knows nothing of.
+fn launch(session: &str) -> Launch {
+    Launch {
+        session_id: session.to_owned(),
+        workspace_id: "wsp_1".to_owned(),
+        mode: ConversationMode::Native,
+        program: "/opt/claude".to_owned(),
+        arguments: Vec::new(),
+        environment: Vec::new(),
+        working_directory: std::env::temp_dir(),
+        provider: "claude".to_owned(),
+        initial_input: None,
+        initial_images: Vec::new(),
+        environment_remove: Vec::new(),
+        transcript: false,
+    }
+}
+
+#[tokio::test]
+async fn tells_the_core_of_the_owners_stop_before_the_owners_next_message() {
+    for (release, saved, heard) in [
+        ("calling", StopHeard::Saved, 1),
+        ("unsaving", StopHeard::Held, 1),
+        ("current", StopHeard::Saved, 0),
+    ] {
+        let reports = scratch(&format!("stopped-{release}"));
+        let core = reporting(release, &reports);
+        let mut seen = calls(&core);
+        core.command("workspace.list", none()).await.unwrap();
+        next_calls(&mut seen, if heard == 1 { 3 } else { 1 }).await;
+        // No turn runs, and no decoder was ever opened. The first poll sends it, so it comes
+        // before what the owner writes next even while the core takes long to answer.
+        let mut decoder = core.decoder(&launch("ses_stopped"));
+        let mut telling = Box::pin(core.owner_stopped("ses_stopped"));
+        tokio::select! {
+            biased;
+            _ = &mut telling => {}
+            () = std::future::ready(()) => {}
+        }
+        decoder.send("go on").await;
+        if heard == 1 {
+            assert_eq!(telling.await, saved, "{release}");
+        }
+        let told = collected(&reports, "session.stopped");
+        assert_eq!(told.len(), heard, "{release}");
+        assert!(told.iter().all(|line| line.contains("ses_stopped")));
+        if heard == 1 {
+            let lines = std::fs::read_to_string(&reports).unwrap();
+            assert!(lines.find("session.stopped") < lines.find("decoder.send"));
+        }
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn tells_the_next_core_of_an_unsaved_stop_before_it_asks_for_turns() {
+    for (release, saved) in [("calling", true), ("unsaving", false)] {
+        let reports = scratch(&format!("unsaved-{release}"));
+        let core = reporting(release, &reports);
+        let (sender, mut seen) = tokio::sync::mpsc::unbounded_channel();
+        core.report_calls(
+            Box::new(move |call| {
+                let _ = sender.send(call);
+            }),
+            Box::new(|| Running {
+                unsaved_stops: vec!["ses_stopped".to_owned()],
+                ..Running::default()
+            }),
+        );
+        core.wake();
+        let seen = next_calls(&mut seen, if saved { 4 } else { 3 }).await;
+        let stop = CoreCall::StopSaved("ses_stopped".to_owned());
+        assert_eq!(seen.contains(&stop), saved, "{seen:?}");
+        let lines = std::fs::read_to_string(&reports).unwrap();
+        let (stopped, watch) = (lines.find("session.stopped"), lines.find("turns.watch"));
+        assert!(stopped.is_some() && stopped < watch, "{lines}");
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn starts_no_turn_between_making_the_lists_and_sending_them() {
+    // The core handles what arrives in order. A turn it heard of before the lists and that the
+    // lists leave out looks cut off, and it would start that turn again.
+    let reports = scratch("gate");
+    let core = reporting("calling", &reports);
+    let runs = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (sender, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let running = std::sync::Arc::clone(&runs);
+    let (listed, lists) = std::sync::mpsc::channel();
+    core.report_calls(
+        Box::new(move |call| {
+            let _ = sender.send(call);
+        }),
+        Box::new(move || {
+            let turns = if running.load(std::sync::atomic::Ordering::SeqCst) {
+                vec!["ses_turn".to_owned()]
+            } else {
+                Vec::new()
+            };
+            let _ = listed.send(());
+            // Long enough for a message to be sent behind the lists' back.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            Running {
+                turns,
+                ..Running::default()
+            }
+        }),
+    );
+    let mut decoder = core.decoder(&launch("ses_turn"));
+    core.command("workspace.list", none()).await.unwrap();
+    let turn = tokio::spawn(async move {
+        tokio::task::spawn_blocking(move || lists.recv().unwrap())
+            .await
+            .unwrap();
+        runs.store(true, std::sync::atomic::Ordering::SeqCst);
+        decoder.send("go on").await
+    });
+    next_calls(&mut seen, 3).await;
+    turn.await.unwrap();
+    let lines = std::fs::read_to_string(&reports).unwrap();
+    let watch = lines.find(r#""kind":"turns.watch""#).unwrap();
+    let send = lines.find(r#""kind":"decoder.send""#).unwrap();
+    assert!(watch < send, "{lines}");
+    let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
+async fn gives_the_bytes_that_stop_a_turn_and_keeps_them_while_no_core_runs() {
+    for (release, bytes) in [("calling", Some(b"stop now\n".to_vec())), ("current", None)] {
+        let reports = scratch(&format!("stop-input-{release}"));
+        let core = reporting(release, &reports);
+        core.command("workspace.list", none()).await.unwrap();
+        let mut decoder = core.decoder(&launch("ses_bytes"));
+        assert_eq!(decoder.stop_input(), None, "never opened");
+        decoder.send("hi").await;
+        assert_eq!(decoder.stop_input(), bytes, "{release}");
+        let crash = Map::from_iter([("instruction".to_owned(), Value::from("crash"))]);
+        assert!(core.command("workspace.start", crash).await.is_err());
+        assert_eq!(decoder.stop_input(), bytes, "{release}");
+        let _ = std::fs::remove_file(&reports);
+    }
+}
