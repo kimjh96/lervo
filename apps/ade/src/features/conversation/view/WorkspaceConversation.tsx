@@ -88,19 +88,23 @@ export function WorkspaceConversation(props: {
   const { stopping, stop } = useStop(source, working);
   // A reply waits in the reply card until the agent takes it, and the working line says that the
   // agent starts meanwhile (Orin and Yuna, 2026-12-02).
-  const [held, setHeld] = useState<ConversationSource | null>(null);
-  const holding = held === source;
+  const [held, setHeld] = useState<{
+    source: ConversationSource;
+    duringStop: boolean;
+  } | null>(null);
+  // One written during a stop waits for the agent to start; any other is being sent.
+  const holding = held?.source === source ? (held.duringStop ? "starting" : "sending") : null;
   const send = async (text: string, images: readonly PreparedImage[]) => {
     setQueuedSince(working ? Date.now() - QUEUED_SKEW_MS : null);
     setQueuedFor(source);
-    setHeld(source);
+    setHeld({ source, duringStop: stopping });
     try {
       // The bubble draws the images it carries from the cache, without asking the session host.
       await remember(images);
       if (await room.route(text)) return;
       await source.send(text, sentImages(images));
     } finally {
-      setHeld((current) => (current === source ? null : current));
+      setHeld((current) => (current?.source === source ? null : current));
     }
   };
   // Only a core that advertises `decoder.images` carries images, and only one that advertises

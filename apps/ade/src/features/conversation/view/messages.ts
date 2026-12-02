@@ -9,6 +9,7 @@ const activityMessages = {
   starting: { id: "conversation.activity.starting" },
   stopping: { id: "conversation.activity.stopping" },
   reopening: { id: "conversation.activity.reopening" },
+  sending: { id: "conversation.activity.sending" },
   thinking: { id: "conversation.activity.thinking" },
   writing: { id: "conversation.activity.writing" },
   tool: { id: "conversation.tool.running" },
@@ -26,7 +27,7 @@ const activityMessages = {
  */
 export function activityText(
   intl: Pick<IntlShape, "formatMessage">,
-  activity: Activity | { readonly kind: "starting" | "stopping" | "reopening" },
+  activity: Activity | { readonly kind: "starting" | "stopping" | "reopening" | "sending" },
 ): string {
   switch (activity.kind) {
     case "tool":
@@ -74,7 +75,7 @@ export function grouped(
  */
 export function activityGroup(
   intl: Pick<IntlShape, "formatMessage">,
-  activity: Activity | { readonly kind: "starting" | "stopping" | "reopening" },
+  activity: Activity | { readonly kind: "starting" | "stopping" | "reopening" | "sending" },
 ): string {
   switch (activity.kind) {
     case "tool":

@@ -133,7 +133,13 @@ export function InputField(props: {
     <span className={styles.box}>
       {/* motion: Fixed parts */}
       {props.decorate === undefined ? null : (
-        <span ref={backdrop} className={styles.backdrop} data-size={props.size} aria-hidden="true">
+        <span
+          ref={backdrop}
+          className={styles.backdrop}
+          data-size={props.size}
+          data-read-only={props.readOnly === true ? "" : undefined}
+          aria-hidden="true"
+        >
           {props.decorate(value)}
           {LAST_LINE}
         </span>

@@ -29,7 +29,7 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
       <span className={styles.source}>
         <FormattedMessage id="app.name" />
       </span>
-      <span>
+      <span className={styles.sentence}>
         <FormattedMessage id="notice.work_message_unsure" />
       </span>
     </>
@@ -38,7 +38,9 @@ export function UnsureMessage(props: { line: string; text: string; message: stri
     return (
       <div className={styles.unknown}>
         <p className={styles.still}>{sentence}</p>
-        {start}
+        <p className={`${styles.detail} ${styles.flush}`}>
+          {clippedWords(props.text, CLOSED_CHARACTERS)}
+        </p>
       </div>
     );
   return (

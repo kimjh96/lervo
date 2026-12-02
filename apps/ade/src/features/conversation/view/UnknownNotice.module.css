@@ -93,14 +93,19 @@
 .still {
   display: flex;
   align-items: baseline;
-  gap: var(--space-8);
+  /* As far apart as any notice's source and sentence. */
+  gap: var(--space-10);
   min-width: 0;
   margin: 0;
   padding-block: var(--space-2);
-  padding-inline-start: calc(var(--size-icon-sm) + var(--space-8));
   color: var(--color-text-tertiary);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
+}
+
+/* Under a line with nothing to open, the message starts where the line does. */
+.flush {
+  padding-inline-start: 0;
 }
 
 /* Reading the whole message failed; pressing it tries again. */

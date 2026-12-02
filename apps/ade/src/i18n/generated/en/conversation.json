@@ -135,6 +135,12 @@
       }
     }
   ],
+  "conversation.activity.sending": [
+    {
+      "type": 0,
+      "value": "Sending your message"
+    }
+  ],
   "conversation.activity.starting": [
     {
       "type": 0,
