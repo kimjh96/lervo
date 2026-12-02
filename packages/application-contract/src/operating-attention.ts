@@ -1,4 +1,7 @@
-import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
+import type {
+  AgentMemoryInactiveAttentionItemV1,
+  AgentMemoryUnattributedAttentionItemV1,
+} from "./agent-memory-attention.js";
 import type { CommitmentGateUncheckedAttentionItemV1 } from "./commitment-gate-attention.js";
 import type { CommitmentDeliveryFailedAttentionItemV1 } from "./commitment-delivery-attention.js";
 import type { CommitmentWakeUnrecordedAttentionItemV1 } from "./commitment-wake-attention.js";
@@ -421,6 +424,7 @@ export type OperatingAttentionItemV1 =
   | CommitmentWakeUnrecordedAttentionItemV1
   | CommitmentDeliveryFailedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
+  | AgentMemoryInactiveAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | CliResidentStaleAttentionItemV1

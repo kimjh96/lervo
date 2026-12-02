@@ -235,6 +235,16 @@ describe("attention authority at consequential effects", () => {
       captures: 2,
       deliveries: 5,
     },
+    agent_memory_inactive: {
+      ...base,
+      kind: "agent_memory_inactive",
+      state: "lervo_debt",
+      itemId: "agent_memory_inactive",
+      reasonCode: "event_schema_below_agent_memory",
+      selectedSchemaVersion: 20,
+      requiredSchemaVersion: 21,
+      agents: "recorded",
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -360,6 +370,8 @@ describe("attention authority at consequential effects", () => {
     ["commitment_delivery_failed", "owner", true],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
+    // An upgrade raises the writer, so nothing waits on the owner.
+    ["agent_memory_inactive", "repository upgrade", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.

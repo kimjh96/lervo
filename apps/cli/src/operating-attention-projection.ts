@@ -29,13 +29,15 @@ import {
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
-import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
+import {
+  agentMemoryAttentionItems,
+  type AgentMemoryAttentionSources,
+} from "./agent-memory-attention.js";
 import { capturedWakeAttentionItems, type CapturedWakeMisses } from "./captured-wake-attention.js";
 import {
   commitmentDeliveryAttentionItems,
   type CommitmentDeliveryFailures,
 } from "./commitment-delivery-attention.js";
-import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import { roomRoutingAttentionItems, type UnreadableRouting } from "./room-routing-unreadable.js";
 import {
   commitmentGateAttentionItems,
@@ -226,7 +228,7 @@ function lifecycleAttentionItems(lifecycle: {
 }
 
 /** The sources one operating attention report projects; each optional source adds its items. */
-export interface OperatingAttentionReportInput {
+export interface OperatingAttentionReportInput extends AgentMemoryAttentionSources {
   projectId: string;
   workstream: WorkstreamSnapshot | null;
   /** Freshness of the current workstream; null only when no workstream exists. */
@@ -264,8 +266,6 @@ export interface OperatingAttentionReportInput {
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
   skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
-  /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
-  agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** ADR-0695: the host's conversation sweep report; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
@@ -316,7 +316,7 @@ export function createOperatingAttentionReport(
         ...commitmentDeliveryAttentionItems(input.commitmentDeliveryFailures),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
-        ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
+        ...agentMemoryAttentionItems(input, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,

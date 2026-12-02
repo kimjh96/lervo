@@ -24,3 +24,19 @@ export interface AgentMemoryUnattributedAttentionItemV1 extends OperatingAttenti
   /** Hook answers that carried no memory. */
   deliveries: number;
 }
+
+/**
+ * A repository agents work in whose event writer is below the schema agent memory needs
+ * (ADR-0693): no new agent memory is kept there. Lervo debt, because `lervo upgrade` raises the
+ * writer once every reader supports it; nothing is the owner's to do. It clears at the first
+ * report after the writer reaches `requiredSchemaVersion`. One item per repository.
+ */
+export interface AgentMemoryInactiveAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "agent_memory_inactive";
+  state: "lervo_debt";
+  reasonCode: "event_schema_below_agent_memory";
+  selectedSchemaVersion: number;
+  requiredSchemaVersion: number;
+  /** `records_unreadable` when the launch records cannot rule an agent out. */
+  agents: "recorded" | "records_unreadable";
+}

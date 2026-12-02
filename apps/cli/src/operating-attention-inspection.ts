@@ -12,6 +12,7 @@ import { readDocumentFreshnessAttention } from "./document-freshness-attention.j
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
+import { readAgentMemoryInactive } from "./agent-memory-inactive-attention.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
@@ -113,6 +114,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       capturedWakeMisses,
       commitmentDeliveryFailures,
       agentMemoryUnattributed,
+      agentMemoryInactive,
       conversationCleanup,
       knowledgeProposals,
     ] = await Promise.all([
@@ -151,6 +153,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readCapturedWakeMisses(input.repositoryRoot).catch(() => null),
       readAllCommitmentDeliveryFailures(input.repositoryRoot).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
+      readAgentMemoryInactive(storage.manifest.projectId, storage.writableEventSchemaVersion ?? 1),
       readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
@@ -211,6 +214,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       foreignWorktrees,
       skippedGitHooks,
       agentMemoryUnattributed,
+      agentMemoryInactive,
       conversationCleanup,
       cliResidents,
       observedAt,

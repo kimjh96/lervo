@@ -49,6 +49,7 @@ export function attentionLervoDebt(item: OperatingAttentionItemV1): LervoDebt | 
     case "document_freshness_blocked":
     case "instruction_capture_blocked":
     case "held_effect":
+    case "agent_memory_inactive":
     case "knowledge_proposal_aged":
     case "knowledge_proposal_unchecked":
       return debt(item.reasonCode);

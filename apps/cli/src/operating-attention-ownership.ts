@@ -3,6 +3,7 @@ import type {
   RepositoryHealthAttentionV1,
 } from "@lervo/application-contract";
 
+import { agentMemoryStep } from "./agent-memory-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 
@@ -107,6 +108,7 @@ export function attributeOperatingAttention(
     case "commitment_wake_unrecorded":
     case "commitment_delivery_failed":
     case "agent_memory_unattributed":
+    case "agent_memory_inactive":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
@@ -293,6 +295,7 @@ function ownerStep(
         | "commitment_wake_unrecorded"
         | "commitment_delivery_failed"
         | "agent_memory_unattributed"
+        | "agent_memory_inactive"
         | "workspace_worktree_foreign"
         | "cli_resident_stale";
     }
@@ -334,24 +337,8 @@ function ownerStep(
       recommendation: "Open the agent's conversation, or message the agent there",
       inspectCommand: ATTENTION,
     };
-  // ADR-0693: a hook cannot repair the host's launch records; only the owner can look at them.
-  if (item.kind === "agent_memory_unattributed")
-    return item.recoveredAt === null
-      ? {
-          actor: "owner",
-          consequence: "owner_host_file",
-          waitingSince: item.since,
-          recommendation: "Make the hosted launch records readable again",
-          inspectCommand: ATTENTION,
-        }
-      : {
-          // Recovered: nothing brings the lost memory back, so the item only tells what was lost.
-          actor: "agent memory",
-          consequence: null,
-          waitingSince: item.recoveredAt,
-          recommendation: `Name the ${item.captures} uncaptured turns in the turn report; their memory is not recovered`,
-          inspectCommand: ATTENTION,
-        };
+  if (item.kind === "agent_memory_unattributed" || item.kind === "agent_memory_inactive")
+    return agentMemoryStep(item);
   if (item.kind === "room_routing_unreadable")
     return {
       // The file set aside is the only record of what the room lost, so only the owner removes it.
