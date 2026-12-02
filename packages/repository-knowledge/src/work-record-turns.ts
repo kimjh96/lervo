@@ -45,7 +45,7 @@ export function ownerWrote(
     readonly now: string;
   },
 ): WorkMove {
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, OWNER);
   const { agentId, workspaceId } = input.agent;
   // A limit with a reset time is still there; the owner's word ends every other hold.
   const hold = ledger.holds.get(partyKey(input.agent));
@@ -105,7 +105,7 @@ function leaveToOwner(draft: WorkDraft, agent: WorkAgent): void {
 
 /** The owner pressed stop, with or without a turn running. */
 export function ownerStopped(ledger: WorkLedger, agent: WorkAgent): WorkMove {
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, OWNER);
   // An agent that is gone stays gone, and has nothing to stop.
   if (partyGone(ledger, agent)) return draft.move(agent.workspaceId);
   const { agentId, workspaceId } = agent;
@@ -144,7 +144,7 @@ function limited(draft: WorkDraft, agent: WorkAgent, itemId: string, until: stri
 /** A turn ended: results it accepted close, and work it did not move follows rule 2. */
 export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
   if (end.ending.kind === "stopped") return ownerStopped(ledger, end.agent);
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, end.agent);
   if (partyGone(ledger, end.agent)) return draft.move(end.itemId);
   if (end.ending.kind === "limited") {
     limited(draft, end.agent, end.itemId, end.ending.until);
@@ -174,7 +174,7 @@ export function retireParty(
   ledger: WorkLedger,
   input: { readonly party: WorkAgent; readonly lead: WorkAgent },
 ): WorkMove {
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, OWNER);
   const { agentId, workspaceId } = input.party;
   draft.add({
     type: "plan.work.held",
