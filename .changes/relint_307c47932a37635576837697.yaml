@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_307c47932a37635576837697"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Define the sentence a Lervo notice can carry for an app that does not know its code."

@@ -36,7 +36,10 @@
 .caret {
   display: inline-flex;
   flex: none;
-  align-self: center;
+  /* On the first line of a sentence that wraps. */
+  align-self: start;
+  align-items: center;
+  height: calc(var(--type-meta-size) * var(--type-meta-line-height));
   width: var(--size-icon-sm);
   transform: rotate(-90deg);
   transition: transform var(--motion-duration-change) var(--motion-easing-standard);
@@ -50,6 +53,12 @@
   flex: none;
   color: var(--color-text-secondary);
   font-weight: var(--font-weight-semibold);
+}
+
+/* The core's sentence wraps, and a long name in it never widens the line. */
+.sentence {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .detail {

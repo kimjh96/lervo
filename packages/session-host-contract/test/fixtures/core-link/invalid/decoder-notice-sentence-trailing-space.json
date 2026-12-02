@@ -1,0 +1,17 @@
+{
+  "kind": "decoder.decoded",
+  "id": 5,
+  "events": [
+    {
+      "kind": "item",
+      "content": {
+        "kind": "lervo_notice",
+        "code": "room_from_a_newer_core",
+        "parameters": {
+          "sentence": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
+        }
+      },
+      "createdAtMs": 1
+    }
+  ]
+}
