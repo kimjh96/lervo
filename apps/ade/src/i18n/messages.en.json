@@ -1755,6 +1755,10 @@
     "defaultMessage": "{released, plural, =0 {{by} resumed the exchange} one {{by} resumed the exchange · # message released} other {{by} resumed the exchange · # messages released}}",
     "description": "A room line: a stopped loop resumed. {by} is the agent that resumed it, or Owner for the owner's turn; {released} counts the held messages Lervo sent."
   },
+  "room.exchangeUnsaved": {
+    "defaultMessage": "{waiting, plural, one {# held message} other {# held messages}} not saved yet · Lost if Lervo stops first",
+    "description": "A room line: Lervo could not write the messages it holds to disk. {waiting} counts them; the next write that succeeds saves them, and a core that stops before it loses them."
+  },
   "room.conversationStarted": {
     "defaultMessage": "{agent} started <link>{title}</link>",
     "description": "A room line: an agent started a conversation of its own for work that belongs apart; the title opens it."

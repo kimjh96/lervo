@@ -42,6 +42,15 @@ describe("the room lines of the agents' exchange", () => {
     );
   });
 
+  it("says when the held messages are not saved yet", () => {
+    expect(words("room_exchange_unsaved", { waiting: 1 })).toBe(
+      "1 held message not saved yet · Lost if Lervo stops first",
+    );
+    expect(words("room_exchange_unsaved", { waiting: 3 })).toBe(
+      "3 held messages not saved yet · Lost if Lervo stops first",
+    );
+  });
+
   it("reads a core's line from before loops as agents that stopped, without the budget", () => {
     expect(words("room_paused", { turns: 48, limit: 48 })).toBe(
       "Agents stopped after 48 turns · Reply to start again",

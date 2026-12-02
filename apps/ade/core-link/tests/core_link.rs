@@ -10,7 +10,7 @@ use lervo_session_core::ports::{
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
-use lervo_session_core::transcript::{Content, Input};
+use lervo_session_core::transcript::{Content, Input, NoticeValue};
 use serde_json::{Map, Value, json};
 
 fn core(program: &str) -> CoreLink {
@@ -1267,4 +1267,38 @@ async fn asks_for_the_background_work_and_the_activity_only_of_a_process_that_ad
         assert_eq!(exits[0]["backgroundTasks"], expected, "{release}");
         let _ = std::fs::remove_file(&reports);
     }
+}
+
+/// A notice's sentence travels as a parameter, which every session host carries. A property beside
+/// the parameters would fail the whole response, and its notice would be lost.
+#[tokio::test]
+async fn carries_a_notice_sentence_as_a_parameter() {
+    let core = core("fake-resident.sh");
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut decoder = core.decoder(&launch);
+    let notice = |decoded: &[Decoded]| match decoded {
+        [
+            Decoded::Conversation(Input::Item {
+                content: Content::LervoNotice { code, parameters },
+                ..
+            }),
+            ..,
+        ] => (code.clone(), parameters.get("sentence").cloned()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        notice(&decoder.output(b"sentence\n").await),
+        (
+            "room_from_a_newer_core".to_owned(),
+            Some(NoticeValue::Text("3 messages wait for Sena.".to_owned()))
+        )
+    );
+    let lost = decoder.output(b"beside\n").await;
+    assert_eq!(notice(&lost), ("core_link_unavailable".to_owned(), None));
+    assert!(lost.contains(&Decoded::Reset { lost: true }), "{lost:?}");
 }

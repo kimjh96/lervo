@@ -3991,6 +3991,42 @@
       "pluralType": "cardinal"
     }
   ],
+  "room.exchangeUnsaved": [
+    {
+      "type": 6,
+      "value": "waiting",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " held message"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " held messages"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": " not saved yet · Lost if Lervo stops first"
+    }
+  ],
   "room.joined": [
     {
       "type": 1,

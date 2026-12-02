@@ -33,6 +33,15 @@
       },
       "createdAtMs": 4
     },
+    {
+      "kind": "item",
+      "content": {
+        "kind": "lervo_notice",
+        "code": "room_from_a_newer_core",
+        "parameters": { "waiting": 3, "sentence": "3 messages wait for Sena." }
+      },
+      "createdAtMs": 5
+    },
     { "kind": "status", "event": "turn_finished" }
   ]
 }

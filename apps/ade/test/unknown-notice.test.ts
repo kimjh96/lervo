@@ -10,13 +10,16 @@ import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesPr
 import { everyMessage } from "./every-message";
 
 const code = "room_from_a_newer_core";
-const notice = (named: string): ConversationItem => ({
+const notice = (
+  named: string,
+  parameters: Record<string, string | number> = {},
+): ConversationItem => ({
   kind: "lervo_notice",
   itemId: "n1",
   createdAtMs: 1,
   state: "complete",
   code: named,
-  parameters: { waiting: 3 },
+  parameters: { waiting: 3, ...parameters },
 });
 const render = (element: ReactElement, opened: readonly string[] = []) =>
   renderToStaticMarkup(
@@ -41,6 +44,34 @@ describe("a notice the interface does not know", () => {
     const opened = render(item(code), ["n1"]);
     expect(opened).toContain('aria-expanded="true"');
     expect(opened).toMatch(new RegExp(`Code: <code[^>]*>${code}</code>`, "u"));
+  });
+
+  it("reads as the core's sentence when it sent one, and still opens to its code", () => {
+    const said = createElement(ConversationItemView, {
+      item: notice(code, { sentence: "3 messages wait for <b>Sena</b>." }),
+    });
+    const closed = render(said);
+    expect(closed).toContain("3 messages wait for &lt;b&gt;Sena&lt;/b&gt;.");
+    expect(closed).not.toContain("cannot show this notice");
+    expect(closed).not.toContain(code);
+    expect(render(said, ["n1"])).toContain(code);
+  });
+
+  it("reads as the app's own sentence when the core's cannot be shown", () => {
+    const broken = createElement(ConversationItemView, {
+      item: notice(code, { sentence: "one\ntwo" }),
+    });
+    expect(render(broken)).toContain("This version of the app cannot show this notice.");
+  });
+
+  it("keeps the app's words for a code it knows, whatever the core's sentence says", () => {
+    const known = render(
+      createElement(ConversationItemView, {
+        item: notice("turn_stopped", { sentence: "Something else." }),
+      }),
+    );
+    expect(known).toContain("You stopped the agent");
+    expect(known).not.toContain("Something else.");
   });
 
   it("takes an object's own property names as unknown codes", () => {
