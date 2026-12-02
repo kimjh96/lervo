@@ -5,7 +5,7 @@ import { CommandFailure } from "../src/command-error-output.js";
 import { type CoreLinkHandlers, CoreLinkServer } from "../src/core-link-server.js";
 import { DECODER_ROOM_WAIT_MS } from "../src/core-link-wait.js";
 import { listHostedProviders } from "../src/hosted-session-adapters.js";
-import type { RoomContext } from "../src/room-router.js";
+import type { RoomContext } from "../src/room-delivery.js";
 
 const workspaceId = "wsp_0123456789abcdef01234567";
 const elioSession = "3f1e2d3c-4b5a-4c6d-8e9f-0a1b2c3d4e5f";
@@ -99,7 +99,7 @@ const open = (id: number, decoderId: string, deliveries = true) => ({
 afterEach(() => vi.useRealTimers());
 
 describe("opening a routed decoder", () => {
-  it("answers once its conversation is known, so a turn that ends at once is routed", async () => {
+  it("answers once its conversation is known, and then a turn's text calls nobody", async () => {
     vi.useFakeTimers();
     let release: (() => void) | undefined;
     const known = new Promise<void>((resolve) => (release = resolve));
@@ -117,9 +117,8 @@ describe("opening a routed decoder", () => {
     // The session host sends the decoder's first request only after the answer.
     core.send({ kind: "decoder.output", id: 2, decoderId: "dec_room", data: turn });
     await vi.advanceTimersByTimeAsync(0);
-    expect(core.answer(2)).toMatchObject({
-      deliveries: [expect.objectContaining({ agentId: "agt_arin", workspaceId })],
-    });
+    expect(core.answer(2)).toMatchObject({ kind: "decoder.decoded" });
+    expect(core.answer(2)).not.toHaveProperty("deliveries");
     vi.useRealTimers();
     await core.end();
   });
@@ -166,11 +165,6 @@ describe("opening a routed decoder", () => {
     release?.();
     await vi.advanceTimersByTimeAsync(0);
     expect(core.answer(2)).toMatchObject({ kind: "decoder.decoded", events: [] });
-    core.send({ kind: "decoder.output", id: 3, decoderId: "dec_room", data: turn });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(core.answer(3)).toMatchObject({
-      deliveries: [expect.objectContaining({ agentId: "agt_arin" })],
-    });
     vi.useRealTimers();
     await core.end();
   });

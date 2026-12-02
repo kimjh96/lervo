@@ -183,15 +183,6 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
-    room_routing_unreadable: {
-      ...base,
-      kind: "room_routing_unreadable",
-      state: "action_required",
-      itemId: "room_routing_unreadable",
-      path: "/home/owner/.config/lervo/room-routing.json.unreadable",
-      ageSeconds: 3600,
-      since: healthNow.toISOString(),
-    },
     work_records_unmoved: {
       ...base,
       kind: "work_records_unmoved",
@@ -200,51 +191,6 @@ describe("attention authority at consequential effects", () => {
       code: "work_move_failed",
       waiting: 2,
       since: healthNow.toISOString(),
-    },
-    room_sends_held: {
-      ...base,
-      kind: "room_sends_held",
-      state: "lervo_debt",
-      itemId: "room_sends_held",
-      reason: "loop",
-      workspaceId: "wsp_b",
-      fromWorkspaceId: "wsp_a",
-      agentId: "agt_a",
-      waiting: 1,
-      holds: 2,
-      since: healthNow.toISOString(),
-    },
-    room_sends_unreadable: {
-      ...base,
-      kind: "room_sends_unreadable",
-      state: "action_required",
-      itemId: "room_sends_unreadable",
-      path: "/home/owner/.config/lervo/room-sends/index.json.unreadable.1",
-      ageSeconds: 3600,
-      since: healthNow.toISOString(),
-    },
-    room_send_undeliverable: {
-      ...base,
-      kind: "room_send_undeliverable",
-      state: "lervo_debt",
-      itemId: "room_send_undeliverable",
-      workspaceId: "wsp_b",
-      agentId: "agt_a",
-      waiting: 1,
-      since: healthNow.toISOString(),
-    },
-    room_exchange_held: {
-      ...base,
-      kind: "room_exchange_held",
-      state: "lervo_debt",
-      itemId: "room_exchange_held_wsp_1",
-      workspaceId: "wsp_1",
-      waiting: 3,
-      since: healthNow.toISOString(),
-      stopped: null,
-      deciders: [],
-      noProductOwner: false,
-      resumedFromInside: [],
     },
     agent_memory_unattributed: {
       ...base,
@@ -425,16 +371,8 @@ describe("attention authority at consequential effects", () => {
     ["held_effect", "capability installer", false],
     // Lervo never deletes a lock in the owner's repository, so removing it is the owner's step.
     ["git_index_lock_stale", "owner", true],
-    // The file set aside is the only record of what the room lost, so only the owner removes it.
-    ["room_routing_unreadable", "owner", true],
-    // Sent work goes out by itself; only a file Lervo could not read is the owner's.
-    ["room_sends_held", "room resident", false],
-    ["room_send_undeliverable", "room resident", false],
-    ["room_sends_unreadable", "owner", true],
     // Each start of the core moves what has not moved yet.
     ["work_records_unmoved", "room resident", false],
-    // Held messages go out as the window slides; none waits on the owner.
-    ["room_exchange_held", "room router", false],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.

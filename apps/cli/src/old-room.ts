@@ -9,15 +9,15 @@ import {
   type OldOwedAnswer,
 } from "@lervo/repository-knowledge";
 
-import { isExchangeCounted, type ExchangeCounted } from "./room-exchange-state.js";
-import { isDelivery, isOwed } from "./room-routing-read.js";
-import type { HeldFor, PendingDelivery } from "./room-routing-state.js";
+import {
+  isCounted,
+  isHeld,
+  isOwed,
+  type OldCountedMessages,
+  type OldHeldMessage,
+} from "./old-room-state.js";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
-
-export interface HeldOldMessage extends PendingDelivery {
-  readonly heldFor: HeldFor;
-}
 
 /** An entry that is malformed, named by what it holds, and its conversation when that is there. */
 export interface MalformedOldRoomEntry {
@@ -28,9 +28,9 @@ export interface MalformedOldRoomEntry {
 export interface OldRoom {
   readonly owed: readonly OldOwedAnswer[];
   readonly malformed: readonly MalformedOldRoomEntry[];
-  readonly held: readonly HeldOldMessage[];
+  readonly held: readonly OldHeldMessage[];
   /** Messages that were only counted: their words were not kept. */
-  readonly counted: readonly ExchangeCounted[];
+  readonly counted: readonly OldCountedMessages[];
 }
 
 const EMPTY: OldRoom = { owed: [], malformed: [], held: [], counted: [] };
@@ -63,9 +63,6 @@ const once = <T>(items: readonly T[], id: (item: T) => string): T[] => [
   ...new Map(items.map((item) => [id(item), item])).values(),
 ];
 
-const isHeld = (value: unknown): value is HeldOldMessage =>
-  isDelivery(value) && value.heldFor !== undefined;
-
 /** Reads the routing state at `path`; a host without one owes nothing. */
 export async function readOldRoom(path: string): Promise<OldRoom> {
   const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
@@ -93,15 +90,15 @@ export async function readOldRoom(path: string): Promise<OldRoom> {
           .map((value) => malformed("owed", value, field(value, "workspaceId"))),
         // A delivery that was not held had gone to its session; only a held one waits here.
         ...deliveries
-          .filter((value) => field(value, "heldFor") !== undefined && !isDelivery(value))
+          .filter((value) => field(value, "heldFor") !== undefined && !isHeld(value))
           .map((value) => malformed("held", value, field(field(value, "heldFor"), "workspaceId"))),
         ...counted
-          .filter((value) => !isExchangeCounted(value))
+          .filter((value) => !isCounted(value))
           .map((value) => malformed("counted", value, field(value, "workspaceId"))),
       ],
       ({ id }) => id,
     ),
     held: deliveries.filter(isHeld),
-    counted: counted.filter(isExchangeCounted),
+    counted: counted.filter(isCounted),
   };
 }

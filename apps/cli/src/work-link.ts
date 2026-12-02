@@ -31,6 +31,12 @@ export interface WorkLinkRoom {
   due(): Promise<readonly RoomDelivery[]>;
   /** The earliest reset time of a usage limit that holds an agent, or null. */
   nextReset(): Promise<string | null>;
+  /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
+  lastWorked(
+    workspaceId: string,
+    agentId: string,
+    sessions: readonly string[],
+  ): Promise<string | null>;
 }
 
 export interface WorkLinkPorts {
@@ -108,7 +114,7 @@ export class WorkLink {
       stopped: false,
       wroteSince: false,
       tasks: 0,
-      turn: { depth: 0, last: null, streaming: null },
+      turn: { last: null, streaming: null },
     };
     this.sessions.set(sessionId, known);
     return known;
@@ -245,6 +251,11 @@ export class WorkLink {
       await this.room.stopped(context);
       this.unsaved.delete(keyOf(context));
     });
+  }
+
+  /** {@link WorkLinkRoom.lastWorked} */
+  lastWorked(...of: Parameters<WorkLinkRoom["lastWorked"]>): Promise<string | null> {
+    return this.room.lastWorked(...of);
   }
 
   /** The session's process ended; a turn it was in was cut off. */

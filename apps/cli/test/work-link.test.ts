@@ -73,6 +73,7 @@ function link(
     },
     reported: async ({ deliveryId }) => deliveryId === "wrk_1",
     due: async () => due,
+    lastWorked: async () => null,
     nextReset: async () => options.resetAt ?? null,
   };
   const timers: { at: number; run: () => void }[] = [];

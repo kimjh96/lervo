@@ -4,16 +4,14 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { OldRoomUnreadableError, readOldRoom, type HeldOldMessage } from "../src/old-room.js";
+import { OldRoomUnreadableError, readOldRoom } from "../src/old-room.js";
+import type { OldHeldMessage } from "../src/old-room-state.js";
 import {
   keepOldRoomMessages,
   oldRoomMessagesFor,
   oldRoomMessagesPath,
   oldRoomMessagesShown,
 } from "../src/old-room-messages.js";
-import { RoomRouter } from "../src/room-router.js";
-import { EMPTY_ROUTING_STATE } from "../src/room-routing-state.js";
-import { RoomRoutingStore } from "../src/room-routing-store.js";
 import { promptOldMessages, promptOldMessagesShown } from "../src/terminal-old-messages.js";
 
 const roots: string[] = [];
@@ -28,7 +26,7 @@ async function directory(): Promise<string> {
 }
 
 const reader = { workspaceId: "wsp_a", agentId: "agt_reader" };
-const held = (id: string, sentAtMs: number, more: Partial<HeldOldMessage["heldFor"]> = {}) =>
+const held = (id: string, sentAtMs: number, more: Partial<OldHeldMessage["heldFor"]> = {}) =>
   ({
     deliveryId: id,
     depth: 1,
@@ -45,8 +43,8 @@ const held = (id: string, sentAtMs: number, more: Partial<HeldOldMessage["heldFo
       ...reader,
       ...more,
     },
-  }) as HeldOldMessage;
-const keep = (path: string, messages: HeldOldMessage[]) =>
+  }) as OldHeldMessage;
+const keep = (path: string, messages: OldHeldMessage[]) =>
   keepOldRoomMessages(path, { held: messages, counted: [] });
 const said = async (_session: string, digest: string) => `words of ${digest}`;
 
@@ -152,29 +150,6 @@ describe("messages that were held (ADR-0700)", () => {
 });
 
 describe("a room with work records (ADR-0700)", () => {
-  const routing = (...deliveries: HeldOldMessage[]) =>
-    new RoomRoutingStore(
-      () => 10,
-      { update: async () => ({ ...EMPTY_ROUTING_STATE, deliveries }) },
-      () => undefined,
-      () => false,
-    );
-  const router = async (quiet: boolean) => {
-    const store = routing(held("a", 1));
-    await store.sync();
-    const made = new RoomRouter(() => 25 * 60_000, undefined, undefined, undefined, store, {
-      readHeld: said,
-    });
-    if (quiet) made.textCallsNobody();
-    await made.restoreHeld();
-    return made.releaseDue();
-  };
-
-  it("starts no turn with a message the old rules held", async () => {
-    expect((await router(false)).length).toBeGreaterThan(0);
-    expect(await router(true)).toEqual([]);
-  });
-
   it("shows them in the prompt of their reader's session, and says when it cannot", async () => {
     const config = await directory();
     const environment = { LERVO_USER_STATE_DIRECTORY: config };

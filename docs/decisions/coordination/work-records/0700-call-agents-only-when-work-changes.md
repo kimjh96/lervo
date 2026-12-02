@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-02
 Replaces, once accepted: [ADR-0696](../conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md), [ADR-0697](../conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md)
-Amends, once accepted: [ADR-0563](../../foundation/0563-keep-the-plan-in-a-ledger-lervo-owns-and-check-it-at-every-stop.md), ADR-0693 (commitments), ADR-0695 (cleanup), ADR-0698 (send limits), [Lervo ADE rooms](../../../specifications/execution/product-surfaces/ade-rooms.md) "Routing" and "Bounds"
+Amends, once accepted: [ADR-0563](../../foundation/0563-keep-the-plan-in-a-ledger-lervo-owns-and-check-it-at-every-stop.md), ADR-0693 (commitments), ADR-0695 (cleanup), ADR-0698 (send limits; sent work becomes a record in the other conversation), [ADR-0648](../conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) (the agent's own result attests its note), [Lervo ADE rooms](../../../specifications/execution/product-surfaces/ade-rooms.md) "Routing" and "Bounds"
 
 ## Context
 
@@ -131,3 +131,5 @@ Sizes are in [work records](../../../specifications/knowledge/work-records.md#si
 - A request written only as text reaches nobody until its reader works again. This changes what "agents mention each other directly" means: they still assign directly, but a name alone calls nobody.
 - Lervo no longer notices that CI failed or a pull request merged.
 - An agent that forgets to say a short answer is done costs one more turn. The tests measure how often.
+- An agent's own note of a conversation is kept after it gave a result, not after each message it was sent.
+- The owner's message reaches the agents it names while the app can ask the core. When it cannot, the lead gets it alone; the core no longer gives it to the others afterward.

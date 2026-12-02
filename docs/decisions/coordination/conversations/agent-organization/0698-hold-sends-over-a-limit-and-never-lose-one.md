@@ -110,7 +110,7 @@ The core can give the session host a delivery only in the answer to a decoder re
 
 ## Details
 
-[Sent work](../../../../specifications/execution/product-surfaces/ade-rooms/sent-work.md) holds the state, events, privacy, and failure meaning, and what happens in an upgrade or a rollback.
+A page of [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) on sent work, removed with it, held the state, events, privacy, and failure meaning, and what happens in an upgrade or a rollback.
 
 ## Not changed here
 

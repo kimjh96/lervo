@@ -47,9 +47,9 @@ export async function subConversationLines(
     const title =
       record === null ? parent.workspaceId : await titleOf(record.workspaceId, record.branch, live);
     lines.push(
-      `This is a sub-conversation of "${title}" (${parent.workspaceId}), which ${starterName} started for this work. Mention @${starterName} to report: your message goes up to that conversation, and the answer comes back here. Report when the work is done or blocked, not at every step.` +
+      `This is a sub-conversation of "${title}" (${parent.workspaceId}), which ${starterName} started for this work. Your result goes to ${starterName} there with \`lervo work done\`, and a question with \`lervo work ask\`; the answer comes back here. Do that when the work is done or blocked, not at every step.` +
         (self.agentId === context.agentId
-          ? " When the work is done and landed, report, then run `lervo workspace done`, and Lervo closes this conversation."
+          ? " When the work is done and landed, give its result, then run `lervo workspace done`, and Lervo closes this conversation."
           : ""),
     );
   }
@@ -67,7 +67,7 @@ export async function subConversationLines(
       ...(open.length === 0
         ? []
         : [
-            "Work on the topic of an open sub-conversation goes there with `lervo workspace send`, never to a new one. Open sub-conversations of this one:",
+            "Work on the topic of an open sub-conversation is given to its lead there with `lervo work assign --in <conversation ID>`, never in a new one. Open sub-conversations of this one:",
             ...open,
           ]),
     ].join("\n"),

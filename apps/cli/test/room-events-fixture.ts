@@ -1,11 +1,6 @@
-// Room records (Lervo ADE rooms, "State, events, privacy, and failure meaning"): who joined, who
-// mentioned whom, which delivery reached its session, when a loop stopped an exchange, and which
-// deliveries the exchange budget held and released, by identifiers, counts, and times only, never
-// message text. They need event schema 15, and the held and released records need 21. A
-// repository whose writer selects less records none of the records it cannot take, and recording
-// never fails the room.
+// The room records Lervo wrote before work records (ADR-0700), as tests of what reads them need them.
 import { agentCommitmentEventSchemaVersion, roomEventSchemaVersion } from "@lervo/event-contract";
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import type { ProjectStorage } from "@lervo/project-storage";
 import {
   roomMentionRecordedEventId,
   type RoomExchangeHeldEventPayload,
@@ -17,7 +12,7 @@ import {
   type RoomParticipantJoinedEventPayload,
 } from "@lervo/schemas";
 
-import { sha256 } from "./hosted-session-events.js";
+import { sha256 } from "../src/hosted-session-events.js";
 
 export type RoomEvent =
   | {
@@ -30,8 +25,6 @@ export type RoomEvent =
   | { readonly type: "room.exchange.paused"; readonly payload: RoomExchangePausedEventPayload }
   | { readonly type: "room.exchange.held"; readonly payload: RoomExchangeHeldEventPayload }
   | { readonly type: "room.exchange.released"; readonly payload: RoomExchangeReleasedEventPayload };
-
-export type RoomEventOutcome = "recorded" | "inactive" | "unavailable";
 
 const POLICY_VERSION = sha256("lervo.room-events.v1");
 
@@ -105,25 +98,4 @@ export function appendRoomEvents(
     );
   }
   return "recorded";
-}
-
-/**
- * Records `events` in the repository at `repositoryRoot`. It never throws: a store that cannot
- * take them answers `unavailable`, and the room goes on as it would without records.
- */
-export async function recordRoomEvents(
-  repositoryRoot: string,
-  events: readonly RoomEvent[],
-): Promise<RoomEventOutcome> {
-  if (events.length === 0) return "recorded";
-  try {
-    const storage = await openProjectStorage(repositoryRoot);
-    try {
-      return appendRoomEvents(storage, events);
-    } finally {
-      await storage.close();
-    }
-  } catch {
-    return "unavailable";
-  }
 }

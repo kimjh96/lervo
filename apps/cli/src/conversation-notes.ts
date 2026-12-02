@@ -1,29 +1,31 @@
-// An agent's own note after a turn another agent's mention delivered to it (Lervo ADE rooms,
-// "Memory from conversation"; ADR-0648): what it committed to, learned, or decided, in its own
-// words from the last message it published, attested by the delivery's receipt. The note is
-// written off the turn's answer path, bounded in time, never more than one per delivered turn,
-// and a failure writes nothing and changes nothing else.
+// An agent's own note after it gave the result of its work (Lervo ADE rooms, "Memory from
+// conversation"; ADR-0648, ADR-0700): what it learned or decided, in its own words from the last
+// message of that turn, attested by the change of the record that holds the result. The note is
+// written off the turn's answer path and bounded in time, and a failure writes nothing.
 import { conversationNoteSubject } from "@lervo/agent-organization";
-import { coordinationEventSchemaVersion } from "@lervo/event-contract";
-import { openProjectStorage } from "@lervo/project-storage";
+import { listAgents } from "@lervo/agent-workforce";
+import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import type { WorkChange } from "@lervo/repository-knowledge";
 
-import { promoteAgentContext } from "./agent-context-promotion.js";
+import { contextProjection, promoteAgentContext } from "./agent-context-promotion.js";
 import { clipAtWord, ownWords } from "./conversation-note-text.js";
 
 /** How long a note lasts. */
 const NOTE_DAYS = 30;
 /** How long a note may take before the room stops waiting for it. */
 const NOTE_DEADLINE_MS = 10_000;
+/** The changes read to find the result, newest first; it is the turn's own, so among the newest. */
+const READ_CHANGES = 500;
 
-/** What the room knows when a delivered turn ends. */
+/** What the core knows when a turn that gave a result ends. */
 export interface ConversationNote {
   readonly repositoryRoot: string;
-  /** The agent the mention was delivered to, whose note this is. */
+  /** The agent that gave the result, whose note this is. */
   readonly agentId: string;
   readonly workspaceId: string;
-  readonly mentionId: string;
-  /** The receipt's event: the delivery's `room.mention.delivered`. */
-  readonly receiptEventId: string;
+  /** The work the result is of. */
+  readonly itemId: string;
   /** The last message the agent published in the turn. */
   readonly text: string;
 }
@@ -55,9 +57,29 @@ function within<T>(work: Promise<T>, deadlineMs: number): Promise<T> {
   });
 }
 
+/** The newest change in which the agent gave this work's result. */
+function resultChange(storage: ProjectStorage, note: ConversationNote) {
+  const { events } = storage;
+  const types = ["plan.work.changed"];
+  const newest = events.listNewestFirst?.({ types, limit: READ_CHANGES }) ?? [];
+  return newest.find(({ payload }) => {
+    const { record, by } = payload as unknown as WorkChange;
+    return (
+      record.itemId === note.itemId &&
+      record.result !== null &&
+      [by, record.worker].every(
+        (party) =>
+          party.kind === "agent" &&
+          party.agentId === note.agentId &&
+          party.workspaceId === note.workspaceId,
+      )
+    );
+  });
+}
+
 /**
- * Records the note, or nothing below event schema 16. It never throws: a note its receipt cannot
- * attest yet, a busy store, or the deadline answers `unavailable`.
+ * Records the note, or nothing where work records are not active. It never throws: no result that
+ * attests it, a busy store, or the deadline answers `unavailable`.
  */
 export async function writeConversationNote(
   note: ConversationNote,
@@ -66,30 +88,36 @@ export async function writeConversationNote(
   const summary = noteSummary(note.text);
   if (summary.length === 0) return "empty";
   try {
+    const subjectKey = conversationNoteSubject(note.workspaceId, note.itemId);
     const storage = await openProjectStorage(note.repositoryRoot);
-    let writable: number;
-    let contentHash: string | undefined;
+    let result: ReturnType<typeof resultChange>;
+    let earlier: string | undefined;
     try {
-      writable = storage.writableEventSchemaVersion ?? 1;
-      contentHash = storage.events.get(note.receiptEventId)?.eventHash;
+      if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
+        return "inactive";
+      result = resultChange(storage, note);
+      const agents = await listAgents(note.repositoryRoot);
+      earlier = contextProjection(storage, agents, note.agentId).entries.find(
+        (entry) => entry.status === "active" && entry.subjectKey === subjectKey,
+      )?.contextEntryId;
     } finally {
       await storage.close();
     }
-    if (writable < coordinationEventSchemaVersion) return "inactive";
-    if (contentHash === undefined) return "unavailable";
+    if (result === undefined) return "unavailable";
     await within(
       promoteAgentContext(note.repositoryRoot, {
         agentId: note.agentId,
         layer: "work",
         memoryKind: "conversation_note",
-        subjectKey: conversationNoteSubject(note.workspaceId, note.mentionId),
+        subjectKey,
         retrievalTerms: ["conversation note"],
         confidence: "medium",
         sensitivity: "internal",
-        source: { kind: "event", sourceId: note.receiptEventId, contentHash },
-        reviewEventId: note.receiptEventId,
+        source: { kind: "event", sourceId: result.eventId, contentHash: result.eventHash },
+        reviewEventId: result.eventId,
         summary,
         expiresAt: new Date(now.getTime() + NOTE_DAYS * 86_400_000).toISOString(),
+        ...(earlier === undefined ? {} : { supersedes: earlier }),
         now,
       }),
       NOTE_DEADLINE_MS,

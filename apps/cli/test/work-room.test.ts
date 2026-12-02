@@ -15,6 +15,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
+import { readEnvelope } from "../src/room-envelope.js";
 import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 
 const at = "2026-12-02T10:00:00.000Z";
@@ -61,6 +62,11 @@ class Host {
   broken = false;
   readonly reported = new Set<string>();
   readonly providers = new Map<string, string>();
+  /** Every session of the agents that have several. */
+  readonly agentSessions = new Map<string, readonly string[]>();
+  /** The first turn of a conversation an agent started, until its session opens. */
+  readonly notes: string[][] = [];
+  readonly openings = new Map<string, string>();
   private next = 1;
   room = this.start();
 
@@ -78,15 +84,29 @@ class Host {
         return this.ledger;
       },
       unreadable: (root) => this.reported.add(root),
-      move: async (_root, decide) => {
+      move: async (_root, decide, digest = null) => {
         const move = decide(this.ledger);
-        if (move.ok) this.ledger = foldWorkLedger(move.events, this.ledger);
+        if (!move.ok) return move;
+        // As the store does: a call that was recorded names the session that took it.
+        const events = move.events.map((event) =>
+          event.type === "plan.work.called"
+            ? { ...event, payload: { ...event.payload, providerSessionDigest: digest } }
+            : event,
+        );
+        this.ledger = foldWorkLedger(events, this.ledger);
         return move;
       },
-      contextOf: async () => context("yuna"),
+      contextOf: async (workspaceId) => ({
+        ...context("yuna"),
+        workspaceId,
+        agentSessions: this.agentSessions,
+      }),
+      opening: async (workspaceId, agentId) =>
+        this.openings.get(`${workspaceId}/${agentId}`) ?? null,
       runs: (sessionId) => this.running.has(sessionId),
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
       lastMessage: async (sessionId) => `(read back) ${sessionId}`,
+      note: (_root, { agentId }, itemId, text) => this.notes.push([agentId, itemId, text]),
       newItemId: () => id(this.next++),
       sessionDigest: async (sessionId) => {
         const provider = this.providers.get(sessionId) ?? "claude";
@@ -559,5 +579,115 @@ describe("calls that do not arrive (ADR-0700)", () => {
     other.host.restart();
     expect(await other.host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
     expect(other.host.ledger.records.get(other.work)).toMatchObject({ again: false });
+  });
+});
+
+describe("the note of a result (ADR-0700)", () => {
+  it("is the last message of the turn that gave it, and of no other turn", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const work = host.assign("yuna", "juno", [...host.ledger.records.keys()][0]!);
+    const [turn] = await host.end("yuna");
+    await host.deliver([turn!]);
+    await host.end("juno", "I could not finish.");
+    expect(host.notes).toEqual([]);
+    await host.deliver(await host.room.due());
+    host.done("juno", work);
+    const back = await host.end("juno", "The store keeps every event.");
+    expect(host.notes).toEqual([["agt_juno", work, "The store keeps every event."]]);
+    await host.deliver(back);
+    await host.end("yuna", "Good.");
+    expect(host.notes).toHaveLength(1);
+  });
+});
+
+describe("which session a call goes to (ADR-0700)", () => {
+  async function twoSessions() {
+    const host = new Host();
+    host.agentSessions.set("agt_juno", ["older", session("juno")]);
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    return { host, root };
+  }
+
+  it("is the one that worked last, not the one prepared last, also after a restart", async () => {
+    const { host, root } = await twoSessions();
+    await host.room.ownerWrote(context("juno"), "older", false);
+    await host.room.ended(context("juno"), "older", {
+      end: { kind: "normal" },
+      text: null,
+      background: false,
+    });
+    host.restart();
+    const item = [...host.ledger.records.values()].find(
+      ({ worker }) => worker.agentId === "agt_juno",
+    )!.itemId;
+    host.apply(
+      finishWork(host.ledger, {
+        itemId: item,
+        by: agent("juno"),
+        turnItemId: item,
+        result: { commit: null, branch: null, verdict: null, messageDigest: null },
+        now: at,
+      }),
+    );
+    host.assign("yuna", "juno", root);
+    const turns = await host.end("yuna");
+    expect(turns.map(({ sessionId }) => sessionId)).toEqual(["older"]);
+    expect(await host.room.lastWorked("wsp_room", "agt_juno", ["older", session("juno")])).toBe(
+      "older",
+    );
+  });
+
+  it("is none while any session of the agent runs", async () => {
+    const { host, root } = await twoSessions();
+    host.running.add("older");
+    host.assign("yuna", "juno", root);
+    expect(await host.end("yuna")).toEqual([]);
+    host.running.delete("older");
+    expect(of(await host.room.due())).toEqual(["juno"]);
+  });
+});
+
+describe("work in another conversation (ADR-0700)", () => {
+  function assignThere(host: Host, root: string): string {
+    const move = host.apply(
+      assignWork(host.ledger, {
+        itemId: id(77),
+        by: agent("yuna"),
+        to: { kind: "agent", agentId: "agt_juno", workspaceId: "wsp_new" },
+        turnItemId: root,
+        title: "Port it",
+        doneWhen: "it is ported",
+        after: [],
+        now: at,
+      }),
+    );
+    if (!move.ok) throw new Error(move.code);
+    return move.itemId;
+  }
+
+  it("says where it came from, as the transcript reads it back", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    assignThere(host, [...host.ledger.records.keys()][0]!);
+    const [turn] = await host.end("yuna", "Please port it.");
+    expect(turn).toMatchObject({ workspaceId: "wsp_new", agentId: "agt_juno" });
+    expect(readEnvelope(turn!.text)).toEqual({
+      from: "Yuna",
+      message: "Please port it.",
+      origin: { workspaceId: "wsp_room" },
+    });
+  });
+
+  it("opens a conversation that was started for it with what its starter wrote", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    host.openings.set("wsp_new/agt_juno", "Port the verifier to the new store.");
+    assignThere(host, [...host.ledger.records.keys()][0]!);
+    const [turn] = await host.end("yuna", "I started a conversation.");
+    expect(turn).toMatchObject({ workspaceId: "wsp_new", sessionId: null });
+    expect(turn!.text).toContain("Port the verifier to the new store.");
+    expect(turn!.text).not.toContain("I started a conversation.");
   });
 });

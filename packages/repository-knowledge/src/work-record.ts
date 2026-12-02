@@ -156,7 +156,10 @@ export interface WorkLedger {
   readonly records: ReadonlyMap<string, WorkRecord>;
   /** The latest revision of each record that reached its session. */
   readonly called: ReadonlyMap<string, number>;
-  /** The last call each session took, by the digest of its provider session: what its turn is for. */
+  /**
+   * The last call each session took, by the digest of its provider session: what its turn is for.
+   * The session that took one last is the last.
+   */
   readonly sessions: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
   readonly undelivered: ReadonlyMap<string, WorkUndelivered>;
   /** Who made each record's last change. */
@@ -214,7 +217,10 @@ export function foldWorkLedger(
     if (event.type === "plan.work.called") {
       const { itemId, revision, providerSessionDigest } = event.payload;
       if (revision > (called.get(itemId) ?? 0)) called.set(itemId, revision);
-      if (providerSessionDigest) sessions.set(providerSessionDigest, { itemId, revision });
+      if (providerSessionDigest) {
+        sessions.delete(providerSessionDigest);
+        sessions.set(providerSessionDigest, { itemId, revision });
+      }
       if ((undelivered.get(itemId)?.revision ?? 0) <= revision) undelivered.delete(itemId);
       continue;
     }

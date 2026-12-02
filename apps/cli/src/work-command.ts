@@ -51,7 +51,11 @@ const ITEM_ID = /^pli_[a-f0-9]{24}$/u;
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 /** The longest `--title` and `--done-when` an event holds. */
-const MAXIMUM_LINE = 240;
+export const MAXIMUM_WORK_LINE = 240;
+
+/** Whether an event holds it as a title or as when the work is finished. */
+export const isWorkLine = (text: string): boolean =>
+  text !== "" && text.length <= MAXIMUM_WORK_LINE && !/[\r\n]/u.test(text);
 /** How often a change starts over because the record changed while Git was asked. */
 const ATTEMPTS = 5;
 
@@ -109,8 +113,8 @@ function itemOf(context: Context, ledger: WorkLedger): string {
 
 function lineOf(value: string | undefined, option: string): string {
   const text = value?.trim() ?? "";
-  if (text === "" || text.length > MAXIMUM_LINE || /[\r\n]/u.test(text))
-    throw new WorkUsageError(`${option} is one line of 1 to ${MAXIMUM_LINE} characters.`);
+  if (!isWorkLine(text))
+    throw new WorkUsageError(`${option} is one line of 1 to ${MAXIMUM_WORK_LINE} characters.`);
   return text;
 }
 

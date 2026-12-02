@@ -17,12 +17,12 @@ import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
 import { PUSHED_AT_ONCE, TurnPushLink } from "./core-link-turn-push.js";
-import { DECODER_ROOM_WAIT_MS, ROOM_RESTORE_WAIT_MS, within } from "./core-link-wait.js";
+import { DECODER_ROOM_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { CoreLinkWork } from "./core-link-work.js";
 import { coreLinkRooms } from "./core-link-rooms.js";
-import { type RoomLink, type RoomOutput, roomReads } from "./room-link.js";
+import { type RoomLink, roomReads } from "./room-link.js";
 import { roomTranscriptContent } from "./room-transcript-content.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
 
@@ -67,16 +67,12 @@ export class CoreLinkServer {
     this.changes = new ListChangeLink(handlers.watchListChanges, write);
     this.work = new CoreLinkWork(handlers.workLink, (task) => this.wait(task));
     this.turns = new TurnPushLink(this.work.watchTurns(), write);
-    this.rooms = coreLinkRooms(handlers, (task) => this.wait(task));
+    this.rooms = coreLinkRooms(handlers, this.work, (task) => this.wait(task));
   }
 
   /** Serves until the input ends or a malformed line arrives, then lets running commands finish. */
   async serve(input: AsyncIterable<Uint8Array | string>): Promise<CoreLinkEnd> {
     let end: CoreLinkEnd = "input_closed";
-    // What the process before this one left is read before the first request, so a turn that
-    // ends at once finds the answer it owes. The wait is bounded: a file that cannot be read
-    // never holds the link, and the room then starts from nothing, as it did before.
-    await within(this.rooms.restored, ROOM_RESTORE_WAIT_MS);
     for await (const line of lines(input)) {
       if (line === null || !this.receive(line)) {
         end = "message_invalid";
@@ -156,9 +152,7 @@ export class CoreLinkServer {
       this.respond(request.id, answer.run);
       return;
     }
-    // A joined agent's session is one more place its conversation's mentions reach.
     const joins = request.command === "room.join";
-    if (joins) this.rooms.joining(arguments_);
     this.track(request.id, async () => {
       const started = await answer.run();
       if (joins) this.rooms.joined();
@@ -356,11 +350,8 @@ export class CoreLinkServer {
       return;
     }
     const output = decoder.output(Buffer.from(request.data as string, "base64"));
-    // What the provider repeated proves which deliveries reached it, before the room goes on.
-    if (reportsReceipts(decoder)) {
-      const texts = decoder.takeReceived();
-      this.rooms.received(this.decoders.sessionOf(decoderId), texts);
-    }
+    // Nothing waits on what the provider repeats, and an unread list would only grow.
+    if (reportsReceipts(decoder)) decoder.takeReceived();
     const background = this.decoders.takeBackground(decoderId);
     const activity = this.decoders.takeActivity(decoderId);
     const session = this.decoders.sessionOf(decoderId);
@@ -368,17 +359,17 @@ export class CoreLinkServer {
     const routed = this.rooms.output(decoderId, session, output);
     const replies = answersQuestions(decoder) ? decoder.takeReplies() : new Uint8Array();
     const input = replies.length === 0 ? undefined : Buffer.from(replies).toString("base64");
-    const answer = (room: RoomOutput, turns: readonly RoomDelivery[] = []) =>
-      this.decoded(request.id, [...this.work.lines(session), ...room.events], {
+    const answer = (turns: readonly RoomDelivery[]) =>
+      this.decoded(request.id, [...this.work.lines(session), ...routed.events], {
         input,
-        deliveries: [...(room.deliveries ?? []), ...turns].slice(0, PUSHED_AT_ONCE),
+        deliveries: [...routed.deliveries, ...turns].slice(0, PUSHED_AT_ONCE),
         background,
         activity,
       });
-    // The end of a delivered turn is answered once its claim is written. The session host
+    // The end of a turn is answered once what it does to the records is written. The session host
     // sends a decoder's next request only after this answer, so the decoder's order holds.
-    if (routed.settled === undefined && due === null) answer(routed);
-    else this.wait(CoreLinkWork.answered(routed, output, due).then((both) => answer(...both)));
+    if (due === null) answer([]);
+    else this.wait(due.catch(() => []).then(answer));
     // Usage leaves the decoder after the events are answered: to the queue for a named session,
     // and held, bounded, for one the session host has not named yet.
     if (!reportsUsage(decoder)) return;

@@ -12,7 +12,7 @@ import { CommandFailure } from "./command-error-output.js";
 import { type WatchTurns } from "./core-link-turn-push.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
-import type { RoomOutput } from "./room-link-ports.js";
+import type { LastWorked } from "./room-link.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import type { WorkLink, WorkNotice } from "./work-link.js";
 
@@ -100,15 +100,6 @@ export class CoreLinkWork {
     return null;
   }
 
-  /** The room's answer and the turns that ride it; what cannot be read carries none. */
-  static async answered(
-    routed: RoomOutput,
-    output: readonly HostedDecodedEvent[],
-    due: WorkDue,
-  ): Promise<readonly [RoomOutput, readonly RoomDelivery[]]> {
-    return Promise.all([
-      routed.settled?.catch(() => ({ events: output })) ?? routed,
-      due?.catch(() => []) ?? [],
-    ]);
-  }
+  /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
+  readonly lastWorked: LastWorked = async (...of) => (await this.link?.lastWorked(...of)) ?? null;
 }

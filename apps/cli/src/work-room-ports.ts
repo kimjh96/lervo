@@ -14,6 +14,7 @@ import {
   resolveRegisteredRepository,
 } from "@lervo/repository-registry";
 
+import { writeConversationNote } from "./conversation-notes.js";
 import {
   hostedLaunchRecordsPath,
   latestHostedLaunchOfSession,
@@ -22,6 +23,7 @@ import {
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { loadRoomContext } from "./room-context.js";
 import type { RoomContext } from "./room-delivery.js";
+import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
@@ -134,6 +136,8 @@ export function workRoomPorts(
     },
     unreadable,
     contextOf,
+    opening: async (workspaceId, agentId) =>
+      (await pendingStart(pendingStartsPath(), workspaceId, agentId))?.text ?? null,
     runs,
     changedFiles: async (sessionId, sinceMs) => {
       const worktree = await worktreeOf(sessionId).catch(() => null);
@@ -143,6 +147,8 @@ export function workRoomPorts(
       const transcript = await sessionTranscript(sessionId).catch(() => null);
       return transcript === null ? null : lastAgentMessage(transcript).catch(() => null);
     },
+    note: (repositoryRoot, { agentId, workspaceId }, itemId, text) =>
+      void writeConversationNote({ repositoryRoot, agentId, workspaceId, itemId, text }),
     newItemId: newWorkItemId,
     sessionDigest: async (sessionId) => {
       const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);

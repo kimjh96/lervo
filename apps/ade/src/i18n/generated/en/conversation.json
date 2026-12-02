@@ -3190,12 +3190,6 @@
       "value": "Retired unstarted workspaces"
     }
   ],
-  "lervo.command.workspace.send": [
-    {
-      "type": 0,
-      "value": "Sent work to a teammate's conversation"
-    }
-  ],
   "lervo.command.workspace.start": [
     {
       "type": 0,

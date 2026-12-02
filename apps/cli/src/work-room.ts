@@ -7,6 +7,7 @@ import {
   ownerStopped,
   ownerWrote,
   partyKey,
+  sameParty,
   shownResults,
   type WorkAgent,
   type WorkCall,
@@ -19,7 +20,13 @@ import {
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
-import { callOf, readable, WorkDeliveries, type WorkRoomPorts } from "./work-room-deliveries.js";
+import {
+  callOf,
+  lastWorked,
+  readable,
+  WorkDeliveries,
+  type WorkRoomPorts,
+} from "./work-room-deliveries.js";
 
 export { deliveryIdOf, type WorkRoomPorts } from "./work-room-deliveries.js";
 
@@ -190,7 +197,7 @@ export class WorkRoom {
   private async judge(
     context: RoomContext,
     sessionId: string,
-    { end }: EndedWorkTurn,
+    { end, text }: EndedWorkTurn,
   ): Promise<void> {
     this.waitingEnds.delete(sessionId);
     const root = context.repositoryRoot;
@@ -202,14 +209,29 @@ export class WorkRoom {
       return;
     }
     const changedFiles = await this.ports.changedFiles(sessionId, turn.startedMs);
+    const agent = partyOf(context);
+    if (end.kind === "normal" && text !== null && (await this.gaveResult(root, agent, turn)))
+      this.ports.note(root, agent, turn.itemId, text);
     await this.ports.move(root, (ledger) =>
       endWorkTurn(ledger, {
-        agent: partyOf(context),
+        agent,
         itemId: turn.itemId,
         shown: turn.shown,
         ending: end,
         changedFiles,
       }),
+    );
+  }
+
+  /** Whether the turn's agent gave the result of the work the turn was for. */
+  private async gaveResult(root: string, agent: WorkAgent, { itemId }: Turn): Promise<boolean> {
+    const { records, called } = await this.ports.ledger(root);
+    const record = records.get(itemId);
+    return (
+      record !== undefined &&
+      record.result !== null &&
+      sameParty(record.worker, agent) &&
+      record.revision > (called.get(itemId) ?? 0)
     );
   }
 
@@ -333,6 +355,19 @@ export class WorkRoom {
       }),
       digest,
     );
+  }
+
+  /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
+  lastWorked(
+    workspaceId: string,
+    _agentId: string,
+    sessions: readonly string[],
+  ): Promise<string | null> {
+    return this.inOrder(async () => {
+      const root = (await this.ports.contextOf(workspaceId))?.repositoryRoot;
+      if (root === undefined) return null;
+      return lastWorked(this.ports, await this.ports.ledger(root), sessions);
+    });
   }
 
   /** The earliest reset time of a usage limit that holds an agent and is still to come. */

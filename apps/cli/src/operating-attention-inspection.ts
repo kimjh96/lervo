@@ -28,11 +28,7 @@ import { readCasRetentionAttention } from "./cas-retention-attention.js";
 import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
-import { roomRoutingPath } from "./room-routing-store.js";
-import { readRoomRoutingAttention } from "./room-exchange-attention.js";
 import { readWorkAttention } from "./work-attention.js";
-import { readRoomSendsAttention } from "./room-sends-attention.js";
-import { roomSendsDirectory } from "./room-sends.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
 import {
   conversationCleanupReportPath,
@@ -106,8 +102,6 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       casRetention,
       gitIndexLock,
       cliResidents,
-      roomRouting,
-      roomSends,
       foreignWorktrees,
       skippedGitHooks,
       agentMemoryUnattributed,
@@ -140,8 +134,6 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ]).then((issues) => issues.flat()),
       readStaleGitIndexLock(input.repositoryRoot),
       observeCliResidents(),
-      readRoomRoutingAttention(roomRoutingPath(), observedAt, input.repositoryRoot),
-      readRoomSendsAttention(roomSendsDirectory(), observedAt).catch(() => null),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
@@ -149,7 +141,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
       ),
-      readWorkAttention(storage, observedAt),
+      readWorkAttention(storage, input.repositoryRoot, observedAt),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -199,9 +191,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       heldEffects,
       knowledgeProposals,
       staleGitIndexLock: gitIndexLock,
-      ...roomRouting,
       ...work,
-      roomSends,
       foreignWorktrees,
       skippedGitHooks,
       agentMemoryUnattributed,

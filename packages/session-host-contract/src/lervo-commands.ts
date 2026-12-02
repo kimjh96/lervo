@@ -171,7 +171,6 @@ export const lervoCommandIds = [
   "workspace restore",
   "workspace retire",
   "workspace retire-unstarted",
-  "workspace send",
   "workspace start",
   "workspace sweep acknowledge",
   "workstream current",
