@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
@@ -6,7 +6,14 @@ import { Presence } from "../../../ui/Presence";
 import { StatusRing } from "../../../ui/StatusRing";
 import { AgentMark, useAgentStore } from "../../agents";
 import { elapsedOf } from "../model/elapsed";
-import { type LineAgent, type LineShape, orderedAgents, pinned } from "../model/working-line";
+import {
+  type LineAgent,
+  type LineChip,
+  type LineGroup,
+  type LineShape,
+  orderedAgents,
+  pinned,
+} from "../model/working-line";
 import styles from "./WorkingAgents.module.css";
 
 /** How often the opened list's times move on. */
@@ -15,54 +22,27 @@ const TICK_MS = 30_000;
 const CHIP_MARKS = 3;
 
 /**
- * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). Every
- * shape is laid out once, hidden, and the row shows the first whose width fits the room beside the
- * trailing part; it measures again when the agents or the room change. The chip that holds the
- * agents the row does not name opens every agent's state, in place above the line, so the
- * conversation never moves.
+ * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). The row
+ * never wraps; a narrow row counts only the largest state, by a container query on its width. The
+ * chip that holds the agents the row does not name opens every agent's state, in place above the
+ * line, so the conversation never moves.
  */
 export function WorkingAgents(props: {
-  shapes: readonly LineShape[];
+  shape: LineShape | null;
   agents: readonly LineAgent[];
   trailing?: ReactNode;
 }) {
-  const room = useRef<HTMLSpanElement>(null);
-  const measured = useRef<HTMLSpanElement>(null);
-  const key = props.shapes.map(shapeKey).join("|");
-  const [fit, setFit] = useState({ key, index: 0 });
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const place = room.current;
-    const shapes = measured.current;
-    if (place === null || shapes === null) return;
-    // The observer answers once it starts and again with each change, before the frame paints.
-    const observer = new ResizeObserver(() => {
-      const widths = [...shapes.children].map((shape) => shape.getBoundingClientRect().width);
-      const first = widths.findIndex((width) => width <= place.clientWidth + 0.5);
-      setFit({ key, index: first === -1 ? Math.max(0, widths.length - 1) : first });
-    });
-    observer.observe(place);
-    observer.observe(shapes);
-    return () => observer.disconnect();
-  }, [key]);
-  const shape = props.shapes[fit.key === key ? fit.index : 0];
-  const toggle = () => setOpen((opened) => !opened);
+  const { shape } = props;
   return (
     <div className={styles.place}>
       <div className={styles.row} role="status">
         <span className={styles.dot} aria-hidden="true" />
-        <span ref={room} className={styles.room}>
-          {/* motion: Working status */}
-          {shape === undefined ? null : <Shape shape={shape} open={open} onToggle={toggle} />}
-        </span>
+        {/* motion: Working status */}
+        {shape === null ? null : (
+          <Shape shape={shape} open={open} onToggle={() => setOpen((opened) => !opened)} />
+        )}
         {props.trailing}
-        <span ref={measured} className={styles.measure} aria-hidden="true">
-          {props.shapes.map((candidate) => (
-            <span key={shapeKey(candidate)} className={styles.candidate}>
-              <Shape shape={candidate} open={false} onToggle={toggle} measuring />
-            </span>
-          ))}
-        </span>
       </div>
       <Presence className={styles.above}>
         {open && shape?.kind === "folded" ? <AgentList agents={props.agents} /> : null}
@@ -71,20 +51,7 @@ export function WorkingAgents(props: {
   );
 }
 
-const shapeKey = (shape: LineShape): string =>
-  shape.kind === "alone"
-    ? `a:${shape.agent.activity}`
-    : shape.kind === "named"
-      ? `n:${shape.agents.map((agent) => `${agent.agentId}=${agent.activity}`).join(",")}`
-      : `f:${shape.named.map((agent) => `${agent.agentId}=${agent.activity}`).join(",")};${shape.chip.label}${shape.chip.agents.length};${shape.groups.map((group) => `${group.group}${group.count}`).join(",")};${shape.other}`;
-
-function Shape(props: {
-  shape: LineShape;
-  open: boolean;
-  onToggle: () => void;
-  /** Laid out only to measure, never read or pressed. */
-  measuring?: boolean;
-}) {
+function Shape(props: { shape: LineShape; open: boolean; onToggle: () => void }) {
   const { shape } = props;
   if (shape.kind === "alone")
     return shape.agent.needsYou ? (
@@ -104,44 +71,47 @@ function Shape(props: {
           </span>
         </>
       )}
-      <Chip
-        chip={shape.chip}
-        open={props.open}
-        onToggle={props.onToggle}
-        measuring={props.measuring === true}
+      <Chip chip={shape.chip} open={props.open} onToggle={props.onToggle} />
+      <Groups groups={shape.groups} other={shape.other} form="wide" />
+      <Groups groups={shape.narrow.groups} other={shape.narrow.other} form="narrow" />
+    </>
+  );
+}
+
+/** How many of the chip's agents are in each state, in the wide or the narrow form. */
+function Groups(props: { groups: readonly LineGroup[]; other: number; form: "wide" | "narrow" }) {
+  const parts = [
+    ...props.groups.map((group) => (
+      <FormattedMessage
+        key={group.group}
+        id="conversation.working.group"
+        values={{ count: <b>{group.count}</b>, state: group.group }}
       />
-      {/* motion: Working status */}
-      {shape.groups.length === 0 ? null : (
-        <span className={styles.groups}>
-          {shape.groups.map((group, position) => (
-            <span key={group.group}>
-              {/* motion: Working status */}
-              {position === 0 ? null : (
-                <span className={styles.between}>
-                  <FormattedMessage id="conversation.background.separator" />
-                </span>
-              )}
-              <FormattedMessage
-                id="conversation.working.group"
-                values={{ count: <b>{group.count}</b>, state: group.group }}
-              />
-            </span>
-          ))}
+    )),
+    ...(props.other === 0
+      ? []
+      : [
+          <FormattedMessage
+            key="other"
+            id="conversation.working.other"
+            values={{ count: <b>{props.other}</b> }}
+          />,
+        ]),
+  ];
+  return (
+    <span className={props.form === "wide" ? styles.wide : styles.narrow}>
+      {parts.map((part, position) => (
+        <span key={position}>
           {/* motion: Working status */}
-          {shape.other === 0 ? null : (
-            <span>
-              <span className={styles.between}>
-                <FormattedMessage id="conversation.background.separator" />
-              </span>
-              <FormattedMessage
-                id="conversation.working.other"
-                values={{ count: <b>{shape.other}</b> }}
-              />
+          {position === 0 ? null : (
+            <span className={styles.between}>
+              <FormattedMessage id="conversation.background.separator" />
             </span>
           )}
+          {part}
         </span>
-      )}
-    </>
+      ))}
+    </span>
   );
 }
 
@@ -166,12 +136,7 @@ function Named(props: { agents: readonly LineAgent[] }) {
   ));
 }
 
-function Chip(props: {
-  chip: Extract<LineShape, { kind: "folded" }>["chip"];
-  open: boolean;
-  onToggle: () => void;
-  measuring: boolean;
-}) {
+function Chip(props: { chip: LineChip; open: boolean; onToggle: () => void }) {
   const intl = useIntl();
   const known = useAgentStore((store) => store.agents);
   const marks = props.chip.agents
@@ -181,7 +146,6 @@ function Chip(props: {
   return (
     <button
       type="button"
-      tabIndex={props.measuring ? -1 : undefined}
       className={styles.chip}
       aria-expanded={props.open}
       aria-label={intl.formatMessage({ id: "conversation.working.open" })}
@@ -194,14 +158,7 @@ function Chip(props: {
           <AgentMark key={agent.agentId} agent={agent} size="sm" />
         ))}
       </span>
-      <span>
-        {/* motion: Working status */}
-        {props.chip.label === "more" ? (
-          <FormattedMessage id="conversation.working.chipMore" values={{ count }} />
-        ) : (
-          <FormattedMessage id="conversation.working.chipCount" values={{ count }} />
-        )}
-      </span>
+      <FormattedMessage id="conversation.working.chipCount" values={{ count }} />
       <span className={styles.caret} data-open={props.open ? "true" : undefined} aria-hidden="true">
         <ChevronDownIcon size="sm" />
       </span>

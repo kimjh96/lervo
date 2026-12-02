@@ -735,10 +735,6 @@
     "defaultMessage": "{count}",
     "description": "The chip that holds the agents the working line does not name: how many, before their states."
   },
-  "conversation.working.chipMore": {
-    "defaultMessage": "{count} more",
-    "description": "The chip that holds the agents the working line does not name, when no states fit beside it."
-  },
   "conversation.working.open": {
     "defaultMessage": "Show every agent",
     "description": "Accessible name of the working line's chip, which opens the list of every agent on the line."

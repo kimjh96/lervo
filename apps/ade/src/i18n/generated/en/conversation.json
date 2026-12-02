@@ -1860,16 +1860,6 @@
       "value": "count"
     }
   ],
-  "conversation.working.chipMore": [
-    {
-      "type": 1,
-      "value": "count"
-    },
-    {
-      "type": 0,
-      "value": " more"
-    }
-  ],
   "conversation.working.comma": [
     {
       "type": 0,

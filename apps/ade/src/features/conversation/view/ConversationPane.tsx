@@ -6,7 +6,7 @@ import type { PreparedImage } from "../../../ports";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Waiting } from "../../../ui/Waiting";
 import type { BackgroundLine } from "../model/background-line";
-import { type LineAgent, lineShapes } from "../model/working-line";
+import { type LineAgent, lineShapeOf } from "../model/working-line";
 import { BackgroundWork } from "./BackgroundWork";
 import { WorkingAgents } from "./WorkingAgents";
 import { Presence } from "../../../ui/Presence";
@@ -79,10 +79,10 @@ export function ConversationPane(props: {
   const line = props.line;
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
   const working = line.some((agent) => !agent.needsYou);
-  const shapes = lineShapes(line);
+  const shape = lineShapeOf(line);
   const shownPause = working ? null : (props.paused ?? null);
   const background = props.background ?? null;
-  const lineShown = shapes.length > 0 || (background !== null && shownPause === null);
+  const lineShown = shape !== null || (background !== null && shownPause === null);
   return (
     <div className={styles.pane}>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
@@ -124,15 +124,12 @@ export function ConversationPane(props: {
                       <Presence contentKey={shownPause === null ? "working" : "paused"}>
                         {lineShown ? (
                           <WorkingAgents
-                            shapes={shapes}
+                            shape={shape}
                             agents={line}
                             trailing={
                               <Presence as="span">
                                 {background === null ? null : (
-                                  <BackgroundWork
-                                    line={background}
-                                    afterTurns={shapes.length > 0}
-                                  />
+                                  <BackgroundWork line={background} afterTurns={shape !== null} />
                                 )}
                               </Presence>
                             }

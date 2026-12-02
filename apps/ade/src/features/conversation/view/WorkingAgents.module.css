@@ -1,8 +1,10 @@
 /* The working line's agents: one row at one height at any count. Its parts never wrap; what does
    not fit folds into the chip, which opens every agent's state above the line. */
+/* The row's width decides the narrow form, so the line reads the same in every engine. */
 .place {
   position: relative;
   min-width: 0;
+  container-type: inline-size;
 }
 
 .row {
@@ -19,28 +21,6 @@
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
   white-space: nowrap;
-}
-
-/* The room the shapes share with the trailing part: the shown shape, clipped if nothing fits. */
-.room {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  min-width: 0;
-  overflow: hidden;
-}
-
-/* Every shape laid out once, out of sight, so the row can pick the first that fits. */
-.measure {
-  position: absolute;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.candidate {
-  display: flex;
-  align-items: center;
-  width: max-content;
 }
 
 .between {
@@ -134,13 +114,34 @@
   transform: rotate(180deg);
 }
 
-.groups {
-  flex: none;
+/* The counts give way last: past the row's end they end in an ellipsis, never cut mid-word. */
+.wide,
+.narrow {
+  flex: 0 1 auto;
+  min-width: 0;
   margin-inline-start: var(--space-8);
+  overflow: hidden;
   color: var(--color-text-tertiary);
+  text-overflow: ellipsis;
 }
 
-.groups b {
+.narrow {
+  display: none;
+}
+
+/* A narrow row counts only the largest state (Yuna, 2026-12-02). Mira sets the width. */
+@container (max-width: 520px) {
+  .wide {
+    display: none;
+  }
+
+  .narrow {
+    display: inline;
+  }
+}
+
+.wide b,
+.narrow b {
   color: var(--color-text-secondary);
   font-weight: var(--font-weight-medium);
   font-variant-numeric: tabular-nums;

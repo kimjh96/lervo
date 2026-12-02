@@ -21,13 +21,17 @@ export interface LineAgent {
 /** The chip that holds the agents the line does not name. */
 export interface LineChip {
   readonly agents: readonly LineAgent[];
-  /** "N" before the groups, or "N more" without them. */
-  readonly label: "count" | "more";
   /** One of them waits on the owner, which the chip's amber dot keeps in sight. */
   readonly waiting: boolean;
 }
 
-/** One way to show the line; the view shows the first that fits its width. */
+/** How many of the chip's agents are in one state. */
+export interface LineGroup {
+  readonly group: string;
+  readonly count: number;
+}
+
+/** How the line shows its agents. */
 export type LineShape =
   | { readonly kind: "alone"; readonly agent: LineAgent }
   | { readonly kind: "named"; readonly agents: readonly LineAgent[] }
@@ -35,9 +39,16 @@ export type LineShape =
       readonly kind: "folded";
       readonly named: readonly LineAgent[];
       readonly chip: LineChip;
-      readonly groups: readonly { readonly group: string; readonly count: number }[];
+      /** Up to three states, largest first, and how many agents the rest hold. */
+      readonly groups: readonly LineGroup[];
       readonly other: number;
+      /** The narrow line's form: the largest state alone, and how many agents the rest hold. */
+      readonly narrow: { readonly groups: readonly LineGroup[]; readonly other: number };
     };
+
+/** The most agents the line names, and the most states it counts. */
+const NAMED = 3;
+const GROUPS = 3;
 
 /** How far forward an agent stands: the lead, then those waiting on the owner, then retries. */
 const rank = (agent: LineAgent): number =>
@@ -56,7 +67,7 @@ export function orderedAgents(agents: readonly LineAgent[]): LineAgent[] {
 export const pinned = (agent: LineAgent): boolean => rank(agent) < 3;
 
 /** The states of `agents` that work, largest first, ties in the order they first appear. */
-function groupsOf(agents: readonly LineAgent[]): { group: string; count: number }[] {
+function groupsOf(agents: readonly LineAgent[]): LineGroup[] {
   const counts = new Map<string, number>();
   for (const agent of agents)
     if (!agent.needsYou) counts.set(agent.group, (counts.get(agent.group) ?? 0) + 1);
@@ -66,47 +77,41 @@ function groupsOf(agents: readonly LineAgent[]): { group: string; count: number 
 }
 
 /**
- * Every way to show the line, most telling first (Mira's option B, owner, 2026-12-02). The line is
- * one row at any count, so the view shows the first shape that fits its width:
+ * How the line shows its agents (Mira's option B, owner, 2026-12-02), by count alone, so it never
+ * shifts as words change and reads the same in every engine:
  *
  * - A lead at work alone reads its state alone, as before; three or fewer agents are all named.
- * - Otherwise the pinned agents are named and the rest fold into a chip with their count, followed
- *   by how many are in each state, largest first.
- * - Narrower, the smallest states fold into "N other" while the states shown still count at least
- *   as many agents as "other" does; then the states give way and the chip reads "N more"; and only
- *   then do pinned names fold into the chip, retries first, then those waiting on the owner. The
- *   lead never folds, and a chip that holds an agent waiting on the owner shows the amber dot.
+ * - Otherwise the agents standing forward are named, at most three: the lead, then those waiting
+ *   on the owner, then those retrying. The rest fold into a chip with their count, followed by how
+ *   many are in each state, at most three states, largest first, and "N other" for the rest. A
+ *   chip that holds an agent waiting on the owner shows the amber dot.
+ * - A narrow line shows only the largest state and "N other", by a container query on its width.
  *
  * An agent the shown team does not name stays off the line; when none is named, the lead's state
  * reads alone, and nothing shows without a lead.
  */
-export function lineShapes(agents: readonly LineAgent[]): LineShape[] {
+export function lineShapeOf(agents: readonly LineAgent[]): LineShape | null {
   const rows = orderedAgents(agents);
   const lead = agents.find((agent) => agent.lead);
-  if (rows.length === 0) return lead === undefined ? [] : [{ kind: "alone", agent: lead }];
-  if (rows.length === 1 && rows[0]?.lead === true) return [{ kind: "alone", agent: rows[0] }];
-  const shapes: LineShape[] = rows.length <= 3 ? [{ kind: "named", agents: rows }] : [];
-  const forward = rows.filter(pinned);
-  const least = forward[0]?.lead === true ? 1 : 0;
-  for (let count = forward.length; count >= least; count -= 1) {
-    const named = forward.slice(0, count);
-    const rest = rows.filter((agent) => !named.includes(agent));
-    if (rest.length === 0) continue;
-    const chip = (label: LineChip["label"]): LineChip => ({
-      agents: rest,
-      label,
-      waiting: rest.some((agent) => agent.needsYou),
-    });
-    const groups = groupsOf(rest);
-    for (let shown = groups.length; shown >= 1; shown -= 1) {
-      const kept = groups.slice(0, shown);
-      const other = groups.slice(shown).reduce((total, entry) => total + entry.count, 0);
-      if (kept.reduce((total, entry) => total + entry.count, 0) < other) break;
-      shapes.push({ kind: "folded", named, chip: chip("count"), groups: kept, other });
-    }
-    shapes.push({ kind: "folded", named, chip: chip("more"), groups: [], other: 0 });
-  }
-  return shapes;
+  if (rows.length === 0) return lead === undefined ? null : { kind: "alone", agent: lead };
+  if (rows.length === 1 && rows[0]?.lead === true) return { kind: "alone", agent: rows[0] };
+  if (rows.length <= NAMED) return { kind: "named", agents: rows };
+  const named = rows.filter(pinned).slice(0, NAMED);
+  const rest = rows.filter((agent) => !named.includes(agent));
+  const groups = groupsOf(rest);
+  const counted = (shown: readonly LineGroup[]) =>
+    groups.reduce((total, entry) => total + entry.count, 0) -
+    shown.reduce((total, entry) => total + entry.count, 0);
+  const wide = groups.slice(0, GROUPS);
+  const narrow = groups.slice(0, 1);
+  return {
+    kind: "folded",
+    named,
+    chip: { agents: rest, waiting: rest.some((agent) => agent.needsYou) },
+    groups: wide,
+    other: counted(wide),
+    narrow: { groups: narrow, other: counted(narrow) },
+  };
 }
 
 /** When the turn at the end of `items` started: its latest message from the owner or an agent. */
