@@ -14,7 +14,7 @@ import {
   newTerminalIdentifier,
   TERMINAL_OBSERVATION_POLICY_VERSION,
 } from "./terminal-event-coordinates.js";
-import { queueTerminalOwnerTurn } from "./terminal-instruction-capture.js";
+import { countTerminalText } from "./terminal-instruction-capture.js";
 import {
   prepareTerminalPromptContext,
   type PreparedTerminalPromptContext,
@@ -241,14 +241,13 @@ export async function prepareAndRecordTerminalPrompt({
         observationEventId,
       });
     });
-    // ADR-0467: queue the owner's turn for background semantic capture. A queue failure
-    // loses only this capture; it never blocks or delays the prompt.
+    // A text in a terminal is counted and read for no rule (ADR-0700). A count that cannot be kept
+    // never blocks or delays the prompt.
     await timing.measure("event_commit", () =>
-      queueTerminalOwnerTurn({
+      countTerminalText({
         root,
         provider,
-        providerSessionId: providerSessionId,
-        prompt: prompt,
+        providerSessionId,
         workspaceBinding,
         now: new Date(occurredAt),
       }),

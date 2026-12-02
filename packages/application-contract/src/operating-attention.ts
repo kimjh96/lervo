@@ -195,6 +195,17 @@ export interface CapturedDecisionAttentionItemV1 extends OperatingAttentionItemB
 }
 
 /**
+ * Texts given to sessions in a terminal, of which nothing proves that the owner wrote them (ADR-0700).
+ * None is read for a rule; only their number is kept. It leaves a day after the last one.
+ */
+export interface TerminalTextsUnreadAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "terminal_texts_unread";
+  state: "informational";
+  count: number;
+  since: string;
+}
+
+/**
  * ADR-0467: owner turns are queued on this host, but it has no background-work authority (no
  * active delegation for its provider), so it cannot assess them yet. One item per host. ADR-0561:
  * this is Lervo debt shown with its age, not an owner task.
@@ -397,6 +408,7 @@ export type OperatingAttentionItemV1 =
   | DurableInstructionCandidateAttentionItemV1
   | CapturedDecisionAttentionItemV1
   | InstructionCaptureBlockedAttentionItemV1
+  | TerminalTextsUnreadAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
   | KnowledgeProposalAgedAttentionItemV1

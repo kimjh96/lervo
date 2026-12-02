@@ -33,7 +33,8 @@ export interface WorkForOwnerAttentionItemV1 extends OperatingAttentionItemBaseV
  */
 export interface WorkRecordsUnavailableAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "work_records_unavailable";
-  state: "action_required";
+  /** `lervo_debt` for `inactive`: Lervo upgrades it itself. */
+  state: "action_required" | "lervo_debt";
   /** The repository: an absolute path on this host. */
   path: string;
   /** `inactive`: its event history is not upgraded. `unreadable`: it does not open or read. */

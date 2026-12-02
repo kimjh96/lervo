@@ -19,6 +19,8 @@ export interface WorkArrival {
   /** A turn of the session was running. */
   readonly busy: boolean;
   readonly saidAt: string;
+  /** When the owner pressed Send, as the app says: a wait before it came here can be told. */
+  readonly pressedAt?: string;
   /** The owner's words, kept only until they are known to be with the agent. */
   readonly text: string;
   /** Nobody knows whether the agent got it; the owner is shown it until they write there again. */
@@ -94,6 +96,12 @@ export class WorkArrivals {
       return others;
     });
     return itemId;
+  }
+
+  /** The words of a kept message; null when there is none. */
+  async textOf(itemId: string): Promise<string | null> {
+    await this.last;
+    return (await this.read()).find((arrival) => arrival.itemId === itemId)?.text ?? null;
   }
 
   /** It is recorded and with its agent. */

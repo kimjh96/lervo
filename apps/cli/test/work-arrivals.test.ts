@@ -136,6 +136,14 @@ class Host {
     );
     return (await left).map(({ text, unsure }) => (unsure ? `${text} (unsure)` : text));
   }
+  async pressed(): Promise<(string | undefined)[]> {
+    const { left } = new WorkArrivals(
+      this.path,
+      () => "",
+      () => undefined,
+    );
+    return (await left).map(({ pressedAt }) => pressedAt);
+  }
   get records() {
     return [...this.ledger.records.values()];
   }
@@ -397,6 +405,19 @@ describe("the number of a message (ADR-0700)", () => {
     expect(await host.kept()).toEqual(["one"]);
     expect(await report(watch, "a", "written")).toBe(true);
     expect(await host.kept()).toEqual([]);
+  });
+
+  it("finds the whole message, and when the owner pressed Send, while it is kept", async () => {
+    const { host, link, watch } = await started();
+    const long = "words ".repeat(1_000);
+    await link.sent("s1", undefined, true, long, number("a"), Date.parse("2026-12-02T12:00:00Z"));
+    await link.settled();
+    expect(await link.message(number("a"))).toBe(long);
+    expect(await link.message(number("b"))).toBeNull();
+    expect(await link.message(`pli_${"a".repeat(24)}`)).toBeNull();
+    expect(await host.pressed()).toEqual(["2026-12-02T12:00:00.000Z"]);
+    await report(watch, "a", "written");
+    expect(await link.message(number("a"))).toBeNull();
   });
 
   it("takes back what a message made that no agent got, and keeps the stop", async () => {

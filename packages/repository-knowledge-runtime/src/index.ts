@@ -176,7 +176,13 @@ export {
 } from "./freshness-review.js";
 export { assertFreshnessEventsWritable } from "./freshness-events.js";
 export {
+  countUnreadTerminalText,
+  readUnreadTerminalTexts,
+  type UnreadTerminalTexts,
+} from "./instruction-capture-terminal.js";
+export {
   enqueueInstructionCapture,
+  removeCaptureOfMessage,
   readPrecedingAgentTurn,
   recordPrecedingAgentTurn,
   listQueuedInstructionCaptures,

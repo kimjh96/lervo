@@ -20,6 +20,8 @@ export interface WatchedSessions {
   readonly unknown: readonly string[];
   /** The app numbers each message of the owner's. */
   readonly messageIds?: boolean;
+  /** The app reads `core.notices`. */
+  readonly notices?: boolean;
 }
 
 export interface TurnWatch {
@@ -58,12 +60,17 @@ export class TurnPushLink {
 
   /** Answers `turns.watch`; the turns that already wait may be written before the answer. */
   watching(request: Readonly<Record<string, unknown>>): object {
-    const { running, unknown, messageIds = false } = request as unknown as WatchedSessions;
+    const {
+      running,
+      unknown,
+      messageIds = false,
+      notices = false,
+    } = request as unknown as WatchedSessions;
     if (this.start === undefined)
       throw new CommandFailure("command_unsupported", "This core starts no turns by itself.");
     this.watch ??= this.start(
       (turns) => this.push(turns),
-      { running, unknown, messageIds },
+      { running, unknown, messageIds, notices },
       (line) => {
         if (!this.stopped) this.write(line);
       },

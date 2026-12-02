@@ -35,6 +35,8 @@ export const turnsWatchRequestSchema = request(
      * without a number is not the owner's. Only for a core that advertises `decoder.message_id`.
      */
     messageIds: { type: "boolean" },
+    /** This session host reads `core.notices`; to another the core never sends one. */
+    notices: { type: "boolean" },
   },
   ["running", "unknown"],
 );

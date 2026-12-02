@@ -31,7 +31,7 @@ vi.mock("../src/terminal-activation-state.js", () => ({
   writeTerminalActivationReceipt: async () => undefined,
 }));
 vi.mock("../src/terminal-instruction-capture.js", () => ({
-  queueTerminalOwnerTurn: async () => false,
+  countTerminalText: async () => undefined,
 }));
 vi.mock("../src/terminal-stage-persistence.js", () => ({
   recordTerminalStageObservation: ports.record,

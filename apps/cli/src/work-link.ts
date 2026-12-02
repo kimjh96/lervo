@@ -154,6 +154,7 @@ export class WorkLink {
     owner: boolean,
     text = "",
     messageId?: string,
+    pressedAtMs?: number,
   ): Promise<void> | null {
     const session = this.of(sessionId);
     this.numbered ||= messageId !== undefined;
@@ -168,7 +169,13 @@ export class WorkLink {
     session.gave(messageId ?? deliveryId ?? null);
     if (owners) {
       const kept = this.messages.keep(
-        { sessionId, busy, saidAt: this.stamp(), text },
+        {
+          sessionId,
+          busy,
+          saidAt: this.stamp(),
+          text,
+          ...(pressedAtMs === undefined ? {} : { pressedAt: new Date(pressedAtMs).toISOString() }),
+        },
         messageId === undefined ? undefined : itemOfMessage(messageId),
       );
       void this.inOrder(async () => this.ownerWrote(await kept)).catch(() => undefined);
@@ -278,6 +285,13 @@ export class WorkLink {
         this.unsaved.delete(sessionId);
       });
     });
+  }
+
+  /** The words of a message that is kept, by its number; null when there is none. */
+  async message(messageId: string): Promise<string | null> {
+    return isMessage(messageId)
+      ? ((await this.ports.arrivals?.textOf(itemOfMessage(messageId))) ?? null)
+      : null;
   }
 
   /** {@link WorkLinkRoom.lastWorked} */

@@ -2,7 +2,7 @@
 import { choiceAnswersSchema } from "./choices.js";
 import { request } from "./core-link-request.js";
 import { sentImagesSchema } from "./image.js";
-import { identifierSchema } from "./primitives.js";
+import { epochMillisecondsSchema, identifierSchema } from "./primitives.js";
 
 /** A message, or the first turn a launch carries. */
 export const textSchema = { type: "string", maxLength: 262144 } as const;
@@ -29,6 +29,8 @@ export const decoderSendRequestSchema = request(
      * `decoder.message_id`.
      */
     messageId: messageIdSchema,
+    /** When the owner pressed Send, for a message with a number: what it waited can be told. */
+    pressedAtMs: epochMillisecondsSchema,
   },
   ["decoderId", "text"],
 );
@@ -49,4 +51,16 @@ export const decoderAnswerRequestSchema = request(
     messageId: messageIdSchema,
   },
   ["decoderId", "requestId", "answers"],
+);
+
+/**
+ * Asks for the whole of a message of the owner's that the core still keeps, as one of which nobody
+ * knows whether its agent got it. Its line carries the beginning only. Answer: `core.result` with
+ * `text`. Only for a core that advertises `message.read`.
+ */
+export const messageReadRequestSchema = request(
+  "MessageReadRequest",
+  "message.read",
+  { messageId: messageIdSchema },
+  ["messageId"],
 );
