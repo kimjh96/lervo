@@ -76,6 +76,8 @@ The commitments, the owed answers, and the records are in three stores, so one t
 
 **One authority.** The old rules end at step 1, because the new release does not contain them. From there only records decide. An old record that has not moved yet waits; nobody acts on it, so it never has two owners.
 
+**Every repository.** When the core starts, before the move, it upgrades the event history of each registered repository that has no work records yet. It uses the local activation of ADR-0470, which makes a backup first and bypasses no blocker. One that cannot be upgraded calls nobody, stops no other, and is in the owner's list with the reason.
+
 **Messages during the move.** The move runs when the core starts, before it delivers anything. Messages that arrive until step 4 ends are kept on disk in the order they came. Then each owner message starts or joins a record (rule 1), and agents' messages are text. Each kept message has an ID, so a stop in the middle neither loses nor repeats one.
 
 **If the move fails,** the kept messages go out and new work goes on as records. The old records stay where they are, the owner's list says what has not moved and why, and the next start tries again.

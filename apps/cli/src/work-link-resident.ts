@@ -11,6 +11,7 @@ import { loadRoomContext } from "./room-context.js";
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { WorkLink, type WorkNotice } from "./work-link.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
+import { raiseRepositoriesAtStart } from "./work-raise.js";
 import { WorkRoom } from "./work-room.js";
 import { newWorkItemId, workRoomPorts } from "./work-room-ports.js";
 
@@ -69,8 +70,12 @@ export function residentWorkLink(
   let link: WorkLink | undefined;
   const runs = (sessionId: string) => link?.runs(sessionId) === true;
   const room = new WorkRoom(workRoomPorts(runs, () => report("work_records_unreadable")));
-  // Before anything is recorded or given out, the old records become records (ADR-0700).
-  void room.first(() => moveOldRecordsAtStart(report));
+  // Before anything is recorded or given out, every repository gets records, and the old ones become
+  // records (ADR-0700).
+  void room.first(async () => {
+    await raiseRepositoriesAtStart(report);
+    await moveOldRecordsAtStart(report);
+  });
   link = new WorkLink(room, loadRoomContext, {
     now: Date.now,
     schedule,

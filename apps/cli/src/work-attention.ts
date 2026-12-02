@@ -15,6 +15,7 @@ import {
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
 
+import { inspectEventWriterStage } from "./event-writer-activation-stage.js";
 import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
 
 export interface UnavailableWorkRecords {
@@ -36,13 +37,19 @@ function codeOf(error: unknown): string {
   return typeof code === "string" && /^[A-Za-z0-9_]{1,64}$/u.test(code) ? code : "read_failed";
 }
 
+/** What holds the upgrade of a repository's history back; `work_inactive` when nothing does. */
+async function notRaised(root: string): Promise<string> {
+  const stage = await inspectEventWriterStage(root);
+  return stage.blockers[0]?.code ?? "work_inactive";
+}
+
 /** Why the records of a repository cannot be used, or null when they can. */
 async function unavailable(root: string): Promise<UnavailableWorkRecords | null> {
   try {
     const storage = await openReadOnlyProjectStorage(root);
     try {
       if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
-        return { path: root, reason: "inactive", code: "work_inactive" };
+        return { path: root, reason: "inactive", code: await notRaised(root) };
       readWorkLedger(storage);
       return null;
     } finally {
@@ -134,7 +141,7 @@ export function workAttentionItems(
     blocking: false,
     instruction:
       reason === "inactive"
-        ? `No agent is called for work in ${path}: its event history is not upgraded yet. Run \`lervo upgrade\` there; it says what holds it back.`
+        ? `No agent is called for work in ${path}: its event history is not upgraded${code === "work_inactive" ? "" : ` (${code})`}. Lervo tries again when it starts; \`lervo upgrade\` there says what holds it back.`
         : `No agent is called for work in ${path}: its records could not be read (${code}). Run \`lervo doctor\` there.`,
   }));
   return [...work, ...repositories, ...(input.workRecordsUnmoved ?? [])];
