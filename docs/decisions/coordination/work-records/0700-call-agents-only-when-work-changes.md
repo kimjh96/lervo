@@ -96,7 +96,7 @@ Nothing is counted.
 
 ### Nothing lost, never two owners
 
-- An agent that is gone is called for nothing and given nothing, until the owner writes to it.
+- An agent that is gone is called for nothing and given nothing. A retired agent stays gone, whoever writes to it. A conversation that was removed and opened again is there again once the owner writes in it.
 - Every change names the revision it was made from; one made from an old copy is refused. Assigning on is one write, so there is never a moment with two workers or none.
 - A conversation with open records cannot be closed by an agent. When the owner removes one, or an agent retires, its records go to their requesters in that same write; if the requester is gone too, to the conversation's lead.
 - Records are events, so a restart loses nothing. A call's ID comes from the record and its revision, so it is delivered once. A turn cut off by a restart follows rule 2.
@@ -133,3 +133,4 @@ Sizes are in [work records](../../../specifications/knowledge/work-records.md#si
 - An agent that forgets to say a short answer is done costs one more turn. The tests measure how often.
 - An agent's own note of a conversation is kept after it gave a result, not after each message it was sent.
 - The owner's message reaches the agents it names while the app can ask the core. When it cannot, the lead gets it alone; the core no longer gives it to the others afterward.
+- Every message has one number, which says whose it is and how it went. It was added after the design passed, because a message that the owner's stop kept from its agent could not be told from one the agent got: the core then took the end of the next turn for the stopped one's, and lost it. No new message is needed for it ([turns the core starts](../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md)).

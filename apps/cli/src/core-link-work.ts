@@ -15,7 +15,7 @@ import type { RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
 import type { LastWorked } from "./room-link.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
-import type { WorkLink, WorkNotice } from "./work-link.js";
+import type { NoticeShown, WorkLink, WorkNotice } from "./work-link.js";
 
 export type WorkDue = Promise<readonly RoomDelivery[]> | null;
 
@@ -26,7 +26,7 @@ export class CoreLinkWork {
   /** Absent, this core keeps no records and starts no turns. */
   private readonly link: WorkLink | undefined;
   /** What each session's conversation is still to be shown. */
-  private readonly notices = new Map<string, { code: WorkNotice; text?: string }[]>();
+  private readonly notices = new Map<string, { code: WorkNotice; shown?: NoticeShown }[]>();
 
   constructor(
     make: CoreLinkHandlers["workLink"],
@@ -45,9 +45,9 @@ export class CoreLinkWork {
     if (sessionId === undefined) return [];
     const notices = this.notices.get(sessionId) ?? [];
     this.notices.delete(sessionId);
-    return notices.map(({ code, text }) => ({
+    return notices.map(({ code, shown }) => ({
       kind: "item",
-      content: { kind: "lervo_notice", code, parameters: text === undefined ? {} : { text } },
+      content: { kind: "lervo_notice", code, parameters: { ...shown } },
       createdAtMs: Date.now(),
     }));
   }
@@ -59,19 +59,21 @@ export class CoreLinkWork {
   }
 
   /**
-   * A turn is written to a session with `give`. The owner's words, the ones no delivery carried and
-   * no agent wrote, go only once they are kept for their record: a core that stops before gives
+   * A turn is written to a session with `give`. The owner's words, which an app numbers and which an
+   * older one sends with no delivery, go only once they are kept for their record: a core that stops before gives
    * nothing, and the app says that they were not sent.
    */
   sent(
     sessionId: string | undefined,
-    deliveryId: string | undefined,
+    { deliveryId, messageId }: { deliveryId?: string | undefined; messageId?: string | undefined },
     text: string,
     give: () => void,
   ): void {
     const owner = deliveryId === undefined && !isDeliveredTurn(text);
     const kept =
-      sessionId === undefined ? null : this.link?.sent(sessionId, deliveryId, owner, text);
+      sessionId === undefined
+        ? null
+        : this.link?.sent(sessionId, deliveryId, owner, text, messageId);
     if (kept === undefined || kept === null) give();
     else this.track(within(kept, KEEP_WAIT_MS).then(give));
   }

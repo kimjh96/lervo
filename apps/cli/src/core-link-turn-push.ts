@@ -18,6 +18,8 @@ export interface TurnReport {
 export interface WatchedSessions {
   readonly running: readonly string[];
   readonly unknown: readonly string[];
+  /** The app numbers each message of the owner's. */
+  readonly messageIds?: boolean;
 }
 
 export interface TurnWatch {
@@ -52,10 +54,14 @@ export class TurnPushLink {
 
   /** Answers `turns.watch`; the turns that already wait may be written before the answer. */
   watching(request: Readonly<Record<string, unknown>>): object {
-    const { running, unknown } = request as unknown as WatchedSessions;
+    const { running, unknown, messageIds = false } = request as unknown as WatchedSessions;
     if (this.start === undefined)
       throw new CommandFailure("command_unsupported", "This core starts no turns by itself.");
-    this.watch ??= this.start((turns) => this.push(turns), { running, unknown });
+    this.watch ??= this.start((turns) => this.push(turns), {
+      running,
+      unknown,
+      messageIds,
+    });
     return {};
   }
 
@@ -63,8 +69,12 @@ export class TurnPushLink {
   async reported(request: Readonly<Record<string, unknown>>): Promise<object> {
     const { deliveryId, outcome, sessionId, code } = request as unknown as TurnReport;
     const named = outcome === "written" ? sessionId : code;
-    if (typeof named !== "string")
-      throw new CommandFailure("arguments_invalid", "A turn report names its session or its code.");
+    const message = deliveryId.startsWith("msg_");
+    if (typeof named !== "string" || (message && typeof sessionId !== "string"))
+      throw new CommandFailure(
+        "arguments_invalid",
+        "A report names its session or its code, and a message's always its session.",
+      );
     const known = await this.watch?.reported({
       deliveryId,
       outcome,

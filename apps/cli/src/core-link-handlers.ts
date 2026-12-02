@@ -6,7 +6,7 @@ import type {
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 
-import type { WorkLink, WorkNotice } from "./work-link.js";
+import type { NoticeShown, WorkLink, WorkNotice } from "./work-link.js";
 import type { HostedProviderSummary } from "./hosted-session-adapters.js";
 import type { HostedTurnUsageOutcome } from "./hosted-turn-usage-events.js";
 import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-service.js";
@@ -60,7 +60,7 @@ export interface CoreLinkHandlers {
   /** Checks again after a turn that ended unchecked, and resumes its agent (#819). */
   turnChecks?: Omit<TurnCheckRetryPorts, "deliver">;
   /** The records of work and the turns they start; absent, the core starts none. */
-  workLink?(notice: (sessionId: string, code: WorkNotice, text?: string) => void): WorkLink;
+  workLink?(notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void): WorkLink;
   /** The agents an owner's turn goes to (Lervo ADE rooms, "Routing"). */
   routeRoom?(arguments_: Record<string, unknown>): Promise<{ agents: string[] }>;
   /** What a conversation's lead answered in other conversations (Lervo ADE rooms). */

@@ -38,8 +38,11 @@ export class OwnerMessages {
   constructor(private readonly ports: OwnerMessagePorts) {}
 
   /** Keeps a message that came; answers it once it is on disk. */
-  async keep(message: Omit<WorkArrival, "itemId" | "unsure">): Promise<WorkArrival> {
-    const itemId = (await this.ports.arrivals?.keep(message)) ?? this.ports.newItemId();
+  async keep(
+    message: Omit<WorkArrival, "itemId" | "unsure">,
+    itemId = this.ports.newItemId(),
+  ): Promise<WorkArrival> {
+    await this.ports.arrivals?.keep({ ...message, itemId });
     return { ...message, itemId };
   }
 
@@ -53,6 +56,25 @@ export class OwnerMessages {
   /** There is no record to write for it. */
   async dropped({ itemId }: WorkArrival): Promise<void> {
     await this.ports.arrivals?.settled([itemId]);
+  }
+
+  /** The app says how a message went, by its number. */
+  async reported(
+    sessionId: string,
+    itemId: string,
+    outcome: "written" | "returned" | "unknown",
+  ): Promise<void> {
+    const written = this.written.get(sessionId) ?? [];
+    const arrival =
+      written.find((item) => item.itemId === itemId) ??
+      (await this.ports.arrivals?.left)?.find((item) => item.itemId === itemId);
+    this.written.set(
+      sessionId,
+      written.filter((item) => item.itemId !== itemId),
+    );
+    if (outcome !== "unknown") return this.ports.arrivals?.settled([itemId]);
+    await this.ports.arrivals?.unsure(itemId);
+    if (arrival !== undefined) this.ports.unsure(arrival);
   }
 
   /** A turn of the session ended: what was recorded for it before is with its agent. */

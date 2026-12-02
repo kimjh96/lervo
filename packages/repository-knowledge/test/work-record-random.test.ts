@@ -1,3 +1,4 @@
+import { workCircle } from "../src/work-record-circle.js";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,7 +8,6 @@ import {
   sameParty,
   waitingFor,
   withAncestors,
-  workCircle,
   workEnded,
   type WorkAgent,
   type WorkRecord,

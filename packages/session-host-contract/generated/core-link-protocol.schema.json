@@ -2159,6 +2159,9 @@
           "items": {
             "$ref": "#/$defs/Identifier"
           }
+        },
+        "messageIds": {
+          "type": "boolean"
         }
       }
     },
@@ -2314,6 +2317,10 @@
         },
         "deliveryId": {
           "$ref": "#/$defs/Identifier"
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
         }
       }
     },

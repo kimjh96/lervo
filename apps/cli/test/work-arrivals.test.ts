@@ -104,8 +104,8 @@ class Host {
       now: () => (this.now += 1_000),
       schedule: () => () => undefined,
       watchRecords: async () => () => undefined,
-      notice: (_session, code, text) =>
-        this.shown.push(text === undefined ? code : `${code}: ${text}`),
+      notice: (_session, code, shown) =>
+        this.shown.push(shown === undefined ? code : `${code}: ${Object.values(shown).join()}`),
       arrivals: new WorkArrivals(this.path, newItemId, (message) => this.reports.push(message)),
       newItemId,
       given: async ({ text }) => this.transcript.has(text),
@@ -358,5 +358,80 @@ describe("whether a transcript shows the owner's message", () => {
     );
     expect(await messageIn(said("권장대로해", at, "agent_message"), at, "권장대로해")).toBe(false);
     expect(await messageIn(said("다른 말", at), at, "권장대로해")).toBe(false);
+  });
+});
+
+describe("the number of a message (ADR-0700)", () => {
+  const number = (letter: string) => `msg_${letter.repeat(24)}`;
+  const says = async (link: WorkLink, text: string, letter: string) => {
+    await link.sent("s1", undefined, true, text, number(letter));
+    await link.settled();
+  };
+  const report = (
+    watch: ReturnType<WorkLink["watch"]>,
+    letter: string,
+    outcome: "written" | "returned" | "unknown",
+  ) =>
+    watch.reported({
+      deliveryId: number(letter),
+      outcome,
+      sessionId: "s1",
+      code: outcome === "written" ? null : "owner_stopped",
+    });
+  async function started() {
+    const host = await Host.make();
+    const link = host.start();
+    const watch = link.watch(() => undefined, { running: [], unknown: [], messageIds: true });
+    await link.settled();
+    return { host, link, watch };
+  }
+
+  it("is the record's own, and keeps the words until the app says the agent has them", async () => {
+    const { host, link, watch } = await started();
+    await says(link, "one", "a");
+    expect(host.records.map(({ itemId }) => itemId)).toEqual([`pli_${"a".repeat(24)}`]);
+    expect(await host.kept()).toEqual(["one"]);
+    expect(await report(watch, "a", "written")).toBe(true);
+    expect(await host.kept()).toEqual([]);
+  });
+
+  it("takes back what a message made that no agent got, and keeps the stop", async () => {
+    const { host, link, watch } = await started();
+    await says(link, "one", "a");
+    await link.stop("s1");
+    await report(watch, "a", "returned");
+    expect(host.records.map(({ state }) => state)).toEqual(["cancelled"]);
+    expect(host.stopped).toBe(true);
+    expect(await host.kept()).toEqual([]);
+    expect(host.shown).toEqual([]);
+  });
+
+  it.each(["before", "after"] as const)(
+    "judges the next message's turn as its own, told %s its end",
+    async (when) => {
+      const { host, link, watch } = await started();
+      await says(link, "one", "a");
+      await link.stop("s1");
+      await says(link, "two", "b");
+      if (when === "before") await report(watch, "a", "returned");
+      await turnEnds(link);
+      if (when === "after") await report(watch, "a", "returned");
+      await link.settled();
+      // The turn of the second message ended with no result, so its work is given once more.
+      expect(host.records.filter(({ state }) => state === "open")).toEqual([
+        expect.objectContaining({ again: true }),
+      ]);
+      expect(link.runs("s1")).toBe(false);
+      expect(host.stopped).toBe(false);
+    },
+  );
+
+  it("shows the owner a message of which nobody can tell, and calls nobody for it", async () => {
+    const { host, link, watch } = await started();
+    await says(link, "one", "a");
+    await report(watch, "a", "unknown");
+    expect(host.shown).toEqual(["work_message_unsure: one"]);
+    expect(await host.kept()).toEqual(["one (unsure)"]);
+    expect((await host.restart()).turns).toEqual([]);
   });
 });

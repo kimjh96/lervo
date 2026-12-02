@@ -13,9 +13,10 @@ A turn for an agent used to ride the answer to something a session wrote. While 
 
 | Message           | From         | Fields                                                                                                         | Meaning                                                              |
 | ----------------- | ------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `turns.watch`     | session host | `id`, `running`, `unknown`                                                                                     | Send me each turn you start by yourself. Answer: `core.result`       |
+| `turns.watch`     | session host | `id`, `running`, `unknown`, `messageIds`                                                                       | Send me each turn you start by yourself. Answer: `core.result`       |
 | `core.turns`      | core         | `deliveries`, 1 to 16, no `id`                                                                                 | Start these turns, as if a decoder's answer carried them             |
-| `turns.report`    | session host | `id`, `deliveryId`, `outcome` (`written`, `returned`, `unknown`), `sessionId` with `written`, `code` otherwise | How that turn went                                                   |
+| `turns.report`    | session host | `id`, `deliveryId`, `outcome` (`written`, `returned`, `unknown`), `sessionId` with `written`, `code` otherwise | How that turn, or that message of the owner's, went                  |
+| `decoder.send`    | session host | `messageId` beside its fields                                                                                  | The number of the owner's message                                    |
 | `session.stopped` | session host | `id`, `sessionId`                                                                                              | The owner pressed stop there. Answer: `core.result` once it is saved |
 
 A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`, `sessionId` (null: the agent joins), and `text`.
@@ -36,8 +37,18 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
    - The session host keeps a stop that was not answered or not saved, shows that, and sends it on the next link before `turns.watch` and before anything else. It drops it once saved.
    - To a core that does not advertise `session.stopped` it sends nothing new; that core takes `decoder.interrupt` for the stop.
    - The core leaves out every turn of a stopped agent. The session host returns a turn that waits there when the owner presses stop as `owner_stopped`.
-8. **No polling.** Neither side asks again on a timer. While a core does not answer, the interface shows that messages wait.
-9. **An older session host** never asks. Its turns ride decoder answers as before, and the owner's list shows those that wait with nobody writing.
+8. **Every message has one number.** A turn the core starts has its `deliveryId`. A message of the owner's has a `messageId`, `msg_` and 24 hex digits, which the app makes when the owner sends it in the app and puts on its `decoder.send`. The app numbers what the owner wrote there and nothing else, so the core reads no text to tell whose it is. The first message of a new conversation has one too. A message sent once more after it came back has a new number.
+   - The core keeps the number, the words, and whose they are on disk before it answers `decoder.send`. The record the message makes has the same hex digits (`pli_`).
+   - `turns.report` says how it went, with the number as `deliveryId` and always with `sessionId`:
+     - `written`: the provider has it;
+     - `returned`: it reached no provider, and the app gave the words back to the owner. The core takes back what the message alone made. A record it joined stays, calls nobody, and is in the owner's list (`message_returned`);
+     - `unknown`: nobody can tell. Its record calls nobody, and the owner is shown the words (`work_message_unsure`).
+   - A session with nothing left that was given to it runs no turn. Without this the core took the end of the next message's turn for the end of one that never was, and the agent stayed busy for good.
+   - A report may come late, also after the next turn's end. It ends no stop, and the core then judges that end as the next turn's. The session host still sends it as soon as it knows, and before what it writes next to that session when it can.
+   - The same holds for a turn: a call that was recorded when it was written and is then `returned` is not taken as given any more.
+   - Used only with a core that advertises `decoder.message_id`. The session host then says `messageIds: true` in `turns.watch`, and the core takes a text without a number as not the owner's. With an older app it tells the owner's words as before.
+9. **No polling.** Neither side asks again on a timer. While a core does not answer, the interface shows that messages wait.
+10. **An older session host** never asks. Its turns ride decoder answers as before, and the owner's list shows those that wait with nobody writing.
 
 ## In the session host
 
@@ -61,8 +72,8 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
 - The link ends: both sides start over, and the session host asks again.
 - `command_unsupported`: this core starts no turns by itself.
 - `work_stop_unsaved`, for `session.stopped`: the stop holds in this core and could not be saved.
-- `turn_unknown`, for `turns.report`: the core has no such turn. The session host forgets it.
+- `turn_unknown`, for `turns.report`: the core has no such turn, or the message's session is in no conversation. The session host forgets it.
 
 ## Privacy
 
-`text` is what a delivered turn already carries. Nothing new crosses the link.
+`text` is what a delivered turn already carries. A number names no one and says nothing of the words.
