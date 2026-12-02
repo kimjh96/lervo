@@ -38,6 +38,22 @@ export function knowledgeFormatFrozenPaths(input: {
   return [...paths].sort();
 }
 
+/**
+ * The repository paths one normalization record names: its source and its outputs. Unparsable
+ * text names none, so its record stands alone.
+ */
+export function normalizationRecordPaths(text: string): string[] {
+  let record: { sourcePath?: unknown; outputs?: { path?: unknown }[] } | null;
+  try {
+    record = parse(text) as typeof record;
+  } catch {
+    return [];
+  }
+  return [record?.sourcePath, ...(record?.outputs ?? []).map((output) => output?.path)].filter(
+    repositoryPath,
+  );
+}
+
 /** The paths the frozen-list block of `.prettierignore` lists, or `null` when it has none. */
 export function knowledgeFrozenListPaths(prettierignore: string): string[] | null {
   const lines = prettierignore.split("\n");

@@ -23,6 +23,7 @@ import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapsho
 import { readTerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-lifecycle-cache.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
+import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
 import { roomRoutingPath } from "./room-routing-store.js";
@@ -116,7 +117,10 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ),
       readHeldEffectsWithRepositoryHold(input.repositoryRoot),
       readWakeChannelAttention(input.repositoryRoot, storage.events),
-      readCasRetentionAttention(input.repositoryRoot, observedAt),
+      Promise.all([
+        readCasRetentionAttention(input.repositoryRoot, observedAt),
+        readKnowledgeStoreViewAttention(input.repositoryRoot),
+      ]).then((issues) => issues.flat()),
       readStaleGitIndexLock(input.repositoryRoot),
       observeCliResidents(),
       readUnreadableRouting(roomRoutingPath(), observedAt),
@@ -165,6 +169,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
                 ...(replica.status === "invalid" ? [replica.issue] : []),
                 ...wakeChannel,
                 // ADR-0658: a retention pass that cannot finish lets the CAS grow without bound.
+                // ADR-0687: what convergence harvest could not carry to the store.
                 ...casRetention,
               ],
             },

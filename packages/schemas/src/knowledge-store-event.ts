@@ -60,11 +60,13 @@ export const knowledgeStoreItemKindsV20 = [
 ] as const;
 /**
  * The item kinds a writer of this release may publish: schema 20's and, from schema 21, an agent's
- * memory entry (ADR-0693). A writer checks a kind against this list before it publishes.
+ * memory entry (ADR-0693) and the former repository path of an item convergence stored
+ * (`knowledge_path`, ADR-0687). A writer checks a kind against this list before it publishes.
  */
 export const knowledgeStoreWritableItemKinds = [
   ...knowledgeStoreItemKindsV20,
   "agent_memory",
+  "knowledge_path",
 ] as const;
 /**
  * From schema 21 a reader admits any kind of this shape, so a kind a later release adds folds as an
@@ -303,7 +305,8 @@ export const knowledgeProposalRecordedEventPayloadSchema = payload(
     projectId: projectIdSchema,
     proposalId,
     documentPathDigest: sha256Schema,
-    kind: { enum: ["freshness", "normalization"] },
+    // `canonicalization` is schema 21's (`knowledgeStoreBeforeV21`).
+    kind: { enum: ["freshness", "normalization", "canonicalization"] },
     state: { enum: ["stored", "offered", "applied", "declined", "aged"] },
     sessionDigest,
     commitSha: { type: "string", pattern: "^[a-f0-9]{40}$" },

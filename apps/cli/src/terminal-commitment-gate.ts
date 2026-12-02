@@ -18,10 +18,10 @@ import {
   checkCommitmentGate,
   createAgentMemoryEvidenceCheck,
   createAnchorProbes,
+  readAgentMemory,
   readPlanLedger,
   type CommitmentGateCheck,
   type GateCommitment,
-  type ResumedCommitmentRecord,
   type UncheckedWait,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -41,16 +41,16 @@ import {
   recordCommitmentNotice,
   type CommitmentNotice,
 } from "./commitment-notices.js";
+import {
+  commitmentWaitInputs,
+  WAIT_ANCHOR_CALL_MS,
+  WAIT_ANCHOR_PROBE_MS,
+} from "./commitment-wait-inputs.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 
 /** Refusals in one turn; the next `Stop` ends it (ADR-0696, "Bound"). */
 export const COMMITMENT_REFUSAL_LIMIT = 3;
-/** The anchor check's share of the `Stop` hook's budget, after the reconciliation's. */
-const ANCHOR_CALL_MS = 4_000;
-const ANCHOR_PROBE_MS = 3_000;
-/** The most `agent.commitment.resumed` records one gate reads, newest first. */
-const RESUMED_RECORDS = 1_000;
 
 export interface CommitmentGateAnswer {
   /** The refusal the provider gives the model, or null to let the turn end. */
@@ -87,34 +87,19 @@ export interface CommitmentGatePorts {
   recordNotice(notice: Omit<CommitmentNotice, "noticeId" | "at">): Promise<void>;
 }
 
-/** The `agent.commitment.resumed` records event resume wrote, newest first and bounded. */
-function resumedIn(project: ProjectStorage): ResumedCommitmentRecord[] {
-  const events = project.events;
-  const records =
-    events.listNewestFirst?.({ types: ["agent.commitment.resumed"], limit: RESUMED_RECORDS }) ??
-    events
-      .list({ types: ["agent.commitment.resumed"] })
-      .slice(-RESUMED_RECORDS)
-      .reverse();
-  return records.flatMap((record) => {
-    const payload = record.payload as Partial<Record<keyof ResumedCommitmentRecord, unknown>>;
-    return typeof payload.itemId === "string" &&
-      typeof payload.event === "string" &&
-      typeof payload.occurredAt === "string" &&
-      (payload.fromAgentId === null || typeof payload.fromAgentId === "string")
-      ? [payload as ResumedCommitmentRecord]
-      : [];
-  });
-}
-
 export function defaultCommitmentGatePorts(
   environment: NodeJS.ProcessEnv = process.env,
 ): CommitmentGatePorts {
   return {
     openStore: (root) => openKnowledgeStoreStorage(root),
     openProject: (root) => openProjectStorage(root),
-    check: (storage, project, input) => {
+    check: async (storage, project, input) => {
       const readLedger = () => readPlanLedger(project);
+      const agents = await readAgentMemory(storage, null).then(
+        ({ entries }) => entries.map(({ entry }) => entry.agentId),
+        () => [],
+      );
+      const inputs = await commitmentWaitInputs({ project, agents, now: input.now, environment });
       return checkCommitmentGate({
         storage,
         agentId: input.agentId,
@@ -123,14 +108,15 @@ export function defaultCommitmentGatePorts(
             repositoryRoot: input.executionRoot,
             readPlanLedger: readLedger,
           }),
-          probeLimitMs: ANCHOR_PROBE_MS,
-          callLimitMs: ANCHOR_CALL_MS,
+          probeLimitMs: WAIT_ANCHOR_PROBE_MS,
+          callLimitMs: WAIT_ANCHOR_CALL_MS,
         }),
         checkEvidence: createAgentMemoryEvidenceCheck({
           repositoryRoot: input.executionRoot,
           readPlanLedger: readLedger,
         }),
-        resumed: resumedIn(project),
+        // ADR-0696 part 2: the resumed records, observed comments, and unrecorded agents.
+        ...inputs,
         now: input.now,
       });
     },

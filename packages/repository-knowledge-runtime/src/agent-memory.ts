@@ -58,3 +58,27 @@ export {
   type PullRequestCiSummary,
   type ResumedCommitmentRecord,
 } from "./agent-commitment-wait.js";
+// Event resume (ADR-0696 part 2): which forge waits ended, read with one forge poll.
+export {
+  decideCommitmentResumes,
+  forgeWaits,
+  oldestReviewSince,
+  pollableWaits,
+  polledAnchors,
+  settledCiWaits,
+  waitKey,
+  type CommitmentResumeDecision,
+  type CommitmentResumeInput,
+  type ForgeWaitingCommitment,
+  type ForgeWaits,
+} from "./commitment-resume.js";
+export { pollForge, type ForgePoll, type PolledAnchor } from "./forge-poll.js";
+// The `gh` the forge poll runs, with the owner's login-shell PATH, as publication runs it.
+export { ghRunner } from "./knowledge-publication-github-cli.js";
+// Session start's wait labels, from the same wait function.
+export {
+  commitmentWaitCheck,
+  commitmentWaitChecks,
+  type CommitmentWaitCheck,
+  type CommitmentWaitChecksInput,
+} from "./commitment-wait-checks.js";

@@ -292,6 +292,37 @@ describe("the knowledge store (schemas 19 through 21, ADR-0687, ADR-0693)", () =
     );
   });
 
+  it("publishes a knowledge_path item and a canonicalization proposal only from schema 21", () => {
+    // ADR-0687: convergence results under store authority (pli_cd614736).
+    const path = versionWith("knowledge_path");
+    expect(validateSchema("event", envelope("knowledge.version.published", 20, path)).valid).toBe(
+      false,
+    );
+    expect(validateSchema("event", envelope("knowledge.version.published", 21, path)).valid).toBe(
+      true,
+    );
+    const stored = {
+      projectId,
+      proposalId: `kpr_${"e".repeat(24)}`,
+      documentPathDigest: digest("a"),
+      kind: "canonicalization",
+      state: "stored",
+      occurredAt,
+    };
+    expect(validateSchema("event", envelope("knowledge.proposal.recorded", 20, stored)).valid).toBe(
+      false,
+    );
+    expect(validateSchema("event", envelope("knowledge.proposal.recorded", 21, stored)).valid).toBe(
+      true,
+    );
+    expect(
+      validateSchema(
+        "event",
+        envelope("knowledge.proposal.recorded", 20, { ...stored, kind: "normalization" }),
+      ).valid,
+    ).toBe(true);
+  });
+
   it("reads any item kind of the pattern from 21, and only the closed set up to 20", () => {
     // A kind a later release adds folds without a new schema (ADR-0693).
     const later = versionWith("team_playbook");
