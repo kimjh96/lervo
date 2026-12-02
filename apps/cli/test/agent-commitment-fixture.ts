@@ -116,7 +116,8 @@ export async function captureCommitment(
   root: string,
   agentId: string,
   subject: string,
-  options: { waitsOn?: AgentMemoryWait | null; recordedAt?: Date } = {},
+  /** `turn` names the turn it came from, so a later capture of the same work is a new version. */
+  options: { waitsOn?: AgentMemoryWait | null; recordedAt?: Date; turn?: string } = {},
 ) {
   const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
   try {
@@ -132,7 +133,9 @@ export async function captureCommitment(
         source: {
           origin: "turn_capture",
           sessionDigest: sha256(sessionOf(agentId)),
-          workDigest: sha256(`turn:${subject}`),
+          workDigest: sha256(
+            `turn:${subject}${options.turn === undefined ? "" : `:${options.turn}`}`,
+          ),
           evidence: [],
         },
         anchors: [],

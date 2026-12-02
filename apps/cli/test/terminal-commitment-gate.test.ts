@@ -308,6 +308,60 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
     expect(delivered).toHaveLength(1);
   });
 
+  // Orin on #934: the wake never undoes the gate's bound, at any version.
+  it("wakes no one for an item a running turn's gate ended unfinished", async () => {
+    const { root, juno } = await repository();
+    const session = caller(juno);
+    // Captured while the holder's turn runs: that turn's Stop meets it and ends unfinished.
+    await captureCommitment(root, juno, "parser/merge");
+    for (const refusal of [1, 2, 3])
+      expect((await stop(root, session)).blockReason).toContain(`(${refusal} of 3)`);
+    expect((await stop(root, session)).blockReason).toBeNull();
+    expect(await recorded(root, "agent.commitment.unfinished")).toHaveLength(1);
+    const delivered: { itemId: string; deliveryId: string }[] = [];
+    const wake = new CapturedWake(wakePorts(root, delivered));
+    await wake.start();
+    await wake.look();
+    expect(delivered).toEqual([]);
+    expect(await recorded(root, "agent.commitment.woken")).toEqual([]);
+  });
+
+  it("wakes no one for a new version of an item a woken turn ended unfinished, until it leaves", async () => {
+    const { root, juno } = await repository();
+    const session = caller(juno);
+    const merge = agentMemoryItemId(juno, "parser/merge");
+    await captureCommitment(root, juno, "parser/merge");
+    const delivered: { itemId: string; deliveryId: string }[] = [];
+    const wake = new CapturedWake(wakePorts(root, delivered));
+    await wake.start();
+    await wake.look();
+    expect(delivered.map(({ itemId }) => itemId)).toEqual([merge]);
+    // The woken turn only restates the work, so its gate ends it unfinished.
+    await beginCommitmentGateTurn(root, sessionOf(juno));
+    for (let refusal = 1; refusal <= 4; refusal++) await stop(root, session);
+    expect(await recorded(root, "agent.commitment.unfinished")).toHaveLength(1);
+    // Its capture writes the subject again: a new version, which still wakes no one.
+    await captureCommitment(root, juno, "parser/merge", {
+      recordedAt: new Date(Date.now() + 60_000),
+      turn: "woken",
+    });
+    const restarted = new CapturedWake(wakePorts(root, delivered));
+    await restarted.start();
+    await restarted.look();
+    expect(delivered).toHaveLength(1);
+    // Once it leaves the actionable state (withdrawn), a later capture wakes its holder again.
+    const withdrawn = await run(root, ["withdraw", "parser/merge"], session);
+    expect(withdrawn.code, JSON.stringify(withdrawn.output)).toBe(0);
+    await captureCommitment(root, juno, "parser/merge", {
+      recordedAt: new Date(Date.now() + 180_000),
+      turn: "later",
+    });
+    const after = new CapturedWake(wakePorts(root, delivered));
+    await after.start();
+    await after.look();
+    expect(delivered.map(({ itemId }) => itemId)).toEqual([merge, merge]);
+  });
+
   it("names every unchecked wait at each allowed Stop and carries them to the next prompt", async () => {
     const { root, juno } = await repository();
     const session = caller(juno);

@@ -52,8 +52,37 @@ export function wokenIn(project: Pick<ProjectStorage, "events">, now: Date): Set
 }
 
 /**
+ * The latest time a turn's gate ended `unfinished` naming each item, or null when the bounded read
+ * may have missed one: it is full and its oldest record is still inside the window.
+ */
+export function unfinishedIn(
+  project: Pick<ProjectStorage, "events">,
+  now: Date,
+): Map<string, number> | null {
+  const events = project.events;
+  const types = ["agent.commitment.unfinished"];
+  const records =
+    events.listNewestFirst?.({ types, limit: WOKEN_RECORDS }) ??
+    events.list({ types }).slice(-WOKEN_RECORDS).reverse();
+  const ended = new Map<string, number>();
+  for (const { payload } of records) {
+    const { itemIds, occurredAt } = payload as { itemIds?: unknown; occurredAt?: unknown };
+    const at = typeof occurredAt === "string" ? Date.parse(occurredAt) : Number.NaN;
+    if (!Array.isArray(itemIds) || !Number.isFinite(at)) continue;
+    for (const itemId of itemIds)
+      if (typeof itemId === "string") ended.set(itemId, Math.max(ended.get(itemId) ?? 0, at));
+  }
+  const oldest = (records.at(-1)?.payload as { occurredAt?: unknown } | undefined)?.occurredAt;
+  const full =
+    records.length >= WOKEN_RECORDS &&
+    (typeof oldest !== "string" || now.getTime() - Date.parse(oldest) < CAPTURED_WAKE_WINDOW_MS);
+  return full ? null : ended;
+}
+
+/**
  * One repository's look: the captured commitments whose holders wake, each one's own close read
- * first through the anchor check, as at the gate.
+ * first through the anchor check, as at the gate. An item a turn's gate ended `unfinished` wakes
+ * no one until a later version leaves the actionable state.
  */
 export async function capturedWakeCheck(root: string, now: Date): Promise<CapturedWakeCheck> {
   const storage = await openKnowledgeStoreStorage(root);
@@ -63,22 +92,32 @@ export async function capturedWakeCheck(root: string, now: Date): Promise<Captur
   });
   try {
     let woken: Set<string> | null;
+    let unfinished: Map<string, number> | null;
     try {
       woken = wokenIn(project, now);
+      unfinished = unfinishedIn(project, now);
     } catch {
       woken = null;
+      unfinished = null;
     }
-    if (woken === null) return { status: "unreadable", reason: "records_unreadable" };
+    if (woken === null || unfinished === null)
+      return { status: "unreadable", reason: "records_unreadable" };
     const readLedger = () => readPlanLedger(project);
-    const wakes = await capturedWakes(storage, woken, now, {
-      checkAnchors: createAnchorChecker({
-        probes: createAnchorProbes({ repositoryRoot: root, readPlanLedger: readLedger }),
-      }),
-      checkEvidence: createAgentMemoryEvidenceCheck({
-        repositoryRoot: root,
-        readPlanLedger: readLedger,
-      }),
-    });
+    const wakes = await capturedWakes(
+      storage,
+      woken,
+      now,
+      {
+        checkAnchors: createAnchorChecker({
+          probes: createAnchorProbes({ repositoryRoot: root, readPlanLedger: readLedger }),
+        }),
+        checkEvidence: createAgentMemoryEvidenceCheck({
+          repositoryRoot: root,
+          readPlanLedger: readLedger,
+        }),
+      },
+      unfinished,
+    );
     if (wakes.status === "unreadable") return { status: "unreadable", reason: "store_unreadable" };
     if (wakes.status === "off" || wakes.waking.length === 0) return { status: "idle" };
     return { status: "checked", waking: wakes.waking };
