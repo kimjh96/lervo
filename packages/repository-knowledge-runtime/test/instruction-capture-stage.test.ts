@@ -21,7 +21,11 @@ import {
   listQueuedInstructionCaptures,
   INSTRUCTION_CAPTURE_QUEUE_ROOT,
 } from "../src/instruction-capture-queue.js";
-import { dismissHeldCapture, readHeldCaptures } from "../src/instruction-capture-held-rule.js";
+import {
+  dismissHeldCapture,
+  holdOwnerRule,
+  readHeldCaptures,
+} from "../src/instruction-capture-held-rule.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
   MAXIMUM_CAPTURE_TOKENS_PER_DAY,
@@ -644,6 +648,55 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(await f.calls()).toEqual([]);
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
     expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+  });
+
+  it("keeps a submitted rule queued while no more rules can be held", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "권장대로해";
+    await f.plan([
+      {
+        ownerTurn,
+        response: {
+          schemaVersion: 1,
+          captureClass: "none",
+          durableInstruction: none,
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    const held: string[] = [];
+    for (let index = 0; index < 64; index += 1)
+      held.push(
+        (await holdOwnerRule(f.root, {
+          proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+          reasonIds: ["owner_words_not_found"],
+          now: new Date("2026-11-01T00:00:00.000Z"),
+        }))!,
+      );
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
+      now: new Date("2026-11-02T00:00:00.000Z"),
+    });
+    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+    const [waiting] = await listQueuedInstructionCaptures(f.root);
+    expect(waiting).toMatchObject({ retained: true, nextAttemptAt: expect.any(String) });
+    expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContainEqual(
+      expect.stringContaining("no room"),
+    );
+    // Once one is cleared, the rule that waited is held.
+    await dismissHeldCapture(f.root, held[0]!, new Date());
+    await f.cycle(new Date("2026-11-04T00:00:00.000Z"));
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContain(
+      "Hide maintenance agents",
+    );
   });
 
   it("keeps a submitted rule apart from the same words captured and assessed before", async () => {

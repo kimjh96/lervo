@@ -88,6 +88,14 @@ async function heldRules(root: string): Promise<HeldCapture[]> {
   return held;
 }
 
+/** A rule as it is held: its bounded text and the item ID that text names. */
+function heldText(proposed: ProposedOwnerRule): ProposedOwnerRule & { captureId: string } {
+  const title = collapsed(proposed.title).slice(0, MAXIMUM_TITLE_CHARACTERS);
+  const statement = boundedHead(proposed.statement, MAXIMUM_STATEMENT_BYTES);
+  const captureId = stableId("kcap", { heldRule: { title, statement: collapsed(statement) } });
+  return { title, statement, captureId };
+}
+
 /**
  * Holds one unconfirmed rule; the same text again is the same item. `null` when 64 are held, so the
  * caller says it was not kept instead of one being dropped for it.
@@ -96,9 +104,7 @@ export async function holdOwnerRule(
   root: string,
   input: { proposed: ProposedOwnerRule; reasonIds: readonly string[]; now: Date },
 ): Promise<string | null> {
-  const title = collapsed(input.proposed.title).slice(0, MAXIMUM_TITLE_CHARACTERS);
-  const statement = boundedHead(input.proposed.statement, MAXIMUM_STATEMENT_BYTES);
-  const captureId = stableId("kcap", { heldRule: { title, statement: collapsed(statement) } });
+  const { title, statement, captureId } = heldText(input.proposed);
   const held = await heldRules(root);
   const known = held.find((entry) => entry.captureId === captureId);
   if (known === undefined && held.length >= MAXIMUM_HELD_RULES) return null;
@@ -117,11 +123,31 @@ export async function holdOwnerRule(
   return captureId;
 }
 
-/** Clears the held items a stored rule answers: those with its title. */
-export async function clearHeldOwnerRules(root: string, title: string): Promise<void> {
-  for (const entry of await heldRules(root))
-    if (entry.title === collapsed(title))
-      await rm(resolve(root, HELD_ROOT, `${entry.captureId}.json`), { force: true });
+/** Clears the held item a stored rule answers: the one with its title and its text. */
+export async function clearHeldOwnerRule(root: string, stored: ProposedOwnerRule): Promise<void> {
+  await rm(resolve(root, HELD_ROOT, `${heldText(stored).captureId}.json`), { force: true });
+}
+
+/** Shown while no more rules can be held, so one that waits for room never waits unseen. */
+function fullNotice(rules: readonly HeldCapture[]): HeldCapture[] {
+  if (rules.length < MAXIMUM_HELD_RULES) return [];
+  return [
+    {
+      captureId: stableId("kcap", { heldRules: "full" }),
+      kind: "owner_words_unmatched",
+      source: "terminal_prompt",
+      title: `${rules.length} unconfirmed rules are held; there is no room for another`,
+      statement:
+        "A further rule is refused, or waits in the queue, until one of these is stored or dismissed. None is dropped.",
+      subjectKey: null,
+      summaryHash: sha256("held_rules_full"),
+      capturedAt: rules
+        .map((rule) => rule.capturedAt)
+        .sort()
+        .at(-1)!,
+      reasonIds: ["held_rules_full"],
+    },
+  ];
 }
 
 const uncheckedRequest = (capture: QueuedInstructionCapture): boolean =>
@@ -129,7 +155,8 @@ const uncheckedRequest = (capture: QueuedInstructionCapture): boolean =>
 
 /**
  * Everything capture holds and has not stored, oldest first: what cycles hold, unconfirmed rules,
- * messages not taken as the owner's words, and requests an earlier release queued without checking the owner's words.
+ * messages not taken as the owner's words, and requests an earlier release queued without checking
+ * the owner's words.
  */
 export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
   const [state, rules, uncaptured, queued] = await Promise.all([
@@ -141,6 +168,7 @@ export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
   return [
     ...state.held,
     ...rules,
+    ...fullNotice(rules),
     ...uncaptured,
     ...queued.filter(uncheckedRequest).map((capture): HeldCapture => ({
       captureId: capture.captureId,

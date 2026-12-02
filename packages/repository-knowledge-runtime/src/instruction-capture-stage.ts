@@ -95,8 +95,8 @@ async function assessableCaptures(root: string): Promise<QueuedInstructionCaptur
 }
 
 /**
- * Removes a settled turn. An agent's rule whose owner's words, read alone, state none, such as an
- * approval of what the agent proposed, is held first: not stored, and never dropped without a word.
+ * Removes a settled turn. An agent's rule that the owner's words, read alone, do not state, such as
+ * an approval of what the agent proposed, is held first: not stored, and never dropped without a word.
  */
 async function removeSettledCapture(
   root: string,
@@ -104,16 +104,24 @@ async function removeSettledCapture(
   outcome: string | null,
   now: Date,
 ): Promise<void> {
-  if (
-    (outcome === "ignored" || outcome === "personal_preference") &&
-    capture.retained === true &&
-    capture.proposedRule !== undefined
-  )
-    await holdOwnerRule(root, {
+  const reasonId =
+    outcome === "rejected"
+      ? "cross_check_disagreed"
+      : outcome === "ignored" || outcome === "personal_preference"
+        ? "owner_words_state_no_rule"
+        : null;
+  if (reasonId !== null && capture.retained === true && capture.proposedRule !== undefined) {
+    const held = await holdOwnerRule(root, {
       proposed: capture.proposedRule,
-      reasonIds: ["owner_words_state_no_rule"],
+      reasonIds: [reasonId],
       now,
     });
+    // No room to hold it: it waits in the queue, with backoff, until there is.
+    if (held === null) {
+      await recordInstructionCaptureAttempt(root, capture, now);
+      return;
+    }
+  }
   await removeQueuedInstructionCapture(root, capture.captureId);
 }
 

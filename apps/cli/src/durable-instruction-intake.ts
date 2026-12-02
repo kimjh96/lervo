@@ -12,7 +12,7 @@ import {
   type ReplacedRuleText,
 } from "@lervo/repository-knowledge";
 import {
-  clearHeldOwnerRules,
+  clearHeldOwnerRule,
   holdOwnerRule,
   proposedOwnerRule,
   type ProposedOwnerRule,
@@ -260,7 +260,6 @@ export async function intakeDurableInstruction(input: {
         ? await holdUnconfirmed({ ...input, proposed, reasonIds })
         : await background(reasonIds);
     }
-    await clearHeldOwnerRules(input.repositoryRoot, proposed.title);
     stored = {
       ...EMPTY,
       status: "stored",
@@ -272,7 +271,10 @@ export async function intakeDurableInstruction(input: {
       heldReplacementPaths: plan.heldReplacementPaths,
       fidelity: fidelity.fidelity,
     };
-    if (plan.status === "current") return { ...stored, status: "current" };
+    if (plan.status === "current") {
+      await clearHeldOwnerRule(input.repositoryRoot, proposed);
+      return { ...stored, status: "current" };
+    }
     candidate = await storeDurableInstructionCandidate({
       repositoryRoot: input.repositoryRoot,
       candidate: createDurableInstructionCandidate({
@@ -284,6 +286,8 @@ export async function intakeDurableInstruction(input: {
         instructionCatalogDigest: catalogDigest(catalog),
       }),
     });
+    // Only now is the rule kept elsewhere; a held item cleared before it could be lost with it.
+    await clearHeldOwnerRule(input.repositoryRoot, proposed);
   } finally {
     await storage.close();
   }

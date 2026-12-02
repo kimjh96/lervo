@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -12,6 +12,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
+  holdOwnerRule,
   listQueuedInstructionCaptures,
   recordOwnerTurn,
 } from "@lervo/repository-knowledge-runtime";
@@ -25,6 +26,7 @@ import {
 import { DURABLE_INSTRUCTION_GROUNDING_TIMEOUT_MS } from "../src/durable-instruction-grounding.js";
 import {
   instructionCaptureAttentionItems,
+  instructionCaptureCompactLines,
   readInstructionCaptureAttention,
 } from "../src/instruction-capture-attention.js";
 import { runCli } from "../src/main.js";
@@ -409,6 +411,73 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(asked.checks[0]).not.toContain("None of what follows");
     expect(asked.checks[1]).toBe(turn);
     expect(asked.result).toMatchObject({ status: "held" });
+  });
+
+  it("names no unconfirmed rule in an agent's prompt, only how many there are", async () => {
+    const root = await repository();
+    await intake(
+      root,
+      "Approved.",
+      { ...canonicalInstruction, title: "Publish knowledge as pull requests" },
+      async () => ({ verdict: "disagree", reasonIds: [] }),
+      { turns: ["권장대로해"], quotes: ["권장대로해"] },
+    );
+    const lines = instructionCaptureCompactLines(await readInstructionCaptureAttention(root)).join(
+      "\n",
+    );
+    expect(lines).toContain("1 held");
+    expect(lines).not.toContain("Publish knowledge");
+  });
+
+  it("clears a held rule only by one that says the same, and only once that one is stored", async () => {
+    const root = await repository();
+    const refuse = async () => ({ verdict: "disagree" as const, reasonIds: [] });
+    const owner = { turns: ["권장대로해"], quotes: ["권장대로해"] };
+    const heldRule = { ...canonicalInstruction, title: "Commits", statement: "Sign every commit." };
+    await intake(root, "Approved.", heldRule, refuse, owner);
+    // The same title on another rule leaves it.
+    const other = { ...heldRule, statement: "Write commits in English." };
+    expect((await intake(root, other.statement, other)).result).toMatchObject({
+      status: "applied",
+    });
+    expect(await heldTitles(root)).toEqual(["Commits"]);
+    // The same rule, whose storing fails, leaves it too.
+    const candidates = resolve(root, ".lervo/state/knowledge/durable-instruction-candidates");
+    await rm(candidates, { recursive: true, force: true });
+    await writeFile(candidates, "not a directory");
+    const failed = await intake(root, heldRule.statement, heldRule);
+    expect(failed.result?.status ?? "failed").not.toBe("applied");
+    expect(await heldTitles(root)).toEqual(["Commits"]);
+    await rm(candidates);
+    expect((await intake(root, heldRule.statement, heldRule)).result).toMatchObject({
+      status: "applied",
+    });
+    expect(await heldTitles(root)).toEqual([]);
+  });
+
+  it("says so when no more rules can be held, and drops none", async () => {
+    const root = await repository();
+    for (let index = 0; index < 64; index += 1)
+      await holdOwnerRule(root, {
+        proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+        reasonIds: ["owner_words_not_found"],
+        now: new Date(),
+      });
+    const refused = await intake(
+      root,
+      "Approved.",
+      canonicalInstruction,
+      async () => ({ verdict: "disagree", reasonIds: [] }),
+      { turns: ["권장대로해"], quotes: ["권장대로해"] },
+    );
+    expect(refused.exitCode).toBe(1);
+    expect(refused.result).toMatchObject({
+      status: "not_stored",
+      reasonIds: expect.arrayContaining(["held_rules_full"]),
+    });
+    const titles = await heldTitles(root);
+    expect(titles).toHaveLength(65);
+    expect(titles.some((title) => title.includes("no room"))).toBe(true);
   });
 
   it("dismisses a held rule, and holds one submitted twice once", async () => {

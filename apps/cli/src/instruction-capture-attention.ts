@@ -212,10 +212,7 @@ export function instructionCaptureCompactLines(
       ...(input.held.length === 0
         ? []
         : [
-            `${input.held.length} held decision${input.held.length === 1 ? "" : "s"} or rejected rule${input.held.length === 1 ? "" : "s"} as Lervo debt, not in force: ${input.held
-              .slice(-3)
-              .map((entry) => entry.title)
-              .join("; ")}`,
+            `${input.held.length} held decision${input.held.length === 1 ? "" : "s"} or rejected rule${input.held.length === 1 ? "" : "s"} as Lervo debt, not in force`,
           ]),
     ];
     lines.push(

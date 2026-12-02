@@ -160,7 +160,7 @@ export {
 } from "./freshness-review.js";
 export { assertFreshnessEventsWritable } from "./freshness-events.js";
 export {
-  clearHeldOwnerRules,
+  clearHeldOwnerRule,
   dismissHeldCapture,
   holdOwnerRule,
   proposedOwnerRule,
