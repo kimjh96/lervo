@@ -8,7 +8,9 @@ import {
   openProjectStorage,
   type KnowledgeStoreStorage,
 } from "@lervo/project-storage";
+import { listAgents } from "@lervo/agent-workforce";
 import {
+  agentMemoryReaches,
   findAnchors,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
@@ -44,10 +46,11 @@ import {
 } from "./terminal-knowledge-session.js";
 
 export interface SessionMemory {
-  /** The agent's own entries, then those a handoff gave this session. */
+  /** The entries that reach the agent, then those a handoff gave this session. */
   entries: DeliverableAgentMemory[];
   states: Map<string, AgentMemoryAnchorView>;
-  agentId: string;
+  /** Item IDs a handoff gave this session; session start leaves them out. */
+  handed: ReadonlySet<string>;
   /** Session start's wait labels (ADR-0696), when they were read; absent, waits read unchecked. */
   checkWait?: (stored: { itemId: string; entry: AgentMemoryEntry }) => AgentMemoryWaitCheck;
 }
@@ -67,14 +70,21 @@ export async function readSessionMemory(input: {
   checkWaits?: boolean;
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
+  // ADR-0693 decision 8: an agent also receives the lessons its role and the repository hold.
+  const role = await listAgents(input.evidenceRoot, { readOnly: true }).then(
+    (agents) => agents.find((agent) => agent.agentId === input.agentId)?.roleId ?? null,
+    () => null,
+  );
+  const agentId = input.agentId;
+  // And every other agent's entry a handoff gave this session.
   const handed = new Set(
     Object.entries(input.delivered ?? {})
       .filter(([, hash]) => hash.startsWith("subject:"))
       .map(([itemId]) => itemId),
   );
-  const entries = (
-    await readAgentMemory(input.storage, handed.size === 0 ? input.agentId : null)
-  ).entries.filter((stored) => stored.entry.agentId === input.agentId || handed.has(stored.itemId));
+  const entries = (await readAgentMemory(input.storage, null)).entries.filter(
+    (stored) => agentMemoryReaches(stored.entry, agentId, role) || handed.has(stored.itemId),
+  );
   if (entries.length === 0) return null;
   const hasPlanAnchor = entries.some((stored) =>
     stored.entry.anchors.some((anchor) => anchor.kind === "plan_item"),
@@ -125,7 +135,7 @@ export async function readSessionMemory(input: {
   return {
     entries: marked,
     states,
-    agentId: input.agentId,
+    handed,
     ...(checkWait === undefined ? {} : { checkWait }),
   };
 }
@@ -143,8 +153,8 @@ export function memoryForTrigger(
   if (input.characterLimit <= 0) return null;
   if (trigger.kind === "session_start")
     return selectAgentMemoryAtStart({
-      // Session start lists the agent's own; a handed-over entry came with its own line.
-      entries: memory.entries.filter((stored) => stored.entry.agentId === memory.agentId),
+      // Session start lists what reaches the agent; a handed-over entry came with its own line.
+      entries: memory.entries.filter((stored) => !memory.handed.has(stored.itemId)),
       states: memory.states,
       conversationId: input.conversationId,
       characterLimit: input.characterLimit,
@@ -233,7 +243,7 @@ export async function deliverPromptMemory(input: {
     );
     const memory = await readSessionMemory({ ...input, storage, delivered: session.delivered });
     const others = (await readAgentMemory(storage, null)).entries.filter(
-      (stored) => stored.entry.agentId !== input.agentId,
+      (stored) => stored.entry.level === "agent" && stored.entry.agentId !== input.agentId,
     );
     const recalled = await memoryForPrompt(memory, others, {
       prompt: input.prompt,
