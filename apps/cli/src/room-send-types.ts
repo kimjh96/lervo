@@ -49,6 +49,13 @@ export interface SendHold {
  */
 export type SendState = "queued" | "held" | "ready" | "offered";
 
+/**
+ * Why a ready message has no batch yet. `busy`: its recipient's turn runs. `place`: its sender has
+ * no place left this hour. `paused` and `unknown`: its recipient cannot receive it now.
+ * `undeliverable`: neither its recipient nor its sender's conversation can take it.
+ */
+export type SendBlock = "busy" | "place" | "paused" | "unknown" | "undeliverable";
+
 export interface SendEntry {
   readonly sendId: string;
   readonly workspaceId: string;
@@ -66,7 +73,7 @@ export interface SendEntry {
   /** The sender's conversation already shows its line. */
   readonly told?: true;
   /** Why it cannot go out now, when its recipient is the reason. */
-  readonly blocked?: "paused" | "unknown" | "undeliverable";
+  readonly blocked?: SendBlock;
   readonly blockedAt?: string;
   /** It came back: it goes to the sender's conversation, and this names the one it was for. */
   readonly returnedFrom?: string;
@@ -84,10 +91,17 @@ export interface SendBatch {
   readonly from: string;
   readonly source?: string;
   readonly relation?: SendRelation;
+  /** The digest of its text, which finds it when the provider repeats it. */
+  readonly digest: string;
+  /** The size of its file, for the store's bounds. */
+  readonly bytes: number;
   readonly createdAt: string;
+  /** When an answer to the session host first and last carried it. */
   readonly firstOfferedAt?: string;
   readonly lastOfferedAt?: string;
   readonly offers: number;
+  /** When the session host asked for its bytes, which proves nothing yet. */
+  readonly sentAt?: string;
   /** A part that was received, kept until the last part is. */
   readonly received?: true;
 }
@@ -111,11 +125,19 @@ export interface LongFile {
   readonly removeAt: string;
 }
 
+/** A turn of work a sender gave, for the hourly limit. */
+export interface SendPlace {
+  readonly sentBy: string;
+  readonly at: string;
+  /** The batch that took it; absent for one an older CLI counted. */
+  readonly deliveryId?: string;
+}
+
 export interface SendIndex {
   readonly entries: readonly SendEntry[];
   readonly batches: readonly SendBatch[];
   /** When each sender took a place under the hourly limit, within the past hour. */
-  readonly places: readonly { readonly sentBy: string; readonly at: string }[];
+  readonly places: readonly SendPlace[];
   readonly directions: readonly SendDirection[];
   /** Messages received lately, so a file a crash left behind is never sent again. */
   readonly received: readonly string[];
@@ -160,7 +182,8 @@ const isEntry = (value: unknown): value is SendEntry =>
   (value.state !== "held" || (record(value.hold) && text(value.hold.notBefore)));
 const isBatch = (value: unknown): value is SendBatch =>
   record(value) &&
-  [value.deliveryId, value.workspaceId, value.from, value.createdAt].every(text) &&
+  [value.deliveryId, value.workspaceId, value.from, value.createdAt, value.digest].every(text) &&
+  typeof value.bytes === "number" &&
   Array.isArray(value.members) &&
   value.members.every(text) &&
   typeof value.offers === "number";
@@ -170,7 +193,7 @@ const isDirection = (value: unknown): value is SendDirection =>
   typeof value.answered === "boolean" &&
   typeof value.repeats === "number" &&
   typeof value.holds === "number";
-const isPlace = (value: unknown): value is { sentBy: string; at: string } =>
+const isPlace = (value: unknown): value is SendPlace =>
   record(value) && text(value.sentBy) && text(value.at);
 const isLongFile = (value: unknown): value is LongFile =>
   record(value) && [value.sendId, value.path, value.removeAt].every(text);

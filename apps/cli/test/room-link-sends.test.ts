@@ -6,7 +6,7 @@ import { roomTranscriptContent } from "../src/room-transcript-content.js";
 import { envelopeText } from "../src/room-envelope.js";
 import { sendLine } from "../src/room-handoffs.js";
 import { RoomRouter } from "../src/room-router.js";
-import type { SendOffer } from "../src/room-send-desk.js";
+import type { SendOffer } from "../src/room-send-offers.js";
 import { deliveryText, type SendMessage } from "../src/room-send-text.js";
 import type { PendingSend } from "../src/room-sends.js";
 import { readWaited } from "../src/room-waited.js";
@@ -35,7 +35,10 @@ describe("work an agent sends to a teammate's conversation", () => {
       undefined,
       {
         take: () => Promise.resolve({ offers: [], lines: [], nextMs: null }),
-        received: () => Promise.resolve(),
+        carried: () => Promise.resolve(),
+        written: () => Promise.resolve(),
+        repeated: () => Promise.resolve(),
+        told: () => Promise.resolve(),
         ownerSpoke: (workspaceId) => {
           spoke.push(workspaceId);
           return Promise.resolve();
@@ -198,6 +201,7 @@ describe("work an agent sends to a teammate's conversation", () => {
     expect(
       sendLine(
         {
+          sendId: `snd_${"a".repeat(24)}`,
           code: "work_held",
           sentBy: "agt_bora",
           title: "Port the verifier",
@@ -231,7 +235,7 @@ describe("work an agent sends to a teammate's conversation", () => {
       sessions: new Map([["agt_mach", "s-mach"]]),
     });
     const text = deliveryText([message()], alone);
-    const [delivery] = router.sendOffers([{ ...offer, text }]);
+    const [delivery] = router.sentWork.deliveries([{ ...offer, text }]);
     expect(delivery).toEqual({
       deliveryId: offer.deliveryId,
       workspaceId: "wsp_mach",
@@ -267,6 +271,30 @@ describe("work an agent sends to a teammate's conversation", () => {
     ]);
   });
 
+  it("says which session is busy, and which agent's turn runs", () => {
+    let now = 1;
+    const router = new RoomRouter(() => now);
+    router.know("s-mach", {
+      workspaceId: "wsp_mach",
+      projectId: "prj_1",
+      agentId: "agt_mach",
+      team,
+      sessions: new Map([["agt_mach", "s-mach"]]),
+    });
+    expect(router.sentWork.busy(["s-mach"])).toBe(false);
+    router.sent("s-mach", undefined, []);
+    expect(router.sentWork.busy(["s-other", "s-mach"])).toBe(true);
+    expect(router.sentWork.running("agt_mach", "wsp_mach")).toBe(true);
+    expect(router.sentWork.running("agt_mach", undefined)).toBe(true);
+    expect(router.sentWork.running("agt_mach", "wsp_main")).toBe(false);
+    // A turn silent for so long has ended unseen.
+    now += 20 * 60_000;
+    expect(router.sentWork.busy(["s-mach"])).toBe(false);
+    router.sent("s-mach", undefined, []);
+    router.observe("s-mach", [{ kind: "status", event: "turn_finished" }]);
+    expect(router.sentWork.busy(["s-mach"])).toBe(false);
+  });
+
   it("gives a busy session's delivery to the session host whole", async () => {
     const router = new RoomRouter(() => 1);
     router.know("s-mach", {
@@ -278,7 +306,7 @@ describe("work an agent sends to a teammate's conversation", () => {
     });
     router.sent("s-mach", undefined, []);
     const text = deliveryText([message()], alone);
-    expect(router.sendOffers([{ ...offer, text }])[0]?.text).toBe(text);
+    expect(router.sentWork.deliveries([{ ...offer, text }])[0]?.text).toBe(text);
     const routed = router.observe("s-mach", [{ kind: "status", event: "turn_finished" }]);
     expect(await Promise.all(routed.later)).toEqual([]);
   });

@@ -2,7 +2,7 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { ClaimLines } from "./claim-lines.js";
-import { commitmentLines, type TakeCommitmentNotices } from "./room-commitment-lines.js";
+import { takenLines, type TakeCommitmentNotices } from "./room-commitment-lines.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
 import { type DeliveredTurnEnd, RoomRecovery, type TurnOver } from "./room-recovery.js";
@@ -118,7 +118,7 @@ export class RoomLink {
     this.sends =
       roomSends === undefined
         ? undefined
-        : new RoomSendLink(roomSends, this.router, this.track, (made) => this.keep(made));
+        : new RoomSendLink(roomSends, this.router.sentWork, this.track, this.load);
     this.recovery =
       kept === undefined || this.load === undefined
         ? undefined
@@ -192,7 +192,6 @@ export class RoomLink {
    * process ended. A session's earlier decoder closing late leaves the session as it is.
    */
   closed(decoderId: string, sessionId: string | undefined): void {
-    this.sends?.closed(decoderId);
     this.delivering.delete(decoderId);
     this.peerOrigin.delete(decoderId);
     if (sessionId === undefined || this.sessions.get(sessionId) !== decoderId) return;
@@ -256,7 +255,7 @@ export class RoomLink {
     deliveryId: string | undefined,
     events: readonly HostedDecodedEvent[],
   ): readonly HostedDecodedEvent[] {
-    if (deliveryId !== undefined) this.sends?.sent(decoderId, deliveryId, events);
+    if (deliveryId !== undefined) this.sends?.sent(deliveryId);
     if (sessionId === undefined || !this.delivering.has(decoderId)) {
       // A session whose decoder does not route still received the owner's turn: the lead's
       // turn must not give it to that agent a second time.
@@ -296,12 +295,13 @@ export class RoomLink {
   /** The turn's own deliveries, then the recovered ones that fit the answer's bound. */
   private withRecovered(deliveries: readonly RoomDelivery[]): RoomDelivery[] {
     const room = Math.max(0, ANSWER_DELIVERIES - deliveries.length);
-    return [...deliveries, ...this.recovered.splice(0, room)];
+    const carried = [...deliveries, ...this.recovered.splice(0, room)];
+    return [...carried, ...(this.sends?.carry(ANSWER_DELIVERIES - carried.length) ?? [])];
   }
 
-  /** The messages a decoder's provider repeated, which shows that it received them. */
-  received(decoderId: string, texts: readonly string[]): void {
-    this.sends?.received(decoderId, texts);
+  /** The messages a session's provider repeated, which shows that it received them. */
+  received(sessionId: string | undefined, texts: readonly string[]): void {
+    this.sends?.received(sessionId, texts);
   }
 
   /** What a decoder's output sets off; `settled` when the answer has to wait for a claim. */
@@ -322,7 +322,11 @@ export class RoomLink {
     }
     const { later, lines, ...routed } = this.routed(sessionId, events);
     const carried = (more: readonly RoomOutput[]): RoomOutput => ({
-      events: [...routed.events, ...more.flatMap((item) => item.events)],
+      events: [
+        ...(this.sends?.late(sessionId) ?? []),
+        ...routed.events,
+        ...more.flatMap((item) => item.events),
+      ],
       deliveries: this.withRecovered([
         ...routed.deliveries,
         ...more.flatMap((item) => item.deliveries ?? []),
@@ -384,14 +388,7 @@ export class RoomLink {
     const take = this.commitmentNotices;
     if (take === undefined) return null;
     const agent = this.router.nameOf(sessionId, agentId) ?? agentId;
-    return take(agentId, this.router.conversationOf(sessionId)).then(
-      (notices) => ({
-        events: commitmentLines(notices, agent, (code, parameters) =>
-          this.router.notice(code, parameters),
-        ),
-      }),
-      () => ({ events: [] }),
-    );
+    return takenLines(take(agentId, this.router.conversationOf(sessionId)), agent, this.router);
   }
 }
 

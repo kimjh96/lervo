@@ -1,6 +1,6 @@
 // Work sent to another conversation is never refused for a limit and never lost (ADR-0698).
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -9,8 +9,15 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RoomLink } from "../src/room-link.js";
-import { SendDesk, type SendOffer } from "../src/room-send-desk.js";
-import { HOST_SENDS, SENDER_SENDS } from "../src/room-send-index.js";
+import { deliveryDigest } from "../src/room-envelope.js";
+import { type RoomTurns, SendDesk } from "../src/room-send-desk.js";
+import type { SendOffer } from "../src/room-send-offers.js";
+import { placeLongSend } from "../src/room-send-long.js";
+import { RoomSendLink } from "../src/room-send-link.js";
+import { importOlderSends } from "../src/room-send-import.js";
+import { GitRunError } from "../src/workspace-base-git.js";
+import { readRoomSendsAttention } from "../src/room-sends-attention.js";
+import { fits, HOST_SENDS, SENDER_BYTES, SENDER_SENDS } from "../src/room-send-index.js";
 import type { SendRecipient } from "../src/room-send-recipient.js";
 import { readSendIndex, sendIndexPath } from "../src/room-send-store.js";
 import {
@@ -86,12 +93,36 @@ beforeEach(async () => {
 afterEach(() => rm(root, { recursive: true, force: true }));
 
 let ids = 0;
-const desk = () =>
+const idle: RoomTurns = { busy: () => false, running: () => false };
+const newDesk = () =>
   new SendDesk(
     directory,
     (workspaceId) => Promise.resolve(recipients.get(workspaceId) ?? lead()),
     () => nowMs,
     () => `id-${(ids += 1)}`,
+  );
+/** A core whose answers carry whatever may be carried. */
+const desk = (turns: RoomTurns = idle) => {
+  const core = newDesk();
+  const seen = new Map<string, string>();
+  return {
+    take: async (turn: typeof ended | null) => {
+      const taken = await core.take(turn, turns);
+      for (const offer of taken.offers) seen.set(offer.deliveryId, offer.text);
+      if (taken.offers.length > 0)
+        await core.carried(taken.offers.map((offer) => offer.deliveryId));
+      return taken;
+    },
+    written: (deliveryId: string) => core.written(deliveryId),
+    received: (deliveryId: string) =>
+      core.repeated(null, [deliveryDigest(seen.get(deliveryId) ?? "")]),
+    told: (sendIds: readonly string[]) => core.told(sendIds),
+    ownerSpoke: (workspaceId: string) => core.ownerSpoke(workspaceId),
+  };
+};
+const attention = async () =>
+  (await readRoomSendsAttention(directory, new Date(nowMs))).map((item) =>
+    item.kind === "room_sends_held" ? item.reason : item.kind,
   );
 const texts = (offers: readonly SendOffer[]) => offers.map((offer) => offer.text).join("\n");
 const record = (text: string, more: Partial<typeof request> = {}) =>
@@ -180,7 +211,8 @@ describe("recording work for another conversation", () => {
     const { offers } = await desk().take(ended);
     expect(texts(offers)).toContain("Review step 1.");
     expect(JSON.parse(await readFile(older, "utf8"))).toMatchObject({ sends: [], sent: [] });
-    expect((await readSendIndex(directory))?.places).toHaveLength(1);
+    // The old place, and the one this delivery took.
+    expect((await readSendIndex(directory))?.places).toHaveLength(2);
     expect((await readSendIndex(directory))?.entries).toHaveLength(1);
   });
 
@@ -255,6 +287,7 @@ describe("delivering work to another conversation", () => {
     nowMs += 5 * MINUTE;
     const { offers } = await desk().take(ended);
     expect(offers).toEqual([first]);
+    await desk().written(first?.deliveryId ?? "");
     nowMs += HOUR;
     const { offers: next } = await desk().take(null);
     expect(next[0]).toEqual(first);
@@ -364,6 +397,376 @@ describe("delivering work to another conversation", () => {
   });
 });
 
+describe("what the hourly limit counts", () => {
+  it("takes a place for each delivery, so held work never goes out as more turns than that", async () => {
+    for (let index = 0; index < AGENT_SENDS_PER_HOUR; index += 1)
+      await record(`Step ${index}`, { workspaceId: `wsp_${index}` });
+    for (let index = 0; index < 30; index += 1) await record(`h${index}${"z".repeat(33_000)}`);
+    const core = desk();
+    const turnsIn = async (turn: typeof ended | null) => {
+      let turns = 0;
+      for (;;) {
+        const { offers } = await core.take(turns === 0 ? turn : null);
+        if (offers.length === 0) return turns;
+        for (const offer of offers) await core.received(offer.deliveryId);
+        turns += offers.length;
+        nowMs += 1_000;
+      }
+    };
+    expect(await turnsIn(ended)).toBe(24);
+    nowMs += HOUR;
+    expect(await turnsIn(null)).toBe(24);
+    // The rest waits for a place, which is no delay to report.
+    expect(await attention()).not.toContain("overdue");
+    nowMs += HOUR;
+    expect(await turnsIn(null)).toBe(6);
+  });
+
+  it("counts work a loop's end lets go", async () => {
+    const own = (from: string, to: string) =>
+      recordPendingSend(
+        directory,
+        {
+          ...request,
+          workspaceId: `wsp_${to}`,
+          source: `wsp_${from}`,
+          from: { workspaceId: `wsp_${from}`, title: from, relation: "own" },
+        },
+        new Date(nowMs),
+      );
+    for (let index = 0; index < 4; index += 1) {
+      await own("a", "b");
+      await own("b", "a");
+    }
+    const core = desk();
+    let turns = 0;
+    const go = async (turn: typeof ended | null) => {
+      const { offers } = await core.take(turn);
+      turns += offers.length;
+      for (const offer of offers) await core.received(offer.deliveryId);
+    };
+    await go({ ...ended, workspaceId: "wsp_a" });
+    await go({ ...ended, workspaceId: "wsp_b" });
+    expect((await own("a", "b")).held?.reason).toBe("loop");
+    for (let index = 0; index < AGENT_SENDS_PER_HOUR - 2; index += 1)
+      await record(`Step ${index}`, { workspaceId: `wsp_o${index}` });
+    await go(ended);
+    expect(turns).toBe(AGENT_SENDS_PER_HOUR);
+    // The owner ends the loop, and its message still waits for a place.
+    await core.ownerSpoke("wsp_b");
+    await go(null);
+    expect(turns).toBe(AGENT_SENDS_PER_HOUR);
+    expect((await readSendIndex(directory))?.entries).toMatchObject([
+      { state: "ready", blocked: "place" },
+    ]);
+    nowMs += HOUR;
+    await go(null);
+    expect(turns).toBe(AGENT_SENDS_PER_HOUR + 1);
+  });
+
+  it("gives the place back when no answer carried the delivery", async () => {
+    await record("START the migration");
+    const core = newDesk();
+    await core.take(ended, idle);
+    expect((await readSendIndex(directory))?.places).toHaveLength(1);
+    await core.take(null, { ...idle, busy: () => true });
+    expect((await readSendIndex(directory))?.places).toEqual([]);
+  });
+
+  it("counts saved deliveries toward what a sender may keep", async () => {
+    await record("x".repeat(20_000));
+    await desk().take(ended);
+    const index = await readSendIndex(directory);
+    const bytes = index?.entries[0]?.bytes ?? 0;
+    const batch = index?.batches[0]?.bytes ?? 0;
+    expect(batch).toBeGreaterThan(20_000);
+    expect(fits(index as never, "agt_bora", SENDER_BYTES - bytes - batch)).toBe(true);
+    expect(fits(index as never, "agt_bora", SENDER_BYTES - bytes - batch + 1)).toBe(false);
+  });
+});
+
+describe("what counts as offered", () => {
+  it("is overdue, and not unconfirmed, while no answer carried it", async () => {
+    await record("Night work");
+    const core = newDesk();
+    await core.take(ended, idle);
+    nowMs += 10 * MINUTE;
+    expect(await attention()).toEqual(["overdue"]);
+    nowMs += 8 * HOUR;
+    await core.take(null, idle);
+    expect(await attention()).toEqual(["overdue"]);
+    expect((await readSendIndex(directory))?.batches).toMatchObject([{ offers: 0 }]);
+  });
+
+  it("is unconfirmed an hour after the session host asked for it", async () => {
+    await record("Review step 1.");
+    const core = desk();
+    const [offer] = (await core.take(ended)).offers;
+    nowMs += 30 * MINUTE;
+    await core.written(offer?.deliveryId ?? "");
+    nowMs += 59 * MINUTE;
+    expect(await attention()).toEqual([]);
+    nowMs += 2 * MINUTE;
+    expect(await attention()).toEqual(["unconfirmed"]);
+  });
+
+  it("waits for a busy recipient, and then brings the start and the stop together", async () => {
+    await record("START the migration");
+    const busy = { current: true };
+    const core = desk({ ...idle, busy: () => busy.current });
+    expect((await core.take(ended)).offers).toEqual([]);
+    nowMs += 5 * MINUTE;
+    await record("STOP, do not migrate");
+    expect((await core.take(ended)).offers).toEqual([]);
+    nowMs += 2 * HOUR;
+    expect((await core.take(null)).offers).toEqual([]);
+    expect(await attention()).toEqual([]);
+    busy.current = false;
+    const { offers } = await core.take(null);
+    expect(offers).toHaveLength(1);
+    expect(offers[0]?.text.indexOf("STOP, do not migrate")).toBeLessThan(
+      offers[0]?.text.indexOf("START the migration") ?? 0,
+    );
+    expect(offers[0]?.text).not.toContain("not confirmed");
+  });
+
+  it("takes newer work into a delivery no answer carried", async () => {
+    await record("START the migration");
+    const core = newDesk();
+    await core.take(ended, idle);
+    nowMs += MINUTE;
+    await record("STOP, do not migrate");
+    const { offers } = await core.take(ended, idle);
+    expect(offers).toHaveLength(1);
+    expect(offers[0]?.text).toContain("STOP, do not migrate");
+    expect((await readSendIndex(directory))?.batches).toHaveLength(1);
+  });
+
+  it("keeps one copy in memory, beside what other agents wait for", async () => {
+    await record("Night work");
+    const tasks: Promise<void>[] = [];
+    const settle = async () => {
+      while (tasks.length > 0) await Promise.all(tasks.splice(0));
+    };
+    const carried: string[] = [];
+    const core = newDesk();
+    const link = new RoomSendLink(
+      {
+        take: (turn, turns) => core.take(turn, turns),
+        carried: (deliveryIds) => {
+          carried.push(...deliveryIds);
+          return core.carried(deliveryIds);
+        },
+        written: (deliveryId) => core.written(deliveryId),
+        repeated: (workspaceId, digests) => core.repeated(workspaceId, digests),
+        told: (sendIds) => core.told(sendIds),
+        ownerSpoke: (workspaceId) => core.ownerSpoke(workspaceId),
+      },
+      {
+        deliveries: (offers) => offers.map((offer) => ({ ...offer, sessionId: null })),
+        lines: () => [],
+        conversationOf: () => "wsp_main",
+        busy: () => false,
+        running: () => false,
+      },
+      (task) => void tasks.push(task),
+    );
+    vi.useFakeTimers({ toFake: ["Date"], now: at });
+    try {
+      await link.turnEnded("s-bora", "agt_bora");
+      for (let look = 0; look < 20; look += 1) {
+        nowMs += 10 * MINUTE;
+        vi.setSystemTime(nowMs);
+        link.due();
+        await settle();
+      }
+      expect(carried).toEqual([]);
+      // What a look found too long ago is looked for again before an answer carries it.
+      vi.setSystemTime(nowMs + 2 * MINUTE);
+      expect(link.carry(16)).toEqual([]);
+      link.output([]);
+      await settle();
+      expect(link.carry(16)).toHaveLength(1);
+      expect(link.carry(16)).toEqual([]);
+      await settle();
+      expect(carried).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a read that fails for a moment", () => {
+  it("changes nothing, and the next look goes on as before", async () => {
+    await record("Review step 1.");
+    const core = desk();
+    const [offer] = (await core.take(ended)).offers;
+    await chmod(sendIndexPath(directory), 0o000);
+    await expect(core.take(null)).rejects.toMatchObject({ code: "EACCES" });
+    await expect(record("Review step 2.")).rejects.toMatchObject({
+      code: "conversation_send_not_stored",
+    });
+    await chmod(sendIndexPath(directory), 0o600);
+    nowMs += 6 * MINUTE;
+    expect((await core.take(null)).offers).toEqual([offer]);
+    expect((await readdir(directory)).filter((name) => name.includes("unreadable"))).toEqual([]);
+  });
+
+  it("keeps a message whose file cannot be read now, and no newer work passes it", async () => {
+    const send = await record("Review step 1.");
+    nowMs += 1_000;
+    await record("Then step 2.");
+    const path = join(directory, `${send.sendId}.json`);
+    await chmod(path, 0o000);
+    const core = desk();
+    expect((await core.take(ended)).offers).toEqual([]);
+    await chmod(path, 0o600);
+    const { offers } = await core.take(null);
+    expect(texts(offers)).toContain("Review step 1.");
+    expect(texts(offers)).toContain("Then step 2.");
+  });
+
+  it("sets aside a message whose content is wrong, and sends the others", async () => {
+    const send = await record("Review step 1.");
+    await record("Then step 2.");
+    await writeFile(join(directory, `${send.sendId}.json`), "{ wrong", { mode: 0o600 });
+    const { offers } = await desk().take(ended);
+    expect(texts(offers)).toContain("Then step 2.");
+    expect(await attention()).toContain("room_sends_unreadable");
+  });
+});
+
+describe("the check for a long message's file", () => {
+  const long = "x".repeat(200_000);
+  const worktreeWith = async (ignore: string) => {
+    const worktree = join(root, "worktree");
+    await mkdir(worktree);
+    await promisify(execFile)("git", ["init", "--quiet", worktree]);
+    await writeFile(join(worktree, ".gitignore"), ignore);
+    return worktree;
+  };
+
+  it("never splits a message for a check that failed", async () => {
+    const worktree = await worktreeWith(".lervo/state/\n");
+    const send = { ...request, sendId: `snd_${"a".repeat(24)}`, preparedAt: at.toISOString() };
+    const failing = () => Promise.reject(new GitRunError(null, "timed out"));
+    expect(await placeLongSend(worktree, send, failing)).toBe("unsure");
+    expect(await placeLongSend(join(root, "nowhere"), send)).toBe("unsure");
+    expect(await placeLongSend(worktree, send)).toBe("placed");
+    await rm(join(worktree, ".gitignore"));
+    expect(await placeLongSend(worktree, send)).toBe("unfit");
+  });
+
+  it("offers nothing while it fails, and the same delivery afterwards", async () => {
+    const worktree = await worktreeWith(".lervo/state/\n");
+    recipients.set("wsp_mach", lead({ worktree } as never));
+    await record(long);
+    const core = desk();
+    const [offer] = (await core.take(ended)).offers;
+    for (const broken of [null, join(root, "nowhere")]) {
+      recipients.set("wsp_mach", lead({ worktree: broken } as never));
+      nowMs += 6 * MINUTE;
+      expect((await core.take(null)).offers).toEqual([]);
+    }
+    recipients.set("wsp_mach", lead({ worktree } as never));
+    nowMs += 10 * MINUTE;
+    expect((await core.take(null)).offers).toEqual([offer]);
+    await core.received(offer?.deliveryId ?? "");
+    expect((await readSendIndex(directory))?.entries).toEqual([]);
+  });
+});
+
+describe("the line in the sender's conversation", () => {
+  it("shows at the end of a turn longer than an hour, when the work goes out", async () => {
+    await record("Early in a long turn");
+    const running = { current: true };
+    const core = desk({ ...idle, running: () => running.current });
+    nowMs += 2 * HOUR;
+    expect((await core.take(null)).offers).toEqual([]);
+    running.current = false;
+    const end = await core.take(ended);
+    expect(end.offers).toHaveLength(1);
+    expect(end.lines).toMatchObject([{ code: "work_sent" }]);
+  });
+
+  it("shows at the sender's next turn end when the work went out without one", async () => {
+    await record("Review step 1.");
+    const core = desk();
+    nowMs += HOUR;
+    expect((await core.take(null)).offers).toHaveLength(1);
+    const { lines } = await core.take(ended);
+    expect(lines).toMatchObject([{ code: "work_sent" }]);
+    await core.told(lines.map((line) => line.sendId));
+    expect((await core.take(ended)).lines).toEqual([]);
+  });
+
+  it("comes with the next answer when the look took too long, once", async () => {
+    await record("Review step 1.");
+    const core = newDesk();
+    const tasks: Promise<void>[] = [];
+    let wait = 2_300;
+    const link = new RoomSendLink(
+      {
+        take: async (turn, turns) => {
+          await new Promise((done) => setTimeout(done, wait));
+          return core.take(turn, turns);
+        },
+        carried: (deliveryIds) => core.carried(deliveryIds),
+        written: (deliveryId) => core.written(deliveryId),
+        repeated: (workspaceId, digests) => core.repeated(workspaceId, digests),
+        told: (sendIds) => core.told(sendIds),
+        ownerSpoke: (workspaceId) => core.ownerSpoke(workspaceId),
+      },
+      {
+        deliveries: (offers) => offers.map((offer) => ({ ...offer, sessionId: null })),
+        lines: (_sessionId, lines) =>
+          lines.map(() => ({ kind: "status", event: "turn_started" }) as HostedDecodedEvent),
+        conversationOf: () => "wsp_main",
+        busy: () => false,
+        running: () => false,
+      },
+      (task) => void tasks.push(task),
+    );
+    const ending = link.turnEnded("s-bora", "agt_bora");
+    expect((await ending).events).toEqual([]);
+    expect(link.late("s-bora")).toEqual([]);
+    while (tasks.length > 0) await Promise.all(tasks.splice(0));
+    // Nothing is recorded as shown before an answer shows it.
+    expect((await readSendIndex(directory))?.entries[0]?.told).toBeUndefined();
+    expect(link.late("s-bora")).toHaveLength(1);
+    expect(link.late("s-bora")).toEqual([]);
+    while (tasks.length > 0) await Promise.all(tasks.splice(0));
+    expect((await readSendIndex(directory))?.entries[0]?.told).toBe(true);
+    wait = 0;
+    expect((await link.turnEnded("s-bora", "agt_bora")).events).toEqual([]);
+  });
+});
+
+describe("work an older CLI goes on recording", () => {
+  it("keeps what it added meanwhile, and copies a malformed file aside once", async () => {
+    const older = join(dirname(directory), "room-sends.json");
+    await mkdir(dirname(older), { recursive: true });
+    await writeFile(
+      older,
+      JSON.stringify({ schemaVersion: 1, sends: [{ sendId: "broken" }], sent: [] }),
+      { mode: 0o600 },
+    );
+    const core = desk();
+    await core.take(null);
+    const imports = importOlderSends(directory);
+    const place = { agentId: "agt_bora", at: at.toISOString() };
+    const old = { ...request, sendId: `snd_${"b".repeat(24)}`, preparedAt: at.toISOString() };
+    await writeFile(older, JSON.stringify({ schemaVersion: 1, sends: [old], sent: [] }));
+    const taken = await imports.take(nowMs, new Set());
+    await writeFile(older, JSON.stringify({ schemaVersion: 1, sends: [old], sent: [place] }));
+    await taken?.done();
+    expect(JSON.parse(await readFile(older, "utf8"))).toMatchObject({ sends: [], sent: [place] });
+    for (let look = 0; look < 3; look += 1) await core.take(null);
+    const aside = (await readdir(dirname(older))).filter((name) => name.includes("unreadable"));
+    expect(aside).toHaveLength(1);
+  });
+});
+
 describe("a delivery the provider may not have", () => {
   const item: HostedDecodedEvent = {
     kind: "item",
@@ -393,7 +796,7 @@ describe("a delivery the provider may not have", () => {
       undefined,
       undefined,
       undefined,
-      desk(),
+      newDesk(),
     );
     link.opened("d1", "s-bora", true);
     link.opened("d2", "s-mach", true);
@@ -418,7 +821,7 @@ describe("a delivery the provider may not have", () => {
     const { link, idle, left, text } = await offeredThroughLink();
     // The session host asked for the bytes. Nothing shows that they were written.
     expect(await left()).toBe(1);
-    link.received("d2", [text]);
+    link.received("s-mach", [text]);
     await idle();
     expect(await left()).toBe(0);
     expect(await storeText()).not.toContain("Review step 1.");
@@ -427,24 +830,51 @@ describe("a delivery the provider may not have", () => {
   it("stays through output left over from earlier work", async () => {
     const { link, idle, left } = await offeredThroughLink();
     link.output("d2", "s-mach", [item, finished]);
-    link.received("d2", []);
+    link.received("s-mach", []);
     await idle();
     expect(await left()).toBe(1);
   });
 
   it("stays when the provider repeats another message", async () => {
     const { link, idle, left } = await offeredThroughLink();
-    link.received("d2", ["Review step 2."]);
+    link.received("s-mach", ["Review step 2."]);
     await idle();
     expect(await left()).toBe(1);
   });
 
   it("stays when the write fails after decoder.send", async () => {
-    const { link, idle, left, text } = await offeredThroughLink();
+    const { link, idle, left } = await offeredThroughLink();
     link.closed("d2", "s-mach");
-    link.received("d2", [text]);
     await idle();
     expect(await left()).toBe(1);
+  });
+
+  it("leaves the store when a core that started since sees the repeat", async () => {
+    const { idle, left, text } = await offeredThroughLink();
+    const tasks: Promise<void>[] = [];
+    const later = new RoomLink(
+      () =>
+        Promise.resolve({
+          workspaceId: "wsp_mach",
+          projectId: "prj_1",
+          agentId: "agt_mach",
+          team,
+          sessions: new Map(),
+        }),
+      (task) => void tasks.push(task),
+      () => Promise.resolve([]),
+      undefined,
+      undefined,
+      undefined,
+      newDesk(),
+    );
+    // The same words in another conversation prove nothing here.
+    await newDesk().repeated("wsp_other", [deliveryDigest(text)]);
+    await idle();
+    expect(await left()).toBe(1);
+    later.received("s-mach", [text]);
+    while (tasks.length > 0) await Promise.all(tasks.splice(0));
+    expect(await left()).toBe(0);
   });
 });
 

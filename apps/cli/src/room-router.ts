@@ -8,14 +8,14 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { readEnvelope } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import { RoomExchange, type Routed } from "./room-exchange.js";
-import { handOffOutput, offeredDelivery, sendLine, startHandOffs } from "./room-handoffs.js";
+import { handOffOutput, startHandOffs } from "./room-handoffs.js";
 import { LateTurns } from "./room-late-turns.js";
 import { RoomLedger } from "./room-ledger.js";
 import { OwnerTurns } from "./room-owner-turns.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore } from "./room-routing-store.js";
 import { NOTHING, TurnClosing } from "./room-turn-closing.js";
-import type { SendLine, SendOffer } from "./room-send-desk.js";
+import { SendRouting } from "./room-send-routing.js";
 import type { PendingStart } from "./room-starts.js";
 import { endTurn, followTurn, resumedTurn, type SessionTurn } from "./room-turn.js";
 import type { CheckWaitedAnchors } from "./room-waited-batch.js";
@@ -50,6 +50,8 @@ export class RoomRouter {
   private readonly closings: TurnClosing;
   /** What a busy session's turn holds back, given to it as one turn when that turn ends. */
   private readonly waited: WaitedTurns;
+  /** What sent work asks of the room (ADR-0698). */
+  readonly sentWork: SendRouting;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -73,6 +75,7 @@ export class RoomRouter {
       (workspaceId, agentId, sessions) => this.working(workspaceId, agentId, sessions),
     );
     this.closings = new TurnClosing(routing, this.exchange, this.ledger, this.late, this.turns);
+    this.sentWork = new SendRouting(this.contexts, this.activity, routing, this);
     this.waited = new WaitedTurns(now, newId, routing, this.activity, this.exchange, this.closings);
   }
 
@@ -132,25 +135,6 @@ export class RoomRouter {
         origin: handOff.origin,
       });
     return handOffOutput(made, (code, parameters) => this.notice(code, parameters));
-  }
-
-  /**
-   * The deliveries of sent work (ADR-0698), each under the ID it was saved with. Naming its
-   * members keeps a delivery whole: a busy session's hold never rewrites it.
-   */
-  sendOffers(offers: readonly SendOffer[]): RoomDelivery[] {
-    return offers.map((offer) => {
-      this.routing.made(offeredDelivery(offer));
-      const { deliveryId, workspaceId, agentId, sessions, text } = offer;
-      const sessionId = this.working(workspaceId, agentId, sessions) ?? sessions.at(-1) ?? null;
-      return { deliveryId, workspaceId, agentId, sessionId, text };
-    });
-  }
-
-  /** The lines a session's conversation shows for what its turn sent. */
-  sendLines(sessionId: string, lines: readonly SendLine[]): HostedDecodedEvent[] {
-    const made = lines.map((line) => sendLine(line, this.nameOf(sessionId, line.sentBy)));
-    return made.map((line) => this.notice(line.code, line.parameters));
   }
 
   /** Forgets a session whose decoder closed. */

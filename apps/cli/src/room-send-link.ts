@@ -1,12 +1,13 @@
-// Sent work on the room link (ADR-0698): when the store is asked what goes out, which delivery each
-// decoder wrote last, and the proof that the provider has it.
+// Sent work on the room link (ADR-0698): when the store is asked what may go, which answer carries
+// it, and the proof that the provider has it. What waits here is a copy; the store keeps the work.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
-import type { RoomDelivery } from "./room-delivery.js";
+import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { deliveryDigest } from "./room-envelope.js";
 import type { Routed } from "./room-exchange.js";
-import type { RoomRouter } from "./room-router.js";
-import type { RoomSends } from "./room-send-desk.js";
+import type { RoomSends, SendLine } from "./room-send-desk.js";
+import type { SendOffer } from "./room-send-offers.js";
+import type { SendRouting } from "./room-send-routing.js";
 import { SEND_DELIVERY } from "./room-send-plan.js";
 
 /** How long a turn's answer waits for what the turn sends; later, the next answer carries it. */
@@ -14,78 +15,110 @@ const TURN_WAIT_MS = 2_000;
 /** The longest time between two looks while something waits, so a stepped clock delays nothing. */
 const LONGEST_WAIT_MS = 10 * 60 * 1000;
 const RETRY_MS = 60 * 1000;
-/** The shortest, so something that stays due never makes the core look without a pause. */
-const SHORTEST_WAIT_MS = 30 * 1000;
+/** The shortest time between two looks that no turn's end asks for. */
+export const LOOK_GAP_MS = 5_000;
+/** How long a look's answer may be carried. After that the recipient is looked for again. */
+export const FRESH_MS = 60_000;
 
-/** What the store set off, as a turn's answer carries it. */
-export interface SendOutput extends Routed {
-  deliveries: RoomDelivery[];
-}
+type Room = Pick<SendRouting, "deliveries" | "lines" | "conversationOf" | "busy" | "running">;
 
 export class RoomSendLink {
-  /** Deliveries written through each decoder, by the digest of their text, until received. */
-  private readonly written = new Map<string, Map<string, string>>();
+  /** What an answer may carry now, one copy of each, from the last look. */
+  private offers = new Map<string, SendOffer>();
+  private lookedMs = Number.NEGATIVE_INFINITY;
+  /** Looks under way; what they find may differ, so nothing is carried meanwhile. */
+  private looks = 0;
   private timer: NodeJS.Timeout | undefined;
   private nextMs: number | null = 0;
-  private looking = false;
+  /** Lines of a turn's end whose answer did not wait for them, by session. */
+  private readonly lateLines = new Map<string, readonly SendLine[]>();
+  /** Lines an answer carries or will carry, so no turn's end repeats them. */
+  private readonly shown = new Set<string>();
 
   constructor(
     private readonly sends: RoomSends,
-    private readonly router: Pick<RoomRouter, "sendOffers" | "sendLines" | "conversationOf">,
+    private readonly room: Room,
     private readonly track: (task: Promise<void>) => void,
-    private readonly keep: (deliveries: readonly RoomDelivery[]) => void,
+    /** Loads the conversation of a session the room does not know yet. */
+    private readonly load?: (sessionId: string) => Promise<RoomContext | null>,
   ) {}
 
   /**
-   * A decoder's output: another agent's command may have recorded a send when a tool ran, and a
-   * hold may have ended meanwhile.
+   * A decoder's output: another agent's command may have recorded a send when a tool ran, a hold
+   * may have ended, and what a look found too long ago is looked at again.
    */
   output(events: readonly HostedDecodedEvent[]): void {
-    this.due(
-      events.some((event) => event.kind === "item" && event.content.kind === "tool_activity"),
+    const tool = events.some(
+      (event) => event.kind === "item" && event.content.kind === "tool_activity",
     );
+    const due = this.nextMs !== null && Date.now() >= this.nextMs;
+    if (tool || due || (this.offers.size > 0 && !this.fresh())) this.due();
   }
 
-  /** Looks for what is due, when its time came or `asked`; at most one look at a time. */
-  due(asked = true): void {
-    if (this.looking || (!asked && (this.nextMs === null || Date.now() < this.nextMs))) return;
-    this.looking = true;
-    this.track(
-      this.sends
-        .take(null)
-        .then(
-          (taken) => {
-            this.keep(this.router.sendOffers(taken.offers));
-            this.wakeAt(taken.nextMs);
-          },
-          () => this.wakeAt(Date.now() + RETRY_MS),
-        )
-        .finally(() => {
-          this.looking = false;
-        }),
-    );
+  /** Looks for what is due, at most once in the gap; a look asked for sooner waits for its end. */
+  due(): void {
+    const since = Date.now() - this.lookedMs;
+    if (this.looks > 0 || since < LOOK_GAP_MS) this.wakeAt(Date.now() + LOOK_GAP_MS, true);
+    else this.track(this.look(null).then(() => undefined));
   }
 
-  /** What the end of a turn sends. It never rejects, and answers within its bound. */
-  turnEnded(sessionId: string, agentId: string): Promise<SendOutput> {
-    const workspaceId = this.router.conversationOf(sessionId);
+  private async look(
+    turn: { readonly agentId: string; readonly workspaceId: string } | null,
+  ): Promise<readonly SendLine[]> {
+    this.looks += 1;
+    this.lookedMs = Date.now();
+    this.offers = new Map();
+    try {
+      const taken = await this.sends.take(turn, this.room);
+      this.offers = new Map(taken.offers.map((offer) => [offer.deliveryId, offer]));
+      this.lookedMs = Date.now();
+      this.wakeAt(taken.nextMs);
+      return taken.lines;
+    } catch {
+      this.wakeAt(Date.now() + RETRY_MS);
+      return [];
+    } finally {
+      this.looks -= 1;
+    }
+  }
+
+  private fresh(): boolean {
+    return Date.now() - this.lookedMs < FRESH_MS;
+  }
+
+  /** What this answer carries of sent work, at most `room`; it is offered from now on. */
+  carry(room: number): RoomDelivery[] {
+    if (room <= 0 || this.looks > 0 || this.offers.size === 0 || !this.fresh()) return [];
+    const offers = [...this.offers.values()].slice(0, room);
+    for (const offer of offers) this.offers.delete(offer.deliveryId);
+    this.retried(() => this.sends.carried(offers.map((offer) => offer.deliveryId)));
+    return this.room.deliveries(offers);
+  }
+
+  /** The lines of a session's earlier turn that its answer did not wait for. */
+  late(sessionId: string): HostedDecodedEvent[] {
+    const lines = this.lateLines.get(sessionId);
+    if (lines === undefined) return [];
+    this.lateLines.delete(sessionId);
+    return this.lines(sessionId, lines);
+  }
+
+  /** What the end of a turn shows. It never rejects, and answers within its bound. */
+  turnEnded(sessionId: string, agentId: string): Promise<Routed> {
+    const workspaceId = this.room.conversationOf(sessionId);
     if (workspaceId === null) return Promise.resolve({ events: [], deliveries: [] });
     let late = false;
-    const taken = this.sends.take({ agentId, workspaceId }).then(
-      (result): SendOutput => {
-        this.wakeAt(result.nextMs);
-        const deliveries = this.router.sendOffers(result.offers);
-        if (late) this.keep(deliveries);
-        return { events: this.router.sendLines(sessionId, result.lines), deliveries };
-      },
-      (): SendOutput => {
-        this.wakeAt(Date.now() + RETRY_MS);
-        return { events: [], deliveries: [] };
-      },
-    );
+    const taken = this.look({ agentId, workspaceId }).then((all): Routed => {
+      const lines = all.filter((line) => !this.shown.has(line.sendId));
+      for (const line of lines) this.shown.add(line.sendId);
+      if (!late) return { events: this.lines(sessionId, lines), deliveries: [] };
+      if (lines.length > 0)
+        this.lateLines.set(sessionId, [...(this.lateLines.get(sessionId) ?? []), ...lines]);
+      return { events: [], deliveries: [] };
+    });
     this.track(taken.then(() => undefined));
     let timer: NodeJS.Timeout | undefined;
-    const limit = new Promise<SendOutput>((resolve) => {
+    const limit = new Promise<Routed>((resolve) => {
       timer = setTimeout(() => {
         late = true;
         resolve({ events: [], deliveries: [] });
@@ -95,33 +128,37 @@ export class RoomSendLink {
     return Promise.race([taken, limit]).finally(() => clearTimeout(timer));
   }
 
-  /** The session host asked for a delivery's bytes, which proves nothing yet. */
-  sent(decoderId: string, deliveryId: string, events: readonly HostedDecodedEvent[]): void {
-    if (!SEND_DELIVERY.test(deliveryId)) return;
-    for (const event of events)
-      if (event.kind === "item" && event.content.kind === "user_message") {
-        const written = this.written.get(decoderId) ?? new Map<string, string>();
-        written.set(deliveryDigest(event.content.text), deliveryId);
-        this.written.set(decoderId, written);
-      }
+  private lines(sessionId: string, lines: readonly SendLine[]): HostedDecodedEvent[] {
+    if (lines.length === 0) return [];
+    const sendIds = lines.map((line) => line.sendId);
+    this.retried(() =>
+      this.sends.told(sendIds).then(() => {
+        for (const sendId of sendIds) this.shown.delete(sendId);
+      }),
+    );
+    return this.room.lines(sessionId, lines);
   }
 
-  /** The provider repeated `texts`: each delivery among them reached it. */
-  received(decoderId: string, texts: readonly string[]): void {
-    const written = this.written.get(decoderId);
-    if (written === undefined) return;
-    for (const text of texts) {
-      const digest = deliveryDigest(text);
-      const deliveryId = written.get(digest);
-      if (deliveryId === undefined) continue;
-      written.delete(digest);
-      this.record(deliveryId);
-    }
+  /** The session host asked for a delivery's bytes, from which its hour without proof counts. */
+  sent(deliveryId: string): void {
+    if (SEND_DELIVERY.test(deliveryId)) this.retried(() => this.sends.written(deliveryId));
   }
 
-  /** The decoder closed: what it wrote and the provider did not repeat stays. */
-  closed(decoderId: string): void {
-    this.written.delete(decoderId);
+  /** The provider of a session repeated `texts`: each saved delivery among them reached it. */
+  received(sessionId: string | undefined, texts: readonly string[]): void {
+    if (texts.length === 0) return;
+    const digests = texts.map(deliveryDigest);
+    this.retried(async () => {
+      await this.sends.repeated(await this.conversation(sessionId), digests);
+      if (this.nextMs !== null) this.due();
+    });
+  }
+
+  private async conversation(sessionId: string | undefined): Promise<string | null> {
+    if (sessionId === undefined) return null;
+    const known = this.room.conversationOf(sessionId);
+    if (known !== null || this.load === undefined) return known;
+    return (await this.load(sessionId).catch(() => null))?.workspaceId ?? null;
   }
 
   /** A turn the owner typed, not one a delivery carried, ends a loop's holds there. */
@@ -137,24 +174,23 @@ export class RoomSendLink {
     );
   }
 
-  /** Removes a received delivery; a failed write is tried again, since the proof comes once. */
-  private record(deliveryId: string): void {
+  /** Writes to the store off the path; a write that fails is tried again, since it comes once. */
+  private retried(write: () => Promise<void>): void {
     this.track(
-      this.sends.received(deliveryId).then(
-        () => this.due(),
-        () => {
-          setTimeout(() => this.record(deliveryId), RETRY_MS).unref();
-        },
-      ),
+      write().catch(() => {
+        setTimeout(() => this.retried(write), RETRY_MS).unref();
+      }),
     );
   }
 
   /** Looks again when something is next due; nothing wakes while nothing waits. */
-  private wakeAt(nextMs: number | null): void {
+  private wakeAt(nextMs: number | null, sooner = false): void {
+    if (sooner && this.nextMs !== null && this.nextMs > Date.now() && this.nextMs < (nextMs ?? 0))
+      return;
     clearTimeout(this.timer);
     this.nextMs = nextMs;
     if (nextMs === null) return;
-    const wait = Math.min(LONGEST_WAIT_MS, Math.max(SHORTEST_WAIT_MS, nextMs - Date.now()));
+    const wait = Math.min(LONGEST_WAIT_MS, Math.max(LOOK_GAP_MS, nextMs - Date.now()));
     this.timer = setTimeout(() => this.due(), wait);
     this.timer.unref();
   }

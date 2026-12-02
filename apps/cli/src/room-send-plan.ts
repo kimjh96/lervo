@@ -2,7 +2,8 @@
 // batches that are due again. It decides from what it is given and changes only the index.
 import { createHash } from "node:crypto";
 
-import { dissolved } from "./room-send-index.js";
+import { deliveryDigest } from "./room-envelope.js";
+import { dissolved, freePlaces } from "./room-send-index.js";
 import {
   deliveryText,
   fileText,
@@ -12,15 +13,20 @@ import {
 } from "./room-send-text.js";
 import type { PendingSend, SendBatch, SendEntry, SendIndex } from "./room-send-types.js";
 import type { SendRecipient } from "./room-send-recipient.js";
-import { longSendPath } from "./room-send-long.js";
+import { type LongPlace, longSendPath } from "./room-send-long.js";
 
-/** After this long without a receipt, the next batch goes out too. */
+/** This long after the session host asked for a batch without a receipt, the next one goes too. */
 export const UNCONFIRMED_MS = 60 * 60 * 1000;
 const FIRST_AGAIN_MS = 5 * 60 * 1000;
 const LAST_AGAIN_MS = 60 * 60 * 1000;
 
 const ms = (at: string): number => Date.parse(at);
 const iso = (atMs: number): string => new Date(atMs).toISOString();
+
+const unblocked = (entry: SendEntry): SendEntry => {
+  const { blocked: _blocked, blockedAt: _blockedAt, ...rest } = entry;
+  return rest;
+};
 
 /** The messages of `workspaceId` that wait for a batch, oldest first. */
 export function readyFor(index: SendIndex, workspaceId: string): SendEntry[] {
@@ -44,8 +50,19 @@ export function waitingRecipients(index: SendIndex): string[] {
 const batchesFor = (index: SendIndex, workspaceId: string): SendBatch[] =>
   index.batches.filter((batch) => batch.workspaceId === workspaceId && batch.received !== true);
 
+/** The session host asked for it an hour ago, and the provider has not shown that it has it. */
 const unconfirmed = (batch: SendBatch, nowMs: number): boolean =>
-  batch.firstOfferedAt !== undefined && nowMs - ms(batch.firstOfferedAt) >= UNCONFIRMED_MS;
+  batch.sentAt !== undefined && nowMs - ms(batch.sentAt) >= UNCONFIRMED_MS;
+
+/** Batches no answer carried, with every part of their message also uncarried. */
+export function unoffered(index: SendIndex, workspaceId: string): string[] {
+  const carried = new Set(
+    index.batches.filter((batch) => batch.offers > 0).flatMap((batch) => batch.members),
+  );
+  return batchesFor(index, workspaceId)
+    .filter((batch) => batch.offers === 0 && !batch.members.some((id) => carried.has(id)))
+    .map((batch) => batch.deliveryId);
+}
 
 /** When a batch is offered next. */
 function offerDueMs(batch: SendBatch): number {
@@ -64,25 +81,31 @@ export function dueBatches(index: SendIndex, workspaceId: string, nowMs: number)
   return due;
 }
 
-/** When a recipient's saved batches are offered next, or null when it has none. */
+/** When a recipient's saved batches are offered again by time alone, or null when none is. */
 export function nextOfferMs(index: SendIndex, workspaceId: string, nowMs: number): number | null {
   const times: number[] = [];
   for (const batch of batchesFor(index, workspaceId)) {
     times.push(offerDueMs(batch));
     if (unconfirmed(batch, nowMs)) continue;
-    if (batch.firstOfferedAt !== undefined) times.push(ms(batch.firstOfferedAt) + UNCONFIRMED_MS);
+    if (batch.sentAt !== undefined) times.push(ms(batch.sentAt) + UNCONFIRMED_MS);
     break;
   }
-  return times.length === 0 ? null : Math.min(...times);
+  // What is due already waits for an answer to carry it, which no timer brings.
+  const later = times.filter((time) => time > nowMs);
+  return later.length === 0 ? null : Math.min(...later);
 }
 
-/** The index once `batch` was offered. */
-export function offered(index: SendIndex, deliveryId: string, nowMs: number): SendIndex {
+/** The index once an answer carried batches. */
+export function offered(
+  index: SendIndex,
+  deliveryIds: readonly string[],
+  nowMs: number,
+): SendIndex {
   const at = iso(nowMs);
   return {
     ...index,
     batches: index.batches.map((batch) =>
-      batch.deliveryId === deliveryId
+      deliveryIds.includes(batch.deliveryId)
         ? {
             ...batch,
             firstOfferedAt: batch.firstOfferedAt ?? at,
@@ -94,16 +117,26 @@ export function offered(index: SendIndex, deliveryId: string, nowMs: number): Se
   };
 }
 
+/** The index once the session host asked for a batch's bytes. */
+export function written(index: SendIndex, deliveryId: string, nowMs: number): SendIndex {
+  return {
+    ...index,
+    batches: index.batches.map((batch) =>
+      batch.deliveryId === deliveryId ? { ...batch, sentAt: batch.sentAt ?? iso(nowMs) } : batch,
+    ),
+  };
+}
+
 /** What planning a recipient's next batch works from. */
 export interface PlanInput {
   readonly workspaceId: string;
   readonly nowMs: number;
   readonly newId: () => string;
-  /** The messages of every entry that is ready, by send ID; one that cannot be read is absent. */
+  /** The messages of every entry that is ready, by send ID. */
   readonly messages: ReadonlyMap<string, PendingSend>;
   readonly nameOf: (agentId: string) => { readonly from: string; readonly role: string };
-  /** Long messages that stand as a file in the recipient's worktree. */
-  readonly placed: ReadonlySet<string>;
+  /** Where each long message stands; one that is absent was not looked at. */
+  readonly placed: ReadonlyMap<string, LongPlace>;
 }
 
 export interface Planned {
@@ -124,47 +157,117 @@ function messagesOf(index: SendIndex, input: PlanInput): SendMessage[] {
   });
 }
 
-/** Saves the next batch of a recipient, when one may be saved and something waits for it. */
-export function planned(index: SendIndex, input: PlanInput): Planned {
-  const { workspaceId, nowMs } = input;
-  const waiting = batchesFor(index, workspaceId);
-  if (waiting.some((batch) => !unconfirmed(batch, nowMs))) return { index, batches: [] };
-  const messages = messagesOf(index, input);
+/** What one batch carries: its messages, and its text or, for a split message, its parts'. */
+interface Content {
+  readonly carried: readonly SendMessage[];
+  readonly texts: readonly string[];
+  readonly files: readonly string[];
+}
+
+/** The oldest messages that fit one delivery whole, or the oldest alone as a file or in parts. */
+function contentOf(
+  messages: readonly [SendMessage, ...SendMessage[]],
+  unconfirmedBefore: boolean,
+  placed: PlanInput["placed"],
+): Content | null {
   const [oldest] = messages;
-  if (oldest === undefined) return { index, batches: [] };
-  const notes = { newer: 0, unconfirmed: waiting.length > 0 };
-  let carried = [oldest];
-  let parts: string[] | null = null;
-  let files: string[] = [];
-  if (fitsWhole(carried)) {
-    while (carried.length < messages.length) {
-      const more = messages.slice(0, carried.length + 1);
-      if (!fitsWhole(more)) break;
-      carried = more;
-    }
-  } else if (input.placed.has(oldest.send.sendId)) {
-    carried = [{ ...oldest, text: fileText(oldest.send, longSendPath(oldest.send.sendId)) }];
-    files = [oldest.send.sendId];
-  } else parts = partTexts(oldest.send.text);
-  const newer = messages.length - carried.length;
-  const texts =
-    parts === null
-      ? [deliveryText(carried, { ...notes, newer })]
-      : parts.map((text) => deliveryText([{ ...oldest, text }], { ...notes, newer }));
+  const notes = (count: number) => ({
+    newer: messages.length - count,
+    unconfirmed: unconfirmedBefore,
+  });
+  if (fitsWhole([oldest])) {
+    let count = 1;
+    while (count < messages.length && fitsWhole(messages.slice(0, count + 1))) count += 1;
+    const carried = messages.slice(0, count);
+    return { carried, texts: [deliveryText(carried, notes(count))], files: [] };
+  }
+  const { sendId } = oldest.send;
+  const place = placed.get(sendId);
+  if (place === "placed") {
+    const named = { ...oldest, text: fileText(oldest.send, longSendPath(sendId)) };
+    if (fitsWhole([named]))
+      return { carried: [oldest], texts: [deliveryText([named], notes(1))], files: [sendId] };
+  }
+  // Whether a file can stand there is not known, so nothing is decided yet.
+  if (place === "unsure") return null;
+  return { carried: [oldest], texts: partTexts(oldest, notes(1)), files: [] };
+}
+
+/** Marks why ready messages have no batch, and clears what no longer holds. */
+function blockedAs(
+  index: SendIndex,
+  workspaceId: string,
+  block: "busy" | "place",
+  which: (entry: SendEntry) => boolean,
+  nowMs: number,
+): SendIndex {
+  return {
+    ...index,
+    entries: index.entries.map((entry): SendEntry => {
+      if (entry.workspaceId !== workspaceId || entry.state !== "ready") return entry;
+      if (which(entry))
+        return entry.blocked === block
+          ? entry
+          : { ...entry, blocked: block, blockedAt: iso(nowMs) };
+      return entry.blocked === block ? unblocked(entry) : entry;
+    }),
+  };
+}
+
+/** The recipient's turn runs, so what is ready waits for its end in one batch. */
+export function waitsForTurn(
+  index: SendIndex,
+  workspaceId: string,
+  busy: boolean,
+  nowMs: number,
+): SendIndex {
+  return blockedAs(index, workspaceId, "busy", () => busy, nowMs);
+}
+
+/**
+ * Saves the next batch of a recipient, when one may be saved and something waits for it. Each
+ * delivery takes one place of each sender in it; a sender without one waits, and no one else does.
+ */
+export function planned(before: SendIndex, input: PlanInput): Planned {
+  const { workspaceId, nowMs } = input;
+  const waiting = batchesFor(before, workspaceId);
+  if (waiting.some((batch) => !unconfirmed(batch, nowMs))) return { index: before, batches: [] };
+  const all = messagesOf(before, input);
+  const allowed = all.filter((message) => freePlaces(before, message.send.sentBy) > 0);
+  const [oldest, ...others] = allowed;
+  const content =
+    oldest === undefined ? null : contentOf([oldest, ...others], waiting.length > 0, input.placed);
+  const needed = content?.texts.length ?? 0;
+  const short = (sentBy: string) => freePlaces(before, sentBy) < Math.max(1, needed);
+  const index = blockedAs(
+    before,
+    workspaceId,
+    "place",
+    (entry) =>
+      freePlaces(before, entry.sentBy) === 0 ||
+      (entry.sendId === oldest?.send.sendId && short(entry.sentBy)),
+    nowMs,
+  );
+  if (content === null || content.carried.some((message) => short(message.send.sentBy)))
+    return { index, batches: [] };
+  const { carried, texts, files } = content;
   const newest = carried.at(-1) as SendMessage;
+  const senders = [...new Set(carried.map((message) => message.send.sentBy))];
   const saved = texts.map((text, position): { batch: SendBatch; text: string } => ({
     text,
     batch: {
       deliveryId: sendDeliveryId(input.newId()),
       workspaceId,
       members: carried.map((message) => message.send.sendId),
-      ...(parts === null ? {} : { part: { index: position + 1, total: texts.length } }),
+      ...(texts.length === 1 ? {} : { part: { index: position + 1, total: texts.length } }),
       ...(files.length === 0 ? {} : { files }),
       from: newest.from,
       ...(newest.send.source === undefined || newest.entry.returnedFrom !== undefined
         ? {}
         : { source: newest.send.source }),
       ...(newest.send.from === undefined ? {} : { relation: newest.send.from.relation }),
+      digest: deliveryDigest(text),
+      bytes: Buffer.byteLength(JSON.stringify({ text })),
       createdAt: iso(nowMs),
       offers: 0,
     },
@@ -174,18 +277,19 @@ export function planned(index: SendIndex, input: PlanInput): Planned {
     index: {
       ...index,
       batches: [...index.batches, ...saved.map((item) => item.batch)],
+      places: [
+        ...index.places,
+        ...saved.flatMap(({ batch }) =>
+          senders.map((sentBy) => ({ sentBy, at: iso(nowMs), deliveryId: batch.deliveryId })),
+        ),
+      ],
       entries: index.entries.map((entry) =>
-        members.has(entry.sendId) ? { ...entry, state: "offered" as const } : entry,
+        members.has(entry.sendId) ? { ...unblocked(entry), state: "offered" as const } : entry,
       ),
     },
     batches: saved.map((item) => ({ deliveryId: item.batch.deliveryId, text: item.text })),
   };
 }
-
-const unblocked = (entry: SendEntry): SendEntry => {
-  const { blocked: _blocked, blockedAt: _blockedAt, ...rest } = entry;
-  return rest;
-};
 
 /** The index once a recipient was looked for: what waits for it, and what goes back. */
 export function lookedFor(
@@ -203,8 +307,10 @@ export function lookedFor(
     : before;
   const entries = index.entries.map((entry): SendEntry => {
     if (entry.workspaceId !== workspaceId) return entry;
-    if (status === "ready") return unblocked(entry);
-    const blockedAt = entry.blockedAt ?? iso(nowMs);
+    if (status === "ready")
+      return entry.blocked === "busy" || entry.blocked === "place" ? entry : unblocked(entry);
+    const known = entry.blocked === "busy" || entry.blocked === "place";
+    const blockedAt = known ? iso(nowMs) : (entry.blockedAt ?? iso(nowMs));
     if (!gone) return { ...entry, blocked: status, blockedAt };
     if (entry.state !== "ready") return entry;
     const back = entry.source;

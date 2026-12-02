@@ -341,7 +341,10 @@ export class CoreLinkServer {
     }
     const output = decoder.output(Buffer.from(request.data as string, "base64"));
     // What the provider repeated proves which deliveries reached it, before the room goes on.
-    if (reportsReceipts(decoder)) this.rooms.received(decoderId, decoder.takeReceived());
+    if (reportsReceipts(decoder)) {
+      const texts = decoder.takeReceived();
+      this.rooms.received(this.decoders.sessionOf(decoderId), texts);
+    }
     const background = this.decoders.takeBackground(decoderId);
     const activity = this.decoders.takeActivity(decoderId);
     const routed = this.rooms.output(decoderId, this.decoders.sessionOf(decoderId), output);

@@ -18,6 +18,7 @@ import {
   QUEUED_MS,
   SENDER_BYTES,
   SENDER_SENDS,
+  storedBytes,
 } from "./room-send-index.js";
 import { UNCONFIRMED_MS } from "./room-send-plan.js";
 import { readSendIndex, sendIndexPath } from "./room-send-store.js";
@@ -41,7 +42,7 @@ type Held = Pick<
 const INSTRUCTION: Record<Held["reason"], string> = {
   loop: "Two conversations of one agent keep answering each other, so Lervo holds each further message for an hour. Nothing is lost. End the exchange there when it brings nothing new.",
   overdue:
-    "Its time came, and no session wrote anything that could carry it. It goes out with the next output of any session.",
+    "Its time came, and it has not reached its session: nothing carried it yet, or the session host has not asked for it. Lervo keeps it and goes on trying.",
   unconfirmed:
     "Lervo offered it, and the provider has not shown that it has it. Lervo keeps it and offers it again each hour.",
   paused:
@@ -87,17 +88,24 @@ function grouped<T>(
 
 const NONE = { fromWorkspaceId: null, agentId: null, holds: null };
 
-/** When an entry should have gone out by time alone. */
-function dueAt(entry: SendEntry): number {
+/** When an entry should have gone out; for one that a delivery carried, when it should be there. */
+function dueAt(entry: SendEntry, index: SendIndex): number {
   if (entry.state === "held" && entry.hold !== undefined) return Date.parse(entry.hold.notBefore);
+  if (entry.state === "offered") {
+    const batch = index.batches.find((candidate) => candidate.members.includes(entry.sendId));
+    if (batch?.sentAt !== undefined) return Number.POSITIVE_INFINITY;
+    // An answer carried it, and the session host has an hour to ask for it.
+    if (batch?.firstOfferedAt !== undefined)
+      return Date.parse(batch.firstOfferedAt) + UNCONFIRMED_MS;
+    return Date.parse(batch?.createdAt ?? entry.preparedAt);
+  }
   return entry.state === "ready" && entry.heldUntil !== undefined
     ? Date.parse(entry.heldUntil)
     : Date.parse(entry.preparedAt) + QUEUED_MS;
 }
 
 function storeItems(index: SendIndex, nowMs: number): Held[] {
-  const size = (entries: readonly SendEntry[]) =>
-    entries.reduce((sum, entry) => sum + entry.bytes, 0);
+  const size = (entries: readonly SendEntry[]) => storedBytes(index, entries);
   const half = (entries: readonly SendEntry[], count: number, bytes: number) =>
     entries.length * 2 >= count || size(entries) * 2 >= bytes;
   const full = (agentId: string | null, entries: readonly SendEntry[]): Held => ({
@@ -153,11 +161,11 @@ export function sendIndexItems(
     index.batches.filter(
       (batch) =>
         batch.received !== true &&
-        batch.firstOfferedAt !== undefined &&
-        nowMs - Date.parse(batch.firstOfferedAt) >= UNCONFIRMED_MS,
+        batch.sentAt !== undefined &&
+        nowMs - Date.parse(batch.sentAt) >= UNCONFIRMED_MS,
     ),
     (batch) => batch.workspaceId,
-    (batch) => batch.firstOfferedAt as string,
+    (batch) => batch.sentAt as string,
   ).map(({ first, waiting, since }): Held => ({
     ...NONE,
     reason: "unconfirmed",
@@ -169,13 +177,12 @@ export function sendIndexItems(
   const overdue = grouped(
     index.entries.filter(
       (entry) =>
-        entry.state !== "offered" &&
         entry.blocked === undefined &&
         !slow.has(entry.workspaceId) &&
-        nowMs - dueAt(entry) >= OVERDUE_MS,
+        nowMs - dueAt(entry, index) >= OVERDUE_MS,
     ),
     (entry) => entry.workspaceId,
-    (entry) => new Date(dueAt(entry)).toISOString(),
+    (entry) => new Date(dueAt(entry, index)).toISOString(),
   ).map(({ first, waiting, since }): Held => ({
     ...NONE,
     reason: "overdue",

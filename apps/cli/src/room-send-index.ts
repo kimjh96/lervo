@@ -23,6 +23,8 @@ export const HOST_SENDS = 1024;
 export const HOST_BYTES = 256 * 1024 * 1024;
 const RECEIVED_KEPT = 1024;
 const HOUR_MS = 60 * 60 * 1000;
+/** How soon something that waits for a turn is looked at again. */
+const AGAIN_MS = 5 * 60 * 1000;
 
 const ms = (at: string): number => Date.parse(at);
 const iso = (atMs: number): string => new Date(atMs).toISOString();
@@ -36,17 +38,22 @@ export function selfSendOf(
     : { agentId: entry.sentBy, from: entry.selfFrom, to: entry.workspaceId };
 }
 
-/** Whether the store takes `bytes` more from `sentBy`. */
+/** Whether the store takes `bytes` more from `sentBy`; saved batches count with their messages. */
 export function fits(index: SendIndex, sentBy: string, bytes: number): boolean {
-  const size = (entries: readonly SendEntry[]) =>
-    entries.reduce((sum, entry) => sum + entry.bytes, 0);
   const own = index.entries.filter((entry) => entry.sentBy === sentBy);
   return (
     own.length < SENDER_SENDS &&
-    size(own) + bytes <= SENDER_BYTES &&
+    storedBytes(index, own) + bytes <= SENDER_BYTES &&
     index.entries.length < HOST_SENDS &&
-    size(index.entries) + bytes <= HOST_BYTES
+    storedBytes(index, index.entries) + bytes <= HOST_BYTES
   );
+}
+
+/** The bytes `entries` take on disk: their own files, and the batches that carry them. */
+export function storedBytes(index: SendIndex, entries: readonly SendEntry[]): number {
+  const ids = new Set(entries.map((entry) => entry.sendId));
+  const batches = index.batches.filter((batch) => batch.members.some((id) => ids.has(id)));
+  return [...entries, ...batches].reduce((sum, item) => sum + item.bytes, 0);
 }
 
 /** Drops what no rule counts any more. */
@@ -66,17 +73,29 @@ export function pruned(index: SendIndex, nowMs: number): SendIndex {
 const placesOf = (index: SendIndex, sentBy: string): number[] =>
   index.places.filter((place) => place.sentBy === sentBy).map((place) => ms(place.at));
 
+/** The turns of work `sentBy` may still give in this hour. */
+export function freePlaces(index: SendIndex, sentBy: string): number {
+  return Math.max(0, AGENT_SENDS_PER_HOUR - placesOf(index, sentBy).length);
+}
+
+/** When the next place of `sentBy` frees, or null when one is free. */
+export function nextPlaceMs(index: SendIndex, sentBy: string): number | null {
+  const places = placesOf(index, sentBy).sort((a, b) => a - b);
+  const freeing = places[places.length - AGENT_SENDS_PER_HOUR];
+  return freeing === undefined ? null : freeing + HOUR_MS;
+}
+
 const heldBy = (index: SendIndex, sentBy: string, reason: SendHold["reason"]): SendEntry[] =>
   index.entries.filter(
     (entry) => entry.sentBy === sentBy && entry.state === "held" && entry.hold?.reason === reason,
   );
 
-/** When the place frees that a send behind `ahead` held ones takes. */
+/** The earliest time the `ahead`-th further turn of work of `sentBy` can go out. */
 function placeFreeAt(index: SendIndex, sentBy: string, ahead: number, nowMs: number): number {
   const places = placesOf(index, sentBy).sort((a, b) => a - b);
-  const over = places.length - AGENT_SENDS_PER_HOUR;
-  const freeing = places[Math.min(Math.max(0, over + ahead), places.length - 1)];
-  return freeing === undefined ? nowMs : freeing + HOUR_MS;
+  const freeing = places[places.length + ahead - AGENT_SENDS_PER_HOUR];
+  // Work that has not gone out yet takes its place later than now.
+  return (freeing ?? nowMs) + HOUR_MS;
 }
 
 /** What a new send has to wait for, and the index with that hold counted. */
@@ -105,28 +124,29 @@ function holdFor(
     };
   }
   const waiting = heldBy(index, send.sentBy, "hour");
-  if (waiting.length === 0 && placesOf(index, send.sentBy).length < AGENT_SENDS_PER_HOUR)
-    return { index, hold: null };
+  // Each message that has no batch yet may become a turn of work of its own.
+  const coming = index.entries.filter(
+    (entry) =>
+      entry.sentBy === send.sentBy && (entry.state === "queued" || entry.state === "ready"),
+  ).length;
+  if (waiting.length === 0 && coming < freePlaces(index, send.sentBy)) return { index, hold: null };
   const recipients = new Set(waiting.map((entry) => entry.workspaceId)).size;
   return {
     index,
     hold: {
       reason: "hour",
-      notBefore: iso(placeFreeAt(index, send.sentBy, recipients, nowMs)),
+      notBefore: iso(placeFreeAt(index, send.sentBy, coming + recipients, nowMs)),
     },
   };
 }
 
-/** Counts a send that goes out: its loop direction, and a place when it takes one. */
-function counted(index: SendIndex, entry: SendEntry, nowMs: number, place: boolean): SendIndex {
+/** Counts a send that goes out in its loop direction. */
+function counted(index: SendIndex, entry: SendEntry, nowMs: number): SendIndex {
   const self = selfSendOf(entry);
+  if (self === null) return index;
   return {
     ...index,
-    places: place ? [...index.places, { sentBy: entry.sentBy, at: iso(nowMs) }] : index.places,
-    directions:
-      self === null
-        ? index.directions
-        : countSend(index.directions, self, ms(entry.preparedAt), nowMs),
+    directions: countSend(index.directions, self, ms(entry.preparedAt), nowMs),
   };
 }
 
@@ -178,23 +198,19 @@ export function added(
     bytes,
     ...(hold === null ? { state: "queued" as const } : { state: "held" as const, hold }),
   };
-  const next = hold === null ? counted(index, entry, nowMs, true) : index;
+  const next = hold === null ? counted(index, entry, nowMs) : index;
   return { index: { ...next, entries: [...next.entries, entry] }, entry };
 }
 
 /** Makes the named sends ready; a held one counts from now and says how long it was held. */
 function release(index: SendIndex, sendIds: ReadonlySet<string>, nowMs: number): SendIndex {
   let next = index;
-  const placed = new Set<string>();
   const entries = index.entries.map((entry) => {
     if (!sendIds.has(entry.sendId)) return entry;
     if (entry.state === "queued") return { ...entry, state: "ready" as const };
     const { hold, ...rest } = entry;
     if (entry.state !== "held" || hold === undefined) return entry;
-    // Everything one sender has held for one recipient goes out together, for one place.
-    const key = `${entry.sentBy}\u0000${entry.workspaceId}`;
-    next = counted(next, entry, nowMs, !placed.has(key));
-    placed.add(key);
+    next = counted(next, entry, nowMs);
     return {
       ...rest,
       state: "ready" as const,
@@ -225,36 +241,25 @@ export function turnEnded(
   return ids.length === 0 ? index : release(index, new Set(ids), nowMs);
 }
 
-/** Releases what time alone lets go: holds that ended, and sends whose turn's end was not seen. */
-export function dueReleased(before: SendIndex, nowMs: number): SendIndex {
-  const timed = before.entries
+/**
+ * Releases what time alone lets go: holds that ended, and sends whose turn's end was not seen.
+ * While the sender's turn runs, its end will be seen, so its sends keep waiting for it.
+ */
+export function dueReleased(
+  index: SendIndex,
+  nowMs: number,
+  running: (entry: SendEntry) => boolean,
+): SendIndex {
+  const due = index.entries
     .filter(
       (entry) =>
-        (entry.state === "queued" && nowMs - ms(entry.preparedAt) >= QUEUED_MS) ||
-        (entry.state === "held" &&
-          entry.hold?.reason === "loop" &&
-          nowMs >= ms(entry.hold.notBefore)),
+        (entry.state === "queued" &&
+          nowMs - ms(entry.preparedAt) >= QUEUED_MS &&
+          !running(entry)) ||
+        (entry.state === "held" && entry.hold !== undefined && nowMs >= ms(entry.hold.notBefore)),
     )
     .map((entry) => entry.sendId);
-  let index = timed.length === 0 ? before : release(before, new Set(timed), nowMs);
-  const senders = new Set(
-    index.entries
-      .filter((entry) => entry.state === "held" && entry.hold?.reason === "hour")
-      .map((entry) => entry.sentBy),
-  );
-  for (const sentBy of senders) {
-    // Oldest first, as many as places are free.
-    for (;;) {
-      const [oldest] = heldBy(index, sentBy, "hour");
-      const free = AGENT_SENDS_PER_HOUR - placesOf(pruned(index, nowMs), sentBy).length;
-      if (oldest === undefined || free <= 0) break;
-      const together = heldBy(index, sentBy, "hour")
-        .filter((entry) => entry.workspaceId === oldest.workspaceId)
-        .map((entry) => entry.sendId);
-      index = release(index, new Set(together), nowMs);
-    }
-  }
-  return index;
+  return due.length === 0 ? index : release(index, new Set(due), nowMs);
 }
 
 /** When something next goes out by time alone, or null when nothing waits for time. */
@@ -266,7 +271,26 @@ export function nextDueMs(index: SendIndex, nowMs: number): number | null {
         ? [ms(entry.hold.notBefore)]
         : [],
   );
-  return times.length === 0 ? null : Math.max(nowMs, Math.min(...times));
+  // A send past its time waits for its sender's turn, which is looked at again in a while.
+  return times.length === 0
+    ? null
+    : Math.min(...times.map((time) => (time > nowMs ? time : nowMs + AGAIN_MS)));
+}
+
+/** The saved batches among `digests`, of `workspaceId` when it is known. */
+export function repeatedBatches(
+  index: SendIndex,
+  workspaceId: string | null,
+  digests: readonly string[],
+): string[] {
+  return index.batches
+    .filter(
+      (batch) =>
+        batch.received !== true &&
+        digests.includes(batch.digest) &&
+        (workspaceId === null || batch.workspaceId === workspaceId),
+    )
+    .map((batch) => batch.deliveryId);
 }
 
 /**
@@ -300,15 +324,38 @@ export function deliveryReceived(
   };
 }
 
-/** Takes batches apart whose recipient is gone or whose text has to change; members wait again. */
+/**
+ * Takes batches apart whose recipient is gone or whose text has to change; members wait again. A
+ * batch no answer carried gives its places back.
+ */
 export function dissolved(index: SendIndex, deliveryIds: readonly string[]): SendIndex {
-  const apart = index.batches.filter((batch) => deliveryIds.includes(batch.deliveryId));
-  const members = new Set(apart.flatMap((batch) => batch.members));
+  const members = new Set(
+    index.batches
+      .filter((batch) => deliveryIds.includes(batch.deliveryId))
+      .flatMap((batch) => batch.members),
+  );
+  const apart = index.batches.filter((batch) => batch.members.some((id) => members.has(id)));
+  const unused = new Set(
+    apart.filter((batch) => batch.offers === 0).map((batch) => batch.deliveryId),
+  );
   return {
     ...index,
-    batches: index.batches.filter((batch) => !batch.members.some((id) => members.has(id))),
+    batches: index.batches.filter((batch) => !apart.includes(batch)),
+    places: index.places.filter(
+      (place) => place.deliveryId === undefined || !unused.has(place.deliveryId),
+    ),
     entries: index.entries.map((entry) =>
       members.has(entry.sendId) ? { ...entry, state: "ready" as const } : entry,
+    ),
+  };
+}
+
+/** The sender's conversation shows the lines of these sends. */
+export function told(index: SendIndex, sendIds: readonly string[]): SendIndex {
+  return {
+    ...index,
+    entries: index.entries.map((entry) =>
+      sendIds.includes(entry.sendId) ? { ...entry, told: true as const } : entry,
     ),
   };
 }

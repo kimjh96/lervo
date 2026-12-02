@@ -3,12 +3,12 @@
 // core or an old `lervo workspace send` may still use it during an upgrade.
 import { dirname, resolve } from "node:path";
 
-import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
+import { writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { withPrivateFileLock } from "./private-file-lock.js";
 import { keepUnreadableRouting } from "./room-routing-unreadable.js";
-import type { ImportSends } from "./room-send-store.js";
-import { readSend } from "./room-send-types.js";
+import { readSendFile } from "./room-send-file.js";
+import { readSend, type PendingSend, type SendIndex } from "./room-send-types.js";
 
 const FILE_BYTES = 4 * 1024 * 1024;
 const HOUR_MS = 60 * 60 * 1000;
@@ -20,58 +20,81 @@ const OWNER_TURN = "owner";
 export const olderSendsPath = (directory: string): string =>
   resolve(dirname(directory), "room-sends.json");
 
-interface OlderPlace {
-  readonly agentId: string;
-  readonly at: string;
+/** What an older file held, copied before it is removed there. */
+export interface OlderSends {
+  readonly sends: readonly PendingSend[];
+  readonly places: SendIndex["places"];
+  /** Removes what was copied from the older file, once the copies are written. */
+  readonly done: () => Promise<void>;
 }
 
-const isPlace = (value: unknown): value is OlderPlace => {
-  const place = value as Partial<OlderPlace> | null;
-  return typeof place?.agentId === "string" && typeof place.at === "string";
-};
+/** The store's one way in from outside. */
+export interface ImportSends {
+  /** Whether the older file holds anything; it changes nothing. */
+  readonly waits: () => Promise<boolean>;
+  readonly take: (nowMs: number, known: ReadonlySet<string>) => Promise<OlderSends | null>;
+}
 
 const listed = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const same = (value: unknown): string => JSON.stringify(value);
 
-/** Takes the work in the older file beside `directory`; null when it holds none. */
+/** Takes the work in the older file beside `directory`. A failed read leaves it for later. */
 export function importOlderSends(directory: string): ImportSends {
   const path = olderSendsPath(directory);
-  return async (nowMs, known) => {
-    const seen = await readPrivateJsonFile(path, FILE_BYTES);
-    if (seen.status === "absent") return null;
-    if (seen.status === "invalid") {
-      await withPrivateFileLock(path, () => keepUnreadableRouting(path, nowMs));
-      return null;
-    }
-    const value = seen.value as { sends?: unknown; sent?: unknown } | null;
-    const entries = listed(value?.sends);
-    const sent = listed(value?.sent).filter(isPlace);
-    if (entries.length === 0 && sent.length === 0) return null;
-    const read = entries.map(readSend);
-    // One malformed entry keeps the whole file aside, and the others go on.
-    if (read.some((send) => send === null || !SEND_ID.test(send.sendId)))
-      await writePrivateJsonFile(`${path}.unreadable.${nowMs}`, value);
-    const sends = read.flatMap((send) =>
-      send === null || !SEND_ID.test(send.sendId) || known.has(send.sendId) ? [] : [send],
-    );
-    const taken = new Set(entries.map((entry) => (entry as { sendId?: unknown } | null)?.sendId));
-    return {
-      sends,
-      places: sent
-        .filter((place) => place.agentId !== OWNER_TURN && nowMs - Date.parse(place.at) < HOUR_MS)
-        .map((place) => ({ sentBy: place.agentId, at: place.at })),
-      done: () =>
-        withPrivateFileLock(path, async () => {
-          // What an old CLI added since stays for the next time.
-          const now = await readPrivateJsonFile(path, FILE_BYTES);
-          const left = now.status === "read" ? (now.value as { sends?: unknown }) : {};
-          await writePrivateJsonFile(path, {
-            schemaVersion: 1,
-            sends: listed(left.sends).filter(
-              (send) => !taken.has((send as { sendId?: unknown } | null)?.sendId),
-            ),
-            sent: [],
-          });
+  const read = async () => {
+    const file = await readSendFile(path, FILE_BYTES).catch(() => null);
+    if (file === null || file.status === "absent") return null;
+    if (file.status === "wrong") return file;
+    const value = file.value as { sends?: unknown; sent?: unknown } | null;
+    return { status: "read" as const, sends: listed(value?.sends), sent: listed(value?.sent) };
+  };
+  return {
+    waits: async () => {
+      const file = await read();
+      if (file === null) return false;
+      return file.status === "wrong" || file.sends.length > 0 || file.sent.length > 0;
+    },
+    take: async (nowMs, known) => {
+      const file = await read();
+      if (file === null) return null;
+      if (file.status === "wrong") {
+        await withPrivateFileLock(path, () => keepUnreadableRouting(path, nowMs));
+        return null;
+      }
+      const { sends, sent } = file;
+      if (sends.length === 0 && sent.length === 0) return null;
+      const good = (value: unknown): PendingSend | null => {
+        const send = readSend(value);
+        return send !== null && SEND_ID.test(send.sendId) ? send : null;
+      };
+      const copied = sends.flatMap((value) => good(value) ?? []);
+      const taken = new Set([...sends, ...sent].map(same));
+      return {
+        sends: copied.filter((send) => !known.has(send.sendId)),
+        places: sent.flatMap((value) => {
+          const place = value as { agentId?: unknown; at?: unknown } | null;
+          const { agentId, at } = place ?? {};
+          if (typeof agentId !== "string" || typeof at !== "string") return [];
+          if (agentId === OWNER_TURN || !(nowMs - Date.parse(at) < HOUR_MS)) return [];
+          return [{ sentBy: agentId, at }];
         }),
-    };
+        done: () =>
+          withPrivateFileLock(path, async () => {
+            // A malformed entry keeps a copy of the file aside, and the others go on.
+            if (copied.length < sends.length)
+              await writePrivateJsonFile(`${path}.unreadable.${nowMs}`, { sends, sent });
+            // What an old CLI added since, work or places, stays for the next time.
+            const now = await read();
+            const left = (values: readonly unknown[]) =>
+              values.filter((value) => !taken.has(same(value)));
+            if (now?.status === "read")
+              await writePrivateJsonFile(path, {
+                schemaVersion: 1,
+                sends: left(now.sends),
+                sent: left(now.sent),
+              });
+          }),
+      };
+    },
   };
 }

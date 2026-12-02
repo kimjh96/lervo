@@ -4,16 +4,14 @@
 import { lstat, readdir, rename, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import {
-  readPrivateJsonFile,
-  writePrivateJsonFile,
-  writePrivateTextFile,
-} from "@lervo/repository-knowledge-runtime";
+import { writePrivateJsonFile, writePrivateTextFile } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import { keepUnreadableRouting } from "./room-routing-unreadable.js";
+import { readSendFile } from "./room-send-file.js";
+import type { ImportSends } from "./room-send-import.js";
 import { pruned } from "./room-send-index.js";
 import {
   EMPTY_INDEX,
@@ -61,7 +59,10 @@ export interface SendChange<T> {
   readonly setAside?: readonly string[];
 }
 
-/** The messages and batches a change may read. */
+/**
+ * The messages and batches a change may read. Null is wrong content or no file; a failed read
+ * rejects.
+ */
 export interface SendFiles {
   readonly message: (sendId: string) => Promise<PendingSend | null>;
   readonly batch: (deliveryId: string) => Promise<string | null>;
@@ -74,12 +75,12 @@ const exists = (path: string): Promise<boolean> =>
   );
 
 /**
- * The index, set aside when it cannot be read. It is only ever replaced once the unreadable one
- * stands under another name.
+ * The index, set aside when its content is wrong. It is only ever replaced once the wrong one
+ * stands under another name. A failed read rejects, so nothing changes and the next try may work.
  */
 async function openIndex(directory: string, nowMs: number): Promise<SendIndex> {
   const path = sendIndexPath(directory);
-  const file = await readPrivateJsonFile(path, INDEX_BYTES);
+  const file = await readSendFile(path, INDEX_BYTES);
   if (file.status === "absent") return EMPTY_INDEX;
   const index = file.status === "read" ? readIndex(file.value) : null;
   if (index !== null) return index;
@@ -121,7 +122,9 @@ async function reconciled(directory: string, index: SendIndex): Promise<SendInde
       await rm(path, { force: true });
       continue;
     }
-    const file = await readPrivateJsonFile(path, FILE_BYTES);
+    // A failed read leaves the message as it is; the next change looks at it again.
+    const file = await readSendFile(path, FILE_BYTES).catch(() => null);
+    if (file === null || file.status === "absent") continue;
     const send = file.status === "read" ? readSend(file.value) : null;
     if (send === null || send.sendId !== sendId) await rename(path, `${path}.unreadable`);
     else entries.push(queued(send, sendFile(send).bytes));
@@ -146,17 +149,6 @@ async function reconciled(directory: string, index: SendIndex): Promise<SendInde
   };
 }
 
-/** Takes work an older CLI recorded; the store's one way in from outside. */
-export type ImportSends = (
-  nowMs: number,
-  known: ReadonlySet<string>,
-) => Promise<{
-  readonly sends: readonly PendingSend[];
-  readonly places: SendIndex["places"];
-  /** Empties the older file, once the copies are written. */
-  readonly done: () => Promise<void>;
-} | null>;
-
 /** Changes the store under its lock. A change that answers the same index writes nothing. */
 export function changeSends<T>(
   directory: string,
@@ -167,7 +159,7 @@ export function changeSends<T>(
   return withPrivateFileLock(sendIndexPath(directory), async () => {
     const opened = await openIndex(directory, nowMs);
     let index = await reconciled(directory, opened);
-    const older = await imports?.(
+    const older = await imports?.take(
       nowMs,
       new Set([...index.entries.map((entry) => entry.sendId), ...index.received]),
     );
@@ -186,11 +178,11 @@ export function changeSends<T>(
     index = pruned(index, nowMs);
     const changed = await change(index, {
       message: async (sendId) => {
-        const file = await readPrivateJsonFile(sendPath(directory, sendId), FILE_BYTES);
+        const file = await readSendFile(sendPath(directory, sendId), FILE_BYTES);
         return file.status === "read" ? readSend(file.value) : null;
       },
       batch: async (deliveryId) => {
-        const file = await readPrivateJsonFile(batchPath(directory, deliveryId), FILE_BYTES);
+        const file = await readSendFile(batchPath(directory, deliveryId), FILE_BYTES);
         const text = file.status === "read" ? (file.value as { text?: unknown }).text : undefined;
         return typeof text === "string" ? text : null;
       },
@@ -214,9 +206,10 @@ export function changeSends<T>(
   });
 }
 
-/** The index as it stands, for a report that changes nothing; null when it cannot be read. */
+/** The index as it stands, for a look that changes nothing; null when it cannot be read. */
 export async function readSendIndex(directory: string): Promise<SendIndex | null> {
-  const file = await readPrivateJsonFile(sendIndexPath(directory), INDEX_BYTES);
+  const file = await readSendFile(sendIndexPath(directory), INDEX_BYTES).catch(() => null);
+  if (file === null) return null;
   if (file.status === "absent") return EMPTY_INDEX;
   return file.status === "read" ? readIndex(file.value) : null;
 }

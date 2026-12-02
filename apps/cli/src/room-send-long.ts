@@ -9,45 +9,47 @@ import type { PendingSend } from "./room-send-types.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 const GIT_MS = 5_000;
+/** The exit code with which `git check-ignore` says that it does not ignore a path. */
+const NOT_IGNORED = 1;
+
+/**
+ * Whether a long message stands in a worktree. `unfit`: it can never stand there, so it is split.
+ * `unsure`: the check or the write failed, so nothing is offered until it works.
+ */
+export type LongPlace = "placed" | "unfit" | "unsure";
 
 /** Where a long message stands, relative to the worktree. */
 export const longSendPath = (sendId: string): string => `.lervo/state/room-sends/${sendId}.md`;
 
-/** Whether Git ignores `path` in `worktree`; false when Git cannot say. */
-async function ignored(worktree: string, path: string): Promise<boolean> {
-  try {
-    await runGit(worktree, ["check-ignore", "--quiet", "--", path], { timeout: GIT_MS });
-    return true;
-  } catch (error) {
-    if (error instanceof GitRunError) return false;
-    throw error;
-  }
-}
-
 /** Whether a directory of the path inside the worktree is anything but a directory. */
 async function crossesLink(worktree: string): Promise<boolean> {
   for (const part of [".lervo", ".lervo/state", ".lervo/state/room-sends"]) {
-    const status = await lstat(resolve(worktree, part)).catch(() => null);
+    const status = await lstat(resolve(worktree, part)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
     if (status !== null && !status.isDirectory()) return true;
   }
   return false;
 }
 
-/**
- * Makes sure the recipient's worktree holds the message, writing it again when it is missing or
- * differs. False when it cannot be put there safely, so the message has to be split.
- */
-export async function placeLongSend(worktree: string, send: PendingSend): Promise<boolean> {
+/** Puts the message into the recipient's worktree, again when it is missing or differs. */
+export async function placeLongSend(
+  worktree: string,
+  send: PendingSend,
+  git: typeof runGit = runGit,
+): Promise<LongPlace> {
   const relative = longSendPath(send.sendId);
   try {
-    if (!(await ignored(worktree, relative)) || (await crossesLink(worktree))) return false;
+    if (await crossesLink(worktree)) return "unfit";
+    await git(worktree, ["check-ignore", "--quiet", "--", relative], { timeout: GIT_MS });
     const path = resolve(worktree, relative);
     const content = `${send.text}\n`;
-    if ((await readFile(path, "utf8").catch(() => null)) === content) return true;
-    await writePrivateTextFile(path, content);
-    return true;
-  } catch {
-    return false;
+    if ((await readFile(path, "utf8").catch(() => null)) !== content)
+      await writePrivateTextFile(path, content);
+    return "placed";
+  } catch (error) {
+    return error instanceof GitRunError && error.code === NOT_IGNORED ? "unfit" : "unsure";
   }
 }
 

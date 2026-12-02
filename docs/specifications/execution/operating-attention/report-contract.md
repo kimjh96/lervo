@@ -74,9 +74,9 @@ Under [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in
 `room_sends_held` (`lervo_debt`) shows work one conversation sent to another that waits longer than it should ([ADR-0698](../../../decisions/coordination/conversations/agent-organization/0698-hold-sends-over-a-limit-and-never-lose-one.md)). It goes out by itself, and nothing waits for the owner. It carries `reason`, `workspaceId` (where the work goes), `fromWorkspaceId`, `agentId` (the sender), `waiting`, `holds`, and `since`; a field its reason does not have is null. The reasons are:
 
 - `loop`: two conversations of one agent keep answering each other. `holds` counts how often.
-- `overdue`: its time came more than 5 minutes ago, and no session wrote anything that could carry it.
-- `unconfirmed`: it was offered more than an hour ago, and the provider has not shown that it has it.
-- `paused`: its recipient is paused, or cannot be found now.
+- `overdue`: its time came more than 5 minutes ago and no answer carried it, or one carried it more than an hour ago and the session host has not asked for it.
+- `unconfirmed`: the session host asked for it more than an hour ago, and the provider has not shown that it has it.
+- `paused`: its recipient is paused, or cannot be found now. Work that waits for its recipient's turn to end, or for a place under the hourly limit, is not shown.
 - `store_full`: half of a sender's or the host's bound is used.
 
 `room_send_undeliverable` (`lervo_debt`) shows work that neither its recipient nor the sender's conversation can take, with `workspaceId`, `agentId`, `waiting`, and `since`. Lervo keeps it. At most 16 items of these two kinds appear. Both are non-blocking, `actionOwner: host resident`, and read only the store's index, never a message.

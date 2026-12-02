@@ -144,18 +144,30 @@ export function fileText(send: PendingSend, path: string): string {
   return `This message has ${send.text.length} characters, more than one turn carries. Lervo put it in the file ${path}, relative to your worktree. Read the whole file before you act.`;
 }
 
-/** A long message as parts, each with what it is a part of. */
-export function partTexts(text: string): string[] {
+/** A long message as the deliveries of its parts, each measured whole and within the bound. */
+export function partTexts(message: SendMessage, notes: DeliveryNotes): string[] {
+  const { text } = message.send;
+  for (let size = PART_CHARACTERS; ; size = Math.floor(size / 2)) {
+    const parts = partsOf(text, size).map((part, index, all) =>
+      deliveryText([{ ...message, text: partText(part, index, all.length) }], notes),
+    );
+    if (parts.every((part) => part.length <= DELIVERY_CHARACTERS) || size < 1_024) return parts;
+  }
+}
+
+function partsOf(text: string, size: number): string[] {
   const parts: string[] = [];
   for (let start = 0; start < text.length;) {
-    let end = Math.min(text.length, start + PART_CHARACTERS);
+    let end = Math.min(text.length, start + size);
     // A part never ends inside a character.
     if (end < text.length && /[\uD800-\uDBFF]/u.test(text.charAt(end - 1))) end -= 1;
     parts.push(text.slice(start, end));
     start = end;
   }
-  return parts.map((part, index) => {
-    const last = index === parts.length - 1;
-    return `Part ${index + 1} of ${parts.length}. ${last ? "This is the last part; act now." : "Wait for the last part before you act."}\n\n${part}`;
-  });
+  return parts;
+}
+
+function partText(part: string, index: number, total: number): string {
+  const last = index === total - 1;
+  return `Part ${index + 1} of ${total}. ${last ? "This is the last part; act now." : "Wait for the last part before you act."}\n\n${part}`;
 }
