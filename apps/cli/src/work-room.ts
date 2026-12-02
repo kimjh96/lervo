@@ -18,7 +18,13 @@ import {
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
-import { callOf, resultsFor, WorkDeliveries, type WorkRoomPorts } from "./work-room-deliveries.js";
+import {
+  callOf,
+  readable,
+  resultsFor,
+  WorkDeliveries,
+  type WorkRoomPorts,
+} from "./work-room-deliveries.js";
 
 export { deliveryIdOf, type WorkRoomPorts } from "./work-room-deliveries.js";
 
@@ -225,8 +231,7 @@ export class WorkRoom {
    */
   cutOff(sessions: WatchedSessions): Promise<RoomDelivery[]> {
     return this.inOrder(async () => {
-      for (const root of await this.ports.roots()) {
-        const ledger = await this.ports.ledger(root);
+      for await (const [root, ledger] of readable(this.ports)) {
         for (const record of ledger.records.values())
           await this.cutOffTurn(root, ledger, record, sessions);
       }
@@ -282,8 +287,7 @@ export class WorkRoom {
   undelivered(): Promise<{ itemId: string; code: string }[]> {
     return this.inOrder(async () => {
       const found: { itemId: string; code: string }[] = [];
-      for (const root of await this.ports.roots()) {
-        const { records, undelivered } = await this.ports.ledger(root);
+      for await (const [, { records, undelivered }] of readable(this.ports)) {
         for (const [itemId, { revision, code, final }] of undelivered) {
           const record = records.get(itemId);
           if (final && record?.state === "open" && record.revision === revision)
@@ -302,8 +306,8 @@ export class WorkRoom {
   private async reportedNow(report: TurnReport): Promise<boolean> {
     const call = callOf(report.deliveryId);
     if (call === null) return false;
-    for (const root of await this.ports.roots()) {
-      const record = (await this.ports.ledger(root)).records.get(call.itemId);
+    for await (const [root, { records }] of readable(this.ports)) {
+      const record = records.get(call.itemId);
       if (record === undefined || call.revision > record.revision) continue;
       if (report.outcome === "written") {
         const context =

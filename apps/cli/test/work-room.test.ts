@@ -52,6 +52,9 @@ class Host {
   now = at;
   /** The next request takes a while, so a later one could overtake it. */
   slowOnce = false;
+  /** One of the host's repositories cannot be read. */
+  broken = false;
+  readonly reported = new Set<string>();
   private next = 1;
   room = this.start();
 
@@ -62,9 +65,13 @@ class Host {
           this.slowOnce = false;
           await new Promise((settle) => setTimeout(settle, 20));
         }
-        return ["/repo"];
+        return this.broken ? ["/broken", "/repo"] : ["/repo"];
       },
-      ledger: async () => this.ledger,
+      ledger: async (root) => {
+        if (root === "/broken") throw new Error("unreadable");
+        return this.ledger;
+      },
+      unreadable: (root) => this.reported.add(root),
       move: async (_root, decide) => {
         const move = decide(this.ledger);
         if (move.ok) this.ledger = foldWorkLedger(move.events, this.ledger);
@@ -266,6 +273,29 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
       await host.deliver(turns);
     }
     expect(host.ledger.records.get(root)).toMatchObject({ with: agent("yuna") });
+  });
+});
+
+describe("a repository whose records cannot be read (ADR-0700)", () => {
+  it("is reported, and stops no other repository", async () => {
+    const host = new Host();
+    host.broken = true;
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("yuna", "juno", root);
+    const turns = await host.end("yuna");
+    expect(of(turns)).toEqual(["juno"]);
+    expect([...host.reported]).toEqual(["/broken"]);
+    expect(
+      await host.room.reported({
+        deliveryId: turns[0]!.deliveryId,
+        outcome: "written",
+        sessionId: session("juno"),
+        code: null,
+      }),
+    ).toBe(true);
+    expect(await host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
+    expect(await host.room.undelivered()).toEqual([]);
   });
 });
 

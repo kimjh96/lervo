@@ -18,6 +18,8 @@ export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
   roots(): Promise<readonly string[]>;
   ledger(root: string): Promise<WorkLedger>;
+  /** The records of a repository could not be read; the owner's list says so. */
+  unreadable(root: string, error: unknown): void;
   /** Decides a move from the latest records and writes all of it, or none. */
   move(
     root: string,
@@ -60,6 +62,22 @@ export function resultsFor(ledger: WorkLedger, record: WorkRecord): WorkRecord[]
   );
 }
 
+/** Each repository's records. One that cannot be read is reported and stops no other. */
+export async function* readable(
+  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable">,
+): AsyncGenerator<readonly [root: string, ledger: WorkLedger]> {
+  for (const root of await ports.roots()) {
+    let ledger: WorkLedger;
+    try {
+      ledger = await ports.ledger(root);
+    } catch (error) {
+      ports.unreadable(root, error);
+      continue;
+    }
+    yield [root, ledger];
+  }
+}
+
 export class WorkDeliveries {
   constructor(
     private readonly ports: WorkRoomPorts,
@@ -72,8 +90,7 @@ export class WorkDeliveries {
   /** Every call that may go out now, one for each agent's conversation. */
   async due(): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
-    for (const root of await this.ports.roots()) {
-      const ledger = await this.ports.ledger(root);
+    for await (const [, ledger] of readable(this.ports)) {
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);

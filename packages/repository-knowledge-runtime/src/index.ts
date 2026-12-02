@@ -15,6 +15,7 @@ export {
   readWorkLedger,
   recordWorkCalled,
   WORK_LEDGER_EVENT_TYPES,
+  WorkLedgerRead,
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
