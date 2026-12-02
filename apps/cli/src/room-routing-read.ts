@@ -5,6 +5,7 @@ import {
   EXCHANGE_STOPS_LIMIT,
   type HeldKind,
   type HoldReason,
+  isCountedMention,
   isExchangeCounted,
   isExchangeStop,
 } from "./room-exchange-state.js";
@@ -107,7 +108,8 @@ function isHeldFor(value: unknown): boolean {
     optional(held.fromAgentId) &&
     optional(held.fromRole) &&
     optional(held.fromSessionId) &&
-    (held.kind === undefined || KINDS.includes(held.kind))
+    (held.kind === undefined || KINDS.includes(held.kind)) &&
+    optional(held.loopId)
   );
 }
 
@@ -123,6 +125,9 @@ function isDelivery(value: unknown): value is PendingDelivery {
     (delivery.owner === undefined || delivery.owner === true) &&
     (delivery.progress === undefined || delivery.progress === true) &&
     (delivery.wake === undefined || delivery.wake === true) &&
+    (delivery.countedMentions === undefined ||
+      (Array.isArray(delivery.countedMentions) &&
+        delivery.countedMentions.every(isCountedMention))) &&
     (delivery.origin === undefined || isOrigin(delivery.origin)) &&
     (delivery.mention === undefined || isMention(delivery.mention)) &&
     (delivery.members === undefined ||

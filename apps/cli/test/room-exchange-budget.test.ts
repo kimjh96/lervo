@@ -517,3 +517,114 @@ describe("depth resets", () => {
     expect(routing.heldPending()).toEqual([]);
   });
 });
+
+describe("review probes (Orin, #943)", () => {
+  const paused = (out: { events: HostedDecodedEvent[] }) =>
+    notices(out.events).some((notice) => notice.code === "room_paused");
+
+  /** A loop of acknowledgements between `a` and `b` until it stops; answers the last deliveries. */
+  async function ackLoop(h: ReturnType<typeof host>, room: RoomRouter, a: Name, b: Name) {
+    const last: Partial<Record<Name, string | undefined>> = {};
+    for (let index = 0; index < LOOP_STREAK; index += 1) {
+      const [from, to] = index % 2 === 0 ? [a, b] : [b, a];
+      h.clock.now += 1_000;
+      const out = await h.turn(room, from, `@${display(to)} ack ${index}`, last[from]);
+      last[to] = out.deliveries.find((item) => item.agentId === id(to))?.deliveryId ?? last[to];
+    }
+    return last;
+  }
+
+  it("P1: a depth stop's held batch starts at depth 0 after the resume, so it never re-stops", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    let last: string | undefined;
+    let speaker: Name = "noel";
+    for (let hop = 0; hop < EXCHANGE_DEPTH + 1; hop += 1) {
+      const to: Name = speaker === "noel" ? "haru" : "noel";
+      h.clock.now += 1_000;
+      for (const name of NAMES) h.progress.set(id(name), h.clock.now);
+      const out = await h.turn(room, speaker, `@${display(to)} step ${hop}`, last);
+      if (paused(out)) break;
+      last = out.deliveries.find((item) => item.agentId === id(to))?.deliveryId;
+      speaker = to;
+    }
+    expect(routing.stopOf("wsp_1")?.reason).toBe("depth");
+    await h.turn(room, "yuna", "lervo: resume exchange\n@Noel continue.");
+    const [batch] = await room.releaseDue();
+    expect(routing.pending(batch!.deliveryId)?.depth).toBe(0);
+    const who = NAMES.find((name) => id(name) === batch!.agentId)!;
+    h.clock.now += 1_000;
+    for (const name of NAMES) h.progress.set(id(name), h.clock.now);
+    const reply = await h.turn(room, who, "@Noel answering the held one", batch!.deliveryId);
+    expect(paused(reply)).toBe(false);
+  });
+
+  it("P2: a second loop keeps its own stop, committing agents never join one, and nothing goes out without its decision", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    const last = await ackLoop(h, room, "noel", "haru");
+    const first = routing.stopsOf("wsp_1");
+    expect(first.map((stop) => stop.agents)).toEqual([[id("noel"), id("haru")]]);
+    let stopped = false;
+    for (let index = 0; index < LOOP_STREAK + 2; index += 1) {
+      const [from, to]: [Name, Name] = index % 2 === 0 ? ["orin", "eren"] : ["eren", "orin"];
+      h.clock.now += 1_000;
+      h.progress.set(id(from), h.clock.now);
+      h.progress.set(id(to), h.clock.now);
+      const out = await h.turn(room, from, `@${display(to)} pushed ${index}`, last[from]);
+      last[to] = out.deliveries.find((item) => item.agentId === id(to))?.deliveryId ?? last[to];
+      stopped ||= paused(out);
+    }
+    expect(stopped).toBe(false);
+    expect(routing.stopsOf("wsp_1").map((stop) => stop.loopId)).toEqual(
+      first.map((stop) => stop.loopId),
+    );
+    expect(await room.releaseDue()).toEqual([]);
+    // A second acknowledgement loop stops on its own, and the first still waits.
+    await ackLoop(h, room, "orin", "eren");
+    expect(routing.stopsOf("wsp_1").map((stop) => stop.agents)).toEqual([
+      [id("noel"), id("haru")],
+      [id("orin"), id("eren")],
+    ]);
+    expect(await room.releaseDue()).toEqual([]);
+  });
+
+  it("P3: a turn that pushed and mentions three agents is checked for evidence, and nobody stops", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    const last: Partial<Record<Name, string | undefined>> = {};
+    for (let index = 0; index < LOOP_STREAK - 3; index += 1) {
+      const [from, to]: [Name, Name] = index % 2 === 0 ? ["noel", "haru"] : ["haru", "noel"];
+      h.clock.now += 1_000;
+      const out = await h.turn(room, from, `@${display(to)} q ${index}`, last[from]);
+      last[to] = out.deliveries.find((item) => item.agentId === id(to))?.deliveryId;
+    }
+    h.clock.now += 1_000;
+    h.progress.set(id("haru"), h.clock.now);
+    const out = await h.turn(
+      room,
+      "haru",
+      "@Noel @Orin @Eren pushed the fix, please look",
+      last.haru,
+    );
+    expect(paused(out)).toBe(false);
+    expect(routing.stopsOf("wsp_1")).toEqual([]);
+    expect(out.deliveries.map((item) => item.agentId).toSorted()).toEqual([
+      id("eren"),
+      id("noel"),
+      id("orin"),
+    ]);
+  });
+
+  it("P4: a lead inside the loop cannot resume it while a product owner is hired; the product owner can", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    for (const name of NAMES) room.know(`s-${name}`, { ...context(name), leadAgentId: id("noel") });
+    await ackLoop(h, room, "noel", "haru");
+    expect(routing.stopOf("wsp_1")?.deciders).toEqual([id("yuna")]);
+    await h.turn(room, "noel", "lervo: resume exchange\n@Haru go on.");
+    expect(routing.stopOf("wsp_1")).toBeDefined();
+    await h.turn(room, "yuna", "lervo: resume exchange\n@Haru go on.");
+    expect(routing.stopOf("wsp_1")).toBeUndefined();
+  });
+});

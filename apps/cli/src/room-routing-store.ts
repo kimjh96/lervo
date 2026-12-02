@@ -234,9 +234,14 @@ export class RoomRoutingStore {
     return this.state.counted;
   }
 
-  /** The conversation's stopped loop, or undefined while it runs. */
+  /** The conversation's stopped loops, oldest first. */
+  stopsOf(workspaceId: string): ExchangeStop[] {
+    return this.state.stopped.filter((stop) => stop.workspaceId === workspaceId);
+  }
+
+  /** The conversation's first stopped loop, or undefined while none stands. */
   stopOf(workspaceId: string): ExchangeStop | undefined {
-    return this.state.stopped.find((stop) => stop.workspaceId === workspaceId);
+    return this.stopsOf(workspaceId)[0];
   }
 
   holding(change: ExchangeChange): void {

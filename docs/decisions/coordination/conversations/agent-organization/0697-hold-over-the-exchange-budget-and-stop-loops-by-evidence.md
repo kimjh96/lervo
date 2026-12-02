@@ -23,13 +23,13 @@ AGENTS.md invariant 10 says that budgets and loop guards are backstops, not admi
   - A recipient receives everything due as one batch, newest first, each message marked with how long it was held. This is the path that #734's batch of waited messages takes.
 - **A loop is judged per conversation, by evidence.**
   - A loop is 6 consecutive agent-to-agent deliveries in a conversation (`LOOP_STREAK`) that no evidence of progress follows. A chain deeper than 24 also counts as a loop.
-  - Evidence is a commit or push in an agent's worktree, a pull request merged or a tag published by the agent, a commitment the agent recorded or kept, or a change to a plan item the messages named. A review or a comment alone is not evidence.
+  - Evidence is a commit the agent's worktree made (from its HEAD reflog, so merges pulled from main never count) or a push, a pull request merged or a tag published by the agent, a commitment the agent recorded or kept, or a change to a plan item the messages named. A review or a comment alone is not evidence.
   - Progress turns are Lervo's routing and do not count. Neither do deliveries from an agent that the evidence shows working.
-- **A stopped loop holds only its own agents.**
+- **A stopped loop holds only its own agents.** Each loop is kept apart, with its own agents, decision, and held deliveries; a second loop never replaces the first, and the evidence is checked for every turn that could close a streak, counting each agent the turn reaches, while another loop stands too.
   - Other agents, other conversations, the owner's turns, and Lervo's own turns, such as event wakes, keep flowing.
-  - The product owner, and the lead when another agent leads, gets one turn. It names every agent of the loop, what they are stuck on (pull requests, plan items, files), and their last turns, and asks for a decision in that turn.
-  - A decider resumes the loop with a line of its own, `lervo: resume exchange`, and mentions who continues. The owner's turn also resumes it.
-  - With no product owner hired, the lead decides and the loop is Lervo debt.
+  - The product owner and the lead get one turn. It names every agent of the loop, what they are stuck on (pull requests, plan items, files), and their last turns, and asks for a decision in that turn.
+  - With a product owner hired, only it resumes the loop, even from inside it. Without one, the lead resumes it only from outside the loop. It does so with a line of its own, `lervo: resume exchange`, and mentions who continues. The owner's turn resumes every loop of the conversation.
+  - With no product owner hired, the loop is Lervo debt, and with the lead inside it only the owner's turn resumes it.
 - **Depth resets on exactly three triggers:** the owner's turn, an event wake (ADR-0696), and a decider's resume. A product owner's turn does not reset it, because the product owner is an agent and sits inside loops.
 
 ## State, events, privacy, and failure meaning

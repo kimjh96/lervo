@@ -1,6 +1,7 @@
 // The routing state's record of what the room holds back (Lervo ADE rooms, "Bounds" and "A busy
 // agent"): the older held messages a recipient's queue only counts, and the conversations whose
 // loop stopped. Identifiers, names, counts, and times only, never message text.
+import type { RoomMention } from "./room-ledger.js";
 
 /** Why a delivery waits: its session's turn runs, the window was full, or its loop stopped. */
 export type HoldReason = "busy" | "window" | "loop" | "depth";
@@ -18,23 +19,44 @@ export interface ExchangeCounted {
   readonly oldestAtMs: number;
   /** The repository the merged mentions were recorded in, which attention reads by. */
   readonly repositoryRoot?: string;
+  /**
+   * The merged mentions, newest {@link COUNTED_MENTIONS}, which close with the batch that counts
+   * them, as a cut message's does: its line tells the receiver how to get the text back.
+   */
+  readonly mentions?: readonly CountedMention[];
 }
 
-/** A conversation whose loop stopped, and who decides whether it goes on. */
+/** A merged mention, which the batch that counts it records as received and closes. */
+export interface CountedMention {
+  readonly deliveryId: string;
+  readonly depth: number;
+  readonly mention: RoomMention;
+}
+
+/** A loop the exchange stopped in a conversation, and who decides whether it goes on. */
 export interface ExchangeStop {
+  /** The loop: a conversation can hold several, each with its own agents and decision. */
+  readonly loopId: string;
   readonly workspaceId: string;
   readonly reason: "loop" | "depth";
   readonly atMs: number;
   /** The agents of the loop: deliveries between two of them wait for the decision. */
   readonly agents: readonly string[];
-  /** The agents the loop's summary went to; a turn of one of them may resume it. */
+  /**
+   * The agents whose turn may resume the loop: the product owner when one is hired, else the
+   * lead when it is not in the loop. Empty, only the owner's turn resumes it.
+   */
   readonly deciders: readonly string[];
+  /** The agents the loop's summary went to: the deciders, and the lead. */
+  readonly informed?: readonly string[];
   /** No product owner is hired, so the loop is Lervo debt besides the lead's turn. */
   readonly noProductOwner?: true;
 }
 
 export const EXCHANGE_STOPS_LIMIT = 64;
 const COUNTED_SENDERS = 16;
+/** Merged mentions a count keeps to close, per recipient. */
+export const COUNTED_MENTIONS = 64;
 const COUNTED_LIMIT = 256;
 
 export interface ExchangeSlice {
@@ -54,7 +76,12 @@ export type ExchangeChange =
   /** Held deliveries a released batch now carries: pending as its members, held no longer. */
   | { readonly kind: "held_batched"; readonly deliveryIds: readonly string[] }
   | { readonly kind: "exchange_stopped"; readonly stop: ExchangeStop }
-  | { readonly kind: "exchange_resumed"; readonly workspaceId: string };
+  /** Resumes the conversation's loops `loopIds`, or every one of them when absent. */
+  | {
+      readonly kind: "exchange_resumed";
+      readonly workspaceId: string;
+      readonly loopIds?: readonly string[];
+    };
 
 const same = (a: { workspaceId: string; agentId: string }, workspaceId: string, agentId: string) =>
   a.workspaceId === workspaceId && a.agentId === agentId;
@@ -74,6 +101,9 @@ export function withCounted(
           count: kept.count + counted.count,
           senders: [...new Set([...kept.senders, ...counted.senders])].slice(0, COUNTED_SENDERS),
           oldestAtMs: Math.min(kept.oldestAtMs, counted.oldestAtMs),
+          mentions: [...(kept.mentions ?? []), ...(counted.mentions ?? [])].slice(
+            -COUNTED_MENTIONS,
+          ),
         };
   return [...others, merged].slice(-COUNTED_LIMIT);
 }
@@ -95,14 +125,18 @@ export function applyExchangeChange<T extends ExchangeSlice>(slice: T, change: E
       return {
         ...slice,
         stopped: [
-          ...slice.stopped.filter((stop) => stop.workspaceId !== change.stop.workspaceId),
+          ...slice.stopped.filter((stop) => stop.loopId !== change.stop.loopId),
           change.stop,
         ].slice(-EXCHANGE_STOPS_LIMIT),
       };
     case "exchange_resumed":
       return {
         ...slice,
-        stopped: slice.stopped.filter((stop) => stop.workspaceId !== change.workspaceId),
+        stopped: slice.stopped.filter(
+          (stop) =>
+            stop.workspaceId !== change.workspaceId ||
+            (change.loopIds !== undefined && !change.loopIds.includes(stop.loopId)),
+        ),
       };
   }
 }
@@ -114,6 +148,23 @@ const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
 const names = (value: unknown): value is string[] => Array.isArray(value) && value.every(text);
 
+export function isCountedMention(value: unknown): value is CountedMention {
+  const item = record(value);
+  const mention = record(item?.mention);
+  return (
+    item !== null &&
+    text(item.deliveryId) &&
+    count(item.depth) &&
+    mention !== null &&
+    text(mention.repositoryRoot) &&
+    text(mention.provider) &&
+    text(mention.workspaceId) &&
+    text(mention.fromAgentId) &&
+    text(mention.toAgentId) &&
+    typeof mention.joins === "boolean"
+  );
+}
+
 export function isExchangeCounted(value: unknown): value is ExchangeCounted {
   const counted = record(value);
   return (
@@ -124,7 +175,9 @@ export function isExchangeCounted(value: unknown): value is ExchangeCounted {
     counted.count > 0 &&
     names(counted.senders) &&
     count(counted.oldestAtMs) &&
-    (counted.repositoryRoot === undefined || text(counted.repositoryRoot))
+    (counted.repositoryRoot === undefined || text(counted.repositoryRoot)) &&
+    (counted.mentions === undefined ||
+      (Array.isArray(counted.mentions) && counted.mentions.every(isCountedMention)))
   );
 }
 
@@ -132,11 +185,13 @@ export function isExchangeStop(value: unknown): value is ExchangeStop {
   const stop = record(value);
   return (
     stop !== null &&
+    text(stop.loopId) &&
     text(stop.workspaceId) &&
     (stop.reason === "loop" || stop.reason === "depth") &&
     count(stop.atMs) &&
     names(stop.agents) &&
     names(stop.deciders) &&
+    (stop.informed === undefined || names(stop.informed)) &&
     (stop.noProductOwner === undefined || stop.noProductOwner === true)
   );
 }

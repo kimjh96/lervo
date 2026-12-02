@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { roomExchangeAttentionItems } from "../src/room-exchange-attention.js";
 import type { HeldFor } from "../src/room-routing-state.js";
 import { anchorsIn, asksResume, loopDeciders, loopSummaryMessage } from "../src/room-loop.js";
+import { newestEntry, OWN_COMMIT } from "../src/room-progress-sources.js";
 import { readRoutingState } from "../src/room-routing-read.js";
 import {
   applyRoutingChange,
@@ -46,17 +47,26 @@ describe("a stopped loop", () => {
     expect(anchorsIn("```\n#77\n```")).toEqual([]);
   });
 
-  it("goes to the product owner and the lead, and to the lead alone without a product owner", () => {
+  it("is resumed by the product owner alone when one is hired, else by a lead outside the loop", () => {
     const team = [
       { agentId: "agt_yuna", displayName: "Yuna", roleName: "Product Owner" },
       { agentId: "agt_juno", displayName: "Juno", roleName: "Core Engineer" },
     ];
-    expect(loopDeciders(team, "agt_juno")).toEqual({
-      deciders: ["agt_yuna", "agt_juno"],
+    // The product owner decides even from inside the loop; the lead hears of it.
+    expect(loopDeciders(team, "agt_juno", ["agt_yuna", "agt_noel"])).toEqual({
+      deciders: ["agt_yuna"],
+      informed: ["agt_yuna", "agt_juno"],
       noProductOwner: false,
     });
-    expect(loopDeciders(team.slice(1), "agt_juno")).toEqual({
+    // Without a product owner, a lead outside the loop decides; one inside it cannot.
+    expect(loopDeciders(team.slice(1), "agt_juno", ["agt_noel", "agt_orin"])).toEqual({
       deciders: ["agt_juno"],
+      informed: ["agt_juno"],
+      noProductOwner: true,
+    });
+    expect(loopDeciders(team.slice(1), "agt_juno", ["agt_juno", "agt_orin"])).toEqual({
+      deciders: [],
+      informed: ["agt_juno"],
       noProductOwner: true,
     });
   });
@@ -80,6 +90,22 @@ describe("a stopped loop", () => {
     expect(text).toContain("2 messages between them are held, not dropped.");
     expect(text).toMatch(/- Orin: "Acknowledged\. .{150,}…"/u);
     expect(text).toContain("No product owner is hired");
+  });
+});
+
+describe("commit evidence from a worktree's HEAD reflog", () => {
+  it("counts the worktree's own commits, never a merge or pull from main", () => {
+    const reflog = [
+      "HEAD@{1700000300}\tmerge origin/main: Merge made by the 'ort' strategy.",
+      "HEAD@{1700000200}\tpull --ff-only: Fast-forward",
+      "HEAD@{1700000100}\tcommit (merge): Merge branch 'main'",
+      "HEAD@{1700000050}\tcommit: fix(cli): hold instead of drop",
+      "HEAD@{1600000000}\tcommit: an older one",
+    ].join("\n");
+    const own = (subject: string) => OWN_COMMIT.test(subject);
+    expect(newestEntry(reflog, 1_700_000_000_000, own)).toBe(1_700_000_050_000);
+    expect(newestEntry(reflog, 1_700_000_060_000, own)).toBeNull();
+    expect(OWN_COMMIT.test("commit (amend): reword")).toBe(true);
   });
 });
 
@@ -110,6 +136,7 @@ describe("the exchange's routing state", () => {
     state = applyRoutingChange(state, {
       kind: "exchange_stopped",
       stop: {
+        loopId: "loop_1",
         workspaceId: "wsp_1",
         reason: "loop",
         atMs: 2,

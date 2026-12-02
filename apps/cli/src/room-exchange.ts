@@ -91,7 +91,12 @@ export class RoomExchange {
 
   /** Checks the evidence of progress a turn's routing needs first; null when it needs none. */
   prepare(context: RoomContext, ended: EndedTurn): Promise<void> | null {
-    return this.gate.prepare(context, ended.text);
+    // Every agent the turn may reach counts: those it mentions, and those it owes an answer.
+    const targets = new Set([
+      ...mentionedAgents(ended.text, context.team).filter((id) => id !== context.agentId),
+      ...this.routing.owedBy(context.workspaceId, context.agentId),
+    ]);
+    return this.gate.prepare(context, ended.text, targets.size);
   }
 
   /**

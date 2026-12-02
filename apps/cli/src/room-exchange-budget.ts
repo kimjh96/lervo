@@ -132,9 +132,12 @@ export class ExchangeBudget {
     this.pace(workspaceId).window.push(this.now());
   }
 
-  /** Whether the next delivery would end a streak, so its evidence is worth checking first. */
-  wantsEvidence(workspaceId: string): boolean {
-    return this.pace(workspaceId).streak.length + 1 >= LOOP_STREAK;
+  /**
+   * Whether a turn's `targets` deliveries could end a streak, so its evidence is worth checking
+   * first: a turn that mentions several agents counts each of them.
+   */
+  wantsEvidence(workspaceId: string, targets = 1): boolean {
+    return this.pace(workspaceId).streak.length + targets >= LOOP_STREAK;
   }
 
   /** The streak as it stands, oldest first. */

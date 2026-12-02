@@ -32,17 +32,26 @@ export function anchorsIn(text: string): string[] {
 const PRODUCT_OWNER = /^product[ -]?owner$/iu;
 
 /**
- * Who decides a stopped loop: the product owner, and the conversation's lead when another agent
- * leads it. Without a product owner the lead decides, and the loop is Lervo debt too.
+ * Who decides a stopped loop, and who hears of it. With a product owner hired, only it resumes
+ * the loop, even from inside it: it is the role that decides. Without one, the conversation's lead
+ * resumes it only from outside the loop, and the loop is Lervo debt too; a lead inside it, or no
+ * lead, leaves the owner's turn alone to resume it. The deciders and the lead get the summary.
  */
 export function loopDeciders(
   team: readonly TeamAgent[],
   leadAgentId: string | undefined,
-): { deciders: string[]; noProductOwner: boolean } {
+  members: readonly string[],
+): { deciders: string[]; informed: string[]; noProductOwner: boolean } {
   const owner = team.find((agent) => PRODUCT_OWNER.test(agent.roleName.trim()));
-  const lead = team.find((agent) => agent.agentId === leadAgentId);
-  const deciders = [owner?.agentId, lead?.agentId].filter((id): id is string => id !== undefined);
-  return { deciders: [...new Set(deciders)], noProductOwner: owner === undefined };
+  const lead = team.find((agent) => agent.agentId === leadAgentId)?.agentId;
+  const deciders =
+    owner !== undefined
+      ? [owner.agentId]
+      : lead !== undefined && !members.includes(lead)
+        ? [lead]
+        : [];
+  const informed = [...new Set([...deciders, ...(lead === undefined ? [] : [lead])])];
+  return { deciders, informed, noProductOwner: owner === undefined };
 }
 
 export interface LoopSummary {
@@ -58,6 +67,8 @@ export interface LoopSummary {
   /** The evidence sources that could not be read, which counted as no progress. */
   readonly unread: readonly string[];
   readonly noProductOwner: boolean;
+  /** Whether the reader may resume the loop, or only the owner's turn can. */
+  readonly resumes?: boolean;
 }
 
 const time = (ms: number): string => `${new Date(ms).toISOString().slice(11, 19)}Z`;
@@ -92,8 +103,10 @@ export function loopSummaryMessage(summary: LoopSummary): string {
     stuck,
     `${summary.waiting} ${summary.waiting === 1 ? "message" : "messages"} between them ${summary.waiting === 1 ? "is" : "are"} held, not dropped. Other agents and conversations go on.`,
     ...(recent.length === 0 ? [] : ["Last turns:", ...recent.map(quoted)]),
-    `Decide in this turn: give the decision, or hand the open question to whoever should take it. To let them go on, write the line \`${RESUME_MARKER}\` and mention who continues; the held messages then go out. The owner's next turn also resumes it.`,
-    ...(summary.noProductOwner
+    summary.resumes === false
+      ? "You are in this loop and no product owner is hired, so only the owner's next turn resumes it; Lervo records the loop as its debt. Say what you need decided."
+      : `Decide in this turn: give the decision, or hand the open question to whoever should take it. To let them go on, write the line \`${RESUME_MARKER}\` and mention who continues; the held messages then go out. The owner's next turn also resumes it.`,
+    ...(summary.noProductOwner && summary.resumes !== false
       ? [
           "No product owner is hired, so you decide as the lead, and Lervo records the loop as its debt.",
         ]

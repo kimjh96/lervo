@@ -53,33 +53,54 @@ async function git(cwd: string, args: readonly string[]): Promise<string | null>
   }
 }
 
-/** The newest commit since `sinceMs` on the worktree's branch, and the newest push of it. */
-async function worktreeProgress(cwd: string, sinceMs: number): Promise<number | null> {
-  const since = `--since=@${Math.floor(sinceMs / 1000)}`;
-  const commit = await git(cwd, ["log", "-1", "--format=%ct", since, "HEAD"]);
-  if (commit === null) throw new Error("git");
-  // The upstream's reflog moves when this worktree pushes; a branch without one has no push.
-  const pushed = await git(cwd, ["reflog", "show", "-1", "--date=unix", "--format=%gd", "@{u}"]);
-  const pushedAt = Number(/@\{(\d+)\}$/u.exec(pushed ?? "")?.[1] ?? Number.NaN) * 1000;
-  const times = [Number(commit) * 1000, pushedAt].filter(
-    (at) => Number.isFinite(at) && at >= sinceMs,
-  );
+/** A HEAD reflog entry this worktree made by committing, not a merge or pull from elsewhere. */
+export const OWN_COMMIT = /^commit(?: \((?:amend|initial)\))?: /u;
+const REFLOG_ENTRIES = 64;
+
+/** The newest reflog entry since `sinceMs` that `own` accepts, from `git reflog --format=%gd%x09%gs`. */
+export function newestEntry(
+  lines: string,
+  sinceMs: number,
+  own: (subject: string) => boolean,
+): number | null {
+  const times = lines
+    .split("\n")
+    .map((line) => /@\{(\d+)\}\t(.*)$/u.exec(line))
+    .flatMap((match) => (match === null || !own(match[2]!) ? [] : [Number(match[1]) * 1000]))
+    .filter((at) => Number.isFinite(at) && at >= sinceMs);
   return times.length === 0 ? null : Math.max(...times);
 }
 
+/**
+ * The newest commit this worktree made since `sinceMs`, from its HEAD reflog, so merge commits
+ * pulled in from main never count, and the newest push of its branch.
+ */
+async function worktreeProgress(cwd: string, sinceMs: number): Promise<number | null> {
+  const reflog = ["reflog", "show", `-${REFLOG_ENTRIES}`, "--date=unix", "--format=%gd%x09%gs"];
+  const commits = await git(cwd, [...reflog, "HEAD"]);
+  if (commits === null) throw new Error("git");
+  // The upstream's reflog moves when this worktree pushes; a branch without one has no push.
+  const pushes = (await git(cwd, [...reflog, "@{u}"])) ?? "";
+  const times = [
+    newestEntry(commits, sinceMs, (subject) => OWN_COMMIT.test(subject)),
+    newestEntry(pushes, sinceMs, () => true),
+  ].filter((at): at is number => at !== null);
+  return times.length === 0 ? null : Math.max(...times);
+}
+
+/** Each streak agent's worktrees, read at once so the check's time bound covers them all. */
 async function fromWorktrees(query: ProgressQuery, latest: Latest): Promise<boolean> {
-  let failed = false;
-  for (const agent of query.agents)
-    for (const sessionId of agent.sessions) {
+  const reads = query.agents.flatMap((agent) =>
+    agent.sessions.map(async (sessionId) => {
       const cwd = await worktreeOf(sessionId).catch(() => null);
-      if (cwd === null) continue;
-      const at = await worktreeProgress(cwd, query.sinceMs).catch(() => {
-        failed = true;
-        return null;
-      });
+      if (cwd === null) return true;
+      const at = await worktreeProgress(cwd, query.sinceMs).catch(() => undefined);
+      if (at === undefined) return false;
       if (at !== null) seen(latest, agent.agentId, at);
-    }
-  return !failed;
+      return true;
+    }),
+  );
+  return (await Promise.all(reads)).every(Boolean);
 }
 
 async function fromForge(query: ProgressQuery, latest: Latest): Promise<boolean> {
@@ -137,13 +158,30 @@ export const residentProgressEvidence: ProgressEvidence = async (query) => {
   const agents: Latest = new Map();
   const planItems: Latest = new Map();
   const unread: string[] = [];
-  if (!(await fromWorktrees(query, agents))) unread.push("a worktree's commits and pushes");
-  if (!(await fromForge(query, agents))) unread.push("the forge observations");
   const root = query.repositoryRoot;
+  // Every source at once, so the check's time bound is spent on the slowest, not their sum.
+  const [worktrees, forge, commitments, plan] = await Promise.all([
+    fromWorktrees(query, agents),
+    fromForge(query, agents),
+    root === undefined
+      ? Promise.resolve(false)
+      : fromCommitments(root, query, agents).then(
+          () => true,
+          () => false,
+        ),
+    root === undefined
+      ? Promise.resolve(false)
+      : fromPlan(root, query, planItems).then(
+          () => true,
+          () => false,
+        ),
+  ]);
+  if (!worktrees) unread.push("a worktree's commits and pushes");
+  if (!forge) unread.push("the forge observations");
   if (root === undefined) unread.push("the commitments and plan items (no repository)");
   else {
-    await fromCommitments(root, query, agents).catch(() => unread.push("the commitments"));
-    await fromPlan(root, query, planItems).catch(() => unread.push("the plan items"));
+    if (!commitments) unread.push("the commitments");
+    if (!plan) unread.push("the plan items");
   }
   const found: ProgressFound = { agents, planItems, unread };
   return found;

@@ -3,6 +3,7 @@
 // one bound for every reason. The text stays in this process's memory; the routing state keeps
 // each delivery as pending and marked held, without text, so a process that starts reads it back.
 import type { RoomDelivery } from "./room-delivery.js";
+import { COUNTED_MENTIONS } from "./room-exchange-state.js";
 import { type HeldFor, ROUTING_HELD_LIMIT } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 
@@ -82,6 +83,14 @@ export class HeldStore {
         senders: [...new Set(pending.flatMap((item) => (item === undefined ? [] : [item.from])))],
         oldestAtMs: Math.min(...merged.map((entry) => entry.heldAtMs)),
         ...repositoryOf(pending),
+        // Their mentions close with the batch that counts them.
+        mentions: pending
+          .flatMap((item) =>
+            item?.mention === undefined
+              ? []
+              : [{ deliveryId: item.deliveryId, depth: item.depth, mention: item.mention }],
+          )
+          .slice(-COUNTED_MENTIONS),
       },
     });
     return merged.length;

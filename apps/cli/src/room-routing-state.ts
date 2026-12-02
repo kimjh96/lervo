@@ -7,6 +7,7 @@
 import {
   applyExchangeChange,
   type ExchangeChange,
+  type CountedMention,
   type ExchangeCounted,
   type ExchangeStop,
   type HeldKind,
@@ -65,6 +66,8 @@ export interface PendingDelivery {
   readonly heldFor?: HeldFor;
   /** Lervo's turn for an event the agent waited on (ADR-0696), which starts its chain again. */
   readonly wake?: true;
+  /** For a batch: the merged mentions it counts, which close with it. */
+  readonly countedMentions?: readonly CountedMention[];
   readonly atMs: number;
 }
 
@@ -88,6 +91,8 @@ export interface HeldFor {
   /** The sender's session, whose transcript holds the message. */
   readonly fromSessionId?: string;
   readonly kind?: HeldKind;
+  /** The stopped loop that holds it, which only that loop's decision releases. */
+  readonly loopId?: string;
 }
 
 /** Why a held delivery waits, `busy` for an entry from before reasons. */

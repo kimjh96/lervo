@@ -43,10 +43,12 @@ export function roomExchangeAttentionItems(
     const counted = state.counted
       .filter((item) => item.workspaceId === workspaceId)
       .reduce((sum, item) => sum + item.count, 0);
-    const stop = state.stopped.find((item) => item.workspaceId === workspaceId);
+    // A conversation can hold several stopped loops; the item names the first and every decider.
+    const stops = state.stopped.filter((item) => item.workspaceId === workspaceId);
+    const stop = stops[0];
     const waiting = held + counted;
     const since = new Date(oldest).toISOString();
-    const deciders = [...(stop?.deciders ?? [])];
+    const deciders = [...new Set(stops.flatMap((item) => item.deciders))];
     return {
       schemaVersion: 1,
       kind: "room_exchange_held",
@@ -57,14 +59,14 @@ export function roomExchangeAttentionItems(
       since,
       stopped: stop?.reason ?? null,
       deciders,
-      noProductOwner: stop?.noProductOwner === true,
+      noProductOwner: stops.some((item) => item.noProductOwner === true),
       actionOwner: "agent",
       requiresUserAction: false,
       blocking: false,
       instruction:
         stop === undefined
           ? `Lervo debt: ${waiting} ${waiting === 1 ? "message waits" : "messages wait"} in ${workspaceId} for the exchange budget's window, since ${since}; they go out as it slides, and none is dropped.`
-          : `Lervo debt: a ${stop.reason === "depth" ? "chain past the depth bound" : "loop with no evidence of progress"} stopped in ${workspaceId}, and ${waiting} ${waiting === 1 ? "message waits" : "messages wait"}. ${deciders.join(", ") || "The lead"} decides in one turn and resumes it with the line \`lervo: resume exchange\`${stop.noProductOwner === true ? "; no product owner is hired, so the lead decides" : ""}. Your next turn in the conversation also resumes it.`,
+          : `Lervo debt: ${stops.length === 1 ? `a ${stop.reason === "depth" ? "chain past the depth bound" : "loop with no evidence of progress"}` : `${stops.length} loops`} stopped in ${workspaceId}, and ${waiting} ${waiting === 1 ? "message waits" : "messages wait"}. ${deciders.length === 0 ? "No agent may resume it: no product owner is hired and the lead is in the loop, so your next turn in the conversation resumes it." : `${deciders.join(", ")} decides in one turn and resumes it with the line \`lervo: resume exchange\`. Your next turn in the conversation also resumes it.`}`,
     };
   });
 }

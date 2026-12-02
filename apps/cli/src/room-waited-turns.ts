@@ -10,6 +10,7 @@ import type { SessionActivity } from "./room-activity.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { deliveryDigest, envelopeText } from "./room-envelope.js";
 import type { RoomExchange, Routed } from "./room-exchange.js";
+import type { CountedMention } from "./room-exchange-state.js";
 import type { HeldDelivery, HeldStore } from "./room-held.js";
 import { heldDigest, type ReadHeldMessage } from "./room-held-text.js";
 import type { RoomReceipt } from "./room-ledger.js";
@@ -27,6 +28,8 @@ export const HOLD_LIMIT_MS = 20 * 60_000;
 export interface HeldPolicy {
   /** Whether a delivery the exchange held may go now; a busy session's always may. */
   free(held: HeldFor): boolean;
+  /** Whether what goes now goes because of a resume or the owner's turn, which resets depth. */
+  resets(workspaceId: string): boolean;
   /** A batch went out that carried `released` of the exchange's held deliveries. */
   released(batch: {
     readonly workspaceId: string;
@@ -109,7 +112,7 @@ export class WaitedTurns {
     senders?: readonly string[];
   } {
     if (delivery?.members !== undefined) {
-      const batch = this.receipt(sessionId, delivery.members);
+      const batch = this.receipt(sessionId, delivery.members, delivery.countedMentions);
       return { receipt: batch.receipt, members: delivery.members, senders: batch.senders };
     }
     if (deliveryId !== undefined && delivery?.mention !== undefined)
@@ -134,12 +137,19 @@ export class WaitedTurns {
   receipt(
     sessionId: string,
     members: readonly string[],
+    counted: readonly CountedMention[] = [],
   ): { receipt: ReturnType<RoomExchange["received"]> | undefined; senders: string[] } {
     const receipts = members.flatMap((memberId) => {
       const member = this.routing.take(memberId);
       if (member?.mention === undefined) return [];
       return [this.exchange.received(sessionId, memberId, member, member.mention)];
     });
+    // A counted message's mention closes with the batch, as a cut one's does: its line tells
+    // the receiver how to get the text back.
+    for (const item of counted) {
+      const pending = { deliveryId: item.deliveryId, depth: item.depth, from: "", atMs: 0 };
+      receipts.push(this.exchange.received(sessionId, item.deliveryId, pending, item.mention));
+    }
     for (const older of receipts.slice(1)) void this.closings.closeQuietly(older.mentionId);
     return {
       receipt: receipts[0],
@@ -314,11 +324,16 @@ export class WaitedTurns {
       },
     );
     const pending = built.members.map((id) => this.routing.pending(id));
-    // What a stopped loop held goes only after a reset, the owner's turn or a resume, so its
-    // chain starts again; what waited for a turn or the window keeps its depth.
+    // What a stopped loop held goes only after a reset, the owner's turn or a resume, and what
+    // the window held goes with one when one released it: its chain starts again. What waited
+    // for a turn keeps its depth.
+    const resets = this.ports.policy.resets(workspaceId);
     const reset = new Set(
       held
-        .filter((entry) => ["loop", "depth"].includes(reasonOfEntry(entry)))
+        .filter((entry) => {
+          const reason = reasonOfEntry(entry);
+          return reason === "loop" || reason === "depth" || (reason === "window" && resets);
+        })
         .map((entry) => entry.delivery.deliveryId),
     );
     this.routing.holding({ kind: "held_batched", deliveryIds: built.members });
@@ -334,6 +349,9 @@ export class WaitedTurns {
       from: heldMessage(newest)?.from ?? "",
       digest: deliveryDigest(built.text),
       members: built.members,
+      ...(counted?.mentions === undefined || counted.mentions.length === 0
+        ? {}
+        : { countedMentions: counted.mentions }),
       ...(pending.every((item) => item?.progress === true) ? { progress: true as const } : {}),
     });
     if (exchange.length > 0 || counted !== undefined)
