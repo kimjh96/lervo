@@ -84,63 +84,75 @@ function state(number: number, value: "open" | "merged" | "closed"): AnchorState
 }
 
 describe("results Lervo observes (ADR-0693)", () => {
-  it("turns a commitment into a result once its pull request merges, and only then", async () => {
+  it("turns a commitment into a result once its plan item is done, never for a pull request", async () => {
     const storage = await project();
-    for (const [subject, number] of [
-      ["a/merged", 1],
-      ["a/open", 2],
-      ["a/abandoned", 3],
-      ["a/unknown", 4],
+    const item = (digit: string) =>
+      ({ kind: "plan_item", itemId: `pli_${digit.repeat(24)}` }) as const;
+    const plan = (digit: string, value: "done" | "open"): AnchorState => ({
+      verdict: value === "done" ? "closed" : "current",
+      anchor: item(digit),
+      now: { kind: "plan_item", itemId: item(digit).itemId, state: value },
+      checkedAtMs: now.getTime(),
+    });
+    for (const [subject, closesOn] of [
+      ["a/done", item("1")],
+      ["a/open", item("2")],
+      ["a/merged", pr(3)],
+      ["a/unknown", pr(4)],
     ] as const)
       await recordAgentMemory(storage, {
-        entry: commitment(subject, number),
+        entry: { ...commitment(subject, 9), closesOn: [closesOn] },
         checkEvidence: verified,
       });
     const closed = await closeFulfilledCommitments({
       storage,
       checkAnchors: async () => [
-        state(1, "merged"),
-        state(2, "open"),
-        state(3, "closed"),
+        plan("1", "done"),
+        plan("2", "open"),
+        state(3, "merged"),
         { verdict: "unverified", anchor: pr(4), reason: "timeout", checkedAtMs: 0 },
       ],
       checkEvidence: verified,
       now,
     });
     expect(closed).toBe(1);
-    const kinds = Object.fromEntries(
-      (await readAgentMemory(storage, agentId)).entries.map((stored) => [
-        stored.entry.subject,
-        stored.entry.kind,
-      ]),
-    );
-    expect(kinds).toEqual({
-      "a/merged": "result",
+    const entries = (await readAgentMemory(storage, agentId)).entries.map(({ entry }) => entry);
+    expect(Object.fromEntries(entries.map(({ subject, kind }) => [subject, kind]))).toEqual({
+      "a/done": "result",
       "a/open": "commitment",
-      "a/abandoned": "commitment",
+      "a/merged": "commitment",
       "a/unknown": "commitment",
     });
-    const result = (await readAgentMemory(storage, agentId)).entries.find(
-      (stored) => stored.entry.subject === "a/merged",
-    );
-    expect(result?.entry).toMatchObject({
-      text: "Land pull request 1 after review.",
+    expect(entries.find(({ subject }) => subject === "a/done")).toMatchObject({
       closesOn: [],
-      source: { origin: "observed", evidence: [pr(1)] },
+      source: { origin: "observed", evidence: [item("1")] },
     });
   });
 
   it("keeps a commitment open when the result's evidence is refused", async () => {
     const storage = await project();
-    await recordAgentMemory(storage, { entry: commitment("a/merged", 1), checkEvidence: verified });
-    expect(
-      await closeFulfilledCommitments({
+    const item = { kind: "plan_item", itemId: `pli_${"1".repeat(24)}` } as const;
+    await recordAgentMemory(storage, {
+      entry: { ...commitment("a/done", 1), closesOn: [item] },
+      checkEvidence: verified,
+    });
+    const close = (checkEvidence: AgentMemoryEvidenceCheck) =>
+      closeFulfilledCommitments({
         storage,
-        checkAnchors: async () => [state(1, "merged")],
-        checkEvidence: async () => ({ verdict: "unverified", reason: "network" }),
+        checkAnchors: async () => [
+          {
+            verdict: "closed",
+            anchor: item,
+            now: { kind: "plan_item", itemId: item.itemId, state: "done" },
+            checkedAtMs: now.getTime(),
+          },
+        ],
+        checkEvidence,
         now,
-      }),
-    ).toBe(0);
+      });
+    expect(await close(async () => ({ verdict: "unverified", reason: "network" }))).toBe(0);
+    // The same close goes through once the evidence holds.
+    expect(await close(verified)).toBe(1);
   });
 
   it("records a plan item a turn closed as the agent's result", async () => {
