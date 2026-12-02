@@ -5,6 +5,7 @@ import { hireAgent } from "../src/features/agents/model/controller";
 import { showProjectAgents } from "../src/features/agents/model/listing";
 import {
   agentActivity,
+  rowBackgroundAgents,
   rowWorkingAgents,
   workingAgents,
   chosenParticipants,
@@ -147,6 +148,17 @@ describe("the sidebar's agents", () => {
       "needsYou",
     );
     expect(agentActivity(elio.agentId, workspaces, { s1: "working" })).toBeNull();
+    // Work a provider left running shows as in the background, unless a turn runs or asks.
+    const left = { s2: { tasks: [] } };
+    expect(agentActivity(ciel.agentId, workspaces, { s1: "idle", s2: "idle" }, left)).toBe(
+      "background",
+    );
+    expect(agentActivity(ciel.agentId, workspaces, { s1: "working", s2: "idle" }, left)).toBe(
+      "working",
+    );
+    expect(agentActivity(ciel.agentId, workspaces, { s1: "needs_user", s2: "idle" }, left)).toBe(
+      "needsYou",
+    );
     // An agent that joined a conversation shows the work of its own session there.
     const room = {
       ...workspace("s3", ciel.agentId),
@@ -222,5 +234,14 @@ describe("the agents working in a conversation (2026-11-29)", () => {
       typeof workingAgents
     >[1];
     expect(rowWorkingAgents(parent, [sub], idleSub)).toEqual(["agt_yuna"]);
+    // Work left in the background joins the row's group, after the working agents, and an agent
+    // that also works shows once, as working.
+    const left = { s1: {}, s2: {} };
+    expect(rowBackgroundAgents(parent, [sub], idleSub, left)).toEqual(["agt_eren"]);
+    expect(rowBackgroundAgents(parent, [sub], { s1: "idle" } as never, left)).toEqual([
+      "agt_yuna",
+      "agt_eren",
+    ]);
+    expect(rowBackgroundAgents(parent, [], idleSub, left)).toEqual([]);
   });
 });

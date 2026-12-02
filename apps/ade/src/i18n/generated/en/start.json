@@ -37,6 +37,40 @@
       "value": "Hire a Product Owner"
     }
   ],
+  "agents.inBackground": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 1,
+              "value": "names"
+            },
+            {
+              "type": 0,
+              "value": " has work in the background"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 1,
+              "value": "names"
+            },
+            {
+              "type": 0,
+              "value": " have work in the background"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
   "agents.label": [
     {
       "type": 0,
@@ -313,6 +347,12 @@
     {
       "type": 0,
       "value": "Writes docs and release notes"
+    }
+  ],
+  "agents.status.inBackground": [
+    {
+      "type": 0,
+      "value": "In background"
     }
   ],
   "agents.working": [

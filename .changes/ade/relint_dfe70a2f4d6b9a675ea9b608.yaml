@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dfe70a2f4d6b9a675ea9b608"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "Work an agent left running after its turn shows in the background: a still, faint ring in the sidebar, a quiet part on the working line that opens its list in place, and past three agents the working line names two and how many more"
