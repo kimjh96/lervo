@@ -7,6 +7,7 @@ type Kind = Task["kind"];
 
 /** One agent's work in the background, as the expanded list shows it. */
 export interface AgentBackground {
+  readonly agentId: string;
   readonly name: string;
   readonly tasks: readonly Task[];
   /** Output was lost since the provider's report, so the list may be out of date. */
@@ -30,15 +31,23 @@ const KINDS: readonly Kind[] = ["command", "subagent", "monitor", "other"];
  */
 export function backgroundLineOf(
   agents: readonly {
+    readonly agentId: string;
     readonly name: string | null;
     readonly working: boolean;
     readonly background: SessionBackground | undefined;
   }[],
 ): BackgroundLine | null {
-  const shown = agents.flatMap(({ name, working, background }) =>
+  const shown = agents.flatMap(({ agentId, name, working, background }) =>
     name === null || working || background === undefined || background.tasks.length === 0
       ? []
-      : [{ name, tasks: background.tasks, unconfirmed: background.unconfirmed === true }],
+      : [
+          {
+            agentId,
+            name,
+            tasks: background.tasks,
+            unconfirmed: background.unconfirmed === true,
+          },
+        ],
   );
   if (shown.length === 0) return null;
   const counts = KINDS.map((kind) => ({

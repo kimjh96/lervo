@@ -41,12 +41,14 @@ export function useConversationLine(input: {
         ? []
         : [
             {
+              agentId: leadAgentId ?? "",
               name: leadName,
               working: visibleStatus(statuses[sessionId]) === "working",
               background: backgrounds[sessionId],
             },
           ]),
       ...Object.values(lanes).map((lane) => ({
+        agentId: lane.agentId,
         name: nameOf(lane.agentId),
         working: visibleStatus(statuses[lane.sessionId]) === "working",
         background: backgrounds[lane.sessionId],

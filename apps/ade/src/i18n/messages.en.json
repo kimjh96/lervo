@@ -767,10 +767,6 @@
     "defaultMessage": "{shape, select, h {{hours}h} hm {{hours}h {minutes}m} m {{minutes}m} ms {{minutes}m {seconds}s} other {{seconds}s}}",
     "description": "How long one background task has run, in the opened list, as in 45s, 12m, or 1h 4m."
   },
-  "conversation.background.open": {
-    "defaultMessage": "Show work in the background",
-    "description": "Accessible name of the quiet part of the working line, which opens the list of work the agents left running."
-  },
   "conversation.background.separator": {
     "defaultMessage": "·",
     "description": "The dot between the turns on the working line and the work left in the background."

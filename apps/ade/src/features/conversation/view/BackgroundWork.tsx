@@ -39,7 +39,6 @@ export function BackgroundWork(props: { line: BackgroundLine; afterTurns: boolea
         type="button"
         className={styles.toggle}
         aria-expanded={open}
-        aria-label={intl.formatMessage({ id: "conversation.background.open" })}
         onClick={() => setOpen((opened) => !opened)}
       >
         <span className={styles.dot} aria-hidden="true" />
@@ -68,7 +67,7 @@ function BackgroundList(props: { line: BackgroundLine }) {
   return (
     <div className={styles.list} role="region">
       {props.line.agents.map((agent) => (
-        <section key={agent.name} className={styles.group}>
+        <section key={agent.agentId} className={styles.group}>
           <p className={styles.who}>
             {agent.name}
             {/* The next report can confirm the work while the list shows. */}

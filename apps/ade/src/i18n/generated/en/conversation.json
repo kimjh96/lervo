@@ -453,12 +453,6 @@
       "value": "kinds"
     }
   ],
-  "conversation.background.open": [
-    {
-      "type": 0,
-      "value": "Show work in the background"
-    }
-  ],
   "conversation.background.separator": [
     {
       "type": 0,

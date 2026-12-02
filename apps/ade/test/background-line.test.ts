@@ -17,19 +17,30 @@ const task = (id: string, kind: "command" | "subagent" | "monitor" | "other") =>
 describe("work left in the background", () => {
   it("counts each kind over the agents the line names, and leaves working agents to their turns", () => {
     const line = backgroundLineOf([
-      { name: "Kian", working: true, background: { tasks: [task("k1", "command")] } },
       {
+        agentId: "agt_Kian",
+        name: "Kian",
+        working: true,
+        background: { tasks: [task("k1", "command")] },
+      },
+      {
+        agentId: "agt_Haru",
         name: "Haru",
         working: false,
         background: { tasks: [task("h1", "command"), task("h2", "subagent")] },
       },
-      { name: null, working: false, background: { tasks: [task("x1", "monitor")] } },
+      {
+        agentId: "agt_x",
+        name: null,
+        working: false,
+        background: { tasks: [task("x1", "monitor")] },
+      },
       {
         name: "Iris",
         working: false,
         background: { tasks: [task("i1", "monitor")], unconfirmed: true },
       },
-      { name: "Noa", working: false, background: { tasks: [] } },
+      { agentId: "agt_Noa", name: "Noa", working: false, background: { tasks: [] } },
     ]);
     expect(line?.agents.map((agent) => [agent.name, agent.unconfirmed])).toEqual([
       ["Haru", false],
@@ -40,7 +51,11 @@ describe("work left in the background", () => {
       { kind: "subagent", count: 1 },
       { kind: "monitor", count: 1 },
     ]);
-    expect(backgroundLineOf([{ name: "Haru", working: false, background: undefined }])).toBeNull();
+    expect(
+      backgroundLineOf([
+        { agentId: "agt_Haru", name: "Haru", working: false, background: undefined },
+      ]),
+    ).toBeNull();
   });
 
   it("groups names as marks do: three, then two and how many more", () => {
@@ -51,6 +66,7 @@ describe("work left in the background", () => {
   it("reads as who, then how many tasks of each kind, after the turns or alone", () => {
     const line = backgroundLineOf([
       {
+        agentId: "agt_Haru",
         name: "Haru",
         working: false,
         background: {
