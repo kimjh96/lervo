@@ -19,6 +19,7 @@ import {
 } from "./agent-memory-capture-record.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import {
+  abandonAgentMemoryTurn,
   holdAgentMemoryTurn,
   keepAgentMemoryProposals,
   listAgentMemoryTurns,
@@ -42,7 +43,7 @@ import { readPlanLedger } from "./plan-ledger-store.js";
  * none writes nothing. Then commitments whose `closesOn` fired become results.
  */
 const BATCHES_PER_CYCLE = 4;
-/** A turn held this often for its own failure is abandoned, and counted; a deferral never counts. */
+/** A turn held this often for its own failure is set aside, and counted; a deferral never counts. */
 const MAXIMUM_ATTEMPTS = 3;
 
 export type AgentMemoryCycleResult =
@@ -159,7 +160,11 @@ async function captureBatch(
     const proposed = turns.map((turn) => turn.proposed ?? []);
     const agreed = await crossCheckAgentMemory(context, turns, inputs, proposed);
     if (!Array.isArray(agreed)) return hold(asked, agreed);
-    for (const [index, turn] of asked.entries()) await settle(turn, agreed[index]!);
+    for (const [index, turn] of asked.entries()) {
+      await settle(turn, agreed[index]!);
+      // A newer turn is not written past an older one that waits.
+      if (outcomes.get(turn.turn)?.status === "held") break;
+    }
     return { outcomes, stopCycle: false };
   }
   const existing = (await readAgentMemory(tools.store, turns[0]!.agentId)).entries;
@@ -190,7 +195,7 @@ async function applyOutcomes(
       const attempts =
         (turn.held?.attempts ?? 0) + (outcome.reason === "provider_deferred" ? 0 : 1);
       if (attempts >= MAXIMUM_ATTEMPTS) {
-        await removeAgentMemoryTurn(root, turn.contextEventId);
+        await abandonAgentMemoryTurn(root, turn.contextEventId);
         result.abandoned += 1;
       } else {
         await holdAgentMemoryTurn(root, turn, outcome.reason, now);
@@ -240,18 +245,18 @@ export async function runAgentMemoryCycle(
       setAside,
     };
     let deferred = false;
-    // A turn held for its own failure waits for the next cycle.
+    // A turn held for its own failure waits for the next cycle, and so do its agent's newer turns:
+    // written first, what they say would be replaced by what the older turn says.
     const waiting = new Set<string>();
     for (let batches = 0; batches < BATCHES_PER_CYCLE && !deferred; batches += 1) {
-      const due = (await listAgentMemoryTurns(root)).turns.filter(
-        (turn) => !waiting.has(turn.contextEventId),
-      );
-      const batch = nextAgentMemoryBatch(due);
+      const listed = await listAgentMemoryTurns(root);
+      result.setAside += listed.setAside;
+      const batch = nextAgentMemoryBatch(listed.turns.filter((turn) => !waiting.has(turn.agentId)));
       if (batch.length === 0) break;
       const { outcomes, stopCycle } = await captureBatch(context, tools, batch);
       await applyOutcomes(root, outcomes, result, now);
       for (const [turn, outcome] of outcomes)
-        if (outcome.status === "held") waiting.add(turn.contextEventId);
+        if (outcome.status === "held") waiting.add(turn.agentId);
       deferred = stopCycle;
     }
     // ADR-0693, "Against canon": a provider that deferred a turn is not asked again this cycle.
@@ -272,7 +277,7 @@ export async function runAgentMemoryCycle(
       result.rose = (await riseAgentMemory(context, store).catch(() => ({ rose: 0 }))).rose;
     const idle =
       turns.length === 0 &&
-      setAside === 0 &&
+      result.setAside === 0 &&
       result.closed === 0 &&
       result.rose === 0 &&
       result.heldAgainstCanon + result.releasedByCanon === 0;

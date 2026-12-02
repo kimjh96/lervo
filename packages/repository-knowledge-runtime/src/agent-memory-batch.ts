@@ -40,21 +40,27 @@ function batchLimit(attempts: number): number {
 }
 
 /**
- * The turns the next call reads: one agent's, oldest first, with the same number of failures.
- * Turns whose proposals wait for the cross-check come before turns nothing was proposed from, so
- * a call that was made is finished before another is begun.
+ * The turns the next call reads: one agent's, from its oldest on, while they are at the same step
+ * and have failed as often. So an agent's turns are always written in order, and an older turn
+ * never replaces what a newer one wrote. An agent whose oldest turn waits for the cross-check goes
+ * first, so a call that was made is finished before another is begun.
  */
 export function nextAgentMemoryBatch(
   turns: readonly QueuedAgentMemoryTurn[],
 ): QueuedAgentMemoryTurn[] {
-  const proposed = turns.filter((turn) => turn.proposed !== undefined);
-  const candidates = proposed.length > 0 ? proposed : turns;
-  const first = candidates[0];
-  if (first === undefined) return [];
-  const attempts = first.held?.attempts ?? 0;
-  return candidates
-    .filter((turn) => turn.agentId === first.agentId && (turn.held?.attempts ?? 0) === attempts)
-    .slice(0, batchLimit(attempts));
+  const first = turns.filter(
+    (turn, index) => turns.findIndex((other) => other.agentId === turn.agentId) === index,
+  );
+  const lead = first.find((turn) => turn.proposed !== undefined) ?? first[0];
+  if (lead === undefined) return [];
+  const attempts = lead.held?.attempts ?? 0;
+  const own = turns.filter((turn) => turn.agentId === lead.agentId);
+  const end = own.findIndex(
+    (turn) =>
+      (turn.proposed === undefined) !== (lead.proposed === undefined) ||
+      (turn.held?.attempts ?? 0) !== attempts,
+  );
+  return (end < 0 ? own : own.slice(0, end)).slice(0, batchLimit(attempts));
 }
 
 /** The leading turns whose text fits one call; always at least one. */

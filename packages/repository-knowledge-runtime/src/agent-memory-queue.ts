@@ -17,6 +17,8 @@ import { validTranscriptPosition, type QueuedTerminalSkillTurn } from "./termina
 export const AGENT_MEMORY_QUEUE = ".lervo/state/knowledge/agent-memory/queue";
 /** Queue records that do not read, kept apart so that nothing unprocessed is deleted. */
 export const AGENT_MEMORY_UNREADABLE = ".lervo/state/knowledge/agent-memory/unreadable";
+/** Turns no call could settle, kept apart: a long provider failure can end turns that read well. */
+export const AGENT_MEMORY_ABANDONED = ".lervo/state/knowledge/agent-memory/abandoned";
 const EVENT = /^evt_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
@@ -126,24 +128,27 @@ export async function listAgentMemoryTurns(
     const value = await readPrivate(resolve(directory, name));
     if (validTurn(value) && name === `${value.contextEventId}.json`)
       turns.push(withReadProposals(value));
-    else if (await moveAside(root, name)) setAside += 1;
+    else if (await moveAside(root, name, AGENT_MEMORY_UNREADABLE)) setAside += 1;
   }
   turns.sort((left, right) => left.enqueuedAt.localeCompare(right.enqueuedAt));
   return { turns, setAside };
 }
 
-/** Moves a record that does not read out of the queue; false when it stays to be tried again. */
-async function moveAside(root: string, name: string): Promise<boolean> {
+/** Moves a record out of the queue into `directory`; false when it stays to be tried again. */
+async function moveAside(root: string, name: string, directory: string): Promise<boolean> {
   try {
-    await mkdir(resolve(root, AGENT_MEMORY_UNREADABLE), { recursive: true, mode: 0o700 });
-    await rename(
-      resolve(root, AGENT_MEMORY_QUEUE, name),
-      resolve(root, AGENT_MEMORY_UNREADABLE, name),
-    );
+    await mkdir(resolve(root, directory), { recursive: true, mode: 0o700 });
+    await rename(resolve(root, AGENT_MEMORY_QUEUE, name), resolve(root, directory, name));
     return true;
   } catch {
     return false;
   }
+}
+
+/** Takes a turn no call could settle out of the queue and keeps its record. */
+export async function abandonAgentMemoryTurn(root: string, contextEventId: string): Promise<void> {
+  if (!EVENT.test(contextEventId)) return;
+  await moveAside(root, `${contextEventId}.json`, AGENT_MEMORY_ABANDONED);
 }
 
 /** Keeps a turn's proposals until the cross-check reads them. */

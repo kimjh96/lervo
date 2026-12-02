@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -17,7 +17,11 @@ import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentMemoryCycle } from "../src/agent-memory-capture.js";
-import { enqueueAgentMemoryTurn, listAgentMemoryTurns } from "../src/agent-memory-queue.js";
+import {
+  AGENT_MEMORY_ABANDONED,
+  enqueueAgentMemoryTurn,
+  listAgentMemoryTurns,
+} from "../src/agent-memory-queue.js";
 import { readAgentMemory } from "../src/agent-memory-store.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import { terminalTranscriptPosition } from "../src/terminal-skill-queue.js";
@@ -366,6 +370,51 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
     expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
   }, 30_000);
 
+  it("never lets an older turn that waited replace what a newer one said", async () => {
+    const { root, storage, before, after } = await project();
+    for (let index = 1; index <= 17; index++)
+      await queueTurn(root, before, after, `Said ${index}.`, { order: index });
+    const other = `agt_${"d".repeat(24)}`;
+    await queueTurn(root, before, after, "Elsewhere.", { order: 18, agentId: other });
+    let calls = 0;
+    governed.mockImplementation(async (input) => {
+      calls += 1;
+      if (calls === 1) return { status: "failed" };
+      const request = (await input.request()) as {
+        turns: { turn: number; untrustedReply: string }[];
+        proposed?: { index: number }[];
+      };
+      const value =
+        request.proposed === undefined
+          ? {
+              schemaVersion: 1,
+              entries: request.turns.map(({ turn, untrustedReply }) => ({
+                ...proposal(turn),
+                text: untrustedReply,
+              })),
+            }
+          : {
+              schemaVersion: 1,
+              verdicts: request.proposed.map(({ index }) => ({
+                index,
+                verdict: "agree",
+                reasonIds: [],
+              })),
+            };
+      return { status: "assessed", provider: "claude", value, usage: null };
+    });
+    const run = () => runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    const said = async (agent: string) =>
+      (await readAgentMemory(storage, agent)).entries.map(({ entry }) => entry.text);
+    await run();
+    // The agent whose call failed waits whole; another agent's turn went ahead.
+    expect(await said(agentId)).toEqual([]);
+    expect(await said(other)).toEqual(["Elsewhere."]);
+    for (let cycle = 0; cycle < 12; cycle++) await run();
+    expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
+    expect(await said(agentId)).toEqual(["Said 17."]);
+  }, 60_000);
+
   it("reads a turn that makes its batch fail alone, so the others are not abandoned with it", async () => {
     const { root, storage, before, after } = await project();
     await queueTurn(root, before, after, "Breaks the answer.", { order: 1 });
@@ -382,12 +431,14 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
           },
     );
     const totals = { abandoned: 0 };
-    for (let cycle = 0; cycle < 4; cycle++) {
+    for (let cycle = 0; cycle < 8; cycle++) {
       const result = await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
       if ("abandoned" in result) totals.abandoned += result.abandoned;
     }
     expect(totals).toEqual({ abandoned: 1 });
     expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
+    // Its record is kept apart, not deleted.
+    expect(await readdir(resolve(root, AGENT_MEMORY_ABANDONED))).toHaveLength(1);
   }, 30_000);
 
   it("captures nothing before the writer selects schema 21", async () => {
