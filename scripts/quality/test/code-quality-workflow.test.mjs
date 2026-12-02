@@ -156,6 +156,33 @@ it("verifies a pull request merged into its base as it is when the run starts", 
   }
 });
 
+it("verifies a pull request again when its base changes, and only then", async () => {
+  // #937 was retargeted to main after its parent merged and got no Code quality run (pli_de61fbcc).
+  const caller = parse(
+    await readFile(
+      resolve(repositoryRoot, ".github/workflows/code-quality-base-change.yml"),
+      "utf8",
+    ),
+  );
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  assert.deepEqual(caller.on, { pull_request: { types: ["edited"] } });
+  assert.deepEqual(Object.keys(caller.jobs), ["verify"]);
+  const { verify } = caller.jobs;
+  assert.equal(verify.uses, "./.github/workflows/code-quality.yml");
+  assert.equal(verify.if, "github.event.changes.base != null");
+  assert.ok("workflow_call" in workflow.on);
+  // A push after the base change supersedes it, as it supersedes any pull request run.
+  assert.equal(caller.concurrency.group, "code-quality-Code quality-${{ github.ref }}");
+  assert.equal(caller.concurrency["cancel-in-progress"], true);
+  // The caller grants every permission a called job asks for, or GitHub refuses the whole run.
+  const levels = { none: 0, read: 1, write: 2 };
+  for (const [name, job] of Object.entries(workflow.jobs))
+    for (const [scope, level] of Object.entries(job.permissions ?? {}))
+      assert.ok(levels[caller.permissions[scope] ?? "none"] >= levels[level], `${name} ${scope}`);
+  for (const [scope, level] of Object.entries(workflow.permissions))
+    assert.ok(levels[caller.permissions[scope] ?? "none"] >= levels[level], scope);
+});
+
 it("keeps a full daily/manual fallback and rejects stale explicit candidates", async () => {
   const workflow = parse(await readFile(workflowPath, "utf8"));
   assert.ok(workflow.on.schedule.length > 0);
