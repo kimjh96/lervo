@@ -197,6 +197,31 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     expect((await readDroppedOwnerWords(root, new Date()))?.count).toBe(2);
   });
 
+  it("are said when the owner pressed Send, and never later than they arrived", async () => {
+    const root = await registered();
+    const now = new Date();
+    const pressed = new Date(now.getTime() - 90_000);
+    const [early, future] = [`msg_${"a".repeat(24)}`, `msg_${"b".repeat(24)}`];
+    for (const [messageId, text, pressedAtMs] of [
+      [early, "Waited in the reply box.", pressed.getTime()],
+      [future, "A clock ahead.", now.getTime() + 60_000],
+    ] as const) {
+      await keepOwnerWords(
+        { sessionId: session, messageId, text, question: null, pressedAtMs },
+        now,
+      );
+      await settleOwnerWords({ messageId, outcome: "written" });
+    }
+    const saidAt = new Map(
+      (await listQueuedInstructionCaptures(root)).map(({ messageId, saidAt }) => [
+        messageId,
+        saidAt,
+      ]),
+    );
+    expect(saidAt.get(early)).toBe(pressed.toISOString());
+    expect(saidAt.get(future)).toBe(now.toISOString());
+  });
+
   it("are queued as of the report, so a report later than a day still teaches", async () => {
     const root = await registered();
     const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60_000);

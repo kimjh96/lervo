@@ -101,7 +101,7 @@ export class CoreLinkWork {
     give: () => void,
   ): void {
     const owner = deliveryId === undefined && !isDeliveredTurn(text);
-    const words = this.ownerSaid(sessionId, messageId, text, null);
+    const words = this.ownerSaid(sessionId, messageId, text, null, pressedAtMs);
     const kept =
       sessionId === undefined
         ? null
@@ -132,9 +132,11 @@ export class CoreLinkWork {
     messageId: string | undefined,
     text: string,
     question: string | null,
+    pressedAtMs?: number,
   ): Promise<void> | null {
     if (sessionId === undefined || messageId === undefined) return null;
-    const kept = this.handlers.keepOwnerWords?.({ sessionId, messageId, text, question });
+    const words = { sessionId, messageId, text, question, pressedAtMs };
+    const kept = this.handlers.keepOwnerWords?.(words);
     return kept?.catch(() => this.notices.add(sessionId, "owner_words_unsaved", undefined)) ?? null;
   }
 

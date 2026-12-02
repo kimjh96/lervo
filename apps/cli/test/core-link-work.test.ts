@@ -346,14 +346,26 @@ describe("the core link and work records (ADR-0700)", () => {
     const [first, second] = [`msg_${"a".repeat(24)}`, `msg_${"b".repeat(24)}`];
     const ask = { kind: "decoder.answer", decoderId: "d1", requestId: "r1" };
     const { words } = await serve([
-      { kind: "decoder.send", decoderId: "d1", text: "Please do this.", messageId: first },
+      {
+        kind: "decoder.send",
+        decoderId: "d1",
+        text: "Please do this.",
+        messageId: first,
+        pressedAtMs: 7,
+      },
       { kind: "decoder.send", decoderId: "d1", text: "x", deliveryId: TURN.deliveryId },
       { kind: "decoder.send", decoderId: "d1", text: "From an older app" },
       { ...ask, answers: { "Keep it?": "Keep both" }, messageId: second },
       { ...ask, answers: { "Keep it?": "No number" } },
     ]);
     expect(words).toEqual([
-      { sessionId: "s1", messageId: first, text: "Please do this.", question: null },
+      {
+        sessionId: "s1",
+        messageId: first,
+        text: "Please do this.",
+        question: null,
+        pressedAtMs: 7,
+      },
       { sessionId: "s1", messageId: second, text: "Keep both", question: "Keep it?" },
     ]);
   });

@@ -29,6 +29,8 @@ export interface OwnerWords {
   readonly text: string;
   /** The question the owner saw, when this is the answer to one. */
   readonly question: string | null;
+  /** When the owner pressed Send, as the app says (`decoder.pressed_at`). */
+  readonly pressedAtMs?: number | undefined;
 }
 
 /** The session's provider and its repository; null where the owner's words are kept for no rule. */
@@ -79,7 +81,7 @@ async function twice(work: () => Promise<void>): Promise<void> {
 }
 
 async function hold(words: OwnerWords, now: Date, path: string): Promise<ReportOutcome | null> {
-  const { sessionId, messageId, text, question } = words;
+  const { sessionId, messageId, text, question, pressedAtMs } = words;
   const place = await placeOf(sessionId);
   if (place === null) return null;
   const { provider, repositoryRoot } = place;
@@ -97,22 +99,28 @@ async function hold(words: OwnerWords, now: Date, path: string): Promise<ReportO
       precedingAgentTurn,
       addressedAgentId: agent.status === "agent" ? agent.agent.agentId : null,
       keptAt: now.toISOString(),
+      saidAt: saidAt(pressedAtMs, now).toISOString(),
     },
     now,
   );
 }
 
+/** When the owner said them: when they pressed Send, else when the core got them, never later. */
+function saidAt(pressedAtMs: number | undefined, now: Date): Date {
+  return pressedAtMs === undefined || !(pressedAtMs <= now.getTime()) ? now : new Date(pressedAtMs);
+}
+
 async function queue(messageId: string, path: string): Promise<void> {
   const words = await heldOwnerWordsOf(path, messageId);
   if (words === null) return;
-  const { repositoryRoot, keptAt, ...capture } = words;
+  const { repositoryRoot, keptAt, saidAt: said, ...capture } = words;
   const queued = await enqueueInstructionCapture({
     ...capture,
     repositoryRoot,
     source: "terminal_prompt",
     // The owner said them when they were held; the queue keeps them as of the report, so a late
     // report neither expires them nor makes them later words than what the owner said since.
-    saidAt: new Date(keptAt),
+    saidAt: new Date(said ?? keptAt),
     now: new Date(),
   });
   // Words the queue turns away, as too large, taught no rule: the owner's list counts them.

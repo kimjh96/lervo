@@ -21,6 +21,8 @@ export interface HeldOwnerWords {
   readonly precedingAgentTurn: string | null;
   readonly addressedAgentId: string | null;
   readonly keptAt: string;
+  /** When the owner pressed Send; absent on words held before it was kept. */
+  readonly saidAt?: string;
 }
 
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
