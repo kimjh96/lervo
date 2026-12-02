@@ -1524,8 +1524,12 @@
     "description": "The person stopped the agent's turn; the conversation goes on."
   },
   "notice.unknown": {
-    "defaultMessage": "Lervo notice: {code}",
-    "description": "A Lervo notice without a catalog message."
+    "defaultMessage": "This version of the app cannot show this notice.",
+    "description": "A Lervo notice whose code the interface does not know, such as one a newer Lervo sends. Pressing it opens notice.unknown.code."
+  },
+  "notice.unknown.code": {
+    "defaultMessage": "Code: {code}",
+    "description": "The opened detail under a notice the interface does not know; code is the notice's protocol code, in the mono face."
   },
   "notice.workspace_base.base_unresolved": {
     "defaultMessage": "This work started from the checked-out commit, because the repository names no default branch.",
@@ -1548,8 +1552,8 @@
     "description": "A Lervo notice above the working line after a start: the core dropped the replay of its knowledge commits."
   },
   "notice.workspace_base.unknown": {
-    "defaultMessage": "This work started with the notice {code}.",
-    "description": "A Lervo notice above the working line after a start, for a notice code the interface does not know."
+    "defaultMessage": "This work started with a notice this version of the app cannot show.",
+    "description": "A Lervo notice above the working line after a start, for a notice code the interface does not know. Pressing it opens notice.unknown.code."
   },
   "notifications.finished": {
     "defaultMessage": "Finished its turn",

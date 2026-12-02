@@ -3301,7 +3301,13 @@
   "notice.unknown": [
     {
       "type": 0,
-      "value": "Lervo notice: "
+      "value": "This version of the app cannot show this notice."
+    }
+  ],
+  "notice.unknown.code": [
+    {
+      "type": 0,
+      "value": "Code: "
     },
     {
       "type": 1,
@@ -3349,15 +3355,7 @@
   "notice.workspace_base.unknown": [
     {
       "type": 0,
-      "value": "This work started with the notice "
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "."
+      "value": "This work started with a notice this version of the app cannot show."
     }
   ],
   "room.answeredElsewhere": [
