@@ -1814,6 +1814,12 @@
       "value": "Checked document freshness"
     }
   ],
+  "lervo.command.knowledge.gate": [
+    {
+      "type": 0,
+      "value": "Checked the owner's rules before a commit or push"
+    }
+  ],
   "lervo.command.knowledge.instruction.bridge": [
     {
       "type": 0,

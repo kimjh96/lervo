@@ -282,6 +282,22 @@ export interface WorkspaceWorktreeForeignAttentionItemV1 extends OperatingAttent
 }
 
 /**
+ * ADR-0687 and owner rule `rule_9e8793dd03de606e27251917`: a Git hook path where Lervo installed
+ * nothing, because a hook of the user's is there or `core.hooksPath` names a directory Lervo does
+ * not own. Lervo neither moves nor wraps it, and relies on the provider hook there, so a person's
+ * commits and pushes in that repository go unrecorded and an agent session's are held only where
+ * its provider hook runs. Nothing is the owner's to do. One item per hook, at most two.
+ */
+export interface GitHookSkippedUserOwnedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "git_hook_skipped_user_owned";
+  state: "observed";
+  hook: "pre-commit" | "pre-push";
+  /** The hook file, or the `core.hooksPath` directory: an absolute path on this host. */
+  path: string;
+  reason: "user_owned_hook" | "foreign_hooks_path";
+}
+
+/**
  * ADR-0685: a live resident `lervo` process, such as `application serve`, that loaded another CLI
  * version than the one installed on this host. Node never reloads a running program, so it keeps
  * the older code until it restarts. It hosts the owner's work, so only the owner chooses when;
@@ -375,6 +391,7 @@ export type OperatingAttentionItemV1 =
   | CommitmentDeliveryFailedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
+  | GitHookSkippedUserOwnedAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1

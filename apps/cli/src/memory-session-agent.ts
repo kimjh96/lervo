@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
-import { lookUpSessionAgent, type SessionAgent } from "./session-agent.js";
+import { lookUpSessionAgent, type SessionAgent, type SessionAgentLookup } from "./session-agent.js";
 
 /** One private record per checkout, next to the capture queue. */
 export const AGENT_MEMORY_UNATTRIBUTED = ".lervo/state/knowledge/agent-memory/unattributed.json";
@@ -121,14 +121,26 @@ async function noteReadable(root: string, at: string): Promise<void> {
  * records do not read, the hook gets none either and is counted for the attention report; the
  * next hook that reads them marks that count recovered.
  */
-export async function memorySessionAgent(input: {
+export async function memorySessionAgent(
+  input: Parameters<typeof memorySessionLookup>[0],
+): Promise<SessionAgent | null> {
+  const lookup = await memorySessionLookup(input);
+  return lookup.status === "agent" ? lookup.agent : null;
+}
+
+/**
+ * The launch records' whole answer for a hook's session, noting a miss as `memorySessionAgent`
+ * does. The acknowledgement gate needs `unreadable` apart from `none`: an unknown session's action
+ * is recorded as unchecked, never as a person's.
+ */
+export async function memorySessionLookup(input: {
   root: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   occasion: AgentMemoryOccasion;
   occurredAt: string;
   environment: NodeJS.ProcessEnv;
-}): Promise<SessionAgent | null> {
+}): Promise<SessionAgentLookup> {
   const lookup = await lookUpSessionAgent(
     input.provider,
     input.providerSessionId,
@@ -140,5 +152,5 @@ export async function memorySessionAgent(input: {
       ? noteUnattributed(input.root, input.occasion, input.occurredAt)
       : noteReadable(input.root, input.occurredAt)
   ).catch(() => undefined);
-  return lookup.status === "agent" ? lookup.agent : null;
+  return lookup;
 }

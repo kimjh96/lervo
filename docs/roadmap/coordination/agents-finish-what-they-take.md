@@ -36,6 +36,6 @@ Haru, PR 923.
 - `pli_9066255d55d9fa0f682e18c2`: record `agent.commitment.resumed` for a `room_answered` wait when the router delivers the awaited answer.
 - `pli_7d54e4d8158b0bc83dde2e85`: record the `anchor_forge_unavailable` attention item when a forge poll fails.
 - `pli_5162d5bdff93792bc09a9957`: fold the resume line into the batch turn's text.
-- `pli_c0efda3755d5057de8665f72`: when the observation hook cannot write its record, leave a failure marker and read that call's window as `sessionUnknown`. It lands before part 2 ships in a CLI release.
+- `pli_c0efda3755d5057de8665f72`: when the observation hook cannot write its record, leave a failure marker and read that call's window as `sessionUnknown`. It lands before part 2 ships in a CLI release, in the pull request stacked on #923.
 - `pli_61f3cd72d052e9fde7c60ca2`: a hook source for providers without `PostToolUse`, which lifts the unattributed rule for Codex holders.
 - Measure the observation hooks' `PostToolUse` time per Bash call after release, now that the resident context server answers them (Haru).

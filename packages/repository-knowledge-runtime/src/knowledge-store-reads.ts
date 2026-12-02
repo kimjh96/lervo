@@ -4,8 +4,10 @@ import { resolve } from "node:path";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  acknowledgedKnowledgeDigests,
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   knowledgeAuthority,
+  knowledgeDeliverySetDigest,
   loadRepositoryKnowledgeAuthority,
   knowledgeRuleProfile,
   knowledgeRuleProfileItemId,
@@ -16,6 +18,7 @@ import {
   knowledgeSkillSummary,
   sha256,
   type KnowledgeAuthority,
+  type KnowledgeGateDigests,
   type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
@@ -195,8 +198,16 @@ export interface DeliverableKnowledgeRules {
   emptyHost: boolean;
   /** The store version; while the repository holds the rules it names the store all the same. */
   version: number;
-  /** The digest of the rules' text, which acknowledgements compare. */
+  /** The digest of the rules' text, which acknowledgements record. */
   ruleSetDigest: string;
+  /**
+   * The digest of the rules and their lifecycle profiles, which the acknowledgement gate compares
+   * (rule lifecycle, "Where the lifecycle is stored"); the rule-set digest while the repository
+   * holds the rules, since its rules have no profiles.
+   */
+  deliverySetDigest: string;
+  /** What the session named by `sessionDigest` acknowledged, or null; see `acknowledgedKnowledgeDigests`. */
+  acknowledgement: { version: number; digests: KnowledgeGateDigests } | null;
   rules: KnowledgeRuleProfile[];
   /** Rule files or items that could not be read, by id; never guessed at. */
   unreadable: string[];
@@ -209,6 +220,8 @@ export interface DeliverableKnowledgeRules {
 export async function readDeliverableKnowledgeRules(
   storage: KnowledgeStoreStorage,
   executionRoot: string,
+  /** The session whose acknowledgement to read, as `sha256(<provider session id>)`. */
+  sessionDigest?: string,
 ): Promise<DeliverableKnowledgeRules> {
   const ledger = readKnowledgeStore(storage);
   const authority = knowledgeAuthority(ledger, storage.manifest.projectId);
@@ -259,20 +272,30 @@ export async function readDeliverableKnowledgeRules(
           )
         ).filter((rule): rule is KnowledgeRuleProfile => rule !== null)
       : rules;
+  const ruleSetDigest =
+    authority === "store"
+      ? ledger.ruleSetDigest
+      : knowledgeRuleSetDigest(
+          rules.map((rule) => ({
+            itemId: rule.ruleId,
+            kind: "owner_rule" as const,
+            contentHash: rule.contentHash,
+          })),
+        );
+  const acknowledged =
+    sessionDigest === undefined ? undefined : ledger.acknowledgements.get(sessionDigest);
+  const digests = acknowledgedKnowledgeDigests(ledger, authority, acknowledged);
   return {
     authority,
     emptyHost: await knowledgeStoreEmptyHost(storage, executionRoot),
     version: ledger.version,
-    ruleSetDigest:
-      authority === "store"
-        ? ledger.ruleSetDigest
-        : knowledgeRuleSetDigest(
-            rules.map((rule) => ({
-              itemId: rule.ruleId,
-              kind: "owner_rule" as const,
-              contentHash: rule.contentHash,
-            })),
-          ),
+    ruleSetDigest,
+    deliverySetDigest:
+      authority === "store" ? knowledgeDeliverySetDigest(ledger.items.values()) : ruleSetDigest,
+    acknowledgement:
+      digests === null || acknowledged === undefined
+        ? null
+        : { version: acknowledged.version, digests },
     rules: profiled,
     unreadable,
   };

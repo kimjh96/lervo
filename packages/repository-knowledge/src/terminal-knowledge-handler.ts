@@ -6,11 +6,15 @@ import type { TerminalIntegrationProvider } from "./terminal-integration-contrac
 
 /**
  * The tools each provider's pre-tool hook sends for knowledge, as its matcher takes them. They
- * match the adapter's knowledge reading, which classifies each call. Codex has none yet: its hook
- * runs only in a trusted path, so its sessions get their rules with the prompt.
+ * match the adapter's knowledge reading, which classifies each call. Codex runs the hook only in a
+ * path its owner trusted, which Lervo never asks for; until it runs, its sessions get their rules
+ * with the prompt and are held only at Lervo's Git hooks and claim check.
  */
 export const KNOWLEDGE_HOOK_TOOLS: Readonly<Partial<Record<TerminalIntegrationProvider, string>>> =
-  { claude: "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit" };
+  {
+    claude: "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit",
+    codex: "Bash|apply_patch",
+  };
 /** A knowledge hook answers within 3 seconds or says nothing, so this bound is never reached. */
 export const KNOWLEDGE_HOOK_TIMEOUT_SECONDS = 10;
 

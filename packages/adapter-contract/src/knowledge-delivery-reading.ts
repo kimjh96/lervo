@@ -25,17 +25,19 @@ export interface KnowledgeDeliveryReading {
   readonly knowledgeTools: string;
   /**
    * The session-start sources after which the model no longer holds what earlier hooks gave it,
-   * so the session's delivered set empties (delivery, "Once per session").
+   * so the session's delivered set empties (delivery, "Once per session"). `each_prompt` is a
+   * provider with no observable signal: the set empties at every prompt and every start.
    */
-  readonly contextResetSources: readonly KnowledgeSessionStartSource[];
+  readonly contextResetSources: readonly KnowledgeSessionStartSource[] | "each_prompt";
   /** What one tool call does, in order; empty for a call delivery has nothing to say about. */
   toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
   /**
    * The hook context the provider recorded as given to the model, from the transcript lines a
    * delivery was followed by. Output the provider cut or moved to a file is not returned, so a
-   * rule found here reached the model whole (`provider_transcript_match`).
+   * rule found here reached the model whole (`provider_transcript_match`). Absent for a provider
+   * whose transcript shows no hook context Lervo can read: its deliveries are never observed.
    */
-  modelContexts(transcriptLines: readonly string[]): string[];
+  modelContexts?(transcriptLines: readonly string[]): string[];
   /** The hook output that adds `context` to the model's context with the tool's result. */
   contextAnswer(context: string): string;
   /** The hook output that refuses the call with `reason`, which the model reads. */

@@ -71,6 +71,7 @@ export const lervoCommandIds = [
   "knowledge freshness revert",
   "knowledge freshness review",
   "knowledge freshness status",
+  "knowledge gate",
   "knowledge instruction bridge",
   "knowledge instruction capture",
   "knowledge instruction intake",

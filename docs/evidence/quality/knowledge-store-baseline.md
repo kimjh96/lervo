@@ -66,6 +66,43 @@ Every turn was `unmanaged`, so injection and use could not be observed. The comp
 
 ADR-0687 closes each gap with an event; [the knowledge store contract](../../specifications/knowledge/knowledge-store/events.md) defines them.
 
+### Pre-tool hook latency
+
+Rollout step 2b measured the pre-tool hook before telling rule changes at every tool call it covers ([delivery](../../specifications/knowledge/knowledge-store/delivery.md#next-tool-call-after-a-change)).
+
+- **Setup:** the Mac, on 2026-12-01 between 09:00Z and 09:20Z, at a load average of 11 to 18 with the team's sessions running. The repository had this repository's 21 owner rule files, its authority was `repository`, and its writer was at schema 20.
+- **Runs:** four runs of 120 calls per tool (`Read`, `Bash`, `Write`), with a hosted agent session, and 30 calls that each told a changed rule. Runs 2 to 4 also started the hook as a whole process 40 times each.
+- **Host store:** the host's store held 680 delivery events and no version, so the steady state reads no version history.
+
+| Measure, 95th percentile                   | Runs 1, 3, 4              | Run 2, right after a full build |
+| ------------------------------------------ | ------------------------- | ------------------------------- |
+| Hook in process, `Read`                    | 14 to 21 ms               | 113 ms                          |
+| Hook in process, `Bash`                    | 3 to 8 ms                 | 43 ms                           |
+| Hook in process, `Write`                   | 3 to 8 ms                 | 54 ms                           |
+| Telling a change, with `git diff --cached` | 28 to 55 ms               | 216 ms                          |
+| Whole hook process, Node start included    | 181 to 187 ms (runs 3, 4) | 533 ms                          |
+
+The fast path stays under 100 ms outside the run that followed a build, so the hook keeps every tool. The whole-process cost is the 2a hook's own, which already runs on each covered call. The served path through the resident context server was not measured separately.
+
+### Git hook gate latency
+
+The Git hook gives `lervo knowledge gate` 2 seconds before it lets the action run. Review point 4 on #878 asked for the held path of the CLI as installed, since it does the most work.
+
+- **What ran:** the CLI's release bundle (`apps/cli/dist/bin.js`) built from the pull request head. Each held run paid the whole path: CLI start, root resolution, store open, the rules read, the CAS reads of earlier text, and `git diff --cached`.
+- **Setup:** the repository from the hook latency runs above, with a hosted agent session that had received every rule with no narrower scope, three of those rules changed, and 20 staged files. Before each run, the session's state was restored, so every held run told the same three changes again.
+- **Runs:** on the Mac on 2026-12-01 between 09:40Z and 10:00Z, at a load average of 4 to 7. Three runs were sequential, and three ran at the same time.
+  - Each run made 40 held calls of the gate, by an agent session.
+  - Each run made 40 allowed calls of the gate, by a person.
+  - Each run made 20 `git commit`s through the installed `pre-commit` hook, with `lervo` resolving to the same bundle.
+
+| Measure                       | p95           | Maximum  |
+| ----------------------------- | ------------- | -------- |
+| Gate, held, exit status 3     | 305 to 511 ms | 843 ms   |
+| Gate, allowed                 | 259 to 526 ms | 596 ms   |
+| `git commit` through the hook | 346 to 576 ms | 1,028 ms |
+
+All 120 commits through the hook were held, and none failed open: no marker line was written. The slowest commit, with three runs competing, took about half the 2-second budget. Neither the budget nor the `git diff --cached` step changes.
+
 ## Verification
 
 The move is complete for a repository when all six checks pass there. Checks 1, 2, and 4 each include at least one Claude session and one Codex session. Each result is posted in the main room, recorded in the plan item, and recorded as a check in `knowledge.migration.recorded` with `phase: verified`.

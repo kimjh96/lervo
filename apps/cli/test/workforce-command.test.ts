@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runCli } from "../src/main.js";
 
@@ -17,9 +17,20 @@ function io(cwd: string, stdout: string[] = [], stderr: string[] = []) {
   };
 }
 
-afterEach(async () =>
-  Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
-);
+// A claim checks the acknowledged rules of the agent session it runs in (ADR-0687); these tests
+// claim as a person, whatever session runs them.
+const SESSION_VARIABLES = ["LERVO_AGENT_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"] as const;
+const configured = Object.fromEntries(SESSION_VARIABLES.map((name) => [name, process.env[name]]));
+beforeEach(() => {
+  for (const name of SESSION_VARIABLES) delete process.env[name];
+});
+
+afterEach(async () => {
+  for (const name of SESSION_VARIABLES)
+    if (configured[name] === undefined) delete process.env[name];
+    else process.env[name] = configured[name];
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
 
 describe("workforce CLI", () => {
   it("lists, validates, hires, and assigns a repository-specialized researcher", async () => {
