@@ -45,6 +45,29 @@ vi.mock("../src/retention-only-slice.js", () => ({
   runRetentionOnlySlice: vi.fn(async () => ({ kind: "off_base" as const })),
 }));
 
+// No real presence socket or admission database either. Both finish in real time, and SQLite
+// contention retries on a timer: under host load a cycle's admission was still waiting when fake
+// timers had run ahead, so `stop()` awaited a timer no test advanced and every test timed out, with
+// the worker idle on its presence sockets (pli_7332cccc). Their own tests cover them; here each is
+// held at once.
+vi.mock("../src/held-presence.js", async (original) => ({
+  ...(await original<typeof import("../src/held-presence.js")>()),
+  heldRepositoryPresence: vi.fn(() => ({
+    presence: {},
+    token: async () => "presence-fixture",
+    release: async () => undefined,
+  })),
+}));
+vi.mock("../src/full-cycle-admission.js", async (original) => ({
+  ...(await original<typeof import("../src/full-cycle-admission.js")>()),
+  acquireFullCycleAdmission: vi.fn(async () => ({
+    release: async () => undefined,
+    contended: async () => false,
+    preempted: async () => false,
+    confirm: async () => "held" as const,
+  })),
+}));
+
 /** `lervo repository hold` or `release` wrote the host hold store: every watch on it notifies. */
 function holdStoreChanged() {
   const watches = fileWatches.filter((watch) => watch.paths.includes(defaultRepositoryHoldPath()));
