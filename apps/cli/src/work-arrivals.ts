@@ -79,8 +79,10 @@ export class WorkArrivals {
   }
 
   /** Keeps a message that came, and answers the ID its record takes. */
-  async keep(message: Omit<WorkArrival, "itemId" | "unsure">): Promise<string> {
-    const itemId = this.newItemId();
+  async keep({
+    itemId = this.newItemId(),
+    ...message
+  }: Omit<WorkArrival, "itemId" | "unsure"> & { itemId?: string }): Promise<string> {
     await this.change((arrivals) => {
       // The owner wrote there again, so what they were shown before is answered.
       const others = arrivals.filter(

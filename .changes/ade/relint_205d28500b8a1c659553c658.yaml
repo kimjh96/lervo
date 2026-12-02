@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_205d28500b8a1c659553c658"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Pressing the background work on the working line shows its list, which opened out of sight before"

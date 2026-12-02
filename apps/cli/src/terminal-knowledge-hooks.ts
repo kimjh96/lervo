@@ -75,9 +75,17 @@ export async function answerKnowledgeHook(
   environment: NodeJS.ProcessEnv = process.env,
   budgetMs: number = KNOWLEDGE_HOOK_BUDGET_MS,
 ): Promise<void> {
-  const answer = await knowledgeHookAnswer(input, provider, io.cwd, environment, now, budgetMs);
+  const { answer, shown } = await knowledgeHookAnswer(
+    input,
+    provider,
+    io.cwd,
+    environment,
+    now,
+    budgetMs,
+  );
   if (io.answer === undefined) io.stdout(answer);
   else io.answer(answer);
+  await shown();
 }
 
 async function knowledgeHookAnswer(
@@ -87,9 +95,10 @@ async function knowledgeHookAnswer(
   environment: NodeJS.ProcessEnv,
   now: Date,
   budgetMs: number,
-): Promise<string> {
+): Promise<{ answer: string; shown(): Promise<void> }> {
+  const only = (text: string) => ({ answer: text, shown: async () => undefined });
   const reading = knowledgeReading(provider);
-  if (reading === null) return "{}\n";
+  if (reading === null) return only("{}\n");
   const workingDirectory = input.workingDirectory ?? cwd;
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
   let calls: TerminalKnowledgeCall[] = [];
@@ -141,7 +150,7 @@ async function knowledgeHookAnswer(
   answering = false;
   // The call runs unchecked: each consequential action in it is recorded as `failed_open`.
   if (answer === null) await recordUncheckedActions(workingDirectory, calls, now);
-  if (answer?.decision === "deny") return reading.denyAnswer(answer.text);
+  if (answer?.decision === "deny") return only(reading.denyAnswer(answer.text));
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.
   const proposals = await proposalContextBeforeTool({
@@ -151,10 +160,15 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const context = [answer?.decision === "context" ? answer.text : null, proposals].filter(
+  const context = [answer?.decision === "context" ? answer.text : null, proposals.text].filter(
     (text): text is string => text !== null && text !== "",
   );
-  return context.length === 0 ? "{}\n" : reading.contextAnswer(context.join("\n\n"));
+  return context.length === 0
+    ? only("{}\n")
+    : {
+        answer: reading.contextAnswer(context.join("\n\n")),
+        shown: () => proposals.shown(),
+      };
 }
 
 /**

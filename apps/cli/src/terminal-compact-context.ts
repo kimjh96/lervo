@@ -34,8 +34,7 @@ import {
   repositoryKnowledgeSnapshotId,
   terminalKnowledgeSnapshotId,
 } from "./terminal-knowledge-snapshot.js";
-import type { SessionAgent } from "./session-agent.js";
-import { terminalWorkContextLines } from "./terminal-work-context.js";
+import { terminalWorkOf, type TerminalWorkSession } from "./terminal-work-context.js";
 
 export {
   terminalKnowledgeSnapshotId,
@@ -83,8 +82,7 @@ export async function prepareCompactTerminalPromptContext(input: {
   workspaceBinding: TerminalWorkspaceBinding | null;
   timing: TerminalStageObservationPort;
   declarationInstruction: string;
-  /** The agent the session runs as, whose own work the turn is shown; none shows no work. */
-  sessionAgent?: Promise<SessionAgent | null>;
+  workSession?: TerminalWorkSession;
 }): Promise<PreparedTerminalPromptContext> {
   const requestDigest = sha256(input.prompt);
   const observedAt = new Date();
@@ -108,7 +106,6 @@ export async function prepareCompactTerminalPromptContext(input: {
         return repository;
       }),
       input.timing.measure("query_projection", async () => {
-        const sessionAgent = (await input.sessionAgent) ?? null;
         const storage = await openProjectStorage(input.root);
         try {
           const [policy, currentWorkstream] = await Promise.all([
@@ -139,7 +136,7 @@ export async function prepareCompactTerminalPromptContext(input: {
             queryProjection,
             currentWorkstream,
             workstreamFreshness,
-            workLines: terminalWorkContextLines(storage, sessionAgent, input.prompt),
+            work: await terminalWorkOf(storage, input.workSession),
             projectId: storage.manifest.projectId,
           };
         } finally {
@@ -171,6 +168,7 @@ export async function prepareCompactTerminalPromptContext(input: {
   });
   const preamble = formatCompactTerminalPreamble({
     publicationLanguage: query.publicationLanguage,
+    workHeadline: query.work.headline,
     workspaceBinding: input.workspaceBinding,
     attention,
     declarationInstruction: input.declarationInstruction,
@@ -192,7 +190,7 @@ export async function prepareCompactTerminalPromptContext(input: {
     preamble,
     maximumBytes: 4096,
     prompt: input.prompt,
-    optionalLines: optionalTurnLines(anchors.pointers, governance, learned, query.workLines),
+    optionalLines: optionalTurnLines(anchors.pointers, governance, learned, query.work.lines),
     sourceSnapshotId,
   });
   // Only pointers that reached the context are selected; their bodies are never loaded here.

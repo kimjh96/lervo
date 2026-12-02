@@ -25,16 +25,22 @@ export const turnsWatchRequestSchema = request(
      * started again; the owner's list shows it.
      */
     unknown: { type: "array", maxItems: 512, uniqueItems: true, items: identifierSchema },
+    /**
+     * This session host numbers each message of the owner's (`decoder.send`'s `messageId`), so a text
+     * without a number is not the owner's. Only for a core that advertises `decoder.message_id`.
+     */
+    messageIds: { type: "boolean" },
   },
   ["running", "unknown"],
 );
 
 /**
- * How a turn of `core.turns` went (ADR-0700). `written`: the session's provider has it, which is
- * also said again for a turn the session host finds already written. `returned`: it reached no
- * provider. `unknown`: the session host was cut off while it wrote, and the conversation's own
- * record does not show whether the turn is there, so it is not sent again. `sessionId` is named with
- * `written`, and `code` otherwise.
+ * How a turn of `core.turns`, or a message of the owner's, went (ADR-0700). `written`: the session's
+ * provider has it, which is also said again for a turn the session host finds already written.
+ * `returned`: it reached no provider; the words of a message went back to the owner. `unknown`: the
+ * session host was cut off while it wrote, and the conversation's own record does not show whether it
+ * is there, so it is not sent again. `deliveryId` is the turn's, or the message's `messageId`.
+ * `sessionId` is named with `written`, and always with a message; `code` is named otherwise.
  */
 export const turnsReportRequestSchema = request(
   "TurnsReportRequest",

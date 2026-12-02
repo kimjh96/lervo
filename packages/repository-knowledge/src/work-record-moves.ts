@@ -1,3 +1,4 @@
+import { workCircle } from "./work-record-circle.js";
 import { unapprovedBy } from "./work-record-approval.js";
 import {
   callWaiting,
@@ -20,7 +21,6 @@ import {
   sameParty,
   waitingFor,
   withAncestors,
-  workCircle,
   workEnded,
   type WorkAgent,
   type WorkLedger,

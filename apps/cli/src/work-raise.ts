@@ -34,11 +34,14 @@ export async function raiseRepositories(
 }
 
 /** Raises what this host has registered; it never stops the core from starting. */
-export async function raiseRepositoriesAtStart(report: (message: string) => void): Promise<void> {
+export async function raiseRepositoriesAtStart(
+  report: (message: string) => void,
+): Promise<RepositoryNotRaised[]> {
   const registered = await listRegisteredRepositories(defaultRepositoryRegistryPath()).catch(
     () => [],
   );
   const roots = registered.map(({ repositoryRoot }) => repositoryRoot);
-  for (const { code } of await raiseRepositories(roots, (root) => activateLocalEventWriter(root)))
-    report(`work_records_not_raised ${code}`);
+  const left = await raiseRepositories(roots, (root) => activateLocalEventWriter(root));
+  for (const { code } of left) report(`work_records_not_raised ${code}`);
+  return left;
 }

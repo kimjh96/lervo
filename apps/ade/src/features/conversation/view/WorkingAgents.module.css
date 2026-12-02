@@ -26,7 +26,7 @@
   margin-inline: var(--space-6);
 }
 
-/* The line's own part, apart from the background part after it; its box is its parts'. */
+/* The line's two parts, the agents and the background work; its box is its parts'. */
 .own {
   display: contents;
 }
@@ -160,7 +160,7 @@
   inset-block-end: calc(100% + var(--space-8));
   inset-inline-start: 0;
   width: max-content;
-  max-width: var(--layout-content-max-width);
+  max-width: 100%;
 }
 
 /* Opaque: the working line's layers fade, so a glass background would find nothing to blur. A

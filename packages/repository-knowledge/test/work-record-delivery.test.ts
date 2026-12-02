@@ -48,6 +48,14 @@ describe("calls that did not arrive (ADR-0700)", () => {
     const other = given();
     undelivered(other.room, other.work, "session_failed");
     other.room.deliver(other.room.pending()[0]!);
+    // It is given now. That it was returned once stays known, so a second return is the last.
+    expect(other.room.ledger.undelivered.get(other.work)?.final).toBe(false);
+    expect(other.room.pending()).toEqual([]);
+    undelivered(other.room, other.work, "unknown");
+    other.room.ledger = foldWorkLedger(
+      [{ type: "plan.work.called", payload: { itemId: other.work, revision: 1 } }],
+      other.room.ledger,
+    );
     expect(other.room.ledger.undelivered.has(other.work)).toBe(false);
   });
 });

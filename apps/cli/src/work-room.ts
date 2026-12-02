@@ -5,6 +5,7 @@
 import {
   endWorkTurn,
   ownerStopped,
+  ownerTookBack,
   ownerWrote,
   partyKey,
   sameParty,
@@ -114,6 +115,7 @@ export class WorkRoom {
           title: "The owner's message",
           startsTurn: other === undefined || other.requester.kind === "owner",
           now: this.ports.now(),
+          retired: !context.team.some((member) => member.agentId === context.agentId),
           ...(saidAt === undefined ? {} : { saidAt }),
         });
       },
@@ -135,6 +137,16 @@ export class WorkRoom {
       // A record that changed since was worked on, so its agent had the message.
       if (record?.state !== "open" || record.revision !== made!.revision) return;
       await callMissed(this.ports, root, record, "unknown");
+    });
+  }
+
+  /** The session's agent never got the owner's message, and the app gave its words back. */
+  messageReturned(context: RoomContext, sessionId: string, messageId: string): Promise<void> {
+    return this.inOrder(async () => {
+      if (!this.ports.runs(sessionId)) this.turns.delete(sessionId);
+      const root = context.repositoryRoot;
+      if (root !== undefined)
+        await this.ports.move(root, (ledger) => ownerTookBack(ledger, messageId));
     });
   }
 
@@ -291,6 +303,9 @@ export class WorkRoom {
   private async reportedNow(report: TurnReport): Promise<boolean> {
     const call = callOf(report.deliveryId);
     if (call === null) return false;
+    const { sessionId } = report;
+    if (sessionId !== null && report.outcome !== "written" && !this.ports.runs(sessionId))
+      this.turns.delete(sessionId);
     for await (const [root, { records }] of readable(this.ports)) {
       const record = records.get(call.itemId);
       if (record === undefined || call.revision > record.revision) continue;

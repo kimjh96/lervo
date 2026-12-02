@@ -16,30 +16,81 @@ export async function commitNamed(root: string, name: string): Promise<string | 
   return COMMIT.test(found) ? found : null;
 }
 
-/** Whether the commit is not a merge and changes files. */
-async function changesFiles(root: string, commit: string): Promise<boolean> {
-  const [, ...parents] = (await runGit(root, ["rev-list", "--parents", "-n1", commit])).split(" ");
-  if (parents.length > 1) return false;
-  const files = await runGit(root, [
-    "diff-tree",
-    "--no-commit-id",
-    "--name-only",
-    "--root",
-    "-r",
-    commit,
-  ]);
-  return files !== "";
+/** One state of one file: its path, and the content it had, or that it was absent. */
+type FileState = string;
+const state = (path: string, blob: string): FileState => `${path}\0${blob}`;
+const ABSENT = /^0+$/u;
+
+interface OwnCommit {
+  readonly at: number;
+  /** The states this commit brought that its files never had in this worktree before. */
+  readonly brought: readonly FileState[];
 }
 
-const treeOf = (root: string, commit: string) =>
-  runGit(root, ["rev-parse", "--verify", "--quiet", `${commit}^{tree}`]);
+interface LoggedCommit {
+  readonly at: number;
+  readonly subject: string;
+  /** Who and when the change was first written; a rebase keeps it. */
+  readonly written: string;
+  readonly changes: readonly { path: string; before: string; after: string }[];
+}
 
-/** Whether two commits hold the same files; true when Git cannot say. */
-const sameTree = async (root: string, left: string, right: string) =>
-  Promise.all([treeOf(root, left), treeOf(root, right)]).then(
-    ([one, other]) => one === other,
-    () => true,
-  );
+const RECORD = "\x1e";
+const MADE = /^commit(?: \((?:amend|initial)\))?:/u;
+const REBASED = /^rebase\b/u;
+
+/** The worktree's `HEAD` reflog, oldest first, with what each entry's commit changes. */
+async function headHistory(worktree: string): Promise<LoggedCommit[]> {
+  const log = await runGit(worktree, [
+    "log",
+    "--walk-reflogs",
+    "--date=unix",
+    "--raw",
+    "--no-abbrev",
+    "--no-renames",
+    `--format=${RECORD}%gs%x00%gd%x00%ae %at %s`,
+    `-n${REFLOG_ENTRIES}`,
+    "HEAD",
+  ]);
+  return log
+    .split(RECORD)
+    .slice(1)
+    .map((entry) => {
+      const [first = "", ...raw] = entry.split("\n");
+      const [subject = "", selector = "", written = ""] = first.split("\0");
+      const changes = raw.flatMap((line) => {
+        const match = /^:\d+ \d+ ([a-f0-9]+) ([a-f0-9]+) [A-Z]\d*\t(.+)$/u.exec(line);
+        return match === null ? [] : [{ before: match[1]!, after: match[2]!, path: match[3]! }];
+      });
+      const at = Number(/@\{(\d+)\}$/u.exec(selector)?.[1] ?? Number.NaN) * 1000;
+      return { at, subject, written, changes };
+    })
+    .reverse();
+}
+
+/**
+ * The commits this worktree made itself, and the states each brought. A commit that came by a
+ * merge, a pull, a checkout, or a cherry-pick was made elsewhere; a rebase makes its own again. A
+ * state its file had before brings nothing: an empty commit, a new message, a change taken back, or
+ * one made again.
+ */
+async function ownCommits(worktree: string): Promise<OwnCommit[]> {
+  const seen = new Set<FileState>();
+  const written = new Set<string>();
+  return (await headHistory(worktree)).flatMap((entry) => {
+    const made = MADE.test(entry.subject);
+    if (made) written.add(entry.written);
+    const own = made || (REBASED.test(entry.subject) && written.has(entry.written));
+    const brought: FileState[] = [];
+    for (const { path, before, after } of entry.changes) {
+      // What a file was before its own change is what taking the change back would return to.
+      if (own) seen.add(state(path, before));
+      if (own && !seen.has(state(path, after))) brought.push(state(path, after));
+      seen.add(state(path, after));
+    }
+    return own ? [{ at: entry.at, brought }] : [];
+  });
+}
 
 const ancestor = (root: string, older: string, newer: string) =>
   runGit(root, ["merge-base", "--is-ancestor", older, newer]).then(
@@ -47,65 +98,60 @@ const ancestor = (root: string, older: string, newer: string) =>
     () => false,
   );
 
+/** Every file of a commit and its content. */
+async function filesOf(worktree: string, commit: string): Promise<Map<string, string>> {
+  const listed = await runGit(worktree, ["ls-tree", "-r", commit]);
+  return new Map(
+    listed.split("\n").flatMap((line) => {
+      const match = /^\d+ \S+ ([a-f0-9]+)\t(.+)$/u.exec(line);
+      return match === null ? [] : [[match[2]!, match[1]!] as const];
+    }),
+  );
+}
+
+function holds(files: ReadonlyMap<string, string>, wanted: FileState): boolean {
+  const [path = "", blob = ""] = wanted.split("\0");
+  return ABSENT.test(blob) ? !files.has(path) : files.get(path) === blob;
+}
+
 /**
- * Whether a result's commit brings something that no earlier result of the record did. One that
- * was given before, that an earlier one already holds, whose files are those of an earlier one, or
- * that changes no file brings nothing. What Git cannot read brings nothing either.
+ * Whether a result holds something its worker committed itself since it took the work, and that no
+ * earlier result holds. Another's commit, a change given before, and one taken back and made again
+ * hold nothing of the kind. What Git cannot read is not new.
  */
-export async function bringsNewWork(
-  root: string,
-  commit: string,
-  earlier: readonly string[],
-): Promise<boolean> {
+export async function bringsNewWork(input: {
+  readonly worktree: string;
+  readonly commit: string;
+  readonly earlier: readonly string[];
+  readonly takenMs: number;
+}): Promise<boolean> {
   try {
-    if (!(await changesFiles(root, commit))) return false;
-    const tree = await treeOf(root, commit);
-    for (const before of earlier) {
-      if (before === commit || (await ancestor(root, commit, before))) return false;
-      if ((await treeOf(root, before).catch(() => null)) === tree) return false;
+    const brought = (await ownCommits(input.worktree))
+      // The reflog keeps whole seconds: a commit of that same second was made after.
+      .filter(({ at }) => at + 999 >= input.takenMs)
+      .flatMap((commit) => commit.brought);
+    if (brought.length === 0) return false;
+    for (const before of input.earlier)
+      if (await ancestor(input.worktree, input.commit, before)) return false;
+    const given = await filesOf(input.worktree, input.commit);
+    const held = brought.filter((item) => holds(given, item));
+    for (const commit of input.earlier) {
+      if (held.length === 0) return false;
+      const before = await filesOf(input.worktree, commit);
+      for (let index = held.length - 1; index >= 0; index -= 1)
+        if (holds(before, held[index]!)) held.splice(index, 1);
     }
-    return true;
+    return held.length > 0;
   } catch {
     return false;
   }
 }
 
 /**
- * Whether this worktree made a commit that changes files since then. Its own `HEAD` reflog says who
- * made a commit: one that came by a merge, a pull, or a checkout was made elsewhere.
+ * Whether this worktree committed something new itself since then. The reflog keeps whole seconds,
+ * so a commit of that same second does not count: one commit must never be new twice.
  */
 export async function committedSince(worktree: string, sinceMs: number): Promise<boolean> {
-  const log = await runGit(worktree, [
-    "log",
-    "--walk-reflogs",
-    "--date=unix",
-    "--format=%H%x00%gs%x00%gd",
-    `-n${REFLOG_ENTRIES}`,
-    "HEAD",
-  ]).catch(() => "");
-  const entries = log
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [commit = "", subject = "", selector = ""] = line.split("\0");
-      return {
-        commit,
-        subject,
-        at: Number(/@\{(\d+)\}$/u.exec(selector)?.[1] ?? Number.NaN) * 1000,
-      };
-    });
-  for (const [index, { commit, subject, at }] of entries.entries()) {
-    // Newest first. The reflog keeps whole seconds, so a commit of that same second does not
-    // count: one commit must never be new twice.
-    if (!(at > sinceMs)) return false;
-    const made = /^commit(?: \((amend|initial)\))?:/u.exec(subject);
-    if (made === null) continue;
-    if (made[1] === "amend") {
-      // An amended commit is new only with other files than the one whose place it took.
-      const replaced = entries[index + 1]?.commit;
-      if (replaced === undefined || (await sameTree(worktree, commit, replaced))) continue;
-    }
-    if (await changesFiles(worktree, commit).catch(() => false)) return true;
-  }
-  return false;
+  const commits = await ownCommits(worktree).catch(() => []);
+  return commits.some(({ at, brought }) => at > sinceMs && brought.length > 0);
 }

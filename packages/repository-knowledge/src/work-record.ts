@@ -111,8 +111,8 @@ export interface WorkUndelivered {
   readonly final: boolean;
 }
 
-/** May already be written, or the owner stopped it: never offered again by itself. */
-const FINAL_CODES: ReadonlySet<string> = new Set(["unknown", "owner_stopped"]);
+/** May already be written, the owner stopped it, or it is the owner's own: never offered by itself. */
+const FINAL_CODES: ReadonlySet<string> = new Set(["unknown", "owner_stopped", "message_returned"]);
 
 /**
  * Why an agent's conversation starts nothing: the owner stopped it, a usage limit is reached, or it
@@ -235,13 +235,21 @@ export function foldWorkLedger(
         sessions.delete(providerSessionDigest);
         sessions.set(providerSessionDigest, { itemId, revision });
       }
-      if ((undelivered.get(itemId)?.revision ?? 0) <= revision) undelivered.delete(itemId);
+      const missed = undelivered.get(itemId);
+      // A call that was returned and offered again is given now; returned once more, it stays so.
+      if (missed !== undefined && missed.revision < revision) undelivered.delete(itemId);
+      else if (missed?.final === true && missed.revision === revision) undelivered.delete(itemId);
       continue;
     }
     if (event.type === "plan.work.undelivered") {
       const { itemId, revision, code } = event.payload;
-      const again = undelivered.get(itemId)?.revision === revision;
+      const before = undelivered.get(itemId);
+      // What is said late of an earlier call says nothing of a later one.
+      if (revision < Math.max(before?.revision ?? 0, called.get(itemId) ?? 0)) continue;
+      const again = before?.revision === revision;
       undelivered.set(itemId, { revision, code, final: again || FINAL_CODES.has(code) });
+      // Recorded as given when it was written, and then never got.
+      if (called.get(itemId) === revision) called.set(itemId, revision - 1);
       continue;
     }
     const { record } = event.payload;
@@ -272,7 +280,7 @@ export function childrenOf(ledger: WorkLedger, itemId: string): WorkRecord[] {
 }
 
 /** The work under the record, the reviews of that work, and what must end before the record. */
-function linkedTo(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+export function linkedTo(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
   const first = record.after
     .map((itemId) => ledger.records.get(itemId))
     .filter((item): item is WorkRecord => item !== undefined);
@@ -320,32 +328,6 @@ export function partiesAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[
     if (!inParties(above, item.requester)) above.push(item.requester);
   }
   return inParties(above, OWNER) ? above : [...above, OWNER];
-}
-
-/**
- * Whether waiting for `target` would make `from` wait for itself; the circle, or null. A result that
- * is not closed may be sent back, so a record with one still counts.
- */
-export function workCircle(
-  ledger: WorkLedger,
-  from: string,
-  target: string,
-): readonly string[] | null {
-  const path: string[] = [];
-  const seen = new Set<string>();
-  const visit = (itemId: string): boolean => {
-    path.push(itemId);
-    if (itemId === from) return true;
-    const item = ledger.records.get(itemId);
-    if (item !== undefined && !seen.has(itemId)) {
-      seen.add(itemId);
-      for (const next of linkedTo(ledger, item))
-        if (next.state === "open" && visit(next.itemId)) return true;
-    }
-    path.pop();
-    return false;
-  };
-  return visit(target) ? [from, ...path] : null;
 }
 
 /** Whether the requester sees this result with the record it assigned the work under. */

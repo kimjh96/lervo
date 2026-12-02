@@ -57,6 +57,7 @@ Vitest's `forks` pool ends its workers with a signal. A run that is killed, or w
 
 - **A worker without its run exits.** The `test-worker-orphan-exit.mjs` setup file ends a forked worker when its IPC channel closes or another process adopts it. A worker with no IPC channel is left alone.
 - **Local runs use at most four workers.** Outside CI, `maxWorkers` is half the cores, from one to four. CI sets `CI=true` and passes its own two workers, so its runs are unchanged.
+- **Tests run as no agent.** An agent's session sets `LERVO_AGENT_ID` and `LERVO_CONVERSATION_ID`. The `test-user-state-isolation.mjs` setup file removes both, because a test's own repository does not know that agent. Two tests failed only inside agents' sessions, never in CI. A test that needs an identity sets its own.
 
 ## The merge a pull request run verifies
 

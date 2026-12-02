@@ -1,0 +1,37 @@
+#!/bin/sh
+# A stand-in for `lervo application serve --stdio` that starts one turn by itself, for tests that
+# kill the session host. Its directory holds the files it reads and writes: `core.log` collects
+# every request, `mode` says how it behaves, and the provider it launches appends each line it
+# reads to `provider.log`.
+# "joining" never answers a `room.join`, and "slow" never a `decoder.send`. "silent" never answers a `turns.report`. "full" gives the
+# provider more than its pipe holds, and the provider reads nothing. Anything else answers at once.
+directory=$(dirname "$0")
+mode=$(cat "$directory/mode")
+turn='{"deliveryId":"wrk_cut_1","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}'
+reader="while read line; do printf '%s\\\\n' \\\"\$line\\\" >> $directory/provider.log; done"
+[ "$mode" = full ] && reader="sleep 600"
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$directory/core.log"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  kind=$(printf '%s' "$line" | sed -n 's/.*"kind":"\([a-z.]*\)".*/\1/p')
+  case "$kind" in
+    core.command)
+      case "$line" in
+        *'"workspace.list"'*) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","room.join","turns.watch"]}}\n' "$id" ;;
+        *) [ "$mode" = joining ] || printf '{"kind":"core.result","id":%s,"result":{"workspaceId":"wsp_1","sessionId":"ses_cut","agentId":"agt_arin","provider":"fake","resumed":false},"launch":{"sessionId":"ses_cut","workspaceId":"wsp_1","conversationMode":"native","provider":"fake","program":"/bin/sh","arguments":["-c","%s"],"environment":{},"workingDirectory":"%s","initialInput":"Review the fix."}}\n' "$id" "$reader" "$directory" ;;
+      esac ;;
+    turns.watch)
+      printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
+      printf '{"kind":"core.turns","deliveries":[%s]}\n' "$turn" ;;
+    turns.report)
+      [ "$mode" = silent ] || printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
+    decoder.send)
+      case "$mode" in
+        slow) ;;
+        full) printf '{"kind":"decoder.decoded","id":%s,"events":[],"input":"%s"}\n' "$id" "$(head -c 400000 /dev/zero | tr '\0' 'A')" ;;
+        *) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_started"}],"input":"dHVybgo="}\n' "$id" ;;
+      esac ;;
+    session.exited) printf '{"kind":"core.result","id":%s,"result":{"status":"recorded"}}\n' "$id" ;;
+    *) printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id" ;;
+  esac
+done

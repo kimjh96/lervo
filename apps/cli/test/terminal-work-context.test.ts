@@ -1,17 +1,22 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   askWork,
   assignWork,
   OWNER,
   ownerWrote,
+  sha256,
   type WorkAgent,
 } from "@lervo/repository-knowledge";
-import { capturePlanItem, moveWork } from "@lervo/repository-knowledge-runtime";
+import { capturePlanItem, moveWork, recordWorkCalled } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
-import { terminalWorkContextLines } from "../src/terminal-work-context.js";
-import { CONVERSATION, repository, useSessionFixture } from "./agent-session-fixture.js";
+import { terminalWorkContext } from "../src/terminal-work-context.js";
+import { CONVERSATION, repository, sessionOf, useSessionFixture } from "./agent-session-fixture.js";
 
 useSessionFixture();
 
@@ -40,11 +45,20 @@ function backlog(storage: ProjectStorage): void {
     });
 }
 
+/** Everything a turn is shown of the work, in its order. */
+function terminalWorkContextLines(...input: Parameters<typeof terminalWorkContext>): string[] {
+  const { headline, lines } = terminalWorkContext(...input);
+  return headline === null ? [...lines] : [headline, ...lines];
+}
+
 const session = (agentId: string, conversationId: string | null = CONVERSATION) => ({
   agentId,
   conversationId,
 });
 
+const digest = (agentId: string) => sha256(`claude\0${sessionOf(agentId)}`);
+
+/** The owner writes to the agent, which starts the turn of its session. */
 function wrote(storage: ProjectStorage, agentId: string, index: number): void {
   const agent: WorkAgent = {
     kind: "agent",
@@ -62,7 +76,7 @@ function wrote(storage: ProjectStorage, agentId: string, index: number): void {
         startsTurn: true,
         now,
       }),
-    { now },
+    { now, providerSessionDigest: digest(agentId) },
   );
 }
 
@@ -97,14 +111,58 @@ describe("the work a turn is shown (ADR-0700)", () => {
         "Waiting for the owner; take up what the owner's message answers with `lervo work return`:",
         `- ${itemId} "Choose a name": it asks the owner`,
       ];
-      const owner = terminalWorkContextLines(storage, session(juno), "Call it Parser.");
+      const shown = () => terminalWorkContextLines(storage, session(juno), digest(juno));
+      // The owner answers, which starts a turn of this session.
+      wrote(storage, juno, 0);
+      const owner = shown();
+      expect(owner[0]).toBe("Lervo work: 1 is yours, 1 waits for the owner (`lervo work list`).");
       expect(owner.slice(-2)).toEqual(waiting);
-      for (const prompt of ["[Lervo room] From Orin (Reviewer):\nDone.", undefined])
-        expect(terminalWorkContextLines(storage, session(juno), prompt).join("\n")).not.toContain(
-          itemId,
-        );
-      expect(terminalWorkContextLines(storage, session(orin), "Call it Parser.")).toEqual([]);
+      // Not for a session the owner did not write to, or one the records do not know.
+      expect(terminalWorkContextLines(storage, session(juno), digest(orin))).not.toContain(
+        waiting[1],
+      );
+      expect(terminalWorkContextLines(storage, session(juno))).not.toContain(waiting[1]);
+      expect(terminalWorkContextLines(storage, session(orin), digest(orin))).toEqual([]);
+      // The session's next turn is for other work, which the owner did not start.
+      const input = { now, providerSessionDigest: digest(juno) };
+      recordWorkCalled(storage, { itemId, revision: 2 }, input);
+      expect(shown()).not.toContain(waiting[1]);
     });
+  });
+
+  it("always says how much there is, also when nothing else fits", async () => {
+    const { root, juno } = await repository(22);
+    await opened(root, (storage) => wrote(storage, juno, 0));
+    const context = async (prompt: string) =>
+      (
+        await prepareTerminalPromptContext({
+          root,
+          provider: "claude",
+          prompt,
+          observationId: "tobs_workcontext",
+          workspaceBinding: null,
+          timing: {
+            measure: async (_id, run) => run(),
+            measureChild: async (_id, _parent, run) => run(),
+            finalize: () => null,
+          },
+          workSession: { agent: Promise.resolve(session(juno)), digest: digest(juno) },
+        })
+      ).additionalContext;
+    // Every file the prompt names takes space before the work's own lines.
+    const paths = Array.from(
+      { length: 40 },
+      (_, index) =>
+        `docs/decisions/area/${String(index).padStart(4, "0")}-${"long-name-".repeat(8)}.md`,
+    );
+    await mkdir(resolve(root, "docs/decisions/area"), { recursive: true });
+    for (const path of paths) await writeFile(resolve(root, path), "# Decision\n");
+    const who = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+    execFileSync("git", ["-C", root, "add", "."]);
+    execFileSync("git", ["-C", root, ...who, "commit", "-q", "-m", "docs"]);
+    const numbers = paths.map((_, index) => `ADR-${String(index).padStart(4, "0")}`).join(" ");
+    const crowded = await context(`Look at ${paths.join(" ")} ${numbers}`);
+    expect(crowded).toContain("Lervo work: 1 is yours (`lervo work list`).");
   });
 
   it("says when its own work waits for other work", async () => {
@@ -155,7 +213,14 @@ describe("the work a turn is shown (ADR-0700)", () => {
             measureChild: async (_id, _parent, run) => run(),
             finalize: () => null,
           },
-          ...(agentId === null ? {} : { sessionAgent: Promise.resolve(session(agentId)) }),
+          ...(agentId === null
+            ? {}
+            : {
+                workSession: {
+                  agent: Promise.resolve(session(agentId)),
+                  digest: digest(agentId),
+                },
+              }),
         })
       ).additionalContext;
     expect(await context(juno)).toContain("Lervo work: 1 is yours");

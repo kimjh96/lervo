@@ -170,12 +170,7 @@ impl<C: Core> Host<C> {
                             initial_delivery.clone()
                         }
                     };
-                    prepared.start(
-                        self.watch.clone(),
-                        on_exit,
-                        self.deliveries.clone(),
-                        initial,
-                    )
+                    prepared.start(self.watch.clone(), on_exit, self.room.clone(), initial)
                 })
             }
         };

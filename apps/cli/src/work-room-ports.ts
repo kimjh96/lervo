@@ -14,6 +14,7 @@ import {
   resolveRegisteredRepository,
 } from "@lervo/repository-registry";
 
+import { noteFinishedConversations } from "./conversation-finished.js";
 import { writeConversationNote } from "./conversation-notes.js";
 import {
   hostedLaunchRecordsPath,
@@ -154,11 +155,18 @@ export function workRoomPorts(
     move: async (root, decide, digest = null, at = now()) => {
       const storage = await openProjectStorage(root);
       try {
-        return moveWork(storage, decide, {
+        const move = moveWork(storage, decide, {
           now: at,
           providerSessionDigest: digest,
           read: readOf(root),
         });
+        // Work that ended in a turn's end may have been a conversation's last, too.
+        if (move.ok && move.events.length > 0)
+          await noteFinishedConversations(
+            storage.manifest.projectId,
+            readWorkLedger(storage, readOf(root)),
+          ).catch(() => undefined);
+        return move;
       } finally {
         await storage.close();
       }

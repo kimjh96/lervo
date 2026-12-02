@@ -1,4 +1,5 @@
 import {
+  childrenOf,
   openReviews,
   OWNER,
   partiesAbove,
@@ -51,6 +52,8 @@ export function ownerWrote(
     readonly now: string;
     /** When the owner wrote it; now, unless it is recorded late. */
     readonly saidAt?: string;
+    /** The agent was retired: it is gone for good, and gets no record. */
+    readonly retired?: boolean;
   },
 ): WorkMove {
   const draft = new WorkDraft(ledger, OWNER);
@@ -63,6 +66,7 @@ export function ownerWrote(
   if ((ledger.heard.get(key) ?? "") > saidAt) return draft.move(input.itemId);
   // A limit with a reset time is still there; the owner's word ends every other hold.
   const hold = ledger.holds.get(key);
+  if (hold?.reason === "gone" && input.retired === true) return draft.move(input.itemId);
   const stoppedSince = hold?.reason === "stopped" && hold.since > saidAt;
   if (hold !== undefined && hold.until === null && !stoppedSince) {
     // What came for a stopped agent meanwhile waits for the owner too, and starts no turn now.
@@ -118,6 +122,28 @@ export function ownerWrote(
     const { revision } = draft.ledger.records.get(itemId)!;
     draft.add({ type: "plan.work.called", payload: { itemId, revision } });
   }
+  return draft.move(itemId);
+}
+
+/**
+ * No agent got the owner's message, and the app gave its words back. What it alone made is taken
+ * back; a record it joined stays, is called by nothing, and is in the owner's list.
+ */
+export function ownerTookBack(ledger: WorkLedger, messageId: string): WorkMove {
+  const draft = new WorkDraft(ledger, OWNER);
+  const made = ledger.messages.get(messageId);
+  const record = made === undefined ? undefined : ledger.records.get(made.itemId);
+  if (made === undefined || record?.state !== "open") return draft.move(messageId);
+  const { itemId, revision } = record;
+  // The owner's stop is the one change that says nothing of whether the agent got it.
+  const untouched = revision === made.revision + (record.stopped === null ? 0 : 1);
+  if (childrenOf(ledger, itemId).length > 0) return draft.move(itemId);
+  if (untouched && made.revision === 1) draft.change(itemId, "dropped", { state: "cancelled" });
+  else if (revision === made.revision)
+    draft.add({
+      type: "plan.work.undelivered",
+      payload: { itemId, revision, code: "message_returned" },
+    });
   return draft.move(itemId);
 }
 

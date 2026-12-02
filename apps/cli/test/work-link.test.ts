@@ -34,6 +34,7 @@ function link(
     resetAt?: string | null;
     failing?: number;
     ownerFails?: number;
+    ownerError?: Error;
   } = {},
 ) {
   const did: string[] = [];
@@ -43,8 +44,10 @@ function link(
   let due = options.due ?? [];
   const room: WorkLinkRoom = {
     messageNotGiven: async () => undefined,
+    messageReturned: async (_c, _s, messageId) => void did.push(`returned ${messageId}`),
     ownerWrote: async (_c, sessionId, busy) => {
       did.push(`owner ${sessionId} ${busy ? "busy" : "free"}`);
+      if (options.ownerError) throw options.ownerError;
       if (ownerFails > 0) {
         ownerFails -= 1;
         throw new Error("the store cannot be written");
@@ -72,7 +75,10 @@ function link(
       did.push(`cutOff ${running.toSorted().join(",")}`);
       return due;
     },
-    reported: async ({ deliveryId }) => deliveryId === "wrk_1",
+    reported: async ({ deliveryId, outcome }) => {
+      did.push(`reported ${deliveryId} ${outcome}`);
+      return deliveryId !== "wrk_9";
+    },
     due: async () => due,
     lastWorked: async () => null,
     nextReset: async () => options.resetAt ?? null,
@@ -285,5 +291,101 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     none.made.watch(() => undefined, NONE);
     await none.made.settled();
     expect(none.timers).toEqual([]);
+  });
+});
+
+describe("messages that were not given to an agent (ADR-0700)", () => {
+  const A = `msg_${"a".repeat(24)}`;
+  const B = `msg_${"b".repeat(24)}`;
+  const returned = (deliveryId: string, sessionId: string | null = "juno") =>
+    ({ deliveryId, outcome: "returned", sessionId, code: "owner_stopped" }) as const;
+
+  /** The owner writes A, stops before it reaches the agent, and may write B. */
+  async function stopped(writesB: boolean) {
+    const made = link();
+    const watch = made.made.watch(() => undefined, NONE);
+    made.made.sent("juno", undefined, true, "a", A);
+    await made.made.stop("juno");
+    if (writesB) made.made.sent("juno", undefined, true, "b", B);
+    return { ...made, watch };
+  }
+
+  it("leave no turn running when the owner writes nothing more", async () => {
+    const { made, watch, did } = await stopped(false);
+    expect(made.runs("juno")).toBe(true);
+    expect(await watch.reported(returned(A))).toBe(true);
+    expect(made.runs("juno")).toBe(false);
+    expect(did.at(-1)).toBe(`returned pli_${"a".repeat(24)}`);
+  });
+
+  it("do not take the end of the next message's turn for theirs", async () => {
+    const { made, watch, did, end } = await stopped(true);
+    await watch.reported(returned(A));
+    expect(made.runs("juno")).toBe(true);
+    await end("juno", [{ kind: "normal" }], [said("b is done"), finished]);
+    expect(did.at(-1)).toBe("ended juno normal b is done done");
+    expect(made.runs("juno")).toBe(false);
+  });
+
+  it("give the next message's end back when they are told of after it", async () => {
+    const { made, watch, did, end } = await stopped(true);
+    await end("juno", [{ kind: "normal" }], [said("b is done"), finished]);
+    await watch.reported(returned(A));
+    await made.settled();
+    expect(did.filter((each) => each.startsWith("ended"))).toEqual([
+      "ended juno normal b is done done",
+    ]);
+    expect(made.runs("juno")).toBe(false);
+  });
+
+  it("end no stop, however late they are told of", async () => {
+    const { made, watch, did, end } = await stopped(true);
+    await made.stop("juno");
+    await watch.reported(returned(A));
+    await watch.reported(returned(A));
+    await end("juno", [{ kind: "stopped" }], [finished]);
+    await made.settled();
+    expect(did.filter((each) => each === "stopped")).toHaveLength(2);
+    expect(did.some((each) => each.startsWith("ended"))).toBe(false);
+    expect(made.runs("juno")).toBe(false);
+  });
+
+  it("leave a turn they were to join", async () => {
+    const { made, did, end } = link();
+    const watch = made.watch(() => undefined, NONE);
+    made.sent("juno", CALL, false);
+    made.sent("juno", undefined, true, "a", A);
+    await watch.reported({ ...returned(A), code: "session_ended" });
+    expect(made.runs("juno")).toBe(true);
+    await end("juno", [{ kind: "normal" }], [said("the call is done"), finished]);
+    expect(did.at(-1)).toBe("ended juno normal the call is done done");
+  });
+
+  it("are the same for a call: its agent is free again, and the report reaches the room", async () => {
+    const { made, did } = link();
+    const watch = made.watch(() => undefined, NONE);
+    made.sent("juno", CALL, false);
+    await watch.reported({ ...returned(CALL, null), code: "session_ended" });
+    expect(made.runs("juno")).toBe(false);
+    expect(did.at(-1)).toBe(`reported ${CALL} returned`);
+  });
+
+  it("are the owner's only with their number, once the app numbers them", async () => {
+    const { made, did } = link();
+    made.sent("juno", undefined, true, "a", A);
+    made.sent("juno", undefined, true, "Lervo's own text in an unknown form");
+    await made.settled();
+    expect(did).toEqual(["owner juno free"]);
+  });
+});
+
+describe("a repository whose records are not active (ADR-0700)", () => {
+  it("is told once in a conversation", async () => {
+    const inactive = Object.assign(new Error("inactive"), { code: "work_inactive" });
+    const { made, notices } = link({ ownerError: inactive });
+    for (let n = 0; n < 3; n += 1) made.sent("juno", undefined, true);
+    made.sent("orin", undefined, true);
+    await made.settled();
+    expect(notices).toEqual(["juno work_inactive", "orin work_inactive"]);
   });
 });

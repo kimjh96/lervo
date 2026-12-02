@@ -20,6 +20,18 @@ import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
+/** What a hook adds for proposals, and what to call once it was really shown. */
+export interface ProposalContext {
+  readonly text: string | null;
+  shown(): Promise<void>;
+}
+
+const nothing = async (): Promise<void> => undefined;
+const contextOf = (answer: ProposalOfferAnswer): ProposalContext => ({
+  text: answer.status === "none" ? null : answer.text,
+  shown: answer.status === "offered" ? () => answer.shown() : nothing,
+});
+
 /** How long the gate may take, at a commit's `PreToolUse` and at `Stop` alike. */
 export const PROPOSAL_GATE_MS = 3000;
 
@@ -36,9 +48,7 @@ export async function proposalGateWithin(
   },
 ): Promise<ProposalOfferAnswer> {
   try {
-    return await withinTerminalDeadline(deadline, () =>
-      offerDocumentProposals({ ...input, deadline }),
-    );
+    return await withinTerminalDeadline(deadline, () => offerDocumentProposals(input));
   } catch {
     const reason = "knowledge_proposal_check_timed_out";
     await updateProposalGateState(input.evidenceRoot, (state) =>
@@ -49,7 +59,7 @@ export async function proposalGateWithin(
 }
 
 /**
- * The `PreToolUse` context the gate adds before a tool call, or null when it adds none: a commit
+ * The `PreToolUse` context the gate adds before a tool call: a commit
  * is checked within the gate's own time. A call the reading could not classify may have been a
  * commit, so it is unchecked and kept as Lervo debt, never passed.
  */
@@ -59,22 +69,23 @@ export async function proposalContextBeforeTool(input: {
   providerSessionId: string;
   calls: readonly TerminalKnowledgeCall[] | "unclassified";
   now: Date;
-}): Promise<string | null> {
+}): Promise<ProposalContext> {
   const unclassified = input.calls === "unclassified";
   const commit =
     !unclassified &&
     (input.calls as readonly TerminalKnowledgeCall[]).some(
       (call) => call.kind === "action" && call.action === "commit",
     );
-  if (!unclassified && !commit) return null;
+  if (!unclassified && !commit) return { text: null, shown: nothing };
   const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
-  if (roots === null) return uncheckedProposalText("checkout_roots_unresolved");
+  if (roots === null)
+    return { text: uncheckedProposalText("checkout_roots_unresolved"), shown: nothing };
   if (unclassified) {
     const reason = "tool_call_unclassified";
     await updateProposalGateState(roots.evidenceRoot, (state) =>
       withUncheckedGate(state, reason, input.now),
     ).catch(() => undefined);
-    return uncheckedProposalText(reason);
+    return { text: uncheckedProposalText(reason), shown: nothing };
   }
   const answer = await proposalGateWithin(performance.now() + PROPOSAL_GATE_MS, {
     ...roots,
@@ -82,11 +93,11 @@ export async function proposalContextBeforeTool(input: {
     providerSessionId: input.providerSessionId,
     now: input.now,
   });
-  return answer.status === "none" ? null : answer.text;
+  return contextOf(answer);
 }
 
 /**
- * The context a prompt adds, or null when it adds none: what a commit that staged and committed in
+ * The context a prompt adds: what a commit that staged and committed in
  * one command was not offered. A turn's end is never refused for a proposal (ADR-0700).
  */
 export async function proposalContextAtPrompt(input: {
@@ -97,11 +108,11 @@ export async function proposalContextAtPrompt(input: {
   now: Date;
   /** The prompt's own deadline; the gate takes at most its own time before it. */
   deadline: number;
-}): Promise<string | null> {
+}): Promise<ProposalContext> {
   const { deadline, ...checked } = input;
   const answer = await proposalGateWithin(
     Math.min(deadline, performance.now() + PROPOSAL_GATE_MS),
     checked,
   );
-  return answer.status === "none" ? null : answer.text;
+  return contextOf(answer);
 }
