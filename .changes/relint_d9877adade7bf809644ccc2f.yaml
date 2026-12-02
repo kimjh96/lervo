@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d9877adade7bf809644ccc2f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Recovering a forge observation marker that does not read moves the watermark 15 minutes past the marker file write time when that is later, so a recent start marker keeps its call window unattributed."

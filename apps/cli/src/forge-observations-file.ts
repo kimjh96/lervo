@@ -4,7 +4,7 @@
 // agent's session can make the review that ends another agent's wait. A rebuildable cache that
 // covers the time before `agent.commitment.resumed` is recorded; it holds no command or body text.
 import { randomUUID } from "node:crypto";
-import { readdir, rm } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import {
@@ -12,6 +12,7 @@ import {
   EMPTY_FORGE_OBSERVATION_LOG,
   FORGE_OBSERVATION_AGE_MS,
   forgeObservationMarkerWindow,
+  OPEN_HOOK_RECORD_MS,
   parseForgeObservation,
   parseForgeObservationMarker,
   retainForgeObservations,
@@ -164,6 +165,26 @@ async function readStoredObservations(path: string): Promise<ForgeObservationLog
 }
 
 /**
+ * Where the watermark goes when markers that do not read are removed: now, or later while one of
+ * them could still be a start whose call may post. A marker is written when its call starts or
+ * ends, and its window ends at most `OPEN_HOOK_RECORD_MS` after that, so its file's modification
+ * time bounds it; a file whose time does not read counts as written now (pli_f1277f70).
+ */
+async function unreadableMarkersThrough(files: readonly string[], now: Date): Promise<string> {
+  const written = await Promise.all(
+    files.map((file) =>
+      stat(file).then(
+        (status) => status.mtimeMs,
+        () => now.getTime(),
+      ),
+    ),
+  );
+  return new Date(
+    Math.max(now.getTime(), ...written.map((time) => time + OPEN_HOOK_RECORD_MS)),
+  ).toISOString();
+}
+
+/**
  * Applies `change` to the log and rewrites the file to its bound under the file's lock. A file
  * that cannot be read is replaced, with its watermark at `now`: a polled comment of the shared
  * account from before then reads as unattributed afterwards, never as someone else's. Markers no
@@ -183,11 +204,15 @@ function updateForgeObservations(
     };
     const read = await readMarkerFiles(path, now);
     // A marker that does not read is recovered as an unreadable log is: it goes, and the
-    // watermark moves to now, so no comment of the shared account from before it is anyone's.
+    // watermark moves past every window it could have held, so no comment of the shared account
+    // from before then is anyone's.
     const log =
       read.unreadableFiles.length === 0
         ? stored
-        : { ...stored, hookEvictedThrough: now.toISOString() };
+        : {
+            ...stored,
+            hookEvictedThrough: await unreadableMarkersThrough(read.unreadableFiles, now),
+          };
     const abandoned = read.markers.filter(
       ({ marker }) => now.getTime() - Date.parse(marker.occurredAt) > MARKER_ABANDONED_MS,
     );

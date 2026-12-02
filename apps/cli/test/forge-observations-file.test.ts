@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -281,6 +281,9 @@ describe("the forge observation file", () => {
     await writeFile(join(directory, "1-bad.json"), JSON.stringify({ phase: "start" }), {
       mode: 0o600,
     });
+    // Written an hour ago: any window it held has ended.
+    const anHourAgo = new Date(now.getTime() - 60 * 60_000);
+    await utimes(join(directory, "1-bad.json"), anHourAgo, anHourAgo);
     // Until a write recovers it, readers see the log as unreadable.
     expect(await readForgeObservations(path, now)).toBeNull();
     await keepForgeHookRecordsAfter(path, null, now);
@@ -292,5 +295,21 @@ describe("the forge observation file", () => {
     expect(await readdir(directory)).toEqual([]);
     const recovered = await readForgeObservations(path, now);
     expect(recovered?.hookEvictedThrough).toBe(now.toISOString());
+  });
+
+  it("keeps a recent unreadable marker's possible window under the watermark (pli_f1277f70)", async () => {
+    const path = await file();
+    const directory = forgeObservationMarkersDirectory(path);
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await writeFile(join(directory, "1-bad.json"), "{", { mode: 0o600 });
+    // Written two minutes ago, it may be a start whose call can post for 13 more minutes.
+    const written = new Date(now.getTime() - 2 * 60_000);
+    await utimes(join(directory, "1-bad.json"), written, written);
+    await keepForgeHookRecordsAfter(path, null, now);
+    expect(await readdir(directory)).toEqual([]);
+    const recovered = await readForgeObservations(path, now);
+    expect(recovered?.hookEvictedThrough).toBe(
+      new Date(written.getTime() + 15 * 60_000).toISOString(),
+    );
   });
 });
