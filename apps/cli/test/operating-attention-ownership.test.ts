@@ -232,6 +232,14 @@ describe("attention authority at consequential effects", () => {
       count: 3,
       since: healthNow.toISOString(),
     },
+    owner_words_dropped: {
+      ...base,
+      kind: "owner_words_dropped",
+      state: "informational",
+      itemId: "owner_words_dropped",
+      count: 3,
+      since: healthNow.toISOString(),
+    },
     work_for_owner: {
       ...base,
       kind: "work_for_owner",
@@ -395,6 +403,7 @@ describe("attention authority at consequential effects", () => {
     ["conversations_unrecoverable", "conversation cleanup", false],
     ["conversation_cleanup_degraded", "owner", true],
     ["terminal_texts_unread", "knowledge resident", false],
+    ["owner_words_dropped", "knowledge resident", false],
     ["work_for_owner", "owner", true],
     // Lervo upgrades a repository itself.
     ["work_records_unavailable", "room resident", false],

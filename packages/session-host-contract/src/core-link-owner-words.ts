@@ -29,7 +29,10 @@ export const decoderSendRequestSchema = request(
      * `decoder.message_id`.
      */
     messageId: messageIdSchema,
-    /** When the owner pressed Send, for a message with a number: what it waited can be told. */
+    /**
+     * When the owner pressed Send, for a message with a number: what it waited can be told. Only for
+     * a core that advertises `decoder.pressed_at`.
+     */
     pressedAtMs: epochMillisecondsSchema,
   },
   ["decoderId", "text"],
