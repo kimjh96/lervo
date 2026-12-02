@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1f76a963ace89856a4d0830b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Agent memory is made from batches of turns, finishes across background calls, and no waiting turn is deleted"

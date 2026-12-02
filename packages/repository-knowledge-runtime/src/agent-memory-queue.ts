@@ -1,5 +1,7 @@
-import { readdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+
+import { parseProposedAgentMemory, type ProposedAgentMemory } from "@lervo/repository-knowledge";
 
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 import { validTranscriptPosition, type QueuedTerminalSkillTurn } from "./terminal-skill-queue.js";
@@ -7,12 +9,14 @@ import { validTranscriptPosition, type QueuedTerminalSkillTurn } from "./termina
 /**
  * The agent turns waiting for ADR-0693 capture: one private record per turn an agent's `Stop`
  * settled, with the agent, its conversation, the transcript range, and the commits the turn
- * spans. Paths and offsets stay in ignored host state. A turn the resident cannot settle is held
- * with its reason, never dropped silently; a held turn is retried until it expires.
+ * spans. Paths and offsets stay in ignored host state. A turn waits here until the resident has
+ * read it, however long that takes and however many wait: while agents work, the host admits few
+ * background calls (ADR-0675), and the queue catches up when they rest. A turn the resident cannot
+ * settle is held with its reason, never dropped silently.
  */
 export const AGENT_MEMORY_QUEUE = ".lervo/state/knowledge/agent-memory/queue";
-const MAXIMUM_TURNS = 64;
-const RETENTION_MS = 24 * 3_600_000;
+/** Queue records that do not read, kept apart so that nothing unprocessed is deleted. */
+export const AGENT_MEMORY_UNREADABLE = ".lervo/state/knowledge/agent-memory/unreadable";
 const EVENT = /^evt_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
@@ -47,6 +51,22 @@ export interface QueuedAgentMemoryTurn {
   revisionBefore: string | null;
   revisionAfter: string | null;
   held: { reason: AgentMemoryHoldReason; attempts: number; at: string } | null;
+  /**
+   * What the capture call proposed, kept until the cross-check has read it: the two calls can be
+   * a share interval apart. Absent until then. It holds entry text, in this private record only.
+   */
+  proposed?: ProposedAgentMemory[];
+}
+
+/** `turn` with its proposals, or without them when they do not read, so it is proposed again. */
+function withReadProposals(turn: QueuedAgentMemoryTurn): QueuedAgentMemoryTurn {
+  const { proposed, ...rest } = turn;
+  if (proposed === undefined) return turn;
+  try {
+    return { ...rest, proposed: proposed.map(parseProposedAgentMemory) };
+  } catch {
+    return rest;
+  }
 }
 
 function validTurn(value: unknown): value is QueuedAgentMemoryTurn {
@@ -73,7 +93,7 @@ function validTurn(value: unknown): value is QueuedAgentMemoryTurn {
 /** Queues one settled agent turn; best effort, because capture can never fail a `Stop`. */
 export async function enqueueAgentMemoryTurn(
   root: string,
-  turn: Omit<QueuedAgentMemoryTurn, "schemaVersion" | "held">,
+  turn: Omit<QueuedAgentMemoryTurn, "schemaVersion" | "held" | "proposed">,
 ): Promise<boolean> {
   const record: QueuedAgentMemoryTurn = { schemaVersion: 1, ...turn, held: null };
   if (!validTurn(record)) return false;
@@ -86,39 +106,55 @@ export async function enqueueAgentMemoryTurn(
 }
 
 /**
- * The queued turns, oldest first. Expired and malformed records are removed, and beyond the
- * bound the oldest go first; the count removed is returned so a cycle can report it.
+ * Every queued turn, oldest first. A record that does not read is moved to
+ * `AGENT_MEMORY_UNREADABLE`; the count moved is returned so a cycle can report it.
  */
 export async function listAgentMemoryTurns(
   root: string,
-  now: Date,
-): Promise<{ turns: QueuedAgentMemoryTurn[]; expired: number }> {
+): Promise<{ turns: QueuedAgentMemoryTurn[]; setAside: number }> {
   const directory = resolve(root, AGENT_MEMORY_QUEUE);
   let names: string[];
   try {
     names = (await readdir(directory)).filter((name) => /^evt_[\w-]+\.json$/u.test(name));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { turns: [], expired: 0 };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { turns: [], setAside: 0 };
     throw error;
   }
   const turns: QueuedAgentMemoryTurn[] = [];
-  let expired = 0;
+  let setAside = 0;
   for (const name of names) {
     const value = await readPrivate(resolve(directory, name));
-    const age = validTurn(value) ? now.getTime() - Date.parse(value.enqueuedAt) : Infinity;
-    if (validTurn(value) && name === `${value.contextEventId}.json` && age < RETENTION_MS)
-      turns.push(value);
-    else if (age >= 0) {
-      await rm(resolve(directory, name), { force: true });
-      expired += 1;
-    }
+    if (validTurn(value) && name === `${value.contextEventId}.json`)
+      turns.push(withReadProposals(value));
+    else if (await moveAside(root, name)) setAside += 1;
   }
   turns.sort((left, right) => left.enqueuedAt.localeCompare(right.enqueuedAt));
-  for (const turn of turns.splice(0, Math.max(0, turns.length - MAXIMUM_TURNS))) {
-    await removeAgentMemoryTurn(root, turn.contextEventId);
-    expired += 1;
+  return { turns, setAside };
+}
+
+/** Moves a record that does not read out of the queue; false when it stays to be tried again. */
+async function moveAside(root: string, name: string): Promise<boolean> {
+  try {
+    await mkdir(resolve(root, AGENT_MEMORY_UNREADABLE), { recursive: true, mode: 0o700 });
+    await rename(
+      resolve(root, AGENT_MEMORY_QUEUE, name),
+      resolve(root, AGENT_MEMORY_UNREADABLE, name),
+    );
+    return true;
+  } catch {
+    return false;
   }
-  return { turns, expired };
+}
+
+/** Keeps a turn's proposals until the cross-check reads them. */
+export async function keepAgentMemoryProposals(
+  root: string,
+  turn: QueuedAgentMemoryTurn,
+  proposed: ProposedAgentMemory[],
+): Promise<QueuedAgentMemoryTurn> {
+  const kept = { ...turn, proposed };
+  await writePrivate(root, AGENT_MEMORY_QUEUE, `${turn.contextEventId}.json`, kept);
+  return kept;
 }
 
 export async function removeAgentMemoryTurn(root: string, contextEventId: string): Promise<void> {

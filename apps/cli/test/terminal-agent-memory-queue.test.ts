@@ -47,7 +47,7 @@ it("queues a served Stop as the session's own agent, whatever agent the server n
     await launch(f.userState, orin);
     await appendFile(f.transcriptPath, skillLine("eli5"));
     await f.stop(f.transcriptPath, servedBy(f.userState, server));
-    const { turns } = await listAgentMemoryTurns(f.root, now);
+    const { turns } = await listAgentMemoryTurns(f.root);
     expect(turns).toEqual([
       expect.objectContaining({
         agentId: orin,
@@ -67,7 +67,7 @@ it("queues nothing for the owner's own terminal, even served by an agent's serve
     // The owner's session has no launch record, or one naming no agent.
     if (agentless) await launch(f.userState);
     await f.stop(f.transcriptPath, servedBy(f.userState, juno));
-    expect((await listAgentMemoryTurns(f.root, now)).turns).toEqual([]);
+    expect((await listAgentMemoryTurns(f.root)).turns).toEqual([]);
     expect(await readAgentMemoryUnattributed(f.root)).toBeNull();
   }
 });
@@ -77,7 +77,7 @@ it("queues nothing and leaves attention when the launch records do not read", as
   const path = hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: f.userState });
   await writeFile(path, "{ not json");
   await f.stop(f.transcriptPath, servedBy(f.userState, juno));
-  expect((await listAgentMemoryTurns(f.root, now)).turns).toEqual([]);
+  expect((await listAgentMemoryTurns(f.root)).turns).toEqual([]);
   const unattributed = await readAgentMemoryUnattributed(f.root);
   expect(unattributed).toEqual({
     reason: "launch_records_unreadable",
@@ -188,5 +188,5 @@ it("queues nothing before the writer selects schema 21", async () => {
   const f = await fixture();
   await launch(f.userState, orin);
   await f.stop(f.transcriptPath, servedBy(f.userState, juno));
-  expect((await listAgentMemoryTurns(f.root, now)).turns).toEqual([]);
+  expect((await listAgentMemoryTurns(f.root)).turns).toEqual([]);
 });

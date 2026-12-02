@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -7,8 +7,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   AGENT_MEMORY_QUEUE,
+  AGENT_MEMORY_UNREADABLE,
   enqueueAgentMemoryTurn,
   holdAgentMemoryTurn,
+  keepAgentMemoryProposals,
   listAgentMemoryTurns,
   removeAgentMemoryTurn,
 } from "../src/agent-memory-queue.js";
@@ -36,19 +38,59 @@ function turn(index: number) {
 }
 
 describe("the agent memory capture queue (ADR-0693)", () => {
-  it("keeps private records oldest first, bounded, and expires them after a day", async () => {
+  it("keeps every private record oldest first, however many wait and however long", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-memory-queue-"));
     roots.push(root);
-    for (let index = 0; index < 66; index++)
+    const dayOld = { ...turn(0), enqueuedAt: "2026-11-30T11:00:00.000Z" };
+    expect(await enqueueAgentMemoryTurn(root, dayOld)).toBe(true);
+    for (let index = 1; index < 66; index++)
       expect(await enqueueAgentMemoryTurn(root, turn(index))).toBe(true);
     const file = resolve(root, AGENT_MEMORY_QUEUE, `${turn(0).contextEventId}.json`);
     expect((await stat(file)).mode & 0o777).toBe(0o600);
-    const listed = await listAgentMemoryTurns(root, now);
-    expect(listed.turns).toHaveLength(64);
-    expect(listed.expired).toBe(2);
-    expect(listed.turns[0]?.contextEventId).toBe(turn(2).contextEventId);
-    const later = new Date(now.getTime() + 24 * 3_600_000);
-    expect(await listAgentMemoryTurns(root, later)).toEqual({ turns: [], expired: 64 });
+    const listed = await listAgentMemoryTurns(root);
+    expect(listed.turns).toHaveLength(66);
+    expect(listed.setAside).toBe(0);
+    expect(listed.turns[0]?.contextEventId).toBe(turn(0).contextEventId);
+    expect(await listAgentMemoryTurns(root)).toEqual(listed);
+  }, 30_000);
+
+  it("moves a record that does not read aside instead of deleting it", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-memory-queue-"));
+    roots.push(root);
+    await enqueueAgentMemoryTurn(root, turn(1));
+    const damaged = `${turn(2).contextEventId}.json`;
+    await writeFile(resolve(root, AGENT_MEMORY_QUEUE, damaged), "{ not json");
+    const listed = await listAgentMemoryTurns(root);
+    expect(listed.turns.map((queued) => queued.contextEventId)).toEqual([turn(1).contextEventId]);
+    expect(listed.setAside).toBe(1);
+    expect(await readFile(resolve(root, AGENT_MEMORY_UNREADABLE, damaged), "utf8")).toBe(
+      "{ not json",
+    );
+    expect((await listAgentMemoryTurns(root)).setAside).toBe(0);
+  });
+
+  it("keeps a turn's proposals until they are checked, and proposes again when they do not read", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-memory-queue-"));
+    roots.push(root);
+    await enqueueAgentMemoryTurn(root, turn(1));
+    const [queued] = (await listAgentMemoryTurns(root)).turns;
+    const proposal = {
+      kind: "decision" as const,
+      subject: "parser/style",
+      text: "Parsers return numbers.",
+      evidence: [],
+      anchors: [],
+      closesOn: [],
+      waitsOn: "",
+    };
+    const kept = await keepAgentMemoryProposals(root, queued!, [proposal]);
+    await holdAgentMemoryTurn(root, kept, "provider_deferred", now);
+    expect((await listAgentMemoryTurns(root)).turns[0]).toMatchObject({
+      proposed: [proposal],
+      held: { reason: "provider_deferred", attempts: 0 },
+    });
+    await keepAgentMemoryProposals(root, queued!, [{ ...proposal, subject: "Upper" }]);
+    expect((await listAgentMemoryTurns(root)).turns[0]).not.toHaveProperty("proposed");
   });
 
   it("refuses a malformed turn, and keeps a held turn with its reason and attempts", async () => {
@@ -57,20 +99,20 @@ describe("the agent memory capture queue (ADR-0693)", () => {
     expect(await enqueueAgentMemoryTurn(root, { ...turn(1), agentId: "agent" })).toBe(false);
     expect(await enqueueAgentMemoryTurn(root, { ...turn(1), workspaceId: "wks_1" })).toBe(false);
     await enqueueAgentMemoryTurn(root, turn(1));
-    const [queued] = (await listAgentMemoryTurns(root, now)).turns;
+    const [queued] = (await listAgentMemoryTurns(root)).turns;
     await holdAgentMemoryTurn(root, queued!, "cross_check_unsettled", now);
-    const [held] = (await listAgentMemoryTurns(root, now)).turns;
+    const [held] = (await listAgentMemoryTurns(root)).turns;
     expect(held?.held).toEqual({
       reason: "cross_check_unsettled",
       attempts: 1,
       at: now.toISOString(),
     });
     await holdAgentMemoryTurn(root, held!, "provider_deferred", now);
-    expect((await listAgentMemoryTurns(root, now)).turns[0]?.held).toMatchObject({
+    expect((await listAgentMemoryTurns(root)).turns[0]?.held).toMatchObject({
       reason: "provider_deferred",
       attempts: 1,
     });
     await removeAgentMemoryTurn(root, queued!.contextEventId);
-    expect((await listAgentMemoryTurns(root, now)).turns).toEqual([]);
+    expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
   });
 });

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   agentMemoryCommitmentState,
   agentMemoryEntryProblem,
-  parseAgentMemoryCaptureResponse,
+  parseProposedAgentMemory,
   selectAgentMemoryAtStart,
   type AgentMemoryEntry,
   type AgentMemoryWait,
@@ -148,16 +148,12 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
       closesOn: ["pr:888"],
       waitsOn: `room_answered:${orin}`,
     };
-    expect(
-      parseAgentMemoryCaptureResponse({ schemaVersion: 1, entries: [proposal] })[0]?.waitsOn,
-    ).toBe(`room_answered:${orin}`);
+    expect(parseProposedAgentMemory(proposal).waitsOn).toBe(`room_answered:${orin}`);
     for (const invalid of [
       { ...proposal, waitsOn: "ci_completed:tag:v1" },
       { ...proposal, waitsOn: "lunch" },
       { ...proposal, kind: "decision", waitsOn: "pr_merged:pr:888" },
     ])
-      expect(() =>
-        parseAgentMemoryCaptureResponse({ schemaVersion: 1, entries: [invalid] }),
-      ).toThrow(TypeError);
+      expect(() => parseProposedAgentMemory(invalid)).toThrow(TypeError);
   });
 });

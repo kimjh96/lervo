@@ -9,7 +9,7 @@ import {
 } from "../src/index.js";
 
 const entry = {
-  kind: "result",
+  kind: "result" as const,
   subject: "knowledge-store/schema-21",
   text: "Opened the schema 21 pull request.",
   evidence: ["pr:888"],
@@ -17,45 +17,61 @@ const entry = {
   closesOn: [],
   waitsOn: "",
 };
-const input = {
-  prompt: "Implement schema 21.",
-  reply: "Opened PR #888.",
-  turnEvidence: { commits: [], pullRequests: ["pr:kimjh96/lervo#888"], planItems: [], tags: [] },
-  existingSubjects: [],
-};
+const noEvidence = { commits: [], pullRequests: [], planItems: [], tags: [] };
+const turns = [
+  {
+    prompt: "Implement schema 21.",
+    reply: "Opened PR #888.",
+    turnEvidence: { ...noEvidence, pullRequests: ["pr:kimjh96/lervo#888"] },
+  },
+  { prompt: "Thanks.", reply: "Done.", turnEvidence: noEvidence },
+];
 
 describe("agent memory capture contract (ADR-0693)", () => {
-  it("passes the turn only as untrusted data, with its evidence as references", () => {
-    const request = agentMemoryCaptureRequest(input) as Record<string, unknown>;
+  it("passes each turn only as untrusted data, with its own evidence as references", () => {
+    const request = agentMemoryCaptureRequest({ turns, existingSubjects: [] });
     expect(request).toMatchObject({
       task: "agent_memory_capture",
-      untrustedPrompt: input.prompt,
-      untrustedReply: input.reply,
-      turnEvidence: input.turnEvidence,
+      turns: turns.map((input, turn) => ({
+        turn,
+        untrustedPrompt: input.prompt,
+        untrustedReply: input.reply,
+        turnEvidence: input.turnEvidence,
+      })),
     });
-    const check = agentMemoryCrossCheckRequest({
-      ...input,
-      proposed: [parseAgentMemoryCaptureResponse({ schemaVersion: 1, entries: [entry] })[0]!],
-    }) as Record<string, unknown>;
-    expect(check).toMatchObject({ task: "agent_memory_cross_check", proposed: [{ index: 0 }] });
+    const check = agentMemoryCrossCheckRequest({ turns, proposed: [[entry], [entry, entry]] });
+    expect(check).toMatchObject({
+      task: "agent_memory_cross_check",
+      proposed: [
+        { index: 0, turn: 0 },
+        { index: 1, turn: 1 },
+        { index: 2, turn: 1 },
+      ],
+    });
   });
 
-  it("reads a valid response and refuses any deviation instead of guessing", () => {
-    expect(parseAgentMemoryCaptureResponse({ schemaVersion: 1, entries: [] })).toEqual([]);
-    expect(parseAgentMemoryCaptureResponse({ schemaVersion: 1, entries: [entry] })).toEqual([
-      entry,
-    ]);
+  it("reads each turn's entries and refuses any deviation instead of guessing", () => {
+    const of = (turn: unknown, change: object = {}) => ({ turn, ...entry, ...change });
+    const read = (entries: unknown[], schemaVersion = 1) =>
+      parseAgentMemoryCaptureResponse({ schemaVersion, entries }, 2);
+    expect(read([])).toEqual([[], []]);
+    expect(read([of(1)])).toEqual([[], [entry]]);
+    expect(read([of(1), of(0), of(1)])).toEqual([[entry], [entry, entry]]);
+    expect(() => read([], 2)).toThrow(TypeError);
     for (const invalid of [
-      { schemaVersion: 2, entries: [] },
-      { schemaVersion: 1, entries: [{ ...entry, kind: "note" }] },
-      { schemaVersion: 1, entries: [{ ...entry, subject: "Upper" }] },
-      { schemaVersion: 1, entries: [{ ...entry, text: "x".repeat(601) }] },
-      { schemaVersion: 1, entries: [{ ...entry, evidence: ["file:README.md"] }] },
-      { schemaVersion: 1, entries: Array.from({ length: 5 }, () => entry) },
+      [of(0, { kind: "note" })],
+      [of(0, { subject: "Upper" })],
+      [of(0, { text: "x".repeat(601) })],
+      [of(0, { evidence: ["file:README.md"] })],
+      // Only a turn of this batch, at most four times; a turn is never guessed.
+      Array.from({ length: 5 }, () => of(0)),
+      [entry],
+      [of(2)],
+      [of(-1)],
+      [of(0.5)],
+      [of("0")],
     ])
-      expect(() => parseAgentMemoryCaptureResponse(invalid), JSON.stringify(invalid)).toThrow(
-        TypeError,
-      );
+      expect(() => read(invalid), JSON.stringify(invalid)).toThrow(TypeError);
   });
 
   it("needs exactly one verdict per proposal, and reads none as agreement by default", () => {

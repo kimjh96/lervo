@@ -80,7 +80,13 @@ async function project() {
 }
 
 /** Queues one agent turn whose transcript holds `reply`, read back from its verified range. */
-async function queueTurn(root: string, before: string, after: string, reply: string) {
+async function queueTurn(
+  root: string,
+  before: string,
+  after: string,
+  reply: string,
+  change: { agentId?: string; order?: number } = {},
+) {
   const directory = resolve(claudeHome, "projects", "fixture");
   await mkdir(directory, { recursive: true });
   const transcript = resolve(directory, `${sha256(reply).slice(7, 19)}.jsonl`);
@@ -106,7 +112,7 @@ async function queueTurn(root: string, before: string, after: string, reply: str
   const contextEventId = `evt_${sha256(reply).slice(7, 31)}`;
   expect(
     await enqueueAgentMemoryTurn(root, {
-      agentId,
+      agentId: change.agentId ?? agentId,
       workspaceId: `wsp_${"b".repeat(24)}`,
       provider: "claude",
       providerSessionDigest: sha256("claude\0session"),
@@ -114,7 +120,7 @@ async function queueTurn(root: string, before: string, after: string, reply: str
       start,
       end,
       startedAt: new Date(now.getTime() - 120_000).toISOString(),
-      enqueuedAt: new Date(now.getTime() - 60_000).toISOString(),
+      enqueuedAt: new Date(now.getTime() - 60_000 + (change.order ?? 0)).toISOString(),
       revisionBefore: before,
       revisionAfter: after,
     }),
@@ -134,6 +140,18 @@ function context(storage: ProjectStorage) {
 
 const openStore = (storage: ProjectStorage) => async () => ({ ...storage, close: async () => {} });
 
+/** A commitment: unlike a decision, it is not checked against the owner rules with another call. */
+const proposal = (turn: number) => ({
+  turn,
+  kind: "commitment",
+  subject: "parser/merge",
+  text: "Merge the parser.",
+  evidence: [],
+  anchors: [],
+  closesOn: [],
+  waitsOn: "",
+});
+
 function answer(byStage: Record<string, unknown>) {
   governed.mockImplementation(async (input) => {
     const value = byStage[input.call.stage];
@@ -152,6 +170,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
         schemaVersion: 1,
         entries: [
           {
+            turn: 0,
             kind: "result",
             subject: "parser/first",
             text: "Added the parser in its own commit.",
@@ -161,6 +180,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             waitsOn: "",
           },
           {
+            turn: 0,
             kind: "decision",
             subject: "parser/style",
             text: "Parsers return numbers.",
@@ -184,8 +204,9 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
     // The capture request carried the turn's own commit as evidence.
     const request = await governed.mock.calls[0]![0].request();
     expect(request).toMatchObject({
-      untrustedPrompt: "Add the parser.",
-      turnEvidence: { commits: [`commit:${after}`] },
+      turns: [
+        { untrustedPrompt: "Add the parser.", turnEvidence: { commits: [`commit:${after}`] } },
+      ],
     });
     const entries = (await readAgentMemory(storage, agentId)).entries;
     expect(entries.map((stored) => stored.entry.subject)).toEqual(["parser/first"]);
@@ -198,7 +219,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
         evidence: [{ kind: "commit", sha: after }],
       },
     });
-    expect((await listAgentMemoryTurns(root, now)).turns).toEqual([]);
+    expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
   });
 
   it("writes nothing for a turn that produced nothing", async () => {
@@ -221,6 +242,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
         schemaVersion: 1,
         entries: [
           {
+            turn: 0,
             kind: "commitment",
             subject: "parser/merge",
             text: "Merge the parser once Orin answers.",
@@ -255,14 +277,13 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
     expect(
       await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
     ).toMatchObject({ held: 1 });
-    expect((await listAgentMemoryTurns(root, now)).turns[0]?.held?.reason).toBe(
-      "provider_deferred",
-    );
+    expect((await listAgentMemoryTurns(root)).turns[0]?.held?.reason).toBe("provider_deferred");
     answer({
       agent_memory_capture: {
         schemaVersion: 1,
         entries: [
           {
+            turn: 0,
             kind: "decision",
             subject: "parser/style",
             text: "Parsers return numbers.",
@@ -282,9 +303,92 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
     expect(outcomes.map((outcome) => "abandoned" in outcome && outcome.abandoned)).toEqual([
       0, 0, 1,
     ]);
-    expect((await listAgentMemoryTurns(root, now)).turns).toEqual([]);
+    expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
     expect((await readAgentMemory(storage, null)).entries).toEqual([]);
   });
+
+  it("keeps proposals while the check is deferred, then checks them without proposing again", async () => {
+    const { root, storage, before, after } = await project();
+    await queueTurn(root, before, after, "I will merge the parser.");
+    const run = () => runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    // The host admits one call now and the next a share interval later (ADR-0675).
+    answer({
+      agent_memory_capture: { schemaVersion: 1, entries: [proposal(0)] },
+      agent_memory_cross_check: "deferred",
+    });
+    expect(await run()).toMatchObject({ captured: 0, held: 1, abandoned: 0 });
+    governed.mockClear();
+    answer({
+      agent_memory_cross_check: {
+        schemaVersion: 1,
+        verdicts: [{ index: 0, verdict: "agree", reasonIds: [] }],
+      },
+    });
+    expect(await run()).toMatchObject({ captured: 1, held: 0 });
+    expect(governed.mock.calls.map(([call]) => call.call.stage)).toEqual([
+      "agent_memory_cross_check",
+    ]);
+    expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
+  }, 30_000);
+
+  it("reads one agent's turns in one call, and gives each turn only its own entries", async () => {
+    const { root, storage, before, after } = await project();
+    const other = `agt_${"d".repeat(24)}`;
+    await queueTurn(root, before, after, "First.", { order: 1 });
+    await queueTurn(root, before, after, "Elsewhere.", { order: 2, agentId: other });
+    const second = await queueTurn(root, before, after, "Second.", { order: 3 });
+    const requests: unknown[] = [];
+    governed.mockImplementation(async (input) => {
+      const request = await input.request();
+      requests.push(request);
+      const mine = JSON.stringify(request).includes("Second.");
+      const value =
+        input.call.stage === "agent_memory_capture"
+          ? { schemaVersion: 1, entries: mine ? [proposal(1)] : [] }
+          : { schemaVersion: 1, verdicts: [{ index: 0, verdict: "agree", reasonIds: [] }] };
+      return { status: "assessed", provider: "claude", value, usage: null };
+    });
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({ captured: 1, held: 0 });
+    // Two turns of one agent share a call, the check reads the turn with a proposal, and the other
+    // agent's turn is never in the same call.
+    expect(requests).toMatchObject([
+      { turns: [{ untrustedReply: "First." }, { untrustedReply: "Second." }] },
+      { turns: [{ untrustedReply: "Second." }], proposed: [{ index: 0, turn: 0 }] },
+      { turns: [{ untrustedReply: "Elsewhere." }] },
+    ]);
+    expect(JSON.stringify(requests.slice(0, 2))).not.toContain("Elsewhere.");
+    const entries = (await readAgentMemory(storage, null)).entries;
+    expect(entries.map(({ entry }) => [entry.agentId, entry.source.workDigest])).toEqual([
+      [agentId, sha256(second)],
+    ]);
+    expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
+  }, 30_000);
+
+  it("reads a turn that makes its batch fail alone, so the others are not abandoned with it", async () => {
+    const { root, storage, before, after } = await project();
+    await queueTurn(root, before, after, "Breaks the answer.", { order: 1 });
+    for (let index = 2; index <= 4; index++)
+      await queueTurn(root, before, after, `Fine ${index}.`, { order: index });
+    governed.mockImplementation(async (input) =>
+      JSON.stringify(await input.request()).includes("Breaks the answer.")
+        ? { status: "failed" }
+        : {
+            status: "assessed",
+            provider: "claude",
+            value: { schemaVersion: 1, entries: [] },
+            usage: null,
+          },
+    );
+    const totals = { abandoned: 0 };
+    for (let cycle = 0; cycle < 4; cycle++) {
+      const result = await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+      if ("abandoned" in result) totals.abandoned += result.abandoned;
+    }
+    expect(totals).toEqual({ abandoned: 1 });
+    expect((await listAgentMemoryTurns(root)).turns).toEqual([]);
+  }, 30_000);
 
   it("captures nothing before the writer selects schema 21", async () => {
     const { storage } = await project();
