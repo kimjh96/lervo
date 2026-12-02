@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d7c876bfafac4a01e3eb1ba9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Event resume: an observation hook that fails, cannot take the file lock, or runs out of time leaves a marker read as an unknown session window, so an agent comment of that time never ends its own review wait."

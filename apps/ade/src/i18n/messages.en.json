@@ -255,6 +255,10 @@
     "defaultMessage": "{max, select, none {Retrying ({attempt}, {seconds} s)} other {Retrying ({attempt}/{max}, {seconds} s)}}",
     "description": "The working line while the provider waits 10 seconds or more before retrying a failed request, such as \"Retrying (4/10, 30 s)\". The wait is the provider's; it does not count down."
   },
+  "conversation.activity.retryingGroup": {
+    "defaultMessage": "Retrying",
+    "description": "The state of agents retrying a request, as the working line counts them, such as \"1 Retrying\"."
+  },
   "conversation.activity.thinking": {
     "defaultMessage": "Thinking",
     "description": "The working line while the agent thinks, as the provider reports a thinking block."
@@ -270,6 +274,10 @@
   "conversation.activity.writing": {
     "defaultMessage": "Writing a reply",
     "description": "The working line while the agent streams a reply."
+  },
+  "conversation.activity.writingGroup": {
+    "defaultMessage": "Writing",
+    "description": "The state of agents streaming a reply, as the working line counts them, such as \"2 Writing\"."
   },
   "conversation.files.detail": {
     "defaultMessage": "{folder}{kind, select, none {} other { · {kind}}}",
@@ -412,8 +420,12 @@
     "description": "Where the conversation will appear, while the session host attaches and loads its newest page, or starts the session again."
   },
   "conversation.paused": {
-    "defaultMessage": "Agents paused at {limit} turns in 10 minutes · Reply to start again",
-    "description": "In the working line's row while no work runs: the conversation's agents reached the exchange budget and send each other nothing until the owner replies."
+    "defaultMessage": "Agents stopped · Reply to start again",
+    "description": "In the working line's row while no work runs, from a core that names no one to decide: the conversation's agents stopped in a loop and send each other nothing until the owner replies."
+  },
+  "conversation.pausedLoop": {
+    "defaultMessage": "Agents stopped in a loop · {decider} decides, or reply to resume",
+    "description": "In the working line's row while no work runs: the conversation's agents went turns without progress, so Lervo holds their messages until the owner replies or {decider}, the agent that got the loop's summary (the product owner, or the lead), resumes the exchange."
   },
   "conversation.peer.from": {
     "defaultMessage": "From {name}",
@@ -703,6 +715,82 @@
     "defaultMessage": "{name} · {activity}",
     "description": "One working agent on the working line of a conversation with several agents, such as Arin · Thinking."
   },
+  "conversation.working.more": {
+    "defaultMessage": "{shown}, and {more} more",
+    "description": "The working line past three working agents: the first two, such as \"Kian · Read is running, Haru · Thinking\", and how many more agents work."
+  },
+  "conversation.working.needsYou": {
+    "defaultMessage": "Needs you",
+    "description": "On the working line, an agent that waits on the owner's answer, as its amber ring in the sidebar says."
+  },
+  "conversation.working.comma": {
+    "defaultMessage": ",",
+    "description": "The comma after each named agent on the working line but the last."
+  },
+  "conversation.working.group": {
+    "defaultMessage": "{count} {state}",
+    "description": "How many of the agents folded into the working line's chip are in one state, such as \"2 Writing\"; {count} shows stronger."
+  },
+  "conversation.working.other": {
+    "defaultMessage": "{count} other",
+    "description": "How many of the folded agents are in the states the narrow working line leaves out."
+  },
+  "conversation.working.chipCount": {
+    "defaultMessage": "{count}",
+    "description": "The chip that holds the agents the working line does not name: how many, before their states."
+  },
+  "conversation.working.chipMore": {
+    "defaultMessage": "{count} more",
+    "description": "The chip that holds the agents the working line does not name, when the line is too narrow to count their states."
+  },
+  "conversation.working.open": {
+    "defaultMessage": "{shown}{needs, plural, =0 {} other {, # needs you}}, show every agent",
+    "description": "Accessible name of the working line's chip, which opens the list of every agent; {shown} is its visible words, such as \"6\" or \"6 more\", and {needs} is how many in it wait on the owner."
+  },
+  "conversation.working.announce": {
+    "defaultMessage": "Working: {names}",
+    "description": "Read aloud by assistive technology when who is on the working line changes, never at each new activity; {names} lists them in a fixed order, such as \"Juno, Orin · Needs you, Yuna\"."
+  },
+  "conversation.working.listHeading": {
+    "defaultMessage": "{working, plural, one {# working} other {# working}}{needs, plural, =0 {} other { · # needs you}}",
+    "description": "The heading of the opened list of agents on the working line: how many work, and how many wait on the owner."
+  },
+  "conversation.working.elapsed": {
+    "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
+    "description": "How long an agent's turn has run, in the opened list of agents on the working line, to the minute: <1m, 12m, or 1h 5m."
+  },
+  "conversation.background.line": {
+    "defaultMessage": "{names} · In background: {kinds}",
+    "description": "The quiet part of the working line while work an agent left runs on after its turn, such as \"Haru In background: 1 command, 1 subagent\". It reads as a button that opens the list of that work."
+  },
+  "conversation.background.lineShort": {
+    "defaultMessage": "{names} · In background",
+    "description": "The quiet background part of a working line too narrow for the kinds of work, such as \"Haru, Iris In background\"."
+  },
+  "conversation.background.count": {
+    "defaultMessage": "{count} in background",
+    "description": "The quiet background part of a narrow working line: how many agents have work in the background, such as \"2 in background\"."
+  },
+  "conversation.background.kind": {
+    "defaultMessage": "{kind, select, command {{count, plural, one {# command} other {# commands}}} subagent {{count, plural, one {# subagent} other {# subagents}}} monitor {{count, plural, one {# monitor} other {# monitors}}} other {{count, plural, one {# other task} other {# other tasks}}}}",
+    "description": "How many background tasks of one kind run, such as \"1 command\" or \"2 subagents\"."
+  },
+  "conversation.background.kindName": {
+    "defaultMessage": "{kind, select, command {Command} subagent {Subagent} monitor {Monitor} other {Other}}",
+    "description": "The kind of one background task in the opened list."
+  },
+  "conversation.background.unconfirmed": {
+    "defaultMessage": "May have ended",
+    "description": "Under an agent in the opened background list when output was lost since its provider last reported its work, so some of it may already have ended."
+  },
+  "conversation.background.elapsed": {
+    "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
+    "description": "How long one background task has run, in the opened list, to the minute: <1m, 12m, or 1h 5m."
+  },
+  "conversation.background.separator": {
+    "defaultMessage": "·",
+    "description": "The dot between the turns on the working line and the work left in the background."
+  },
   "images.viewer.close": {
     "defaultMessage": "Close",
     "description": "The accessible name of the button that closes the full-size image view; Escape does the same."
@@ -807,6 +895,10 @@
     "defaultMessage": "Changed an agent's image",
     "description": "What Lervo did when the agent ran `lervo agent mark`, as a quiet line in the conversation."
   },
+  "lervo.command.agent.memory.promote": {
+    "defaultMessage": "Queued an agent's memory to become an owner rule",
+    "description": "What Lervo did when someone ran `lervo agent memory promote`, as a quiet line in the conversation."
+  },
   "lervo.command.agent.memory.recall": {
     "defaultMessage": "Recalled from an agent's memory",
     "description": "What Lervo did when the agent ran `lervo agent memory recall`, as a quiet line in the conversation."
@@ -814,6 +906,10 @@
   "lervo.command.agent.memory.record": {
     "defaultMessage": "Recorded to an agent's memory",
     "description": "What Lervo did when the agent ran `lervo agent memory record`, as a quiet line in the conversation."
+  },
+  "lervo.command.agent.memory.retire": {
+    "defaultMessage": "Retired an entry of an agent's memory",
+    "description": "What Lervo did when someone ran `lervo agent memory retire`, as a quiet line in the conversation."
   },
   "lervo.command.agent.memory.show": {
     "defaultMessage": "Read an agent's memory",
@@ -1038,6 +1134,10 @@
   "lervo.command.knowledge.gate": {
     "defaultMessage": "Checked the owner's rules before a commit or push",
     "description": "What Lervo did when its Git hook ran `lervo knowledge gate` before a commit or push, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.proposal": {
+    "defaultMessage": "Worked on a stored document proposal",
+    "description": "What Lervo did when the agent ran `lervo knowledge proposal` to list, apply, or decline a stored document proposal, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.query": {
     "defaultMessage": "{hasSubject, select, yes {Searched for “{subject}”} other {Searched the repository's knowledge}}",
@@ -1643,6 +1743,14 @@
     "defaultMessage": "Lervo could not deliver a mention ({code}).",
     "description": "A room line: a mention could not reach the mentioned agent; {code} is the core's code."
   },
+  "room.exchangeHeld": {
+    "defaultMessage": "{waiting, plural, one {# message} other {# messages}} waiting{reason, select, window { · held at the exchange budget, sent when it frees up} loop { · held until the loop resumes} depth { · held until the loop resumes} other {}}",
+    "description": "A room line: Lervo held an agent-to-agent message instead of sending it. {waiting} counts the messages held in the conversation; {reason} is window (the exchange budget for 10 minutes is used, and they go out once it frees up), or loop or depth (a stopped loop holds them until it resumes)."
+  },
+  "room.exchangeResumed": {
+    "defaultMessage": "{released, plural, =0 {{by} resumed the exchange} one {{by} resumed the exchange · # message released} other {{by} resumed the exchange · # messages released}}",
+    "description": "A room line: a stopped loop resumed. {by} is the agent that resumed it, or Owner for the owner's turn; {released} counts the held messages Lervo sent."
+  },
   "room.conversationStarted": {
     "defaultMessage": "{agent} started <link>{title}</link>",
     "description": "A room line: an agent started a conversation of its own for work that belongs apart; the title opens it."
@@ -1660,8 +1768,8 @@
     "description": "A room line: an agent joined the conversation because another agent mentioned it."
   },
   "room.paused": {
-    "defaultMessage": "Agents paused at {limit} turns in 10 minutes. The agent that started the exchange summarizes it; reply to start again.",
-    "description": "A room line: agent-to-agent mentions reached the exchange budget."
+    "defaultMessage": "{reason, select, loop {Loop stopped: {agents} went {turns, plural, one {# turn} other {# turns}} without progress · {waiting, plural, one {# message} other {# messages}} waiting · {decider} decides} depth {Loop stopped: {agents} reached a chain of {limit, plural, one {# turn} other {# turns}} · {waiting, plural, one {# message} other {# messages}} waiting · {decider} decides} other {Agents stopped after {turns, plural, one {# turn} other {# turns}} · Reply to start again}}",
+    "description": "A room line: agents mentioned each other in a loop, so Lervo stopped the loop's messages and held them. {reason} is loop (turns without a commit, push, pull request, commitment, or plan change) or depth (a mention chain too long); {agents} names the looping agents; {waiting} counts the messages held; {decider} got the loop's summary and decides whether it resumes. The other branch is a core that sends only {turns}."
   },
   "room.rejoinFailed": {
     "defaultMessage": "Lervo could not reopen an agent's session here ({code}).",
@@ -1670,6 +1778,10 @@
   "room.resumeUnavailable": {
     "defaultMessage": "{agent} has no session here to resume. Mention {agent} to start again.",
     "description": "A room line: when the conversation opened, a joined agent had no session left to resume here, such as after its worktree was removed; a turn that mentions it starts it again. {agent} is the agent's name."
+  },
+  "room.workHeld": {
+    "defaultMessage": "{reason, select, loop {Work for <link>{title}</link> is held because these conversations keep answering each other. It goes out by itself, not before {time}.} other {Work for <link>{title}</link> is held because {agent} sent a lot this hour. It goes out by itself, not before {time}.}}",
+    "description": "A room line: an agent sent work to another conversation and Lervo holds it. Nothing is lost. {reason} is loop (two conversations of one agent keep answering each other) or hour (the hourly limit); {time} is the earliest time it goes out; the title opens the other conversation."
   },
   "room.workSent": {
     "defaultMessage": "{relation, select, sub {Sent work to the sub-conversation <link>{title}</link>} parent {Sent work to the parent conversation <link>{title}</link>} other {{agent} sent work to <link>{title}</link>}}",
@@ -2070,6 +2182,14 @@
   "agents.working": {
     "defaultMessage": "{count, plural, one {{names} is working} other {{names} are working}}",
     "description": "Accessible name of the working agents' marks at the end of a conversation's row; names lists them, count is how many."
+  },
+  "agents.inBackground": {
+    "defaultMessage": "{count, plural, one {{names} has work in the background} other {{names} have work in the background}}",
+    "description": "Accessible name of the marks at the end of a conversation's row when no turn runs but work the agents left still runs in the background; names lists them, count is how many."
+  },
+  "agents.status.inBackground": {
+    "defaultMessage": "In background",
+    "description": "Status text for assistive technology on an agent's mark in the sidebar: its turn ended, but a command, subagent, or monitor it started still runs."
   },
   "lervo.command.workspace.done": {
     "defaultMessage": "Finished this sub-conversation",

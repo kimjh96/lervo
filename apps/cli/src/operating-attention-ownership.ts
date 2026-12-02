@@ -4,6 +4,11 @@ import type {
 } from "@lervo/application-contract";
 
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
+import { documentFreshnessStep } from "./document-freshness-attention.js";
+import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
+import { knowledgePublicationStep } from "./knowledge-publication-step.js";
+import { roomSendsStep } from "./room-sends-attention.js";
+import { exchangeHeldStep } from "./room-exchange-attention.js";
 
 const ATTENTION = "lervo application attention --json";
 
@@ -51,20 +56,17 @@ export function attributeOperatingAttention(
       break;
     // ADR-0561: freshness never waits for the owner; held work is Lervo debt with backoff.
     case "document_freshness_candidate":
-      actor = "resident freshness cycle";
-      waitingSince = item.createdAt ?? null;
-      recommendation = "Retry the cross-check and apply what it agrees";
-      inspectCommand = `lervo knowledge freshness review ${item.candidateId}`;
+    case "document_freshness_blocked":
+      ({ actor, waitingSince, recommendation, inspectCommand } = documentFreshnessStep(item));
       break;
     case "document_freshness_applied":
       actor = "resident freshness cycle";
       inspectCommand = "lervo knowledge freshness status";
       break;
-    case "document_freshness_blocked":
-      actor = "resident freshness cycle";
-      waitingSince = item.since;
-      recommendation = `Retry with backoff at ${item.retryAt}`;
-      inspectCommand = "lervo knowledge freshness status";
+    // Lervo ADE rooms, "Bounds": held messages go out as the window slides or a decider resumes
+    // the loop; none waits on the owner.
+    case "room_exchange_held":
+      ({ actor, waitingSince, recommendation } = exchangeHeldStep(item));
       break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
@@ -90,6 +92,10 @@ export function attributeOperatingAttention(
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
+      break;
+    case "knowledge_proposal_aged":
+    case "knowledge_proposal_unchecked":
+      ({ actor, waitingSince, recommendation, inspectCommand } = knowledgeProposalStep(item));
       break;
     // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
     case "git_hook_skipped_user_owned":
@@ -124,20 +130,19 @@ export function attributeOperatingAttention(
       break;
     }
     case "knowledge_publication":
-      actor = "knowledge publisher";
-      waitingSince = item.firstObservedAt;
-      inspectCommand = "lervo knowledge convergence owner status";
-      // A forge failure classed `auth` needs the owner's gh login; Lervo cannot repair credentials.
-      if (/^gh \S+ exit \S+ auth$/u.test(item.detail ?? "")) {
-        consequence = "credentials";
-        recommendation = "Log gh in with an account that can push and merge this repository";
-      }
+      ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
+        knowledgePublicationStep(item, recommendation));
       break;
     // ADR-0561: the coordinator backs up the losing side and prefers the configured one itself.
     case "repository_replica_divergence":
       actor = "replica coordinator";
       waitingSince = item.openedAt;
       recommendation = "Save the losing side to a backup branch and apply the configured side";
+      break;
+    case "room_sends_held":
+    case "room_send_undeliverable":
+    case "room_sends_unreadable":
+      ({ actor, consequence, waitingSince, recommendation } = roomSendsStep(item));
       break;
     // The resident retries a knowledge lifecycle issue within its delegation: the defaults hold.
     case "knowledge_lifecycle":

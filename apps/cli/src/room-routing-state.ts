@@ -4,6 +4,16 @@
 // It holds identifiers, names, depths, and times only, never message text. Every change is a
 // small operation, so two resident processes that overlap during a CLI upgrade never overwrite
 // each other's state.
+import {
+  applyExchangeChange,
+  type ExchangeChange,
+  type CountedMention,
+  type ExchangeCounted,
+  type ExchangeDebt,
+  type ExchangeStop,
+  type HeldKind,
+  type HoldReason,
+} from "./room-exchange-state.js";
 import type { HandOffOrigin } from "./room-handoffs.js";
 import type { RoomMention } from "./room-ledger.js";
 
@@ -50,21 +60,50 @@ export interface PendingDelivery {
    */
   readonly members?: readonly string[];
   /**
-   * The busy session that holds this delivery for its next turn. Its text is in the holding
-   * process's memory alone, so a process that starts and finds it says the message was lost.
+   * Held for its recipient: its session's turn runs, the exchange's window was full, or its
+   * loop stopped. Its text is in the holding process's memory alone; a process that starts reads
+   * it back from the sender's transcript, or says that it could not.
    */
   readonly heldFor?: HeldFor;
+  /** Lervo's turn for an event the agent waited on (ADR-0696), which starts its chain again. */
+  readonly wake?: true;
+  /** For a batch: the merged mentions it counts, which close with it. */
+  readonly countedMentions?: readonly CountedMention[];
   readonly atMs: number;
 }
 
-/** Where a held delivery waits: the session, its conversation and agent, and who holds it. */
+/**
+ * Where a held delivery waits and why: the recipient's session (none when it joins), its
+ * conversation and agent, who holds the text, and what rebuilds the turn after a restart.
+ */
 export interface HeldFor {
-  readonly sessionId: string;
+  readonly sessionId: string | null;
   readonly workspaceId: string;
   readonly agentId: string;
   /** The resident process that holds the text, as `<pid>:<instance>`. */
   readonly holder: string;
+  /** Why it waits; absent in files from before reasons, where it is `busy`. */
+  readonly reason?: HoldReason;
+  /** A digest of the sender's message alone, which finds it in the sender's transcript. */
+  readonly digest?: string;
+  readonly fromAgentId?: string;
+  /** The sender's role name, which the rebuilt turn's first line shows. */
+  readonly fromRole?: string;
+  /** The sender's session, whose transcript holds the message. */
+  readonly fromSessionId?: string;
+  readonly kind?: HeldKind;
+  /** The stopped loop that holds it, which only that loop's decision releases. */
+  readonly loopId?: string;
+  /**
+   * For Lervo's line held in place of a message no transcript gave back: that message's sender
+   * and when it was held, from which the same line is made again after another restart.
+   */
+  readonly lostFrom?: string;
+  readonly lostAtMs?: number;
 }
+
+/** Why a held delivery waits, `busy` for an entry from before reasons. */
+export const reasonOf = (held: HeldFor): HoldReason => held.reason ?? "busy";
 
 /** The most deliveries held at once across sessions; each is exempt from the pending limit. */
 export const ROUTING_HELD_LIMIT = 128;
@@ -127,6 +166,12 @@ export interface RoutingState {
    * day is still reached in the session it worked in.
    */
   readonly worked: readonly WorkedSession[];
+  /** Each recipient's oldest held messages, counted at the exchange queue's bound. */
+  readonly counted: readonly ExchangeCounted[];
+  /** Conversations whose loop stopped, until the owner's turn or a decider resumes it. */
+  readonly stopped: readonly ExchangeStop[];
+  /** Loops their own lead resumed with no product owner hired, kept as Lervo debt for a day. */
+  readonly debts: readonly ExchangeDebt[];
 }
 
 export const EMPTY_ROUTING_STATE: RoutingState = {
@@ -135,10 +180,14 @@ export const EMPTY_ROUTING_STATE: RoutingState = {
   receipts: [],
   answered: [],
   worked: [],
+  counted: [],
+  stopped: [],
+  debts: [],
 };
 
 /** One change to the state, small enough to apply again to a newer copy of it. */
 export type RoutingChange =
+  | ExchangeChange
   | { readonly kind: "owe"; readonly owed: OwedAnswer }
   | {
       readonly kind: "settle";
@@ -184,9 +233,45 @@ export type RoutingChange =
 
 export const newest = <T>(items: readonly T[], limit: number): T[] => items.slice(-limit);
 
+/**
+ * The pending deliveries within their bounds: the held ones and the rest, kept apart so a burst
+ * of others never evicts a held one. The holder merges held ones into a count before this bound.
+ */
+export function boundedDeliveries(deliveries: readonly PendingDelivery[]): PendingDelivery[] {
+  const held = deliveries.filter((delivery) => delivery.heldFor !== undefined);
+  const rest = deliveries.filter((delivery) => delivery.heldFor === undefined);
+  return [...newest(held, ROUTING_HELD_LIMIT), ...newest(rest, ROUTING_DELIVERY_LIMIT)];
+}
+
 /** `state` after `change`. Applying a change twice leaves what applying it once leaves. */
 export function applyRoutingChange(state: RoutingState, change: RoutingChange): RoutingState {
   switch (change.kind) {
+    case "held_counted": {
+      const merged = new Set(change.deliveryIds);
+      return applyExchangeChange(
+        {
+          ...state,
+          deliveries: state.deliveries.filter((delivery) => !merged.has(delivery.deliveryId)),
+        },
+        change,
+      );
+    }
+    case "held_batched": {
+      const batched = new Set(change.deliveryIds);
+      return {
+        ...state,
+        deliveries: state.deliveries.map((delivery) => {
+          if (!batched.has(delivery.deliveryId) || delivery.heldFor === undefined) return delivery;
+          const { heldFor: _held, ...member } = delivery;
+          return member;
+        }),
+      };
+    }
+    case "held_uncounted":
+    case "exchange_stopped":
+    case "exchange_debt":
+    case "exchange_resumed":
+      return applyExchangeChange(state, change);
     case "owe": {
       const { workspaceId, agentId, waiting } = change.owed;
       const others = state.owed.filter(
@@ -228,15 +313,7 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
         (delivery) => delivery.deliveryId !== change.delivery.deliveryId,
       );
       // A held delivery waits up to the hold limit; a burst of others never evicts it.
-      const held = others.filter((delivery) => delivery.heldFor !== undefined);
-      const rest = others.filter((delivery) => delivery.heldFor === undefined);
-      return {
-        ...state,
-        deliveries: [
-          ...newest(held, ROUTING_HELD_LIMIT),
-          ...newest([...rest, change.delivery], ROUTING_DELIVERY_LIMIT),
-        ],
-      };
+      return { ...state, deliveries: boundedDeliveries([...others, change.delivery]) };
     }
     case "held":
       return {

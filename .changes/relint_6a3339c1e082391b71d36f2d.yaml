@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6a3339c1e082391b71d36f2d"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Event resume: when a pull request a commitment waits on merges, closes, finishes CI, or gets a review, or a release tag is pushed, the holder's session takes it as its next turn, learned from Lervo sessions' own gh calls and a once-a-minute forge poll while a forge wait is open."

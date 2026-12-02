@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-11-29
+Amended by: [ADR-0697](0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md) (the backstops hold instead of pausing, and depth resets on an event wake or a resume)
 Amends: [ADR-0661](0661-let-every-member-of-a-conversation-work-in-it-from-its-own-worktree.md) (sessions from before it), [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md) (the exchange budget and depth), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) "Routing" and "What each session knows"
 
 ## Context

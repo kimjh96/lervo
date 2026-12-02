@@ -7,6 +7,8 @@ import {
   recordPrecedingAgentTurn,
 } from "@lervo/repository-knowledge-runtime";
 
+import { isDeliveredTurn } from "./room-envelope.js";
+import { lookUpSessionAgent } from "./session-agent.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 
 /**
@@ -30,12 +32,20 @@ export async function queueTerminalOwnerTurn(input: {
     providerSessionId: input.providerSessionId,
     now: input.now,
   });
+  // ADR-0693: a turn typed into an agent's own session is addressed to that agent, whose reply
+  // preceded it; a correction of its own work can then become its memory rather than a rule. A
+  // turn another agent or Lervo delivered, as an envelope or the paused-exchange summary, is never
+  // the owner's, so it is never addressed to the agent as the owner's feedback.
+  const agent = isDeliveredTurn(input.prompt)
+    ? null
+    : await lookUpSessionAgent(input.provider, input.providerSessionId).catch(() => null);
   const result = await enqueueInstructionCapture({
     repositoryRoot: input.root,
     source: "terminal_prompt",
     provider: input.provider,
     ownerTurn: input.prompt,
     precedingAgentTurn,
+    addressedAgentId: agent?.status === "agent" ? agent.agent.agentId : null,
     now: input.now,
   });
   // ADR-0606: the queue appends no event, so the resident is asked to look at it.

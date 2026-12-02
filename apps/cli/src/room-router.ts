@@ -5,22 +5,21 @@ import type { ConversationNote } from "./conversation-notes.js";
 import { SessionActivity } from "./room-activity.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { readEnvelope } from "./room-envelope.js";
+import { isDeliveredTurn } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
-import { RoomExchange, type Routed } from "./room-exchange.js";
-import { type HandOff, handOffOutput, sendHandOffs, startHandOffs } from "./room-handoffs.js";
+import { type ExchangePorts, RoomExchange, type Routed } from "./room-exchange.js";
+import { handOffOutput, startHandOffs } from "./room-handoffs.js";
 import { LateTurns } from "./room-late-turns.js";
 import { RoomLedger } from "./room-ledger.js";
 import { OwnerTurns } from "./room-owner-turns.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore } from "./room-routing-store.js";
 import { NOTHING, TurnClosing } from "./room-turn-closing.js";
-import type { PendingSend } from "./room-sends.js";
+import { SendRouting } from "./room-send-routing.js";
 import type { PendingStart } from "./room-starts.js";
 import { endTurn, followTurn, resumedTurn, type SessionTurn } from "./room-turn.js";
 import type { CheckWaitedAnchors } from "./room-waited-batch.js";
 import { WaitedTurns } from "./room-waited-turns.js";
-import type { TeamAgent } from "./workspace-participants.js";
 
 export type { RoomContext, RoomDelivery } from "./room-delivery.js";
 export {
@@ -51,6 +50,8 @@ export class RoomRouter {
   private readonly closings: TurnClosing;
   /** What a busy session's turn holds back, given to it as one turn when that turn ends. */
   private readonly waited: WaitedTurns;
+  /** What sent work asks of the room (ADR-0698). */
+  readonly sentWork: SendRouting;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -61,6 +62,8 @@ export class RoomRouter {
     note: (note: ConversationNote) => void = () => undefined,
     /** Keeps what routing must not lose when the process ends; in memory alone by default. */
     private readonly routing: RoomRoutingStore = new RoomRoutingStore(now),
+    /** Where loop detection reads the evidence of progress, and how held text is read back. */
+    ports: ExchangePorts = {},
   ) {
     this.ledger = new RoomLedger(now, record, note);
     this.activity = new SessionActivity(now);
@@ -73,7 +76,9 @@ export class RoomRouter {
       (code, parameters) => this.notice(code, parameters),
       (workspaceId, agentId, sessions) => this.working(workspaceId, agentId, sessions),
     );
+    this.exchange.observeWith(ports);
     this.closings = new TurnClosing(routing, this.exchange, this.ledger, this.late, this.turns);
+    this.sentWork = new SendRouting(this.contexts, this.activity, routing, this);
     this.waited = new WaitedTurns(now, newId, routing, this.activity, this.exchange, this.closings);
   }
 
@@ -82,17 +87,14 @@ export class RoomRouter {
     this.waited.checkAnchorsWith(check);
   }
 
-  /**
-   * The batches of busy sessions that wrote nothing for the hold limit, as after a turn end this
-   * process never saw; they ride the next decoder answer, as recovered deliveries do.
-   */
+  /** Batches due: a busy session's past the hold limit, and what the exchange held that may go. */
   releaseDue(): Promise<RoomDelivery[]> {
     return this.waited.due();
   }
 
-  /** Lervo's line for each held delivery a process that ended took with it. */
-  lostHeld(): RoomDelivery[] {
-    return this.waited.lost();
+  /** Takes up what a process that ended held, its text read back or Lervo's line in its place. */
+  restoreHeld(): Promise<void> {
+    return this.waited.restore();
   }
 
   /** Records what the core loaded about a session's conversation. */
@@ -121,26 +123,10 @@ export class RoomRouter {
    * (Lervo ADE rooms, "How an agent starts a conversation"), and the line each adds here.
    */
   starts(sessionId: string, starts: readonly PendingStart[]): Routed {
-    return this.handOut(sessionId, (self, workspaceId) =>
-      startHandOffs(self, workspaceId, starts, this.newId),
-    );
-  }
-
-  /** The deliveries of the work a session's agent sent to teammates' conversations (ADR-0657). */
-  sends(sessionId: string, sends: readonly PendingSend[]): Routed {
-    return this.handOut(sessionId, (self, workspaceId) =>
-      sendHandOffs(self, workspaceId, sends, this.newId),
-    );
-  }
-
-  private handOut(
-    sessionId: string,
-    handOffs: (self: TeamAgent, workspaceId: string) => HandOff[],
-  ): Routed {
     const context = this.contexts.get(sessionId);
     const self = context?.team.find((agent) => agent.agentId === context.agentId);
     if (context === undefined || self === undefined) return NOTHING();
-    const made = handOffs(self, context.workspaceId);
+    const made = startHandOffs(self, context.workspaceId, starts, this.newId);
     for (const handOff of made)
       this.routing.made({
         deliveryId: handOff.delivery.deliveryId,
@@ -216,6 +202,7 @@ export class RoomRouter {
       streaming: running?.streaming ?? null,
       receipt,
       ...(delivery?.progress === true ? { progress: true as const } : {}),
+      ...(delivery?.wake === true ? { wake: true as const } : {}),
       ...(started === undefined ? {} : { delivery: started }),
       ...(members === undefined ? {} : { members }),
       ...(senders === undefined ? {} : { senders }),
@@ -229,7 +216,7 @@ export class RoomRouter {
       if (event.kind !== "item" || event.content.kind !== "user_message") return [event];
       // A delivered turn a decoder took for the owner's is another agent's, never checked here.
       // The owner's turn is kept by its session too: whose that is may not be loaded yet.
-      if (owned && readEnvelope(event.content.text) === null) {
+      if (owned && !isDeliveredTurn(event.content.text)) {
         this.ownerTurns.wrote(sessionId, event.content.text, context);
         this.turns.get(sessionId)?.owner?.push(event.content.text);
       }
@@ -314,10 +301,11 @@ export class RoomRouter {
       routed.deliveries.push(...this.unchecked(context, owner, ended?.text ?? null));
       if (ended === null) continue;
       const unseen = this.waited.unseen(sessionId);
-      const finished = this.closings.settle(
-        context,
-        unseen.size === 0 ? ended : { ...ended, unseen },
-      );
+      const finished = this.closings.settle(context, {
+        ...ended,
+        sessionId,
+        ...(unseen.size === 0 ? {} : { unseen }),
+      });
       if (finished instanceof Promise) routed.later.push(finished);
       else {
         routed.events.push(...finished.events);
@@ -336,7 +324,7 @@ export class RoomRouter {
   ownerWrote(sessionId: string, events: readonly HostedDecodedEvent[]): void {
     for (const event of events)
       if (event.kind === "item" && event.content.kind === "user_message")
-        if (readEnvelope(event.content.text) === null)
+        if (!isDeliveredTurn(event.content.text))
           this.ownerTurns.wrote(sessionId, event.content.text, this.contexts.get(sessionId));
   }
 
@@ -367,7 +355,7 @@ export class RoomRouter {
       deliveries: [...owner, ...routed.deliveries],
     });
     if (late.ended === null) return withOwner(NOTHING());
-    const settled = this.closings.settle(context, late.ended);
+    const settled = this.closings.settle(context, { ...late.ended, sessionId });
     return settled instanceof Promise ? settled.then(withOwner) : withOwner(settled);
   }
 

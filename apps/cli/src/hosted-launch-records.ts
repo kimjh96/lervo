@@ -8,10 +8,10 @@ import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 import { noteHostedLaunchEvictions } from "./hosted-launch-evictions.js";
 import { retainRecords } from "./hosted-launch-retention.js";
 import { isSweptMark, type SweptMark } from "./swept-mark.js";
-
-export type { HostedWorkspaceBase };
 import { withPrivateFileLock } from "./private-file-lock.js";
 import type { HostedWorkspaceBase } from "./workspace-base.js";
+
+export type { HostedWorkspaceBase };
 
 /**
  * Records kept per host; `retainRecords` chooses which. Lervo 0.73.0 and earlier keep the newest

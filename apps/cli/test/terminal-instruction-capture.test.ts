@@ -138,24 +138,27 @@ describe("terminal owner-turn capture (ADR-0467)", () => {
   it("queues within the ADR-0451 hook budget without any provider call", async () => {
     const root = await repository();
     const durations: number[] = [];
-    for (let index = 0; index < 20; index += 1) {
+    // The bound is on the 95th percentile. With 100 turns, up to five may stall on a busy runner;
+    // with 20 turns the 20th in order is the maximum, so one stall failed the test.
+    const turns = 100;
+    for (let index = 0; index < turns; index += 1) {
       const started = performance.now();
-      expect(
-        await queueTerminalOwnerTurn({
-          root,
-          provider: "codex",
-          providerSessionId: "latency-session",
-          prompt: `Owner turn ${index}: keep both hosts available.`,
-          workspaceBinding: null,
-          now: new Date(),
-        }),
-      ).toBe(true);
+      const queued = await queueTerminalOwnerTurn({
+        root,
+        provider: "codex",
+        providerSessionId: "latency-session",
+        prompt: `Owner turn ${index}: keep both hosts available.`,
+        workspaceBinding: null,
+        now: new Date(),
+      });
       durations.push(performance.now() - started);
+      expect(queued).toBe(true);
     }
     durations.sort((left, right) => left - right);
-    expect(durations[Math.floor(durations.length * 0.95)]!).toBeLessThan(200);
-    expect(await listQueuedInstructionCaptures(root)).toHaveLength(20);
-  });
+    expect(durations[Math.ceil(turns * 0.95) - 1]!).toBeLessThan(200);
+    // The queue holds 32 turns, so the later turns also pay for evicting the oldest.
+    expect(await listQueuedInstructionCaptures(root)).toHaveLength(32);
+  }, 30_000);
 
   it("does not capture prompts in assignment workspaces, which come from Lervo, not the owner", async () => {
     const root = await repository();

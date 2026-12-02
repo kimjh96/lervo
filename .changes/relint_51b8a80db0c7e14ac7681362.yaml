@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_51b8a80db0c7e14ac7681362"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Hold an agent session's commit, push, merge, and claim until it acknowledges changed owner rules, tell the change at its next tool call, and install fail-open Lervo Git hooks that leave a user's own hook untouched."

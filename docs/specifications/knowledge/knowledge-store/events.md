@@ -7,7 +7,7 @@ These are the events of [the knowledge store](../knowledge-store.md) for [ADR-06
 
 Schema 19 is frozen as shipped in 0.76.0; knowledge store changes after it are schema 20. The store writes only at schema 20, which adds no event type, so a reader that announces 20 admits every field below and a 0.76.0 reader blocks activating that writer. A 0.76.0 record of schema 19 still reads: it lacks the fields marked "from schema 20". Envelope conditions keep those fields and the `rule_profile` item kind out of 19 and require `adapter` and `decision` from 20, so 19 accepts exactly what 0.76.0 writes.
 
-Schema 20 is frozen as shipped in 0.77.0; agent memory ([ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md)) is schema 21, which adds no knowledge store event type. It adds the `agent_memory` item kind, the memory fields marked "from schema 21", and the `recall` trigger. From 21 an item kind is read by pattern (`^[a-z][a-z0-9_]{0,47}$`), not from a closed set: an item of a kind a later release adds folds as an opaque item, kept in the manifest digest and never delivered or listed. A writer publishes only the kinds its release knows and refuses any other as `request_invalid`. Envelope conditions keep the memory fields and any kind outside schema 20's set out of 19 and 20. The event types schema 21 does add, for [ADR-0696](https://github.com/kimjh96/lervo/pull/886), are [commitment events](commitment-events.md).
+Schema 20 is frozen as shipped in 0.77.0; agent memory ([ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md)) is schema 21. It adds one knowledge store event type, `knowledge.memory.effect_recorded`, and the `agent_memory` item kind, the memory fields marked "from schema 21", and the `recall` trigger. From 21 an item kind is read by pattern (`^[a-z][a-z0-9_]{0,47}$`), not from a closed set: an item of a kind a later release adds folds as an opaque item, kept in the manifest digest and never delivered or listed. A writer publishes only the kinds its release knows and refuses any other as `request_invalid`. Envelope conditions keep the memory fields and any kind outside schema 20's set out of 19 and 20. The event types schema 21 does add, for [ADR-0696](https://github.com/kimjh96/lervo/pull/886), are [commitment events](commitment-events.md).
 
 Privacy for every event: events carry IDs, hashes, counts, and enumerated reasons only. A provider session, a turn, a checkout, and a document path appear only as their sha256 (`sessionDigest`, `turnDigest`, `checkoutDigest`, `documentPathDigest`). Rule text, skill text, prompt text, command text, and author names or emails never enter an event. Content stays in CAS.
 
@@ -101,6 +101,16 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 - **Required fields:** `projectId`, `proposalId`, `documentPathDigest`, `kind` (`freshness`, `normalization`, or `canonicalization`, which needs schema 21), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionDigest` for `offered`, `applied`, and `declined`, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
 - **Failure meaning:** none. `aged` also raises `knowledge_proposal_aged` attention.
+- **Recording:** `kind` is the latest writer the proposal holds. `offered` is recorded once per session and proposal content, and `aged` once per proposal content. `applied` and `declined` are recorded in the version that removes the proposal item. `sessionDigest` is the digest of the provider and its session ID: for `applied`, the session whose gate observed the commit. A proposal check that cannot finish records no event, because it may be the store that does not read. It raises `knowledge_proposal_unchecked` attention instead ([delivery](delivery.md#the-offer)).
+- **Privacy:** the document path appears only as its digest, and the session only as its digest. No document text is in the event.
+
+## Agent memory
+
+### `knowledge.memory.effect_recorded`
+
+- **Required fields:** `itemId` (a `memory_` item), `agentId`, `sessionDigest` (sha256 of the provider session ID, as deliveries name it), `workDigest` (the turn's work digest), `checks` (`passed`, `failed`, `none`, or `unknown`: the turn's verification steps), `corrected` (whether the turn received a correction on the entry's subject), `reverted` (whether the turn reverted a commit the entry rests on). From schema 21 only.
+- **Where:** the host knowledge store. The knowledge resident writes one per entry whose text a delivery gave the turn's session, and per turn. Its ID comes from the entry and the turn, so reading the turn again adds nothing.
+- **Failure meaning:** absence means the effect is unknown, never that nothing followed. No state changes on it yet: an effect only makes a candidate for the independent cross-check, and dormancy by effect waits for a like-for-like baseline (ADR-0693 decision 4).
 
 ## Intake
 

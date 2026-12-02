@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_242f5305aefbbec93263f475"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge store migration: the cleanup pull request passes its own Prettier frozen-list check, and its body says to merge it with a merge commit."

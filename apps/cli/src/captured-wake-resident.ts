@@ -19,7 +19,11 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import type { ProjectStorage } from "@lervo/project-storage";
 
-import { appendCommitmentEvents } from "./agent-commitment-events.js";
+import {
+  appendCommitmentEvents,
+  readPendingCommitmentGateEvents,
+  type CommitmentGateEvent,
+} from "./agent-commitment-events.js";
 import { noteCapturedWakeMiss } from "./captured-wake-attention.js";
 import { noteCommitmentDeliveryFailures } from "./commitment-delivery-attention.js";
 import type { CapturedWakeCheck, CapturedWakePorts } from "./captured-wake.js";
@@ -52,20 +56,23 @@ export function wokenIn(project: Pick<ProjectStorage, "events">, now: Date): Set
 }
 
 /**
- * The latest time a turn's gate ended `unfinished` naming each item, or null when the bounded read
- * may have missed one: it is full and its oldest record is still inside the window.
+ * The latest time a turn's gate ended `unfinished` naming each item, in the store or among the
+ * gate events that still wait in the marker (`pending`), or null when the bounded read may have
+ * missed one: it is full and its oldest record is still inside the window.
  */
 export function unfinishedIn(
   project: Pick<ProjectStorage, "events">,
   now: Date,
+  pending: readonly CommitmentGateEvent[],
 ): Map<string, number> | null {
   const events = project.events;
   const types = ["agent.commitment.unfinished"];
   const records =
     events.listNewestFirst?.({ types, limit: WOKEN_RECORDS }) ??
     events.list({ types }).slice(-WOKEN_RECORDS).reverse();
+  const waiting = pending.filter((event) => types.includes(event.type));
   const ended = new Map<string, number>();
-  for (const { payload } of records) {
+  for (const { payload } of [...records, ...waiting]) {
     const { itemIds, occurredAt } = payload as { itemIds?: unknown; occurredAt?: unknown };
     const at = typeof occurredAt === "string" ? Date.parse(occurredAt) : Number.NaN;
     if (!Array.isArray(itemIds) || !Number.isFinite(at)) continue;
@@ -85,6 +92,10 @@ export function unfinishedIn(
  * no one until a later version leaves the actionable state.
  */
 export async function capturedWakeCheck(root: string, now: Date): Promise<CapturedWakeCheck> {
+  // The marker is read before the store: a gate records its events in the store before it clears
+  // the marker, so an event that moves between the two reads is still seen in one of them.
+  const pending = await readPendingCommitmentGateEvents(root);
+  if (pending === null) return { status: "unreadable", reason: "records_unreadable" };
   const storage = await openKnowledgeStoreStorage(root);
   const project = await openProjectStorage(root).catch(async (error: unknown) => {
     await storage.close();
@@ -95,7 +106,7 @@ export async function capturedWakeCheck(root: string, now: Date): Promise<Captur
     let unfinished: Map<string, number> | null;
     try {
       woken = wokenIn(project, now);
-      unfinished = unfinishedIn(project, now);
+      unfinished = unfinishedIn(project, now, pending);
     } catch {
       woken = null;
       unfinished = null;

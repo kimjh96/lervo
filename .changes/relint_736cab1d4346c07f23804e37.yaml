@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_736cab1d4346c07f23804e37"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Lervo moves a repository's knowledge to the Lervo store with lervo upgrade --apply --knowledge-store or lervo knowledge store plan, apply, verify, restore, export, and import; apply waits until convergence stores its proposals."

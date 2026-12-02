@@ -8,6 +8,12 @@ import { dirname, resolve } from "node:path";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import type {
+  ExchangeChange,
+  ExchangeCounted,
+  ExchangeDebt,
+  ExchangeStop,
+} from "./room-exchange-state.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import {
   applyRoutingChange,
@@ -208,6 +214,53 @@ export class RoomRoutingStore {
   /** Every delivery still waiting to be sent. */
   allPending(): readonly PendingDelivery[] {
     return this.state.deliveries;
+  }
+
+  /** The held deliveries, every conversation's or one's, oldest first. */
+  heldPending(workspaceId?: string): PendingDelivery[] {
+    return this.state.deliveries
+      .filter(
+        (delivery) =>
+          delivery.heldFor !== undefined &&
+          (workspaceId === undefined || delivery.heldFor.workspaceId === workspaceId),
+      )
+      .toSorted((a, b) => a.atMs - b.atMs);
+  }
+
+  /** What a recipient's held queue only counts, or undefined. */
+  counted(workspaceId: string, agentId: string): ExchangeCounted | undefined {
+    return this.state.counted.find(
+      (item) => item.workspaceId === workspaceId && item.agentId === agentId,
+    );
+  }
+
+  /** Every count the held queues keep. */
+  allCounted(): readonly ExchangeCounted[] {
+    return this.state.counted;
+  }
+
+  /** The conversation's stopped loops, oldest first. */
+  stopsOf(workspaceId: string): ExchangeStop[] {
+    return this.state.stopped.filter((stop) => stop.workspaceId === workspaceId);
+  }
+
+  /** The conversation's first stopped loop, or undefined while none stands. */
+  stopOf(workspaceId: string): ExchangeStop | undefined {
+    return this.stopsOf(workspaceId)[0];
+  }
+
+  /** The conversation's loops their own lead resumed with no product owner, kept as Lervo debt. */
+  debtsOf(workspaceId: string): ExchangeDebt[] {
+    return this.state.debts.filter((debt) => debt.workspaceId === workspaceId);
+  }
+
+  holding(change: ExchangeChange): void {
+    this.change(change);
+  }
+
+  /** False when the last write of the file failed, so what changed since lives here alone. */
+  saved(): boolean {
+    return this.file === undefined || this.settled;
   }
 
   /** A delivery still waiting to be sent, which keeps waiting; undefined for one unknown. */

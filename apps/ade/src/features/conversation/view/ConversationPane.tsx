@@ -1,11 +1,13 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
+import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 
 import type { PreparedImage } from "../../../ports";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Waiting } from "../../../ui/Waiting";
-import { WorkingLine } from "../../../ui/WorkingLine";
+import type { BackgroundLine } from "../model/background-line";
+import { type LineAgent, lineShapeOf } from "../model/working-line";
+import { WorkingAgents } from "./WorkingAgents";
 import { Presence } from "../../../ui/Presence";
 import { sentImages } from "../model/images";
 import type { ConversationSource } from "../model/source";
@@ -21,6 +23,10 @@ import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider"
 import type { Mentionable } from "../model/mentionables";
 import type { RoomPause } from "../model/room-pause";
 
+/** The working line of a stopped loop; a core from before loops names no one to decide. */
+const pausedMessage = (pause: RoomPause): MessageDescriptor =>
+  pause.decider === null ? { id: "conversation.paused" } : { id: "conversation.pausedLoop" };
+
 /**
  * The conversation with its dock: the working line while the agent works, and the reply card.
  * Every conversation view renders through it, so a starting workspace and its session look the
@@ -28,9 +34,11 @@ import type { RoomPause } from "../model/room-pause";
  */
 export function ConversationPane(props: {
   source: ConversationSource;
-  /** What the agent is doing, while it works. */
-  working: string | null;
-  /** The exchange budget the agents wait at until the owner replies, while no work runs. */
+  /** The agents on the working line: those at work and those waiting on the owner. */
+  line: readonly LineAgent[];
+  /** Work the agents left running after their turns, shown quietly on the working line. */
+  background?: BackgroundLine | null | undefined;
+  /** The loop the agents stand stopped in until it resumes or the owner replies, while idle. */
   paused?: RoomPause | null | undefined;
   /** Where the reply card keeps its draft across reloads, when replies can be typed. */
   draftKey?: string | undefined;
@@ -71,7 +79,14 @@ export function ConversationPane(props: {
   // Each message the person sends returns the view to the conversation's end, where it lands.
   const [sends, setSends] = useState(0);
   const send = props.onSend ?? ((text, images) => source.send(text, sentImages(images)));
-  const shownPause = props.working === null ? (props.paused ?? null) : null;
+  const line = props.line;
+  // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
+  const working = line.some((agent) => !agent.needsYou);
+  const shape = lineShapeOf(line, props.background != null);
+  const shownPause = working ? null : (props.paused ?? null);
+  const background = props.background ?? null;
+  // While no agent is on the line, the pause shows before the work left in the background.
+  const lineShown = shape !== null && (line.length > 0 || shownPause === null);
   return (
     <div className={styles.pane}>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
@@ -100,7 +115,7 @@ export function ConversationPane(props: {
                 onJumpToLatest={() => void source.showLatest()}
                 continues={props.continues}
                 lead={props.notice}
-                turnOpen={props.working !== null}
+                turnOpen={working}
                 queuedSince={props.queuedSince ?? null}
                 sends={sends}
                 dock={
@@ -111,13 +126,13 @@ export function ConversationPane(props: {
                       {/* The paused line takes the working line's row while no work runs, and
                           the two crossfade in place. */}
                       <Presence contentKey={shownPause === null ? "working" : "paused"}>
-                        {props.working !== null ? (
-                          <WorkingLine label={props.working} />
+                        {lineShown && shape !== null ? (
+                          <WorkingAgents shape={shape} agents={line} background={background} />
                         ) : shownPause === null ? null : (
                           <p className={styles.paused} role="status">
                             <FormattedMessage
-                              id="conversation.paused"
-                              values={{ limit: shownPause.limit }}
+                              {...pausedMessage(shownPause)}
+                              values={{ decider: shownPause.decider }}
                             />
                           </p>
                         )}

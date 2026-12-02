@@ -57,6 +57,12 @@ export class SessionActivity {
     return this.seen.get(sessionId)?.running === true;
   }
 
+  /** Whether a turn runs and wrote something within `limitMs`, so its end was not missed. */
+  runsWithin(sessionId: string, limitMs: number): boolean {
+    const silent = this.silentMs(sessionId);
+    return this.runs(sessionId) && silent !== null && silent < limitMs;
+  }
+
   /** How long the session has written nothing, or null when this process never saw it. */
   silentMs(sessionId: string): number | null {
     const seen = this.seen.get(sessionId);

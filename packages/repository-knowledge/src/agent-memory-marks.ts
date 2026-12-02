@@ -1,7 +1,7 @@
 /**
- * The marks a memory line carries beside its subject (ADR-0693): whether canon holds it back,
- * what a commitment waits on and whether that was checked, and which of its anchors moved. Pure
- * text; delivery decides which lines go out.
+ * The marks a memory line carries beside its subject (ADR-0693): whose lesson it is, whether
+ * canon holds it back, what a commitment waits on and whether that was checked, and which of its
+ * anchors moved. Pure text; delivery decides which lines go out.
  */
 import type {
   AgentMemoryEntry,
@@ -72,6 +72,12 @@ function heldNote(entry: AgentMemoryEntry): string {
     : "";
 }
 
+/** A risen lesson says whose it is: the role's or the whole team's (ADR-0693 decision 8). */
+function levelNote(entry: AgentMemoryEntry): string {
+  if (entry.level === "role") return ` (lesson of every ${entry.rise?.role ?? "role"} agent)`;
+  return entry.level === "repository" ? " (lesson of the whole team)" : "";
+}
+
 /** What a line says beside its subject: whose lesson, held, its wait, and stale anchors. */
 export function agentMemoryMark(
   entry: AgentMemoryEntry,
@@ -79,5 +85,5 @@ export function agentMemoryMark(
   check: AgentMemoryWaitCheck | null,
 ) {
   const notes = staleNotes(entry, states);
-  return `${heldNote(entry)}${waitNote(entry, check)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
+  return `${levelNote(entry)}${heldNote(entry)}${waitNote(entry, check)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
 }

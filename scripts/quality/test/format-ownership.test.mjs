@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -5,6 +6,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  frozenFormatEntriesIn,
   frozenFormatListProblems,
   lervoLifecycleOwnedFormatPaths,
 } from "../lib/format-ownership.mjs";
@@ -118,7 +120,7 @@ describe("formatter ownership", () => {
       "docs/kept.md",
     ]);
     expect(await frozenFormatListProblems(root, async () => ["docs/kept.md"])).toEqual([
-      "docs/kept.md changed but is still in the frozen list; delete its line.",
+      "docs/kept.md changed but is still in the frozen list; delete its line, or record its new bytes' hash above it.",
       "docs/gone.md is in the frozen list but no longer exists; delete its line.",
     ]);
     // The cleanup pull request writes the list: a base without the block lists nothing yet, so
@@ -140,6 +142,52 @@ describe("formatter ownership", () => {
     ).toEqual([
       "docs/kept.md was added to the frozen list, which only shrinks; delete its line.",
       "docs/gone.md is in the frozen list but no longer exists; delete its line.",
+    ]);
+  });
+
+  it("keeps a changed path frozen while its schema 2 hash names its new bytes", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-format-ownership-"));
+    roots.push(root);
+    await mkdir(resolve(root, ".lervo/knowledge"), { recursive: true });
+    await mkdir(resolve(root, "docs"), { recursive: true });
+    await writeFile(
+      resolve(root, ".lervo/knowledge/policy.yaml"),
+      "schemaVersion: 1\nknowledge:\n  authority: store\n",
+    );
+    const applied = "*  Not   formatted\n";
+    await writeFile(resolve(root, "docs/applied.md"), applied);
+    await writeFile(resolve(root, "docs/edited.md"), "# Edited\n");
+    const hash = `sha256:${createHash("sha256").update(applied).digest("hex")}`;
+    const stale = `sha256:${"0".repeat(64)}`;
+    const block = [
+      "# lervo:begin knowledge-format-frozen schema=2",
+      "# Lervo-managed.",
+      `# ${hash}`,
+      "/docs/applied.md",
+      `# ${stale}`,
+      "/docs/edited.md",
+      "# lervo:end knowledge-format-frozen",
+      "",
+    ].join("\n");
+    await writeFile(resolve(root, ".prettierignore"), block);
+    expect(frozenFormatEntriesIn(block)).toEqual([
+      { path: "docs/applied.md", contentHash: hash },
+      { path: "docs/edited.md", contentHash: stale },
+    ]);
+    // The base listed both in schema 1; a hash names one path's new bytes, the other's is stale.
+    expect(
+      await frozenFormatListProblems(
+        root,
+        async () => ["docs/applied.md", "docs/edited.md", ".prettierignore"],
+        async () => ["docs/applied.md", "docs/edited.md"],
+      ),
+    ).toEqual([
+      "docs/edited.md changed but is still in the frozen list; delete its line, or record its new bytes' hash above it.",
+    ]);
+    // Prettier still skips the listed path, as in schema 1.
+    expect([...(await lervoLifecycleOwnedFormatPaths(root))].sort()).toEqual([
+      "docs/applied.md",
+      "docs/edited.md",
     ]);
   });
 });

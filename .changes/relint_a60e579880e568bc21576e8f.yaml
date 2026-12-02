@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a60e579880e568bc21576e8f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo upgrade --apply --knowledge-store now writes every planned item when it resumes an interrupted import, and reports a failed migration verification as failed instead of as a completed move."

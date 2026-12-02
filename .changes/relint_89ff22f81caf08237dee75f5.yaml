@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_89ff22f81caf08237dee75f5"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Refuse an agent's turn end while it holds a commitment it can act on, at most three times, and add lervo agent commitment add, done, wait, and hand (ADR-0696 part 1). Its five event types ride on schema 21, so this ships in the same release as the agent memory stack."

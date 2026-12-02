@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5586d72d86a70c66a32a0d6f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Bring back a conversation the sweep removed when a turn, join, or open reaches it, wait out a removal in progress, and keep an owner-removed conversation removed."

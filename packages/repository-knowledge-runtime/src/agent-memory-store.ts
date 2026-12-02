@@ -2,6 +2,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_WITHDRAWN_TEXT,
   agentMemoryEntryProblem,
+  agentMemoryEntryItemId,
   agentMemoryItemId,
   canonicalJson,
   parseAgentMemoryEntry,
@@ -135,6 +136,7 @@ async function receiverHolds(
   return (
     received !== null &&
     received.kind === "commitment" &&
+    (received.dormant ?? null) === null &&
     received.text === given.text &&
     canonicalJson(received.closesOn) === canonicalJson(given.closesOn) &&
     canonicalJson(received.waitsOn ?? null) === canonicalJson(given.waitsOn ?? null) &&
@@ -190,7 +192,7 @@ export async function recordAgentMemory(
   const problem = agentMemoryEntryProblem(entry);
   if (problem !== null) throw new AgentMemoryError("agent_memory_invalid", problem);
   await checkEvidence(entry, input.checkEvidence);
-  const itemId = agentMemoryItemId(entry.agentId, entry.subject);
+  const itemId = agentMemoryEntryItemId(entry);
   const ledger = readKnowledgeStore(storage);
   const current = ledger.items.get(itemId);
   if (input.expectedContentHash !== undefined && current?.contentHash !== input.expectedContentHash)
@@ -216,6 +218,7 @@ export async function recordAgentMemory(
       input.withdrawal !== true &&
       stored !== null &&
       stored.kind === "commitment" &&
+      (stored.dormant ?? null) === null &&
       (entry.kind === "decision" || entry.kind === "feedback")
     ) {
       if (input.handoff === undefined)

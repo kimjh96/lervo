@@ -28,6 +28,7 @@ export * from "./agent-memory-ref.js";
 export * from "./agent-memory-capture-contract.js";
 export * from "./agent-memory-delivery.js";
 export * from "./agent-memory-canon-contract.js";
+export * from "./agent-memory-rise-contract.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
 export * from "./artifact-paths.js";
@@ -109,6 +110,8 @@ export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-cross-check.js";
 export * from "./generated-durable-instructions.js";
 export * from "./instruction-capture-contract.js";
+export * from "./instruction-capture-route.js";
+export * from "./instruction-capture-agent-feedback.js";
 export * from "./execution-event-source.js";
 export { collectExecutionEventSourcePages } from "./paged-execution-event-source.js";
 export {

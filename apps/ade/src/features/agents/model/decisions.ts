@@ -70,17 +70,21 @@ export function toggleParticipant(chosen: readonly string[], agentId: string): s
 export const takesParticipants = (advertised: readonly string[] | null): boolean =>
   advertised?.includes("workspace.participants") === true;
 
+/** What an agent shows in the sidebar: needs the owner, works, works in the background, or rests. */
+export type AgentActivity = "working" | "needsYou" | "background" | null;
+
 /**
  * What an agent is doing, from its sessions in every conversation, those it leads and those it
- * joined: needs the owner when any of them does, working when any works, and nothing otherwise
- * (Lervo ADE agents, "The sidebar").
+ * joined: needs the owner when any of them does, working when any works, in the background when
+ * any provider still runs work it left, and nothing otherwise (Lervo ADE agents, "The sidebar").
  */
 export function agentActivity(
   agentId: string,
   workspaces: readonly Workspace[],
   statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
-): "working" | "needsYou" | null {
-  let activity: "working" | "needsYou" | null = null;
+  backgrounds: Readonly<Record<string, unknown>> = {},
+): AgentActivity {
+  let activity: AgentActivity = null;
   for (const workspace of workspaces)
     for (const session of sessionsOf(workspace)) {
       if (session.agentId !== agentId) continue;
@@ -88,6 +92,8 @@ export function agentActivity(
       const status = visibleStatus(statuses[session.sessionId]);
       if (status === "needsYou") return "needsYou";
       if (status === "working") activity = "working";
+      else if (activity === null && Object.hasOwn(backgrounds, session.sessionId))
+        activity = "background";
     }
   return activity;
 }
@@ -119,4 +125,24 @@ export function rowWorkingAgents(
   statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
 ): string[] {
   return [...new Set([workspace, ...folded].flatMap((shown) => workingAgents(shown, statuses)))];
+}
+
+/**
+ * The agents a conversation's row shows in the background: those whose provider still runs work
+ * they left, in its own sessions and in those a fold hides, each once, unless the agent also works,
+ * since working wins (Lervo ADE agents, "The sidebar").
+ */
+export function rowBackgroundAgents(
+  workspace: Workspace,
+  folded: readonly Workspace[],
+  statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
+  backgrounds: Readonly<Record<string, unknown>>,
+): string[] {
+  const working = new Set(rowWorkingAgents(workspace, folded, statuses));
+  const left = [workspace, ...folded]
+    .flatMap((shown) => sessionsOf(shown))
+    .filter((session) => Object.hasOwn(backgrounds, session.sessionId))
+    .map((session) => session.agentId)
+    .filter((agentId): agentId is string => agentId !== undefined && !working.has(agentId));
+  return [...new Set(left)];
 }

@@ -37,16 +37,27 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reasonCode} · queued ${item.queuedCount} · since ${item.since}`,
   held_effect: (item) =>
     `${item.effect} · ${item.subject} · ${item.reasonCode} · attempts ${item.attempts} · since ${item.since}`,
+  knowledge_proposal_aged: (item) => `${item.count} unapplied · since ${item.since}`,
+  knowledge_proposal_unchecked: (item) =>
+    `${item.reasonCode} · ${item.count} unfinished · since ${item.since}`,
   git_index_lock_stale: (item) =>
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   commitment_gate_unchecked: (item) =>
     `${item.reason} · ${item.count} unchecked turn end${item.count === 1 ? "" : "s"} · latest ${item.since}`,
+  room_exchange_held: (item) =>
+    `${item.workspaceId} · ${item.waiting} waiting${item.stopped === null ? "" : ` · ${item.stopped} stopped`} · since ${item.since}`,
   commitment_wake_unrecorded: (item) =>
     `${item.reason} · ${item.commitmentIds.length} holder${item.commitmentIds.length === 1 ? "" : "s"} not woken · since ${item.since} · latest ${item.lastAt}`,
   commitment_delivery_failed: (item) =>
     `${item.source} · ${item.commitmentIds.length} wake${item.commitmentIds.length === 1 ? "" : "s"} not delivered · since ${item.since} · latest ${item.lastAt}`,
   room_routing_unreadable: (item) =>
     `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
+  room_sends_held: (item) =>
+    `${item.reason} · ${item.waiting} waiting${item.fromWorkspaceId === null ? "" : ` · from ${item.fromWorkspaceId}`}${item.workspaceId === null ? "" : ` · to ${item.workspaceId}`}${item.agentId === null ? "" : ` · ${item.agentId}`}${item.holds === null ? "" : ` · hold ${item.holds}`} · since ${item.since}`,
+  room_sends_unreadable: (item) =>
+    `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
+  room_send_undeliverable: (item) =>
+    `${item.waiting} kept · to ${item.workspaceId} · from ${item.agentId} · since ${item.since}`,
   agent_memory_unattributed: (item) =>
     `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
   workspace_worktree_foreign: (item) =>

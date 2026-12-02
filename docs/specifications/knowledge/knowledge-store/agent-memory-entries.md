@@ -24,7 +24,8 @@ The content is canonical JSON in CAS. Events carry only the item ID and its cont
 | `anchors`       | The live state the entry is about, in the anchor shape of [Lervo ADE rooms](../../execution/product-surfaces/ade-rooms.md): a pull request with an optional commit, a plan item, a tag, or a file and its sha256. |
 | `closesOn`      | For a commitment only: the anchors whose change closes it, such as a merge.                                                                                                                                       |
 | `waitsOn`       | For a commitment only, or `null`: the event it waits on ([commitments](#commitments)).                                                                                                                            |
-| `level`         | `agent`. `role` and `repository` arrive with ADR-0693 decision 8.                                                                                                                                                 |
+| `rise`          | For a risen lesson: its role (`null` at `repository`), the entries it rose from, its shape (`procedure`, `instruction`, or `fact`), and when it rose ([learning as a team](#learning-as-a-team)).                 |
+| `level`         | `agent` when written; `role` or `repository` for a lesson that rose.                                                                                                                                              |
 | `recordedAt`    | When it was recorded.                                                                                                                                                                                             |
 
 Each list holds at most 16 items.
@@ -89,6 +90,51 @@ Lervo also captures an agent's memory from its own turns, so the agent spends no
 
 - **Budget.** Both calls run under the same delegation, admission, provider pause, and per-cycle quantum as owner-turn capture, and their usage is measured under the `knowledge_worker` channel.
 
+## Owner feedback to one agent
+
+Owner-turn capture (ADR-0467) assesses the owner's messages in a conversation with the agent they address. When it classifies a turn as `correction_of_agent_behavior`, it also says in `agentFeedback` whether the correction is about that agent's own work (`this_agent`), every agent's (`all_agents`), or `unsure`. A `this_agent` correction becomes that agent's `feedback` entry, with `origin: owner_feedback` and the turn's prompt digest, instead of a repository rule, when all of these hold:
+
+- the turn names the addressed agent: the owner typed it into a session that runs as that agent, by its launch record (`addressedAgentId` on the queued turn, part of its capture ID), so the agent turn before it is that agent's own. A turn delivered as a room envelope, from another agent or from Lervo, is never the owner's and is never addressed, and neither is any turn when the launch records cannot be read; a conversation capture that names its agent counts the same way, but no conversation runtime queues one yet;
+- the writer selects schema 21;
+- an independent no-capability check (`agent_feedback_cross_check`) agrees that the owner's turn corrects the preceding agent turn's own work, that the stored subject and text say what the owner said and nothing more, and that it is about that agent's conduct rather than a standing rule for every agent. Owner wording alone never skips it, because the stored text is not the rule text.
+
+Anything else stays a rule. That covers `all_agents`, `unsure`, a malformed field, a disagreeing or failed check, and a store that cannot be written. A deferred check waits for a later cycle.
+
+Each correction that becomes memory is named in the after-the-fact notice as `owner_feedback_to_agent_memory`. Once the entry is written the capture is settled, even if the notice cannot be written, so the same turn never also becomes a rule; the entry then shows only in `lervo agent memory show`. The notice's undo is `lervo agent memory promote <memory-id>`. It is meant for the owner's own terminal: a session that carries `LERVO_AGENT_ID` or whose launch record names an agent is refused with `owner_only`, and unreadable launch records refuse with `launch_records_unreadable`. That check is best effort, because a session with neither cannot be told from the owner's, so every `promote` is also named in the after-the-fact notice as `agent_memory_promoted`, with the provider session digest it ran from, before the capture is queued: if the notice cannot be written, nothing is queued. A turn Lervo delivered into an agent's session, another agent's envelope or the paused-exchange summary, is never addressed to the agent. It promotes only an entry with `origin: owner_feedback`; any other is refused with `memory_not_owner_feedback`, because an owner rule is only what the owner said. It queues the entry's text for owner-rule capture as the owner's own turn with no agent, so it is assessed as a rule for every agent and cross-checked like any other. Its output says that if capture finds no new rule in the text, no rule appears; the memory entry stays either way. The cycle's capture counts, which a closed event schema carries, count such a turn as assessed and in no other category.
+
+## Effect and dormancy
+
+- **Effect.** After each captured turn, the resident records `knowledge.memory.effect_recorded` for every entry whose text a delivery gave the turn's session between its prompt and its `Stop`. The record holds three outcomes:
+  - the turn's checks from its verification steps: `passed` when every one passed, `failed` when any failed, `none` when none ran, and `unknown` when some ran without an outcome that says;
+  - whether the turn received a correction on the entry's subject, from the feedback it captured;
+  - whether the turn reverted a commit the entry rests on.
+
+  Nothing changes on these records yet. An effect only makes a candidate for the independent cross-check. Dormancy by effect stays off until a like-for-like baseline exists: turns whose scope matched the entry but the budget cut it, and the same agent's earlier turns on that scope.
+
+- **A reverted result.** Dormancy is decided from the base branch's state, not from what one turn's commits say. The base branch is the one `origin/HEAD` names, or a local `main`. In its 10-minute anchor step, the knowledge resident reads the commits the base branch gained since its last scan. For each with a revert line (`This reverts commit <id>`, or the abbreviated form of `git revert --reference`), it follows the chain: the commits that line names, the ones their own revert lines name, and so on. A `result` is considered only when every commit it rests on is an ancestor of the base tip, so unmerged work is left alone, and only when one of those reverts names one of its commits, directly or in its chain, so a refactor that happened to remove its lines is not taken for a revert. It is then checked against the tip, one commit at a time: a commit's own change (against its first parent) is `present` when it applies in reverse, `undone` when it applies forward instead, and unknown otherwise. A result whose commits are all `undone` gets a `dormant` version naming that revert (`revertCommit`), its commits (`revertedCommits`), and the time; a dormant one whose commits are all `present` again wakes. So a rebase or pull onto a branch that holds an old revert changes nothing, a squash that lists a revert and its own revert leaves the result awake, a chain of reverts of any length ends on what the tip holds, a partial revert leaves it awake, and `git revert -m 1` of the merge it rests on puts it to rest. A result that rests on no commit, only on a pull request or a tag, never goes dormant this way. Both are named in the after-the-fact notice, `agent_memory_dormant` or `agent_memory_awake`, each with `git revert <the naming revert>` as its undo. A notice that cannot be written is kept in `.lervo/state/knowledge/agent-memory/reverts.json` and written on the next scan; a Git step, a store write, or the scan itself that fails is recorded there and keeps the scan where it was, so it runs again, and never stops the anchor step after it. At most 200 results are checked per scan, newest first, and the number left out is recorded. A dormant entry is no longer delivered: not at session start, with an action, or on prompt recall. `show` and `lervo agent memory recall` still list it, marked `(dormant: revert <id> undid it)`, and `recall` loads none of its text. Recording its subject again replaces it. A turn's effect record still says whether that turn reverted a commit the entry rests on.
+
+## Learning as a team
+
+Every 6 hours, the knowledge resident looks for lessons that hold beyond one agent (ADR-0693 decision 8).
+
+- **What can rise.** Only an awake `decision` or `feedback` entry with no anchors, not held against canon and not already risen. A `result`, a `commitment`, and an entry tied to one event never rise.
+- **To the role.** Only the team's active agents count: Lervo's own maintenance agents and retired agents never make a lesson the team's. For each role, two governed no-capability calls run over at most 16 of its agents' newest lessons:
+  - `agent_memory_rise` proposes groups of lessons from at least two agents that state one general lesson.
+  - `agent_memory_rise_check`, an independent check, gives one verdict per group.
+
+  A group the check agrees with, whose members come from different turns and cite no evidence in common, becomes one `role` entry; two entries citing the same pull request describe one event, not a lesson. Evidence compares by what it points at: a commit by its full ID, so a short and a full ID of one commit are the same event, and a file never makes two lessons one. The independent check also sees the lessons the level already holds, every retired and held one first and then the newest awake ones, up to 64; a group that restates one of them, whatever its subject, is refused as `duplicate` and named in the notice as `agent_memory_rise_refused`, so a lesson the owner retired never comes back under another name. A group whose text is exactly that of a retired or held lesson is refused without the model's word for it. A commit Git cannot resolve keeps its short form, and a short form that is a prefix of another counts as the same event. The lessons of a refused group, whether a duplicate, a group the check declined, or one that failed the independence rule, are not proposed again until one of them changes (`.lervo/state/knowledge/agent-memory/rise-refused.json`). That record and the offers are pruned against the store's items, not the entries read, so an item whose content did not read once keeps its records. A rise is never written onto a lesson already on that item, whatever its state, so it never rewrites a lesson, revives one the owner retired, or releases one canon holds back. Its item derives from the role and the subject, its text is the shared lesson, its scope is the members' scope, and it carries `origin: rise`.
+
+- **To the repository.** Role lessons of at least two roles rise the same way to one `repository` entry.
+- **Notice and undo.** Each rise is a versioned write named in the after-the-fact notice as `agent_memory_rose`. Its undo is `lervo agent memory retire <memory-id>`. The entries it rose from are not changed, so retiring it leaves them as they were. Nothing waits for the owner.
+- **Reach.** A `role` entry reaches the sessions of every agent of that role, and a `repository` entry every agent's. Each still arrives non-canonical, marked `(lesson of every <role> agent)` or `(lesson of the whole team)`. It is checked against canon like any decision, and never carries `required` weight. Handoff shows only agents' own entries.
+- **Growth.** Offers need no provider call, so they are made even when a rise deferred. A `repository` lesson still awake 14 days after it rose, and that the check against canon settled as consistent, is offered once per version in the notice, which names that check; an unsettled lesson waits. The offers made are kept in `.lervo/state/knowledge/agent-memory/offers.json`, not left to the notice journal's window:
+  - an `instruction` as `agent_memory_rule_offer`, which the owner accepts with `lervo agent memory promote <memory-id>`;
+  - a `procedure` as `agent_memory_skill_candidate`.
+
+  Either is declined with `lervo agent memory retire`. A lesson becomes an owner rule only when the owner states it or runs `promote`.
+
+- **Retire.** `lervo agent memory retire <memory-id>` gives any entry a `dormant` version with the reason `retired`. A dormant entry is no longer delivered, and recording its subject again brings it back. Its notice is written before the entry is retired; its undo says no command restores a retired team lesson yet, and an agent's own entry wakes when its agent records the subject again. `retire` and `promote` are the owner's acts alone: a session that carries `LERVO_AGENT_ID` or whose launch record names an agent is refused with `owner_only`. `promote` takes the owner's routed correction, or a team lesson only as the version Lervo offered as a rule, awake and not held; anything else, an agent's own entry included, is refused with `memory_not_owner_feedback`. The owner-terminal check is best effort, so every `retire` is also named in the after-the-fact notice as `agent_memory_retired`, with the provider session it ran from.
+
 ## Results Lervo observes
 
 A commitment's `closesOn` anchors are checked at most every 10 minutes through the shared anchor check (Lervo ADE rooms, "Turns that waited, and anchors that moved"). A merged pull request, a `done` plan item, or a tag that exists closes it. The commitment then becomes a `result` on the same subject, with that anchor as its evidence and `origin: observed`. An anchor the check could not finish closes nothing. A result whose evidence check fails leaves the commitment open.
@@ -140,6 +186,8 @@ All three need writer 21; memory IDs and states only, never text, enter an event
 ```text
 lervo agent memory show [<subject>] [--agent <agent-id>] [--root <path>] [--json]
 lervo agent memory usage [--root <path>] [--json]
+lervo agent memory promote <memory-id> [--root <path>] [--json]
+lervo agent memory retire <memory-id> [--root <path>] [--json]
 lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]
 ```
 
@@ -150,5 +198,7 @@ lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>]
 These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 
 - checking entries against accepted decision records as well as owner rules;
+- rising when two other agents of a role applied an entry, because agents rarely acknowledge memory by ID;
+- handing a skill candidate to skill learning (ADR-0543); the notice names it;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
-- routing owner feedback about one agent's work into that agent's `feedback` entry.
+- reading effect records from where the last turn left off: each settled turn still pages the delivery records from the start of the store, so the cost grows with the store's age;

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d4fff0eeafdc5e6d052a3ba7"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Hold back agent memory an owner rule decides differently, and name it to its agent to supersede (ADR-0693)."

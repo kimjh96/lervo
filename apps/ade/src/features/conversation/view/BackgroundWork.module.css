@@ -1,0 +1,139 @@
+/* The working line's quiet part: still, in the tertiary color, beside or in place of the turns. */
+.part {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* The same room on both sides, whatever comes before it: names, the chip, or the state counts. */
+.separator {
+  flex: none;
+  margin-inline: var(--space-8);
+  color: var(--color-text-tertiary);
+}
+
+.toggle {
+  display: inline-flex;
+  gap: var(--space-6);
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-tertiary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle:hover,
+.toggle[aria-expanded="true"] {
+  color: var(--color-text-secondary);
+}
+
+/* The working dot, still at the breath's faintest, as the sidebar's ring is for the same work. */
+.dot {
+  flex: none;
+  width: var(--size-dot-default);
+  height: var(--size-dot-default);
+  border-radius: var(--radius-full);
+  background: var(--color-status-working);
+  opacity: var(--motion-breathe-min-opacity);
+}
+
+.names {
+  color: var(--color-text-secondary);
+}
+
+/* The last resort: where even the line's last stage does not fit, as beside the chip at a narrow
+   width, the part's words end in an ellipsis instead of being cut mid-word. */
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.caret {
+  display: inline-grid;
+  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.caret[data-open] {
+  transform: rotate(180deg);
+}
+
+/* The list opens in place above the line, over the conversation. */
+.place {
+  position: absolute;
+  inset-block-end: calc(100% + var(--space-8));
+  inset-inline-start: 0;
+  width: max-content;
+  max-width: var(--layout-content-max-width);
+}
+
+/* Opaque: the working line's layers fade, so a glass background would find nothing to blur and
+   the conversation's words would show through it. */
+.list {
+  padding: var(--space-6) 0;
+  border: 1px solid var(--color-border-window);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-opaque);
+  box-shadow: var(--shadow-window);
+}
+
+.group + .group {
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.who {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  margin: 0;
+  padding: var(--space-4) var(--space-12);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+}
+
+.unconfirmed {
+  color: var(--color-text-tertiary);
+}
+
+.item {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  margin: 0;
+  padding: var(--space-4) var(--space-12);
+  font-size: var(--type-meta-size);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.kind,
+.time {
+  flex: none;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+}
+
+.time {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    transition: none;
+  }
+}

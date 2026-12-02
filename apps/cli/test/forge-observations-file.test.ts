@@ -10,6 +10,7 @@ import {
   forgeObservationMarkersDirectory,
   keepForgeHookRecordsAfter,
   leaveForgeObservationMarker,
+  settleForgeObservationMarker,
   readForgeObservations,
   recordForgeObservations,
 } from "../src/forge-observations-file.js";
@@ -173,6 +174,52 @@ describe("the forge observation file", () => {
     expect((await readForgeObservations(path, now))?.observations).toEqual([]);
   });
 
+  it("takes back the window a write folded for a call whose handler then recorded it (pli_7af7d4b1)", async () => {
+    const path = await file();
+    const marker = { occurredAt: "2026-12-01T10:00:00.000Z", phase: "start" as const };
+    // The host slept mid-call: another write folds this marker, and another handler's of that same
+    // moment, into the log.
+    await leaveForgeObservationMarker(path, marker);
+    const left = await leaveForgeObservationMarker(path, marker);
+    await recordForgeObservations(path, [review(juno, "2026-12-01T10:09:55.000Z")], now);
+    expect(await readdir(forgeObservationMarkersDirectory(path))).toEqual([]);
+    const window = {
+      anchor: null,
+      event: "forge_call",
+      agentId: null,
+      source: "hook",
+      occurredAt: "2026-12-01T10:00:00.000Z",
+      endedAt: "2026-12-01T10:15:00.000Z",
+      sessionUnknown: true,
+    };
+    const windows = async () =>
+      ((await readForgeObservations(path, now))?.observations ?? []).filter(
+        (record) => record.sessionUnknown === true,
+      );
+    expect(await windows()).toEqual([window, window]);
+    // The handler wakes, records its call, and settles its marker: its window goes. The other
+    // handler never settles, so its identical window stays.
+    await recordForgeObservations(path, [review(juno, "2026-12-01T10:00:00.000Z")], now);
+    await settleForgeObservationMarker(path, left, marker, now);
+    expect(await windows()).toEqual([window]);
+    expect((await readForgeObservations(path, now))?.observations).toContainEqual(
+      review(juno, "2026-12-01T10:00:00.000Z"),
+    );
+  });
+
+  it("settles a marker no write folded by removing its file only", async () => {
+    const path = await file();
+    const fresh = { occurredAt: "2026-12-01T10:09:30.000Z", phase: "end" as const };
+    const old = { occurredAt: "2026-12-01T10:00:00.000Z", phase: "start" as const };
+    const freshFile = await leaveForgeObservationMarker(path, fresh);
+    const oldFile = await leaveForgeObservationMarker(path, old);
+    await settleForgeObservationMarker(path, freshFile, fresh, now);
+    // Old enough to have been folded, but still a file: it goes under the lock, and no log is written.
+    await settleForgeObservationMarker(path, oldFile, old, now);
+    expect(await readdir(forgeObservationMarkersDirectory(path))).toEqual([]);
+    await expect(readFile(path, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("folds an abandoned marker into the file on the next write, and leaves a fresh one", async () => {
     const path = await file();
     await leaveForgeObservationMarker(path, {
@@ -311,6 +358,33 @@ describe("the forge observation file", () => {
     expect(recovered?.hookEvictedThrough).toBe(
       new Date(written.getTime() + 15 * 60_000).toISOString(),
     );
+  });
+
+  it("keeps the watermark of a marker that does not read when a folded one is settled", async () => {
+    const path = await file();
+    const directory = forgeObservationMarkersDirectory(path);
+    const marker = { occurredAt: "2026-12-01T10:00:00.000Z", phase: "start" as const };
+    const other = { occurredAt: "2026-12-01T10:01:00.000Z", phase: "start" as const };
+    const slept = await leaveForgeObservationMarker(path, marker);
+    await leaveForgeObservationMarker(path, other);
+    const written = new Date(now.getTime() - 2 * 60_000);
+    await writeFile(join(directory, "1-bad.json"), "{", { mode: 0o600 });
+    await utimes(join(directory, "1-bad.json"), written, written);
+    // One write folds both markers and recovers the one that does not read.
+    await recordForgeObservations(path, [review(juno, "2026-12-01T10:00:00.000Z")], now);
+    expect(await readdir(directory)).toEqual([]);
+    const before = await readForgeObservations(path, now);
+    expect(before?.observations.filter((record) => record.sessionUnknown === true)).toHaveLength(2);
+    await settleForgeObservationMarker(path, slept, marker, now);
+    const after = await readForgeObservations(path, now);
+    // Only the settled marker's window went; the record, the other window, and the watermark stay.
+    expect(after?.hookEvictedThrough).toBe(new Date(written.getTime() + 15 * 60_000).toISOString());
+    expect(after?.observations).toContainEqual(review(juno, "2026-12-01T10:00:00.000Z"));
+    expect(
+      after?.observations.flatMap((record) =>
+        record.sessionUnknown === true ? [record.occurredAt] : [],
+      ),
+    ).toEqual([other.occurredAt]);
   });
 
   it("never moves the watermark back when a later marker that does not read is older", async () => {

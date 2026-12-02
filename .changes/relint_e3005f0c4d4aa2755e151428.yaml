@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e3005f0c4d4aa2755e151428"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Knowledge store: under store authority, canonicalization and normalization run in a convergence view and store their verified results as items and document proposals; the store migration also waits for restore readiness and event writer 21."

@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-11-29
+Amended by: [ADR-0698](0698-hold-sends-over-a-limit-and-never-lose-one.md) (proposed: hold over a limit, never refuse or lose a send)
 Amends: [ADR-0657](0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md) (`send_target_self`), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
 Related: [ADR-0666](0666-let-a-conversation-hold-sub-conversations.md), [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md)
 

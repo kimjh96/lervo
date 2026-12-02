@@ -8,6 +8,7 @@ import { readdir, rm, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import {
+  canonicalJson,
   closeHookObservations,
   EMPTY_FORGE_OBSERVATION_LOG,
   FORGE_OBSERVATION_AGE_MS,
@@ -64,9 +65,55 @@ export async function leaveForgeObservationMarker(
   return file;
 }
 
-/** Removes a marker once its call is recorded. */
+/** Removes a marker file: a write that folded or recovered it, or a handler done with it. */
 export async function clearForgeObservationMarker(file: string): Promise<void> {
   await rm(file, { force: true });
+}
+
+/**
+ * A marker younger than this cannot have been folded yet: a write folds only markers older than
+ * `MARKER_ABANDONED_MS`, and the margin covers the time between the check and the removal.
+ */
+const MARKER_UNFOLDED_MS = MARKER_ABANDONED_MS - 10_000;
+
+/**
+ * Removes a marker once its call is recorded. A handler that ran past a minute, as on a host that
+ * slept mid-call, may find a write already folded its marker into the log as an unknown session's
+ * window; under the log's lock it then removes that window, so its real record does not sit beside
+ * a window that hides the shared account's comments for 7 days (pli_7af7d4b1). The window is the
+ * marker's own, matched exactly; identical windows of other markers are records of their own, and
+ * one is removed per marker.
+ *
+ * Call once per marker; a second call can remove another call's identical window (pli_3f78ed67).
+ */
+export async function settleForgeObservationMarker(
+  path: string,
+  file: string,
+  marker: ForgeObservationMarker,
+  now = new Date(),
+): Promise<void> {
+  if (now.getTime() - Date.parse(marker.occurredAt) <= MARKER_UNFOLDED_MS)
+    return clearForgeObservationMarker(file);
+  await withPrivateFileLock(path, async () => {
+    const removed = await rm(file).then(
+      () => true,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return false;
+        throw error;
+      },
+    );
+    if (removed) return;
+    const stored = await readStoredObservations(path);
+    if (stored === null) return;
+    const window = canonicalJson(forgeObservationMarkerWindow(marker));
+    const index = stored.observations.findIndex((record) => canonicalJson(record) === window);
+    if (index < 0) return;
+    await writePrivateJsonFile(path, {
+      schemaVersion: 1,
+      ...stored,
+      observations: stored.observations.filter((_, position) => position !== index),
+    });
+  });
 }
 
 interface MarkerFile {

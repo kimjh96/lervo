@@ -20,16 +20,17 @@ export function coreLinkRooms(
     undefined,
     handlers.recordRoomEvents,
     handlers.writeConversationNote,
-    handlers.pendingSends === undefined || handlers.settleSend === undefined
-      ? undefined
-      : {
-          load: handlers.pendingSends,
-          settle: handlers.settleSend,
-          ...(handlers.noteOwnerTurn === undefined ? {} : { ownerSpoke: handlers.noteOwnerTurn }),
-        },
+    handlers.roomSends,
     handlers.roomRouting === undefined || handlers.readDeliveredTurn === undefined
       ? undefined
-      : { file: handlers.roomRouting, readTurn: handlers.readDeliveredTurn },
+      : {
+          file: handlers.roomRouting,
+          readTurn: handlers.readDeliveredTurn,
+          ...(handlers.readHeldMessage === undefined ? {} : { readHeld: handlers.readHeldMessage }),
+          ...(handlers.progressEvidence === undefined
+            ? {}
+            : { evidence: handlers.progressEvidence }),
+        },
     handlers.turnChecks,
     handlers.takeCommitmentNotices === undefined
       ? undefined

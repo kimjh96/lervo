@@ -27,6 +27,8 @@ export interface SessionTurn {
   members?: readonly string[];
   /** The agents whose message started the turn, one or a waited batch's senders. */
   senders?: readonly string[];
+  /** An event the agent waited on woke the turn (ADR-0696), which starts its chain again. */
+  wake?: true;
 }
 
 /** A turn that ended with a message, which the router routes once. */
@@ -45,6 +47,10 @@ export interface EndedTurn {
   readonly unseen?: ReadonlySet<string>;
   /** Agents whose message this turn received: it answers them even when another of theirs waits. */
   readonly seen?: ReadonlySet<string>;
+  /** An event the agent waited on woke the turn. */
+  readonly wake?: true;
+  /** The session that spoke the turn, whose transcript holds its message. */
+  readonly sessionId?: string;
 }
 
 export const receiptOf = (turn: DeliveredTurn): RoomReceipt => ({
@@ -97,10 +103,12 @@ export function endTurn(turn: SessionTurn): EndedTurn | null {
   const started =
     turn.delivery === undefined ? {} : { started: [turn.delivery, ...(turn.members ?? [])] };
   const seen = turn.senders === undefined ? {} : { seen: new Set(turn.senders) };
+  const wake = turn.wake === true ? { wake: true as const } : {};
+  delete turn.wake;
   delete turn.delivery;
   delete turn.members;
   delete turn.senders;
   return text === null
     ? null
-    : { depth: turn.depth, receipt, text, ...progress, ...started, ...seen };
+    : { depth: turn.depth, receipt, text, ...progress, ...started, ...seen, ...wake };
 }

@@ -158,6 +158,16 @@ export const knowledgeStorePayloadAllowlists = {
     "evidenceRef",
     "occurredAt",
   ],
+  "knowledge.memory.effect_recorded": [
+    "itemId",
+    "agentId",
+    "sessionDigest",
+    "workDigest",
+    "checks",
+    "corrected",
+    "reverted",
+    "occurredAt",
+  ],
   "knowledge.notice.recorded": [
     "projectId",
     "noticeId",
@@ -185,4 +195,5 @@ export const knowledgeStorePayloadSchemas = {
   "knowledge.rule.weight_changed": "knowledgeRuleWeightChangedEventPayload",
   "knowledge.rule.violation_observed": "knowledgeRuleViolationObservedEventPayload",
   "knowledge.notice.recorded": "knowledgeNoticeRecordedEventPayload",
+  "knowledge.memory.effect_recorded": "knowledgeMemoryEffectRecordedEventPayload",
 } as const;

@@ -22,11 +22,11 @@ import {
 } from "@lervo/repository-knowledge";
 
 import {
-  clearForgeObservationMarker,
   closeForgeHookRecords,
   forgeObservationsPath,
   leaveForgeObservationMarker,
   recordForgeObservations,
+  settleForgeObservationMarker,
 } from "./forge-observations-file.js";
 import {
   HOSTED_LAUNCH_FILE_BYTES,
@@ -252,11 +252,10 @@ export function defaultForgeObservationHookPorts(
     close: (toolUseId, endedAt) =>
       closeForgeHookRecords(forgeObservationsPath(environment), toolUseId, endedAt),
     mark: async (occurredAt, phase) => {
-      const file = await leaveForgeObservationMarker(forgeObservationsPath(environment), {
-        occurredAt,
-        phase,
-      });
-      return () => clearForgeObservationMarker(file);
+      const path = forgeObservationsPath(environment);
+      const marker = { occurredAt, phase };
+      const file = await leaveForgeObservationMarker(path, marker);
+      return () => settleForgeObservationMarker(path, file, marker);
     },
     now: () => new Date(),
   };
