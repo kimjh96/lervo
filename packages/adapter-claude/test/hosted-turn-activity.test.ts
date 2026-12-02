@@ -65,6 +65,41 @@ describe("what a Claude Code turn does between its items", () => {
     expect(decoder.takeActivity()).toEqual({ state: "working" });
   });
 
+  it("names a retry's limit and wait only when Claude Code does, within their bounds", () => {
+    const decoder = new ClaudeHostedStreamDecoder(() => 1);
+    decoder.output(line({ type: "system", subtype: "api_retry", attempt: 1 }));
+    expect(decoder.takeActivity()).toEqual({ state: "retrying", attempt: 1 });
+    decoder.output(
+      line({
+        type: "system",
+        subtype: "api_retry",
+        attempt: 2,
+        max_retries: "ten",
+        retry_delay_ms: Number.NaN,
+      }),
+    );
+    expect(decoder.takeActivity()).toEqual({ state: "retrying", attempt: 2 });
+    decoder.output(
+      line({
+        type: "system",
+        subtype: "api_retry",
+        attempt: 3,
+        max_retries: 5000,
+        retry_delay_ms: -5,
+      }),
+    );
+    expect(decoder.takeActivity()).toEqual({
+      state: "retrying",
+      attempt: 3,
+      maxAttempts: 1000,
+      delayMs: 0,
+    });
+    decoder.output(
+      line({ type: "system", subtype: "api_retry", attempt: 4, retry_delay_ms: 7_200_000.5 }),
+    );
+    expect(decoder.takeActivity()).toEqual({ state: "retrying", attempt: 4, delayMs: 3_600_000 });
+  });
+
   it("decodes no conversation item and starts no turn for a status line alone", () => {
     const decoder = new ClaudeHostedStreamDecoder(() => 1);
     // Outside a turn, such as a compaction the person asked for, a status line is no output that

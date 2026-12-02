@@ -1,0 +1,6 @@
+{
+  "kind": "decoder.decoded",
+  "id": 6,
+  "events": [],
+  "activity": { "state": "retrying", "attempt": 4, "maxAttempts": 10, "delayMs": 30000 }
+}
