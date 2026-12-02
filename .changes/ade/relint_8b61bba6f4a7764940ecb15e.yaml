@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8b61bba6f4a7764940ecb15e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A message to an agent is no longer counted as delivered when the core did not answer for it, and the agent's later messages no longer wait behind it"

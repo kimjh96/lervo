@@ -100,10 +100,12 @@ impl<D: StreamDecoder> Native<D> {
                     Err(_) => self.decoder.send(&text).await,
                 },
             };
-            if process.input(&encoded.0).await.is_ok() {
-                self.apply(encoded.1);
-            } else if let Some(delivery) = delivery {
-                self.unwritten(delivery);
+            match delivery {
+                Some(delivery) => {
+                    self.write_delivered(&mut process, delivery, encoded).await;
+                }
+                None if process.input(&encoded.0).await.is_ok() => self.apply(encoded.1),
+                None => {}
             }
         }
         let mut stopped = false;

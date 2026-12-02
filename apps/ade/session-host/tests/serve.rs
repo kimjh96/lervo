@@ -88,7 +88,22 @@ impl StreamDecoder for LineDecoder {
 
     /// A delivered turn shows as its sender's message, as the core decodes it.
     async fn send_delivery(&mut self, text: &str, delivery_id: &str) -> (Vec<u8>, Vec<Decoded>) {
-        DELIVERED.lock().unwrap().push(delivery_id.to_owned());
+        let asked = {
+            let mut delivered = DELIVERED.lock().unwrap();
+            delivered.push(delivery_id.to_owned());
+            delivered.iter().filter(|sent| *sent == delivery_id).count()
+        };
+        // The core fails to answer the first time, so there is nothing to write.
+        if asked == 1 && matches!(delivery_id, "dlv_silent_1" | "dlv_silent_2") {
+            let notice = Decoded::Conversation(Input::Item {
+                content: Content::LervoNotice {
+                    code: "application_unavailable".to_owned(),
+                    parameters: std::collections::BTreeMap::new(),
+                },
+                created_at_ms: 1,
+            });
+            return (Vec::new(), vec![notice]);
+        }
         let shown = Decoded::Conversation(Input::Item {
             content: Content::PeerMessage {
                 from: "Elio".to_owned(),
@@ -197,6 +212,29 @@ impl StreamDecoder for LineDecoder {
                     _ => decoded.extend([
                         to_arin("dlv_lost_2", "two", silent),
                         to_arin("dlv_lost_3", "three", silent),
+                    ]),
+                }
+            }
+            // The core does not answer for the first and the second delivery the first time; each
+            // is then offered again.
+            if let Some(turn) = reply.strip_prefix("silent-") {
+                let to_arin = |delivery: &str, text: &str, session: Option<&str>| {
+                    Decoded::Delivery(RoomDelivery {
+                        delivery_id: delivery.to_owned(),
+                        workspace_id: "wks_silent".to_owned(),
+                        agent_id: "agt_arin".to_owned(),
+                        session_id: session.map(str::to_owned),
+                        source_session_id: None,
+                        text: text.to_owned(),
+                    })
+                };
+                let arin = Some("ses_silent_arin");
+                match turn {
+                    "1" => decoded.push(to_arin("dlv_silent_1", "one", None)),
+                    "1-again" => decoded.push(to_arin("dlv_silent_1", "one", arin)),
+                    _ => decoded.extend([
+                        to_arin("dlv_silent_2", "two", arin),
+                        to_arin("dlv_silent_3", "three", arin),
                     ]),
                 }
             }
@@ -390,6 +428,11 @@ impl Core for FakeCore {
                 ConversationMode::Native,
                 "while read line; do printf 'reply:%s\\n' \"$line\"; done",
             ),
+            "wks_silent" => (
+                "ses_silent_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
             "wks_repeat" => (
                 "ses_repeat_lead",
                 ConversationMode::Native,
@@ -507,6 +550,7 @@ impl Core for FakeCore {
         let session_id = match text("workspaceId").as_str() {
             "wks_started" => "ses_started",
             "wks_opened" => "ses_opened",
+            "wks_silent" => "ses_silent_arin",
             "wks_repeat" => "ses_repeat_arin",
             // Arin's first session there never answers; a join after it starts another.
             "wks_lost" => {
@@ -1619,6 +1663,55 @@ async fn gives_a_delivery_again_when_its_session_ended_before_writing_it() {
     assert_eq!(
         ["dlv_lost_1", "dlv_lost_2", "dlv_lost_3"].map(written),
         [1, 1, 1]
+    );
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_a_delivery_again_when_the_core_did_not_answer_for_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_silent"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    let lead_says = |text: &'static str| json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_silent_lead", "text": text});
+    let written = |items: Vec<String>| {
+        let peers = items.into_iter().filter(|item| item.starts_with("peer:"));
+        peers.collect::<Vec<_>>()
+    };
+    // The turn Arin joins with is not written, and reaches Arin when it is offered again.
+    client.send(lead_says("silent-1")).await;
+    let first = conversation_with(&mut client, "ses_silent_arin", 1).await;
+    assert_eq!(written(first), Vec::<String>::new());
+    client.send(lead_says("silent-1-again")).await;
+    let items = conversation_with(&mut client, "ses_silent_arin", 3).await;
+    assert_eq!(written(items), ["peer:Elio:one"]);
+
+    // The second is not written either. The third, which waits behind it, still goes out.
+    client.send(lead_says("silent-2")).await;
+    let items = conversation_with(&mut client, "ses_silent_arin", 6).await;
+    assert_eq!(written(items), ["peer:Elio:one", "peer:Elio:three"]);
+
+    // Offered again, the unwritten one reaches Arin and the written one is ignored.
+    client.send(lead_says("silent-2-again")).await;
+    let items = conversation_with(&mut client, "ses_silent_arin", 8).await;
+    assert_eq!(
+        written(items),
+        ["peer:Elio:one", "peer:Elio:three", "peer:Elio:two"]
+    );
+    let asked = |delivery: &str| {
+        let delivered = DELIVERED.lock().unwrap();
+        delivered.iter().filter(|sent| *sent == delivery).count()
+    };
+    assert_eq!(
+        ["dlv_silent_1", "dlv_silent_2", "dlv_silent_3"].map(asked),
+        [2, 2, 1]
     );
 
     stop.send(()).unwrap();
