@@ -8,6 +8,7 @@ import type {
 
 import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "./arrivals";
+import { newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
 import { dataUrl } from "./images";
 import { openFailureCode, openFailureProcess } from "./open-failure";
@@ -82,7 +83,6 @@ export class ConversationController implements ConversationSource {
         first === undefined
           ? (this.recent.get(this.target.sessionId) ?? emptyWindow)
           : standInWindow(first, Date.now(), this.target.firstImages),
-      sending: [],
       loadingEarlier: false,
       loadingLater: false,
       arrived: new Set(),
@@ -115,14 +115,23 @@ export class ConversationController implements ConversationSource {
    * session that ended did not take it, such as one that was ended because it did not stop: it
    * opens again, and the reply goes out once.
    */
-  async send(text: string, images: readonly SentImage[] = []): Promise<void> {
-    const reply = () =>
-      this.client.request({
+  async send(
+    text: string,
+    images: readonly SentImage[] = [],
+    numbered?: (messageId: string) => void,
+  ): Promise<void> {
+    // Each try is another message with a number of its own, which the card keeps.
+    const reply = () => {
+      const messageId = numbered === undefined ? undefined : newMessageNumber();
+      if (messageId !== undefined) numbered?.(messageId);
+      return this.client.request({
         kind: "session.send",
         sessionId: this.sessionId,
         text,
         ...(images.length === 0 ? {} : { images: [...images] }),
+        ...(messageId === undefined ? {} : { messageId }),
       });
+    };
     try {
       await reply();
     } catch (failure) {
@@ -141,6 +150,12 @@ export class ConversationController implements ConversationSource {
     });
     if (answer.kind !== "image.data") throw new RequestFailure("answer_unexpected");
     return dataUrl(answer.mediaType, answer.data);
+  }
+
+  async checkMessage(messageId: string): Promise<"written" | "returned" | "unknown" | "absent"> {
+    const answer = await this.client.request({ kind: "message.check", messageId });
+    if (answer.kind !== "message.checked") throw new RequestFailure("answer_unexpected");
+    return answer.outcome;
   }
 
   async readMessage(messageId: string): Promise<string> {

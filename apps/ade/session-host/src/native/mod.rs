@@ -153,13 +153,13 @@ impl<D: StreamDecoder> Native<D> {
                         stopped = true;
                         ask_to_end(&mut process, kill.as_mut(), &mut kill_armed).await;
                     }
-                    Some(Command::Send { request, text, images, reply }) => {
+                    Some(Command::Send { request, text, images, message_id, reply }) => {
                         if text.is_empty() && images.is_empty() {
                             reply.send(messages::failed(&request, RequestFailedMessageCode::MessageEmpty));
                             continue;
                         }
                         let pressed_at_ms = now_ms();
-                        let held = HeldMessage { request, pressed_at_ms, text, images, reply };
+                        let held = HeldMessage { request, pressed_at_ms, text, images, message_id, reply };
                         self.held.push_back(held);
                         self.give_held(&mut process).await;
                     }

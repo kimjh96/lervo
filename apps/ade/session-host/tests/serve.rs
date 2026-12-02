@@ -187,7 +187,9 @@ impl StreamDecoder for LineDecoder {
         let numbered = (message_id.to_owned(), text.to_owned());
         NUMBERED.lock().unwrap().push(numbered);
         match text {
-            "unanswered words" => Err(Failure::new(FailureCode::ApplicationTimeout)),
+            "unanswered words" | "words that come back" => {
+                Err(Failure::new(FailureCode::ApplicationTimeout))
+            }
             // The core never answers for these.
             "pending words" => std::future::pending().await,
             // Longer than a stop may take.
@@ -2850,7 +2852,7 @@ async fn starts_no_turn_twice_after_the_session_host_was_cut_off() {
     );
     // Once the core heard, nothing is left, and the owner can start the unknown one again.
     let kept = std::fs::read_to_string(&layout.turns).unwrap();
-    assert_eq!(kept, r#"{"notices":[],"stopped":[],"turns":[]}"#);
+    assert_eq!(kept, r#"{"ended":[],"notices":[],"stopped":[],"turns":[]}"#);
     says(&calls, call("cut_2", "wks_call_cut", "agt_arin", None)).await;
     for _ in 0..100 {
         if joins_of("wks_call_cut") == 1 {
@@ -3456,24 +3458,30 @@ async fn takes_back_a_message_the_agent_never_got_and_goes_on_with_the_next() {
     let kept = std::fs::read_to_string(&layout.turns).unwrap();
     assert!(kept.contains(&number), "{kept}");
     let told = running.get().unwrap()().messages;
-    assert_eq!(told.len(), 1, "the next core hears of it first of all");
+    assert_eq!(
+        told.len(),
+        1,
+        "the next core hears of it first of all: {told:?}"
+    );
     assert_eq!(told[0].id, number);
     // The next core is told, and then nothing is left to tell.
     deaf.store(false, std::sync::atomic::Ordering::SeqCst);
     says(&calls, CoreCall::Watching).await;
     let back = format!("returned:unanswered words:{session}:message_not_written");
     assert_eq!(told_with("unanswered words", 1).await, [back]);
+    // Nothing is left to tell; what became of it stays for the interface to ask.
+    let to_tell = || {
+        let kept: Value =
+            serde_json::from_str(&std::fs::read_to_string(&layout.turns).unwrap()).unwrap();
+        kept["turns"].to_string()
+    };
     for _ in 0..100 {
-        if !std::fs::read_to_string(&layout.turns)
-            .unwrap()
-            .contains(&number)
-        {
+        if !to_tell().contains(&number) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let kept = std::fs::read_to_string(&layout.turns).unwrap();
-    assert!(!kept.contains(&number), "{kept}");
+    assert!(!to_tell().contains(&number), "{}", to_tell());
     // What the owner sends next is another message, and its end is its own.
     client
         .send(json!({"kind": "session.send", "requestId": "req_3", "sessionId": session, "text": "words again"}))
@@ -3817,6 +3825,60 @@ async fn says_that_it_stopped_a_provider_whose_output_closes_when_it_is_ended() 
         items.iter().any(|item| item.contains("turn_stopped")),
         "{items:?}"
     );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+/// What the session host answers of the message with this number.
+async fn checked(client: &mut Client, request: &str, number: &str) -> String {
+    client
+        .send(json!({"kind": "message.check", "requestId": request, "messageId": number}))
+        .await;
+    loop {
+        if let HostMessage::MessageCheckedMessage(checked) = client.next_message().await
+            && checked.request_id.as_str() == request
+        {
+            return serde_json::to_value(checked.outcome)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned();
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn says_after_a_restart_what_became_of_a_message_the_interface_numbered() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_msg_checked";
+    let start = json!({"workspaceId": "wks_call_msg_checked", "instruction": "start"});
+    opens(&mut client, "req_1", "workspace.start", start).await;
+    conversation_with(&mut client, session, 2).await;
+    let (given, back) = (
+        "msg_0000000000000000000000a1",
+        "msg_0000000000000000000000b2",
+    );
+    let says = |request: &str, text: &str, number: &str| json!({"kind": "session.send", "requestId": request, "sessionId": session, "text": text, "messageId": number});
+    client.send(says("req_2", "given words", given)).await;
+    told_with("given words", 2).await;
+    client
+        .send(says("req_3", "words that come back", back))
+        .await;
+    failure_for(&mut client, "req_3").await;
+    // The core heard of both, and the session host still knows, also once it started again.
+    assert_eq!(numbers_of("given words"), [given]);
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+    let (layout, stop, serving) =
+        started_with(directory.path().join("host"), FakeCore::default()).await;
+    let mut client = Client::connect(&layout).await;
+    assert_eq!(checked(&mut client, "req_4", given).await, "written");
+    assert_eq!(checked(&mut client, "req_5", back).await, "returned");
+    let never = "msg_0000000000000000000000c3";
+    assert_eq!(checked(&mut client, "req_6", never).await, "absent");
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

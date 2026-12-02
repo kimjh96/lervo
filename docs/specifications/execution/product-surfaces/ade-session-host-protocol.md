@@ -101,6 +101,7 @@ A session host serving from another state directory has its own lock, so the loc
 | `session.send`        | Sends the user's message, text and up to three images, to the native conversation; `session.sent` or `request.failed` answers it.                 |
 | `image.read`          | Asks for the bytes of an image a session's message carried, by its identity; `image.data` or `request.failed` answers it.                         |
 | `message.read`        | Asks for the whole of a message of the owner's by the number its `work_message_unsure` line names; `message.text` or `request.failed` answers it. |
+| `message.check`       | Asks what became of a message the interface numbered with `session.send`'s `messageId`; `message.checked` answers it once the session host knows. |
 | `session.interrupt`   | Stops the native conversation's running turn and keeps the session; `session.interrupted` or `request.failed` answers it.                         |
 | `session.answer`      | Answers an agent's question with choices by its `questionId`; `session.sent` or `request.failed` answers it.                                      |
 | `session.resize`      | Sets the CLI conversation's terminal size.                                                                                                        |
@@ -121,6 +122,7 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 | `session.opened`          | Confirms a session, its conversation mode, and its terminal channel.                                             |
 | `image.data`              | The bytes of an image, as Base64, answering `image.read`.                                                        |
 | `message.text`            | The whole of a message of the owner's, answering `message.read`.                                                 |
+| `message.checked`         | What became of the message: `written`, `returned`, `unknown`, or `absent`.                                       |
 | `session.sent`            | Confirms that the text of a `session.send` reached the provider.                                                 |
 | `session.interrupted`     | Confirms that the turn a `session.interrupt` stopped ended, or that no turn ran.                                 |
 | `session.status`          | Reports `starting`, `working`, `needs_user`, `idle`, or `ended`, with `activity` and `background` when observed. |

@@ -54,7 +54,13 @@ export function ConversationPane(props: {
   /** A Lervo notice under the first message, such as what the work started without. */
   notice?: ReactNode;
   /** Sends a reply; the source's own send when absent. */
-  onSend?: ((text: string, images: readonly PreparedImage[]) => Promise<void>) | undefined;
+  onSend?:
+    | ((
+        text: string,
+        images: readonly PreparedImage[],
+        numbered?: (messageId: string) => void,
+      ) => Promise<void>)
+    | undefined;
   /** Whether the session host and the core carry images in a reply. */
   acceptsImages?: boolean | undefined;
   /** The agents the reply card's `@` offers (Lervo ADE rooms). */
@@ -86,7 +92,9 @@ export function ConversationPane(props: {
   );
   // Each message the person sends returns the view to the conversation's end, where it lands.
   const [sends, setSends] = useState(0);
-  const send = props.onSend ?? ((text, images) => source.send(text, sentImages(images)));
+  const send =
+    props.onSend ?? ((text, images, numbered) => source.send(text, sentImages(images), numbered));
+  const checkMessage = useCallback((messageId: string) => source.checkMessage(messageId), [source]);
   const line = props.line;
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
   const working = line.some((agent) => !agent.needsYou);
@@ -149,8 +157,9 @@ export function ConversationPane(props: {
                       </div>
                       <Composer
                         draftKey={props.draftKey}
-                        onSend={(text, images) => {
-                          const sent = send(text, images);
+                        onCheck={checkMessage}
+                        onSend={(text, images, numbered) => {
+                          const sent = send(text, images, numbered);
                           setSends((count) => count + 1);
                           return sent;
                         }}

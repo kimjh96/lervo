@@ -201,6 +201,29 @@ pub fn image_data(
         .unwrap_or_else(|| failed(request, RequestFailedMessageCode::ImageNotFound))
 }
 
+/// The answer to a `message.check`: what became of the message.
+pub(crate) fn message_checked(
+    request: &Identifier,
+    message_id: &str,
+    outcome: crate::turns::MessageOutcome,
+) -> HostMessage {
+    use crate::turns::MessageOutcome;
+    let outcome = match outcome {
+        MessageOutcome::Written => "written",
+        MessageOutcome::Returned => "returned",
+        // Still on its way is answered once it is not; nobody can tell what a cut one did.
+        MessageOutcome::Pending | MessageOutcome::Unknown => "unknown",
+        MessageOutcome::Absent => "absent",
+    };
+    serde_json::from_value(serde_json::json!({
+        "kind": "message.checked",
+        "requestId": request.as_str(),
+        "messageId": message_id,
+        "outcome": outcome,
+    }))
+    .unwrap_or_else(|_| failed(request, RequestFailedMessageCode::ApplicationFailed))
+}
+
 /// The answer to a `message.read`: the whole of the message.
 pub fn message_text(request: &Identifier, message_id: &str, text: &str) -> HostMessage {
     serde_json::from_value(serde_json::json!({

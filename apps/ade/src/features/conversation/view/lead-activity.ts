@@ -16,13 +16,17 @@ export interface LeadActivity {
 
 /**
  * What the lead's session does, or null when the line shows nothing for it: while the core creates
- * the workspace, while the turn stops, while it works, and while it compacts at rest.
+ * the workspace, while the turn stops, while a message waits for the agent to start again, while
+ * it works, and while it compacts at rest.
  */
 export function useLeadActivity(input: {
   sessionId: string | null;
   stopping: boolean;
+  /** A reply on its way: one written during a stop waits for the agent to start again. */
+  holding?: "sending" | "starting" | null;
 }): LeadActivity | null {
   const { sessionId, stopping } = input;
+  const holding = input.holding ?? null;
   const intl = useIntl();
   const session = useWorkspaceStore((store) =>
     sessionId === null ? undefined : store.activities[sessionId],
@@ -31,13 +35,17 @@ export function useLeadActivity(input: {
     (store) => sessionId !== null && onWorkingLine(store.statuses[sessionId], session),
   );
   const activity = useConversationStore(useShallow((store) => activityOf(store.window, session)));
-  if (sessionId !== null && !shown) return null;
+  if (sessionId !== null && !shown && holding === null) return null;
   const doing =
     sessionId === null
       ? { kind: "starting" as const }
       : stopping
         ? { kind: "stopping" as const }
-        : activity;
+        : holding === "starting"
+          ? { kind: "reopening" as const }
+          : holding === "sending"
+            ? { kind: "sending" as const }
+            : activity;
   return {
     text: activityText(intl, doing),
     group: activityGroup(intl, doing),

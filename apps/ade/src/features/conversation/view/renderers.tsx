@@ -344,7 +344,9 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
       <span className={styles.source}>
         <FormattedMessage id="app.name" />
       </span>
-      <FormattedMessage {...message} values={{ ...item.parameters }} />
+      <span className={styles.sentence}>
+        <FormattedMessage {...message} values={{ ...item.parameters }} />
+      </span>
     </p>
   );
 }
