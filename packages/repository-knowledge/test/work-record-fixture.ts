@@ -1,6 +1,7 @@
 import { returnWork } from "../src/work-record-answers.js";
 import {
   foldWorkLedger,
+  shownResults,
   EMPTY_WORK_LEDGER,
   OWNER,
   type WorkAgent,
@@ -180,9 +181,10 @@ export class Room {
     );
   }
   shown(itemId: string) {
-    return [...this.ledger.records.values()]
-      .filter((item) => item.parentId === itemId && item.result !== null)
-      .map(({ itemId: shownId, revision }) => ({ itemId: shownId, revision }));
+    return shownResults(this.ledger, this.record(itemId)).map(({ itemId: id, revision }) => ({
+      itemId: id,
+      revision,
+    }));
   }
   pending(now = at): WorkCall[] {
     return pendingWorkCalls(this.ledger, now);

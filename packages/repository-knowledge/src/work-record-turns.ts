@@ -123,7 +123,8 @@ export function ownerStopped(ledger: WorkLedger, agent: WorkAgent): WorkMove {
 /** Closes the results a normally ended turn was shown and did not send back. */
 function accept(draft: WorkDraft, end: WorkTurnEnd): void {
   const own = { itemId: end.itemId, revision: draft.ledger.called.get(end.itemId) ?? 0 };
-  for (const { itemId, revision } of [...end.shown, own]) {
+  // What the turn was about comes first: closing its reviews would change it.
+  for (const { itemId, revision } of [own, ...end.shown]) {
     const item = draft.ledger.records.get(itemId);
     if (item?.state !== "open" || item.result === null || item.revision !== revision) continue;
     if (!sameParty(item.with, end.agent)) continue;
