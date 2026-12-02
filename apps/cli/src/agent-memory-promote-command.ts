@@ -3,8 +3,10 @@ import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  agentMemoryOffered,
   enqueueInstructionCapture,
   readAgentMemory,
+  recordAgentMemory,
   requestKnowledgeResidentCycle,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -13,12 +15,59 @@ import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
-export const agentMemoryPromoteUsage =
-  "  lervo agent memory promote <memory-id> [--root <path>] [--json]";
+export const agentMemoryPromoteUsage = [
+  "  lervo agent memory promote <memory-id> [--root <path>] [--json]",
+  "  lervo agent memory retire <memory-id> [--root <path>] [--json]",
+].join("\n");
 
 const MEMORY_ID = /^memory_[a-f0-9]{24}$/u;
 
 class AgentMemoryPromoteUsageError extends Error {}
+
+/**
+ * `lervo agent memory retire <memory-id>`: puts an entry to rest, such as a lesson that rose or an
+ * offer the owner declines (ADR-0693). It is a new version, so the earlier one stays in history,
+ * and recording the subject again brings it back.
+ */
+async function retire(
+  io: CliIo,
+  root: string | undefined,
+  itemId: string,
+  json: boolean,
+  environment: NodeJS.ProcessEnv,
+) {
+  const roots = await resolveCommandRoots(resolve(io.cwd, root ?? "."));
+  const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
+  try {
+    const found = (await readAgentMemory(storage, null)).entries.find(
+      (stored) => stored.itemId === itemId,
+    );
+    if (found === undefined)
+      throw new AgentMemoryPromoteUsageError(`No current memory entry ${itemId}.`);
+    // The notice comes first: a retire the owner cannot see afterwards never happens.
+    await noticeOwnerAct(roots.evidenceRoot, environment, {
+      kind: "retire",
+      itemId,
+      undo:
+        found.entry.level === "agent"
+          ? "none from the owner's terminal: the entry wakes when its own agent records the subject again"
+          : "none yet: no command restores a retired team lesson",
+    });
+    const at = new Date().toISOString();
+    const recorded = await recordAgentMemory(storage, {
+      entry: { ...found.entry, dormant: { reason: "retired", at }, recordedAt: at },
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
+    io.stdout(
+      json
+        ? `${JSON.stringify({ schemaVersion: 1, ...recorded }, null, 2)}\n`
+        : `Retired ${itemId} (store version ${recorded.version}); it is no longer delivered.\n`,
+    );
+    return 0;
+  } finally {
+    await storage.close();
+  }
+}
 
 /**
  * `lervo agent memory promote <memory-id>`: the undo of ADR-0693's routing of owner feedback to one
@@ -41,14 +90,15 @@ export async function runAgentMemoryPromoteCommand(
     });
     const [action, itemId] = positionals;
     if (
-      action !== "promote" ||
+      (action !== "promote" && action !== "retire") ||
       itemId === undefined ||
       !MEMORY_ID.test(itemId) ||
       positionals.length !== 2
     )
-      throw new AgentMemoryPromoteUsageError("Name the memory entry to promote, such as memory_….");
-    // An owner rule is only what the owner said: an agent never promotes text into one.
+      throw new AgentMemoryPromoteUsageError("Name the memory entry, such as memory_….");
+    // Promoting text into an owner rule, and retiring entries, are the owner's acts alone.
     await requireOwnerTerminal(environment);
+    if (action === "retire") return await retire(io, values.root, itemId, json, environment);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
     let text: string;
@@ -58,11 +108,20 @@ export async function runAgentMemoryPromoteCommand(
       );
       if (found === undefined)
         throw new AgentMemoryPromoteUsageError(`No current memory entry ${itemId}.`);
-      // Only the owner's own correction, routed to an agent, goes back to the rule path.
-      if (found.entry.source.origin !== "owner_feedback")
+      // Only the owner's own correction routed to an agent, or a team lesson Lervo offered the
+      // owner as a rule, goes to the rule path; an agent's own words never do.
+      // A team lesson only as the version Lervo offered the owner as a rule: not a role lesson, one
+      // the owner retired, one canon holds back, or one never offered.
+      const offeredLesson =
+        found.entry.source.origin === "rise" &&
+        found.entry.rise?.shape === "instruction" &&
+        (found.entry.dormant ?? null) === null &&
+        (found.entry.heldAgainstCanon ?? null) === null &&
+        (await agentMemoryOffered(roots.evidenceRoot, itemId, found.contentHash));
+      if (found.entry.source.origin !== "owner_feedback" && !offeredLesson)
         throw new CommandFailure(
           "memory_not_owner_feedback",
-          `${itemId} is not the owner's correction routed to an agent, so it cannot become an owner rule.`,
+          `${itemId} is neither the owner's correction routed to an agent nor a team lesson offered as a rule, so it cannot become an owner rule.`,
         );
       text = found.entry.text;
     } finally {

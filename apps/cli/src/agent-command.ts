@@ -290,7 +290,7 @@ const agentActions: Readonly<Record<string, AgentAction>> = {
 export async function runAgentCommand(args: string[], io: CliIo): Promise<number> {
   if (args[0] === "mandate") return runAgentMandateCommand(args.slice(1), io);
   if (args[0] === "context") return runAgentContextCommand(args.slice(1), io);
-  if (args[0] === "memory" && args[1] === "promote")
+  if (args[0] === "memory" && (args[1] === "promote" || args[1] === "retire"))
     return runAgentMemoryPromoteCommand(args.slice(1), io);
   if (args[0] === "commitment") return runAgentCommitmentCommand(args.slice(1), io);
   if (args[0] === "memory")

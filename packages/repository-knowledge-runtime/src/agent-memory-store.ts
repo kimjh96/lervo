@@ -2,6 +2,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_WITHDRAWN_TEXT,
   agentMemoryEntryProblem,
+  agentMemoryEntryItemId,
   agentMemoryItemId,
   canonicalJson,
   parseAgentMemoryEntry,
@@ -191,7 +192,7 @@ export async function recordAgentMemory(
   const problem = agentMemoryEntryProblem(entry);
   if (problem !== null) throw new AgentMemoryError("agent_memory_invalid", problem);
   await checkEvidence(entry, input.checkEvidence);
-  const itemId = agentMemoryItemId(entry.agentId, entry.subject);
+  const itemId = agentMemoryEntryItemId(entry);
   const ledger = readKnowledgeStore(storage);
   const current = ledger.items.get(itemId);
   if (input.expectedContentHash !== undefined && current?.contentHash !== input.expectedContentHash)

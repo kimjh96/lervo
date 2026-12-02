@@ -1,12 +1,9 @@
-import { resolve } from "node:path";
-
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryCaptureInstruction,
   agentMemoryCaptureRequest,
   agentMemoryCrossCheckInstruction,
   agentMemoryCrossCheckRequest,
-  createAnchorChecker,
   parseAgentMemoryCaptureResponse,
   parseAgentMemoryCrossCheckResponse,
   parseAgentMemoryRef,
@@ -17,11 +14,11 @@ import {
   type ProposedAgentMemory,
 } from "@lervo/repository-knowledge";
 
-import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
+import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
 import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
+import { riseAgentMemory } from "./agent-memory-rise.js";
 import { settleTurnEffects } from "./agent-memory-effects.js";
-import { scanRevertedResults } from "./agent-memory-reverts.js";
-import { closeFulfilledCommitments, recordClosedPlanItem } from "./agent-memory-closure.js";
+import { recordClosedPlanItem } from "./agent-memory-closure.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import {
   holdAgentMemoryTurn,
@@ -44,14 +41,12 @@ import {
   type AgentMemoryEvidenceCheck,
 } from "./agent-memory-store.js";
 import { readAgentMemoryTurn, type AgentMemoryTurnRead } from "./agent-memory-turn.js";
-import { createAnchorProbes } from "./anchor-probes.js";
 import {
   runGovernedCaptureCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
 import { readPlanLedger } from "./plan-ledger-store.js";
-import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
 /**
  * ADR-0693 capture in the knowledge resident. Each queued agent turn is read from its own
@@ -65,9 +60,6 @@ export const AGENT_MEMORY_CROSS_CHECK_STAGE = "agent_memory_cross_check";
 const TURNS_PER_CYCLE = 2;
 /** A turn held this often for its own failure is abandoned, and counted; a deferral never counts. */
 const MAXIMUM_ATTEMPTS = 3;
-/** How often entries' anchors are checked against the forge, the plan, and tags. */
-const ANCHOR_INTERVAL_MS = 10 * 60_000;
-const ANCHOR_STATE = ".lervo/state/knowledge/agent-memory";
 
 export type AgentMemoryCycleResult =
   | { status: "unavailable" | "idle" }
@@ -81,6 +73,8 @@ export type AgentMemoryCycleResult =
       /** Entries a check against the owner rules held back or released this cycle. */
       heldAgainstCanon: number;
       releasedByCanon: number;
+      /** Lessons that rose to a role or the repository this cycle. */
+      rose: number;
       unreadable: number;
       expired: number;
     };
@@ -294,17 +288,6 @@ async function captureTurn(
   return settled(recorded.captured, agreed);
 }
 
-/** Whether anchors are due for a check, and marks this check when they are. */
-async function anchorsDue(root: string, now: Date): Promise<boolean> {
-  const state = (await readPrivate(resolve(root, ANCHOR_STATE, "closure.json"))) as {
-    checkedAt?: unknown;
-  } | null;
-  const last = typeof state?.checkedAt === "string" ? Date.parse(state.checkedAt) : NaN;
-  if (now.getTime() - last < ANCHOR_INTERVAL_MS) return false;
-  await writePrivate(root, ANCHOR_STATE, "closure.json", { checkedAt: now.toISOString() });
-  return true;
-}
-
 /** One resident cycle of agent memory capture and commitment closure. */
 export async function runAgentMemoryCycle(
   context: InstructionCaptureContext,
@@ -333,6 +316,7 @@ export async function runAgentMemoryCycle(
       abandoned: 0,
       heldAgainstCanon: 0,
       releasedByCanon: 0,
+      rose: 0,
       unreadable: 0,
       expired,
     };
@@ -368,29 +352,21 @@ export async function runAgentMemoryCycle(
       result.heldAgainstCanon = canon.held;
       result.releasedByCanon = canon.released;
     }
-    if (await anchorsDue(root, now)) {
-      // ADR-0693 decision 5: results the base branch reverted go to rest, and wake when restored.
-      await scanRevertedResults({ store, root, now });
-      // One check serves both: commitments close on it, and delivery marks stale entries from it.
-      const anchors = residentAnchors((await readAgentMemory(store, null)).entries);
-      if (anchors.length > 0) {
-        const checkAnchors = createAnchorChecker({
-          probes: createAnchorProbes({ repositoryRoot: root, readPlanLedger: readLedger }),
-        });
-        const states = await checkAnchors(anchors);
-        await cacheAgentMemoryAnchorStates(root, states, now);
-        result.closed = await closeFulfilledCommitments({
-          storage: store,
-          checkAnchors: async () => states,
-          checkEvidence: tools.checkEvidence,
-          now,
-        });
-      }
-    }
+    result.closed = await checkAgentMemoryAnchors({
+      root,
+      store,
+      readPlanLedger: readLedger,
+      checkEvidence: tools.checkEvidence,
+      now,
+    });
+    // ADR-0693 decision 8: team levels and growth, every 6 hours, unless the provider deferred.
+    if (!deferred)
+      result.rose = (await riseAgentMemory(context, store).catch(() => ({ rose: 0 }))).rose;
     const idle =
       turns.length === 0 &&
       expired === 0 &&
       result.closed === 0 &&
+      result.rose === 0 &&
       result.heldAgainstCanon + result.releasedByCanon === 0;
     return idle ? { status: "idle" } : { status: "completed", ...result };
   } finally {

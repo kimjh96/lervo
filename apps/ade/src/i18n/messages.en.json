@@ -907,6 +907,10 @@
     "defaultMessage": "Recorded to an agent's memory",
     "description": "What Lervo did when the agent ran `lervo agent memory record`, as a quiet line in the conversation."
   },
+  "lervo.command.agent.memory.retire": {
+    "defaultMessage": "Retired an entry of an agent's memory",
+    "description": "What Lervo did when someone ran `lervo agent memory retire`, as a quiet line in the conversation."
+  },
   "lervo.command.agent.memory.show": {
     "defaultMessage": "Read an agent's memory",
     "description": "What Lervo did when the agent ran `lervo agent memory show`, as a quiet line in the conversation."
