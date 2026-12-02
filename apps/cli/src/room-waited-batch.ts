@@ -25,6 +25,7 @@ export function heldMessage(held: HeldDelivery): Omit<WaitedMessage, "marks" | "
     answer: first[1] === "Answer from",
     message: read.message,
     sentAtMs: held.sentAtMs ?? held.heldAtMs,
+    ...(held.sentAtMs === undefined ? { timeIsHeld: true as const } : {}),
     // A turn that crossed names the conversation it came from; any other came from here.
     conversation: read.origin?.workspaceId ?? workspaceId,
   };
