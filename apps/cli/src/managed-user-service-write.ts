@@ -9,6 +9,8 @@ export interface ManagedServiceStatus {
   active: boolean;
   /** ADR-0573: the running process id the status action reports; null when none runs. */
   processId?: number | null;
+  /** Under launchd, the definition the loaded job came from; a label is one per user domain. */
+  loadedFrom?: string | null;
   change?: string;
 }
 

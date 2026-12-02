@@ -1122,11 +1122,58 @@ describe("runtime user service management", () => {
         runCommand,
       }),
     ).rejects.toMatchObject({ code: "service_apply_failed" });
-    expect(enabled).toBe(false);
     expect(loaded).toBe(false);
     const target = resolve(value.root, "Library/LaunchAgents/com.lervo.hub.plist");
     await expect(readFile(target)).rejects.toMatchObject({ code: "ENOENT" });
-    expect(calls.some((call) => call[1] === "disable")).toBe(true);
+    // Held down while booted out, then enabled again as it was: a label left disabled refuses
+    // every later bootstrap, also after a login.
+    const verbs = calls.map((call) => call[1]).filter((verb) => verb !== "print");
+    expect(verbs.slice(-3)).toEqual(["bootout", "disable", "enable"]);
+    expect(enabled).toBe(true);
+  });
+
+  it.each(["install", "remove", "restart"])(
+    "leaves a launchd job that runs from another home's definition alone (%s)",
+    async (action) => {
+      const value = await fixture("launchd", "hub");
+      const elsewhere = "/Users/someone/Library/LaunchAgents/com.lervo.hub.plist";
+      const calls = [];
+      const runCommand = async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "launchctl" && args[0] === "print")
+          return { exitCode: 0, stdout: `\tpath = ${elsewhere}\n\tstate = running\n` };
+        return { exitCode: 0 };
+      };
+      await expect(
+        manageRuntimeService(value.writeArgs(action), {
+          platform: "darwin",
+          homeDirectory: value.root,
+          uid: 501,
+          runCommand,
+        }),
+      ).rejects.toMatchObject({ code: "service_owned_elsewhere" });
+      expect(calls.filter((call) => call[1] !== "print")).toEqual([]);
+      const target = resolve(value.root, "Library/LaunchAgents/com.lervo.hub.plist");
+      await expect(readFile(target)).rejects.toMatchObject({ code: "ENOENT" });
+    },
+  );
+
+  it("reports where launchd loaded the job from", async () => {
+    const value = await fixture("launchd", "hub");
+    const target = resolve(value.root, "Library/LaunchAgents/com.lervo.hub.plist");
+    const status = await manageRuntimeService(
+      ["--action", "status", "--manager", "launchd", "--runtime", "hub"],
+      {
+        platform: "darwin",
+        homeDirectory: value.root,
+        uid: 501,
+        runCommand: async (command, args) =>
+          command === "launchctl" && args[0] === "print"
+            ? { exitCode: 0, stdout: `\tpath = ${target}\n\tstate = not running\n` }
+            : { exitCode: 1 },
+      },
+    );
+    expect(status).toMatchObject({ loaded: true, active: false, loadedFrom: target });
   });
 
   it("reports manager unavailability without treating it as an inactive service", async () => {

@@ -226,9 +226,16 @@ async function prepareHostService(ports: KnowledgeHostServicePorts): Promise<Pre
     ["--action", "status", "--manager", manager, "--runtime", RUNTIME],
     options,
   );
-  const installed = await readInstalled(
-    runtimeServiceTargetPath(identity, ports.homeDirectory) as string,
-  );
+  const targetPath = runtimeServiceTargetPath(identity, ports.homeDirectory) as string;
+  const installed = await readInstalled(targetPath);
+  if (ownedElsewhere(status.loadedFrom, targetPath, installed, definition))
+    return notApplicable("host_service_owned_elsewhere", counts, "lervo_debt", [
+      {
+        code: "host_service_owned_elsewhere",
+        message:
+          "The knowledge host service on this computer belongs to another Lervo home or state directory. This upgrade leaves it alone.",
+      },
+    ]);
   const definitionHash = sha256(definition);
   const installedDefinitionHash = installed === null ? null : sha256(installed);
   const base = {
@@ -287,6 +294,34 @@ async function prepareHostService(ports: KnowledgeHostServicePorts): Promise<Pre
   return installedDefinitionHash === definitionHash
     ? prepared("safe_apply", "host_service_inactive", "activate")
     : prepared("safe_apply", "host_service_outdated", "upgrade");
+}
+
+/**
+ * Of the one host service a user account runs, what says it is another Lervo state's: launchd
+ * loaded it from another home's definition, or the installed definition names another config. A
+ * copy of Lervo upgraded under another home or state directory then stops, replaces, or disables
+ * nothing of it. False when it is this state's, or when nothing says otherwise.
+ */
+function ownedElsewhere(
+  loadedFrom: string | null | undefined,
+  targetPath: string,
+  installed: Buffer | null,
+  definition: string,
+): boolean {
+  if (loadedFrom != null && resolve(loadedFrom) !== resolve(targetPath)) return true;
+  if (installed === null) return false;
+  const theirs = configArgument(installed.toString("utf8"));
+  const ours = configArgument(definition);
+  return theirs !== null && ours !== null && theirs !== ours;
+}
+
+/** The config argument as the renderer wrote it: a plist string, or a quoted systemd word. */
+function configArgument(definition: string): string | null {
+  return (
+    /--config<\/string>\s*<string>([^<]*)<\/string>/u.exec(definition)?.[1] ??
+    /--config ("(?:[^"\\]|\\.)*"|\S+)/u.exec(definition)?.[1] ??
+    null
+  );
 }
 
 /** Read-only: what the upgrade would install, activate, or replace for the host resident. */
