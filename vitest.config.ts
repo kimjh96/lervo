@@ -1,8 +1,10 @@
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vitest/config";
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const localWorkers = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 
 export default defineConfig({
   resolve: {
@@ -134,6 +136,10 @@ export default defineConfig({
     setupFiles: [
       "./scripts/quality/lib/test-compile-cache.mjs",
       "./scripts/quality/lib/test-user-state-isolation.mjs",
+      "./scripts/quality/lib/test-worker-orphan-exit.mjs",
     ],
+    // Locally, at most four workers and half the cores: a worker can hold about 4 GB, and the
+    // default of one per core but one filled a 24 GB Mac (pli_ac323b1f). CI names its own count.
+    ...(process.env.CI === "true" ? {} : { maxWorkers: localWorkers, minWorkers: 1 }),
   },
 });
