@@ -15,7 +15,7 @@ import type { PendingSend, SendBatch, SendEntry, SendIndex } from "./room-send-t
 import type { SendRecipient } from "./room-send-recipient.js";
 import { type LongPlace, longSendPath } from "./room-send-long.js";
 
-/** This long after the session host asked for a batch without a receipt, the next one goes too. */
+/** This long after the first offer of a batch without a receipt, the next one goes too. */
 export const UNCONFIRMED_MS = 60 * 60 * 1000;
 const FIRST_AGAIN_MS = 5 * 60 * 1000;
 const LAST_AGAIN_MS = 60 * 60 * 1000;
@@ -50,17 +50,21 @@ export function waitingRecipients(index: SendIndex): string[] {
 const batchesFor = (index: SendIndex, workspaceId: string): SendBatch[] =>
   index.batches.filter((batch) => batch.workspaceId === workspaceId && batch.received !== true);
 
-/** The session host asked for it an hour ago, and the provider has not shown that it has it. */
-const unconfirmed = (batch: SendBatch, nowMs: number): boolean =>
-  batch.sentAt !== undefined && nowMs - ms(batch.sentAt) >= UNCONFIRMED_MS;
+/** An answer carried the batch, or the session host asked for it, which shows that one did. */
+export const wasCarried = (batch: SendBatch): boolean =>
+  batch.offers > 0 || batch.sentAt !== undefined;
+
+/** An hour passed since its first offer, whether or not the session host ever asked for it. */
+function hadItsHour(batch: SendBatch, nowMs: number): boolean {
+  const since = batch.firstOfferedAt ?? batch.sentAt;
+  return since !== undefined && nowMs - ms(since) >= UNCONFIRMED_MS;
+}
 
 /** Batches no answer carried, with every part of their message also uncarried. */
 export function unoffered(index: SendIndex, workspaceId: string): string[] {
-  const carried = new Set(
-    index.batches.filter((batch) => batch.offers > 0).flatMap((batch) => batch.members),
-  );
+  const carried = new Set(index.batches.filter(wasCarried).flatMap((batch) => batch.members));
   return batchesFor(index, workspaceId)
-    .filter((batch) => batch.offers === 0 && !batch.members.some((id) => carried.has(id)))
+    .filter((batch) => !wasCarried(batch) && !batch.members.some((id) => carried.has(id)))
     .map((batch) => batch.deliveryId);
 }
 
@@ -76,7 +80,7 @@ export function dueBatches(index: SendIndex, workspaceId: string, nowMs: number)
   const due: SendBatch[] = [];
   for (const batch of batchesFor(index, workspaceId)) {
     if (nowMs >= offerDueMs(batch)) due.push(batch);
-    if (!unconfirmed(batch, nowMs)) break;
+    if (!hadItsHour(batch, nowMs)) break;
   }
   return due;
 }
@@ -86,8 +90,9 @@ export function nextOfferMs(index: SendIndex, workspaceId: string, nowMs: number
   const times: number[] = [];
   for (const batch of batchesFor(index, workspaceId)) {
     times.push(offerDueMs(batch));
-    if (unconfirmed(batch, nowMs)) continue;
-    if (batch.sentAt !== undefined) times.push(ms(batch.sentAt) + UNCONFIRMED_MS);
+    if (hadItsHour(batch, nowMs)) continue;
+    const since = batch.firstOfferedAt ?? batch.sentAt;
+    if (since !== undefined) times.push(ms(since) + UNCONFIRMED_MS);
     break;
   }
   // What is due already waits for an answer to carry it, which no timer brings.
@@ -137,6 +142,8 @@ export interface PlanInput {
   readonly nameOf: (agentId: string) => { readonly from: string; readonly role: string };
   /** Where each long message stands; one that is absent was not looked at. */
   readonly placed: ReadonlyMap<string, LongPlace>;
+  /** Senders whose oldest message cannot be read now; their newer work must not pass it. */
+  readonly waiting: ReadonlySet<string>;
 }
 
 export interface Planned {
@@ -168,7 +175,7 @@ interface Content {
 function contentOf(
   messages: readonly [SendMessage, ...SendMessage[]],
   unconfirmedBefore: boolean,
-  placed: PlanInput["placed"],
+  { placed, nowMs }: Pick<PlanInput, "placed" | "nowMs">,
 ): Content | null {
   const [oldest] = messages;
   const notes = (count: number) => ({
@@ -188,8 +195,11 @@ function contentOf(
     if (fitsWhole([named]))
       return { carried: [oldest], texts: [deliveryText([named], notes(1))], files: [sendId] };
   }
-  // Whether a file can stand there is not known, so nothing is decided yet.
-  if (place === "unsure") return null;
+  // Whether a file can stand there is not known. After an hour it is split: no answer ever carried
+  // it, so nothing arrives twice.
+  const { unsureAt } = oldest.entry;
+  if (place === "unsure" && (unsureAt === undefined || nowMs - ms(unsureAt) < UNCONFIRMED_MS))
+    return null;
   return { carried: [oldest], texts: partTexts(oldest, notes(1)), files: [] };
 }
 
@@ -224,32 +234,65 @@ export function waitsForTurn(
   return blockedAs(index, workspaceId, "busy", () => busy, nowMs);
 }
 
+/** Notes since when it is not known whether a long message's file can stand, or that it is known. */
+export function notedUnsure(
+  index: SendIndex,
+  placed: PlanInput["placed"],
+  nowMs: number,
+): SendIndex {
+  return {
+    ...index,
+    entries: index.entries.map((entry): SendEntry => {
+      const place = placed.get(entry.sendId);
+      if (place === "unsure") return { ...entry, unsureAt: entry.unsureAt ?? iso(nowMs) };
+      if (place === undefined || entry.unsureAt === undefined) return entry;
+      const { unsureAt: _unsureAt, ...known } = entry;
+      return known;
+    }),
+  };
+}
+
+/**
+ * The batch that may be saved now: the oldest messages, without the senders that have to wait. A
+ * sender waits whole, so its newer work never passes its older, and it delays no one else.
+ */
+function nextContent(
+  index: SendIndex,
+  input: PlanInput,
+  unconfirmedBefore: boolean,
+): { readonly content: Content | null; readonly short: ReadonlySet<string> } {
+  const all = messagesOf(index, input);
+  const short = new Set<string>();
+  const waiting = new Set(input.waiting);
+  for (;;) {
+    const [oldest, ...others] = all.filter(
+      ({ send }) => !waiting.has(send.sentBy) && !short.has(send.sentBy),
+    );
+    if (oldest === undefined) return { content: null, short };
+    const content = contentOf([oldest, ...others], unconfirmedBefore, input);
+    if (content === null) {
+      waiting.add(oldest.send.sentBy);
+      continue;
+    }
+    const lacking = content.carried
+      .map(({ send }) => send.sentBy)
+      .filter((sentBy) => freePlaces(index, sentBy) < content.texts.length);
+    if (lacking.length === 0) return { content, short };
+    for (const sentBy of lacking) short.add(sentBy);
+  }
+}
+
 /**
  * Saves the next batch of a recipient, when one may be saved and something waits for it. Each
- * delivery takes one place of each sender in it; a sender without one waits, and no one else does.
+ * delivery takes one place of each sender in it.
  */
 export function planned(before: SendIndex, input: PlanInput): Planned {
   const { workspaceId, nowMs } = input;
-  const waiting = batchesFor(before, workspaceId);
-  if (waiting.some((batch) => !unconfirmed(batch, nowMs))) return { index: before, batches: [] };
-  const all = messagesOf(before, input);
-  const allowed = all.filter((message) => freePlaces(before, message.send.sentBy) > 0);
-  const [oldest, ...others] = allowed;
-  const content =
-    oldest === undefined ? null : contentOf([oldest, ...others], waiting.length > 0, input.placed);
-  const needed = content?.texts.length ?? 0;
-  const short = (sentBy: string) => freePlaces(before, sentBy) < Math.max(1, needed);
-  const index = blockedAs(
-    before,
-    workspaceId,
-    "place",
-    (entry) =>
-      freePlaces(before, entry.sentBy) === 0 ||
-      (entry.sendId === oldest?.send.sendId && short(entry.sentBy)),
-    nowMs,
-  );
-  if (content === null || content.carried.some((message) => short(message.send.sentBy)))
-    return { index, batches: [] };
+  const earlier = batchesFor(before, workspaceId);
+  if (earlier.some((batch) => !hadItsHour(batch, nowMs))) return { index: before, batches: [] };
+  const { content, short } = nextContent(before, input, earlier.length > 0);
+  const index = blockedAs(before, workspaceId, "place", (entry) => short.has(entry.sentBy), nowMs);
+  if (content === null) return { index, batches: [] };
   const { carried, texts, files } = content;
   const newest = carried.at(-1) as SendMessage;
   const senders = [...new Set(carried.map((message) => message.send.sentBy))];

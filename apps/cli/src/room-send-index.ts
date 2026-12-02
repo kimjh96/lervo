@@ -277,20 +277,31 @@ export function nextDueMs(index: SendIndex, nowMs: number): number | null {
     : Math.min(...times.map((time) => (time > nowMs ? time : nowMs + AGAIN_MS)));
 }
 
-/** The saved batches among `digests`, of `workspaceId` when it is known. */
+/**
+ * The batches that `digests` prove, one for each repeat: the oldest with that text that an answer
+ * carried, first among those the session host asked for. A repeat whose conversation is not known
+ * proves nothing while batches of several conversations have its text.
+ */
 export function repeatedBatches(
   index: SendIndex,
   workspaceId: string | null,
   digests: readonly string[],
 ): string[] {
-  return index.batches
-    .filter(
+  const proved: string[] = [];
+  for (const digest of digests) {
+    const open = index.batches.filter(
       (batch) =>
+        batch.digest === digest &&
         batch.received !== true &&
-        digests.includes(batch.digest) &&
-        (workspaceId === null || batch.workspaceId === workspaceId),
-    )
-    .map((batch) => batch.deliveryId);
+        (batch.offers > 0 || batch.sentAt !== undefined) &&
+        (workspaceId === null || batch.workspaceId === workspaceId) &&
+        !proved.includes(batch.deliveryId),
+    );
+    if (new Set(open.map((batch) => batch.workspaceId)).size > 1) continue;
+    const one = open.find((batch) => batch.sentAt !== undefined) ?? open[0];
+    if (one !== undefined) proved.push(one.deliveryId);
+  }
+  return proved;
 }
 
 /**
@@ -336,7 +347,9 @@ export function dissolved(index: SendIndex, deliveryIds: readonly string[]): Sen
   );
   const apart = index.batches.filter((batch) => batch.members.some((id) => members.has(id)));
   const unused = new Set(
-    apart.filter((batch) => batch.offers === 0).map((batch) => batch.deliveryId),
+    apart
+      .filter((batch) => batch.offers === 0 && batch.sentAt === undefined)
+      .map((batch) => batch.deliveryId),
   );
   return {
     ...index,

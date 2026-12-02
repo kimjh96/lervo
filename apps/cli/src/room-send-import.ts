@@ -1,6 +1,7 @@
 // Work that a CLI before ADR-0698 recorded in `room-sends.json`. That CLI deletes waiting work, so
 // what it recorded is copied into the store and then removed there. Its file stays, because an old
 // core or an old `lervo workspace send` may still use it during an upgrade.
+import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 
 import { writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
@@ -34,6 +35,13 @@ export interface ImportSends {
   readonly waits: () => Promise<boolean>;
   readonly take: (nowMs: number, known: ReadonlySet<string>) => Promise<OlderSends | null>;
 }
+
+/** A number for a file's content, so one file is kept aside once however often it is met. */
+const contentNumber = (value: unknown): number =>
+  Number.parseInt(
+    createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 12),
+    16,
+  );
 
 const listed = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const same = (value: unknown): string => JSON.stringify(value);
@@ -82,7 +90,10 @@ export function importOlderSends(directory: string): ImportSends {
           withPrivateFileLock(path, async () => {
             // A malformed entry keeps a copy of the file aside, and the others go on.
             if (copied.length < sends.length)
-              await writePrivateJsonFile(`${path}.unreadable.${nowMs}`, { sends, sent });
+              await writePrivateJsonFile(`${path}.unreadable.${contentNumber({ sends, sent })}`, {
+                sends,
+                sent,
+              });
             // What an old CLI added since, work or places, stays for the next time.
             const now = await read();
             const left = (values: readonly unknown[]) =>

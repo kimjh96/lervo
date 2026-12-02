@@ -5,10 +5,12 @@ import type { LongPlace } from "./room-send-long.js";
 import {
   dueBatches,
   lookedFor,
+  notedUnsure,
   planned,
   readyFor,
   UNCONFIRMED_MS,
   unoffered,
+  wasCarried,
   waitsForTurn,
 } from "./room-send-plan.js";
 import type { SendRecipient } from "./room-send-recipient.js";
@@ -71,15 +73,16 @@ export class OfferChanges {
     this.index = waitsForTurn(this.index, workspaceId, busy, this.nowMs);
     // The session host keeps what it took behind the running turn; nothing new goes to it.
     if (busy) return;
-    if (!this.takeApart(workspaceId)) return;
-    const messages = await this.messages(workspaceId);
-    if (messages === null) return;
+    this.index = notedUnsure(this.index, this.placed, this.nowMs);
+    const unplaced = this.takeApart(workspaceId, recipient.worktree === null);
+    const { messages, waiting } = await this.messages(workspaceId);
     const plan = planned(this.index, {
       workspaceId,
       nowMs: this.nowMs,
       newId: this.newId,
       messages,
       placed: this.placed,
+      waiting,
       nameOf: (agentId) => {
         const agent = recipient.team.find((candidate) => candidate.agentId === agentId);
         return { from: agent?.displayName ?? agentId, role: agent?.roleName ?? "former agent" };
@@ -88,7 +91,7 @@ export class OfferChanges {
     this.index = plan.index;
     this.saved.push(...plan.batches);
     for (const batch of dueBatches(this.index, workspaceId, this.nowMs))
-      await this.offer(batch, recipient);
+      if (!unplaced.has(batch.deliveryId)) await this.offer(batch, recipient);
   }
 
   private async offer(
@@ -122,26 +125,29 @@ export class OfferChanges {
   }
 
   /**
-   * Takes apart a batch that names a file the current worktree can never hold. False when that is
-   * not known yet, so this recipient is offered nothing in this round.
+   * Takes apart a batch that names a file the current worktree can never hold, or that no answer
+   * carried yet. A carried one waits: for a check that fails, or for a worktree that is missing,
+   * which is an hour at most from when it went missing. Answers the batches that wait so.
    */
-  private takeApart(workspaceId: string): boolean {
-    const named = this.index.batches.filter(
-      (batch) =>
-        batch.workspaceId === workspaceId &&
-        batch.received !== true &&
-        (batch.files ?? []).some((sendId) => this.placed.get(sendId) !== "placed"),
-    );
-    const unfit = named.filter(
-      (batch) =>
-        (batch.files ?? []).some((sendId) => this.placed.get(sendId) === "unfit") ||
-        // No worktree was found for an hour: the message is not kept waiting for one.
-        ((batch.files ?? []).some((sendId) => !this.placed.has(sendId)) &&
-          batch.firstOfferedAt !== undefined &&
-          this.nowMs - Date.parse(batch.firstOfferedAt) >= UNCONFIRMED_MS),
-    );
-    this.drop(unfit.map((batch) => batch.deliveryId));
-    return named.length === unfit.length;
+  private takeApart(workspaceId: string, missing: boolean): Set<string> {
+    const apart: string[] = [];
+    const waiting = new Set<string>();
+    const batches = this.index.batches.map((batch): SendBatch => {
+      const files = batch.files ?? [];
+      if (batch.workspaceId !== workspaceId || batch.received === true || files.length === 0)
+        return batch;
+      const { missingAt, ...here } = batch;
+      const places = files.map((sendId) => this.placed.get(sendId));
+      if (places.every((place) => place === "placed")) return here;
+      const since = missing ? (missingAt ?? new Date(this.nowMs).toISOString()) : undefined;
+      const long = since !== undefined && this.nowMs - Date.parse(since) >= UNCONFIRMED_MS;
+      if (places.includes("unfit") || long || !wasCarried(batch)) apart.push(batch.deliveryId);
+      else waiting.add(batch.deliveryId);
+      return since === undefined ? here : { ...here, missingAt: since };
+    });
+    this.index = { ...this.index, batches };
+    this.drop(apart);
+    return waiting;
   }
 
   private drop(deliveryIds: readonly string[]): void {
@@ -149,21 +155,23 @@ export class OfferChanges {
   }
 
   /**
-   * The messages ready for a recipient. One whose content is wrong is set aside, and leaves. Null
-   * when a read failed: newer work must not pass the message, so the recipient waits.
+   * The messages ready for a recipient. One whose content is wrong is set aside, and leaves. After
+   * a failed read nothing is known of it, so its sender waits: newer work must not pass it.
    */
-  private async messages(workspaceId: string): Promise<Map<string, PendingSend> | null> {
-    const read = new Map<string, PendingSend>();
+  private async messages(
+    workspaceId: string,
+  ): Promise<{ messages: Map<string, PendingSend>; waiting: Set<string> }> {
+    const messages = new Map<string, PendingSend>();
+    const waiting = new Set<string>();
     const wrong: string[] = [];
     for (const entry of readyFor(this.index, workspaceId)) {
-      let send: PendingSend | null;
       try {
-        send = await this.files.message(entry.sendId);
+        const send = await this.files.message(entry.sendId);
+        if (send === null) wrong.push(entry.sendId);
+        else messages.set(entry.sendId, send);
       } catch {
-        return null;
+        waiting.add(entry.sentBy);
       }
-      if (send === null) wrong.push(entry.sendId);
-      else read.set(entry.sendId, send);
     }
     this.unreadable.push(...wrong);
     if (wrong.length > 0)
@@ -171,6 +179,6 @@ export class OfferChanges {
         ...this.index,
         entries: this.index.entries.filter((entry) => !wrong.includes(entry.sendId)),
       };
-    return read;
+    return { messages, waiting };
   }
 }

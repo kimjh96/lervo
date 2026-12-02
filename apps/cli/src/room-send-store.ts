@@ -172,7 +172,13 @@ export function changeSends<T>(
           ...index.entries,
           ...older.sends.map((send) => queued(send, sendFile(send).bytes)),
         ],
-        places: [...index.places, ...older.places],
+        places: [
+          ...index.places,
+          ...older.places.filter(
+            (place) =>
+              !index.places.some((known) => known.sentBy === place.sentBy && known.at === place.at),
+          ),
+        ],
       };
     }
     index = pruned(index, nowMs);
@@ -193,15 +199,17 @@ export function changeSends<T>(
       await writePrivateJsonFile(batchPath(directory, batch.deliveryId), { text: batch.text });
     if (JSON.stringify(changed.index) !== JSON.stringify(opened))
       await writePrivateJsonFile(sendIndexPath(directory), { schemaVersion: 2, ...changed.index });
-    await older?.done();
+    // The index is written, so the change stands whatever follows. What is left over is copied or
+    // removed again by the next change.
+    await older?.done().catch(() => undefined);
     for (const sendId of changed.setAside ?? [])
       await rename(sendPath(directory, sendId), `${sendPath(directory, sendId)}.unreadable`).catch(
         () => undefined,
       );
     for (const sendId of changed.goneSends ?? [])
-      await rm(sendPath(directory, sendId), { force: true });
+      await rm(sendPath(directory, sendId), { force: true }).catch(() => undefined);
     for (const deliveryId of changed.goneBatches ?? [])
-      await rm(batchPath(directory, deliveryId), { force: true });
+      await rm(batchPath(directory, deliveryId), { force: true }).catch(() => undefined);
     return changed.result;
   });
 }

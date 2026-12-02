@@ -44,7 +44,8 @@ A send can be lost or stopped in these ways today:
   - Claude Code repeats each message it receives (`--replay-user-messages`). The adapter reports that repeat, and the core compares it with the digests of the batches saved for that conversation. The index keeps each digest, so a core that started since still sees the proof.
   - Nothing else counts as proof. Other output can come first, or be left over from earlier work.
   - A provider that repeats nothing never proves a delivery, so its sends stay in the store. Only Claude Code runs as a native conversation today. Another provider needs its own proof before it can.
-- If the decoder closes before the repeat, the send stays. If the repeat comes while no core runs, the proof is missed: the send stays, and can arrive twice once the session host forgets its ID.
+- One repeat proves one batch: the oldest with that text that an answer carried, first among those the session host asked for. When the conversation of the repeat is not known, it proves nothing while batches of several conversations have that text.
+- If the decoder closes before the repeat, the send stays. If the repeat comes while no core runs, the proof is missed: the send stays, and can arrive twice once the session host forgets its ID. A follow-up reads the proof from the session's transcript.
 - A delivery counts as offered only when an answer to the session host carries it. Until then one copy waits in memory, apart from other agents' deliveries, and the store keeps it. A copy older than a minute is looked up again before it is carried.
 - A delivery that was offered and not received is offered again with the same ID: after 5 minutes, then 10, 20, and 40, then every hour. The session host ignores an ID that a session already took, so a repeat does not reach the agent twice.
 - The session host also ignores an ID when the core's answer to `decoder.send` timed out, although nothing was written. The send then stays in the store and in attention until the session host forgets that ID. `pli_bdf03617` fixes this.
@@ -55,8 +56,9 @@ A send can be lost or stopped in these ways today:
 - A batch is everything due for one recipient that fits in full: at most 12 messages, 32 KiB of message text, and 65,536 characters in all. One message over 32 KiB goes alone. No text is cut.
 - The oldest due messages go in the first batch, newest first within it, so a later batch never holds older work than an earlier one. The rest wait for the next batch. When newer messages wait, the batch says how many, so the agent does not act on old work before it sees a "stop".
 - A batch's ID, members, text, and order are saved before it is offered, and do not change once an answer carried it. Until then, newer work joins it under a new ID, so a "stop" is never left behind its "start".
-- While the recipient's turn runs, nothing is saved for it and nothing is offered to it. Everything that came meanwhile goes out together when that turn ends. A turn that wrote nothing for 20 minutes counts as ended, as in #885.
-- One batch per recipient waits for its receipt. An hour after the session host asked for it without a receipt, the next batch goes too, and says that an earlier one was not confirmed.
+- While the recipient's turn runs, nothing is saved for it and nothing is offered to it. That is checked when a batch is saved and again when an answer would carry it. Everything that came meanwhile goes out together when that turn ends. A turn that wrote nothing for 20 minutes counts as ended, as in #885.
+- One batch per recipient waits for its receipt. An hour after its first offer without one, the next batch goes too, and says that an earlier one was not confirmed. That holds also when the session host never asked for the first one, so no delivery blocks its conversation.
+- A sender's messages never pass one another. When a sender's oldest message has to wait, for places, for a failing check, or for a failed read, that sender waits and the others' messages go.
 - Each message says who sent it, from which conversation, and "Held N min." Each message from the lead's own other conversation keeps its instruction to send the result back with `lervo workspace send`.
 - A batch carries `members`, even for one message, so the busy-session hold of #885 leaves it whole.
 
@@ -70,15 +72,15 @@ A send can be lost or stopped in these ways today:
 ### Messages over 65,536 characters
 
 - The text is written to `.lervo/state/room-sends/<sendId>.md` in the recipient's worktree. The delivery names that path, relative to the worktree, and tells the agent to read it before it acts.
-- Before each offer, the core looks in the worktree of the recipient it has now. It writes the file again when it is missing or differs. When that check fails, as when Git takes over 5 seconds, nothing is offered to that recipient until it works.
-- The text is split only when a file can never stand there: Git says that it does not ignore the path, or a directory on the way is a link. A message not offered yet is also split when its recipient has no worktree; one offered as a file waits an hour for the worktree first. Each part is its own delivery, in order, marked "Part 2 of 5. Wait for the last part before you act." A split send is removed only after its last part was received.
+- Before each offer, the core looks in the worktree of the recipient it has now. It writes the file again when it is missing or differs. When that check fails, as when Git takes over 5 seconds, that message is not offered, and other senders' messages go.
+- The text is split when a file can never stand there: Git says that it does not ignore the path, or a directory on the way is a link. A message that no answer carried is also split when its recipient has no worktree, or when the check has failed for an hour; nothing can arrive twice then. A message that was carried as a file waits for a check that fails, and for a missing worktree. It is split once the worktree has been missing for an hour, counted from when it went missing, and can then arrive twice. Each part is its own delivery, in order, marked "Part 2 of 5. Wait for the last part before you act." A split send is removed only after its last part was received.
 - The file stays for 7 days after the message was received. It is also removed with the worktree.
 - Every delivery is measured whole, with Lervo's own lines, before it is offered.
 
 ### When a send goes out
 
 - **Not held:** when the sender's turn ends. When that end was not seen, an hour after it was recorded, but never while the sender's turn runs.
-- **`hour`:** at most 24 turns of work go out for one sender in an hour. A place is taken when a delivery is saved, one for each sender in it, and each part of a split message takes one. A delivery that no answer carried gives its places back. With no place free, the sender's work waits, also work that a loop's end lets go, and no other sender's does. A send is held when the sender's free places are all spoken for by work that has no delivery yet. A sender's new send never goes ahead of its own older `hour` sends.
+- **`hour`:** at most 24 turns of work go out for one sender in an hour. A place is taken when a delivery is saved, one for each sender in it, and each part of a split message takes one. A delivery that no answer carried gives its places back. With too few places free, the sender's work waits, also work that a loop's end lets go, and no other sender's does. A send is held when the sender's free places are all spoken for by work that has no delivery yet. A sender's new send never goes ahead of its own older `hour` sends.
 - **`loop`:** when the owner speaks in, or another agent sends into, one of the two conversations, or after one hour. A newer send of the same sender to the same recipient joins the hold. Its sends to other conversations are not affected.
 
 ### What counts as a loop
@@ -98,13 +100,6 @@ A send can be lost or stopped in these ways today:
 - The core checks the recipient first, so an offer that must fail never reaches the session host.
 - Any other failure should show once, in the sender's conversation. Today the session host shows it in whichever session carried the offer, at each offer. The session host part changes that. Until then the growing wait between offers limits how often the line shows.
 
-### Upgrade and rollback
-
-- The new core copies each entry of `room-sends.json` into `room-sends/`, and removes it from the old file after the copy is written. It keeps doing so while an old CLI may still write there. It counts old entries of the past hour toward the limits.
-- An old core may have handed over a copied entry under another delivery ID. That send can arrive twice.
-- An old core never reads `room-sends/`. A send that the new CLI records while an old core runs waits for the new core, and can wait an hour, because the new core did not see the sender's turn end.
-- After a rollback, the messages stay in `room-sends/` until a newer CLI runs again.
-
 ### A quiet host
 
 The core can give the session host a delivery only in the answer to a decoder request. When no session writes, nothing goes out, even with a timer. The core cannot push a message that the session host does not know, because the host then ends the link.
@@ -113,16 +108,9 @@ The core can give the session host a delivery only in the answer to a decoder re
 - **Session host part (`pli_18a65535`, with `pli_bdf03617`):** the core advertises `deliveries.watch`. A session host that asks for it receives `core.deliveries` when something is due.
 - They are separate pull requests, and both ship in CLI release 2. `pli_90aa3fbe` stays open until both are in `main`.
 
-## State, events, privacy, and failure meaning
+## Details
 
-- **State:** `room-sends/`, directory mode 0700 and files 0600, on this host only.
-  - A message file: send ID, target conversation, title, sender's ID, name, and role, source conversation and relation, text, and time.
-  - The index, per send: state (`queued`, `held`, `offered`), reason, `notBefore`, batch, offers made, and file sizes. Per batch: delivery ID, members, digest, size, and when it was first and last offered and asked for, with its text in its own file. Saved batches count toward the size limits. Per place: the sender, the time, and the batch. Per direction of one agent: the two conversation IDs, send times, the repeats, and the hold count. The last 1,024 received send IDs.
-- **Privacy:** the text stays in the message and batch files until the provider has it, and a long message for 7 days in the recipient's worktree. It is never in an event, in attention, or in a log.
-- **Events:** none are new.
-- **Room line:** `work_held`, in the sender's conversation, with the title, reason, and `notBefore`. A line counts as shown only when an answer shows it. One that comes too late for its turn's answer comes with the session's next answer.
-- **Attention:** `room_sends_held` (a loop, an overdue or unconfirmed send, a paused lead, or a store half full; Lervo debt), `room_sends_unreadable` (a file set aside; the owner removes it once seen), and `room_send_undeliverable` (nowhere to deliver or return it).
-- **Failure codes:** `conversation_send_not_stored` and `conversation_sends_unreadable`. In both, the send is not recorded and must be sent again. `conversation_send_limited` and `conversation_send_loop_limited` are no longer produced.
+[Sent work](../../../../specifications/execution/product-surfaces/ade-rooms/sent-work.md) holds the state, events, privacy, and failure meaning, and what happens in an upgrade or a rollback.
 
 ## Not changed here
 

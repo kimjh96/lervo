@@ -89,7 +89,11 @@ export class RoomSendLink {
   /** What this answer carries of sent work, at most `room`; it is offered from now on. */
   carry(room: number): RoomDelivery[] {
     if (room <= 0 || this.looks > 0 || this.offers.size === 0 || !this.fresh()) return [];
-    const offers = [...this.offers.values()].slice(0, room);
+    // A recipient whose turn began since the look gets its work in one batch after that turn.
+    const offers = [...this.offers.values()]
+      .filter((offer) => !this.room.busy(offer.sessions))
+      .slice(0, room);
+    if (offers.length === 0) return [];
     for (const offer of offers) this.offers.delete(offer.deliveryId);
     this.retried(() => this.sends.carried(offers.map((offer) => offer.deliveryId)));
     return this.room.deliveries(offers);

@@ -315,7 +315,7 @@ Work for a conversation a teammate already leads goes there rather than to a new
 
   Message text stays in the providers' transcripts. The mention log and the routing state hold no text. The routing state holds a session's ID, which never leaves the host, and no event carries it.
 
-  - work sent between conversations, `room-sends/`, directory mode 0700 and files 0600 ([ADR-0698](../../../decisions/coordination/conversations/agent-organization/0698-hold-sends-over-a-limit-and-never-lose-one.md), "State, events, privacy, and failure meaning"): a file per message with its text, a file per saved delivery, and an index without text. A message leaves once the provider shows that it has it. A sender keeps at most 256 messages or 64 MiB there, and the host 1,024 messages or 256 MiB.
+  - work sent between conversations, `room-sends/`, directory mode 0700 and files 0600 ([sent work](ade-rooms/sent-work.md)): a file per message with its text, a file per saved delivery, and an index without text. A message leaves once the provider shows that it has it. A sender keeps at most 256 messages or 64 MiB there, and the host 1,024 messages or 256 MiB.
 
 - **When the routing state fails.**
   - A file that is missing, unreadable, or malformed when a process starts reads as empty: the room works as it did before the state was kept, and an entry that is malformed is skipped alone. While a process runs, such a file holds what the process holds, and the next change writes it whole again, so deleting the file or one failed read never empties the room.

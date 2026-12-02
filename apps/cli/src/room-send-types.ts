@@ -75,6 +75,8 @@ export interface SendEntry {
   /** Why it cannot go out now, when its recipient is the reason. */
   readonly blocked?: SendBlock;
   readonly blockedAt?: string;
+  /** Since when Lervo cannot tell whether its file can stand in the recipient's worktree. */
+  readonly unsureAt?: string;
   /** It came back: it goes to the sender's conversation, and this names the one it was for. */
   readonly returnedFrom?: string;
 }
@@ -102,6 +104,8 @@ export interface SendBatch {
   readonly offers: number;
   /** When the session host asked for its bytes, which proves nothing yet. */
   readonly sentAt?: string;
+  /** For one that names files: since when its recipient has no worktree. */
+  readonly missingAt?: string;
   /** A part that was received, kept until the last part is. */
   readonly received?: true;
 }

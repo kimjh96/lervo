@@ -322,8 +322,9 @@ function nextTime(index: SendIndex, nowMs: number): number | null {
     nextDueMs(index, nowMs),
     ...places,
     ...waitingRecipients(index).map((workspaceId) => nextOfferMs(index, workspaceId, nowMs)),
-    // A recipient that cannot receive now, and one whose turn's end is never seen.
-    ...(ready.some((entry) => entry.blocked !== undefined && entry.blocked !== "undeliverable")
+    // A recipient that cannot receive now, a check that failed, and a turn whose end is not seen.
+    ...(ready.some((entry) => entry.blocked !== "undeliverable") ||
+    index.batches.some((batch) => batch.missingAt !== undefined)
       ? [nowMs + BLOCKED_AGAIN_MS]
       : []),
   ].filter((time): time is number => time !== null);

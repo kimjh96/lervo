@@ -742,7 +742,224 @@ describe("the line in the sender's conversation", () => {
   });
 });
 
+describe("one delivery never holds up what else waits", () => {
+  it("lets the next delivery go an hour after the first offer, also when it was never asked for", async () => {
+    await record("First");
+    const core = desk();
+    await core.take(ended);
+    nowMs += MINUTE;
+    await record("Second");
+    nowMs += 58 * MINUTE;
+    expect(texts((await core.take(ended)).offers)).not.toContain("Second");
+    nowMs += 2 * MINUTE;
+    const { offers } = await core.take(null);
+    expect(texts(offers)).toContain("Second");
+    expect(texts(offers)).toContain("was not confirmed");
+  });
+
+  it("removes one carried batch for one repeat of the same text", async () => {
+    const core = newDesk();
+    const deliveries: SendOffer[] = [];
+    for (let round = 0; round < 3; round += 1) {
+      await record("Continue.");
+      const { offers } = await core.take(ended, idle);
+      const offer = offers.find(
+        (candidate) => !deliveries.some((known) => known.deliveryId === candidate.deliveryId),
+      ) as SendOffer;
+      deliveries.push(offer);
+      // No answer carries the third.
+      if (round === 2) break;
+      await core.carried([offer.deliveryId]);
+      await core.written(offer.deliveryId);
+      nowMs += HOUR + MINUTE;
+    }
+    const [first, second, third] = deliveries;
+    expect(second?.text).toBe(third?.text);
+    const left = async () =>
+      (await readSendIndex(directory))?.batches.map((batch) => batch.deliveryId);
+    await core.repeated("wsp_mach", [deliveryDigest(second?.text ?? "")]);
+    expect(await left()).toEqual([first?.deliveryId, third?.deliveryId]);
+    await core.repeated("wsp_mach", [deliveryDigest(third?.text ?? "")]);
+    expect(await left()).toEqual([first?.deliveryId, third?.deliveryId]);
+    await core.carried([third?.deliveryId ?? ""]);
+    await core.repeated("wsp_mach", [deliveryDigest(third?.text ?? "")]);
+    expect(await left()).toEqual([first?.deliveryId]);
+  });
+
+  it("removes the older of two carried batches for one repeat, and both for two", async () => {
+    const core = desk();
+    for (let round = 0; round < 3; round += 1) {
+      await record("Continue.");
+      await core.take(ended);
+      nowMs += HOUR + MINUTE;
+    }
+    const [first, second, third] = (await readSendIndex(directory))?.batches ?? [];
+    expect(second?.digest).toBe(third?.digest);
+    const left = async () =>
+      (await readSendIndex(directory))?.batches.map((batch) => batch.deliveryId);
+    const again = newDesk();
+    await again.repeated("wsp_mach", [third?.digest ?? ""]);
+    expect(await left()).toEqual([first?.deliveryId, third?.deliveryId]);
+    await again.repeated("wsp_mach", [first?.digest ?? "", third?.digest ?? ""]);
+    expect(await left()).toEqual([]);
+  });
+
+  it("takes a repeat of an unknown conversation only when it can be one batch", async () => {
+    await record("Continue.");
+    await record("Continue.", { workspaceId: "wsp_other" });
+    const core = desk();
+    const { offers } = await core.take(ended);
+    expect(new Set(offers.map((offer) => offer.text)).size).toBe(1);
+    await core.received(offers[0]?.deliveryId ?? "");
+    expect((await readSendIndex(directory))?.batches).toHaveLength(2);
+  });
+
+  it("offers another sender's message while a split one lacks places", async () => {
+    for (let index = 0; index < 21; index += 1)
+      await record(`Step ${index}`, { workspaceId: `wsp_${index}` });
+    const core = desk();
+    await core.take(ended);
+    nowMs += MINUTE;
+    await record("x".repeat(250_000));
+    nowMs += MINUTE;
+    await record("Later work of the same sender");
+    expect((await core.take(ended)).offers).toEqual([]);
+    nowMs += MINUTE;
+    await record("Urgent", { sentBy: "agt_orin", source: "wsp_orin" });
+    const { offers } = await core.take({ agentId: "agt_orin", workspaceId: "wsp_orin" });
+    expect(offers).toHaveLength(1);
+    expect(offers[0]?.text).toContain("Urgent");
+    expect(texts(offers)).not.toContain("Later work");
+    expect(
+      (await readSendIndex(directory))?.entries.filter((entry) => entry.blocked === "place"),
+    ).toHaveLength(2);
+  });
+
+  it("offers other senders' messages while the check fails, and splits after an hour of that", async () => {
+    const worktree = join(root, "no-repository");
+    await mkdir(worktree);
+    recipients.set("wsp_mach", lead({ worktree } as never));
+    await record("x".repeat(200_000));
+    const core = desk();
+    expect((await core.take(ended)).offers).toEqual([]);
+    nowMs += MINUTE;
+    await record("Short", { sentBy: "agt_orin", source: "wsp_orin" });
+    const { offers } = await core.take({ agentId: "agt_orin", workspaceId: "wsp_orin" });
+    expect(texts(offers)).toContain("Short");
+    await core.received(offers[0]?.deliveryId ?? "");
+    nowMs += 58 * MINUTE;
+    expect((await core.take(null)).offers).toEqual([]);
+    nowMs += MINUTE;
+    expect(texts((await core.take(null)).offers)).toContain("Part 1 of 4.");
+  });
+
+  it("offers other senders' messages while one message cannot be read", async () => {
+    const send = await record("Cannot be read now");
+    await record("Newer work of the same sender");
+    await record("Short", { sentBy: "agt_orin", source: "wsp_main" });
+    const path = join(directory, `${send.sendId}.json`);
+    await chmod(path, 0o000);
+    const core = desk();
+    await core.take(ended);
+    const { offers } = await core.take({ ...ended, agentId: "agt_orin" });
+    expect(texts(offers)).toContain("Short");
+    expect(texts(offers)).not.toContain("Newer work");
+    await chmod(path, 0o600);
+  });
+
+  it("counts an hour without a worktree from when it went missing", async () => {
+    const worktree = join(root, "worktree");
+    await mkdir(worktree);
+    await promisify(execFile)("git", ["init", "--quiet", worktree]);
+    await writeFile(join(worktree, ".gitignore"), ".lervo/state/\n");
+    const there = lead({ worktree } as never);
+    recipients.set("wsp_mach", there);
+    await record("x".repeat(200_000));
+    const core = desk();
+    const [offer] = (await core.take(ended)).offers;
+    const missing = async () => {
+      recipients.set("wsp_mach", lead());
+      const { offers } = await core.take(null);
+      return texts(offers);
+    };
+    nowMs += 61 * MINUTE;
+    expect(await missing()).toBe("");
+    nowMs += 59 * MINUTE;
+    expect(await missing()).toBe("");
+    // Found again, the time starts over.
+    recipients.set("wsp_mach", there);
+    expect((await core.take(null)).offers).toEqual([offer]);
+    nowMs += 2 * MINUTE;
+    expect(await missing()).toBe("");
+    nowMs += 61 * MINUTE;
+    expect(await missing()).toContain("Part 1 of 4.");
+  });
+
+  it("carries nothing to a recipient whose turn began since the look", async () => {
+    await record("START the migration");
+    const core = newDesk();
+    const tasks: Promise<void>[] = [];
+    let busy = false;
+    const link = new RoomSendLink(
+      core,
+      {
+        deliveries: (offers) => offers.map((offer) => ({ ...offer, sessionId: null })),
+        lines: () => [],
+        conversationOf: () => "wsp_main",
+        busy: () => busy,
+        running: () => false,
+      },
+      (task) => void tasks.push(task),
+    );
+    await link.turnEnded("s-bora", "agt_bora");
+    busy = true;
+    expect(link.carry(16)).toEqual([]);
+    nowMs += MINUTE;
+    await record("STOP, do not migrate");
+    busy = false;
+    await link.turnEnded("s-bora", "agt_bora");
+    const [delivery] = link.carry(16);
+    expect(delivery?.text).toContain("START the migration");
+    expect(delivery?.text).toContain("STOP, do not migrate");
+    await Promise.all(tasks);
+  });
+
+  it("keeps a batch the session host asked for, though no answer was noted as carrying it", async () => {
+    await record("First");
+    const core = newDesk();
+    const [offer] = (await core.take(ended, idle)).offers;
+    await core.written(offer?.deliveryId ?? "");
+    nowMs += MINUTE;
+    await record("Second");
+    await core.take(ended, idle);
+    expect((await readSendIndex(directory))?.batches.map((batch) => batch.deliveryId)).toEqual([
+      offer?.deliveryId,
+    ]);
+  });
+});
+
 describe("work an older CLI goes on recording", () => {
+  it("reports a send as recorded when only the older file cannot be rewritten", async () => {
+    const older = join(dirname(directory), "room-sends.json");
+    const place = { agentId: "agt_bora", at: at.toISOString() };
+    await mkdir(directory, { recursive: true });
+    await writeFile(older, JSON.stringify({ schemaVersion: 1, sends: [], sent: [place] }));
+    // The store's own directory stays writable, and the one above it does not.
+    await record("First");
+    await writeFile(older, JSON.stringify({ schemaVersion: 1, sends: [], sent: [place] }));
+    await chmod(root, 0o500);
+    try {
+      await expect(record("Second")).resolves.toMatchObject({ text: "Second" });
+      await expect(record("Third")).resolves.toMatchObject({ text: "Third" });
+    } finally {
+      await chmod(root, 0o700);
+    }
+    const index = await readSendIndex(directory);
+    expect(index?.entries).toHaveLength(3);
+    // Meeting the old place again counts it once.
+    expect(index?.places).toHaveLength(1);
+  });
+
   it("keeps what it added meanwhile, and copies a malformed file aside once", async () => {
     const older = join(dirname(directory), "room-sends.json");
     await mkdir(dirname(older), { recursive: true });
