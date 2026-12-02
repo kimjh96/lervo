@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1f8a8c30be408e728b861129"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Operating attention reports proposal_base_ref_unresolved for a checkout whose origin names no default branch, even before any commit gate or Stop has checked a stored document proposal there."
