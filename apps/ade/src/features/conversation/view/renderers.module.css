@@ -46,8 +46,19 @@
 
 .notice {
   display: flex;
-  flex-wrap: wrap;
+  align-items: baseline;
   gap: var(--space-10);
+}
+
+/* A long notice stays beside its source, and its next lines start where its first one did
+   (Mira, "Words for stops"). */
+.notice > .source {
+  flex: none;
+}
+
+.sentence {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Another session's message: framed and named, at the start of the line. */

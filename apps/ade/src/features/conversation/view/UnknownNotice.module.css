@@ -107,7 +107,8 @@
 .retry {
   justify-self: start;
   margin-block-start: var(--space-4);
-  margin-inline-start: calc(var(--size-icon-sm) + var(--space-8));
+  /* Its text starts where the message's beginning does; the padding is only its hover's room. */
+  margin-inline-start: calc(var(--size-icon-sm) + var(--space-8) - var(--space-4));
   padding: var(--space-2) var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);
