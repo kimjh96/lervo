@@ -120,10 +120,22 @@ Documents and `.changes` are not checked, because history names these packages. 
 
 ## Undo after the removal
 
-1. Revert the pull request's merge, or install the last tag that shipped the Hub. After other work lands on top, use the tag. A revert may conflict by then.
-2. Sena starts the Hub from its backup, with the WSL units.
-3. Sena puts back the Mac's Hub settings from the backup: each project's whole `nodes/` folder, and argo's Node with the undo of the approved part A. The Node starts last.
-4. Run `lervo upgrade`. It finds the settings and chooses Hub mode by itself. Nobody edits the owner file by hand.
+**WSL must not work while the Mac is still `standalone`.** A `standalone` Mac does not ask the Hub, so both would change the same project.
+
+| Step | Do                                                                                                                                                       | Go on only when                                                         |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 1    | Pin the Mac's follower to the tag being installed: `lervo host upgrade --follow --pin <tag>`. Hold every project                                         | The pin shows, every project is held, and no knowledge cycle is running |
+| 2    | Stop every Node                                                                                                                                          | No Node runs                                                            |
+| 3    | Install the last tag that shipped the Hub, or revert the pull request's merge. After other work lands on top, use the tag, because a revert may conflict | The CLI and the knowledge service both run that version                 |
+| 4    | Start the Hub from its backup, **without** the WSL residents                                                                                             | The Hub answers                                                         |
+| 5    | Put back each project's whole `nodes/` folder. For a removed Node, put back its registry entry and its login file too                                    | The knowledge service has let go of every project that has a Node       |
+| 6    | In each project, still held, run `lervo knowledge convergence delegation seed --json`                                                                    | **Every** project reports Hub mode                                      |
+| 7    | Release the holds and run `lervo upgrade` in each project. This also replaces and starts the Nodes                                                       | Every project is still in Hub mode, and each Node is `ready`            |
+| 8    | Start the WSL residents                                                                                                                                  | Both hosts show the same lease holder for each project                  |
+
+- **Why step 2:** a Node from the removal release always chooses `standalone`. Left running, it would undo step 6. An upgrade cannot replace it while its project is held.
+- **Why step 6 uses `seed`:** `lervo upgrade` skips a held project. Nobody edits the owner file by hand.
+- **If a step fails:** hold every project again and keep the WSL residents off.
 
 Three things stay as they are after an undo:
 
@@ -135,7 +147,7 @@ These steps have not been tried. They are tried on a copy before the removal mer
 
 ## ADR-0694's status
 
-It says `proposed`. It should say `accepted` when Orin accepts this list, in this pull request, because the owner decided it and its first steps are under way. After the removal merges, its "Verification" section gets the evidence. The status stays `accepted`.
+It says `accepted`, from the commit that answers Orin's second review of this list. Its undo text changed in the same commit, for the reason above. After the removal merges, its "Verification" section gets the evidence, and the status stays `accepted`.
 
 ## What is not known
 
