@@ -267,6 +267,53 @@ describe("owner rules changed without the owner's words (pli_516191cb part 4)", 
     expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean.\n");
   });
 
+  // Orin: a squash or rebase brings Lervo's bytes in under another commit.
+  it("leaves a rule Lervo wrote on a branch that was squashed into the base branch", async () => {
+    const r = await repository();
+    await r.restore();
+    const worktree = `${r.root}-squashed`;
+    roots.push(worktree);
+    r.git("worktree", "add", "-q", "-b", "squashed", worktree);
+    await writeFile(resolve(worktree, korean), "# Use Korean always.\n");
+    execFileSync("git", ["-C", worktree, "add", korean]);
+    execFileSync("git", [
+      "-C",
+      worktree,
+      "-c",
+      "user.name=Lervo Knowledge",
+      "-c",
+      "user.email=knowledge@lervo.invalid",
+      "commit",
+      "-q",
+      "--no-verify",
+      "-m",
+      "docs: apply an owner rule",
+    ]);
+    await noteOwnerRuleWrites(worktree, [korean]);
+    r.git("merge", "-q", "--squash", "squashed");
+    r.git(
+      "-c",
+      "user.name=Owner",
+      "-c",
+      "user.email=owner@example.com",
+      "commit",
+      "-q",
+      "-m",
+      "squash",
+    );
+    expect(await r.restore()).toEqual({ status: "unchanged" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean always.\n");
+  });
+
+  it("puts back a rule an agent turned back to an older version Lervo replaced", async () => {
+    const r = await repository();
+    await r.restore();
+    await r.commit("lervo", { [korean]: "# Use Korean always.\n" }, "docs: apply an owner rule");
+    await r.commit("agent", { [korean]: "# Use Korean.\n" }, "fix: turn a rule back");
+    expect(await r.restore()).toMatchObject({ status: "restored" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean always.\n");
+  });
+
   it("leaves a rule whose newest change is Lervo's", async () => {
     const r = await repository();
     await r.restore();

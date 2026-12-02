@@ -156,17 +156,32 @@ async function writeWatch(checkout: string, watch: Watch): Promise<void> {
   });
 }
 
+const containsCommit = (root: string, commit: string): Promise<boolean> =>
+  git(root, ["merge-base", "--is-ancestor", commit, "HEAD"]).then(
+    () => true,
+    () => false,
+  );
+
 /** The newest note of a rule whose commit HEAD contains; null when there is none. */
 async function heldTo(root: string, notes: readonly RuleNote[]): Promise<RuleNote | null> {
-  for (const note of [...notes].reverse())
-    if (
-      await git(root, ["merge-base", "--is-ancestor", note.commit, "HEAD"]).then(
-        () => true,
-        () => false,
-      )
-    )
-      return note;
+  for (const note of [...notes].reverse()) if (await containsCommit(root, note.commit)) return note;
   return null;
+}
+
+/**
+ * Whether HEAD holds bytes Lervo wrote on a branch HEAD does not contain, as a squash, rebase, or
+ * cherry-pick brings them under another commit. An absence never counts, so a deleted rule is
+ * always found; nor does an older note HEAD contains, which a later note of Lervo's replaced.
+ */
+async function broughtFromElsewhere(
+  root: string,
+  notes: readonly RuleNote[],
+  state: RuleState,
+): Promise<boolean> {
+  if (state === ABSENT) return false;
+  for (const note of notes)
+    if (note.state === state && !(await containsCommit(root, note.commit))) return true;
+  return false;
 }
 
 /** The rules HEAD holds in another state than Lervo last wrote on this branch. */
@@ -174,9 +189,11 @@ async function changedRules(root: string, watch: Watch): Promise<ChangedOwnerRul
   const head = await committedRules(root);
   const changed: ChangedOwnerRule[] = [];
   for (const path of [...new Set([...head.keys(), ...watch.rules.keys()])].sort()) {
-    const note = await heldTo(root, watch.rules.get(path) ?? []);
-    const expected = note?.state ?? ABSENT;
-    if (stateOf(head.get(path) ?? null) === expected) continue;
+    const notes = watch.rules.get(path) ?? [];
+    const note = await heldTo(root, notes);
+    const state = stateOf(head.get(path) ?? null);
+    if (state === (note?.state ?? ABSENT)) continue;
+    if (await broughtFromElsewhere(root, notes, state)) continue;
     const [newest = ""] = (await git(root, ["log", "-1", "--format=%H", "HEAD", "--", path]))
       .trim()
       .split("\n");
