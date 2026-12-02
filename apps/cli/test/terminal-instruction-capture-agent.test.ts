@@ -159,6 +159,26 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
   });
 
+  it("follow what the app said before they were held, as when holding outlasts its wait", async () => {
+    const root = await registered();
+    const [given, returned] = [`msg_${"a".repeat(24)}`, `msg_${"b".repeat(24)}`];
+    await settleOwnerWords({ messageId: given, given: true });
+    await settleOwnerWords({ messageId: returned, given: false });
+    for (const [messageId, text] of [
+      [given, "Never push without asking."],
+      [returned, "Keep both hosts."],
+    ] as const)
+      await keepOwnerWords({ sessionId: session, messageId, text, question: null });
+    const queued = await listQueuedInstructionCaptures(root);
+    expect(queued.map(({ ownerTurn }) => ownerTurn)).toEqual(["Never push without asking."]);
+    // Neither waits to be given up later.
+    for (const messageId of [given, returned])
+      expect(await heldOwnerWordsOf(heldOwnerWordsPath(), messageId)).toBeNull();
+    // The app's word is used once: the same number told again waits for a report of its own.
+    await keepOwnerWords({ sessionId: session, messageId: given, text: "Again.", question: null });
+    expect(await heldOwnerWordsOf(heldOwnerWordsPath(), given)).not.toBeNull();
+  });
+
   it("are counted for the owner's list when they are given up unqueued", async () => {
     const root = await registered();
     const path = heldOwnerWordsPath();

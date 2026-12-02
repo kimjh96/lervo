@@ -1,7 +1,9 @@
 // The owner's words that wait until the app says their agent got them (ADR-0700). Only then are they
 // queued for the owner's rules: words no agent got are never queued, so nothing has to be taken out
 // while the knowledge cycle reads the queue. Words given up unqueued, past seven days or 64 held, are
-// counted for the owner's list.
+// counted for the owner's list. The app may say how a message went before its words are held, as
+// when holding them outlasts the app's wait: that word is kept by the number, and the words follow it
+// once they are held.
 import { dirname, resolve } from "node:path";
 
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
@@ -37,9 +39,20 @@ interface Dropped extends DroppedOwnerWords {
   readonly lastAt: string;
 }
 
+/** What the app said of a message whose words were not held yet. */
+interface Settled {
+  readonly messageId: string;
+  readonly given: boolean;
+  readonly at: string;
+}
+/** Holding outlasts the app's wait by moments; a word older than this finds nothing to settle. */
+const SETTLED_FOR_MS = 24 * 60 * 60_000;
+const MAX_SETTLED = 256;
+
 interface HeldFile {
   readonly held: HeldOwnerWords[];
   readonly dropped: Readonly<Record<string, Dropped>>;
+  readonly settled: readonly Settled[];
 }
 
 export function heldOwnerWordsPath(environment: NodeJS.ProcessEnv = process.env): string {
@@ -48,17 +61,22 @@ export function heldOwnerWordsPath(environment: NodeJS.ProcessEnv = process.env)
 
 async function read(path: string): Promise<HeldFile> {
   const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
-  if (file.status === "absent") return { held: [], dropped: {} };
+  if (file.status === "absent") return { held: [], dropped: {}, settled: [] };
   const value = file.status === "read" ? (file.value as Partial<HeldFile> | null) : null;
   if (!Array.isArray(value?.held)) throw new Error("The owner's held words could not be read.");
-  return { held: value.held, dropped: value.dropped ?? {} };
+  return { held: value.held, dropped: value.dropped ?? {}, settled: value.settled ?? [] };
 }
 
-function change(path: string, next: (file: HeldFile) => HeldFile): Promise<void> {
+function change<T = void>(
+  path: string,
+  next: (file: HeldFile) => readonly [HeldFile, T] | HeldFile,
+): Promise<T> {
   return withPrivateFileLock(path, async () => {
     const before = await read(path);
-    const after = next(before);
+    const changed = next(before);
+    const [after, result] = Array.isArray(changed) ? changed : [changed, undefined as T];
     if (after !== before) await writePrivateJsonFile(path, { schemaVersion: 1, ...after });
+    return result;
   });
 }
 
@@ -81,19 +99,49 @@ function counted(
   return next;
 }
 
-/** Holds them until the app says how the message went; the oldest go past the bound, counted. */
+/**
+ * Holds them until the app says how the message went; the oldest go past the bound, counted. Answers
+ * what the app said already, if it did: given, and the caller queues them; not given, and they are
+ * not held at all.
+ */
 export async function holdOwnerWords(
   path: string,
   words: HeldOwnerWords,
   now: Date,
-): Promise<void> {
+): Promise<boolean | null> {
   const since = now.getTime() - HELD_FOR_MS;
-  await change(path, ({ held, dropped }) => {
-    const others = held.filter(({ messageId }) => messageId !== words.messageId);
+  return change(path, (file) => {
+    const said = file.settled.find(({ messageId }) => messageId === words.messageId);
+    const settled = file.settled.filter((word) => word !== said);
+    if (said?.given === false) return [{ ...file, settled }, false] as const;
+    const others = file.held.filter(({ messageId }) => messageId !== words.messageId);
     const fresh = others.filter(({ keptAt }) => Date.parse(keptAt) >= since);
-    const kept = [...fresh, words].slice(-MAX_HELD);
-    const gone = others.filter((other) => !kept.includes(other));
-    return { held: kept, dropped: counted(dropped, gone, now) };
+    const held = [...fresh, words].slice(-MAX_HELD);
+    const gone = others.filter((other) => !held.includes(other));
+    return [{ held, dropped: counted(file.dropped, gone, now), settled }, said?.given ?? null];
+  });
+}
+
+/**
+ * The app said how a message went. True when its words are held, for the caller to queue or forget;
+ * otherwise the word is kept by the number for the words that are still to be held.
+ */
+export async function settleHeldOwnerWords(
+  path: string,
+  messageId: string,
+  given: boolean,
+  now: Date,
+): Promise<boolean> {
+  return change(path, (file) => {
+    if (file.held.some((words) => words.messageId === messageId)) return [file, true] as const;
+    const since = now.getTime() - SETTLED_FOR_MS;
+    const settled = [
+      ...file.settled.filter(
+        (word) => word.messageId !== messageId && Date.parse(word.at) >= since,
+      ),
+      { messageId, given, at: now.toISOString() },
+    ].slice(-MAX_SETTLED);
+    return [{ ...file, settled }, false] as const;
   });
 }
 

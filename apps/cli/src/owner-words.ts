@@ -18,6 +18,7 @@ import {
   heldOwnerWordsOf,
   heldOwnerWordsPath,
   holdOwnerWords,
+  settleHeldOwnerWords,
 } from "./owner-words-held.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 
@@ -46,7 +47,12 @@ export async function keepOwnerWords(
   now = new Date(),
   path = heldOwnerWordsPath(),
 ): Promise<void> {
-  await twice(() => hold(words, now, path));
+  let given: boolean | null = null;
+  await twice(async () => {
+    given = await hold(words, now, path);
+  });
+  // The app said already that their agent got them, while they were being held.
+  if (given === true) await twice(() => queue(words.messageId, path));
 }
 
 /**
@@ -56,7 +62,9 @@ export async function keepOwnerWords(
 export async function settleOwnerWords(
   { messageId, given }: { readonly messageId: string; readonly given: boolean },
   path = heldOwnerWordsPath(),
+  now = new Date(),
 ): Promise<void> {
+  if (!(await settleHeldOwnerWords(path, messageId, given, now))) return;
   if (given) await twice(() => queue(messageId, path));
   else await forgetOwnerWords(path, messageId);
 }
@@ -69,16 +77,16 @@ async function twice(work: () => Promise<void>): Promise<void> {
   }
 }
 
-async function hold(words: OwnerWords, now: Date, path: string): Promise<void> {
+async function hold(words: OwnerWords, now: Date, path: string): Promise<boolean | null> {
   const { sessionId, messageId, text, question } = words;
   const place = await placeOf(sessionId);
-  if (place === null) return;
+  if (place === null) return null;
   const { provider, repositoryRoot } = place;
   const agent = await lookUpSessionAgent(provider, sessionId);
   const precedingAgentTurn =
     question ??
     (await readPrecedingAgentTurn({ repositoryRoot, provider, providerSessionId: sessionId, now }));
-  await holdOwnerWords(
+  return holdOwnerWords(
     path,
     {
       messageId,
