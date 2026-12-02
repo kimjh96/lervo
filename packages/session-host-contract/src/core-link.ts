@@ -18,26 +18,16 @@ import { choiceAnswersSchema } from "./choices.js";
 import {
   backgroundCountsSchema,
   decoderDecodedResponseSchema,
-  roomDeliverySchema,
 } from "./core-link-decoder-answer.js";
+import { request, requestIdSchema } from "./core-link-request.js";
+import {
+  coreTurnsMessageSchema,
+  sessionStoppedRequestSchema,
+  turnsReportRequestSchema,
+  turnsWatchRequestSchema,
+} from "./core-link-turns.js";
 
-const requestIdSchema = { type: "integer", minimum: 1 } as const;
 const textSchema = { type: "string", maxLength: 262144 } as const;
-
-function request<
-  const Title extends string,
-  const Kind extends string,
-  const Properties extends Record<string, unknown>,
-  const Required extends readonly string[],
->(title: Title, kind: Kind, properties: Properties, required: Required) {
-  return {
-    title,
-    type: "object",
-    additionalProperties: false,
-    required: ["kind", "id", ...required],
-    properties: { kind: { type: "string", enum: [kind] }, id: requestIdSchema, ...properties },
-  } as const;
-}
 
 export const coreCommandRequestSchema = request(
   "CoreCommandRequest",
@@ -200,48 +190,6 @@ export const sessionExitedRequestSchema = request(
 export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes.watch", {}, []);
 
 /**
- * Asks the core to send, from now on, each turn it starts by itself: a `core.turns` message with no
- * `id` (ADR-0700). The session host sends it only to a core that advertises `turns.watch`, once per
- * resident process, so an older session host never receives a message it cannot validate.
- */
-export const turnsWatchRequestSchema = request(
-  "TurnsWatchRequest",
-  "turns.watch",
-  {
-    /**
-     * Every session whose turn runs now. A turn the core gave out and that runs in none of them was
-     * cut off, as when the session host ended in the middle of it.
-     */
-    running: { type: "array", maxItems: 512, uniqueItems: true, items: identifierSchema },
-    /**
-     * Every session of which the session host cannot tell whether its turn runs. Its work is not
-     * started again; the owner's list shows it.
-     */
-    unknown: { type: "array", maxItems: 512, uniqueItems: true, items: identifierSchema },
-  },
-  ["running", "unknown"],
-);
-
-/**
- * How a turn of `core.turns` went (ADR-0700). `written`: the session's provider has it, which is
- * also said again for a turn the session host finds already written. `returned`: it reached no
- * provider. `unknown`: the session host was cut off while it wrote, and the conversation's own
- * record does not show whether the turn is there, so it is not sent again. `sessionId` is named with
- * `written`, and `code` otherwise.
- */
-export const turnsReportRequestSchema = request(
-  "TurnsReportRequest",
-  "turns.report",
-  {
-    deliveryId: identifierSchema,
-    outcome: { type: "string", enum: ["written", "returned", "unknown"] },
-    sessionId: identifierSchema,
-    code: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
-  },
-  ["deliveryId", "outcome"],
-);
-
-/**
  * Core-link requests and request fields beyond the base ones that a core advertises in
  * `workspace.list`'s `commands`, beside its application commands, so a session host sends them
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
@@ -266,6 +214,7 @@ export const advertisedCoreRequestNames = [
   "decoder.peer_origin",
   "changes.watch",
   "turns.watch",
+  "session.stopped",
   "room.running",
   "room.interrupted",
   "session.background",
@@ -280,6 +229,7 @@ export const coreLinkRequestSchemas = [
   changesWatchRequestSchema,
   turnsWatchRequestSchema,
   turnsReportRequestSchema,
+  sessionStoppedRequestSchema,
   decoderOpenRequestSchema,
   decoderSendRequestSchema,
   decoderInterruptRequestSchema,
@@ -403,22 +353,6 @@ export const coreChangedMessageSchema = {
     kind: { type: "string", enum: ["core.changed"] },
     list: { type: "string", enum: watchedListNames },
     projectId: identifierSchema,
-  },
-} as const;
-
-/**
- * Turns the core starts by itself, for a session host that asked with `turns.watch`. Each is
- * performed as one a decoder's answer carries. A `deliveryId` the session host already has, waiting
- * or written, is the same turn: it is not performed again, and one it wrote is reported again.
- */
-export const coreTurnsMessageSchema = {
-  title: "CoreTurnsMessage",
-  type: "object",
-  additionalProperties: false,
-  required: ["kind", "deliveries"],
-  properties: {
-    kind: { type: "string", enum: ["core.turns"] },
-    deliveries: { type: "array", minItems: 1, maxItems: 16, items: roomDeliverySchema },
   },
 } as const;
 
