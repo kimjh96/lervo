@@ -1,4 +1,4 @@
-# Work records: events, the move of old records, and tests
+# Work records: events, removals, the move of old records, and tests
 
 Status: `planned`
 As of: 2026-12-02
@@ -7,76 +7,110 @@ The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-a
 
 ## Events
 
-All at the next event schema version, each with `itemId`, `revision`, and `occurredAt`.
+All at the next event schema version.
 
-| Event                | Other fields                                                                      | Meaning                                     |
-| -------------------- | --------------------------------------------------------------------------------- | ------------------------------------------- |
-| `plan.work.assigned` | `holder`, `requester`, `parent`, `after`, `doneWhen`, `workspaceId`, `by`         | The record has a holder, or a new one       |
-| `plan.work.moved`    | `with`, `reason` (`asked`, `answered`, `returned`, `unfinished`, `cut_off`), `by` | It is the other side's move                 |
-| `plan.work.result`   | `commit`, `verdict`, `messageDigest`                                              | The holder gave a result                    |
-| `plan.work.called`   | `callId`, `providerSessionDigest`                                                 | The call reached its session                |
-| `plan.work.adopted`  | Counts by kind, read and written                                                  | Old records moved; records decide from here |
+| Event               | Fields                                                                                       | What fails without it                               |
+| ------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `plan.work.changed` | `itemId`, `revision`, the fields of the record, `by`, `cause`, `messageDigest`, `occurredAt` | There is no record                                  |
+| `plan.work.called`  | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`                                  | A restart cannot tell which calls were delivered    |
+| `plan.work.adopted` | What was read and written, by kind, and digests of the old sources                           | Nobody can tell whether old rules or records decide |
 
-`plan.item.closed` gains the record's result as evidence. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
+`cause` is `assigned`, `done`, `unfinished`, `returned`, `dropped`, `cut_off`, or `closed`. Closing writes `plan.item.closed` as today. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
 
 **Privacy.** `title` and `doneWhen` pass the sanitizer plan titles pass today. Agents are IDs. Message text stays in the transcripts and is found by its digest.
 
-**Failure meaning.**
+**Failure meaning.** `work_changed`: the record moved on; the command prints it. `work_upward`: the receiver is above the caller. `work_circle`: the link would be a circle; the command prints it. `work_waits`: open work is under it. `work_not_approved`: not the approved commit. `work_unreachable`: no session took the call yet. `work_unchecked`: the records could not be read; the turn ends, nothing is closed, and the next turn says so.
 
-- `work_changed`: the record moved on since it was read; the command prints it as it is now.
-- `work_upward`: the receiver is above the caller in the chain of requests, or held this work before.
-- `work_circle`: the link would be a circle; the command prints it.
-- `work_open_children`: children are open.
-- `work_not_approved`: the commit is not the one that was approved.
-- `work_unreachable`: no session took the call yet; shown in the owner's list.
-- `work_unchecked`: the records could not be read. The turn ends, the miss is recorded, and the next turn names it. Nothing is closed on an unchecked turn.
+**Reading.** One projection, advanced from its last event and rebuilt when it does not match the store.
 
-## Reading
+## GitHub
 
-Lists are read through one projection, advanced from its last event and rebuilt when it does not match the store.
+What goes away (Haru's inventory of main, 2026-12-02):
+
+| What asks or watches                                                   | Where                                                                                        |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Asking once a minute, and waking                                       | `event-resume*`, `forge-poll`, `commitment-resume`                                           |
+| Asking every ten minutes about pull requests and tags                  | `agent-memory-anchor-cycle`, `agent-memory-anchors`                                          |
+| Asking at a turn's end, before a wake, and at session start            | `terminal-commitment-gate`, `captured-wake-resident`, `commitment-wait-inputs`               |
+| CI results of pull requests; tags of the remote                        | `anchor-probes`                                                                              |
+| Reading agents' `gh` commands                                          | `forge-observation*`, `terminal-observation-handler`                                         |
+| Pull requests that close or prove a commitment or a memory             | `agent-memory-closure`, `agent-memory-evidence`, `agent-memory-command`, `agent-memory-refs` |
+| Closing a plan item by pull request number                             | `plan-ledger-closure`                                                                        |
+| Pull request state of waited messages                                  | `room-waited-marks`                                                                          |
+| Merges and tags as progress                                            | `room-progress-sources`                                                                      |
+| Commands that wait for a pull request                                  | `agent-commitment-command`                                                                   |
+| Instructions that tell an agent to use pull requests as ground or wait | `agent-memory-capture-contract`, `agent-memory-turn`, and the prompt of #970                 |
+| Pull request state in cleanup                                          | `conversation-sweep*`                                                                        |
+| `--observe` in installed settings                                      | `terminal-integration-provider`, `terminal-hook-command`                                     |
+
+**Installed settings.** A line is removed only when the whole command equals what Lervo wrote. Anything else is left and reported, and comments stay. A session still running with the old line gets an empty answer.
+
+**Memory.** Old pull request evidence stays as text, "not checked". Staleness is judged by commits and files here. Of #975, nothing that keeps a pull request as an end condition is merged.
+
+**Not collaboration, and not changed here:** knowledge publication (ends with ADR-0687), the check for a new version, release and CI scripts, and recognizing `gh pr merge` as a consequential command, which only reads the command.
 
 ## Moving old records
 
-| Old record                                      | Becomes                                                                    |
-| ----------------------------------------------- | -------------------------------------------------------------------------- |
-| Commitment an agent recorded itself             | Record: same holder, requester the conversation's lead, with the requester |
-| Commitment the AI guessed                       | Plan item without a holder, marked as a guess                              |
-| Commitment waiting on a pull request, CI or tag | As above, with the old wait kept as text                                   |
-| Commitment half handed over                     | One record, held by the receiver                                           |
-| Owed answer                                     | Record "answer <sender>", held by the agent that owes it                   |
-| Message held by a stopped loop                  | Text, shown with its reader's next turn                                    |
-| Plan item, open or closed                       | Unchanged, without a holder                                                |
-| Assignment                                      | Unchanged; it says which files are edited, not who does the work           |
-| One that cannot be read                         | Record with the lead, naming what could not be read                        |
+| Old record                              | Becomes                                                                                   |
+| --------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Commitment an agent recorded            | Record: that agent and conversation as worker, the lead as requester, and the lead's move |
+| Commitment the AI guessed               | Plan item with no worker, marked as a guess                                               |
+| Commitment that waited for GitHub       | As its row above, with the old wait as text                                               |
+| Commitment half handed over             | One record, the receiver as worker                                                        |
+| Owed answer                             | Record "answer <sender>"; the move of the agent that owes it                              |
+| Message held by a stopped loop          | Text, shown with its reader's next turn                                                   |
+| Plan item, open or closed, all 645 open | Unchanged, no worker                                                                      |
+| Assignment                              | Unchanged; it says which files are edited                                                 |
+| Unreadable                              | Record of the lead's, naming what could not be read                                       |
 
-- **One write.** All records and `plan.work.adopted` are one transaction. If what was read and what would be written do not match in number and content, nothing is written. A stop halfway leaves the old state.
-- **One authority.** Before that event the old rules decide, after it only records do. The new schema version is active only when every reader on the host supports it, so 0.80.0 cannot write beside it.
-- **Twice is the same.** A record's ID comes from the old record's ID.
-- **Nobody is called.** Moved records are shown with each agent's next turn, and the lead's and the owner's lists show them at once.
-- **Nothing old is deleted.** If release 2 is taken back, the old records are still there.
+The commitments, the owed answers, and the records are in three stores, so one transaction cannot cover them. The order is:
 
-## Measurement on 2026-12-02
+1. **Stop old writes.** The next schema version is activated on the event store and the knowledge store once every reader on the host supports it. From there every process refuses to write commitments and owed answers. A 0.80.0 process cannot write to either store.
+2. **Read** all old records again and note a digest of each source.
+3. **Write** all new records and `plan.work.adopted`, with the digests, in one event store transaction. If number and content do not match what was read, nothing is written.
+4. **Check** the digests against the sources once more. A source that changed is read again and what is missing is added.
 
-860 turns were started by a teammate's message or by Lervo between 00:00Z and 09:36Z. Every 11th, 78 in all, was read and labelled by hand by the table of calls. The method judges what each message asked of the agent it woke.
+Until step 3 is written the old rules decide, and after it only records do. A stop at any point is continued from step 1. An ID comes from the old record's ID, so twice is the same. Nobody is called: records show with each agent's next turn, and in the lead's and owner's lists at once. Nothing old is deleted.
 
-| The woken turn                                                       | Of 78 | Under this decision |
-| -------------------------------------------------------------------- | ----- | ------------------- |
-| Work given, result, question, sent back, or a wait that ended        | 52    | Called              |
-| Acknowledgement, copy, correction, or status                         | 17    | Not called          |
-| "Lervo stopped a loop"                                               | 5     | Gone                |
-| Lervo's retry of an unfinished check of changes, outside this design | 4     | Unchanged           |
+## Size
 
-So 22 of 78 turns, 28%, would not start: about 240 of 860. The sample's error is about 10 points either way. In 9 more of the 52, the agent answered that the thing was already done; a record would have shown that to the sender, so at most 40% would not start. That second figure is a guess about behaviour, not a measurement.
+Lines of the files named, counted on main at `1d9460794`. Parts of some files stay, so "removed" is an upper bound; #978 alone, on item 5 and parts of 2 and 3, removes 6,731 lines and adds 846.
 
-14 of the 78 woke an agent by an `@Name` that gave no work. That is the number ADR-0700 uses for the question before a turn ends.
+| #     | Source removed, at most | Tests removed, at most |
+| ----- | ----------------------- | ---------------------- |
+| 1     | 1,863                   | 976                    |
+| 2     | 1,595                   | 719                    |
+| 3     | 953                     | 1,081                  |
+| 4     | 212                     | 154                    |
+| 5     | 3,778                   | 3,619                  |
+| 6     | 1,519                   | 1,667                  |
+| 7     | 47                      | 0                      |
+| Total | 9,967                   | 8,216                  |
+| Added | about 1,500 (estimate)  | about 1,500 (estimate) |
+
+Of item 6 the checks of local Git stay. The pull request must remove more than it adds.
+
+## Turns started on 2026-12-02
+
+860 turns were started by a teammate's message or by Lervo between 00:00Z and 09:36Z. Every 11th, 78 in all, was read and labelled by hand.
+
+| The turn was started by                                           | Before | After |
+| ----------------------------------------------------------------- | ------ | ----- |
+| Work given, a result, a question, sent back, or a wait that ended | 52     | 52    |
+| An acknowledgement, copy, correction, or status                   | 17     | 0     |
+| "Lervo stopped a loop"                                            | 5      | 0     |
+| Lervo's retry of a change check, outside this design              | 4      | 4     |
+| Total                                                             | 78     | 56    |
+
+That is 28% fewer, about 240 of 860, and about 10 points uncertain. In 9 more the agent answered that it was already done. The record would show that to the sender, so at most 40% fewer; that part is a guess. The question before a turn ends would have met 14 of 78.
 
 ## Tests
 
-1. **Real work.** Several agents do real work in a test conversation with the new build before any release: assign, work, review, send back, approve, land, and one that stops early.
-2. **Acknowledgements.** The 00:11Z loop is replayed: it ends at the first answer. The 20 wrong stops: nothing stops, because nothing can.
-3. **Random commands.** 10,000 sequences, two processes writing at once, one killed at every write: one holder, `with` always set, no circle, nothing goes upward, every open record reaches an agent or the owner.
-4. **Restart** in every state: each call is delivered once.
-5. **No GitHub.** Every test runs with a `gh` that fails the test when started and network sockets refused, in a repository without a remote. A second test reads the imports: only knowledge publication may reach the forge.
-6. **No polling.** The idle test of ADR-0602 holds: no timer while nothing changes.
-7. **Moving** a copy of this Mac's stores: numbers and content match, twice is the same, a kill halfway leaves the old state, no turn starts.
-8. **Size.** The pull request removes more lines than it adds.
+1. **Real work.** Before any release, several agents do real work with the new build: assign, work, review, send back, approve, land, and one that stops early.
+2. **Acknowledgements.** The loop of 00:11Z ends at its first answer. The 20 wrong stops do not happen.
+3. **Random commands.** 10,000 sequences, two processes writing, one killed at every write: `with` is always one side, no circle, nothing goes upward, every open record reaches an agent or the owner, and one conversation works on each.
+4. **Restart and lost notices** in every state: each call is delivered once.
+5. **No GitHub.** Every test runs with a `gh` that fails the test when started, network sockets refused, and no remote. A second test reads the imports: only knowledge publication may reach the forge, until it goes too.
+6. **No polling.** No timer while nothing changes (ADR-0602).
+7. **Moving** a copy of this Mac's stores, with a write during each step and a kill after each: number and content match, twice is the same, no turn starts.
+8. **Settings.** A user's command on the same line, in the same group, and a comment all survive byte for byte.
