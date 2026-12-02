@@ -65,6 +65,8 @@ GitHub fixes a pull request run's `github.sha`, its `refs/pull/N/merge` commit, 
 - **The plan job verifies today's base.** `scripts/quality/ci-current-merge.mjs plan` fetches the base branch tip. GitHub's merge commit stays when its first parent is that tip; otherwise the head is merged into the tip again. The plan publishes that `revision` and the `testedBase`.
 - **Every later job tests the same commit.** Right after its checkout, each job that checked out GitHub's other commit runs `ci-current-merge.mjs align`. It rebuilds the merge with the same parents, message, author, committer, and times, and fails unless the result is exactly the plan's revision.
 - **A conflict fails the plan visibly** with `ci_current_merge_conflict`. The pull request then needs the base merged into it, as GitHub's mergeability check would also show.
+- **The scope is the pull request's own change on that base.** `ci-plan.mjs` diffs the merge against its first parent, the tested base, not the event's recorded base. A recorded base from before newer merges would widen the scope with everything merged since, and commit lint would read their commits too.
+- **A merge that never starts keeps its own error.** When `git merge` fails before leaving anything to abort, such as for an unreadable commit, the plan fails with `ci_current_merge_failed` and git's message instead of the abort's.
 
 ## Aggregate, events, and release effects
 

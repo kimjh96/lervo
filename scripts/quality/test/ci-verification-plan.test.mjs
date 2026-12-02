@@ -154,6 +154,48 @@ describe("CI admission", () => {
         }).coverage,
       ).toBe("full");
   });
+
+  it("scopes a pull request by its own changes on the base its merge verifies", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-plan-"));
+    roots.push(root);
+    const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    git("init", "--quiet", "--initial-branch", "main");
+    git("config", "user.name", "CI Fixture");
+    git("config", "user.email", "ci@lervo.invalid");
+    git("config", "commit.gpgsign", "false");
+    const write = async (path, content) => {
+      await mkdir(resolve(root, path, ".."), { recursive: true });
+      await writeFile(resolve(root, path), content);
+      git("add", "-A");
+    };
+    await write("docs/start.md", "# Start\n");
+    git("commit", "--quiet", "-m", "fixture: initial");
+    const recorded = git("rev-parse", "HEAD");
+    git("checkout", "--quiet", "-b", "feature");
+    await write("docs/feature.md", "# Feature\n");
+    git("commit", "--quiet", "-m", "docs: feature");
+    const head = git("rev-parse", "HEAD");
+    // Main moves on with code after the pull request's recorded base.
+    git("checkout", "--quiet", "main");
+    await write("packages/core/src/later.ts", "export const later = true;\n");
+    git("commit", "--quiet", "-m", "feat: later");
+    const tested = git("rev-parse", "HEAD");
+    git("checkout", "--quiet", "--detach", tested);
+    git("merge", "--quiet", "--no-ff", "-m", "merge feature", head);
+    const plan = createCiVerificationPlan({
+      repositoryRoot: root,
+      event: {
+        eventName: "pull_request",
+        pull_request: { base: { sha: recorded }, head: { sha: head, ref: "feature" } },
+      },
+    });
+    // recorded..merge would include main's later code; the merge's first parent does not.
+    expect(plan).toMatchObject({
+      coverage: "documentation_only",
+      baseRevision: tested,
+      changedPathCount: 1,
+    });
+  });
 });
 
 describe("release metadata verification", () => {

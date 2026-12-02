@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, it } from "vitest";
 
+import { mergeExactly } from "../ci-current-merge.mjs";
+
 const script = resolve(import.meta.dirname, "../ci-current-merge.mjs");
 const roots = [];
 afterEach(async () => {
@@ -154,6 +156,27 @@ describe("the merge a pull request run verifies", () => {
     assert.notEqual(plan.status, 0);
     assert.match(plan.stderr, /ci_current_merge_conflict/u);
     assert.deepEqual(plan.output, {});
+  });
+
+  it("keeps a merge's own error when there is no merge to abort", () => {
+    const base = "b".repeat(40);
+    const head = "c".repeat(40);
+    const calls = [];
+    const run = (args) => {
+      calls.push(args.includes("--abort") ? "abort" : args.includes("merge") ? "merge" : args[0]);
+      if (args[0] === "show") return "1700000000";
+      if (args.includes("--abort")) throw new Error("fatal: There is no merge to abort");
+      if (args.includes("merge")) throw new Error(`merge: ${head} - not something we can merge`);
+      return "";
+    };
+    assert.throws(
+      () => mergeExactly(head, base, run),
+      (error) =>
+        /^ci_current_merge_failed: /u.test(error.message) &&
+        error.message.includes("not something we can merge") &&
+        !error.message.includes("no merge to abort"),
+    );
+    assert.deepEqual(calls, ["show", "checkout", "merge", "abort"]);
   });
 
   it("fails a job whose rebuild is not the plan's commit", async () => {
