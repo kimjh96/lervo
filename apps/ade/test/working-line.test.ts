@@ -230,6 +230,16 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     );
   });
 
+  it("keeps 8 px on both sides of the dot before the background part", () => {
+    const css = readFileSync(
+      join(import.meta.dirname, "../src/features/conversation/view/BackgroundWork.module.css"),
+      "utf8",
+    );
+    expect(/\.separator \{([^}]*)\}/u.exec(css)?.[1]).toContain("margin-inline: var(--space-8);");
+    // A gap beside it would add to the room on one side alone.
+    expect(/\.part \{([^}]*)\}/u.exec(css)?.[1]).not.toContain("gap:");
+  });
+
   it("times each agent from the message that started its turn", () => {
     expect(
       turnStartedAt([

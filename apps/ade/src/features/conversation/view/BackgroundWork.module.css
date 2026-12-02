@@ -2,12 +2,14 @@
 .part {
   position: relative;
   display: inline-flex;
-  gap: var(--space-6);
   align-items: center;
   min-width: 0;
 }
 
+/* The same room on both sides, whatever comes before it: names, the chip, or the state counts. */
 .separator {
+  flex: none;
+  margin-inline: var(--space-8);
   color: var(--color-text-tertiary);
 }
 
