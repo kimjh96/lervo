@@ -1,4 +1,4 @@
-import { rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import { describe, expect, it } from "vitest";
@@ -62,7 +62,7 @@ describe("a repository that keeps no agent memory (ADR-0693)", () => {
       },
     ]);
     expect(items[0]!.instruction).toContain("New agent memory is not kept in this repository");
-    expect(items[0]!.instruction).toContain("lervo upgrade fixes it");
+    expect(items[0]!.instruction).toContain("lervo upgrade raises the schema, or says why");
     // The agents' health lines count it.
     expect(attentionLervoDebt(items[0]!)).toMatchObject({ source: "agent_memory_inactive" });
   }, 30_000);
@@ -73,6 +73,31 @@ describe("a repository that keeps no agent memory (ADR-0693)", () => {
       await writeFile(hostedLaunchRecordsPath(), bytes);
       expect(await inactive(root)).toMatchObject([{ agents: "records_unreadable" }]);
     }
+  }, 30_000);
+
+  it("is named when one launch record does not read, whatever the others say", async () => {
+    const { root } = await repository(20);
+    await rm(hostedLaunchRecordsPath(), { force: true });
+    const projectId = await projectIdOf(root);
+    await launch(projectId);
+    const path = hostedLaunchRecordsPath();
+    const file = JSON.parse(await readFile(path, "utf8")) as { records: object[] };
+    const [record] = file.records;
+    const write = (records: readonly unknown[]) =>
+      writeFile(path, JSON.stringify({ ...file, records }));
+    const damaged = [
+      null,
+      {},
+      { ...record, projectId: 7 },
+      { ...record, schemaVersion: 2 },
+      { ...record, agentId: 7 },
+    ];
+    for (const entry of damaged) {
+      await write([record, entry]);
+      expect(await inactive(root)).toMatchObject([{ agents: "records_unreadable" }]);
+    }
+    await write([record]);
+    expect(await inactive(root)).toEqual([]);
   }, 30_000);
 
   it("is not named at schema 21", async () => {

@@ -1,21 +1,27 @@
 // ADR-0693: a repository whose event writer is below schema 21 keeps no agent memory. Where agents
 // work, that is never silent: the operating attention report and the health lines' Lervo debt name
-// it until an upgrade raises the writer.
+// it until the writer is raised.
 import type { AgentMemoryInactiveAttentionItemV1 } from "@lervo/application-contract";
 import { agentMemoryEventSchemaVersion } from "@lervo/event-contract";
 import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
-import { HOSTED_LAUNCH_FILE_BYTES, hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import {
+  HOSTED_LAUNCH_FILE_BYTES,
+  hostedLaunchRecordsPath,
+  isHostedLaunchRecord,
+  type HostedLaunchRecord,
+} from "./hosted-launch-records.js";
 
 export interface AgentMemoryInactive {
   readonly selectedSchemaVersion: number;
-  /** Whether a launch record names an agent of the project, or the records did not read. */
+  /** Whether a launch record names an agent of the project, or a record did not read. */
   readonly agents: "recorded" | "records_unreadable";
 }
 
 /**
  * The project's inactive agent memory, or null when its writer records memory or no agent has
- * worked in it. Records that do not read cannot rule an agent out, so they report too.
+ * worked in it. A file, or one record in it, that does not read cannot rule an agent out, so it
+ * reports too.
  */
 export async function readAgentMemoryInactive(
   projectId: string,
@@ -31,14 +37,22 @@ export async function readAgentMemoryInactive(
   const records =
     file.status === "read" ? (file.value as { records?: unknown } | null)?.records : null;
   if (!Array.isArray(records)) return { selectedSchemaVersion, agents: "records_unreadable" };
-  const worked = records.some((value: unknown) => {
-    const record = value as { projectId?: unknown; agentId?: unknown } | null;
-    return record?.projectId === projectId && typeof record.agentId === "string";
-  });
-  return worked ? { selectedSchemaVersion, agents: "recorded" } : null;
+  const read = records.filter(readsAsLaunch);
+  if (read.some((record) => record.projectId === projectId && record.agentId !== undefined))
+    return { selectedSchemaVersion, agents: "recorded" };
+  return read.length === records.length
+    ? null
+    : { selectedSchemaVersion, agents: "records_unreadable" };
 }
 
-/** One Lervo debt item: no agent memory is kept in the repository until an upgrade. */
+/** A launch record whose agent, when it names one, reads too. */
+function readsAsLaunch(value: unknown): value is HostedLaunchRecord {
+  if (!isHostedLaunchRecord(value)) return false;
+  const { agentId } = value as { agentId?: unknown };
+  return agentId === undefined || typeof agentId === "string";
+}
+
+/** One Lervo debt item: no agent memory is kept in the repository until its schema is raised. */
 export function agentMemoryInactiveAttentionItems(
   found: AgentMemoryInactive | null | undefined,
 ): AgentMemoryInactiveAttentionItemV1[] {
@@ -59,7 +73,7 @@ export function agentMemoryInactiveAttentionItems(
       instruction:
         `Lervo debt: new agent memory is not kept in this repository, because it writes event ` +
         `schema ${found.selectedSchemaVersion} and agent memory needs ` +
-        `${agentMemoryEventSchemaVersion}. lervo upgrade raises it.`,
+        `${agentMemoryEventSchemaVersion}. lervo upgrade raises the schema, or says why it cannot.`,
     },
   ];
 }

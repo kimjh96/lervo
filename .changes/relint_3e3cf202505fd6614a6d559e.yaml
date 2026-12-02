@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3e3cf202505fd6614a6d559e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Say when a repository where agents work keeps no new agent memory because its event schema is below 21"

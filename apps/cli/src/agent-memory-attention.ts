@@ -33,13 +33,13 @@ export function agentMemoryStep(
 ) {
   if (item.kind === "agent_memory_inactive")
     return {
-      // An upgrade raises the writer once every reader supports it; nothing is the owner's.
+      // `lervo upgrade` raises the writer once every reader supports it, or names its blocker.
       actor: "repository upgrade",
       consequence: null,
       waitingSince: null,
       recommendation:
         `New agent memory is not kept in this repository (event schema ` +
-        `${item.selectedSchemaVersion}, needs ${item.requiredSchemaVersion}); lervo upgrade fixes it`,
+        `${item.selectedSchemaVersion}, needs ${item.requiredSchemaVersion}); lervo upgrade raises the schema, or says why it cannot`,
       inspectCommand: "lervo upgrade",
     };
   // A hook cannot repair the host's launch records; only the owner can look at them.
