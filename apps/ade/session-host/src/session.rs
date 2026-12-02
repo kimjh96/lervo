@@ -91,9 +91,12 @@ pub(crate) enum Command {
         images: Vec<SentImage>,
         reply: Reply,
     },
-    /// The owner pressed Stop, and the provider was asked to stop already: what waits goes back.
-    OwnerStopped,
-    /// Stops the native conversation's running turn through the core and keeps the session.
+    /// The owner pressed Stop: what waits goes back. The provider was asked to stop already,
+    /// unless the core must be asked how (`ask`).
+    OwnerStopped {
+        ask: bool,
+    },
+    /// Stops the turn of a session whose provider no stop reaches, which fails.
     Interrupt {
         request: Identifier,
         reply: Reply,

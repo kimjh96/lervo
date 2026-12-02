@@ -8,9 +8,9 @@
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
     ConversationMode, Core, CoreCall, Launch, RoomDelivery, Running, StopHeard, StreamDecoder,
-    TurnOutcome,
+    TurnOutcome, TurnReport,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// The stand-in of `release` that collects the requests it receives in `reports`.
 fn reporting(release: &str, reports: &std::path::Path) -> CoreLink {
@@ -20,6 +20,14 @@ fn reporting(release: &str, reports: &std::path::Path) -> CoreLink {
         vec![release.to_owned(), reports.display().to_string()],
     )
     .unwrap()
+}
+
+fn report(id: &str, session: Option<&str>, outcome: TurnOutcome) -> TurnReport {
+    TurnReport {
+        id: id.to_owned(),
+        session: session.map(str::to_owned),
+        outcome,
+    }
 }
 
 fn none() -> Map<String, Value> {
@@ -121,8 +129,8 @@ async fn asks_a_core_that_starts_no_turns_for_none_and_reports_nothing_to_it() {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         let asked = collected(&reports, "turns.watch").len();
         assert_eq!(asked, usize::from(release == "uncalling"));
-        let written = TurnOutcome::Written("ses_1".to_owned());
-        assert!(!core.report_turn("wrk_1", &written).await, "{release}");
+        let written = report("wrk_1", Some("ses_1"), TurnOutcome::Written);
+        assert!(!core.report_turn(&written).await, "{release}");
         assert!(
             !core.takes_returns(),
             "{release} would lose a turn it got back"
@@ -141,34 +149,40 @@ async fn reports_what_became_of_each_turn() {
     core.command("workspace.list", none()).await.unwrap();
     next_calls(&mut seen, 3).await;
     assert!(core.takes_returns());
-    for (id, outcome) in [
-        ("wrk_1", TurnOutcome::Written("ses_1".to_owned())),
-        ("wrk_2", TurnOutcome::Returned("session_ended".to_owned())),
-        ("wrk_3", TurnOutcome::Unknown("cut_off".to_owned())),
+    let returned = |code: &str| TurnOutcome::Returned(code.to_owned());
+    for told in [
+        report("wrk_1", Some("ses_1"), TurnOutcome::Written),
+        report("wrk_2", None, returned("session_ended")),
+        report("wrk_3", None, TurnOutcome::Unknown("cut_off".to_owned())),
+        report("msg_1", Some("ses_1"), returned("message_not_written")),
     ] {
-        assert!(core.report_turn(id, &outcome).await);
+        assert!(core.report_turn(&told).await);
     }
-    let told = collected(&reports, "turns.report");
-    for (line, expected) in told.iter().zip([
+    let told: Vec<Value> = collected(&reports, "turns.report")
+        .iter()
+        .map(|line| {
+            let mut report: Value = serde_json::from_str(line).unwrap();
+            report.as_object_mut().unwrap().remove("id");
+            report
+        })
+        .collect();
+    let of = |rest: Value| {
+        let mut report = json!({"kind": "turns.report"});
+        let fields = report.as_object_mut().unwrap();
+        fields.extend(rest.as_object().unwrap().clone());
+        report
+    };
+    assert_eq!(
+        told,
         [
-            r#""deliveryId":"wrk_1""#,
-            r#""outcome":"written""#,
-            r#""sessionId":"ses_1""#,
-        ],
-        [
-            r#""deliveryId":"wrk_2""#,
-            r#""outcome":"returned""#,
-            r#""code":"session_ended""#,
-        ],
-        [
-            r#""deliveryId":"wrk_3""#,
-            r#""outcome":"unknown""#,
-            r#""code":"cut_off""#,
-        ],
-    ]) {
-        assert!(expected.iter().all(|part| line.contains(part)), "{line}");
-    }
-    assert_eq!(told.len(), 3);
+            of(json!({"deliveryId": "wrk_1", "outcome": "written", "sessionId": "ses_1"})),
+            of(json!({"deliveryId": "wrk_2", "outcome": "returned", "code": "session_ended"})),
+            of(json!({"deliveryId": "wrk_3", "outcome": "unknown", "code": "cut_off"})),
+            of(
+                json!({"deliveryId": "msg_1", "outcome": "returned", "code": "message_not_written", "sessionId": "ses_1"})
+            ),
+        ]
+    );
     let _ = std::fs::remove_file(&reports);
 }
 
@@ -381,4 +395,42 @@ async fn says_that_the_core_could_not_be_reached_after_its_last_try() {
     let mut seen = calls(&core);
     core.wake();
     assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Unreachable]);
+}
+
+#[tokio::test]
+async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
+    let number = "msg_0123456789abcdef01234567";
+    for (release, numbers) in [("numbering", true), ("calling", false)] {
+        let reports = scratch(&format!("numbers-{release}"));
+        let core = reporting(release, &reports);
+        let mut seen = calls(&core);
+        core.command("workspace.list", none()).await.unwrap();
+        next_calls(&mut seen, 3).await;
+        let mut decoder = core.decoder(&launch("ses_numbers"));
+        let sent = decoder.send_message("go on", &[], number).await.unwrap();
+        assert!(!sent.0.is_empty());
+        // Neither a turn the core starts nor any other text carries a number.
+        decoder.send_delivery("a turn", "wrk_1").await;
+        decoder.send("nobody wrote this").await;
+        let told: Vec<Value> = collected(&reports, "decoder.send")
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let numbered: Vec<_> = told.iter().map(|send| send.get("messageId")).collect();
+        let expected = numbers.then(|| json!(number));
+        assert_eq!(numbered, [expected.as_ref(), None, None], "{release}");
+        assert_eq!(told[1]["deliveryId"], "wrk_1");
+        let watch = collected(&reports, "turns.watch");
+        let says = watch[0].contains(r#""messageIds":true"#);
+        assert_eq!(says, numbers, "{watch:?}");
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn fails_a_message_the_core_cannot_be_reached_for() {
+    let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
+    let mut decoder = core.decoder(&launch("ses_gone"));
+    let sent = decoder.send_message("go on", &[], "msg_0123456789abcdef01234567");
+    assert!(sent.await.is_err(), "so the owner gets the words back");
 }

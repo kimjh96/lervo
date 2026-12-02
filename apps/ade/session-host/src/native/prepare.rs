@@ -11,7 +11,7 @@ use lervo_session_protocol::Identifier;
 use lervo_session_store::{StoreError, retention};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
-use super::{Brake, ExitReport, FirstTurn, Native, Outage};
+use super::{Brake, ExitReport, FirstInput, FirstTurn, Native, Outage};
 use crate::index::Index;
 use crate::rebuild;
 use crate::rooms::Room;
@@ -99,13 +99,13 @@ pub(crate) fn prepare<D: StreamDecoder>(
 
 impl<D: StreamDecoder> Prepared<D> {
     /// Starts the session's actor and returns its handle. `room` takes the turns its
-    /// mentions set off; `initial_delivery` names the delivery its first instruction performs.
+    /// mentions set off; `first_input` says who its first instruction is from.
     pub(crate) fn start(
         self,
         watchers: StatusSink,
         on_exit: ExitReport,
         room: Room,
-        initial_delivery: Option<String>,
+        first_input: FirstInput,
     ) -> SessionHandle {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Native, self.channel);
         let brake = Brake::new(&self.process);
@@ -121,9 +121,10 @@ impl<D: StreamDecoder> Prepared<D> {
             on_exit: Some(on_exit),
             room,
             brake,
-            initial_delivery,
+            first_input,
             in_turn: false,
             waiting: VecDeque::new(),
+            held: VecDeque::new(),
             outage: Outage::default(),
             first_turn: FirstTurn::default(),
         };

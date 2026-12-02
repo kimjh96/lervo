@@ -10,7 +10,7 @@ import { everyMessage } from "./every-message";
 
 /** The notices about stops, waiting messages, and work, by the code the core or the host sends. */
 const CODES = [
-  "stop_failed",
+  "message_not_given",
   "stop_unkept",
   "stop_unsaved",
   "stopped_with_work",
@@ -19,6 +19,7 @@ const CODES = [
   "work_call_unrecorded",
   "work_inactive",
   "work_message_unrecorded",
+  "work_message_unsure",
   "work_stop_unsaved",
 ];
 

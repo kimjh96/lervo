@@ -53,11 +53,21 @@ pub enum CoreCall {
     Lost,
 }
 
+/// What the core hears of a turn or of a message of the owner's, by its number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnReport {
+    /// The turn's `deliveryId`, or the message's `messageId`.
+    pub id: String,
+    /// Named with a turn that was written, and always with a message.
+    pub session: Option<String>,
+    pub outcome: TurnOutcome,
+}
+
 /// What became of a turn, as the core hears it (core link, "Turns the core starts").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TurnOutcome {
-    /// The provider of this session has it.
-    Written(String),
+    /// The provider of its session has it.
+    Written,
     /// It reached no provider, and why.
     Returned(String),
     /// The session host was cut off while it wrote, so nobody can tell; why.

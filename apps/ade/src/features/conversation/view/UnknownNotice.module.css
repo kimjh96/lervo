@@ -66,3 +66,16 @@
   font-size: var(--type-mono-size);
   overflow-wrap: anywhere;
 }
+
+/* The person's own words, to read and copy. */
+.words {
+  margin: 0;
+  padding-block-start: var(--space-4);
+  padding-inline-start: calc(var(--size-icon-sm) + var(--space-8));
+  color: var(--color-text-secondary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

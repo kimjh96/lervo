@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use lervo_session_core::ports::{
     CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreCall, Decoded, DeliveredTurn,
-    Failure, FailureCode, Launch, ListChange, RoomDelivery, RunningTurns, StopHeard, StreamDecoder,
-    TranscriptPage, TurnOutcome,
+    Failure, FailureCode, Launch, ListChange, RoomDelivery, RunningTurns, SentImage, StopHeard,
+    StreamDecoder, TranscriptPage, TurnOutcome, TurnReport,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
@@ -48,6 +48,9 @@ struct FakeCore {
 /// What the hosts told their fake cores about delivered turns, in order:
 /// `written:<delivery>:<session>` and `returned:<delivery>:<code>`.
 static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The messages of the owner's the fake cores heard, by number, with their words.
+static NUMBERED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
 /// The `room.join` arguments the fake core received: workspace, agent, and instruction.
 static JOINS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
@@ -89,7 +92,7 @@ fn force_script(session: &str) -> &'static str {
     let marker = force_marker(session).display().to_string();
     let note = format!("echo $$ > {marker}; ");
     let command = format!("sleep 30 & echo $! >> {marker}; ");
-    let script = match session.trim_start_matches("ses_call_force_") {
+    let script = match session.rsplit('_').next().unwrap_or_default() {
         // It reads nothing, so its input fills.
         "full" => format!("{note}printf 'working\\n'; sleep 30"),
         // It ends a turn as soon as it is asked to stop, and starts the next.
@@ -166,6 +169,26 @@ impl StreamDecoder for LineDecoder {
             created_at_ms: 1,
         });
         (format!("{text}\n").into_bytes(), vec![shown])
+    }
+
+    /// The core hears the number of the owner's message.
+    async fn send_message(
+        &mut self,
+        text: &str,
+        images: &[SentImage],
+        message_id: &str,
+    ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
+        if !images.is_empty() {
+            return Err(Failure::new(FailureCode::ImagesUnsupported));
+        }
+        let numbered = (message_id.to_owned(), text.to_owned());
+        NUMBERED.lock().unwrap().push(numbered);
+        match text {
+            "unanswered words" => Err(Failure::new(FailureCode::ApplicationTimeout)),
+            // The core never answers for these.
+            "pending words" => std::future::pending().await,
+            _ => Ok(self.send(text).await),
+        }
     }
 
     /// Only the cores of the tests about the turns they send take a turn back.
@@ -439,6 +462,10 @@ impl StreamDecoder for LineDecoder {
 
     /// Stops a turn with a line the fake provider answers like any other.
     async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
+        // A core that cannot stop a turn.
+        if self.id == "dec_ses_old_force_kill" {
+            return Err(Failure::new(FailureCode::InterruptUnsupported));
+        }
         TOLD.lock()
             .unwrap()
             .push(format!("interrupted:{}", self.id));
@@ -563,7 +590,7 @@ impl Core for FakeCore {
             "wks_native" => (
                 "ses_native",
                 ConversationMode::Native,
-                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+                "while read line; do [ \"$line\" = 'run on' ] || printf 'reply:%s\\n' \"$line\"; done",
             ),
             "wks_room" => (
                 "ses_room_lead",
@@ -610,6 +637,11 @@ impl Core for FakeCore {
                 ConversationMode::Native,
                 "while read line; do printf 'reply:%s\\n' \"$line\"; done",
             ),
+            "wks_call_msg_left" => (
+                "ses_call_msg_left",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
             "wks_refused" => (
                 "ses_refused_lead",
                 ConversationMode::Native,
@@ -626,7 +658,8 @@ impl Core for FakeCore {
             environment: Vec::new(),
             working_directory: std::env::temp_dir(),
             provider: "fake".to_owned(),
-            initial_input: None,
+            // What another command left to send.
+            initial_input: (workspace_id == "wks_call_msg_left").then(|| "left words".to_owned()),
             initial_images: Vec::new(),
             environment_remove: Vec::new(),
             transcript: false,
@@ -646,7 +679,8 @@ impl Core for FakeCore {
                 .unwrap_or_default()
                 .to_owned()
         };
-        if command != "room.join" {
+        let starts = command == "workspace.start" && arguments.contains_key("instruction");
+        if command != "room.join" && !starts {
             // The core reports what a command outside this interface changed; here the command
             // itself stands in for the CLI, and gets no answer.
             let change = match command {
@@ -737,11 +771,18 @@ impl Core for FakeCore {
             "wks_call_slow" => "ses_call_slow",
             _ => "ses_room_arin",
         };
-        let force = text("workspaceId").starts_with("wks_call_force_");
-        let forced = text("workspaceId").replace("wks_", "ses_");
-        let session_id = if force { forced.as_str() } else { session_id };
+        let named = text("workspaceId").replace("wks_", "ses_");
+        let force = named.contains("_force_");
+        let session_id = if force || named.starts_with("ses_call_msg_") {
+            named.as_str()
+        } else {
+            session_id
+        };
         let script = if force {
             force_script(session_id)
+        } else if session_id == "ses_call_msg_closed" {
+            // Its first turn runs until it is asked to end, and then it reads nothing more.
+            "read line; printf 'reply:%s\\n' \"$line\"; exec <&-; exec sleep 30"
         } else if matches!(session_id, "ses_call_stop" | "ses_old_stop") {
             // Its first turn runs until the owner stops it.
             "read line; read stop; while :; do printf 'reply:%s\\n' \"$line\"; read line || exit; done"
@@ -775,9 +816,10 @@ impl Core for FakeCore {
                 environment: Vec::new(),
                 working_directory: std::env::temp_dir(),
                 provider: "fake".to_owned(),
-                // Without an instruction the agent's earlier session resumes.
-                initial_input: arguments
-                    .contains_key("instruction")
+                // Without an instruction the agent's earlier session resumes, and this one
+                // resumes always.
+                initial_input: (arguments.contains_key("instruction")
+                    && session_id != "ses_call_msg_resumed")
                     .then(|| text("instruction")),
                 initial_images: Vec::new(),
                 environment_remove: Vec::new(),
@@ -816,14 +858,24 @@ impl Core for FakeCore {
         self.woken.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
-    async fn report_turn(&self, delivery_id: &str, outcome: &TurnOutcome) -> bool {
+    async fn report_turn(&self, report: &TurnReport) -> bool {
         if self.deaf.load(std::sync::atomic::Ordering::SeqCst) {
             return false;
         }
-        TOLD.lock().unwrap().push(match outcome {
-            TurnOutcome::Written(session) => format!("written:{delivery_id}:{session}"),
-            TurnOutcome::Returned(code) => format!("returned:{delivery_id}:{code}"),
-            TurnOutcome::Unknown(code) => format!("unknown:{delivery_id}:{code}"),
+        // A message goes by the words it carries, so a test can name it.
+        let told = |outcome: &str, code: &str| {
+            let words = NUMBERED.lock().unwrap();
+            let words = words.iter().find(|(id, _)| *id == report.id);
+            let name = words.map_or(report.id.as_str(), |(_, words)| words);
+            let session = report.session.as_deref().unwrap_or_default();
+            let parts = [outcome, name, session, code];
+            let named = parts.into_iter().filter(|part| !part.is_empty());
+            named.collect::<Vec<_>>().join(":")
+        };
+        TOLD.lock().unwrap().push(match &report.outcome {
+            TurnOutcome::Written => told("written", ""),
+            TurnOutcome::Returned(code) => told("returned", code),
+            TurnOutcome::Unknown(code) => told("unknown", code),
         });
         true
     }
@@ -1282,6 +1334,10 @@ async fn stops_a_native_turn_and_refuses_in_the_cli_conversation() {
         .send(json!({"kind": "session.attach", "requestId": "req_2", "sessionId": "ses_native", "afterSequence": 0}))
         .await;
     client
+        .send(json!({"kind": "session.send", "requestId": "req_run", "sessionId": "ses_native", "text": "run on"}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    client
         .send(json!({"kind": "session.interrupt", "requestId": "req_3", "sessionId": "ses_native"}))
         .await;
     // The decoder's bytes reach the provider, which answers them, and the request is answered.
@@ -1290,7 +1346,9 @@ async fn stops_a_native_turn_and_refuses_in_the_cli_conversation() {
         match client.next_message().await {
             HostMessage::SessionInterruptedMessage(answer) => interrupted = Some(answer),
             HostMessage::ConversationDeltaMessage(delta) => replies.push_str(&delta.append),
-            HostMessage::ConversationAppendedMessage(_) | HostMessage::SessionStatusMessage(_) => {}
+            HostMessage::ConversationAppendedMessage(_)
+            | HostMessage::SessionSentMessage(_)
+            | HostMessage::SessionStatusMessage(_) => {}
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -1987,13 +2045,15 @@ async fn keeps_waiting_deliveries_in_order_until_the_core_answers() {
     says(&calls, CoreCall::Reached).await;
     let mut after = Vec::new();
     for _ in 0..4 {
-        after = conversation_with(&mut client, "ses_out_arin", 7).await;
-        if after.len() >= 7 {
+        after = conversation_with(&mut client, "ses_out_arin", 8).await;
+        if after.len() >= 8 {
             break;
         }
     }
+    // The line that messages wait goes with the core's answer.
+    assert!(after[1].contains("turns_waiting_over"), "{after:?}");
     assert_eq!(
-        after[1..],
+        after[2..],
         [
             "peer:Elio:one",
             "agent:one",
@@ -2664,7 +2724,7 @@ async fn starts_nothing_for_an_agent_the_owner_stopped_until_the_owner_writes() 
         .await;
     conversation_with(&mut client, session, 3).await;
     // Both kinds of turn counted as running when the core heard of them.
-    assert_eq!(told("go on"), ["asked:go on:true"]);
+    assert_eq!(told("go on")[0], "asked:go on:true");
     assert_eq!(told("run_stop_1"), ["asked:run_stop_1:true"]);
     says(&calls, next("stop_4")).await;
     assert_eq!(
@@ -2746,13 +2806,13 @@ async fn starts_no_turn_twice_after_the_session_host_was_cut_off() {
     // The session host before this one wrote `cut_1` and was cut off while it wrote `cut_2`.
     std::fs::write(
         state.join("turns.json"),
-        r#"{"turns":[{"id":"cut_1","session":"ses_call_cut","written":true},{"id":"cut_2","session":"ses_call_cut","written":false}],"stopped":[]}"#,
+        r#"{"turns":[{"id":"cut_1","session":"ses_call_cut","phase":"written"},{"id":"cut_2","session":"ses_call_cut","phase":"writing"},{"id":"cut_3","session":"ses_call_cut","phase":"asking"},{"id":"msg_000000000000000000000001","session":"ses_call_cut","phase":"writing"}],"stopped":[]}"#,
     )
     .unwrap();
     let core = FakeCore::default();
     let calls = Arc::clone(&core.calls);
     let (layout, stop, serving) = started_with(state, core).await;
-    // The core that starts offers both before it heard of either.
+    // The core that starts offers them before it heard of any.
     for id in ["cut_1", "cut_2"] {
         says(&calls, call(id, "wks_call_cut", "agt_arin", None)).await;
     }
@@ -2768,6 +2828,11 @@ async fn starts_no_turn_twice_after_the_session_host_was_cut_off() {
     );
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(joins_of("wks_call_cut"), 0, "neither was started again");
+    // Of the owner's message nobody can tell either, and the core is told whose session it was.
+    assert_eq!(
+        told_with("msg_000000000000000000000001", 1).await,
+        ["unknown:msg_000000000000000000000001:ses_call_cut:cut_off"]
+    );
     // Once the core heard, nothing is left, and the owner can start the unknown one again.
     let kept = std::fs::read_to_string(&layout.turns).unwrap();
     assert_eq!(kept, r#"{"stopped":[],"turns":[]}"#);
@@ -2779,6 +2844,9 @@ async fn starts_no_turn_twice_after_the_session_host_was_cut_off() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(joins_of("wks_call_cut"), 1);
+    // The one that was still asked of the core reached no provider, so it starts.
+    says(&calls, call("cut_3", "wks_call_cut", "agt_arin", None)).await;
+    assert_eq!(told_with("cut_3", 1).await, ["written:cut_3:ses_call_cut"]);
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
@@ -2795,7 +2863,10 @@ async fn reports_again_to_the_next_core_what_the_last_one_did_not_take() {
     let mut client = Client::connect(&layout).await;
     conversation_with(&mut client, "ses_call_back", 2).await;
     let kept = std::fs::read_to_string(&layout.turns).unwrap();
-    assert!(kept.contains("back_1") && kept.contains("true"), "{kept}");
+    assert!(
+        kept.contains("back_1") && kept.contains("written"),
+        "{kept}"
+    );
     assert_eq!(told("back_"), Vec::<String>::new());
     assert_eq!(
         running.get().unwrap()().turns,
@@ -2920,13 +2991,16 @@ async fn stops_the_provider_at_once_while_the_core_answers_nothing() {
     client
         .send(json!({"kind": "session.interrupt", "requestId": "req_1", "sessionId": session}))
         .await;
-    let HostMessage::SessionInterruptedMessage(_) = client.next_message().await else {
-        panic!("the stop is answered")
-    };
     while !given().contains("stop-turn") {
         assert!(pressed.elapsed() < Duration::from_secs(1), "{}", given());
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    // It is not said to have stopped before it did: nobody can read that its turn ended, so it is
+    // ended.
+    let HostMessage::SessionInterruptedMessage(_) = client.next_message().await else {
+        panic!("the stop is answered")
+    };
+    assert!(pressed.elapsed() > Duration::from_millis(1900));
     // The core heard of it first, and what waited does not start.
     assert_eq!(told(session), [format!("stopped:{session}")]);
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -3242,6 +3316,314 @@ async fn tells_watching_connections_whether_the_core_could_be_reached() {
             }
         }
     }
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+/// The numbers the fake cores heard for these words of the owner's.
+fn numbers_of(words: &str) -> Vec<String> {
+    let numbered = NUMBERED.lock().unwrap();
+    let of = numbered.iter().filter(|(_, said)| said == words);
+    of.map(|(number, _)| number.clone()).collect()
+}
+
+/// Runs an application command of the interface and waits until its session opened.
+async fn opens(client: &mut Client, request: &str, command: &str, arguments: Value) {
+    client
+        .send(json!({"kind": "application.command", "requestId": request, "command": command, "arguments": arguments}))
+        .await;
+    loop {
+        match client.next_message().await {
+            HostMessage::SessionOpenedMessage(_) => return,
+            HostMessage::RequestFailedMessage(failed) => panic!("{failed:?}"),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn numbers_what_the_owner_wrote_in_the_app_and_nothing_else() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    // The first message of a new conversation, and what the owner writes in an open one.
+    let start = json!({"workspaceId": "wks_call_msg_new", "instruction": "first words"});
+    opens(&mut client, "req_1", "workspace.start", start).await;
+    assert_eq!(
+        told_with("first words", 2).await,
+        [
+            "asked:first words:true",
+            "written:first words:ses_call_msg_new"
+        ]
+    );
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_call_msg_new", "text": "next words"}))
+        .await;
+    assert_eq!(
+        told_with("next words", 2).await,
+        [
+            "asked:next words:true",
+            "written:next words:ses_call_msg_new"
+        ]
+    );
+    // The owner's words for another agent: one that starts with them, and one that runs already.
+    let join = |words: &str| json!({"workspaceId": "wks_call_msg_join", "agentId": "agt_arin", "instruction": words});
+    opens(&mut client, "req_3", "room.join", join("joining words")).await;
+    opens(&mut client, "req_4", "room.join", join("more words")).await;
+    for words in ["joining words", "more words"] {
+        assert_eq!(
+            told_with(words, 2).await,
+            [
+                format!("asked:{words}:true"),
+                format!("written:{words}:ses_call_msg_join")
+            ]
+        );
+    }
+    let sent = ["first words", "next words", "joining words", "more words"];
+    let mut numbers: Vec<_> = sent.into_iter().flat_map(numbers_of).collect();
+    numbers.sort();
+    numbers.dedup();
+    assert_eq!(numbers.len(), 4, "each has its own");
+    assert!(numbers.iter().all(|number| number.starts_with("msg_")));
+
+    // A teammate's turn, also as a session's first, and what a command elsewhere left to send.
+    let turn = |id: &str| call(id, "wks_call_msg_turn", "agt_arin", None);
+    says(&calls, turn("msgturn_1")).await;
+    told_with("msgturn_1", 1).await;
+    says(&calls, turn("msgturn_2")).await;
+    told_with("msgturn_2", 1).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_5", "workspaceId": "wks_call_msg_left"}))
+        .await;
+    told_with("left words", 1).await;
+    conversation_with(&mut client, "ses_call_msg_left", 2).await;
+    for words in ["msgturn_1", "msgturn_2", "left words"] {
+        assert_eq!(numbers_of(words), Vec::<String>::new());
+    }
+    assert_eq!(told("left words"), ["asked:left words:true"]);
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn takes_back_a_message_the_agent_never_got_and_goes_on_with_the_next() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let (calls, deaf) = (Arc::clone(&core.calls), Arc::clone(&core.deaf));
+    let running = Arc::clone(&core.running);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_msg_back";
+    let start = json!({"workspaceId": "wks_call_msg_back", "instruction": "start"});
+    opens(&mut client, "req_1", "workspace.start", start).await;
+    conversation_with(&mut client, session, 2).await;
+    let runs = || running.get().unwrap()().turns;
+    // The core has the words and gives no bytes for them; it takes no report at first.
+    deaf.store(true, std::sync::atomic::Ordering::SeqCst);
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": session, "text": "unanswered words"}))
+        .await;
+    let code = failure_for(&mut client, "req_2").await;
+    assert_eq!(code, json!("application_timeout"), "the words go back");
+    assert_eq!(runs(), Vec::<String>::new(), "nothing of it runs");
+    let number = numbers_of("unanswered words").remove(0);
+    for _ in 0..100 {
+        let kept = std::fs::read_to_string(&layout.turns).unwrap();
+        if kept.contains(&number) && kept.contains("returned") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // It stays until a core heard of it: no core offers a message again.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let kept = std::fs::read_to_string(&layout.turns).unwrap();
+    assert!(kept.contains(&number), "{kept}");
+    // The next core is told, and then nothing is left to tell.
+    deaf.store(false, std::sync::atomic::Ordering::SeqCst);
+    says(&calls, CoreCall::Watching).await;
+    let back = format!("returned:unanswered words:{session}:message_not_written");
+    assert_eq!(told_with("unanswered words", 1).await, [back]);
+    for _ in 0..100 {
+        if !std::fs::read_to_string(&layout.turns)
+            .unwrap()
+            .contains(&number)
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let kept = std::fs::read_to_string(&layout.turns).unwrap();
+    assert!(!kept.contains(&number), "{kept}");
+    // What the owner sends next is another message, and its end is its own.
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_3", "sessionId": session, "text": "words again"}))
+        .await;
+    assert_eq!(
+        told_with("words again", 2).await[1],
+        format!("written:words again:{session}")
+    );
+    assert_ne!(numbers_of("words again"), [number]);
+    conversation_with(&mut client, session, 4).await;
+    assert_eq!(runs(), Vec::<String>::new());
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn leaves_no_message_running_that_could_not_be_written() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let running = Arc::clone(&core.running);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_msg_closed";
+    let start = json!({"workspaceId": "wks_call_msg_closed", "instruction": "start"});
+    opens(&mut client, "req_1", "workspace.start", start).await;
+    conversation_with(&mut client, session, 2).await;
+    // The provider reads nothing any more.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": session, "text": "unwritten words"}))
+        .await;
+    assert_eq!(
+        failure_for(&mut client, "req_2").await,
+        json!("session_ended")
+    );
+    assert_eq!(
+        told_with("unwritten words", 2).await,
+        [
+            "asked:unwritten words:true".to_owned(),
+            format!("returned:unwritten words:{session}:message_not_written")
+        ]
+    );
+    assert_eq!(running.get().unwrap()().turns, Vec::<String>::new());
+    let items = conversation_of(&mut client, session).await;
+    assert!(!items.iter().any(|item| item.contains("unwritten")));
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stops_a_first_message_the_core_is_still_asked_for() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let running = Arc::clone(&core.running);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_msg_pending";
+    let start = json!({"workspaceId": "wks_call_msg_pending", "instruction": "pending words"});
+    opens(&mut client, "req_1", "workspace.start", start).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let pressed = std::time::Instant::now();
+    client
+        .send(json!({"kind": "session.interrupt", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    let HostMessage::SessionInterruptedMessage(_) = client.next_message().await else {
+        panic!("the stop is answered")
+    };
+    assert!(pressed.elapsed() < Duration::from_millis(3500));
+    assert_eq!(
+        told_with("pending words", 1).await,
+        [format!(
+            "returned:pending words:{session}:message_not_written"
+        )]
+    );
+    assert_eq!(running.get().unwrap()().turns, Vec::<String>::new());
+    // No reply card has the words of a first message, so the conversation keeps them.
+    let items = noticed(&mut client, session, "message_not_given").await;
+    assert!(items[0].contains("pending words"), "{items:?}");
+    assert!(items[1].contains("message_not_given"), "{items:?}");
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_a_provider_an_older_core_cannot_stop() {
+    let session = "ses_old_force_kill";
+    let _ = std::fs::remove_file(force_marker(session));
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    says(
+        &calls,
+        call("force_old_1", "wks_old_force_kill", "agt_arin", None),
+    )
+    .await;
+    told_with("force_old_1", 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let processes = forced_processes(session);
+    assert_eq!(processes.len(), 2);
+    let pressed = std::time::Instant::now();
+    client
+        .send(json!({"kind": "session.interrupt", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    let HostMessage::SessionInterruptedMessage(_) = client.next_message().await else {
+        panic!("the stop is answered")
+    };
+    assert!(pressed.elapsed() > Duration::from_millis(1900));
+    assert!(pressed.elapsed() < Duration::from_millis(3500));
+    assert!(!processes.iter().any(|process| lives(*process)));
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn gives_no_message_to_a_provider_that_is_being_ended() {
+    let session = "ses_call_force_late";
+    let (_, mut client, _calls, _directory, stop, serving) = forced("late").await;
+    let processes = forced_processes(session);
+    client
+        .send(json!({"kind": "session.interrupt", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_1", "sessionId": session, "text": "late words"}))
+        .await;
+    // The interface gets the words back, and opens the session again for them.
+    assert_eq!(
+        failure_for(&mut client, "req_1").await,
+        json!("session_ended")
+    );
+    assert!(!lives(processes[0]));
+    assert_eq!(told("late words"), Vec::<String>::new());
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn writes_the_next_message_and_not_the_one_the_owner_stopped() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_msg_next";
+    let start = json!({"workspaceId": "wks_call_msg_next", "instruction": "start"});
+    opens(&mut client, "req_1", "workspace.start", start).await;
+    conversation_with(&mut client, session, 2).await;
+    let says = |request: &str, text: &str| json!({"kind": "session.send", "requestId": request, "sessionId": session, "text": text});
+    client.send(says("req_2", "slow words")).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    client
+        .send(json!({"kind": "session.interrupt", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    client.send(says("req_3", "the next words")).await;
+    assert_eq!(
+        failure_for(&mut client, "req_2").await,
+        json!("application_timeout")
+    );
+    assert_eq!(
+        told_with("the next words", 2).await[1],
+        format!("written:the next words:{session}")
+    );
+    let items = conversation_with(&mut client, session, 4).await;
+    assert!(
+        !items.iter().any(|item| item.contains("slow words")),
+        "{items:?}"
+    );
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

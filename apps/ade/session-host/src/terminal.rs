@@ -186,7 +186,7 @@ impl Terminal {
             | Command::Resize { .. }
             | Command::Stop
             | Command::CoreReached
-            | Command::OwnerStopped
+            | Command::OwnerStopped { .. }
             | Command::Release
             | Command::Deliver { .. }
             | Command::Notice { .. } => {}

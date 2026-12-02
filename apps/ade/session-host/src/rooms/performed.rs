@@ -3,10 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use lervo_session_core::ports::TurnOutcome;
-
-use super::outcome_of;
-use crate::turns::Entry;
+use lervo_session_core::ports::TurnReport;
 
 /// Performed deliveries the worker remembers, the oldest forgotten first.
 const REMEMBERED_DELIVERIES: usize = 1024;
@@ -18,7 +15,7 @@ const REMEMBERED_DELIVERIES: usize = 1024;
 #[derive(Default)]
 pub(super) struct Performed {
     order: VecDeque<String>,
-    known: HashMap<String, Option<TurnOutcome>>,
+    known: HashMap<String, Option<TurnReport>>,
 }
 
 impl Performed {
@@ -27,22 +24,14 @@ impl Performed {
     }
 
     /// What became of the delivery's turn; none while it waits.
-    pub(super) fn outcome(&self, delivery_id: &str) -> Option<TurnOutcome> {
+    pub(super) fn report(&self, delivery_id: &str) -> Option<TurnReport> {
         self.known.get(delivery_id)?.clone()
     }
 
-    pub(super) fn wrote(&mut self, delivery_id: &str, session: &str) {
-        self.ended(delivery_id, TurnOutcome::Written(session.to_owned()));
-    }
-
-    /// Takes over a turn an earlier session host left.
-    pub(super) fn left(&mut self, entry: &Entry) {
-        self.ended(&entry.delivery, outcome_of(entry));
-    }
-
-    fn ended(&mut self, delivery_id: &str, outcome: TurnOutcome) {
-        self.remember(delivery_id);
-        self.known.insert(delivery_id.to_owned(), Some(outcome));
+    /// Keeps what became of the delivery's turn, also of one an earlier session host left.
+    pub(super) fn ended(&mut self, report: TurnReport) {
+        self.remember(&report.id);
+        self.known.insert(report.id.clone(), Some(report));
     }
 
     pub(super) fn remember(&mut self, delivery_id: &str) {
@@ -67,7 +56,7 @@ impl Performed {
 
 #[cfg(test)]
 mod tests {
-    use lervo_session_core::ports::TurnOutcome;
+    use lervo_session_core::ports::{TurnOutcome, TurnReport};
 
     use super::{Performed, REMEMBERED_DELIVERIES};
 
@@ -89,11 +78,15 @@ mod tests {
     fn knows_which_session_wrote_a_turn_and_none_for_one_that_waits() {
         let mut performed = Performed::default();
         performed.remember("call_1");
-        assert_eq!(performed.outcome("call_1"), None);
-        performed.wrote("call_1", "ses_arin");
+        assert_eq!(performed.report("call_1"), None);
+        let written = TurnReport {
+            id: "call_1".to_owned(),
+            session: Some("ses_arin".to_owned()),
+            outcome: TurnOutcome::Written,
+        };
+        performed.ended(written.clone());
         performed.remember("call_1");
-        let written = TurnOutcome::Written("ses_arin".to_owned());
-        assert_eq!(performed.outcome("call_1"), Some(written));
+        assert_eq!(performed.report("call_1"), Some(written));
         assert_eq!(performed.order.len(), 1);
     }
 

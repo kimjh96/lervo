@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 pub use crate::deliveries::{
     CallSink, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery, Running, RunningTurns,
-    StopHeard, TurnOutcome,
+    StopHeard, TurnOutcome, TurnReport,
 };
 use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;
@@ -193,14 +193,22 @@ pub trait StreamDecoder: Send + 'static {
     /// records until their end arrives.
     fn output(&mut self, bytes: &[u8]) -> impl Future<Output = Vec<Decoded>> + Send;
 
-    /// Encodes the user's text and images for the provider's standard input, with what to show
-    /// for them. A decoder that cannot carry images fails with `ImagesUnsupported`.
-    fn send_with_images(
+    /// Encodes the owner's message, which `_message_id` numbers for the core (core link, "Turns
+    /// the core starts"), with what to show for it. It fails when the core gave nothing to write.
+    /// A decoder that cannot carry images fails with `ImagesUnsupported`.
+    fn send_message(
         &mut self,
-        _text: &str,
-        _images: &[SentImage],
+        text: &str,
+        images: &[SentImage],
+        _message_id: &str,
     ) -> impl Future<Output = Result<(Vec<u8>, Vec<Decoded>), Failure>> + Send {
-        std::future::ready(Err(Failure::new(FailureCode::ImagesUnsupported)))
+        let encoded = images.is_empty().then(|| self.send(text));
+        async move {
+            match encoded {
+                Some(encoded) => Ok(encoded.await),
+                None => Err(Failure::new(FailureCode::ImagesUnsupported)),
+            }
+        }
     }
 
     /// Encodes the request that stops the provider's running turn and keeps its session, with
@@ -342,13 +350,10 @@ pub trait Core: Send + Sync + 'static {
     /// even while no window is open.
     fn wake(&self) {}
 
-    /// Reports what became of a delivered turn. False when the core did not take the report, so
-    /// it is made again once the core watches.
-    fn report_turn(
-        &self,
-        _delivery_id: &str,
-        _outcome: &TurnOutcome,
-    ) -> impl Future<Output = bool> + Send {
+    /// Reports what became of a delivered turn, or of a message of the owner's. False when the
+    /// core did not take the report, so it is made again once the core watches. The first poll
+    /// sends it or finds that no core takes it, so what is asked of the core next comes after it.
+    fn report_turn(&self, _report: &TurnReport) -> impl Future<Output = bool> + Send {
         async { true }
     }
 

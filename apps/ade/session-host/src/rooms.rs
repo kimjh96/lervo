@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use lervo_session_core::ports::{
     CommandOutcome, ConversationMode, Core, CoreCall, Launch, RUNNING_SESSIONS, RoomDelivery,
-    Running, TurnOutcome,
+    Running, TurnOutcome, TurnReport,
 };
 use lervo_session_protocol::{HostMessage, Identifier};
 use serde_json::{Map, Value};
@@ -16,9 +16,9 @@ use crate::diagnostics::Field;
 use crate::host::Host;
 use crate::lifecycle::Role;
 use crate::messages;
-use crate::native::Outcome;
+use crate::native::{FirstInput, Outcome};
 use crate::session::{Command, SessionHandle};
-use crate::turns::{Entry, Turns};
+use crate::turns::{Entry, Phase, Turns};
 
 mod failures;
 mod performed;
@@ -54,6 +54,8 @@ pub(crate) enum RoomWork {
     /// it, the session ended first, or the write failed. The worker forgets it, so it is
     /// performed when it is offered again.
     Unwritten { delivery_id: String, code: String },
+    /// What became of a message of the owner's, by its `messageId`.
+    Message(TurnReport),
     /// The core heard that nobody can tell whether a turn was written, so it may offer it anew.
     Settled(String),
     /// How the first finished turn of a session's run went, by session.
@@ -65,12 +67,33 @@ pub(crate) const OWNER_STOPPED: &str = "owner_stopped";
 /// Why nobody can tell whether a turn was written: the session host ended in between.
 const CUT_OFF: &str = "cut_off";
 
-/// What the core hears of a turn it may not have heard about.
-fn outcome_of(entry: &Entry) -> TurnOutcome {
-    if entry.cut_off() {
-        TurnOutcome::Unknown(CUT_OFF.to_owned())
-    } else {
-        TurnOutcome::Written(entry.session.clone())
+/// Why a message goes back: it reached no provider.
+pub(crate) const NOT_WRITTEN: &str = "message_not_written";
+/// How the number of a message of the owner's starts; a turn's never does.
+pub(crate) const MESSAGE: &str = "msg_";
+
+/// What the core hears of a turn or message it may not have heard about.
+fn report_of(entry: &Entry) -> TurnReport {
+    let outcome = match entry.phase {
+        Phase::Written => TurnOutcome::Written,
+        Phase::Returned => TurnOutcome::Returned(NOT_WRITTEN.to_owned()),
+        // Nothing else is left unheard.
+        Phase::CutOff | Phase::Asking | Phase::Writing => TurnOutcome::Unknown(CUT_OFF.to_owned()),
+    };
+    let names = outcome == TurnOutcome::Written || entry.id.starts_with(MESSAGE);
+    TurnReport {
+        id: entry.id.clone(),
+        session: names.then(|| entry.session.clone()),
+        outcome,
+    }
+}
+
+/// A turn that reached no provider, and why.
+fn returned(id: String, code: String) -> TurnReport {
+    TurnReport {
+        id,
+        session: None,
+        outcome: TurnOutcome::Returned(code),
     }
 }
 
@@ -97,7 +120,7 @@ impl<C: Core> Host<C> {
         let mut starts = Starts::default();
         let reports = Reports::new(Arc::clone(&self.core), self.room.clone());
         for left in self.room.turns.unheard() {
-            performed.left(&left);
+            performed.ended(report_of(&left));
         }
         while let Some(work) = delivered.recv().await {
             let delivery = match work {
@@ -115,7 +138,7 @@ impl<C: Core> Host<C> {
                 }
                 RoomWork::Call(CoreCall::Watching) => {
                     for unheard in self.room.turns.unheard() {
-                        reports.send(unheard.delivery.clone(), outcome_of(&unheard));
+                        reports.send(report_of(&unheard));
                     }
                     continue;
                 }
@@ -131,13 +154,22 @@ impl<C: Core> Host<C> {
                     delivery_id,
                     session,
                 } => {
-                    performed.wrote(&delivery_id, &session);
-                    reports.send(delivery_id, TurnOutcome::Written(session));
+                    let report = TurnReport {
+                        id: delivery_id,
+                        session: Some(session),
+                        outcome: TurnOutcome::Written,
+                    };
+                    performed.ended(report.clone());
+                    reports.send(report);
                     continue;
                 }
                 RoomWork::Unwritten { delivery_id, code } => {
                     performed.forget(&delivery_id);
-                    reports.send(delivery_id, TurnOutcome::Returned(code));
+                    reports.send(returned(delivery_id, code));
+                    continue;
+                }
+                RoomWork::Message(report) => {
+                    reports.send(report);
                     continue;
                 }
                 RoomWork::Settled(delivery_id) => {
@@ -155,8 +187,8 @@ impl<C: Core> Host<C> {
                     &[("delivery", Field::Code(&delivery.delivery_id))],
                 );
                 // The core that offers it again did not hear what became of it.
-                if let Some(outcome) = performed.outcome(&delivery.delivery_id) {
-                    reports.send(delivery.delivery_id, outcome);
+                if let Some(report) = performed.report(&delivery.delivery_id) {
+                    reports.send(report);
                 }
                 continue;
             }
@@ -167,7 +199,7 @@ impl<C: Core> Host<C> {
                 }
                 Err(code) => {
                     self.report_failed(&delivery, code.clone()).await;
-                    reports.send(delivery.delivery_id, TurnOutcome::Returned(code));
+                    reports.send(returned(delivery.delivery_id, code));
                 }
             }
         }
@@ -259,13 +291,13 @@ impl<C: Core> Host<C> {
         &self,
         request: &Identifier,
         launch: &Launch,
+        first_input: FirstInput,
     ) -> (HostMessage, bool) {
         let _serial = self.lifecycle.lock().await;
         let ran = self.running_session(&launch.session_id).is_some();
-        let role = Role::Member {
-            initial_delivery: None,
-        };
-        let answer = self.start_as(request, launch, role).await;
+        let answer = self
+            .start_as(request, launch, Role::Member, first_input)
+            .await;
         (answer, !ran && launch.initial_input.is_some())
     }
 
@@ -319,11 +351,8 @@ impl<C: Core> Host<C> {
         };
         self.refuse_stopped(&launch.session_id)?;
         // A new session starts from the delivered turn; a resumed one receives it.
-        let initial = launch
-            .initial_input
-            .is_some()
-            .then(|| delivery.delivery_id.clone());
-        let resumed = initial.is_none();
+        let resumed = launch.initial_input.is_none();
+        let first_input = FirstInput::Delivery(delivery.delivery_id.clone());
         let request = messages::identifier(&delivery.delivery_id).ok_or_else(unavailable)?;
         let refusal = {
             let serial = self.lifecycle.lock().await;
@@ -340,15 +369,11 @@ impl<C: Core> Host<C> {
             // The lead of a conversation it started opens the conversation's own session, so the
             // interface opening it finds it running.
             let role = if result.get("lead") == Some(&Value::Bool(true)) {
-                Role::Lead {
-                    initial_delivery: initial,
-                }
+                Role::Lead
             } else {
-                Role::Member {
-                    initial_delivery: initial,
-                }
+                Role::Member
             };
-            let answer = self.start_as(&request, &launch, role).await;
+            let answer = self.start_as(&request, &launch, role, first_input).await;
             messages::failure_reason(&answer)
         };
         let Some(handle) = self.running_session(&launch.session_id) else {

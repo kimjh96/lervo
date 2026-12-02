@@ -8,16 +8,18 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use tokio::sync::watch;
+
 mod ledger;
 
-pub(crate) use ledger::Entry;
-use ledger::{Ledger, Phase};
+use ledger::Ledger;
+pub(crate) use ledger::{Entry, Phase};
 
 /// One per session host, shared by its native sessions and its delivery worker.
 pub(crate) struct Turns {
     path: PathBuf,
     /// The sessions whose turn runs, and which of all turns of this host it is.
-    running: Mutex<BTreeMap<String, u64>>,
+    running: watch::Sender<BTreeMap<String, u64>>,
     started: AtomicU64,
     ledger: Mutex<Ledger>,
     /// One save at a time, so an older state never replaces a newer one.
@@ -31,7 +33,7 @@ impl Turns {
         let (ledger, unreadable) = ledger::read(&path);
         let turns = Self {
             path,
-            running: Mutex::default(),
+            running: watch::Sender::default(),
             started: AtomicU64::new(0),
             ledger: Mutex::new(ledger),
             saving: tokio::sync::Mutex::new(()),
@@ -41,45 +43,44 @@ impl Turns {
 
     /// Records whether the session's turn runs.
     pub(crate) fn runs(&self, session: &str, runs: bool) {
-        let mut running = lock(&self.running);
-        if runs {
-            let turn = || self.started.fetch_add(1, Ordering::Relaxed);
-            running.entry(session.to_owned()).or_insert_with(turn);
-        } else {
-            running.remove(session);
-        }
+        self.running.send_modify(|running| {
+            if runs {
+                let turn = || self.started.fetch_add(1, Ordering::Relaxed);
+                running.entry(session.to_owned()).or_insert_with(turn);
+            } else {
+                running.remove(session);
+            }
+        });
     }
 
     /// The session's turn that runs now, told from every other.
     pub(crate) fn turn(&self, session: &str) -> Option<u64> {
-        lock(&self.running).get(session).copied()
+        self.running.borrow().get(session).copied()
+    }
+
+    /// Resolves once the session's turn `turn` no longer runs.
+    pub(crate) async fn ended(&self, session: &str, turn: u64) {
+        let mut running = self.running.subscribe();
+        let over = |running: &BTreeMap<_, _>| running.get(session) != Some(&turn);
+        // The sender lives as long as this.
+        let _ = running.wait_for(over).await;
     }
 
     pub(crate) fn running(&self) -> Vec<String> {
-        lock(&self.running).keys().cloned().collect()
+        self.running.borrow().keys().cloned().collect()
     }
 
-    /// Saves that `session` takes the turn, before the core hears of it and the provider gets it.
-    /// False when it could not be saved, so neither may.
-    pub(crate) async fn begin(self: &Arc<Self>, delivery: &str, session: &str) -> bool {
-        lock(&self.ledger).begin(delivery, session);
-        if self.save().await {
-            return true;
-        }
-        lock(&self.ledger).settle(delivery);
-        false
+    /// Saves how far the turn or message came for `session`. False when it could not be saved:
+    /// one that is asked for or written next may then not be. A save that fails later leaves the
+    /// phase before it on disk.
+    pub(crate) async fn reached(self: &Arc<Self>, id: &str, session: &str, phase: Phase) -> bool {
+        lock(&self.ledger).put(id, session, phase);
+        self.save().await
     }
 
-    /// Saves that the provider has the turn. A save that fails leaves it as being written, which
-    /// a later session host reports as unknown.
-    pub(crate) async fn wrote(self: &Arc<Self>, delivery: &str, session: &str) {
-        lock(&self.ledger).wrote(delivery, session);
-        self.save().await;
-    }
-
-    /// Forgets the turn: the core heard what became of it, or it reached no provider.
-    pub(crate) async fn settle(self: &Arc<Self>, delivery: &str) {
-        if lock(&self.ledger).settle(delivery) {
+    /// Forgets the turn or message: the core heard what became of it, or it reached no provider.
+    pub(crate) async fn settle(self: &Arc<Self>, id: &str) {
+        if lock(&self.ledger).settle(id) {
             self.save().await;
         }
     }
@@ -128,13 +129,6 @@ impl Turns {
     }
 }
 
-impl Entry {
-    /// Whether an earlier session host was cut off while it wrote the turn.
-    pub(crate) fn cut_off(&self) -> bool {
-        self.phase == Phase::CutOff
-    }
-}
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -146,7 +140,7 @@ mod tests {
 
     use std::sync::Arc;
 
-    use super::Turns;
+    use super::{Phase, Turns};
 
     fn open(directory: &tempfile::TempDir) -> Arc<Turns> {
         let (turns, unreadable) = Turns::open(directory.path().join("turns.json"));
@@ -158,31 +152,32 @@ mod tests {
     async fn tells_a_written_turn_from_one_it_was_cut_off_in_after_a_restart() {
         let directory = tempfile::tempdir().unwrap();
         let before = open(&directory);
-        assert!(before.begin("wrk_1", "ses_a").await);
-        before.wrote("wrk_1", "ses_a").await;
-        assert!(before.begin("wrk_2", "ses_b").await);
-        assert!(before.begin("wrk_3", "ses_c").await);
+        assert!(before.reached("wrk_1", "ses_a", Phase::Asking).await);
+        assert!(before.reached("wrk_1", "ses_a", Phase::Writing).await);
+        assert!(before.reached("wrk_1", "ses_a", Phase::Written).await);
+        assert!(before.reached("wrk_2", "ses_b", Phase::Writing).await);
+        assert!(before.reached("wrk_3", "ses_c", Phase::Writing).await);
         before.settle("wrk_3").await;
+        // Still asked of the core, so it reached no provider and may start again.
+        assert!(before.reached("wrk_4", "ses_d", Phase::Asking).await);
+        assert!(before.reached("msg_1", "ses_a", Phase::Returned).await);
         // This session host still writes the second, so it is not unheard of yet.
-        let unheard = before.unheard();
-        assert_eq!(unheard.len(), 1);
-        assert!(!unheard[0].cut_off());
+        let seen = |turns: &Turns| {
+            let unheard = turns.unheard().into_iter();
+            let seen = unheard.map(|entry| (entry.id, entry.session, entry.phase));
+            seen.collect::<Vec<_>>()
+        };
+        let of = |id: &str, session: &str, phase| (id.to_owned(), session.to_owned(), phase);
+        let written = of("wrk_1", "ses_a", Phase::Written);
+        let returned = of("msg_1", "ses_a", Phase::Returned);
+        assert_eq!(seen(&before), [written.clone(), returned.clone()]);
 
         let after = open(&directory);
-        let unheard = after.unheard();
-        let seen: Vec<_> = unheard
-            .iter()
-            .map(|entry| {
-                (
-                    entry.delivery.as_str(),
-                    entry.session.as_str(),
-                    entry.cut_off(),
-                )
-            })
-            .collect();
-        assert_eq!(seen, [("wrk_1", "ses_a", false), ("wrk_2", "ses_b", true)]);
-        after.settle("wrk_1").await;
-        after.settle("wrk_2").await;
+        let cut_off = of("wrk_2", "ses_b", Phase::CutOff);
+        assert_eq!(seen(&after), [written, cut_off, returned]);
+        for id in ["wrk_1", "wrk_2", "msg_1"] {
+            after.settle(id).await;
+        }
         assert!(open(&directory).unheard().is_empty());
     }
 
@@ -209,12 +204,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn writes_no_turn_it_cannot_save() {
+    async fn says_that_it_cannot_save_a_turn() {
         let directory = tempfile::tempdir().unwrap();
         let (turns, _) = Turns::open(directory.path().join("missing").join("turns.json"));
         let turns = Arc::new(turns);
-        assert!(!turns.begin("wrk_1", "ses_a").await);
+        assert!(!turns.reached("wrk_1", "ses_a", Phase::Asking).await);
         assert!(turns.unheard().is_empty());
+    }
+
+    #[tokio::test]
+    async fn tells_when_one_turn_ended_whatever_starts_next() {
+        let directory = tempfile::tempdir().unwrap();
+        let turns = open(&directory);
+        turns.runs("ses_a", true);
+        let first = turns.turn("ses_a").unwrap();
+        let waiting = Arc::clone(&turns);
+        let ended = tokio::spawn(async move { waiting.ended("ses_a", first).await });
+        tokio::task::yield_now().await;
+        turns.runs("ses_b", true);
+        tokio::task::yield_now().await;
+        assert!(!ended.is_finished());
+        turns.runs("ses_a", false);
+        turns.runs("ses_a", true);
+        ended.await.unwrap();
+        turns.ended("ses_a", first).await;
     }
 
     #[tokio::test]

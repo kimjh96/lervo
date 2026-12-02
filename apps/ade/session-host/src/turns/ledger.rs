@@ -9,23 +9,40 @@ use serde_json::{Value, json};
 /// Turns and stopped sessions kept, the oldest forgotten first.
 const KEPT: usize = 1024;
 
-/// How far a turn came.
+/// How far a turn came, or a message of the owner's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Phase {
+pub(crate) enum Phase {
+    /// This session host asks the core for it now. Cut off here it reached no provider, so it may
+    /// start again and nothing is kept of it.
+    Asking,
     /// This session host writes it now.
     Writing,
     /// The provider has it.
     Written,
+    /// A message that reached no provider, and whose words the owner has back.
+    Returned,
     /// An earlier session host ended while it wrote it.
     CutOff,
 }
 
-/// A turn by its `deliveryId`, and the session it is for.
+impl Phase {
+    /// What the file calls it.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Asking => "asking",
+            Self::Writing | Self::CutOff => "writing",
+            Self::Written => "written",
+            Self::Returned => "returned",
+        }
+    }
+}
+
+/// A turn by its `deliveryId` or a message by its `messageId`, and the session it is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
-    pub(crate) delivery: String,
+    pub(crate) id: String,
     pub(crate) session: String,
-    pub(super) phase: Phase,
+    pub(crate) phase: Phase,
 }
 
 #[derive(Default)]
@@ -43,18 +60,10 @@ struct Stop {
 }
 
 impl Ledger {
-    pub(super) fn begin(&mut self, delivery: &str, session: &str) {
-        self.put(delivery, session, Phase::Writing);
-    }
-
-    pub(super) fn wrote(&mut self, delivery: &str, session: &str) {
-        self.put(delivery, session, Phase::Written);
-    }
-
-    fn put(&mut self, delivery: &str, session: &str, phase: Phase) {
-        self.settle(delivery);
+    pub(super) fn put(&mut self, id: &str, session: &str, phase: Phase) {
+        self.settle(id);
         self.turns.push(Entry {
-            delivery: delivery.to_owned(),
+            id: id.to_owned(),
             session: session.to_owned(),
             phase,
         });
@@ -63,15 +72,15 @@ impl Ledger {
     }
 
     /// True when the turn was kept.
-    pub(super) fn settle(&mut self, delivery: &str) -> bool {
+    pub(super) fn settle(&mut self, id: &str) -> bool {
         let before = self.turns.len();
-        self.turns.retain(|entry| entry.delivery != delivery);
+        self.turns.retain(|entry| entry.id != id);
         self.turns.len() < before
     }
 
     pub(super) fn unheard(&self) -> Vec<Entry> {
-        let heard = |entry: &&Entry| entry.phase != Phase::Writing;
-        self.turns.iter().filter(heard).cloned().collect()
+        let over = |entry: &&Entry| !matches!(entry.phase, Phase::Asking | Phase::Writing);
+        self.turns.iter().filter(over).cloned().collect()
     }
 
     /// True when it changed.
@@ -112,8 +121,7 @@ impl Ledger {
             .turns
             .iter()
             .map(|entry| {
-                let written = entry.phase == Phase::Written;
-                json!({"id": entry.delivery, "session": entry.session, "written": written})
+                json!({"id": entry.id, "session": entry.session, "phase": entry.phase.name()})
             })
             .collect();
         let stopped: Vec<Value> = self
@@ -129,12 +137,14 @@ impl Ledger {
         let named = |value: &Value| value.as_str().map(str::to_owned);
         let turns = value.get("turns")?.as_array()?.iter().map(|turn| {
             Some(Entry {
-                delivery: named(turn.get("id")?)?,
+                id: named(turn.get("id")?)?,
                 session: named(turn.get("session")?)?,
-                phase: if turn.get("written")?.as_bool()? {
-                    Phase::Written
-                } else {
-                    Phase::CutOff
+                phase: match turn.get("phase")?.as_str()? {
+                    "asking" => Phase::Asking,
+                    "writing" => Phase::CutOff,
+                    "written" => Phase::Written,
+                    "returned" => Phase::Returned,
+                    _ => return None,
                 },
             })
         });
@@ -144,8 +154,10 @@ impl Ledger {
                 saved: stop.get("saved")?.as_bool()?,
             })
         });
+        let mut turns = turns.collect::<Option<Vec<_>>>()?;
+        turns.retain(|entry| entry.phase != Phase::Asking);
         Some(Self {
-            turns: turns.collect::<Option<_>>()?,
+            turns,
             stopped: stopped.collect::<Option<_>>()?,
         })
     }

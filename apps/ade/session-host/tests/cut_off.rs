@@ -78,15 +78,21 @@ fn kill(mut host: Host) {
 }
 
 #[test]
-fn calls_a_turn_unknown_when_it_was_killed_while_the_core_prepared_it() {
+fn starts_a_turn_once_when_it_was_killed_while_the_core_prepared_it() {
     let place = Place::new();
     let host = place.start("slow");
     place.until("core.log", "decoder.send", 1);
     kill(host);
-    let host = place.start("plain");
-    place.until("core.log", r#""outcome":"unknown""#, 1);
-    std::thread::sleep(Duration::from_millis(500));
+    // The provider never had it, so nobody needs to wonder.
     assert_eq!(place.lines("provider.log", ""), Vec::<String>::new());
+    let host = place.start("plain");
+    place.until("core.log", r#""outcome":"written""#, 1);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(place.lines("provider.log", ""), ["turn"]);
+    assert_eq!(
+        place.lines("core.log", r#""outcome":"unknown""#),
+        Vec::<String>::new()
+    );
     kill(host);
 }
 
@@ -109,7 +115,7 @@ fn writes_no_turn_again_and_calls_it_unknown_when_it_was_killed_while_writing_it
     let host = place.start("full");
     place.until("core.log", "decoder.send", 1);
     // Saved, and the pipe is too small for the rest of it.
-    place.until("state/turns.json", "wrk_cut_1", 1);
+    place.until("state/turns.json", r#""phase":"writing""#, 1);
     std::thread::sleep(Duration::from_millis(300));
     kill(host);
     let host = place.start("plain");

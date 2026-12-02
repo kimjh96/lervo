@@ -120,7 +120,7 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 | `session.opened`          | Confirms a session, its conversation mode, and its terminal channel.                                             |
 | `image.data`              | The bytes of an image, as Base64, answering `image.read`.                                                        |
 | `session.sent`            | Confirms that the text of a `session.send` reached the provider.                                                 |
-| `session.interrupted`     | Confirms that a `session.interrupt` reached the provider, or found no turn.                                      |
+| `session.interrupted`     | Confirms that the turn a `session.interrupt` stopped ended, or that no turn ran.                                 |
 | `session.status`          | Reports `starting`, `working`, `needs_user`, `idle`, or `ended`, with `activity` and `background` when observed. |
 | `conversation.appended`   | Appends live conversation items, or replaces an item with the same `itemId`.                                     |
 | `conversation.delta`      | Appends streamed text to one conversation item.                                                                  |
@@ -261,10 +261,10 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
   - `application_unavailable`: the resident Lervo process is not running or not reachable;
   - `application_timeout`: the resident Lervo process did not answer within the request's deadline;
   - `session_start_failed`: the provider's CLI exists, but its process could not start, for example because the system refused a PTY or a process. The `reason` parameter names the error kind. The reason `session_held_elsewhere` means that another session host runs the provider session, so nothing started ("Session claims"). The reason `working_directory_unavailable` means that the launch's working directory is missing or is not a directory. The session host checks it before it starts the process and never creates it. Without the check, a PTY would start in the home directory, and a structured-stream process would be reported as a missing CLI;
-  - `session_stop_timeout`: a conversation mode switch could not stop the running provider process in time. The session keeps running in its current mode.
+  - `session_stop_timeout`: a conversation mode switch or a `session.interrupt` could not stop the running provider process in time. The session keeps running in its current mode.
   - `message_empty`: a `session.send` carried neither text nor images;
   - `image_not_found`: the session host keeps no image with the identity `image.read` named;
   - `images_unsupported`: the session cannot carry images. A resident process may not advertise `decoder.images`, and a provider's decoder may not offer it. Nothing was sent;
-  - `interrupt_unsupported`: the session cannot stop a turn and keep running. The CLI conversation stops a turn in its terminal, a provider's decoder may not offer it, and a resident process may not advertise `decoder.interrupt`. The turn goes on;
+  - `interrupt_unsupported`: the CLI conversation stops a turn in its terminal. The turn goes on;
   - `question_not_open`: the question a `session.answer` named no longer waits: it was answered, the user replied in a message, its turn ended, or the session cannot answer questions this way. Nothing was sent.
 - A failure that the core reported carries the core's own code in the `coreCode` parameter and, for `workspace.start`, the failed stage in the `stage` parameter. The [core link](ade-core-link.md) defines how the session host reaches the core.

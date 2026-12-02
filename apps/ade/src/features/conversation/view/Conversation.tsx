@@ -11,12 +11,15 @@ import { FormattedMessage } from "react-intl";
 
 import { FloatingButton } from "../../../ui/FloatingButton";
 import { Presence } from "../../../ui/Presence";
+import { goesWhenOver, noticesOver } from "../model/notices-over";
 import { openQuestions } from "../model/questions";
 import { roomView } from "../model/room";
 import { withAnswers } from "../model/room-answers";
 import { useRoomStore } from "../model/room-store";
+import { withSending } from "../model/sending";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
+import { NoticesOver } from "./notices-over-context";
 import { OpenQuestions } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { followedKind, showsNothing } from "../model/shown-items";
@@ -92,15 +95,18 @@ export function Conversation(props: {
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
   const members = useRoomStore((store) => store.members);
   const answers = useRoomStore((store) => store.answers);
+  const sending = useConversationStore((store) => store.sending);
   const room = useMemo(() => {
     const view = roomView(lead, leadAgentId, Object.values(members));
     // What the lead answered in other conversations joins the timeline at its times.
-    return { ...view, window: withAnswers(view.window, answers) };
-  }, [lead, leadAgentId, members, answers]);
+    return { ...view, window: withSending(withAnswers(view.window, answers), sending) };
+  }, [lead, leadAgentId, members, answers, sending]);
   const window = room.window;
   const { behind, shown } = useShownItems(window);
   // The questions whose choices still wait for the person (Lervo ADE sessions, "Questions").
   const openNow = useMemo(() => openQuestions(window.items, !window.hasLater), [window]);
+  // The notices that say nothing any more, such as that messages wait once the core answered.
+  const over = useMemo(() => noticesOver(window.items), [window.items]);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
@@ -172,8 +178,9 @@ export function Conversation(props: {
                   ref={virtualizer.measureElement}
                   data-index={row.index}
                   data-kind={item.kind}
-                  data-silent={showsNothing(item) ? "true" : undefined}
-                  data-follows={followedKind(window.items, row.index + behind)}
+                  data-silent={showsNothing(item, over) ? "true" : undefined}
+                  data-ends={goesWhenOver(item) ? "true" : undefined}
+                  data-follows={followedKind(window.items, row.index + behind, over)}
                   className={styles.row}
                   data-arrived={
                     arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined
@@ -188,7 +195,9 @@ export function Conversation(props: {
                         : undefined
                     }
                   />
-                  <ConversationItemView item={item} />
+                  <NoticesOver over={over}>
+                    <ConversationItemView item={item} />
+                  </NoticesOver>
                   <Presence className={styles.queued} enterOnMount={false}>
                     {queued.has(item.itemId) ? <FormattedMessage id="conversation.queued" /> : null}
                   </Presence>

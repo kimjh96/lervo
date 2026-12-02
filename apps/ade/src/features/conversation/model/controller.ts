@@ -82,6 +82,7 @@ export class ConversationController implements ConversationSource {
         first === undefined
           ? (this.recent.get(this.target.sessionId) ?? emptyWindow)
           : standInWindow(first, Date.now(), this.target.firstImages),
+      sending: [],
       loadingEarlier: false,
       loadingLater: false,
       arrived: new Set(),

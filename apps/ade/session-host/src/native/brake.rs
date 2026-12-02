@@ -19,6 +19,8 @@ pub(crate) struct Brake {
     process: Option<u32>,
     /// The bytes that stop a turn, once the core gave them.
     bytes: Arc<Mutex<Option<Vec<u8>>>>,
+    /// The turn the owner stopped, until it is known that it runs on.
+    stopping: Arc<Mutex<Option<u64>>>,
     /// What became of a provider that was ended because it did not stop.
     ended: Arc<watch::Sender<Option<Ended>>>,
 }
@@ -29,8 +31,19 @@ impl Brake {
             input: process.writer(),
             process: process.id(),
             bytes: Arc::default(),
+            stopping: Arc::default(),
             ended: Arc::new(watch::Sender::new(None)),
         }
+    }
+
+    /// The owner stopped this turn, or none is being stopped any more.
+    pub(crate) fn set_stopping(&self, turn: Option<u64>) {
+        *self.stopping.lock().unwrap_or_else(PoisonError::into_inner) = turn;
+    }
+
+    /// The turn the owner stopped last, which may have ended since.
+    pub(super) fn stopping(&self) -> Option<u64> {
+        *self.stopping.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Keeps the bytes the decoder knows by now.

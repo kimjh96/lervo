@@ -1,12 +1,12 @@
 //! What the adapter does so a core can start turns on its own (core link, "Turns the core
 //! starts"): it asks each resident process for them, and reports what became of each.
 
-use lervo_session_core::ports::{CoreCall, StopHeard, TurnOutcome};
+use lervo_session_core::ports::{CoreCall, StopHeard, TurnOutcome, TurnReport};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
 use crate::link::Route;
-use crate::names::{SESSION_STOPPED, TURNS_WATCH};
+use crate::names::{DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_WATCH};
 use crate::queued::queue;
 use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
 
@@ -49,7 +49,10 @@ impl CoreLink {
                 stops.push((session, queue(asked).await));
             }
             let (running, unknown) = (named(now.turns), named(now.unknown));
-            let request = json!({"kind": TURNS_WATCH, "running": running, "unknown": unknown});
+            let mut request = json!({"kind": TURNS_WATCH, "running": running, "unknown": unknown});
+            if core.advertised_by(generation, DECODER_MESSAGE_ID) {
+                request["messageIds"] = json!(true);
+            }
             let asking = core.clone();
             let asked = queue(async move {
                 asking
@@ -100,21 +103,22 @@ impl CoreLink {
     /// Sends a report only to the process that sends turns. False when none does or it did not
     /// answer. A process that knows no such turn has taken the report too: nothing is left to
     /// say to it.
-    pub(crate) async fn send_turn_report(&self, delivery_id: &str, outcome: &TurnOutcome) -> bool {
+    pub(crate) async fn send_turn_report(&self, report: &TurnReport) -> bool {
         let Some(generation) = self.link.calls().armed() else {
             return false;
         };
-        let (outcome, named, value) = match outcome {
-            TurnOutcome::Written(session) => ("written", "sessionId", session),
-            TurnOutcome::Returned(code) => ("returned", "code", code),
-            TurnOutcome::Unknown(code) => ("unknown", "code", code),
+        let (outcome, code) = match &report.outcome {
+            TurnOutcome::Written => ("written", None),
+            TurnOutcome::Returned(code) => ("returned", Some(code)),
+            TurnOutcome::Unknown(code) => ("unknown", Some(code)),
         };
-        let request = json!({
-            "kind": "turns.report",
-            "deliveryId": delivery_id,
-            "outcome": outcome,
-            named: value,
-        });
+        let mut request =
+            json!({"kind": "turns.report", "deliveryId": report.id, "outcome": outcome});
+        for (field, value) in [("sessionId", report.session.as_ref()), ("code", code)] {
+            if let Some(value) = value {
+                request[field] = json!(value);
+            }
+        }
         let route = Route::Only(generation);
         self.ask_along(request, DECODE_DEADLINE, route, false)
             .await
