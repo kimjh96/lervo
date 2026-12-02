@@ -6,7 +6,9 @@ import {
   type HeldKind,
   type HoldReason,
   isCountedMention,
+  EXCHANGE_DEBTS_LIMIT,
   isExchangeCounted,
+  isExchangeDebt,
   isExchangeStop,
 } from "./room-exchange-state.js";
 import type { HandOffOrigin } from "./room-handoffs.js";
@@ -207,5 +209,9 @@ export function readRoutingState(value: unknown, nowMs: number): RoutingState {
     worked: newest(list(file.worked, isWorked), ROUTING_WORKED_LIMIT),
     counted: list(file.counted, isExchangeCounted),
     stopped: newest(list(file.stopped, isExchangeStop), EXCHANGE_STOPS_LIMIT),
+    debts: newest(
+      list(file.debts, isExchangeDebt).filter((debt) => kept(debt.atMs)),
+      EXCHANGE_DEBTS_LIMIT,
+    ),
   };
 }

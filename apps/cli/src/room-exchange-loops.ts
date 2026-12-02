@@ -83,11 +83,7 @@ export class ExchangeLoops {
     summaries: (waiting: number) => RoomDelivery[];
   } {
     const agents = [...new Set(streak.flatMap((entry) => [entry.from, entry.to]))];
-    const { deciders, informed, noProductOwner } = loopDeciders(
-      context.team,
-      context.leadAgentId,
-      agents,
-    );
+    const { deciders, informed, noProductOwner } = loopDeciders(context.team, context.leadAgentId);
     const stop: ExchangeStop = {
       loopId: this.newId(),
       workspaceId: context.workspaceId,
@@ -131,6 +127,7 @@ export class ExchangeLoops {
           unread,
           noProductOwner,
           resumes: deciders.length > 0,
+          fromInside: noProductOwner && deciders.some((id) => agents.includes(id)),
         });
         return informed.map((agentId) => this.summary(context, agentId, message));
       },
@@ -171,6 +168,21 @@ export class ExchangeLoops {
       .filter((stop) => stop.deciders.includes(self.agentId));
     if (decided.length === 0 || !asksResume(text)) return null;
     const released = waiting();
+    // A lead that resumes its own loop, with no product owner to decide it, is Lervo's debt.
+    for (const stop of decided)
+      if (stop.noProductOwner === true && stop.agents.includes(self.agentId))
+        this.routing.holding({
+          kind: "exchange_debt",
+          debt: {
+            workspaceId: stop.workspaceId,
+            loopId: stop.loopId,
+            agentId: self.agentId,
+            atMs: this.now(),
+            ...(context.repositoryRoot === undefined
+              ? {}
+              : { repositoryRoot: context.repositoryRoot }),
+          },
+        });
     this.resume(context, "resume", decided);
     return [this.notice("room_exchange_resumed", { by: self.displayName, released })];
   }

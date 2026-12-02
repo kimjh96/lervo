@@ -44,7 +44,8 @@ export interface ExchangeStop {
   readonly agents: readonly string[];
   /**
    * The agents whose turn may resume the loop: the product owner when one is hired, else the
-   * lead when it is not in the loop. Empty, only the owner's turn resumes it.
+   * lead, from inside the loop too, which is then Lervo debt. Empty, only the owner's turn resumes
+   * it, as when no product owner is hired and the conversation has no lead.
    */
   readonly deciders: readonly string[];
   /** The agents the loop's summary went to: the deciders, and the lead. */
@@ -53,7 +54,21 @@ export interface ExchangeStop {
   readonly noProductOwner?: true;
 }
 
+/**
+ * A loop its own lead resumed from inside, with no product owner hired: no other agent could
+ * decide it, so the resume goes ahead and Lervo keeps it as its debt, visible for a day.
+ */
+export interface ExchangeDebt {
+  readonly workspaceId: string;
+  readonly loopId: string;
+  /** The lead that resumed its own loop. */
+  readonly agentId: string;
+  readonly atMs: number;
+  readonly repositoryRoot?: string;
+}
+
 export const EXCHANGE_STOPS_LIMIT = 64;
+export const EXCHANGE_DEBTS_LIMIT = 64;
 const COUNTED_SENDERS = 16;
 /** Merged mentions a count keeps to close, per recipient. */
 export const COUNTED_MENTIONS = 64;
@@ -62,6 +77,7 @@ const COUNTED_LIMIT = 256;
 export interface ExchangeSlice {
   readonly counted: readonly ExchangeCounted[];
   readonly stopped: readonly ExchangeStop[];
+  readonly debts: readonly ExchangeDebt[];
 }
 
 /** One change to the exchange's part of the routing state. */
@@ -76,6 +92,7 @@ export type ExchangeChange =
   /** Held deliveries a released batch now carries: pending as its members, held no longer. */
   | { readonly kind: "held_batched"; readonly deliveryIds: readonly string[] }
   | { readonly kind: "exchange_stopped"; readonly stop: ExchangeStop }
+  | { readonly kind: "exchange_debt"; readonly debt: ExchangeDebt }
   /** Resumes the conversation's loops `loopIds`, or every one of them when absent. */
   | {
       readonly kind: "exchange_resumed";
@@ -129,6 +146,14 @@ export function applyExchangeChange<T extends ExchangeSlice>(slice: T, change: E
           change.stop,
         ].slice(-EXCHANGE_STOPS_LIMIT),
       };
+    case "exchange_debt":
+      return {
+        ...slice,
+        debts: [
+          ...slice.debts.filter((debt) => debt.loopId !== change.debt.loopId),
+          change.debt,
+        ].slice(-EXCHANGE_DEBTS_LIMIT),
+      };
     case "exchange_resumed":
       return {
         ...slice,
@@ -178,6 +203,18 @@ export function isExchangeCounted(value: unknown): value is ExchangeCounted {
     (counted.repositoryRoot === undefined || text(counted.repositoryRoot)) &&
     (counted.mentions === undefined ||
       (Array.isArray(counted.mentions) && counted.mentions.every(isCountedMention)))
+  );
+}
+
+export function isExchangeDebt(value: unknown): value is ExchangeDebt {
+  const debt = record(value);
+  return (
+    debt !== null &&
+    text(debt.workspaceId) &&
+    text(debt.loopId) &&
+    text(debt.agentId) &&
+    count(debt.atMs) &&
+    (debt.repositoryRoot === undefined || text(debt.repositoryRoot))
   );
 }
 

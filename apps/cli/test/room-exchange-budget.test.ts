@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { deliveryDigest } from "../src/room-envelope.js";
 import type { RoomEvent } from "../src/room-events.js";
+import { roomExchangeAttentionItems } from "../src/room-exchange-attention.js";
 import { HELD_PER_SESSION } from "../src/room-held.js";
 import type { ProgressEvidence } from "../src/room-progress-evidence.js";
 import { LOOP_STREAK } from "../src/room-exchange-budget.js";
@@ -130,7 +131,7 @@ function host() {
       deliveries: [...routed.deliveries, ...later.flatMap((item) => item.deliveries)],
     };
   };
-  return { start, turn, clock, recorded, progress, transcripts };
+  return { start, turn, clock, recorded, progress, transcripts, state: () => kept };
 }
 
 /** Fills the window with deliveries from Noel to Haru, each a fresh chain an event woke. */
@@ -651,6 +652,48 @@ describe("review probes (Orin, #943)", () => {
       id("noel"),
       id("orin"),
     ]);
+  });
+
+  it("lets the lead resume its own loop when no product owner is hired, and keeps that as Lervo debt", async () => {
+    const h = host();
+    const { room, routing } = await h.start();
+    // No product owner: Yuna is a designer here, and Noel leads.
+    const noOwner = team.map((agent) =>
+      agent.agentId === id("yuna") ? { ...agent, roleName: "Experience Designer" } : agent,
+    );
+    for (const name of NAMES)
+      room.know(`s-${name}`, { ...context(name), team: noOwner, leadAgentId: id("noel") });
+    await ackLoop(h, room, "noel", "haru");
+    const stop = routing.stopOf("wsp_1");
+    expect(stop?.deciders).toEqual([id("noel")]);
+    expect(stop?.noProductOwner).toBe(true);
+    expect(routing.heldPending("wsp_1")).not.toEqual([]);
+    const resumed = await h.turn(
+      room,
+      "noel",
+      "Decided: Haru merges.\nlervo: resume exchange\n@Haru go on.",
+    );
+    expect(notices(resumed.events)).toContainEqual(
+      expect.objectContaining({
+        code: "room_exchange_resumed",
+        parameters: expect.objectContaining({ by: "Noel" }),
+      }),
+    );
+    expect(routing.stopOf("wsp_1")).toBeUndefined();
+    // What the loop held for Noel goes with the end of its own resume turn; the rest, on release.
+    const released = [...resumed.deliveries, ...(await room.releaseDue())];
+    expect(released.some((item) => item.text.includes("held while their loop was stopped"))).toBe(
+      true,
+    );
+    expect(routing.heldPending("wsp_1")).toEqual([]);
+    await routing.sync();
+    const [item] = roomExchangeAttentionItems(h.state(), "/repo");
+    expect(item).toMatchObject({
+      kind: "room_exchange_held",
+      state: "lervo_debt",
+      resumedFromInside: [id("noel")],
+      noProductOwner: true,
+    });
   });
 
   it("P4: a lead inside the loop cannot resume it while a product owner is hired; the product owner can", async () => {

@@ -34,22 +34,17 @@ const PRODUCT_OWNER = /^product[ -]?owner$/iu;
 /**
  * Who decides a stopped loop, and who hears of it. With a product owner hired, only it resumes
  * the loop, even from inside it: it is the role that decides. Without one, the conversation's lead
- * resumes it only from outside the loop, and the loop is Lervo debt too; a lead inside it, or no
- * lead, leaves the owner's turn alone to resume it. The deciders and the lead get the summary.
+ * resumes it, and the loop is Lervo debt. A lead inside the loop resumes it too when no one else
+ * can, since a loop guard never waits on the owner (AGENTS.md invariant 10); that resume is kept
+ * as Lervo debt as well. The deciders and the lead get the summary.
  */
 export function loopDeciders(
   team: readonly TeamAgent[],
   leadAgentId: string | undefined,
-  members: readonly string[],
 ): { deciders: string[]; informed: string[]; noProductOwner: boolean } {
   const owner = team.find((agent) => PRODUCT_OWNER.test(agent.roleName.trim()));
   const lead = team.find((agent) => agent.agentId === leadAgentId)?.agentId;
-  const deciders =
-    owner !== undefined
-      ? [owner.agentId]
-      : lead !== undefined && !members.includes(lead)
-        ? [lead]
-        : [];
+  const deciders = owner !== undefined ? [owner.agentId] : lead !== undefined ? [lead] : [];
   const informed = [...new Set([...deciders, ...(lead === undefined ? [] : [lead])])];
   return { deciders, informed, noProductOwner: owner === undefined };
 }
@@ -69,6 +64,8 @@ export interface LoopSummary {
   readonly noProductOwner: boolean;
   /** Whether the reader may resume the loop, or only the owner's turn can. */
   readonly resumes?: boolean;
+  /** The reader is the loop's own lead and no product owner is hired. */
+  readonly fromInside?: boolean;
 }
 
 const time = (ms: number): string => `${new Date(ms).toISOString().slice(11, 19)}Z`;
@@ -104,11 +101,13 @@ export function loopSummaryMessage(summary: LoopSummary): string {
     `${summary.waiting} ${summary.waiting === 1 ? "message" : "messages"} between them ${summary.waiting === 1 ? "is" : "are"} held, not dropped. Other agents and conversations go on.`,
     ...(recent.length === 0 ? [] : ["Last turns:", ...recent.map(quoted)]),
     summary.resumes === false
-      ? "You are in this loop and no product owner is hired, so only the owner's next turn resumes it; Lervo records the loop as its debt. Say what you need decided."
+      ? "No product owner is hired and the conversation has no lead, so only the owner's next turn resumes this loop; Lervo records it as its debt. Say what you need decided."
       : `Decide in this turn: give the decision, or hand the open question to whoever should take it. To let them go on, write the line \`${RESUME_MARKER}\` and mention who continues; the held messages then go out. The owner's next turn also resumes it.`,
     ...(summary.noProductOwner && summary.resumes !== false
       ? [
-          "No product owner is hired, so you decide as the lead, and Lervo records the loop as its debt.",
+          summary.fromInside === true
+            ? "No product owner is hired and you are in this loop, so you decide it yourself as the lead; Lervo records the loop, and your resume, as its debt."
+            : "No product owner is hired, so you decide as the lead, and Lervo records the loop as its debt.",
         ]
       : []),
   ].join("\n");

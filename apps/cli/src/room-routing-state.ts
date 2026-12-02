@@ -9,6 +9,7 @@ import {
   type ExchangeChange,
   type CountedMention,
   type ExchangeCounted,
+  type ExchangeDebt,
   type ExchangeStop,
   type HeldKind,
   type HoldReason,
@@ -169,6 +170,8 @@ export interface RoutingState {
   readonly counted: readonly ExchangeCounted[];
   /** Conversations whose loop stopped, until the owner's turn or a decider resumes it. */
   readonly stopped: readonly ExchangeStop[];
+  /** Loops their own lead resumed with no product owner hired, kept as Lervo debt for a day. */
+  readonly debts: readonly ExchangeDebt[];
 }
 
 export const EMPTY_ROUTING_STATE: RoutingState = {
@@ -179,6 +182,7 @@ export const EMPTY_ROUTING_STATE: RoutingState = {
   worked: [],
   counted: [],
   stopped: [],
+  debts: [],
 };
 
 /** One change to the state, small enough to apply again to a newer copy of it. */
@@ -265,6 +269,7 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
     }
     case "held_uncounted":
     case "exchange_stopped":
+    case "exchange_debt":
     case "exchange_resumed":
       return applyExchangeChange(state, change);
     case "owe": {

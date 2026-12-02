@@ -39,6 +39,9 @@ export function roomExchangeAttentionItems(
   for (const counted of state.counted)
     if (counted.repositoryRoot === repositoryRoot)
       count(counted.workspaceId, counted.oldestAtMs, 0);
+  // A loop its own lead resumed with no product owner stays visible for a day.
+  for (const debt of state.debts)
+    if (debt.repositoryRoot === repositoryRoot) count(debt.workspaceId, debt.atMs, 0);
   return [...conversations].map(([workspaceId, { held, oldest }]) => {
     const counted = state.counted
       .filter((item) => item.workspaceId === workspaceId)
@@ -49,6 +52,15 @@ export function roomExchangeAttentionItems(
     const waiting = held + counted;
     const since = new Date(oldest).toISOString();
     const deciders = [...new Set(stops.flatMap((item) => item.deciders))];
+    const resumedFromInside = [
+      ...new Set(
+        state.debts.filter((debt) => debt.workspaceId === workspaceId).map((debt) => debt.agentId),
+      ),
+    ];
+    const inside =
+      resumedFromInside.length === 0
+        ? ""
+        : ` ${resumedFromInside.join(", ")} resumed a loop it was in, with no product owner hired to decide it.`;
     return {
       schemaVersion: 1,
       kind: "room_exchange_held",
@@ -59,14 +71,16 @@ export function roomExchangeAttentionItems(
       since,
       stopped: stop?.reason ?? null,
       deciders,
-      noProductOwner: stops.some((item) => item.noProductOwner === true),
+      noProductOwner:
+        stops.some((item) => item.noProductOwner === true) || resumedFromInside.length > 0,
+      resumedFromInside,
       actionOwner: "agent",
       requiresUserAction: false,
       blocking: false,
       instruction:
         stop === undefined
-          ? `Lervo debt: ${waiting} ${waiting === 1 ? "message waits" : "messages wait"} in ${workspaceId} for the exchange budget's window, since ${since}; they go out as it slides, and none is dropped.`
-          : `Lervo debt: ${stops.length === 1 ? `a ${stop.reason === "depth" ? "chain past the depth bound" : "loop with no evidence of progress"}` : `${stops.length} loops`} stopped in ${workspaceId}, and ${waiting} ${waiting === 1 ? "message waits" : "messages wait"}. ${deciders.length === 0 ? "No agent may resume it: no product owner is hired and the lead is in the loop, so your next turn in the conversation resumes it." : `${deciders.join(", ")} decides in one turn and resumes it with the line \`lervo: resume exchange\`. Your next turn in the conversation also resumes it.`}`,
+          ? `Lervo debt: ${waiting} ${waiting === 1 ? "message waits" : "messages wait"} in ${workspaceId} for the exchange budget's window, since ${since}; they go out as it slides, and none is dropped.${inside}`
+          : `Lervo debt: ${stops.length === 1 ? `a ${stop.reason === "depth" ? "chain past the depth bound" : "loop with no evidence of progress"}` : `${stops.length} loops`} stopped in ${workspaceId}, and ${waiting} ${waiting === 1 ? "message waits" : "messages wait"}. ${deciders.length === 0 ? "No agent may resume it: no product owner is hired and the conversation has no lead, so your next turn in the conversation resumes it." : `${deciders.join(", ")} decides in one turn and resumes it with the line \`lervo: resume exchange\`. Your next turn in the conversation also resumes it.`}${inside}`,
     };
   });
 }

@@ -28,8 +28,8 @@ AGENTS.md invariant 10 says that budgets and loop guards are backstops, not admi
 - **A stopped loop holds only its own agents.** Each loop is kept apart, with its own agents, decision, and held deliveries; a second loop never replaces the first, and the evidence is checked for every turn that could close a streak, counting each agent the turn reaches, while another loop stands too.
   - Other agents, other conversations, the owner's turns, and Lervo's own turns, such as event wakes, keep flowing.
   - The product owner and the lead get one turn. It names every agent of the loop, what they are stuck on (pull requests, plan items, files), and their last turns, and asks for a decision in that turn.
-  - With a product owner hired, only it resumes the loop, even from inside it. Without one, the lead resumes it only from outside the loop. It does so with a line of its own, `lervo: resume exchange`, and mentions who continues. The owner's turn resumes every loop of the conversation.
-  - With no product owner hired, the loop is Lervo debt, and with the lead inside it only the owner's turn resumes it.
+  - With a product owner hired, only it resumes the loop, even from inside it. Without one, the lead resumes it, from inside the loop too when no one else can, because a loop guard never waits on the owner (AGENTS.md invariant 10). The decider writes a line of its own, `lervo: resume exchange`, and mentions who continues. The owner's turn resumes every loop of the conversation.
+  - With no product owner hired, the loop is Lervo debt, and a lead that resumes its own loop is recorded as Lervo debt for a day, so the missing independent decision stays visible.
 - **Depth resets on exactly three triggers:** the owner's turn, an event wake (ADR-0696), and a decider's resume. A product owner's turn does not reset it, because the product owner is an agent and sits inside loops.
 
 ## State, events, privacy, and failure meaning

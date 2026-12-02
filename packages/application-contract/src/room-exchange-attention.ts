@@ -21,4 +21,6 @@ export interface RoomExchangeHeldAttentionItemV1 extends OperatingAttentionItemB
   deciders: string[];
   /** No product owner is hired, so the lead decides and the loop is Lervo's debt besides. */
   noProductOwner: boolean;
+  /** Leads that resumed their own loop in the last day, with no product owner hired. */
+  resumedFromInside: string[];
 }

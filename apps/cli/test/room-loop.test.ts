@@ -47,28 +47,26 @@ describe("a stopped loop", () => {
     expect(anchorsIn("```\n#77\n```")).toEqual([]);
   });
 
-  it("is resumed by the product owner alone when one is hired, else by a lead outside the loop", () => {
+  it("is resumed by the product owner alone when one is hired, else by the lead, from inside the loop too", () => {
     const team = [
       { agentId: "agt_yuna", displayName: "Yuna", roleName: "Product Owner" },
       { agentId: "agt_juno", displayName: "Juno", roleName: "Core Engineer" },
     ];
     // The product owner decides even from inside the loop; the lead hears of it.
-    expect(loopDeciders(team, "agt_juno", ["agt_yuna", "agt_noel"])).toEqual({
+    expect(loopDeciders(team, "agt_juno")).toEqual({
       deciders: ["agt_yuna"],
       informed: ["agt_yuna", "agt_juno"],
       noProductOwner: false,
     });
-    // Without a product owner, a lead outside the loop decides; one inside it cannot.
-    expect(loopDeciders(team.slice(1), "agt_juno", ["agt_noel", "agt_orin"])).toEqual({
+    // Without a product owner, the lead decides, wherever it is: a loop guard never waits on the
+    // owner. Its resume from inside the loop is Lervo debt (room-exchange-budget.test.ts).
+    expect(loopDeciders(team.slice(1), "agt_juno")).toEqual({
       deciders: ["agt_juno"],
       informed: ["agt_juno"],
       noProductOwner: true,
     });
-    expect(loopDeciders(team.slice(1), "agt_juno", ["agt_juno", "agt_orin"])).toEqual({
-      deciders: [],
-      informed: ["agt_juno"],
-      noProductOwner: true,
-    });
+    // Only with neither a product owner nor a lead does the owner's turn alone resume it.
+    expect(loopDeciders(team.slice(1), undefined).deciders).toEqual([]);
   });
 
   it("summarizes the loop for one turn, and says what it could not check", () => {

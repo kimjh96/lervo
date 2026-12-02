@@ -184,6 +184,7 @@ describe("attention authority at consequential effects", () => {
       stopped: null,
       deciders: [],
       noProductOwner: false,
+      resumedFromInside: [],
     },
     commitment_gate_unchecked: {
       ...base,
