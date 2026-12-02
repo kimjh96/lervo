@@ -190,7 +190,7 @@ async function wait(context: CommitmentContext) {
   const held = await heldCommitment(context);
   const { on, from } = context.values;
   if (on === undefined) throw new CommitmentUsageError("--on is room_answered.");
-  // A GitHub event is refused by name (ADR-0699); anything else is not a wait at all.
+  // A GitHub event is refused by name (ADR-0700); anything else is not a wait at all.
   const waitsOn = resolveAgentMemoryWait(`${on}:${from ?? ""}`, {
     since: context.now.toISOString(),
     conversationId: context.caller.workspaceId,

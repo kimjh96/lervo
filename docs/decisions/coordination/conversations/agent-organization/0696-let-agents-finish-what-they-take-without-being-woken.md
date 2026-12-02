@@ -1,6 +1,6 @@
 # ADR-0696: Let agents finish what they take without being woken
 
-Status: `proposed` (part 2 is amended by [ADR-0699](0699-wake-agents-from-lervo-not-from-github.md): the owner rejected waking agents from GitHub on 2026-12-02)
+Status: `proposed` (part 2's forge polling decided by the product owner on 2026-12-01; the owner was notified afterward)
 Decision date: 2026-12-01
 Amends: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (a commitment names what it waits on)
 Applies: [Turns that waited, and anchors that moved](../../../../specifications/execution/product-surfaces/ade-rooms/turns-that-waited.md) (the anchor check and the batch turn)
@@ -45,8 +45,6 @@ Each failure needed a person to notice. The owner approved a structural fix with
 - **Owner.** Juno implements the gate.
 
 ### 2. The event a commitment waits on is the agent's next turn (event resume)
-
-> Amended by [ADR-0699](0699-wake-agents-from-lervo-not-from-github.md). Only `room_answered` remains. The GitHub events, the hook, and the polling below are removed; this text is kept as the record of what CLI 0.80.0 did.
 
 - **The events:**
   - `ci_completed`: the pull request's current head, or the anchor's `commit` when it names one, has at least one check, and every check on it has finished, passed or failed;

@@ -191,7 +191,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
     });
   });
 
-  it("waits on an answer with --from only, and refuses a wait on GitHub (ADR-0699)", async () => {
+  it("waits on an answer with --from only, and refuses a wait on GitHub (ADR-0700)", async () => {
     const { root, juno, orin } = await repository();
     await run(root, ["add", "--subject", "work/a", "--closes-on", "tag:v0.1.0"], caller(juno));
     for (const args of [

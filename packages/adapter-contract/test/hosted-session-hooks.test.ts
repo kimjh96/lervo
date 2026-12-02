@@ -30,7 +30,7 @@ describe("a hosted session's hooks", () => {
     const claim = { name: "PreToolUse", matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash" };
     expect(terminal({ events: [claim] })).not.toBeNull();
     expect(terminal({ events: [claim], claimCommand: "lervo --claim" })).toBeNull();
-    // The observation handler is retired (ADR-0699).
+    // The observation handler is retired (ADR-0700).
     const observe = { name: "PostToolUse", matcher: "Bash" };
     expect(terminal({ events: [observe], observeCommand: "lervo --observe" })).not.toBeNull();
     expect(terminal({ events: [{ name: "Stop", matcher: "resume" }] })).not.toBeNull();

@@ -3,7 +3,6 @@
 Status: `accepted`
 Decision date: 2026-12-02
 Amends: [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md) (the exchange budget and depth), [ADR-0664](0664-keep-a-working-conversation-working.md) (the backstops), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) "Bounds"
-Amended by: [ADR-0699](0699-wake-agents-from-lervo-not-from-github.md) (a merge or a tag seen on GitHub is no evidence of progress)
 
 ## Context
 
