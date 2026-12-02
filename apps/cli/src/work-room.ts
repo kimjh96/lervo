@@ -215,7 +215,11 @@ export class WorkRoom {
     const party = partyOf(context);
     return [...ledger.records.values()]
       .filter((item) => item.state === "open" && item.with.kind === "owner")
-      .filter((item) => sameParty(item.result === null ? item.worker : item.requester, party))
+      .filter(
+        (item) =>
+          (item.stopped !== null && sameParty(item.stopped, party)) ||
+          sameParty(item.result === null ? item.worker : item.requester, party),
+      )
       .map(ownerLine);
   }
 

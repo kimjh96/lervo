@@ -1,4 +1,5 @@
 import {
+  askWork,
   assignWork,
   EMPTY_WORK_LEDGER,
   finishWork,
@@ -103,6 +104,7 @@ class Host {
         by: agent(by),
         turnItemId: itemId,
         result: { commit: null, branch: null, verdict: null, messageDigest: null },
+        now: at,
       }),
     );
   }
@@ -269,7 +271,7 @@ describe("the owner's stop (ADR-0700)", () => {
       } else await host.room.stopped(context("juno"));
       host.restart();
       expect(await host.room.due()).toEqual([]);
-      expect(host.ledger.records.get(work)).toMatchObject({ with: OWNER, stopped: true });
+      expect(host.ledger.records.get(work)).toMatchObject({ with: OWNER, stopped: agent("juno") });
       await host.owner("juno");
       const roots = [...host.ledger.records.values()].filter(
         ({ worker, requester }) => requester.kind === "owner" && worker.agentId === "agt_juno",
@@ -287,6 +289,15 @@ describe("the owner's stop (ADR-0700)", () => {
     await host.end("yuna");
     await host.room.stopped(context("juno"));
     expect((await host.room.waitingForOwner(context("juno"))).join("\n")).toContain(work);
+    // A teammate's question to the stopped agent waits there too, and shows to both.
+    const other = new Host();
+    await other.owner("yuna");
+    const top = [...other.ledger.records.keys()][0]!;
+    const asked = other.assign("yuna", "juno", top);
+    other.apply(askWork(other.ledger, { itemId: asked, by: agent("juno"), to: agent("yuna") }));
+    await other.room.stopped(context("yuna"));
+    for (const name of ["yuna", "juno"] as const)
+      expect((await other.room.waitingForOwner(context(name))).join("\n")).toContain(asked);
   });
 });
 
