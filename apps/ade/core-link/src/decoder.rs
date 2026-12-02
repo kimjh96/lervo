@@ -221,13 +221,14 @@ impl LinkDecoder {
                 self.open = false;
             }
         }
-        let answer = self
-            .decode(request, delivery)
-            .await
-            .map(|(decoded, input, pin)| {
-                self.track(&decoded, None, pin);
-                (decoded, input)
-            });
+        let core = self.core.clone();
+        let sending = core.link.calls().sending.read().await;
+        let answer = self.decode(request, delivery).await;
+        drop(sending);
+        let answer = answer.map(|(decoded, input, pin)| {
+            self.track(&decoded, None, pin);
+            (decoded, input)
+        });
         match answer? {
             (decoded, Some(input)) => STANDARD
                 .decode(input)

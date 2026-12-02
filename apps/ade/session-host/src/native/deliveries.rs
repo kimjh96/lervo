@@ -67,6 +67,18 @@ impl<D: StreamDecoder> Native<D> {
         self.room.turns.runs(self.fanout.session().as_str(), runs);
     }
 
+    /// The turn counts as running before the core hears of it, so a core that asks what runs in
+    /// between is told.
+    pub(super) fn runs_ahead(&self) {
+        self.room.turns.runs(self.fanout.session().as_str(), true);
+    }
+
+    /// What was to start a turn did not.
+    pub(super) fn runs_after_all(&self) {
+        let session = self.fanout.session().as_str();
+        self.room.turns.runs(session, self.in_turn);
+    }
+
     /// Takes a turn delivered to this session. While the owner stopped the agent, it goes back.
     pub(super) async fn take_delivery(
         &mut self,
@@ -109,7 +121,12 @@ impl<D: StreamDecoder> Native<D> {
         delivery_id: String,
         text: String,
     ) -> Written {
-        match self.decoder.send_delivery(&text, &delivery_id).await {
+        self.runs_ahead();
+        let turn = self.decoder.send_delivery(&text, &delivery_id).await;
+        if !matches!(turn, DeliveredTurn::Encoded(..)) {
+            self.runs_after_all();
+        }
+        match turn {
             DeliveredTurn::Encoded(bytes, decoded) => {
                 self.outage = Outage::default();
                 // Saved before it is written, so a session host cut off in between does not start
@@ -120,8 +137,6 @@ impl<D: StreamDecoder> Native<D> {
                     self.unwritten(delivery_id, TURN_NOT_SAVED);
                     return Written::No;
                 }
-                // Runs before the core can hear of it, so a core that starts in between is told.
-                self.room.turns.runs(&session, true);
                 if process.input(&bytes).await.is_err() {
                     self.unwritten(delivery_id, SESSION_ENDED);
                     return Written::No;

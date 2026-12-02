@@ -23,6 +23,10 @@ pub(crate) struct Calls {
     /// What tells which turns run, set with the sink.
     running: OnceLock<RunningTurns>,
     watched: Mutex<Watched>,
+    /// Held to read while a message for a provider is asked of the core, and to write while the
+    /// lists of running turns are made and sent. The core handles what arrives in order, so a
+    /// turn it heard of before the lists and that they leave out would look cut off.
+    pub(crate) sending: tokio::sync::RwLock<()>,
 }
 
 /// The process asked to send its turns, by its generation, and whether it agreed.

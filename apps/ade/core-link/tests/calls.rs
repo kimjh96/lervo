@@ -6,7 +6,9 @@
 #![cfg(unix)]
 
 use lervo_core_link::CoreLink;
-use lervo_session_core::ports::{Core, CoreCall, RoomDelivery, Running, TurnOutcome};
+use lervo_session_core::ports::{
+    ConversationMode, Core, CoreCall, Launch, RoomDelivery, Running, StreamDecoder, TurnOutcome,
+};
 use serde_json::{Map, Value};
 
 /// The stand-in of `release` that collects the requests it receives in `reports`.
@@ -192,4 +194,90 @@ async fn starts_the_core_again_by_itself_after_it_ended() {
     for path in [reports, starts] {
         let _ = std::fs::remove_file(path);
     }
+}
+
+/// The launch of a session the stand-in knows nothing of.
+fn launch(session: &str) -> Launch {
+    Launch {
+        session_id: session.to_owned(),
+        workspace_id: "wsp_1".to_owned(),
+        mode: ConversationMode::Native,
+        program: "/opt/claude".to_owned(),
+        arguments: Vec::new(),
+        environment: Vec::new(),
+        working_directory: std::env::temp_dir(),
+        provider: "claude".to_owned(),
+        initial_input: None,
+        initial_images: Vec::new(),
+        environment_remove: Vec::new(),
+        transcript: false,
+    }
+}
+
+#[tokio::test]
+async fn says_that_the_owner_stopped_an_agent_without_a_turn_and_stops_nothing() {
+    for (release, heard) in [("calling", 1), ("current", 0)] {
+        let reports = scratch(&format!("stopped-{release}"));
+        let core = reporting(release, &reports);
+        let mut seen = calls(&core);
+        core.command("workspace.list", none()).await.unwrap();
+        next_calls(&mut seen, if heard == 1 { 3 } else { 1 }).await;
+        let mut decoder = core.decoder(&launch("ses_stopped"));
+        let (bytes, shown) = decoder.interrupt().await.unwrap();
+        assert!(bytes.is_empty() && shown.is_empty(), "no turn runs");
+        let told = collected(&reports, "decoder.interrupt");
+        assert_eq!(told.len(), heard, "{release}");
+        // The core learns which session it is about.
+        let opened = collected(&reports, "decoder.open");
+        assert_eq!(opened.len(), heard, "{release}");
+        assert!(opened.iter().all(|line| line.contains("ses_stopped")));
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn starts_no_turn_between_making_the_lists_and_sending_them() {
+    // The core handles what arrives in order. A turn it heard of before the lists and that the
+    // lists leave out looks cut off, and it would start that turn again.
+    let reports = scratch("gate");
+    let core = reporting("calling", &reports);
+    let runs = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (sender, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let running = std::sync::Arc::clone(&runs);
+    let (listed, lists) = std::sync::mpsc::channel();
+    core.report_calls(
+        Box::new(move |call| {
+            let _ = sender.send(call);
+        }),
+        Box::new(move || {
+            let turns = if running.load(std::sync::atomic::Ordering::SeqCst) {
+                vec!["ses_turn".to_owned()]
+            } else {
+                Vec::new()
+            };
+            let _ = listed.send(());
+            // Long enough for a message to be sent behind the lists' back.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            Running {
+                turns,
+                unknown: Vec::new(),
+            }
+        }),
+    );
+    let mut decoder = core.decoder(&launch("ses_turn"));
+    core.command("workspace.list", none()).await.unwrap();
+    let turn = tokio::spawn(async move {
+        tokio::task::spawn_blocking(move || lists.recv().unwrap())
+            .await
+            .unwrap();
+        runs.store(true, std::sync::atomic::Ordering::SeqCst);
+        decoder.send("go on").await
+    });
+    next_calls(&mut seen, 3).await;
+    turn.await.unwrap();
+    let lines = std::fs::read_to_string(&reports).unwrap();
+    let watch = lines.find(r#""kind":"turns.watch""#).unwrap();
+    let send = lines.find(r#""kind":"decoder.send""#).unwrap();
+    assert!(watch < send, "{lines}");
+    let _ = std::fs::remove_file(&reports);
 }

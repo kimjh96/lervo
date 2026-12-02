@@ -83,10 +83,23 @@ struct LineDecoder {
     /// The ID the core knows the decoder by: its session's, so a test can tell decoders apart.
     id: String,
     partial: Vec<u8>,
+    /// What tells which turns run, as the core would ask in the middle of a request.
+    running: Arc<OnceLock<RunningTurns>>,
+}
+
+impl LineDecoder {
+    /// Notes whether this decoder's session counts as running while the core handles `what`.
+    fn note_running(&self, what: &str) {
+        let running = self.running.get().map(|running| running().turns);
+        let session = self.id.trim_start_matches("dec_");
+        let runs = running.is_some_and(|turns| turns.iter().any(|turn| turn == session));
+        TOLD.lock().unwrap().push(format!("asked:{what}:{runs}"));
+    }
 }
 
 impl StreamDecoder for LineDecoder {
     async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
+        self.note_running(text);
         let shown = Decoded::Conversation(Input::Item {
             content: Content::UserMessage {
                 text: text.to_owned(),
@@ -109,6 +122,7 @@ impl StreamDecoder for LineDecoder {
 
     /// A delivered turn shows as its sender's message, as the core decodes it.
     async fn send_delivery(&mut self, text: &str, delivery_id: &str) -> DeliveredTurn {
+        self.note_running(&format!("run_{delivery_id}"));
         let asked = {
             let mut delivered = DELIVERED.lock().unwrap();
             delivered.push(delivery_id.to_owned());
@@ -367,6 +381,7 @@ impl Core for FakeCore {
         LineDecoder {
             id: format!("dec_{}", launch.session_id),
             partial: Vec::new(),
+            running: Arc::clone(&self.running),
         }
     }
 
@@ -1825,6 +1840,7 @@ async fn gives_a_delivery_again_when_the_core_refused_it() {
 async fn keeps_waiting_deliveries_in_order_until_the_core_answers() {
     let directory = tempfile::tempdir().unwrap();
     let core = FakeCore::default();
+    let running = Arc::clone(&core.running);
     let calls = Arc::clone(&core.calls);
     let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
     let mut client = Client::connect(&layout).await;
@@ -1846,6 +1862,8 @@ async fn keeps_waiting_deliveries_in_order_until_the_core_answers() {
     tokio::time::sleep(Duration::from_secs(3)).await;
     let all = ["dlv_out_one", "dlv_out_two", "dlv_out_three"];
     assert_eq!(all.map(asked), [1, 0, 0]);
+    let runs = || running.get().unwrap()().turns;
+    assert!(!runs().contains(&"ses_out_arin".to_owned()), "{:?}", runs());
     // The core says that it answers, and still does not answer for the first.
     says(&calls, CoreCall::Reached).await;
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -2537,6 +2555,9 @@ async fn starts_nothing_for_an_agent_the_owner_stopped_until_the_owner_writes() 
         .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": session, "text": "go on"}))
         .await;
     conversation_with(&mut client, session, 3).await;
+    // Both kinds of turn counted as running when the core heard of them.
+    assert_eq!(told("go on"), ["asked:go on:true"]);
+    assert_eq!(told("run_stop_1"), ["asked:run_stop_1:true"]);
     says(&calls, next("stop_4")).await;
     assert_eq!(
         told_with("stop_4", 1).await,

@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::link::Route;
 use crate::names::TURNS_WATCH;
-use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
+use crate::{CLOSE_DEADLINE, CoreLink, DECODE_DEADLINE};
 
 /// The running sessions `turns.watch` names.
 const NAMED_RUNNING_TURNS: usize = 512;
@@ -29,16 +29,18 @@ impl CoreLink {
         }
         let core = self.clone();
         tokio::spawn(async move {
-            // A turn written after this reading is reported only once the process agreed, so the
-            // process never takes it for one that was cut off.
-            let now = core.link.calls().running();
+            // Nothing is sent to a provider from here until the process has the lists.
+            let calls = core.link.calls();
+            let lists = calls.sending.write().await;
+            let now = calls.running();
             let (running, unknown) = (named(now.turns), named(now.unknown));
             let request = json!({"kind": TURNS_WATCH, "running": running, "unknown": unknown});
             let asked = core
-                .ask_on(request, COMMAND_DEADLINE, Some(generation), false)
+                .ask_on(request, CLOSE_DEADLINE, Some(generation), false)
                 .await;
+            drop(lists);
             let armed = matches!(asked, Ok((CoreLinkResponse::CoreResultResponse(_), _)));
-            core.link.calls().answered(generation, armed);
+            calls.answered(generation, armed);
         });
     }
 

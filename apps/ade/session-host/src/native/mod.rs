@@ -83,11 +83,17 @@ impl<D: StreamDecoder> Native<D> {
         text: &str,
         images: &[SentImage],
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        if images.is_empty() {
-            return Ok(self.decoder.send(text).await);
+        self.runs_ahead();
+        let encoded = if images.is_empty() {
+            Ok(self.decoder.send(text).await)
+        } else {
+            images::keep(&self.directory, images);
+            self.decoder.send_with_images(text, images).await
+        };
+        if !encoded.as_ref().is_ok_and(|(bytes, _)| !bytes.is_empty()) {
+            self.runs_after_all();
         }
-        images::keep(&self.directory, images);
-        self.decoder.send_with_images(text, images).await
+        encoded
     }
 
     async fn run(mut self, mut process: StreamProcess, mut commands: mpsc::Receiver<Command>) {
