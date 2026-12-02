@@ -192,6 +192,20 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     expect((await readDroppedOwnerWords(root, new Date()))?.count).toBe(2);
   });
 
+  it("are queued as of the report, so a report later than a day still teaches", async () => {
+    const root = await registered();
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60_000);
+    await keepOwnerWords(
+      { sessionId: session, messageId: number, text: "Ask me first.", question: null },
+      twoDaysAgo,
+    );
+    await settleOwnerWords({ messageId: number, outcome: "written" });
+    const queued = await listQueuedInstructionCaptures(root);
+    expect(queued.map(({ ownerTurn }) => ownerTurn)).toEqual(["Ask me first."]);
+    // The queue gives up what expired unassessed; a late report must not arrive expired.
+    expect(Date.parse(queued[0]!.expiresAt)).toBeGreaterThan(Date.now());
+  });
+
   it("are counted for the owner's list when the queue turns them away as too large", async () => {
     const root = await registered();
     await words("x".repeat(1024 * 1024));
