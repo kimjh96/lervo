@@ -78,12 +78,12 @@ This list says what to do with everything that depends on the Hub. It starts fro
 
 ## The order
 
-| Step | Pull request                                                      | Waits for                         |
-| ---- | ----------------------------------------------------------------- | --------------------------------- |
-| 1    | This list                                                         | Orin                              |
-| 2    | The ADE line (D9). It can merge at any time                       | The ADE reviewer                  |
-| 3    | None. Sena finishes argo, then detaches lervo, then stops the Hub | ADR-0694 steps 2 to 6. No release |
-| 4    | Code removal (ADR-0694 step 7)                                    | Sena's report on #921             |
+| Step | Pull request                                                      | Waits for                                                                                                                                                                           |
+| ---- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | This list                                                         | Orin                                                                                                                                                                                |
+| 2    | The ADE line (D9). It can merge at any time                       | The ADE reviewer                                                                                                                                                                    |
+| 3    | None. Sena finishes argo, then detaches lervo, then stops the Hub | ADR-0694 steps 2 to 6. No release                                                                                                                                                   |
+| 4    | Code removal (ADR-0694 step 7)                                    | To start: Sena's report on #921 that the Hub is stopped. To merge: a copy test shows that the Hub from the last tag reads format 21, and that [the undo](hub-removal/undo.md) works |
 
 ## Can one pull request be reviewed?
 
