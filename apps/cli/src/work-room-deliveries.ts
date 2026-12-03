@@ -150,7 +150,7 @@ export class WorkDeliveries {
   constructor(
     private readonly ports: WorkRoomPorts,
     /** The last words of the turns that made changes, as this process heard them end. */
-    private readonly words: Pick<TurnWords, "of">,
+    private readonly words: Pick<TurnWords, "of" | "writers">,
     /** Whether a session's ended turn still waits for what it started, and holds its calls back. */
     private readonly waits: (sessionId: string, ledger: WorkLedger) => boolean,
   ) {}
@@ -197,6 +197,12 @@ export class WorkDeliveries {
     // words do not wait for the agent's later turns (pli_51776478).
     const writing = causing !== null && !sessions.includes(causing) && this.ports.runs(causing);
     if (kept === null && writing) return null;
+    // Another agent's turn that changed the record still runs: its words go with the call, also
+    // when a change of the called agent's own came after it (Bora, #1074).
+    for (const writer of this.words.writers(ledger, call.itemId, call.agent)) {
+      const at = await this.sessionOf(writer);
+      if (at !== null && !sessions.includes(at) && this.ports.runs(at)) return null;
+    }
     const shown = shownResults(ledger, record);
     const since = ledger.changedAt.get(call.itemId) ?? null;
     return {

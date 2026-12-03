@@ -390,21 +390,53 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
    * free, Yuna's later turns said other things, and Noel's call carried those instead of the answer.
    */
   describe("an answer that waits for a busy asker (pli_51776478)", () => {
-    async function answered(host: Host): Promise<string> {
+    /** What the record waited for ended, by Noel: the record turns ready, and calls Noel again. */
+    function ready(host: Host, work: string): number {
+      const record = host.ledger.records.get(work)!;
+      const revision = record.revision + 1;
+      host.apply({
+        ok: true,
+        itemId: work,
+        events: [
+          {
+            type: "plan.work.changed",
+            payload: {
+              record: { ...record, revision, callRevision: revision },
+              cause: "ready",
+              by: agent("noel"),
+              occurredAt: at,
+            },
+          },
+        ],
+      } as WorkMove);
+      return revision;
+    }
+
+    /** Noel asks, and Yuna returns the question; `meanwhile` runs before Yuna's turn ends. */
+    async function asked(
+      host: Host,
+      { busy = true, meanwhile = () => {} }: { busy?: boolean; meanwhile?: (work: string) => void },
+    ): Promise<string> {
       await host.owner("yuna");
       const root = [...host.ledger.records.keys()][0]!;
       const work = host.assign("yuna", "noel", root);
       await host.deliver(await host.end("yuna", "Noel, please write the ADR."));
       host.apply(askWork(host.ledger, { itemId: work, by: agent("noel"), to: agent("yuna") }));
-      const asked = await host.end("noel", "Yuna, is ADR-0702 accepted?");
-      expect(of(asked)).toEqual(["yuna"]);
-      await host.deliver(asked);
+      const turns = await host.end("noel", "Yuna, is ADR-0702 accepted?");
+      expect(of(turns)).toEqual(["yuna"]);
+      await host.deliver(turns);
       // Noel is busy with the owner's words when the answer comes.
-      await host.owner("noel");
+      if (busy) await host.owner("noel");
       const move = host.apply(
         returnWork(host.ledger, { itemId: work, by: agent("yuna"), turnItemId: work }),
       );
       expect(move.ok).toBe(true);
+      meanwhile(work);
+      return work;
+    }
+
+    async function answered(host: Host): Promise<string> {
+      const work = await asked(host, {});
       expect(await host.end("yuna", "Accepted. ADR-0702 stands as written.")).toEqual([]);
       // Yuna's later turns say other things before Noel is free.
       for (const words of ["I reviewed the roadmap.", "Juno, the release can wait."]) {
@@ -428,30 +460,34 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     it("keeps the answer when the asker's own change comes before the call (rev 11 and 12)", async () => {
       const host = new Host();
       const work = await answered(host);
-      // What the record waited for ended, by Noel, while Noel was busy: the record turns ready.
-      const record = host.ledger.records.get(work)!;
-      const revision = record.revision + 1;
-      host.apply({
-        ok: true,
-        itemId: work,
-        events: [
-          {
-            type: "plan.work.changed",
-            payload: {
-              record: { ...record, revision, callRevision: revision },
-              cause: "ready",
-              by: agent("noel"),
-              occurredAt: at,
-            },
-          },
-        ],
-      } as WorkMove);
+      const revision = ready(host, work);
       const turns = await host.end("noel", "Done with the owner's words.");
       const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
       expect(call).toMatchObject({ deliveryId: deliveryIdOf({ itemId: work, revision }) });
       expect(call!.text).toContain("From Yuna");
       expect(call!.text).toContain("Accepted. ADR-0702 stands as written.");
       expect(call!.text).not.toContain("Lervo gives you this work again.");
+    });
+
+    it("keeps the answer when the asker's own change comes before the answering turn ends (Bora, #1074)", async () => {
+      const host = new Host();
+      const work = await asked(host, { meanwhile: (item) => ready(host, item) });
+      await host.end("yuna", "Accepted. ADR-0702 stands as written.");
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call!.text).toContain("From Yuna");
+      expect(call!.text).toContain("Accepted. ADR-0702 stands as written.");
+    });
+
+    it("waits for the answering turn when the asker is free and its own change calls it", async () => {
+      const host = new Host();
+      const work = await asked(host, { busy: false, meanwhile: (item) => ready(host, item) });
+      // Yuna still writes the answer: nothing goes to Noel yet.
+      expect(of(await host.room.due())).toEqual([]);
+      const turns = await host.end("yuna", "Accepted. ADR-0702 stands as written.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call?.agentId).toBe("agt_noel");
+      expect(call!.text).toContain("Accepted. ADR-0702 stands as written.");
     });
 
     it("does not wait for a later turn of the answerer once the answer's words are kept", async () => {

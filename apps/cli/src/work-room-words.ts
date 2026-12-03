@@ -52,7 +52,10 @@ export class TurnWords {
     return saved;
   }
 
-  /** Its words go with each of these records whose last change was the agent's. */
+  /**
+   * Its words go with each of these records: the turn changed each, whoever changed it after, such
+   * as the asker making it ready before the answering turn ended (Bora, #1074).
+   */
   private keep(
     ledger: WorkLedger,
     agent: WorkAgent,
@@ -61,8 +64,7 @@ export class TurnWords {
   ): void {
     for (const itemId of new Set(itemIds)) {
       const record = ledger.records.get(itemId);
-      const by = ledger.causedBy.get(itemId);
-      if (record === undefined || by === undefined || !sameParty(by, agent)) continue;
+      if (record === undefined) continue;
       const called = ledger.called.get(itemId) ?? 0;
       const before = (this.kept.get(itemId) ?? []).filter(
         (kept) => kept.revision > called && !sameParty(kept.by, agent),
@@ -79,20 +81,39 @@ export class TurnWords {
   }
 
   /**
-   * The words of the newest change since the record's last call that another agent than `to` made,
-   * and who wrote them. A change of `to`'s own or the owner's after it, such as the record turning
-   * ready, does not hide them. Null when none is kept, or when the change that calls is another
-   * agent's whose words are not kept yet: that turn may still be writing them.
+   * The words for the call to `to`: of the agent whose change came last, when that is another
+   * agent, once they are kept at or after the change that calls; that turn may still be writing
+   * them. When `to`'s own change or the owner's came last, such as the record turning ready, of the
+   * newest change since the record's last call that another agent made. Null when none is kept.
    */
   of(ledger: WorkLedger, record: WorkRecord, to: WorkAgent): KeptWords | null {
     const called = ledger.called.get(record.itemId) ?? 0;
-    const kept = (this.kept.get(record.itemId) ?? []).findLast(
+    const live = (this.kept.get(record.itemId) ?? []).filter(
       ({ revision, by }) => revision > called && !sameParty(by, to),
     );
-    if (kept === undefined) return null;
     const last = ledger.causedBy.get(record.itemId);
-    const unkept =
-      kept.revision < record.callRevision && last?.kind === "agent" && !sameParty(last, to);
-    return unkept ? null : { by: kept.by, text: kept.text };
+    const kept =
+      last?.kind === "agent" && !sameParty(last, to)
+        ? live.findLast(
+            ({ by, revision }) => sameParty(by, last) && revision >= record.callRevision,
+          )
+        : live.at(-1);
+    return kept === undefined ? null : { by: kept.by, text: kept.text };
+  }
+
+  /**
+   * The agents other than `to` whose turn changed the record and has not ended: the ledger lists
+   * what their changes called until their turn ends. A call waits for their words.
+   */
+  writers(ledger: WorkLedger, itemId: string, to: WorkAgent): WorkAgent[] {
+    const writers: WorkAgent[] = [];
+    for (const [key, reaches] of ledger.reached) {
+      const [agentId, workspaceId] = key.split("\0");
+      if (agentId === undefined || workspaceId === undefined) continue;
+      const writer: WorkAgent = { kind: "agent", agentId, workspaceId };
+      if (!sameParty(writer, to) && reaches.some((reach) => reach.itemId === itemId))
+        writers.push(writer);
+    }
+    return writers;
   }
 }
