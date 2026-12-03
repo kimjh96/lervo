@@ -8,7 +8,6 @@ import {
   ownerWrote,
   partyKey,
   shownResults,
-  turnNames,
   type WorkAgent,
   type WorkCall,
   workOf,
@@ -19,11 +18,10 @@ import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, cutOffTurns } from "./work-room-cut-off.js";
-import { gaveResult, turnEndMove } from "./work-room-turn-end.js";
+import { saveTurnEnd, saveTurnNames } from "./work-room-turn-end.js";
 import {
   callOf,
   lastWorked,
-  landedOf,
   readable,
   WorkDeliveries,
   type WorkRoomPorts,
@@ -215,9 +213,18 @@ export class WorkRoom {
     ended: EndedWorkTurn,
   ): Promise<RoomDelivery[]> {
     if (ended.text !== null) this.messages.set(partyKey(partyOf(context)), ended.text);
-    // The owner's stop holds at once; a turn whose command still runs goes on by itself.
-    if (ended.background && ended.end.kind === "normal") this.waitingEnds.set(sessionId, ended);
-    else await this.judge(context, sessionId, ended);
+    // The owner's stop holds at once; a turn whose command still runs goes on by itself. Its words
+    // go out with what it called now, so its names are judged now: the end may be judged after a
+    // later turn began, or be replaced by that turn's end (pli_5258517c).
+    const root = context.repositoryRoot;
+    if (ended.background && ended.end.kind === "normal") {
+      if (root !== undefined) {
+        const turn = await this.turnOf(root, context, sessionId);
+        const at = { root, sessionId, agent: partyOf(context), team: context.team, turn };
+        await saveTurnNames(this.ports, at, ended.text);
+      }
+      this.waitingEnds.set(sessionId, ended);
+    } else await this.judge(context, sessionId, ended, false);
     return this.dueNow();
   }
 
@@ -237,14 +244,15 @@ export class WorkRoom {
   ): Promise<RoomDelivery[]> {
     const ended = this.waitingEnds.get(sessionId);
     if (ended === undefined || this.ports.runs(sessionId)) return [];
-    await this.judge(context, sessionId, ended);
+    await this.judge(context, sessionId, ended, true);
     return this.dueNow();
   }
 
   private async judge(
     context: RoomContext,
     sessionId: string,
-    { end, text }: EndedWorkTurn,
+    ended: EndedWorkTurn,
+    namesJudged: boolean,
   ): Promise<void> {
     const root = context.repositoryRoot;
     const turn = root === undefined ? null : await this.turnOf(root, context, sessionId);
@@ -254,36 +262,12 @@ export class WorkRoom {
       this.turns.delete(sessionId);
     };
     if (root === undefined) {
-      if (end.kind === "stopped") await this.stoppedNow(context);
+      if (ended.end.kind === "stopped") await this.stoppedNow(context);
       return over();
     }
-    const agent = partyOf(context);
-    const changedFiles =
-      turn !== null && (await this.ports.changedFiles(sessionId, turn.startedMs));
-    const gave =
-      turn !== null &&
-      end.kind === "normal" &&
-      text !== null &&
-      gaveResult(await this.ports.ledger(root), agent, turn.itemId);
-    const providerSessionDigest = await this.ports.sessionDigest(sessionId);
-    const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
-    const landed = await landedOf(this.ports, root, shown);
-    const saved = await this.ports.move(root, (ledger) =>
-      turnEndMove(ledger, {
-        agent,
-        turn,
-        ending: end,
-        changedFiles,
-        landed,
-        text,
-        team: context.team,
-        providerSessionDigest,
-      }),
-    );
+    const at = { root, sessionId, agent: partyOf(context), team: context.team, turn };
+    await saveTurnEnd(this.ports, at, ended, namesJudged);
     over();
-    const backed = saved.ok ? turnNames(saved.events) : null;
-    if (backed !== null) this.ports.mentioned(sessionId, backed);
-    if (gave) this.ports.note(root, agent, turn!.itemId, text!);
   }
 
   /** The owner pressed stop while no turn ran. */

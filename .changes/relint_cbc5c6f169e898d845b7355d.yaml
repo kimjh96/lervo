@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cbc5c6f169e898d845b7355d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Back a turn's @Name only when a work change of that turn reached that agent, so naming the requester above one's work shows as not sent."
