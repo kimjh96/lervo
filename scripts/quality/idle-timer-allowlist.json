@@ -150,12 +150,6 @@
       "reason": "The lease renewal above."
     },
     {
-      "path": "packages/repository-knowledge-runtime/src/convergence-owner-host-derivation.ts",
-      "kind": "period",
-      "name": "PUBLICATION_PROBE_INTERVAL_MS",
-      "reason": "Age bound for a cached publication probe, compared on read; it is not a timer."
-    },
-    {
       "path": "packages/repository-knowledge-runtime/src/full-cycle-admission-store.ts",
       "kind": "period",
       "name": "MAXIMUM_POLL_MILLISECONDS",

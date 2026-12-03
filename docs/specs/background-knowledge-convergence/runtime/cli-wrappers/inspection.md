@@ -12,9 +12,7 @@ The status object's `owner` is the latest [cross-host ownership](../ownership-an
 
 `lervo knowledge convergence owner release [--json]` releases a held Hub lease and makes this host yield for one lease lifetime.
 
-`lervo knowledge convergence owner publish [--json]` runs one knowledge publication now; it never contacts the remote on a non-owner.
-
-Release and publish report a failure code matching the same pattern, or `convergence_owner_command_failed`.
+Release reports a failure code matching the same pattern, or `convergence_owner_command_failed`. `publish` and `acknowledge` were removed with knowledge publication ([ADR-0708](../../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md)).
 
 ## Continuity doctor
 

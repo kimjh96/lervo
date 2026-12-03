@@ -1,6 +1,9 @@
 import { loadProjectManifest } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
-import { readConvergenceOwnerFence, readConvergenceOwnerHost } from "@lervo/repository-knowledge-runtime";
+import {
+  readConvergenceOwnerFence,
+  readConvergenceOwnerHost,
+} from "@lervo/repository-knowledge-runtime";
 
 import { convergenceOwnerRemediation } from "./knowledge-convergence-owner-remediation.js";
 import { createKnowledgeConvergenceOwnership } from "./knowledge-convergence-ownership.js";

@@ -1,6 +1,6 @@
 # ADR-0686: Hold knowledge publication merges while a CLI release is in flight
 
-Status: `accepted`
+Status: `superseded` by [ADR-0708](../../store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (knowledge publication is retired)
 Decision date: 2026-11-30
 Amends: [ADR-0603](../0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md) (what stands before a merge)
 Applies: [ADR-0615](../../../release/packaging/0615-version-the-ade-apart-from-the-cli.md) (nothing merges between a prepared CLI merge and its `v` tag), [ADR-0221](../../../release/packaging/0221-reviewed-cli-release-preparation.md) (reviewed release preparation)

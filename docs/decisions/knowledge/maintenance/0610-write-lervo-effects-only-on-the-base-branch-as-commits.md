@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-11-22
+Amended by: [ADR-0708](../store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (no publication carries an effect commit; Lervo stops committing to a repository on its own)
 Amends: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (every effect lands as its own commit), [ADR-0478](../../coordination/sync/0478-renew-each-delegation-with-one-writer.md) (the delegation stays untracked)
 
 ## Context

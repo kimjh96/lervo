@@ -107,15 +107,13 @@ export interface TipKnowledgeCommit {
  * ends at the first merge, root, or commit with another author or committer.
  */
 export async function tipKnowledgeCommits(root: string): Promise<TipKnowledgeCommit[]> {
-  const log = await supersessionGit(root,
-    [
-      "log",
-      "--first-parent",
-      `--max-count=${MAXIMUM_TIP_COMMITS}`,
-      "--format=%H%x00%P%x00%ae%x00%ce",
-      "HEAD",
-    ],
-  );
+  const log = await supersessionGit(root, [
+    "log",
+    "--first-parent",
+    `--max-count=${MAXIMUM_TIP_COMMITS}`,
+    "--format=%H%x00%P%x00%ae%x00%ce",
+    "HEAD",
+  ]);
   const run: TipKnowledgeCommit[] = [];
   for (const line of log.split("\n")) {
     const [commit, parents, author, committer] = line.split("\0");

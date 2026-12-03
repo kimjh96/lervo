@@ -73,7 +73,7 @@ A plan read from the checkout's own base branch, which its remote lacks, pushes 
 
 ## Migration window
 
-Until apply sets a repository's authority to `store`, every writer, including publication, keeps writing that repository as it does today, and every reader reads the repository. After apply, writers write only the store and readers read only the store. Convergence and freshness then evaluate the repository's committed state only, never a checkout's uncommitted edits ([the store contract](../knowledge-store.md#convergence-under-store-authority)). Files still in the repository before the cleanup pull request merges are ignored by readers. A repository therefore never has a mix of two sources, and no repository loses rules while others wait.
+Until apply sets a repository's authority to `store`, the repository is pre-store: [ADR-0708](../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) removed knowledge publication, so nothing publishes to it, and the rule-file readers and writers that remain until ADR-0708's step 4 still serve it. After apply, writers write only the store and readers read only the store. Convergence and freshness then evaluate the repository's committed state only, never a checkout's uncommitted edits ([the store contract](../knowledge-store.md#convergence-under-store-authority)). Files still in the repository before the cleanup pull request merges are ignored by readers. A repository therefore never has a mix of two sources, and no repository loses rules while others wait.
 
 ## Authority precedence
 

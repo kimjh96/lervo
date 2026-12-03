@@ -47,13 +47,7 @@ export async function readKnowledgeConvergenceAttention(
   root: string,
   projectId: string,
 ): Promise<KnowledgeConvergenceAttentionInput> {
-  const [
-    owner,
-    hubScope,
-    supersession,
-    continuity,
-    stageHolds,
-  ] = await Promise.all([
+  const [owner, hubScope, supersession, continuity, stageHolds] = await Promise.all([
     readConvergenceOwnerFence(root),
     readConvergenceOwnerHubScope(root, projectId),
     readKnowledgeSupersessionLedger(root),
