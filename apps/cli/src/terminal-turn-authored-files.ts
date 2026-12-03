@@ -18,7 +18,7 @@ const MOVING_ENTRY = /Fast-forward|\((?:start|finish)\)/u;
 /**
  * The commits this checkout created since the turn began, from HEAD's reflog, which keeps the
  * host's own time of each step, even when a rebase keeps author dates as commit dates. Null means
- * the reflog cannot be read, and commit dates decide.
+ * the reflog cannot be read, and the commit dates of unpublished commits decide alone.
  */
 async function reflogCreated(root: string, started: number): Promise<Set<string> | null> {
   try {
@@ -62,15 +62,25 @@ async function preTurnTips(
     preparedHead,
   ]);
   const created = await reflogCreated(root, started);
+  // Commits no remote holds yet. Another agent's work merged to main during the turn is on
+  // `origin/main`; a branch made elsewhere during the turn, such as a subagent's, is not.
+  const unpublished = new Set(
+    (await git(root, ["rev-list", "HEAD", "--not", preparedHead, "--remotes"]))
+      .split("\n")
+      .filter((hash) => hash !== ""),
+  );
   const commits = listing
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => {
       const [hash, time, ...parents] = line.split(" ");
-      // The reflog alone decides when it can be read (pli_a833ba95). A commit date after the turn
-      // began does not make a commit the turn's: another agent's work merged to main during the
-      // turn carries one too, and binding it makes the declaration list files it never wrote.
-      const made = created === null ? Number(time) >= started : created.has(hash!);
+      // A commit is the turn's when this checkout's reflog created it, or when it is dated after
+      // the turn began and no remote holds it yet (pli_a833ba95). A late date alone is not enough:
+      // other agents' work merged to main during the turn carries one too, and binding it made
+      // the declaration list files the turn never wrote. Unpublished late work made elsewhere,
+      // such as a subagent's branch the turn merged, stays bound: binding too little is not safe.
+      const late = Number(time) >= started && unpublished.has(hash!);
+      const made = created?.has(hash!) === true || late;
       return { hash: hash!, made, parents };
     });
   const tips = new Set([preparedHead]);
