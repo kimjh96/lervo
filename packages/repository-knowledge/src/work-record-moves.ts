@@ -71,8 +71,11 @@ export function assignWork(
     turn && withAncestors(ledger, turn).find(({ worker }) => sameParty(worker, input.by));
   // Who stands above is known only from the record a turn is for.
   if (parent === undefined) return refuseWork("work_no_turn", null);
-  // Work under a record that has its result would run where nobody waits for it.
-  if (workEnded(parent)) return refuseWork("work_ended", parent.itemId);
+  // Under work someone dropped, nothing goes on. Work an agent gives out after finishing its own
+  // still goes under that record, so nobody above it is given work; its result, shown with no
+  // open record, comes back to the agent by itself.
+  if (workEnded(parent) && (parent.result === null || !sameParty(parent.worker, input.by)))
+    return refuseWork("work_ended", parent.itemId);
   const toSelf = sameParty(input.by, input.to);
   if (!toSelf && above(ledger, parent).some((party) => sameAgent(party, input.to)))
     return refuseWork("work_upward", parent.itemId);

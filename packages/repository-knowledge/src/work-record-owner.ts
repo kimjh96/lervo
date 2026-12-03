@@ -22,7 +22,9 @@ export type OwnerWorkReason =
   /** With an agent: the call was missed for good, a limit has no reset time, or nobody starts it. */
   | "not_started"
   | "limited"
-  | "waiting";
+  | "waiting"
+  /** Its conversation is closed, so its agent takes it up nowhere. */
+  | "conversation_closed";
 
 export interface OwnerWork {
   readonly record: WorkRecord;
@@ -55,7 +57,15 @@ function inTurn(ledger: WorkLedger, agent: WorkAgent): boolean {
   });
 }
 
-export function ownersWork(ledger: WorkLedger, now: string): OwnerWork[] {
+/**
+ * What waits for the owner. `closed` names the conversations that are closed: work left open in
+ * one, as old records moved into it after it closed, has nobody to take it up.
+ */
+export function ownersWork(
+  ledger: WorkLedger,
+  now: string,
+  closed: ReadonlySet<string> = new Set(),
+): OwnerWork[] {
   const pending = new Set(pendingWorkCalls(ledger, now).map(({ itemId }) => itemId));
   const listed: OwnerWork[] = [];
   for (const record of ledger.records.values()) {
@@ -65,6 +75,10 @@ export function ownersWork(ledger: WorkLedger, now: string): OwnerWork[] {
       listed.push({ record, reason, code, since });
     if (record.with.kind === "owner") {
       add(withOwner(record));
+      continue;
+    }
+    if (closed.has(record.with.workspaceId)) {
+      add("conversation_closed");
       continue;
     }
     const missed = ledger.undelivered.get(record.itemId);

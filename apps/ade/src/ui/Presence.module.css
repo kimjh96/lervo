@@ -70,13 +70,16 @@
   animation: global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard);
 }
 
-/* An overlay rises from 0.98 at the trigger's place as it fades in; it takes no space, so its
-   shadow is whole from the first frame (ADE motion, "Overlays"). */
+/* An overlay's surface rises from 0.98 at the trigger's place, whole from the first frame with its
+   border, background, and shadow, and takes no space; only what it holds fades in (ADE motion,
+   principle 13). */
 .layer[data-enter][data-arrival="overlay"]:not([data-leaving]) {
   transform-origin: var(--overlay-origin, bottom left);
-  animation:
-    global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard),
-    global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+  animation: global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.layer[data-enter][data-arrival="overlay"]:not([data-leaving]) > * > * {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 /* Leaving eases in and out, so the content never drops out at the end of its fade. */
@@ -101,7 +104,8 @@
 @media (prefers-reduced-motion: reduce) {
   .layer[data-enter]:not([data-leaving]),
   .layer[data-enter][data-arrival="rise"]:not([data-leaving]),
-  .layer[data-enter][data-arrival="overlay"]:not([data-leaving]) {
+  .layer[data-enter][data-arrival="overlay"]:not([data-leaving]),
+  .layer[data-enter][data-arrival="overlay"]:not([data-leaving]) > * > * {
     animation: none;
   }
 

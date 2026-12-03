@@ -206,6 +206,28 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     expect(turns[0]!.text).toContain("it is finished");
   });
 
+  it("accepts no result in a turn for the owner's words, and shows it once that turn ends", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const first = host.assign("yuna", "juno", root, "one");
+    host.assign("yuna", "orin", root, "two");
+    await host.deliver(await host.end("yuna"));
+    host.done("juno", first);
+    await host.end("juno");
+    // The owner writes while Orin still works: that turn is for the owner's words alone.
+    await host.owner("yuna");
+    const turns = await host.end("yuna", "I answered the owner.");
+    expect(host.ledger.records.get(first)!.state).toBe("open");
+    expect(turns.map(({ agentId, text }) => [agentId.slice(4), text.includes(first)])).toEqual([
+      ["yuna", true],
+    ]);
+    // The turn that shows it accepts it.
+    await host.deliver(turns);
+    await host.end("yuna", "Thanks, Juno.");
+    expect(host.ledger.records.get(first)!.state).toBe("done");
+  });
+
   it("calls nobody for text, whoever it names", async () => {
     const host = new Host();
     await host.owner("yuna");

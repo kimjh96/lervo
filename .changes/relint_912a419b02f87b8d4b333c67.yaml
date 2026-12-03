@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_912a419b02f87b8d4b333c67"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Tell a running agent at its next tool call when somebody else dropped, put aside, closed, handed on, or stopped the work its turn is for."
