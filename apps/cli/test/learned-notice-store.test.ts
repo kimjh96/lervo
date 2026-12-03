@@ -7,9 +7,11 @@ import { dirname, join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
+import { openProjectStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeStoreMigration,
   changeKnowledgeRule,
+  runKnowledgeRuleScopeCycle,
   exportKnowledgeStore,
   importKnowledgeStore,
   planKnowledgeStoreMigration,
@@ -307,4 +309,64 @@ it("keeps the shown store version in the cursor", async () => {
     shownThrough: head,
     storeShownThrough: 7,
   });
+});
+
+it("tells the owner where Lervo scoped a rule, with its undo", async () => {
+  const { root, head } = await moved();
+  const first = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  const storage = await openProjectStorage(root);
+  try {
+    await runKnowledgeRuleScopeCycle(
+      {
+        storage,
+        provider: "claude",
+        signal: new AbortController().signal,
+        liveWorkPending: async () => false,
+        now: () => new Date(),
+      },
+      {
+        readRepository: async () => ({
+          map: { areas: [], documents: [] },
+          trackedPaths: ["apps/chat/src/reply.ts", "apps/cli/src/bin.ts"],
+          head: "0".repeat(40),
+        }),
+        ask: () => async ({ stage }) =>
+          stage === "check"
+            ? { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } }
+            : {
+                status: "answered",
+                value: {
+                  schemaVersion: 1,
+                  reach: "narrower",
+                  paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
+                  actions: [],
+                  documents: [],
+                  confidence: "high",
+                },
+              },
+      },
+    );
+  } finally {
+    await storage.close();
+  }
+  const notice = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    ...(first!.storeThrough === undefined ? {} : { storeShownThrough: first!.storeThrough }),
+    now: new Date(),
+  });
+  expect(notice!.entries).toEqual([
+    {
+      kind: "owner_rule",
+      path: `docs/instructions/generated/${ruleId}.md`,
+      title: null,
+      links: [],
+      scope: { outcome: "derived", paths: ["apps/chat/**"], actions: [], reasonIds: [] },
+    },
+  ]);
+  const line = formatLearnedNotice(notice!)!;
+  expect(line).toContain(
+    `scoped owner rule ${ruleId} to apps/chat/** (undo: lervo knowledge rules restore ${ruleId} --scope)`,
+  );
+  expect(line).not.toContain("instruction retire");
 });

@@ -10,6 +10,7 @@ import {
   measureKnowledgeStoreUse,
   readDeliverableKnowledgeRules,
   restoreKnowledgeRule,
+  withdrawKnowledgeRuleScope,
   readKnowledgeAliases,
   readKnowledgeRule,
   type KnowledgeRuleRestorer,
@@ -32,7 +33,7 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const knowledgeStoreUsage = [
-  "  lervo knowledge rules [show <rule-id|former-path> | usage | restore <rule-id> [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
+  "  lervo knowledge rules [show <rule-id|former-path> | usage | restore <rule-id> [--scope] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
   "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--applied-memory <memory-id|subject>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
@@ -140,6 +141,7 @@ export async function runKnowledgeRules(
         root: { type: "string" },
         json: { type: "boolean" },
         evidence: { type: "string", multiple: true },
+        scope: { type: "boolean" },
       },
     });
     const [action, ruleId] = positionals;
@@ -184,6 +186,20 @@ export async function runKnowledgeRules(
       );
       return 0;
     }
+    if (action === "restore" && ruleId !== undefined && positionals.length === 2 && values.scope) {
+      // Takes a derived scope back: the rule applies where its text says, repository-wide when it
+      // names nothing, and its text is not derived again (rule lifecycle, "Deriving scope").
+      const restorer = await knowledgeRuleRestorer(ruleId, values.evidence ?? [], confirm);
+      const withdrawn = await withStorage(io, values.root, (input) =>
+        withdrawKnowledgeRuleScope(input.storage, { ruleId, restorer }),
+      );
+      io.stdout(
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, ruleId, version: withdrawn?.version ?? null, scope: "stated" }, null, 2)}\n`
+          : `Took back owner rule ${ruleId}'s derived scope; it applies where its text says${withdrawn === null ? " already" : ` (Lervo knowledge v${withdrawn.version})`}.\n`,
+      );
+      return 0;
+    }
     if (action === "restore" && ruleId !== undefined && positionals.length === 2) {
       // Undoes a lifecycle change: the rule is active again, its text unchanged.
       const restorer = await knowledgeRuleRestorer(ruleId, values.evidence ?? [], confirm);
@@ -199,7 +215,7 @@ export async function runKnowledgeRules(
     }
     if (action !== "show" || ruleId === undefined || positionals.length !== 2)
       throw new KnowledgeStoreUsageError(
-        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules audit\`, \`rules usage\`, or \`rules restore <rule-id>\`.`,
+        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules audit\`, \`rules usage\`, or \`rules restore <rule-id> [--scope]\`.`,
       );
     // Old events and epochs name a rule by the path it had before it moved to the store.
     const { resolvedId, rule, source } = await withStorage(io, values.root, async (input) => {
