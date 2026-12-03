@@ -1134,8 +1134,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/search/rollout/0071-search-rollout-operational-doctor.md
 # sha256:c1a58fdd2927cb44d9745ad81edba47304be3d1b764bca825e5812f007b93349
 /docs/distribution/cli-bundle-construction.md
-# sha256:b14fac230f283bc9fe014320252aa5cbf9a9af7128e68712897d824293607ae9
-/docs/distribution/cli-bundle-construction/build.md
 # sha256:181ee5f3ca755769f9de8034ddf40ffb4954bdc1b00ae9ac6ce843bf382f9717
 /docs/distribution/cli-bundle-construction/evidence.md
 # sha256:0c0d18b909c2c6137fb76aeda330238b803efeecde3e4689bfd4bf809595be23

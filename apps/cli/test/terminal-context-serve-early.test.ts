@@ -28,7 +28,7 @@ vi.mock("../src/terminal-hook-command.js", () => ({
   ),
 }));
 
-const { runServedTerminalHook } = await import("../src/terminal-context-serve.js");
+const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
 const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
 const { tmpdir } = await import("node:os");
 const { resolve } = await import("node:path");

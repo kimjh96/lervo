@@ -20,7 +20,7 @@ vi.mock("../src/terminal-hook-command.js", () => ({
   ),
 }));
 
-const { runServedTerminalHook } = await import("../src/terminal-context-serve.js");
+const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
 
 it("names the served answer's time from the client's start once it answered (schema 13)", async () => {
   const answer = await runServedTerminalHook({

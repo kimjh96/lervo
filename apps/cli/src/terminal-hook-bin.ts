@@ -36,7 +36,8 @@ if (
   const entry = fileURLToPath(import.meta.url);
   process.env.LERVO_TERMINAL_HOOK_RUNTIME = entry;
   // ADR-0677: the server starts its lanes from this same runtime; the number only names the lane.
-  if (process.argv[3] === TERMINAL_CONTEXT_LANE_FLAG) await serveTerminalContextLaneProcess(entry);
+  if (process.argv[3] === TERMINAL_CONTEXT_LANE_FLAG)
+    await serveTerminalContextLaneProcess(entry, Number(process.argv[4]));
   else await serveTerminalContext(entry);
 } else if (process.argv[2] === "knowledge-bootstrap") {
   // Detached from the first prompt of a checkout without built knowledge; it records its outcome.

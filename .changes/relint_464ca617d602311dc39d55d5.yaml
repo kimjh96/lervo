@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_464ca617d602311dc39d55d5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop replacing the hook context server after a slow cached-base read, write the cached base again, drop lane warming and recorded warm events, log why a server exits, and load the hook runtime as ASCII."

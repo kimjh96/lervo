@@ -26,12 +26,14 @@ export async function prepareTerminalInstructionPreamble(input: {
   /** Optional complete lines, such as ADR-0538 find pointers, added only while they fit. */
   optionalLines?: readonly string[];
   sourceSnapshotId: string;
+  /** Whether the quality observation is recorded; defaults to true. */
+  record?: boolean;
 }) {
   const context = capContextBytes(input.preamble, input.maximumBytes);
   // Under store authority the report counts the store's rules, as delivery gives them.
   const storeRules = storeOwnerRules(input.root);
   const quality = await prepareRepositoryQualityContext({
-    recordObservation: true,
+    recordObservation: input.record ?? true,
     repositoryRoot: input.root,
     storeRules,
     origin: "terminal",

@@ -32,7 +32,7 @@ vi.mock("../src/terminal-hook-command.js", () => ({
   }),
 }));
 
-const { runServedTerminalHook } = await import("../src/terminal-context-serve.js");
+const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
 const { launchDetachedKnowledgeWorker } = await import("../src/detached-knowledge-worker.js");
 
 const ownPath = process.env.PATH;
