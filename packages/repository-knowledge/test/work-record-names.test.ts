@@ -5,6 +5,7 @@ import {
   namedBacked,
   namedNobody,
   unbackedParties,
+  withHeldEnd,
   withTurnNames,
 } from "../src/work-record-names.js";
 import { refuseWork } from "../src/work-record-draft.js";
@@ -368,5 +369,31 @@ describe("what a turn reached, judged on its start (Bora, #1023)", () => {
     const root = room.owner(juno);
     for (let n = 0; n < MAXIMUM_REACHED + 4; n += 1) room.given(juno, orin, root);
     expect(room.ledger.reached.get(partyKey(juno))).toHaveLength(MAXIMUM_REACHED);
+  });
+});
+
+describe("a held end judged after its names (pli_5258517c)", () => {
+  it("takes the agent its own move calls out of the kept names, and clears what it reached", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    room.apply({
+      ok: true,
+      itemId: "",
+      events: namedNobody(room.ledger, { agent: juno, named: ["agt_yuna", "agt_orin"], ...turn }),
+    });
+    const move = withHeldEnd(room.assign(juno, orin, root), room.ledger, { agent: juno, ...turn });
+    expect(move.ok && move.events.at(-1)).toEqual({
+      type: "plan.work.unbacked",
+      payload: { agentId: "agt_juno", workspaceId: "wsp_room", named: ["agt_yuna"], ...turn },
+    });
+    expect(
+      foldWorkLedger(move.ok ? move.events : [], room.ledger).reached.has(partyKey(juno)),
+    ).toBe(false);
+  });
+
+  it("adds nothing when its move called nobody", () => {
+    const room = new Room();
+    const move = { ok: true as const, itemId: "", events: [] };
+    expect(withHeldEnd(move, room.ledger, { agent: juno, ...turn })).toBe(move);
   });
 });

@@ -9,6 +9,7 @@ import {
   ownerStopped,
   sameParty,
   turnNames,
+  withHeldEnd,
   withTurnNames,
   type WorkAgent,
   type WorkLanded,
@@ -37,16 +38,19 @@ export interface TurnEndInput {
   readonly providerSessionDigest: string | null;
   /** When the turn started, when this process saw it start; earlier changes back none of its names. */
   readonly since: string | null;
-  /** The names were judged when the end arrived, while its command still ran. */
-  readonly namesJudged: boolean;
+  readonly part: TurnEndPart;
 }
 
-type NamesInput = Pick<
-  TurnEndInput,
-  "agent" | "turn" | "text" | "team" | "providerSessionDigest" | "since"
->;
+/**
+ * Which part of a turn's end is saved. `whole`: the end and its names. `names`: only the names, on
+ * the records as the end would leave them now, for an end held while its command or subagent runs.
+ * `held`: that end later, without names; what its own move calls leaves the kept names.
+ */
+export type TurnEndPart = "whole" | "names" | "held";
 
-function namedIn(input: NamesInput): NamedInTurn {
+const NAME_EVENTS: ReadonlySet<string> = new Set(["plan.work.backed", "plan.work.unbacked"]);
+
+function namedIn(input: TurnEndInput): NamedInTurn {
   return {
     agent: input.agent,
     named: input.text === null ? [] : mentionedAgents(input.text, input.team),
@@ -54,15 +58,6 @@ function namedIn(input: NamesInput): NamedInTurn {
     providerSessionDigest: input.providerSessionDigest,
     since: input.since,
   };
-}
-
-/** The names of a turn's last words alone, for an end whose judgment waits. */
-function turnNamesMove(ledger: WorkLedger, input: NamesInput): WorkMove {
-  return withTurnNames(
-    { ok: true, itemId: input.agent.workspaceId, events: [] },
-    ledger,
-    namedIn(input),
-  );
 }
 
 function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
@@ -81,7 +76,11 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
       : ending.kind === "stopped"
         ? ownerStopped(ledger, agent)
         : nothing;
-  return input.namesJudged ? judged : withTurnNames(judged, ledger, namedIn(input));
+  const named = namedIn(input);
+  if (input.part === "held") return withHeldEnd(judged, ledger, named);
+  const whole = withTurnNames(judged, ledger, named);
+  if (input.part === "whole" || !whole.ok) return whole;
+  return { ...whole, events: whole.events.filter(({ type }) => NAME_EVENTS.has(type)) };
 }
 
 /** Whether the turn's agent gave the result of the work the turn was for. */
@@ -119,28 +118,16 @@ function mention(ports: TurnEndPorts, sessionId: string, saved: WorkMove): void 
   if (backed !== null) ports.mentioned(sessionId, backed);
 }
 
-/** Saves the names of an end whose judgment waits for its command or subagent. */
-export async function saveTurnNames(
-  ports: TurnEndPorts,
-  { root, sessionId, agent, team, turn }: TurnAt,
-  text: string | null,
-): Promise<void> {
-  const providerSessionDigest = await ports.sessionDigest(sessionId);
-  const saved = await ports.move(root, (ledger) =>
-    turnNamesMove(ledger, { agent, turn, text, team, providerSessionDigest, since: sinceOf(turn) }),
-  );
-  mention(ports, sessionId, saved);
-}
-
-/** Judges and saves a turn's end, with its names unless they were saved when it arrived. */
+/** Judges a turn's end and saves the part of it that is due. */
 export async function saveTurnEnd(
   ports: TurnEndPorts,
   { root, sessionId, agent, team, turn }: TurnAt,
   { end, text }: { readonly end: WorkTurnEnding; readonly text: string | null },
-  namesJudged: boolean,
+  part: TurnEndPart,
 ): Promise<void> {
   const changedFiles = turn !== null && (await ports.changedFiles(sessionId, turn.startedMs));
   const gave =
+    part !== "names" &&
     turn !== null &&
     end.kind === "normal" &&
     text !== null &&
@@ -159,9 +146,10 @@ export async function saveTurnEnd(
       team,
       providerSessionDigest,
       since: sinceOf(turn),
-      namesJudged,
+      part,
     }),
   );
-  mention(ports, sessionId, saved);
+  // A held end's line went out when it arrived; the ADE takes one line for each message.
+  if (part !== "held") mention(ports, sessionId, saved);
   if (gave) ports.note(root, agent, turn.itemId, text);
 }

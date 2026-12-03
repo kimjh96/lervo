@@ -150,6 +150,34 @@ export function withTurnNames(move: WorkMove, ledger: WorkLedger, input: NamedIn
 }
 
 /**
+ * A held end judged after its names were saved when it arrived (pli_5258517c). Its own move may call
+ * an agent, such as one step up after a second turn that brought nothing: that agent leaves the
+ * names kept as calling nobody, since it was called after all. What the end reached is cleared,
+ * since the turn's names were judged already and a later turn's must not count it.
+ */
+export function withHeldEnd(
+  move: WorkMove,
+  ledger: WorkLedger,
+  input: Omit<NamedInTurn, "named" | "since">,
+): WorkMove {
+  if (!move.ok) return move;
+  const { agent } = input;
+  const key = partyKey(agent);
+  const reached = foldWorkLedger(move.events, ledger).reached.get(key);
+  if (reached === undefined) return move;
+  const called = new Set(reached.map(({ agentId }) => agentId));
+  const named = (ledger.unbacked.get(key) ?? []).filter((agentId) => !called.has(agentId));
+  const payload = {
+    agentId: agent.agentId,
+    workspaceId: agent.workspaceId,
+    named,
+    itemId: input.itemId,
+    providerSessionDigest: input.providerSessionDigest,
+  };
+  return { ...move, events: [...move.events, { type: "plan.work.unbacked", payload }] };
+}
+
+/**
  * What a saved turn's end says of its names: the backed ones with their records, or null when the
  * turn named no other agent, or its names were not judged.
  */
