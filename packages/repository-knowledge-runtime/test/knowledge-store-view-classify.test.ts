@@ -61,6 +61,12 @@ describe("convergence harvest classification", () => {
     expect(
       knowledgeStoreViewDisposition(".lervo/knowledge/instruction-bridges/b.json", null),
     ).toEqual({ to: "proposal" });
+    // Any other staying file is a person's to review, never a proposal an agent applies.
+    for (const path of [".lervo/knowledge/policy.yaml", ".lervo/generated/terminal-hooks/hook.sh"])
+      expect(knowledgeStoreViewDisposition(path, null)).toEqual({
+        to: "skip",
+        reason: "knowledge_store_view_stays_effect",
+      });
     expect(knowledgeStoreViewDisposition(".lervo/knowledge/bundles/x.json", null)).toEqual({
       to: "skip",
       reason: "knowledge_store_view_path_unknown",

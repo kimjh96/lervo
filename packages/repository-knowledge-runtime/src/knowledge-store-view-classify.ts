@@ -11,6 +11,11 @@ import {
 export type KnowledgeStoreViewSkipReason =
   /** An owner rule or learned skill: only its own writer changes it, never harvest. */
   | "knowledge_store_view_rule_effect"
+  /**
+   * A Lervo-managed file that stays in the repository and is no layout or bridge record, such as
+   * a role or the terminal hook launcher: a person reviews it in the repository.
+   */
+  | "knowledge_store_view_stays_effect"
   /** A `.lervo/` path the inventory does not name. */
   | "knowledge_store_view_path_unknown"
   /** An item over the store's 64 KiB bound. */
@@ -24,6 +29,12 @@ export type KnowledgeStoreViewDisposition =
   | { to: "item"; kind: KnowledgeItemKind; itemId: string }
   | { to: "proposal" }
   | { to: "skip"; reason: KnowledgeStoreViewSkipReason };
+
+/** The staying files Lervo's own layout moves and bridge updates write (pli_125217f2). */
+const PROPOSED_STAYING = [
+  ".lervo/knowledge/document-layout.yaml",
+  ".lervo/knowledge/instruction-bridges/",
+];
 
 const RULE_AND_SKILL_ROOTS = [
   `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`,
@@ -56,10 +67,11 @@ export function knowledgeStoreViewDisposition(
     return ownership === "lervo_generated" ? item(decision.kind) : { to: "proposal" };
   if (decision?.decision === "unlisted")
     return { to: "skip", reason: "knowledge_store_view_path_unknown" };
-  // A Lervo-managed file that stays in the repository, such as the layout record or a bridge, and
-  // a generated file outside every root: Lervo's own layout moves, bootstraps, and bridge updates
-  // write these, and under store authority each lands only once its proposal is applied
-  // (pli_125217f2).
+  if (decision?.decision === "stays" && !PROPOSED_STAYING.some((root) => path.startsWith(root)))
+    return { to: "skip", reason: "knowledge_store_view_stays_effect" };
+  // The layout record, a bridge record, and a generated file outside every root: Lervo's own layout
+  // moves, bootstraps, and bridge updates write these, and under store authority each lands only
+  // once its proposal is applied (pli_125217f2).
   return { to: "proposal" };
 }
 
