@@ -196,6 +196,15 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     );
   });
 
+  it("gives an agent's session its room again after compaction, so its persona holds", async () => {
+    const root = await agentRepository();
+    await launchSession(hookSession);
+    servedBy(other);
+    await sessionStart(root, "compact");
+    // The room block, which carries the agent's persona (pli_39b90759), is sent again.
+    expect(roomBlock).toHaveBeenCalledWith(hookSession);
+  });
+
   it("gives the owner's own terminal no memory, even served by the agent's server", async () => {
     const root = await agentRepository();
     // The hooks' session has no launch record; the server's environment names the agent.
