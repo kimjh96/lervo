@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fdeba445ad8c94e6c7f72261"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Name `lervo agent memory show` and `recall` in the conversation's quiet lines."

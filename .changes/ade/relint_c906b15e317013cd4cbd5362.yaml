@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c906b15e317013cd4cbd5362"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The working line names the lead with its state while work in the background shows beside it, as it names several agents at work"

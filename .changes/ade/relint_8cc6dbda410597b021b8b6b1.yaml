@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8cc6dbda410597b021b8b6b1"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The dot before background work on the working line keeps the same space on both sides and no longer touches the words before it"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_306a28aedaf0daf595187373"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A message to an agent is no longer lost when Lervo does not answer for it: it waits with the agent's later messages and goes out when Lervo answers again"

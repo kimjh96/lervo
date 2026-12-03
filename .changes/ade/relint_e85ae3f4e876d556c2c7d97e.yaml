@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e85ae3f4e876d556c2c7d97e"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Hide the core's work_mentions line, which carries the backed names of an agent's message, and keep a turn's summary on the last item that shows."

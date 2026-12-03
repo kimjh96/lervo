@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a45e3455abc96ad7fc86a696"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Show the Stop gate's lines for a conversation's lead, and name lervo agent commitment add, done, wait, and hand in the conversation's quiet lines."

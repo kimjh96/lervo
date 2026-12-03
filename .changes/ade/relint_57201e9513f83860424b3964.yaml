@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_57201e9513f83860424b3964"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Jump to latest appears where it rests with its glass and whole shadow, scaling from its bottom edge, instead of rising from below"

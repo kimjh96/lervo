@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_decd4a27a8fe5882a7e98950"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Conversations show a stopped agent loop, the messages held for it, and its resume, instead of a budget pause."

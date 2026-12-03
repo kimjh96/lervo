@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a5641b93fd189354768a9ebf"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Menus, the working line's lists, and Jump to latest cast a close, soft menu shadow instead of the window's, and the @ suggestions show one list without headings, with Joins when mentioned first"
