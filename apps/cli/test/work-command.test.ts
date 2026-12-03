@@ -3,7 +3,11 @@ import { rm, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import {
+  openKnowledgeStoreStorage,
+  openProjectStorage,
+  type ProjectStorage,
+} from "@lervo/project-storage";
 import {
   ownerStopped,
   ownerWrote,
@@ -12,10 +16,17 @@ import {
   type WorkAgent,
   type WorkRecord,
 } from "@lervo/repository-knowledge";
-import { moveWork, readWorkLedger, recordWorkCalled } from "@lervo/repository-knowledge-runtime";
+import {
+  capturePlanItem,
+  moveWork,
+  readAgentMemory,
+  readWorkLedger,
+  recordWorkCalled,
+} from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
+import { runPlanCommand } from "../src/plan-command.js";
 import { callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
 import {
@@ -303,6 +314,62 @@ describe("lervo work (ADR-0700)", () => {
       code: 0,
       record: { state: "done" },
     });
+    // ADR-0701: the worker's result is its memory; the reviewer's approval of it is none of its own.
+    const memory = await openKnowledgeStoreStorage(at.root);
+    try {
+      expect((await readAgentMemory(memory, at.juno)).entries.map(({ entry }) => entry)).toEqual([
+        expect.objectContaining({
+          kind: "result",
+          subject: `plan/${own.record!.itemId.slice(4)}`,
+          source: expect.objectContaining({ evidence: [{ kind: "commit", sha: made }] }),
+        }),
+      ]);
+      expect((await readAgentMemory(memory, at.orin)).entries).toEqual([]);
+    } finally {
+      await memory.close();
+    }
+  });
+
+  it("keeps a plan close in an agent's session as that agent's decision, and none outside one", async () => {
+    const at = await setup();
+    const add = (title: string) =>
+      at.store(
+        (storage) =>
+          capturePlanItem(storage, {
+            title,
+            parentId: null,
+            kind: "plan",
+            source: {
+              origin: "agent_command",
+              provider: null,
+              sessionDigest: null,
+              transcriptOffset: null,
+            },
+          }).itemId,
+      );
+    const kept = await add("Batch the capture queue");
+    const outside = await add("Show the backlog");
+    const plan = async (environment: NodeJS.ProcessEnv, ...args: string[]) => {
+      const session = io(at.root);
+      expect(await runPlanCommand(args, session.value, environment), session.stderr.join("")).toBe(
+        0,
+      );
+    };
+    await plan(caller(at.juno), "cancel", kept, "--reason", "ADR-0701 removes the queue");
+    await plan({}, "cancel", outside, "--reason", "Not needed");
+    const memory = await openKnowledgeStoreStorage(at.root);
+    try {
+      expect((await readAgentMemory(memory, null)).entries.map(({ entry }) => entry)).toEqual([
+        expect.objectContaining({
+          agentId: at.juno,
+          kind: "decision",
+          subject: `plan/${kept.slice(4)}`,
+          text: 'Cancelled "Batch the capture queue": ADR-0701 removes the queue',
+        }),
+      ]);
+    } finally {
+      await memory.close();
+    }
   });
 
   it("asks whoever asked for the work, and takes the answer", async () => {

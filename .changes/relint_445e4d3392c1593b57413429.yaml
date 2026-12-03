@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_445e4d3392c1593b57413429"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Agent memory comes from work records and plan closes, and no AI reads an agent's turn"

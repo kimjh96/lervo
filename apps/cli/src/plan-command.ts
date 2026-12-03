@@ -17,8 +17,10 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import { lookUpCommandSessionAgent } from "./session-agent.js";
 import type { CliIo } from "./types.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { rememberWork } from "./work-memory.js";
 
 export const planUsage = [
   "  lervo plan list [--all] [--root <path>] [--json]",
@@ -41,7 +43,11 @@ function itemJson(item: PlanItem) {
  * ADR-0563: the agent-facing surface of the plan ledger. Items an agent adds here are kept as a
  * tree by Lervo, never dropped for space, and close as done only with evidence Lervo verifies.
  */
-export async function runPlanCommand(args: string[], io: CliIo): Promise<number> {
+export async function runPlanCommand(
+  args: string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
   let parsed;
   try {
     parsed = parseArgs({
@@ -135,39 +141,74 @@ export async function runPlanCommand(args: string[], io: CliIo): Promise<number>
         ...(values.release ?? []).map((ref) => ({ kind: "release" as const, ref, branch: null })),
         ...(values.event ?? []).map((ref) => ({ kind: "event" as const, ref, branch: null })),
       ];
-      return report(
-        io,
-        json,
-        await closePlanItem(storage, {
-          repositoryRoot,
-          itemId,
-          state: "done",
-          reason: values.reason,
-          evidence,
-        }),
-        "Closed",
-      );
+      const closed = await closePlanItem(storage, {
+        repositoryRoot,
+        itemId,
+        state: "done",
+        reason: values.reason,
+        evidence,
+      });
+      await rememberClose({ storage, repositoryRoot, item: closed, io, environment });
+      return report(io, json, closed, "Closed");
     }
     if (action === "supersede" && values.by === undefined)
       throw new Error("plan supersede takes --by <item-id>.");
-    return report(
-      io,
-      json,
-      await closePlanItem(storage, {
-        repositoryRoot,
-        itemId,
-        state: action === "cancel" ? "cancelled" : "superseded",
-        reason: values.reason,
-        supersededBy: values.by ?? null,
-      }),
-      "Closed",
-    );
+    const closed = await closePlanItem(storage, {
+      repositoryRoot,
+      itemId,
+      state: action === "cancel" ? "cancelled" : "superseded",
+      reason: values.reason,
+      supersededBy: values.by ?? null,
+    });
+    await rememberClose({ storage, repositoryRoot, item: closed, io, environment });
+    return report(io, json, closed, "Closed");
   } catch (error) {
     writeCommandError(io, error, { json });
     return 1;
   } finally {
     await storage.close();
   }
+}
+
+/**
+ * ADR-0701 decisions 2 and 3: a close in an agent's session is that agent's memory, a result when
+ * done and a decision with its reason otherwise. A close outside an agent's session names no one,
+ * so it writes nothing; a work record's own close never comes here.
+ */
+async function rememberClose(input: {
+  storage: Parameters<typeof rememberWork>[0]["storage"];
+  repositoryRoot: string;
+  item: PlanItem;
+  io: CliIo;
+  environment: NodeJS.ProcessEnv;
+}): Promise<void> {
+  const { item } = input;
+  const { closed } = item;
+  if (
+    closed === null ||
+    (item.state !== "done" && item.state !== "cancelled" && item.state !== "superseded")
+  )
+    return;
+  // The evidence as the close recorded it, which Lervo resolved and verified.
+  const refs = (kind: "commit" | "release") =>
+    closed.evidence.flatMap((evidence) => (evidence.kind === kind ? [evidence.ref] : []));
+  const lookup = await lookUpCommandSessionAgent(input.environment).catch(() => null);
+  if (lookup?.status !== "agent") return;
+  await rememberWork({
+    storage: input.storage,
+    repositoryRoot: input.repositoryRoot,
+    change: {
+      kind: "plan_closed",
+      closer: { agentId: lookup.agent.agentId, workspaceId: lookup.agent.conversationId },
+      item: { itemId: item.itemId, title: item.title },
+      state: item.state,
+      reason: closed.reason,
+      commits: refs("commit"),
+      tags: refs("release"),
+    },
+    io: input.io,
+    now: new Date(closed.closedAt),
+  });
 }
 
 function report(io: CliIo, json: boolean, item: PlanItem, verb: string): number {

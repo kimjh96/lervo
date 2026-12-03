@@ -67,7 +67,7 @@ async function repository(activate = true): Promise<{ root: string; head: string
 
 async function plan(root: string, ...args: string[]) {
   const output = io(root);
-  const code = await runPlanCommand([...args, "--json"], output.value);
+  const code = await runPlanCommand([...args, "--json"], output.value, {});
   return { code, value: JSON.parse(output.stdout.join("")) };
 }
 
