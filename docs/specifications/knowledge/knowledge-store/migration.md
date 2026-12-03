@@ -7,7 +7,7 @@ This page defines how each registered repository moves to [the knowledge store](
 
 ## Inventory
 
-Every tracked `.lervo/**` root found in lervo, axli, and argo on 2026-11-30, plus `docs/knowledge/`, has one decision. The plan phase fails on a tracked root missing from this table instead of guessing.
+Every tracked `.lervo/**` root found in lervo, axli, and argo on 2026-11-30, and in flemo, shiflo, and plen on 2026-12-04, plus `docs/knowledge/`, has one decision. The plan phase fails on a tracked root missing from this table instead of guessing.
 
 | Root                                                                    | Decision                            | Reason                                                                                                                                                                                      |
 | ----------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,6 +30,9 @@ Every tracked `.lervo/**` root found in lervo, axli, and argo on 2026-11-30, plu
 | `.lervo/search-retrieval-plan-bundles/`                                 | Stays                               | Reviewed search plans an operator activates                                                                                                                                                 |
 | `.lervo/deliberations/`, `.lervo/research/`                             | Stays                               | Reviewed deliberation and research policy                                                                                                                                                   |
 | `.lervo/documents/`                                                     | Stays where present                 | The ownership registry of repository bytes (`user`, `managed_blocks`, `lervo_generated`) that invariant 5 and `format-ownership.mjs` depend on; untracked in lervo today                    |
+| `.lervo/capabilities/`, `.lervo/capabilities.lock`                      | Stays                               | Capability packages and their lock, skill definitions kept in the repository under invariant 4                                                                                              |
+| `.lervo/knowledge/convergence-asset-dispositions.json`                  | Stays                               | The reviewed asset disposition sidecar whose exact bytes a convergence delegation binds by hash                                                                                             |
+| `.lervo/knowledge/convergence-delegation.json`                          | Stays                               | The convergence delegation, host-local by design; Lervo's own commit untracks it where an older release tracked it                                                                          |
 
 ### Learned skills
 
