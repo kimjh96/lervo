@@ -330,20 +330,22 @@ it("tells the owner where Lervo scoped a rule, with its undo", async () => {
           trackedPaths: ["apps/chat/src/reply.ts", "apps/cli/src/bin.ts"],
           head: "0".repeat(40),
         }),
-        ask: () => async ({ stage }) =>
-          stage === "check"
-            ? { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } }
-            : {
-                status: "answered",
-                value: {
-                  schemaVersion: 1,
-                  reach: "narrower",
-                  paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
-                  actions: [],
-                  documents: [],
-                  confidence: "high",
+        ask:
+          () =>
+          async ({ stage }) =>
+            stage === "check"
+              ? { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } }
+              : {
+                  status: "answered",
+                  value: {
+                    schemaVersion: 1,
+                    reach: "narrower",
+                    paths: [{ glob: "apps/chat/**", quote: "Reply in two sentences." }],
+                    actions: [],
+                    documents: [],
+                    confidence: "high",
+                  },
                 },
-              },
       },
     );
   } finally {
