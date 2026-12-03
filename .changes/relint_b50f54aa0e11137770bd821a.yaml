@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b50f54aa0e11137770bd821a"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "The core answers work.read, which tells the ADE what work a backed @Name in an agent's message went with and how that work stands now"

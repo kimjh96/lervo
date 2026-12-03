@@ -1,0 +1,139 @@
+/* A backed name: today's mention pill, pressable. Its fill deepens from 14% to 24% under the
+   pointer and while its popover is open (Mira's mockup, pli_9c40afe0). */
+.backed {
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-link);
+  font-weight: var(--font-weight-medium);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  box-decoration-break: clone;
+  cursor: pointer;
+  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.backed:hover,
+.backed[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
+
+.backed:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Where the popover hangs, under the name, left edges aligned; the window's body draws it. */
+.place {
+  position: fixed;
+  --overlay-origin: top left;
+}
+
+/* Glass and the menu shadow from the first frame, rising from 0.98 at its top edge (ADE motion,
+   principle 13). */
+.popover,
+.small {
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-window);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-floating);
+  box-shadow: var(--shadow-menu);
+  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.popover {
+  width: var(--layout-popover-width);
+  padding: var(--space-12) var(--space-14);
+}
+
+.small {
+  max-width: var(--layout-popover-width);
+  padding: var(--space-8) var(--space-12);
+}
+
+/* Its words fade in on their own, so the glass keeps its blur. */
+.popover > *,
+.small > * {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.route {
+  display: flex;
+  gap: var(--space-6);
+  align-items: center;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.party {
+  display: inline-flex;
+  gap: var(--space-6);
+  align-items: center;
+  min-width: 0;
+}
+
+.partyName {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.arrow {
+  color: var(--color-text-tertiary);
+}
+
+.kind,
+.caption,
+.label {
+  margin: var(--space-8) 0 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+
+.caption {
+  margin: 0;
+}
+
+.label {
+  margin-block-start: var(--space-10);
+}
+
+.title {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-primary);
+  font-size: var(--type-list-size);
+  line-height: var(--type-list-line-height);
+  overflow-wrap: anywhere;
+}
+
+.when {
+  margin: 0;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  display: flex;
+  gap: var(--space-8);
+  justify-content: space-between;
+  margin: var(--space-10) 0 0;
+  padding-block-start: var(--space-8);
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-text-tertiary);
+}
+
+.commit {
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popover > *,
+  .small > * {
+    animation: none;
+  }
+}
