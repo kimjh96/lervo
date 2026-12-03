@@ -53,7 +53,10 @@ export async function routeOwnerInstructionToAgent(input: {
     input.capture.messageId === undefined
   )
     return null;
-  const messages = ownerMessages(input.capture);
+  // Only words delivered to this same agent can be its instruction; another agent's are not.
+  const messages = ownerMessages(input.capture).filter(
+    (message) => message.addressedAgentId === agentId,
+  );
   // The text kept on the agent is the owner's own: every quoted sentence is in a message they sent.
   if (!instruction.ownerWords.every((words) => messages.some((m) => saidIn(m.ownerTurn, words))))
     return null;
@@ -78,6 +81,7 @@ export async function routeOwnerInstructionToAgent(input: {
         ownerText: messages.map((message) => message.ownerTurn).join("\n\n"),
         precedingAgentTurn: input.capture.precedingAgentTurn,
         instruction,
+        agent: { agentId, displayName: agent.displayName, roleId: agent.roleId },
       }),
   });
   if (call.status === "deferred") return { deferred: call.reason };

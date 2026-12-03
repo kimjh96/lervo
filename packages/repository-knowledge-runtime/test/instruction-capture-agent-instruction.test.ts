@@ -4,13 +4,16 @@ import { resolve } from "node:path";
 
 import { listAgents, registerAgent } from "@lervo/agent-workforce";
 import { applyInitPlan, createInitPlan, readEffectNotices } from "@lervo/project";
-import type {
-  DurableInstructionCatalogInspection,
-  InstructionCaptureAssessment,
+import {
+  EMPTY_WORK_LEDGER,
+  type DurableInstructionCatalogInspection,
+  type InstructionCaptureAssessment,
+  type WorkRecord,
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { routeOwnerInstructionToAgent } from "../src/instruction-capture-agent-instruction.js";
+import { groupOwnerRecordExchanges } from "../src/instruction-capture-exchange.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import type { QueuedInstructionCapture } from "../src/instruction-capture-queue.js";
 
@@ -72,10 +75,10 @@ async function setup() {
       reasonIds: [],
       agentInstruction: { kind: "habit", ownerWords },
     }) as InstructionCaptureAssessment;
-  const route = (words: string[], overrides: Partial<QueuedInstructionCapture> = {}) =>
+  const route = (words: string[], target: QueuedInstructionCapture = capture) =>
     routeOwnerInstructionToAgent({
       context: { storage: { paths: { repositoryRoot: root } } } as never,
-      capture: { ...capture, ...overrides },
+      capture: target,
       assessment: assessment(words),
       catalog,
       now,
@@ -83,7 +86,7 @@ async function setup() {
   const instructions = async () =>
     (await listAgents(root, { readOnly: true })).find((a) => a.agentId === agent.agentId)
       ?.instructions ?? [];
-  return { root, agent, route, instructions };
+  return { root, agent, capture, route, instructions };
 }
 
 describe("an owner's instruction for one agent (pli_e80445c3)", () => {
@@ -109,12 +112,54 @@ describe("an owner's instruction for one agent (pli_e80445c3)", () => {
     const f = await setup();
     check("agree");
     expect(await f.route(["너는 항상 합니다체로 말해."])).toBeNull();
-    expect(
-      await f.route(["너는 항상 해요체로 짧게 말해."], { addressedAgentId: undefined }),
-    ).toBeNull();
+    const { addressedAgentId: _addressed, ...unaddressed } = f.capture;
+    expect(await f.route(["너는 항상 해요체로 짧게 말해."], unaddressed)).toBeNull();
     expect(governed).not.toHaveBeenCalled();
     check("disagree");
     expect(await f.route(["너는 항상 해요체로 짧게 말해."])).toBeNull();
+    expect(await f.instructions()).toEqual([]);
+  });
+});
+
+describe("which agent an instruction is for (Bora on #1065)", () => {
+  it("names the agent the message reached to the check, which judges whose words they are", async () => {
+    const f = await setup();
+    check("agree");
+    await f.route(["너는 항상 해요체로 짧게 말해."]);
+    const call = governed.mock.calls[0]![0] as { request: () => Promise<unknown> };
+    expect(await call.request()).toMatchObject({
+      addressedAgent: {
+        agentId: f.agent.agentId,
+        displayName: f.agent.displayName,
+        roleId: "developer",
+      },
+    });
+  });
+
+  it("never takes a sentence from a message that reached another agent", async () => {
+    const f = await setup();
+    check("agree");
+    const other = await registerAgent({ repositoryRoot: f.root, roleId: "developer" });
+    const record = `pli_${"7".repeat(24)}`;
+    const earlier = {
+      ...f.capture,
+      captureId: `kcap_${"8".repeat(24)}`,
+      ownerTurn: "Juno는 앞으로 차분하게 말해요.",
+      addressedAgentId: other.agentId,
+      messageId: `msg_${"9".repeat(24)}`,
+      saidAt: "2026-12-04T02:59:00.000Z",
+    } as QueuedInstructionCapture;
+    const ledger = {
+      ...EMPTY_WORK_LEDGER,
+      records: new Map([[record, { itemId: record, state: "done" } as unknown as WorkRecord]]),
+      messages: new Map([
+        [`pli_${"9".repeat(24)}`, { itemId: record, revision: 1 }],
+        [`pli_${"3".repeat(24)}`, { itemId: record, revision: 1 }],
+      ]),
+    };
+    const [last] = groupOwnerRecordExchanges(ledger, [earlier, f.capture], now).queue;
+    expect(last?.captureId).toBe(f.capture.captureId);
+    expect(await f.route(["Juno는 앞으로 차분하게 말해요."], last!)).toBeNull();
     expect(await f.instructions()).toEqual([]);
   });
 });
