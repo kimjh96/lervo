@@ -1,5 +1,5 @@
 import { workCircle } from "./work-record-circle.js";
-import { unapprovedBy } from "./work-record-approval.js";
+import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { parentOfNewWork } from "./work-record-parent.js";
 import {
   callWaiting,
@@ -201,6 +201,8 @@ export function finishWork(
     readonly turnItemId: string | null;
     readonly result: WorkResult;
     readonly now: string;
+    /** What the merge commits of this result and the results under it landed, as Git says. */
+    readonly landed?: WorkLanded;
   },
 ): WorkMove {
   const record = openWork(ledger, input.itemId);
@@ -222,7 +224,7 @@ export function finishWork(
     (item) => item.state === "open" && sameParty(item.with, input.by),
   );
   const unapproved = results.filter(
-    (item) => unapprovedBy(ledger, item, item.result?.commit ?? null).length > 0,
+    (item) => unapprovedBy(ledger, item, item.result?.commit ?? null, input.landed).length > 0,
   );
   // Each waits for its own reviews; none of them is a review of this record.
   if (unapproved.length > 0)
@@ -232,7 +234,11 @@ export function finishWork(
       unapproved.map(({ itemId }) => itemId),
     );
   const closes = record.requester.kind === "owner" || sameParty(record.requester, record.worker);
-  const reviews = closes ? unapprovedBy(ledger, record, input.result.commit) : [];
+  // The result is judged before it is recorded, so it is the next one.
+  const next = (ledger.resultsGiven.get(record.itemId) ?? 0) + 1;
+  const reviews = closes
+    ? unapprovedBy(ledger, record, input.result.commit, input.landed, next)
+    : [];
   if (reviews.length > 0) return refuseWork("work_not_approved", record.itemId, reviews);
   const draft = new WorkDraft(ledger, input.by);
   for (const { itemId } of results) draft.change(itemId, "closed", { state: "done" });

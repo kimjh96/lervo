@@ -21,7 +21,7 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_not_approved:
     "A review is still open, or its reviewer has not approved exactly this commit.",
   work_result_unapproved:
-    "Work under this one brought a result that its own review has not approved for exactly its commit. Wait for that review, or drop that work.",
+    "Work under this one brought a result that its own review has not approved for its commit, or for a commit its merge landed. Wait for that review, or drop that work.",
   work_worker_gone: "This agent is gone. Assign the work to another agent.",
   work_same_worker: "This agent already has the work.",
   work_parent_not_yours:

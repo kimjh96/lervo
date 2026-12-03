@@ -193,6 +193,14 @@ export interface WorkLedger {
   readonly causedBy: ReadonlyMap<string, WorkParty>;
   /** When each record last changed. */
   readonly changedAt: ReadonlyMap<string, string>;
+  /** How many results each record was given: changes from no result to one, in order. */
+  readonly resultsGiven: ReadonlyMap<string, number>;
+  /**
+   * By review: for each of its verdicts, the number of the reviewed record's result it speaks of,
+   * counted as `resultsGiven` counts: the result present when it was said, or else the next one.
+   * Order, never a clock, says which result a verdict is about.
+   */
+  readonly resultOfVerdict: ReadonlyMap<string, readonly number[]>;
   readonly holds: ReadonlyMap<string, WorkHold>;
   /** The change each of the owner's messages made, so one is recorded once. */
   readonly messages: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
@@ -210,6 +218,8 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   undelivered: new Map(),
   causedBy: new Map(),
   changedAt: new Map(),
+  resultsGiven: new Map(),
+  resultOfVerdict: new Map(),
   holds: new Map(),
   messages: new Map(),
   unbacked: new Map(),
@@ -241,6 +251,8 @@ export function foldWorkLedger(
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
   const changedAt = new Map(base.changedAt);
+  const resultsGiven = new Map(base.resultsGiven);
+  const resultOfVerdict = new Map(base.resultOfVerdict);
   const holds = new Map(base.holds);
   const messages = new Map(base.messages);
   const unbacked = new Map(base.unbacked);
@@ -296,6 +308,16 @@ export function foldWorkLedger(
     records.set(record.itemId, record);
     causedBy.set(record.itemId, event.payload.by);
     changedAt.set(record.itemId, event.payload.occurredAt ?? record.createdAt);
+    if (record.result !== null && (current?.result ?? null) === null)
+      resultsGiven.set(record.itemId, (resultsGiven.get(record.itemId) ?? 0) + 1);
+    if (record.reviews !== null && record.verdicts.length > (current?.verdicts.length ?? 0)) {
+      const seen = resultOfVerdict.get(record.itemId) ?? [];
+      const given = resultsGiven.get(record.reviews) ?? 0;
+      // The result present when it was said, or else the next one.
+      const about = records.get(record.reviews)?.result ? given : given + 1;
+      const added = record.verdicts.slice(seen.length).map(() => about);
+      resultOfVerdict.set(record.itemId, [...seen, ...added]);
+    }
     const { message } = event.payload;
     if (message === undefined) continue;
     messages.set(message.id, { itemId: record.itemId, revision: record.revision });
@@ -307,6 +329,8 @@ export function foldWorkLedger(
     undelivered,
     causedBy,
     changedAt,
+    resultsGiven,
+    resultOfVerdict,
     holds,
     messages,
     unbacked,

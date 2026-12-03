@@ -8,9 +8,11 @@ import {
   shownResults,
   type WorkAgent,
   type WorkCall,
+  type WorkLanded,
   type WorkLedger,
   type WorkMove,
   type WorkParty,
+  type WorkRecord,
 } from "@lervo/repository-knowledge";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
@@ -36,6 +38,8 @@ export interface WorkRoomPorts {
   runs(sessionId: string): boolean;
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
+  /** Of each merge commit among these, the commits it merged in, as the repository's Git says. */
+  landed(root: string, commits: readonly (string | null)[]): Promise<WorkLanded>;
   /** The last message of the session's agent, from its transcript. */
   lastMessage(sessionId: string): Promise<string | null>;
   /**
@@ -61,6 +65,21 @@ export function deliveryIdOf({ itemId, revision }: Pick<WorkCall, "itemId" | "re
 export function callOf(deliveryId: string): Pick<WorkCall, "itemId" | "revision"> | null {
   const match = DELIVERY.exec(deliveryId);
   return match === null ? null : { itemId: `pli_${match[1]!}`, revision: Number(match[2]) };
+}
+
+/** The commits the results among these records name. */
+export const resultCommits = (records: readonly WorkRecord[]): (string | null)[] =>
+  records.map(({ result }) => result?.commit ?? null);
+
+/** What the merge commits of these records' results landed, as the repository's Git says. */
+export async function landedOf(
+  ports: Pick<WorkRoomPorts, "ledger" | "landed">,
+  root: string,
+  itemIds: readonly string[],
+): Promise<WorkLanded> {
+  if (itemIds.length === 0) return new Map();
+  const { records } = await ports.ledger(root);
+  return ports.landed(root, resultCommits(itemIds.flatMap((itemId) => records.get(itemId) ?? [])));
 }
 
 /** Each repository's records. One that cannot be read is reported and stops no other. */
@@ -113,12 +132,12 @@ export class WorkDeliveries {
   /** Every call that may go out now, one for each agent's conversation. */
   async due(): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
-    for await (const [, ledger] of readable(this.ports)) {
+    for await (const [root, ledger] of readable(this.ports)) {
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);
         if (taken.has(key)) continue;
-        const turn = await this.deliveryOf(ledger, call);
+        const turn = await this.deliveryOf(root, ledger, call);
         if (turn === null) continue;
         taken.add(key);
         made.push(turn);
@@ -127,7 +146,11 @@ export class WorkDeliveries {
     return made;
   }
 
-  private async deliveryOf(ledger: WorkLedger, call: WorkCall): Promise<RoomDelivery | null> {
+  private async deliveryOf(
+    root: string,
+    ledger: WorkLedger,
+    call: WorkCall,
+  ): Promise<RoomDelivery | null> {
     const context = await this.ports.contextOf(call.agent.workspaceId);
     if (context === null) return null;
     const { agentId, workspaceId } = call.agent;
@@ -141,6 +164,7 @@ export class WorkDeliveries {
     // The turn that made the call is still writing; its last message goes with it.
     if (causing !== null && !sessions.includes(causing) && this.ports.runs(causing)) return null;
     const record = ledger.records.get(call.itemId)!;
+    const shown = shownResults(ledger, record);
     return {
       deliveryId: deliveryIdOf(call),
       workspaceId,
@@ -149,7 +173,8 @@ export class WorkDeliveries {
       text: workCallText({
         ledger,
         record,
-        shown: shownResults(ledger, record),
+        shown,
+        landed: await this.ports.landed(root, resultCommits([record, ...shown])),
         message: await this.messageOf(by, causing, call, opening),
         nameOf: (party) => nameOf(context, party),
       }),

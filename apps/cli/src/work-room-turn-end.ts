@@ -9,6 +9,7 @@ import {
   sameParty,
   withTurnNames,
   type WorkAgent,
+  type WorkLanded,
   type WorkLedger,
   type WorkMove,
   type WorkTurnEnd,
@@ -24,6 +25,8 @@ export interface TurnEndInput {
   readonly turn: Pick<WorkTurnEnd, "itemId" | "shown"> | null;
   readonly ending: WorkTurnEnding;
   readonly changedFiles: boolean;
+  /** What the merge commits of the results the turn was shown landed. */
+  readonly landed: WorkLanded;
   /** The turn's last words; only the agents they name are kept, never the words. */
   readonly text: string | null;
   readonly team: readonly Pick<TeamAgent, "agentId" | "displayName">[];
@@ -41,6 +44,7 @@ export function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
           shown: turn.shown,
           ending,
           changedFiles: input.changedFiles,
+          landed: input.landed,
         })
       : ending.kind === "stopped"
         ? ownerStopped(ledger, agent)

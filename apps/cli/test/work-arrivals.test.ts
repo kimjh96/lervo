@@ -100,6 +100,7 @@ class Host {
       mentioned: () => undefined,
       runs: () => false,
       changedFiles: async () => false,
+      landed: async () => new Map(),
       lastMessage: async () => null,
       newItemId,
       sessionDigest: async (sessionId) => `sha256:${sessionId}`,

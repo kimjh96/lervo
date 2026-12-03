@@ -1,5 +1,7 @@
 // What Git says of a commit an agent names to `lervo work` (ADR-0700). The rules trust the commit
 // they are given, so a made-up or repeated one must never reach them as something new.
+import type { WorkLanded } from "@lervo/repository-knowledge";
+
 import { runGit } from "./workspace-base-git.js";
 
 /** The most entries of a worktree's own `HEAD` reflog one look reads, newest first. */
@@ -14,6 +16,25 @@ export async function commitNamed(root: string, name: string): Promise<string | 
     () => "",
   );
   return COMMIT.test(found) ? found : null;
+}
+
+/**
+ * Of each merge commit among `commits`, the commits it merged in: its parents after the first. An
+ * approval of one of them approves the merge that landed it (pli_a5c467f2). A commit Git cannot
+ * read lands nothing, so the rules stay as strict as without it.
+ */
+export async function landedBy(
+  root: string,
+  commits: readonly (string | null)[],
+): Promise<WorkLanded> {
+  const landed = new Map<string, readonly string[]>();
+  for (const commit of new Set(commits)) {
+    if (commit === null || !COMMIT.test(commit)) continue;
+    const line = await runGit(root, ["rev-list", "--parents", "-n", "1", commit]).catch(() => "");
+    const [named, , ...merged] = line.trim().split(/\s+/u);
+    if (named === commit && merged.length > 0) landed.set(commit, merged);
+  }
+  return landed;
 }
 
 /** One state of one file: its path, and the content it had, or that it was absent. */

@@ -1,7 +1,14 @@
 // The text of a turn a work record starts (ADR-0700): what the other agent wrote, then the record
 // as it is now. The record comes from the ledger at the moment the turn is made, so a message that
 // waited never hides that the work has moved on since.
-import type { WorkLedger, WorkParty, WorkRecord } from "@lervo/repository-knowledge";
+import {
+  approvalsBeside,
+  unapprovedBy,
+  type WorkLanded,
+  type WorkLedger,
+  type WorkParty,
+  type WorkRecord,
+} from "@lervo/repository-knowledge";
 
 const MARK = "[Lervo room]";
 
@@ -15,11 +22,31 @@ export interface WorkCallMessage {
 
 export type NameOf = (party: WorkParty) => string;
 
-function result(record: WorkRecord, nameOf: NameOf): string {
+/**
+ * One result, with each approval that does not name its commit: whether it counts, and what still
+ * holds the result. So what the turn's end takes, or leaves open, is never silent (pli_a5c467f2).
+ */
+function result(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  landed: WorkLanded,
+  nameOf: NameOf,
+): string {
   const { verdict, commit } = record.result!;
   const said =
     verdict === "problem" ? "found a problem" : verdict === "approve" ? "approves" : "is done";
-  return `- ${record.itemId} "${record.title}": ${nameOf(record.worker)} ${said}${commit === null ? "" : ` (${commit})`}`;
+  const reviews = approvalsBeside(ledger, record, landed).map(({ by, commit: approved, counts }) =>
+    approved === null
+      ? `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`
+      : `${nameOf(by)} approved ${approved}${counts ? ", which it lands" : ""}`,
+  );
+  const held = unapprovedBy(ledger, record, commit, landed);
+  if (held.length > 0)
+    reviews.push(
+      `it does not close until ${held.length === 1 ? "review" : "reviews"} ${held.join(", ")} ${held.length === 1 ? "approves" : "approve"} this commit`,
+    );
+  const line = `- ${record.itemId} "${record.title}": ${nameOf(record.worker)} ${said}${commit === null ? "" : ` (${commit})`}`;
+  return reviews.length === 0 ? line : `${line}; ${reviews.join("; ")}`;
 }
 
 /** Why the record calls now, in one line for the agent that reads it. */
@@ -49,10 +76,12 @@ export function workCallText(input: {
   readonly ledger: WorkLedger;
   readonly record: WorkRecord;
   readonly shown: readonly WorkRecord[];
+  /** What the merge commits of the shown results landed. */
+  readonly landed: WorkLanded;
   readonly message: WorkCallMessage;
   readonly nameOf: NameOf;
 }): string {
-  const { record, shown, message, nameOf } = input;
+  const { ledger, record, shown, landed, message, nameOf } = input;
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
   const lines = [
     `${MARK} From ${from.name} (${from.role}):\n${message.text.trim()}`,
@@ -63,7 +92,9 @@ export function workCallText(input: {
     ].join("\n"),
   ];
   if (shown.length > 0)
-    lines.push(`${MARK} Results:\n${shown.map((item) => result(item, nameOf)).join("\n")}`);
+    lines.push(
+      `${MARK} Results:\n${shown.map((item) => result(ledger, item, landed, nameOf)).join("\n")}`,
+    );
   // Its own last line, as a transcript reads it back.
   if (message.source !== undefined) lines.push(`${MARK} Sent from conversation ${message.source}.`);
   return lines.join("\n\n");

@@ -11,7 +11,7 @@ import {
   type WorkParty,
 } from "./work-record.js";
 import { openReviews, shownResults } from "./work-record-shown.js";
-import { unapprovedBy } from "./work-record-approval.js";
+import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
 /** ADR-0700: what the owner's message, a turn's end, and a party that is gone do to records. */
@@ -31,6 +31,8 @@ export interface WorkTurnEnd {
   readonly ending: WorkTurnEnding;
   /** The agent made a commit of its own that changes files, not a merge. */
   readonly changedFiles: boolean;
+  /** What the merge commits of the results it was shown landed, as Git says. */
+  readonly landed?: WorkLanded;
 }
 
 /**
@@ -199,7 +201,7 @@ function accept(draft: WorkDraft, end: WorkTurnEnd): void {
     if (!sameParty(item.with, end.agent)) continue;
     // Its requester would not have it, so silence of whoever it went up to does not accept it.
     if (item.sentBack !== null && !sameParty(item.with, item.requester)) continue;
-    if (unapprovedBy(draft.ledger, item, item.result.commit).length > 0) continue;
+    if (unapprovedBy(draft.ledger, item, item.result.commit, end.landed).length > 0) continue;
     callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), end);
   }
 }
