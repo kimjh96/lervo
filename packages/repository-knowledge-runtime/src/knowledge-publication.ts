@@ -126,7 +126,7 @@ export async function publishKnowledgeOutputs(input: {
   );
   // ADR-0704: the local base follows the remote base before anything is read from it.
   const localBase = await alignAndRecordLocalBase(root, settings, previous, {
-    carried: { published, excluded: withheld, publicationOpen: publicationOpen(previous) },
+    carried: { published, excluded: superseded, publicationOpen: publicationOpen(previous) },
     at: now().toISOString(),
   });
   const scope = await loadKnowledgePublicationScope(root, settings, now());
@@ -264,9 +264,8 @@ function publicationOpen(state: KnowledgePublicationState | null): boolean {
 /**
  * The commits a cycle must not publish again: superseded ones, including those a replica brought
  * back from another host, which leave this branch first; `withheld`, which adds the commits of
- * pull requests a person declined; and published ones. ADR-0704: withheld commits leave the local
- * base when it moves, so a decline, recorded by commit id, is never lost to a replay's new ids.
- * ADR-0603: GitHub says what is published; the cache and the legacy local ledger only spare a
+ * pull requests a person declined, which stay on the branch, unpublished, because the checkout may
+ * need the effects they carry; and published ones. ADR-0603: GitHub says what is published; the cache and the legacy local ledger only spare a
  * cycle that has nothing to ask it, and the next cycle that asks rebuilds them.
  */
 async function carriedCommits(

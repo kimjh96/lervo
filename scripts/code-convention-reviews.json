@@ -144,7 +144,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/knowledge-publication.ts",
-      "contentHash": "sha256:b9a3c7ab6dbe226113f8b19c4b40bcc44900703acb1611a307b698a314ae771b",
+      "contentHash": "sha256:8010b71b52db945e3d8eadd38d5df6934b52ce69ba0e7ef1dda4224d4f51b6a7",
       "responsibility": "Knowledge publication orchestration",
       "rationale": "The module sequences one owner publication (base alignment, standing, repair, scope, policy plan, head, merge, supersession, catch-up) into one durable state, failure code and wait. GitHub-derived standing and history, pull patches, the head and pull request, waits, base-change tracking, check recovery, policy, failure, merge gate, release hold (ADR-0686), Git inventory, base alignment (ADR-0704), forge transport, body, tip and state are sibling modules (ADR-0596, ADR-0603, ADR-0607).",
       "disposition": "cohesive"

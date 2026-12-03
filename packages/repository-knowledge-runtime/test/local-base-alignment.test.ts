@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import { baseBranchCommits } from "../src/base-branch-commits.js";
 import { checkoutOnBaseBranch } from "../src/checkout-base-branch.js";
 import { knowledgeEffectPreflight } from "../src/knowledge-effect-guard.js";
-import { inventoryKnowledgePublication } from "../src/knowledge-publication-git.js";
 import { readKnowledgePublicationState } from "../src/knowledge-publication-state.js";
 import {
   acknowledgeKnowledgePublicationAttention,
@@ -102,30 +101,26 @@ describe("ADR-0704: the local base follows the remote base", () => {
     },
   );
 
-  // Bora's second reproduction on #1053: a declined commit replayed under a new id lost the
-  // decline, which is recorded by commit id, so the next cycle could publish it again.
+  // Bora's third reproduction on #1053: dropping a declined effect commit removed the effect,
+  // ADR-0610 applied it again, and the next move dropped it again, cycle after cycle.
   it(
-    "drops a declined commit instead of replaying it, so its decline still holds",
+    "replays a declined commit, so the effect it carries stays in the checkout",
     { timeout: 60_000 },
     async () => {
       const { root, remote } = await setup();
       await commit(root, "docs/runtime.md", "# Runtime\n\nLervo.\n", knowledge);
-      const declined = await head(root);
-      await advanceRemoteMain(remote, "docs/other.md", "# Other\n");
-      await fetch(root);
-      expect(
-        await alignLocalBase(root, settings, { ...none, excluded: new Set([declined]) }),
-      ).toEqual({
-        status: "moved",
-        from: declined,
-        to: await remoteMain(remote),
-        replayed: 0,
-        rewritten: true,
-      });
-      // No copy under a new id is left for a later cycle to publish, whatever it remembers.
-      expect(await git(root, ["rev-list", "origin/main..HEAD"])).toBe("");
-      const inventory = await inventoryKnowledgePublication(root, settings);
-      expect(inventory?.candidateCommits).toEqual([]);
+      for (let cycle = 0; cycle < 3; cycle += 1) {
+        await advanceRemoteMain(remote, `docs/other-${cycle}.md`, `# ${cycle}\n`);
+        await fetch(root);
+        // A decline excludes nothing from the move; it only keeps the commit unpublished.
+        expect(await alignLocalBase(root, settings, none)).toMatchObject({
+          status: "moved",
+          replayed: 1,
+          rewritten: true,
+        });
+        expect(await git(root, ["show", "HEAD:docs/runtime.md"])).toBe("# Runtime\n\nLervo.");
+        expect(await git(root, ["rev-list", "--count", "origin/main..HEAD"])).toBe("1");
+      }
     },
   );
 
@@ -310,6 +305,36 @@ describe("reading what the base branch holds", () => {
 });
 
 describe("the publication cycle keeps the local base current", () => {
+  // Bora's second reproduction on #1053: a decline known only by the commit ids of a record whose
+  // head GitHub no longer serves was lost once a replay gave those commits new ids.
+  it(
+    "keeps a decline after a replay gives its commits new ids, also when GitHub drops the head",
+    { timeout: 60_000 },
+    async () => {
+      const { root, remote, forge, publish } = await setup({ merge: "never" });
+      await commit(root, "docs/runtime.md", "# Runtime\n\nLervo.\n", knowledge);
+      const declined = await head(root);
+      await publish();
+      await forge.closeByPerson(1);
+      forge.unservedPullHeads.add(1);
+      await expect(publish()).resolves.toMatchObject({
+        state: { declined: [{ pullRequestNumber: 1, commitCount: 1 }] },
+      });
+      for (let cycle = 0; cycle < 2; cycle += 1) {
+        await advanceRemoteMain(remote, `docs/other-${cycle}.md`, `# ${cycle}\n`);
+        await fetch(root);
+        await expect(publish()).resolves.toMatchObject({
+          state: { status: "idle", declined: [{ pullRequestNumber: 1, commitCount: 1 }] },
+        });
+        // The replay moved the declined commit onto the new base under a new id; it stays.
+        expect(await git(root, ["rev-parse", "HEAD^"])).toBe(await remoteMain(remote));
+        expect(await head(root)).not.toBe(declined);
+        expect(await git(root, ["show", "HEAD:docs/runtime.md"])).toBe("# Runtime\n\nLervo.");
+        expect(forge.pullRequests).toHaveLength(1);
+      }
+    },
+  );
+
   it(
     "moves the base before it publishes, and records a hold until it ends",
     { timeout: 60_000 },
