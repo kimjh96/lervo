@@ -1,6 +1,7 @@
 // Generated from src/design/tokens.json by scripts/build-tokens.mjs. Do not edit.
 export const motion = {
   "changeMs": 120,
+  "colorMs": 120,
   "enterMs": 200,
   "exitMs": 100,
   "breatheMs": 2400,

@@ -23,6 +23,24 @@ Values here supersede the mockup values where they differ. The glass follows the
 | `glass.tint.color`   | `#14161D`             | `#FAFBFD`             |
 | `glass.tint.opacity` | `0.75`                | `0.60`                |
 | `glass.overlay.blur` | `28px`, saturate 150% | `30px`, saturate 160% |
+| `glass.veil.dialog`  | `0.35`                | `0.35`                |
+| `glass.veil.image`   | `0.55`                | `0.55`                |
+
+The veils set how strongly `glass.tint.color` covers the blurred window behind a dialog and behind the image viewer.
+
+## Reduced transparency
+
+When the platform asks for reduced transparency, these tokens change in both modes, and every glass layer becomes the opaque surface.
+
+| Token                    | Value                  |
+| ------------------------ | ---------------------- |
+| `glass.tint.color`       | `color.surface.opaque` |
+| `glass.tint.opacity`     | `1`                    |
+| `glass.veil.dialog`      | `1`                    |
+| `glass.veil.image`       | `1`                    |
+| `glass.overlay.blur`     | `0px`                  |
+| `glass.overlay.saturate` | `1`                    |
+| `color.surface.floating` | `color.surface.opaque` |
 
 ## Color
 

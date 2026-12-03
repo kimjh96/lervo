@@ -72,6 +72,13 @@ const indent = (text) =>
     .map((line) => `  ${line}`)
     .join("\n");
 
+/**
+ * The selector of an override that holds in both modes. It matches the dark block's specificity,
+ * and the override comes after it, so it wins whichever mode applies; a bare `:root` loses to the
+ * OS dark block, which left increased contrast and reduced transparency without effect in dark.
+ */
+const EVERY_MODE = `:root,\n  :root:not([data-theme="light"])`;
+
 /** The generated stylesheet: light by default, dark from the OS or `data-theme`. */
 export function renderTokenCss(tokens) {
   return `/* Generated from src/design/tokens.json by scripts/build-tokens.mjs. Do not edit. */
@@ -89,21 +96,6 @@ ${indent(declarations(tokens, "dark"))}
 ${declarations(tokens, "dark")}
 }
 
-/* Reduced motion means no movement; reduced transparency means opaque surfaces. */
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --motion-duration-change: 0ms;
-    --motion-duration-enter: 0ms;
-    --motion-duration-exit: 0ms;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass-tint-opacity: 1;
-  }
-}
-
 /* Increased contrast: opaque surfaces, secondary text a step darker or lighter, stronger borders. */
 @media (prefers-contrast: more) {
   :root {
@@ -112,7 +104,7 @@ ${indent(contrastDeclarations(tokens, "light"))}
 }
 
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
 ${indent(contrastDeclarations(tokens, "dark"))}
   }
 }
@@ -120,6 +112,22 @@ ${indent(contrastDeclarations(tokens, "dark"))}
 @media (prefers-contrast: more) {
   :root[data-theme="dark"] {
 ${indent(contrastDeclarations(tokens, "dark"))}
+  }
+}
+
+/* Reduced motion means no movement: every duration that moves something becomes instant, and
+   only a control's color change keeps its time (ADE motion, principle 9). */
+@media (prefers-reduced-motion: reduce) {
+  ${EVERY_MODE} {
+${indent(overrideDeclarations(tokens, "dev.lervo.reducedMotion"))}
+  }
+}
+
+/* Reduced transparency means opaque surfaces: every glass layer, the window's tint, and a modal's
+   veil become the opaque surface, and no blur remains (ADE craft rules, 4). */
+@media (prefers-reduced-transparency: reduce) {
+  ${EVERY_MODE} {
+${indent(overrideDeclarations(tokens, "dev.lervo.reducedTransparency"))}
   }
 }
 `;
@@ -132,6 +140,25 @@ function contrastDeclarations(tokens, mode) {
     const contrast = token.$extensions?.["dev.lervo.contrast"];
     if (contrast === undefined) continue;
     lines.push(`  ${property(path)}: ${cssValue(token, resolve(tokens, contrast[mode]))};`);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The overrides of tokens that name one value for an OS setting in `extension`. An alias of
+ * another stylesheet token stays a reference to it, so the override follows the mode.
+ */
+function overrideDeclarations(tokens, extension) {
+  const lines = [];
+  for (const [path, token] of leaves(tokens)) {
+    const value = token.$extensions?.[extension];
+    if (value === undefined) continue;
+    const alias = typeof value === "string" ? ALIAS.exec(value) : null;
+    const css =
+      alias !== null && !NOT_IN_CSS.has(alias[1].split(".")[0])
+        ? `var(${property(alias[1].split("."))})`
+        : cssValue(token, resolve(tokens, value));
+    lines.push(`  ${property(path)}: ${css};`);
   }
   return lines.join("\n");
 }

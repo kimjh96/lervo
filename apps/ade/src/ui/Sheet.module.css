@@ -25,7 +25,11 @@
 .veil {
   position: absolute;
   inset: 0;
-  background-color: color-mix(in srgb, var(--glass-tint-color) 35%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--glass-tint-color) calc(var(--glass-veil-dialog) * 100%),
+    transparent
+  );
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
@@ -139,8 +143,8 @@
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition:
-    background-color var(--motion-duration-change) var(--motion-easing-standard),
-    opacity var(--motion-duration-change) var(--motion-easing-standard);
+    background-color var(--motion-duration-color) var(--motion-easing-standard),
+    opacity var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .primary {
@@ -209,13 +213,6 @@
   to {
     opacity: 0;
     transform: scale(0.98);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .sheet {
-    background: var(--color-surface-opaque);
-    backdrop-filter: none;
   }
 }
 
