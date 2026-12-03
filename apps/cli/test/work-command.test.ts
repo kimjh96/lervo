@@ -189,6 +189,42 @@ function giver(at: Setup, record: WorkRecord) {
   };
 }
 
+/** What a worker may give again that holds nothing new. */
+const NOTHING_NEW: readonly [string, (own: Own) => Promise<string>][] = [
+  ["an earlier commit", async ({ git }: Own) => git("rev-parse", "HEAD~1")],
+  [
+    "an empty commit",
+    async ({ git }: Own) => {
+      await git("commit", "-q", "--allow-empty", "-m", "empty");
+      return git("rev-parse", "HEAD");
+    },
+  ],
+  [
+    "the same files in a reworded commit",
+    async ({ git }: Own) => {
+      await git("commit", "-q", "--amend", "-m", "reworded");
+      return git("rev-parse", "HEAD");
+    },
+  ],
+  [
+    "a change taken back and made again",
+    async ({ git, commit }: Own) => {
+      await git("revert", "--no-edit", "HEAD");
+      return commit("second");
+    },
+  ],
+  ["another's commit", async ({ others }: Own) => others("theirs")],
+  ["another's older commit", async ({ git }: Own) => git("rev-parse", "main")],
+  [
+    "a merge of another's work",
+    async ({ git, others }: Own) => {
+      await others("theirs");
+      await git("merge", "-q", "--no-edit", "main");
+      return git("rev-parse", "HEAD");
+    },
+  ],
+];
+
 describe("lervo work (ADR-0700)", () => {
   it("assigns in the turn for a record, and shows the same request instead of a second one", async () => {
     const at = await setup();
@@ -499,32 +535,7 @@ describe("lervo work (ADR-0700)", () => {
     });
   });
 
-  it.each([
-    ["an earlier commit", async ({ git }: Own) => git("rev-parse", "HEAD~1")],
-    [
-      "an empty commit",
-      async ({ git }: Own) => {
-        await git("commit", "-q", "--allow-empty", "-m", "empty");
-        return git("rev-parse", "HEAD");
-      },
-    ],
-    [
-      "the same files in a reworded commit",
-      async ({ git }: Own) => {
-        await git("commit", "-q", "--amend", "-m", "reworded");
-        return git("rev-parse", "HEAD");
-      },
-    ],
-    [
-      "a change taken back and made again",
-      async ({ git, commit }: Own) => {
-        await git("revert", "--no-edit", "HEAD");
-        return commit("second");
-      },
-    ],
-    ["another's commit", async ({ others }: Own) => others("theirs")],
-    ["another's older commit", async ({ git }: Own) => git("rev-parse", "main")],
-  ])("does not take %s for something new", async (_what, made) => {
+  it.each(NOTHING_NEW)("does not take %s for something new", async (_what, made) => {
     await inWorktree(async (at, own) => {
       await own.others("before");
       const record = await given(at);
@@ -534,6 +545,28 @@ describe("lervo work (ADR-0700)", () => {
       expect(await give(await made(own))).toEqual({ kind: "owner" });
     });
   });
+
+  it.each(NOTHING_NEW)(
+    "does not take %s for something new when the return names it",
+    async (_what, made) => {
+      await inWorktree(async (at, own) => {
+        await own.others("before");
+        const record = await given(at);
+        const give = giver(at, record);
+        expect(await give(await own.commit("first"))).toEqual(party(at.orin));
+        // From here the results name no commit; the one sending them back names it.
+        const named = async (commit: string) => {
+          const done = await at.run(at.orin, "done", record.itemId);
+          expect(done.code, done.text).toBe(0);
+          const back = await at.run(at.juno, "return", record.itemId, "--commit", commit);
+          expect(back.code, back.text).toBe(0);
+          return back.record!.with;
+        };
+        expect(await named(await own.commit("second"))).toEqual(party(at.orin));
+        expect(await named(await made(own))).toEqual({ kind: "owner" });
+      });
+    },
+  );
 
   it("ends work on a commit that was there before, which is ground but nothing new", async () => {
     await inWorktree(async (at, { others }) => {
