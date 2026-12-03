@@ -827,7 +827,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
   });
 
-  it("lists the name of a result the turn's end accepts and closes (Bora, #1003)", async () => {
+  it("leaves out the name of a result the turn's end accepts, which calls nobody (Bora, #1003)", async () => {
     const host = new Host();
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
@@ -835,14 +835,11 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     await host.deliver(await host.end("yuna"));
     host.done("juno", work);
     await host.deliver(await host.end("juno", "@Yuna, the store is written."));
-    // Yuna's turn is shown Juno's result and accepts it as it ends.
+    // Yuna's turn is shown Juno's result and accepts it as it ends; Juno is not called.
     await host.end("yuna", "Thanks, @Juno.");
     expect(host.ledger.records.get(work)!.state).toBe("done");
-    expect(host.mentions.at(-1)).toEqual([
-      session("yuna"),
-      [{ agentId: "agt_juno", itemId: work }],
-    ]);
-    expect(host.ledger.unbacked.size).toBe(0);
+    expect(host.mentions.at(-1)).toEqual([session("yuna"), []]);
+    expect(host.ledger.unbacked.get("agt_yuna\0wsp_room")).toEqual(["agt_juno"]);
   });
 
   it("says nothing of a turn that names no other agent", async () => {

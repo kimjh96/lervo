@@ -38,20 +38,6 @@ export interface NamedInTurn {
   readonly itemId: string | null;
   /** sha256 of the provider session the turn ran in, when it is known. */
   readonly providerSessionDigest: string | null;
-  /**
-   * When the turn started, as the store writes times; null when this process did not see it start.
-   * A record that ended after it was open in the turn, so the hand-over it closed still backs a name.
-   */
-  readonly since: string | null;
-}
-
-/**
- * The records as the turn's end found them and as its own move leaves them. A record either one
- * holds open was open in the turn.
- */
-interface Judged {
-  readonly ledger: WorkLedger;
-  readonly before: WorkLedger;
 }
 
 /**
@@ -63,38 +49,27 @@ function partiesOf(record: WorkRecord): WorkParty[] {
   return [record.requester, record.worker, record.with, ...record.askedOf, ...record.handedBy];
 }
 
-/**
- * Whether the record was open at some point in the turn: it is open now, the turn's own end closed
- * it, or it ended after the turn started. An approval, a result accepted at the end, and a lead's
- * `done` that closes the results under it are hand-overs too (rule_5a63f674).
- */
-function openInTurn({ ledger, before }: Judged, record: WorkRecord, since: string | null): boolean {
-  if (record.state === "open" || before.records.get(record.itemId)?.state === "open") return true;
-  return since !== null && (ledger.changedAt.get(record.itemId) ?? record.createdAt) >= since;
-}
-
-/** Whether the sender and the named agent are both parties of one record open in the turn. */
-function backs(judged: Judged, record: WorkRecord, input: NamedInTurn, agentId: string): boolean {
-  if (!openInTurn(judged, record, input.since)) return false;
+/** Whether the sender and the named agent are both parties of one open record. */
+function backs(record: WorkRecord, sender: WorkAgent, agentId: string): boolean {
+  if (record.state !== "open") return false;
   const parties = partiesOf(record);
   return (
-    parties.some((party) => sameParty(party, input.agent)) &&
+    parties.some((party) => sameParty(party, sender)) &&
     parties.some((party) => party.kind === "agent" && party.agentId === agentId)
   );
 }
 
 /**
- * Of the records open in the turn that link the sender and the named agent, the one that changed
- * last: the hand-over the name goes with. A record the turn itself changed is the newest one.
+ * Of the open records that link the sender and the named agent, the one that changed last: the
+ * hand-over the name goes with. A record the turn itself changed is the newest one.
  */
-function backing(judged: Judged, input: NamedInTurn, agentId: string): WorkRecord | undefined {
-  const { ledger } = judged;
+function backing(ledger: WorkLedger, sender: WorkAgent, agentId: string): WorkRecord | undefined {
   const changed = (record: WorkRecord) => ledger.changedAt.get(record.itemId) ?? record.createdAt;
   let latest: WorkRecord | undefined;
   for (const record of ledger.records.values())
     // On the same time, the record made later wins.
     if (
-      backs(judged, record, input, agentId) &&
+      backs(record, sender, agentId) &&
       (latest === undefined || changed(record) >= changed(latest))
     )
       latest = record;
@@ -110,14 +85,10 @@ function othersNamed({ agent, named }: NamedInTurn): string[] {
  * The event that lists the sender's backed names with their records, so a surface can show each
  * name as the hand-over it goes with. Nothing is written when no name is backed.
  */
-export function namedBacked(
-  ledger: WorkLedger,
-  input: NamedInTurn,
-  before: WorkLedger = ledger,
-): WorkLedgerEvent[] {
+export function namedBacked(ledger: WorkLedger, input: NamedInTurn): WorkLedgerEvent[] {
   const backed: BackedName[] = [];
   for (const agentId of othersNamed(input)) {
-    const record = backing({ ledger, before }, input, agentId);
+    const record = backing(ledger, input.agent, agentId);
     if (record !== undefined) backed.push({ agentId, itemId: record.itemId });
   }
   if (backed.length === 0) return [];
@@ -140,14 +111,11 @@ export function namedBacked(
  * replaces what an earlier one kept, so an empty list clears it; nothing is written when there is
  * nothing to keep or clear.
  */
-export function namedNobody(
-  ledger: WorkLedger,
-  input: NamedInTurn,
-  before: WorkLedger = ledger,
-): WorkLedgerEvent[] {
+export function namedNobody(ledger: WorkLedger, input: NamedInTurn): WorkLedgerEvent[] {
   const { agent } = input;
+  const records = [...ledger.records.values()];
   const named = othersNamed(input)
-    .filter((agentId) => backing({ ledger, before }, input, agentId) === undefined)
+    .filter((agentId) => !records.some((record) => backs(record, agent, agentId)))
     .slice(0, MAXIMUM_UNBACKED_NAMES);
   if (named.length === 0 && !ledger.unbacked.has(partyKey(agent))) return [];
   return [
@@ -175,19 +143,14 @@ export function unbackedParties(ledger: WorkLedger): WorkAgent[] {
 
 /**
  * Adds the names to the move a turn's end makes, backed and unbacked, judged on the records as that
- * move leaves them, with what the move closed still counted as open in the turn. One check decides
- * both, so no name is backed and unbacked at once.
+ * move leaves them.
  */
 export function withTurnNames(move: WorkMove, ledger: WorkLedger, input: NamedInTurn): WorkMove {
   if (!move.ok) return move;
   const after = foldWorkLedger(move.events, ledger);
   return {
     ...move,
-    events: [
-      ...move.events,
-      ...namedBacked(after, input, ledger),
-      ...namedNobody(after, input, ledger),
-    ],
+    events: [...move.events, ...namedBacked(after, input), ...namedNobody(after, input)],
   };
 }
 

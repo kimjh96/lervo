@@ -274,8 +274,6 @@ export class WorkRoom {
         text,
         team: context.team,
         providerSessionDigest,
-        since:
-          turn === null || turn.startedMs === 0 ? null : new Date(turn.startedMs).toISOString(),
       }),
     );
     over();

@@ -28,8 +28,6 @@ export interface TurnEndInput {
   readonly text: string | null;
   readonly team: readonly Pick<TeamAgent, "agentId" | "displayName">[];
   readonly providerSessionDigest: string | null;
-  /** When the turn started; null when this process did not see it start. */
-  readonly since: string | null;
 }
 
 export function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
@@ -52,7 +50,6 @@ export function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
     named: text === null ? [] : mentionedAgents(text, input.team),
     itemId: turn?.itemId ?? null,
     providerSessionDigest: input.providerSessionDigest,
-    since: input.since,
   });
 }
 
