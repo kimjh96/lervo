@@ -43,9 +43,9 @@ import {
   type WorkAction,
   type WorkValues,
 } from "./work-command-arguments.js";
-import { ownWorkText, refusalText } from "./work-command-text.js";
+import { answerJson, changeAnswer, ownWorkText, refusalText } from "./work-command-text.js";
 import { bringsNewWork, commitNamed, committedSince, landedBy } from "./work-commits.js";
-import { rememberWork, workDoneMemory } from "./work-memory.js";
+import { keepWorkMemory, memoryMissText, workDoneMemory } from "./work-memory.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { teamAgents } from "./workspace-participants.js";
@@ -302,14 +302,6 @@ async function change(context: Context, action: WorkAction): Promise<WorkMove> {
   }
 }
 
-const SAID: Readonly<Record<WorkAction, string>> = {
-  assign: "Assigned",
-  done: "Recorded the result of",
-  ask: "Asked about",
-  return: "Gave back",
-  drop: "Dropped",
-};
-
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
   args: string[],
@@ -321,7 +313,11 @@ export async function runWorkCommand(
     const { values, positionals } = parseWorkArguments(args);
     const [action, item] = positionals;
     checkWorkArguments(action, positionals, values);
-    const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
+    // With --json, stderr stays empty: what a text caller is told on stderr, such as that a
+    // worktree keeps its own store, goes into the answer's `warnings` instead.
+    const warnings: string[] = [];
+    const warn = json ? (line: string) => void warnings.push(line.trim()) : io.stderr;
+    const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."), undefined, warn);
     const caller = await callerOfWork(environment, roots);
     const storage = await openProjectStorage(roots.evidenceRoot);
     try {
@@ -336,11 +332,7 @@ export async function runWorkCommand(
       };
       if (action === "list") {
         const own = ownWork(readWorkLedger(storage), caller.agent);
-        io.stdout(
-          json
-            ? `${JSON.stringify({ schemaVersion: 1, ...own }, null, 2)}\n`
-            : ownWorkText(own, caller.agent),
-        );
+        io.stdout(json ? answerJson(own, warnings) : ownWorkText(own, caller.agent));
         return 0;
       }
       const move = await change(context, action as WorkAction);
@@ -361,24 +353,30 @@ export async function runWorkCommand(
         action === "done" && !accepted && move.events.length > 0
           ? workDoneMemory(ledger, move.itemId)
           : null;
-      if (memory !== null)
-        await rememberWork({
-          storage,
-          repositoryRoot: roots.executionRoot,
-          change: memory,
-          io,
-          now: context.now,
-        });
+      const memoryMiss =
+        memory === null
+          ? null
+          : await keepWorkMemory({
+              storage,
+              repositoryRoot: roots.executionRoot,
+              change: memory,
+              now: context.now,
+            });
+      if (memoryMiss !== null && !json) io.stderr(memoryMissText(memoryMiss));
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
         () => undefined,
       );
       io.stdout(
-        json
-          ? `${JSON.stringify({ schemaVersion: 1, action, changed: move.events.length > 0, record }, null, 2)}\n`
-          : move.events.length === 0
-            ? `${record.itemId} "${record.title}" is already open; no second one was made.\n`
-            : `${accepted ? "Accepted the result of" : SAID[action as WorkAction]} ${record.itemId} "${record.title}".\n`,
+        changeAnswer({
+          json,
+          action: action as WorkAction,
+          changed: move.events.length > 0,
+          record,
+          accepted,
+          memoryMiss,
+          warnings,
+        }),
       );
       return 0;
     } finally {

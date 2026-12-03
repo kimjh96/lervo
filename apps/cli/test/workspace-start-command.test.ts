@@ -356,6 +356,27 @@ describe("lervo workspace start and open", () => {
     });
   });
 
+  it.each([
+    [["start", "--repository", "prj_x", "--bogus"], "Unknown option '--bogus'"],
+    [["open", "--workspace"], "--workspace"],
+  ])(
+    "refuses the command line %j as text with the launch usage (pli_b8a1cd3b)",
+    async (args, said) => {
+      const session = io(tmpdir(), instruction);
+      expect(await runCli(["workspace", ...args], session.io)).toBe(1);
+      expect(session.stdout.join("")).toBe("");
+      const text = session.stderr.join("");
+      expect(text).toContain(said);
+      expect(text).toContain("lervo workspace start --repository <project-id>");
+    },
+  );
+
+  it("refuses a missing --repository as text without the usage, as before", async () => {
+    const session = io(tmpdir(), instruction);
+    expect(await runCli(["workspace", "start"], session.io)).toBe(1);
+    expect(session.stderr.join("")).toBe("--repository is required.\n");
+  });
+
   it("removes the worktree and branch when the workstream stage fails", async () => {
     const app = await fixture({ uncommitted: true });
     const started = io(app.root, instruction);
