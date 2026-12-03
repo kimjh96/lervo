@@ -223,6 +223,8 @@ On 2026-11-26 the start screen had grown to 121.1 KB, and the project switcher w
 
 On 2026-11-30 the start screen loaded 122,873 of its 122,880 gzip bytes, and the product owner kept the budget. The whole compiled message catalog was in the start screen's bundle, although the start screen names 132 of its 483 messages. The catalog now compiles into a start catalog and one catalog for each lazily loaded view: the conversation (286 messages, 5.1 KB gzip), the workspace header, the agent sheets, the project sheet, and the project switcher's list. Each loads with its view's chunk, before the view can render. The start screen now loads 116,728 gzip bytes, 6,145 fewer.
 
+On 2026-12-03 the start screen had grown back to 120,141 of its 122,880 gzip bytes. Its main chunk had four shared chunks beside it, because Rolldown splits the modules that the start screen shares with a lazily loaded view into chunks of their own. Moving the agent profile out added five more such chunks and made the start screen 746 bytes larger, not smaller. `vite.config.ts` now groups every module the start screen loads into one chunk, and the agent profile loads after the first paint with its own messages. The start screen now loads 115,421 gzip bytes, 7,459 under its budget: the group saved 3,009 bytes and the profile 1,711.
+
 **The harness.** `apps/ade/scripts/measure-webview.mjs` runs the webview scenarios against the release shell and the scripted core of `session-host/examples/interface`, one window per scenario. Its header lists the builds it needs.
 
 - **The shell's part.** Only with `LERVO_ADE_MEASURE=<scenario>` and `LERVO_ADE_MEASURE_OUT=<path>` does the shell tell the page its scenario and accept its report.
