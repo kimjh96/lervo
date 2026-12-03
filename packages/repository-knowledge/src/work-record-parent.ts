@@ -1,11 +1,6 @@
 import { refuseWork, type WorkMove } from "./work-record-draft.js";
-import {
-  sameParty,
-  withAncestors,
-  type WorkAgent,
-  type WorkLedger,
-  type WorkRecord,
-} from "./work-record.js";
+import { sameParty, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { withAncestors } from "./work-record-links.js";
 
 /**
  * ADR-0700: where new work goes. It goes under a record only when it is a step of the caller's own

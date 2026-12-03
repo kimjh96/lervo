@@ -1,0 +1,44 @@
+# Names in a turn's last words
+
+Status: `planned`
+As of: 2026-12-03
+
+Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). It says which `@Name` mentions of a turn a work record backs, and what happens to the rest.
+
+## Which names are backed
+
+When a turn ends, the core reads the `@Name` mentions of team agents in the turn's last words, outside code. A name is backed only when a work change the sender made in that turn reached the named agent (the owner's rule, pli_c7b7cdee and pli_98605844). That change is a record the sender assigned to that agent, asked of it, returned or handed to it, or a record whose result the sender gave to it. A change reaches the agent whose move the open record is after the change, when the change called that agent or left a result for it, as the table of who is called in ADR-0700 says. The record must still be open and with that agent when the turn ends. So work handed out and then dropped, closed, or handed on in the same turn calls nobody the turn names.
+
+A record that only links the two backs nothing. Being its requester, worker, or someone asked on it or who handed it on is not enough. On 2026-12-03 at 13:31Z Noel wrote "`@Bora`: re-review. `@Yuna`: decide after Bora passes." The turn handed Bora a review and gave Yuna nothing. Yuna was only the requester above Noel's work. Since #1003 the core had counted any open record that linked the sender and the named agent, so `@Yuna` showed as backed. Under this rule `@Bora` is backed with the review, and `@Yuna` is unbacked.
+
+Three of Bora's #1003 cases still hold. A turn whose end accepts a result, a drop, and a lead's `done` that closes the results under it all call nobody they name, so those names are unbacked. The sender itself is never named, and Lervo's agents are not on the team.
+
+Names are judged on the records as the turn's own end leaves them, in the same write as that end.
+
+## What the ledger keeps for this
+
+For each agent's conversation, the ledger keeps the agents its own changes reached since its last turn ended, each with the record of the newest such change (`reached`). A `plan.work.changed` event adds to it when its `by` is that conversation and the change reached an agent other than the sender's own. A `plan.work.unbacked` event of that conversation empties it, because it ends that conversation's turn. A turn end writes that event whenever the conversation has names to keep, names to clear, or agents it reached. A turn that reached nobody and named nobody writes nothing. `reached` holds agent and item IDs only. It has at most one entry per agent, and it is dropped in the same write that removes the conversation or retires the agent. A turn ended in a process that did not see it start is judged the same way, because the state comes from the events, not from a clock.
+
+## A name that calls nobody
+
+The product owner decided on 2026-12-02 that a name without an assignment asks nothing and adds no line to the room. The unbacked names are written in `plan.work.unbacked` in the same write as the turn's end, at most 16. The sender's next turn says "`@Name` called nobody", by the name the team has now, or by the ID when the team cannot be read. Every later turn end of the sender writes the event again, so what it kept is replaced. When that turn named nobody, an empty `named` clears it, so the notice is shown with one turn only. A turn that was cut off and is ended when the app comes back clears nothing: it may never have shown the notice, so the turn started again shows it. A sender that still has work goes on by rule 2; nobody else is called.
+
+## A name that shows a hand-over
+
+The owner's rule_5a63f674 says the conversation adds no line for each hand-over; the agents' own `@Name` mentions show them. The room tells each agent to name the agent it assigns, asks, or returns work to with `@Name` in that turn's last message. In the same write as the turn's end, the backed names go into `plan.work.backed`, in the order the words first named them, at most 16. Each carries the record of the newest change of the turn that reached that agent. No event is written when no name is backed.
+
+Once the end is saved, the core sends the sender's conversation the line `work_mentions` through `core.notices` ([turns the core starts](../../execution/product-surfaces/ade-core-link/turns-the-core-starts.md)). It shows nothing. Its parameters are `mention0` to `mention15`, each `<agent ID> <item ID>` of one backed name. It goes only when the last words named another team agent, so a line with no parameters says that every such name is unbacked. It follows the turn's last agent message in that session's conversation, and it ends no turn there.
+
+The ADE keeps a backed name as today's pill; opening its record waits for a core command that reads a work record. It draws an unbacked one as the same pill in the failed color, which says when opened that the name was not sent and why ([ADE rooms](../../execution/product-surfaces/ade-rooms.md), "The ADE"). A turn that names more than 16 backed agents is cut at 16 in the event and the line. A full line therefore leaves the rest unjudged: the ADE draws a name it leaves out plainly, not in the failed color. The sender's own name and names in code are neither.
+
+## Failure meaning
+
+A turn end whose names could not be saved is not saved at all, so it is tried again. Its `reached` stays until a saved end clears it, so the retry judges the same changes. When the records cannot be read, the turn says no name is unbacked, because it read nothing (rule_71ba2fb3). Such a turn sends no `work_mentions`, so the ADE draws its names as plain mentions, neither linked nor warned.
+
+## Tests
+
+- Today's case: a turn that hands a record to Bora and names `@Bora` and `@Yuna`, where Yuna is only the requester above. `@Bora` is backed with the review; `@Yuna` is unbacked and gets the "called nobody" notice. The test runs on the ledger and on the room's turn end, which feeds the ADE (`work-record-names.test.ts`, `work-room.test.ts`).
+- A record that only links the two backs nothing, and a change of an earlier turn backs no name of a later one.
+- A question asked of the agent, an answer returned to it, and a result given to it each back its name. A result the sender's `done` closes does not.
+- Work dropped in the same turn, a result the turn's end accepts, and a lead's `done` call nobody the turn names.
+- `reached` is dropped with its conversation.

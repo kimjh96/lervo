@@ -1,15 +1,12 @@
 import {
-  childrenOf,
   OWNER,
-  partiesAbove,
-  partyGone,
   partyKey,
   sameParty,
-  waitingFor,
   type WorkAgent,
   type WorkLedger,
   type WorkParty,
 } from "./work-record.js";
+import { childrenOf, waitingFor, partyGone, partiesAbove } from "./work-record-links.js";
 import { openReviews, shownResults } from "./work-record-shown.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
@@ -279,8 +276,9 @@ export function retireParty(
     type: "plan.work.held",
     payload: { agentId, workspaceId, reason: "gone", until: null },
   });
-  // A party that is gone has no next turn to be told in.
-  if (ledger.unbacked.has(partyKey(input.party)))
+  // A party that is gone has no next turn to be told in, and no turn to end.
+  const key = partyKey(input.party);
+  if (ledger.unbacked.has(key) || ledger.reached.has(key))
     draft.add({
       type: "plan.work.unbacked",
       payload: { agentId, workspaceId, named: [], itemId: null, providerSessionDigest: null },

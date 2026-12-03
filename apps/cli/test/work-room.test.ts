@@ -909,6 +909,22 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     expect(host.ledger.unbacked.get("agt_yuna\0wsp_room")).toEqual(["agt_juno"]);
   });
 
+  it("leaves out the requester above, whom the turn handed nothing (Noel, 13:31Z)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna", "@Juno, please fix it."));
+    // Juno's turn hands Orin a re-review only; Yuna asked for Juno's work but gets nothing now.
+    const review = host.assign("juno", "orin", work);
+    await host.end("juno", "@Orin: re-review. @Yuna: decide after Orin passes.");
+    expect(host.mentions.at(-1)).toEqual([
+      session("juno"),
+      [{ agentId: "agt_orin", itemId: review }],
+    ]);
+    expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
+  });
+
   it("says nothing of a turn that names no other agent", async () => {
     const host = new Host();
     await host.owner("juno");

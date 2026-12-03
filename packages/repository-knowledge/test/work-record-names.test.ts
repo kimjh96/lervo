@@ -4,17 +4,23 @@ import {
   MAXIMUM_UNBACKED_NAMES,
   namedBacked,
   namedNobody,
+  unbackedParties,
   withTurnNames,
 } from "../src/work-record-names.js";
 import { refuseWork } from "../src/work-record-draft.js";
-import { askWork, dropWork } from "../src/work-record-moves.js";
+import { dropWork } from "../src/work-record-moves.js";
 import { foldWorkLedger, partyKey } from "../src/work-record.js";
 import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const turn = { itemId: null, providerSessionDigest: null };
+/** The names an end leaves unbacked; an empty list only ends what the turn reached. */
+const unbackedIn = (events: readonly { type: string; payload: object }[]): string[] =>
+  events.flatMap((event) =>
+    event.type === "plan.work.unbacked" ? (event.payload as { named: string[] }).named : [],
+  );
 
 describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
-  it("is noted when no open record links the sender and the named agent", () => {
+  it("is noted when no change of the sender's turn reached the named agent", () => {
     const room = new Room();
     const events = namedNobody(room.ledger, { agent: juno, named: ["agt_orin"], ...turn });
     expect(events).toEqual([
@@ -31,26 +37,27 @@ describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
     expect(foldWorkLedger(events, room.ledger).unbacked.get(partyKey(juno))).toEqual(["agt_orin"]);
   });
 
-  it("is backed by a record either asked of the other or asked by it, while it is open", () => {
+  it("is backed by work the sender's turn gave the other, while it is open (Bora, #1003)", () => {
     const room = new Room();
     const root = room.owner(juno);
     const work = room.given(juno, orin, root);
     const asked = (named: string, by = juno) =>
-      namedNobody(room.ledger, { agent: by, named: [named], ...turn });
-    // Juno asked Orin; Orin works for Juno.
+      unbackedIn(namedNobody(room.ledger, { agent: by, named: [named], ...turn }));
+    // Juno's turn gave Orin work; Orin's turn changed nothing, so its name of Juno calls nobody.
     expect(asked("agt_orin")).toEqual([]);
-    expect(asked("agt_juno", orin)).toEqual([]);
-    // Nothing links Juno and Yuna, and Juno itself is never named.
-    expect(asked("agt_yuna")).toHaveLength(1);
+    expect(asked("agt_juno", orin)).toEqual(["agt_juno"]);
+    // Nothing reached Yuna, and Juno itself is never named.
+    expect(asked("agt_yuna")).toEqual(["agt_yuna"]);
     expect(asked("agt_juno")).toEqual([]);
+    // Work dropped in the same turn calls nobody the turn names.
     room.drop(juno, work);
-    expect(asked("agt_orin")).toHaveLength(1);
+    expect(asked("agt_orin")).toEqual(["agt_orin"]);
   });
 
-  it("is backed whenever both are parties of one open record: handed, asked, or answered", () => {
+  it("is backed by a record the turn asked of, answered to, or handed to the other", () => {
     const room = new Room();
     const asked = (by: typeof juno, named: string) =>
-      namedNobody(room.ledger, { agent: by, named: [named], ...turn });
+      unbackedIn(namedNobody(room.ledger, { agent: by, named: [named], ...turn }));
     const root = room.owner(yuna);
     const above = room.given(yuna, haru, root);
     const work = room.given(haru, juno, above);
@@ -64,7 +71,7 @@ describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
     expect(room.hand(juno, work, orin).ok).toBe(true);
     expect(asked(juno, "agt_orin")).toEqual([]);
     // Nobody outside the record is reached.
-    expect(asked(orin, "agt_mira")).toHaveLength(1);
+    expect(asked(orin, "agt_mira")).toEqual(["agt_mira"]);
   });
 
   it("is the sender's in its own conversation only", () => {
@@ -112,9 +119,13 @@ describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
     const dropped = dropWork(room.ledger, { itemId: work, by: juno, aside: false });
     const move = withTurnNames(dropped, room.ledger, input);
     expect(move.ok && move.events.map(({ type }) => type).at(-1)).toBe("plan.work.unbacked");
-    // The same words while the work is open are backed by it.
+    // The same words while the work is open are backed by it; the end clears what it reached.
     const kept = withTurnNames({ ok: true, itemId: root, events: [] }, room.ledger, input);
-    expect(kept.ok && kept.events.map(({ type }) => type)).toEqual(["plan.work.backed"]);
+    expect(kept.ok && kept.events.map(({ type }) => type)).toEqual([
+      "plan.work.backed",
+      "plan.work.unbacked",
+    ]);
+    expect(kept.ok && unbackedIn(kept.events)).toEqual([]);
   });
 
   it("adds nothing to a refused move", () => {
@@ -173,21 +184,14 @@ describe("a name a record backs (rule_5a63f674: mentions show handoffs)", () => 
     ]);
   });
 
-  it("names the record that changed last when several link the two", () => {
+  it("names the record of the turn's newest change that reached the agent", () => {
     const room = new Room();
     const root = room.owner(juno);
     const first = room.given(juno, orin, root);
     room.given(juno, orin, root);
-    // Orin asks Juno on the first record later: that is the newest hand-over between them.
-    const asked = askWork(room.ledger, { itemId: first, by: orin, to: juno });
-    room.ledger = foldWorkLedger(
-      (asked.ok ? asked.events : []).map((event) =>
-        event.type === "plan.work.changed"
-          ? { ...event, payload: { ...event.payload, occurredAt: "2026-12-02T11:00:00.000Z" } }
-          : event,
-      ),
-      room.ledger,
-    );
+    // Orin asks Juno on the first record; Juno's answer is its newest change that reached Orin.
+    expect(room.ask(orin, first, juno).ok).toBe(true);
+    expect(room.send(juno, first).ok).toBe(true);
     expect(namedBacked(room.ledger, { agent: juno, named: ["agt_orin"], ...turn })).toEqual([
       {
         type: "plan.work.backed",
@@ -223,5 +227,96 @@ describe("a name a record backs (rule_5a63f674: mentions show handoffs)", () => 
       ...turn,
     });
     expect(move.ok && move.events.map(({ type }) => type)).toEqual(["plan.work.unbacked"]);
+  });
+});
+
+describe("a name a work change of the turn reached (pli_98605844)", () => {
+  const [noel, bora] = [agent("noel"), agent("bora")];
+  const ended = (room: Room, by: typeof noel, named: string[], itemId: string | null = null) =>
+    room.apply(
+      withTurnNames({ ok: true, itemId: itemId ?? "", events: [] }, room.ledger, {
+        agent: by,
+        named,
+        itemId,
+        providerSessionDigest: null,
+      }),
+    );
+
+  it("backs the agent handed work, never the requester above it (Noel, 13:31Z)", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, noel, root);
+    // "@Bora: re-review. @Yuna: decide after Bora passes." Noel's turn handed Bora a review only.
+    const review = room.review(noel, bora, work, work);
+    const move = ended(room, noel, ["agt_bora", "agt_yuna"], work);
+    expect(move.ok && move.events).toEqual([
+      {
+        type: "plan.work.backed",
+        payload: {
+          agentId: "agt_noel",
+          workspaceId: "wsp_room",
+          backed: [{ agentId: "agt_bora", itemId: review }],
+          itemId: work,
+          providerSessionDigest: null,
+        },
+      },
+      {
+        type: "plan.work.unbacked",
+        payload: {
+          agentId: "agt_noel",
+          workspaceId: "wsp_room",
+          named: ["agt_yuna"],
+          itemId: work,
+          providerSessionDigest: null,
+        },
+      },
+    ]);
+  });
+
+  it("is not backed by a record that only links the two, or by a change of an earlier turn", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    room.given(juno, orin, root);
+    // Orin was given work, but Orin's turn changed nothing that reached Juno.
+    expect(namedNobody(room.ledger, { agent: orin, named: ["agt_juno"], ...turn })).toHaveLength(1);
+    // Juno's turn that gave the work ends naming nobody; what it reached is cleared with it.
+    const first = ended(room, juno, []);
+    expect(first.ok && first.events.map(({ type }) => type)).toEqual(["plan.work.unbacked"]);
+    expect(room.ledger.reached.has(partyKey(juno))).toBe(false);
+    const next = ended(room, juno, ["agt_orin"]);
+    expect(next.ok && next.events.map(({ type }) => type)).toEqual(["plan.work.unbacked"]);
+  });
+
+  it("is backed by a question asked of it, an answer returned to it, or a result given to it", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const above = room.given(yuna, haru, root);
+    ended(room, yuna, ["agt_haru"]);
+    const work = room.given(haru, juno, above);
+    ended(room, haru, ["agt_juno"]);
+    const backedIn = (by: typeof juno, named: string) => {
+      const move = ended(room, by, [named]);
+      return move.ok ? move.events.map(({ type }) => type) : [];
+    };
+    expect(room.ask(juno, work, yuna).ok).toBe(true);
+    expect(backedIn(juno, "agt_yuna")).toEqual(["plan.work.backed", "plan.work.unbacked"]);
+    expect(room.send(yuna, work).ok).toBe(true);
+    expect(backedIn(yuna, "agt_juno")).toEqual(["plan.work.backed", "plan.work.unbacked"]);
+    expect(room.done(juno, work).ok).toBe(true);
+    expect(backedIn(juno, "agt_haru")).toEqual(["plan.work.backed", "plan.work.unbacked"]);
+    // Haru takes Juno's result in its own result for Yuna: that reaches Yuna, and closes Juno's.
+    expect(room.done(haru, above).ok).toBe(true);
+    expect(backedIn(haru, "agt_juno")).toEqual(["plan.work.unbacked"]);
+  });
+});
+
+describe("what a turn reached (pli_98605844)", () => {
+  it("is dropped with the party when its conversation is removed or its agent retires", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    room.given(juno, orin, root);
+    expect(unbackedParties(room.ledger)).toEqual([juno]);
+    room.gone(juno, yuna);
+    expect(room.ledger.reached.has(partyKey(juno))).toBe(false);
   });
 });

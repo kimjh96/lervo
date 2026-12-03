@@ -1,5 +1,5 @@
 // Which @Name mentions in an agent's message a work record backs (Lervo ADE rooms, "The ADE";
-// work records, "A name that shows a hand-over").
+// work record names, "A name that shows a hand-over").
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { laneOf } from "./questions";

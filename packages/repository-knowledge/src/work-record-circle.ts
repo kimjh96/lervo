@@ -1,4 +1,5 @@
-import { linkedTo, type WorkLedger } from "./work-record.js";
+import { type WorkLedger } from "./work-record.js";
+import { linkedTo } from "./work-record-links.js";
 
 /**
  * Whether waiting for `target` would make `from` wait for itself; the circle, or null. A result that

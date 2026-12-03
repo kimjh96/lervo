@@ -1,17 +1,8 @@
 import { workCircle } from "../src/work-record-circle.js";
 import { describe, expect, it } from "vitest";
 
-import {
-  childrenOf,
-  OWNER,
-  partyKey,
-  sameParty,
-  waitingFor,
-  withAncestors,
-  workEnded,
-  type WorkAgent,
-  type WorkRecord,
-} from "../src/work-record.js";
+import { OWNER, partyKey, sameParty, type WorkAgent, type WorkRecord } from "../src/work-record.js";
+import { childrenOf, waitingFor, withAncestors, workEnded } from "../src/work-record-links.js";
 import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /** ADR-0700, test 3: random commands never lose work, double its owner, or close a circle. */

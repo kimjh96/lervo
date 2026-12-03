@@ -2,19 +2,19 @@ import type { WorkMove } from "./work-record-draft.js";
 import {
   foldWorkLedger,
   partyKey,
-  sameParty,
   type WorkAgent,
   type WorkLedger,
   type WorkLedgerEvent,
-  type WorkParty,
-  type WorkRecord,
 } from "./work-record.js";
 
 /**
  * ADR-0700, decided by the product owner on 2026-12-02: a name without an assignment asks nothing
  * and adds no line to the room; the sender's next turn says it called nobody. The owner's
  * rule_5a63f674 adds that a name shows the hand-over it goes with. This decides which names a
- * turn's last words back with a record, and which they leave unbacked. It reads no text: the caller
+ * turn's last words back with a record, and which they leave unbacked. A name is backed only when a
+ * change the sender made in that turn reached the named agent: a record assigned, asked of,
+ * returned, or handed to it, or a result given to it (pli_98605844). A record that only links the
+ * two, such as the requester above the sender's work, backs nothing. It reads no text: the caller
  * passes agent IDs.
  */
 
@@ -41,39 +41,18 @@ export interface NamedInTurn {
 }
 
 /**
- * The parties of a record: who asked for it, who works on it, whose move it is, who was asked on
- * it, and who handed it on. A change to it calls one of them with the last words of the one who
- * made the change, so a name of one party in another's words reaches it.
+ * The agents the sender's changes reached since its last turn ended, each with the record, while
+ * the record is still open and with that agent: work handed out and then dropped, closed, or handed
+ * on in the same turn calls nobody it names.
  */
-function partiesOf(record: WorkRecord): WorkParty[] {
-  return [record.requester, record.worker, record.with, ...record.askedOf, ...record.handedBy];
-}
-
-/** Whether the sender and the named agent are both parties of one open record. */
-function backs(record: WorkRecord, sender: WorkAgent, agentId: string): boolean {
-  if (record.state !== "open") return false;
-  const parties = partiesOf(record);
-  return (
-    parties.some((party) => sameParty(party, sender)) &&
-    parties.some((party) => party.kind === "agent" && party.agentId === agentId)
-  );
-}
-
-/**
- * Of the open records that link the sender and the named agent, the one that changed last: the
- * hand-over the name goes with. A record the turn itself changed is the newest one.
- */
-function backing(ledger: WorkLedger, sender: WorkAgent, agentId: string): WorkRecord | undefined {
-  const changed = (record: WorkRecord) => ledger.changedAt.get(record.itemId) ?? record.createdAt;
-  let latest: WorkRecord | undefined;
-  for (const record of ledger.records.values())
-    // On the same time, the record made later wins.
-    if (
-      backs(record, sender, agentId) &&
-      (latest === undefined || changed(record) >= changed(latest))
-    )
-      latest = record;
-  return latest;
+function reachedBy(ledger: WorkLedger, sender: WorkAgent): Map<string, string> {
+  const reaching = new Map<string, string>();
+  for (const [agentId, itemId] of ledger.reached.get(partyKey(sender)) ?? []) {
+    const record = ledger.records.get(itemId);
+    if (record?.state === "open" && record.with.kind === "agent" && record.with.agentId === agentId)
+      reaching.set(agentId, itemId);
+  }
+  return reaching;
 }
 
 /** The names the turn said, once each, without the sender. */
@@ -86,10 +65,11 @@ function othersNamed({ agent, named }: NamedInTurn): string[] {
  * name as the hand-over it goes with. Nothing is written when no name is backed.
  */
 export function namedBacked(ledger: WorkLedger, input: NamedInTurn): WorkLedgerEvent[] {
+  const reached = reachedBy(ledger, input.agent);
   const backed: BackedName[] = [];
   for (const agentId of othersNamed(input)) {
-    const record = backing(ledger, input.agent, agentId);
-    if (record !== undefined) backed.push({ agentId, itemId: record.itemId });
+    const itemId = reached.get(agentId);
+    if (itemId !== undefined) backed.push({ agentId, itemId });
   }
   if (backed.length === 0) return [];
   return [
@@ -107,17 +87,18 @@ export function namedBacked(ledger: WorkLedger, input: NamedInTurn): WorkLedgerE
 }
 
 /**
- * The event that keeps the sender's unbacked names for its next turn. Every turn end of the sender
- * replaces what an earlier one kept, so an empty list clears it; nothing is written when there is
- * nothing to keep or clear.
+ * The event that keeps the sender's unbacked names for its next turn and ends what this turn
+ * reached. Every turn end of the sender replaces what an earlier one kept, so an empty list clears
+ * it; nothing is written when there is nothing to keep or clear.
  */
 export function namedNobody(ledger: WorkLedger, input: NamedInTurn): WorkLedgerEvent[] {
   const { agent } = input;
-  const records = [...ledger.records.values()];
+  const reached = reachedBy(ledger, agent);
   const named = othersNamed(input)
-    .filter((agentId) => !records.some((record) => backs(record, agent, agentId)))
+    .filter((agentId) => !reached.has(agentId))
     .slice(0, MAXIMUM_UNBACKED_NAMES);
-  if (named.length === 0 && !ledger.unbacked.has(partyKey(agent))) return [];
+  const key = partyKey(agent);
+  if (named.length === 0 && !ledger.unbacked.has(key) && !ledger.reached.has(key)) return [];
   return [
     {
       type: "plan.work.unbacked",
@@ -132,9 +113,13 @@ export function namedNobody(ledger: WorkLedger, input: NamedInTurn): WorkLedgerE
   ];
 }
 
-/** The agents' conversations that keep names for their next turn, so removing one drops them. */
+/**
+ * The agents' conversations that keep names or reached agents until their next turn ends, so
+ * removing one drops them.
+ */
 export function unbackedParties(ledger: WorkLedger): WorkAgent[] {
-  return [...ledger.unbacked.keys()].map((key) => {
+  const keys = new Set([...ledger.unbacked.keys(), ...ledger.reached.keys()]);
+  return [...keys].map((key) => {
     // The key is `partyKey` of an agent: its ID and its conversation.
     const [agentId, workspaceId] = key.split("\0") as [string, string];
     return { kind: "agent", agentId, workspaceId };

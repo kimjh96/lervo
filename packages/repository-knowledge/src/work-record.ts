@@ -2,7 +2,8 @@ import { PLAN_ITEM_ID } from "./plan-ledger.js";
 
 /**
  * ADR-0700: one record for one piece of work. A change to a record calls an agent; text never does.
- * This module holds the record, its fold, and the reads every move needs. It decides nothing.
+ * This module holds the record and its fold; work-record-links.ts reads how records stand to each
+ * other. It decides nothing.
  */
 export interface WorkAgent {
   readonly kind: "agent";
@@ -209,6 +210,11 @@ export interface WorkLedger {
    * ends. Agent IDs only.
    */
   readonly unbacked: ReadonlyMap<string, readonly string[]>;
+  /**
+   * By party: the agents its own changes called since its last turn ended, each with the record of
+   * the newest such change, newest last. A turn's names are backed by these only (pli_98605844).
+   */
+  readonly reached: ReadonlyMap<string, ReadonlyMap<string, string>>;
 }
 
 export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
@@ -223,6 +229,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   holds: new Map(),
   messages: new Map(),
   unbacked: new Map(),
+  reached: new Map(),
 });
 
 export function partyKey(party: WorkParty): string {
@@ -256,6 +263,7 @@ export function foldWorkLedger(
   const holds = new Map(base.holds);
   const messages = new Map(base.messages);
   const unbacked = new Map(base.unbacked);
+  const reached = new Map(base.reached);
   for (const event of events) {
     // What a turn's names went with; a surface reads it, and no record changes.
     if (event.type === "plan.work.backed") continue;
@@ -264,6 +272,8 @@ export function foldWorkLedger(
       const key = partyKey({ kind: "agent", agentId, workspaceId });
       if (named.length === 0) unbacked.delete(key);
       else unbacked.set(key, named);
+      // It ends the sender's turn: what that turn reached backs no later one.
+      reached.delete(key);
       continue;
     }
     if (event.type === "plan.work.held") {
@@ -308,6 +318,13 @@ export function foldWorkLedger(
     records.set(record.itemId, record);
     causedBy.set(record.itemId, event.payload.by);
     changedAt.set(record.itemId, event.payload.occurredAt ?? record.createdAt);
+    const to = calledAgent(record, event.payload.by);
+    if (to !== null) {
+      const key = partyKey(event.payload.by);
+      const before = new Map(reached.get(key));
+      before.delete(to);
+      reached.set(key, before.set(to, record.itemId));
+    }
     if (record.result !== null && (current?.result ?? null) === null)
       resultsGiven.set(record.itemId, (resultsGiven.get(record.itemId) ?? 0) + 1);
     if (record.reviews !== null && record.verdicts.length > (current?.verdicts.length ?? 0)) {
@@ -334,66 +351,17 @@ export function foldWorkLedger(
     holds,
     messages,
     unbacked,
+    reached,
   };
 }
 
-/** Whether the work waits no longer: it ended, or its result waits for its requester. */
-export function workEnded(record: WorkRecord | undefined): boolean {
-  return record === undefined || record.state !== "open" || record.result !== null;
-}
-
-/** The records assigned while this one was worked on. */
-export function childrenOf(ledger: WorkLedger, itemId: string): WorkRecord[] {
-  return [...ledger.records.values()].filter((item) => item.parentId === itemId);
-}
-
-/** The work under the record, the reviews of that work, and what must end before the record. */
-export function linkedTo(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
-  const first = record.after
-    .map((itemId) => ledger.records.get(itemId))
-    .filter((item): item is WorkRecord => item !== undefined);
-  const under = childrenOf(ledger, record.itemId);
-  const reviewed = new Set(
-    under.filter(({ state }) => state === "open").map((item) => item.itemId),
-  );
-  const reviews = [...ledger.records.values()].filter(
-    (item) => item.reviews !== null && reviewed.has(item.reviews),
-  );
-  return [...new Set([...under, ...reviews, ...first])];
-}
-
-/** What the record still waits for. */
-export function waitingFor(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
-  return linkedTo(ledger, record).filter((item) => !workEnded(item));
-}
-
-/** The record and those above it, nearest first; a broken or circular chain ends. */
-export function withAncestors(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
-  const chain: WorkRecord[] = [];
-  const seen = new Set<string>();
-  for (let next: WorkRecord | undefined = record; next !== undefined;) {
-    if (seen.has(next.itemId)) break;
-    seen.add(next.itemId);
-    chain.push(next);
-    next = next.parentId === null ? undefined : ledger.records.get(next.parentId);
-  }
-  return chain;
-}
-
-export function partyGone(ledger: WorkLedger, party: WorkParty): boolean {
-  return ledger.holds.get(partyKey(party))?.reason === "gone";
-}
-
-export function inParties(parties: readonly WorkParty[], party: WorkParty): boolean {
-  return parties.some((item) => sameParty(item, party));
-}
-
-/** Who stands above the worker of a record and is still here, nearest first, the owner last. */
-export function partiesAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[] {
-  const above: WorkParty[] = [];
-  for (const item of withAncestors(ledger, record)) {
-    if (sameParty(item.requester, record.worker) || partyGone(ledger, item.requester)) continue;
-    if (!inParties(above, item.requester)) above.push(item.requester);
-  }
-  return inParties(above, OWNER) ? above : [...above, OWNER];
+/**
+ * The agent a change by `by` calls: the one whose move the open record is now, when the change
+ * called it or the record holds a result for it. Null when it calls nobody but `by`.
+ */
+function calledAgent(record: WorkRecord, by: WorkParty): string | null {
+  const { state, with: to } = record;
+  if (state !== "open" || to.kind !== "agent" || by.kind !== "agent") return null;
+  if (to.agentId === by.agentId) return null;
+  return record.callRevision === record.revision || record.result !== null ? to.agentId : null;
 }
