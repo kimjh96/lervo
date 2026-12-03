@@ -16,6 +16,7 @@ import {
   shortCommit,
   shortItem,
 } from "../model/backed-work";
+import { OpeningReads, type ReadStart } from "../model/opening-reads";
 import styles from "./BackedMention.module.css";
 
 /** How far below the name its popover hangs (`space.6`). */
@@ -64,21 +65,22 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
   const [read, setRead] = useState<Read>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const resting = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The newest reading; an older one that answers late is dropped.
-  const asked = useRef(0);
+  // Which read may open the popover: the newest, unless the pointer's rest started it and left.
+  const reads = useRef(new OpeningReads());
   const settle = () => {
     if (resting.current !== null) clearTimeout(resting.current);
     resting.current = null;
   };
   useEffect(() => settle, []);
-  const show = () => {
+  const show = (by: ReadStart) => {
     settle();
-    const turn = (asked.current += 1);
+    const read = reads.current.start(by);
     // The work is read again at each opening, since it moves on after the message.
     void props.read(props.backed).then(
       (work) =>
-        turn === asked.current && reveal(work === null ? { failed: "work_not_found" } : { work }),
-      (failure: unknown) => turn === asked.current && reveal({ failed: failureCode(failure) }),
+        reads.current.opens(read) &&
+        reveal(work === null ? { failed: "work_not_found" } : { work }),
+      (failure: unknown) => reads.current.opens(read) && reveal({ failed: failureCode(failure) }),
     );
   };
   const reveal = (next: Read) => {
@@ -90,8 +92,13 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
   };
   const hide = () => {
     settle();
-    asked.current += 1;
+    reads.current.closed();
     setOpen(false);
+  };
+  /** The pointer left the name before the popover opened: what its rest started opens nothing. */
+  const passed = () => {
+    settle();
+    reads.current.left();
   };
   const later = (then: () => void) => {
     settle();
@@ -129,15 +136,15 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
               )
         }
         aria-describedby={open ? described : undefined}
-        onClick={() => (open ? hide() : show())}
+        onClick={() => (open ? hide() : show("press"))}
         onKeyDown={(event) => {
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
           if (open) hide();
-          else show();
+          else show("press");
         }}
-        onPointerEnter={() => (open ? settle() : later(show))}
-        onPointerLeave={() => (open ? later(hide) : settle())}
+        onPointerEnter={() => (open ? settle() : later(() => show("rest")))}
+        onPointerLeave={() => (open ? later(hide) : passed())}
       >
         {props.name}
       </span>

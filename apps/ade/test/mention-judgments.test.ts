@@ -7,6 +7,7 @@ import {
   shortItem,
 } from "../src/features/conversation/model/backed-work";
 import { isUnsent, mentionJudgments } from "../src/features/conversation/model/mention-judgments";
+import { OpeningReads } from "../src/features/conversation/model/opening-reads";
 
 const user = (id: string): ConversationItem => ({
   kind: "user_message",
@@ -139,5 +140,35 @@ describe("a backed name's work (work.read)", () => {
     expect(shortCommit("e9048110a7c3d2b1")).toBe("e9048110a");
     expect(shortCommit(null)).toBeNull();
     expect(shortItem("pli_f14048c6aa11bb22cc33dd44")).toBe("pli_f14048c6");
+  });
+});
+
+describe("which read of a backed name opens its popover (Orin, #1030)", () => {
+  it("opens nothing for a read the pointer's rest started when the pointer left before the answer", () => {
+    const reads = new OpeningReads();
+    const read = reads.start("rest");
+    reads.left();
+    expect(reads.opens(read)).toBe(false);
+  });
+
+  it("opens with a read the rest started while the pointer stays", () => {
+    const reads = new OpeningReads();
+    expect(reads.opens(reads.start("rest"))).toBe(true);
+  });
+
+  it("opens with a press although the pointer leaves, and only with the newest read", () => {
+    const reads = new OpeningReads();
+    const first = reads.start("press");
+    const second = reads.start("press");
+    reads.left();
+    expect(reads.opens(first)).toBe(false);
+    expect(reads.opens(second)).toBe(true);
+  });
+
+  it("opens nothing once the popover closed", () => {
+    const reads = new OpeningReads();
+    const read = reads.start("press");
+    reads.closed();
+    expect(reads.opens(read)).toBe(false);
   });
 });
