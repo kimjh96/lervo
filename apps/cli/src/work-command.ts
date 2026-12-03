@@ -387,11 +387,9 @@ export async function runWorkCommand(
       await storage.close();
     }
   } catch (error) {
-    if (error instanceof WorkUsageError || error instanceof TypeError) {
-      io.stderr(`${error.message}\n${workUsage}\n`);
-      return 1;
-    }
-    writeCommandError(io, error, { json });
+    // Every refusal leaves through here, so `--json` always gets one error envelope on stdout.
+    if (!json && error instanceof WorkUsageError) io.stderr(`${error.message}\n${workUsage}\n`);
+    else writeCommandError(io, error, { json });
     return 1;
   }
 }
