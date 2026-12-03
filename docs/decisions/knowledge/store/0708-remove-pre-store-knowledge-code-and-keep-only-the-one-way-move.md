@@ -36,38 +36,19 @@ Remove the knowledge code that predates the store. Keep `lervo upgrade`'s move o
 
 ### What is removed
 
-**1. Knowledge publication** (about 6,100 lines in `packages/repository-knowledge-runtime/src`, plus wiring):
+[The removal map](../../../specifications/knowledge/knowledge-store/pre-store-removal.md) names every module, its callers, and what kept code needs from it.
 
-- The publisher: `knowledge-publication.ts` (`publishKnowledgeOutputs`) and its `-head`, `-tip`, `-body`, `-standing`, `-pull-patches`, `-history`, `-tracking`, `-state`, `-wait`, `-failure`, `-conflict`, `-checks`, `-scope`, `-supersession`, `-unpublished`, `-git` (with base catch-up, `syncLocalBaseAfterPublication`), `-policy`, `-forge`, `-settings`, and `-readiness` modules.
-- The GitHub forge: `knowledge-publication-github*.ts`.
-- The merge and release holds of ADR-0686: `knowledge-publication-merge.ts`, `knowledge-publication-release-hold.ts`, the CLI `releaseTrainHold`, and `apps/cli/src/host-follow-release-wake.ts` with its call in the host-follow cycle.
-- Publication repair: `knowledge-publication-repair*.ts`.
-- The wiring: `createKnowledgePublisher` in `apps/cli` and `apps/node-runtime` (`knowledge-convergence-ownership.ts`), the loop's `publish` option, the `publish` action of `lervo knowledge convergence owner`, `unpublishedKnowledgeCommits` in `workspace-base.ts`, the `knowledge_publication` attention kind and its producers, and `knowledge-publication-step.ts`.
-
-Callers: the host resident, `lervo knowledge worker`, the node-runtime knowledge loop, `lervo knowledge convergence owner publish`, attention, and workspace base reads. The migration calls none of these entry points.
-
-**2. Owner rules read from rule files, and the gates built on them:**
-
-- The repository branch of the readers in `knowledge-store-reads.ts` (`repositoryRuleNames`, and the file branches of `listKnowledgeRules`, `readKnowledgeRule`, `readDeliverableKnowledgeRules`, and `listKnowledgeSkills`), and the folder fallback after `store-owner-rules.ts` returns `null`.
-- The folder readers in context: `generatedInstructionPaths` (`packages/context/src/instruction-sources.ts`), the file branch of `applied-instruction-context.ts`, `listGeneratedDurableInstructions`, and the folder text in `instruction-routes.ts` and `knowledge-query-command.ts`.
-- `retainDeliveredRuleTexts` (repository mode only) in `terminal-knowledge-enforcement.ts`.
-- The file writers: the `repository` route of `knowledgeOwnerWriteRoute`, the file apply and commit in `durable-instruction-apply.ts`, the base-branch wait in `durable-instruction-auto-apply.ts`, and the file retire in `apps/cli/src/durable-instruction-retire.ts`.
-- The gates: the rule-deletion commit gate (`knowledge-rule-deletion-gate.ts`), acknowledgement against `checkoutRuleSetDigest`, the folder capacity hold (`instruction-capacity-hold.ts`), the 64-file limit (`generated-instruction-capacity.ts` and its layout callers), and `instruction_catalog_overflow`.
-- The repository-mode branches of `scripts/quality/check-generated-instructions.mjs` and `scripts/quality/lib/format-ownership.mjs`.
-
-Callers: session start and the pre-tool hook, memory delivery, `lervo knowledge rules`, `ack`, `query`, `instruction intake` and `retire`, the Git commit gate, the background auto-apply in the host resident and the worker, layout checks, and CI scripts. The migration calls none of these. It reads the base tree's rule files through `git` with its own parsers.
-
-**3. The owner-rule restore watch:** `owner-rule-restore.ts` (`restoreOwnerRulesChangedWithoutWords`, `withOwnerRuleWatchLock`, `noteOwnerRuleWrites`), its notices `owner_rule_changed_without_words` and `owner_rule_restored`, and its commit trailer. It runs only inside publication repair. The file apply and file retire hold its lock and note their writes, and they go with item 2. Once the store holds owner rules, it returns `store_authority` and watches nothing.
-
-**4. The way back from the store:** `lervo knowledge store restore` and its modules, `knowledge-store-migration-restore.ts`, `-restore-pull.ts`, `-restore-carry.ts`, `-restore-files.ts`, and `-revert.ts` (about 1,070 lines). This includes reopening publication pull requests and `KNOWLEDGE_STORE_RESTORE_READY`. Restore returns a repository to `repository` authority, and after items 1 to 3 nothing reads or writes that authority. It also writes owner-rule bytes into a repository. The move is therefore one-way. See [Reversibility](#reversibility).
+1. **Knowledge publication:** the publisher, its GitHub forge, the merge and release holds of ADR-0686, publication repair, base catch-up, and their wiring, about 6,100 lines. The migration calls none of its entry points. The helpers kept code still imports move first: the Git runner and supersession head into supersession, and `ghRunner` into a neutral module.
+2. **Owner rules read from rule files, and the gates built on them:** the file branches of the rule readers and of context, the file writers, the rule-deletion commit gate, acknowledgement against the checkout's rule files, the folder capacity hold and 64-file limit, and the repository-mode branches of the CI scripts. The migration reads the base tree's rule files with its own parsers and calls none of these. The convergence-view branch of the write route stays, renamed `view`.
+3. **The owner-rule restore watch** (`owner-rule-restore.ts`). It runs only inside publication repair.
+4. **The way back from the store:** `lervo knowledge store restore` and its restore-only code. Restore returns a repository to `repository` authority, and after items 1 to 3 nothing reads or writes that authority. It also writes owner-rule bytes into a repository. The move is therefore one-way. `lervo knowledge rules restore <rule-id>` is a different command and stays.
 
 ### What stays
 
-- **The move:** `lervo upgrade --apply --knowledge-store` and `lervo knowledge store plan|apply|verify|status|export|import`. This covers the inventory and its decisions, history import, the alias table, verify's four checks, and the cleanup pull request with the frozen list.
-- **Reading a pre-store repository:** the plan reads `docs/instructions/generated/` and the other moved roots from the base tree. It parses each rule with `knowledgeRuleProfile` and lists queued owner-rule candidates with `listDurableInstructionCandidates`. The path constant `GENERATED_DURABLE_INSTRUCTION_DIRECTORY` stays as the alias path and the former path of each moved rule.
-- **Open publication pull requests at plan time:** the migration's own forge (`knowledge-store-migration-forge.ts`) still lists `lervo/knowledge-outputs` pull requests, imports what their heads hold, and closes them at apply. Before publication is deleted, `ghRunner`, `Runner`, and the error type they throw move into a module the migration owns. The branch name becomes a migration constant for the old branch it reads. No pull request is reopened.
-- **Shared code outside publication:** `knowledge-effect-guard.ts`, `knowledge-effect-commit.ts`, and `checkout-base-branch.ts` serve the cleanup pull request's local commit and other Lervo effects. They stay. Knowledge supersession (`knowledge-supersession*.ts`) also serves the repository replica. It leaves with the Hub removal, not here.
-- **Authority:** `knowledgeAuthority` keeps the store-side value. `repository` now only means "not moved yet". The empty-host notice and the authority agreement lint (`knowledge_authority_pending`, `knowledge_authority_mismatch`) stay.
+- **The move:** `lervo upgrade --apply --knowledge-store` and `lervo knowledge store plan|apply|verify|status|export|import`, with the inventory, history import, the alias table, verify's four checks, and the cleanup pull request.
+- **Reading a pre-store repository and its open publication pull requests at plan time**, through the migration's own parsers and forge. Apply still closes those pull requests; nothing reopens them.
+- **Shared code:** the effect guard and commit, the base-branch helper, and, until the Hub removal, supersession, continuity, the convergence owner host, and the publication settings they read.
+- **Authority:** the store-side value, where `repository` now only means "not moved yet", the empty-host notice, and the authority agreement lint.
 - **Events:** the schemas of `knowledge.publication.repaired` and of `knowledge.migration.recorded` with `phase: restored` stay registered, so old events still parse. Nothing writes them.
 
 ### A repository that has not moved
@@ -75,7 +56,8 @@ Callers: session start and the pre-tool hook, memory delivery, `lervo knowledge 
 Until apply sets `store`, a repository is pre-store:
 
 - Delivery, session start, and `lervo knowledge rules` deliver no owner rules from its files. They say: "This repository's Lervo knowledge has not moved to the Lervo store yet. `lervo upgrade --apply --knowledge-store` moves it." Attention reports `knowledge_store_migration_pending`.
-- An owner-rule capture there takes the `held` route with reason `knowledge_store_migration_pending`. It stays in the capture queue, and apply writes it to the store, as the migration contract already does with queued candidates. Nothing is written to the repository, and nothing is dropped.
+- Owner turns are still captured into the checkout's queue there. Today a queued capture expires after a day, and no worker serves flemo, shiflo, or plen, so an owner rule stated there is lost after a day. In a pre-store repository, the queue keeps each capture past that day until the move, up to its bound of 32. A capture past the bound is refused, not dropped in silence: attention reports `knowledge_store_migration_pending` with the count, and the session's next delivery says the owner statement was not kept and the repository must move (`rule_71ba2fb3`). Nothing assesses these captures before the move, so none becomes a held rule or a candidate, and the 30-day and 64-candidate bounds do not apply.
+- After apply sets `store`, the repository's next knowledge worker cycle assesses the kept captures, and intake writes each rule to the store, as [the migration contract](../../../specifications/knowledge/knowledge-store/migration.md#phases) already says of queued candidates. Apply itself writes no capture. Nothing is written to the repository.
 - Convergence runs no stage that writes knowledge there. It has nowhere to write until the store exists, and normalization results are derived again after the move.
 
 No agent loses a rule it receives today: flemo, shiflo, and plen hold no rule files and no open publication pull request.
@@ -84,9 +66,9 @@ No agent loses a rule it receives today: flemo, shiflo, and plen hold no rule fi
 
 ADR-0561 asks for a reversible effect. The move stays reversible where the knowledge now lives:
 
-- Apply still writes the byte-exact backup under `backups/<planId>/` in the project's store directory, and keeps it.
+- Apply still writes the byte-exact backup under `backups/<planId>/` in the project's store directory, and keeps it. `lervo knowledge store status --plan <planId> --backup` reads it with `readKnowledgeStoreMigrationBackup`, checks every file's sha256 against the plan's `contentHash`, and names each missing or changed file. To recover a file, copy it from `backups/<planId>/files/<path>`. The product owner or the agent who ran the move does this, after this check passes.
 - Store history is never rewritten. `lervo knowledge store revert --to <version>` writes the items of an earlier version again as a new version, so a rule changed or removed after the move comes back. It is an ordinary write, recorded like any other.
-- The plan and apply are idempotent. A failed verify keeps `store` authority, and `lervo upgrade` reports it as Lervo debt with the failed checks. The fix is to apply the plan again, or to correct the store, not to return to files.
+- A failed verify keeps `store` authority, and `lervo upgrade` reports it as Lervo debt with the failed checks. Apply is idempotent, so applying the plan again imports what is missing. It repeats the move and does not undo it. A wrong item is corrected with `revert` or a new write, not by returning to files.
 - The cleanup pull request is reviewed. Until it merges, the moved files stay on the base branch.
 
 The product owner accepted this decision on one condition: before restore is deleted, a test proves the store-side undo on a copy. The test moves a repository that holds owner rules, changes and removes rules in the store, reverts the store to the applied version, and shows that every owner rule's bytes equal its backed-up file and its pre-move file, with the same count. Step 3 adds `revert` and that test first, and deletes restore only in the same pull request after they pass.
@@ -103,19 +85,17 @@ What is not reversible any more is the return to `repository` authority. That re
 
 Each step is its own pull request with CLI release intent and Bora's review. The three ship in one batched release (`rule_4506ba89`).
 
-1. Publication and the owner-rule restore watch removed. `ghRunner` moves first.
+1. Publication removed, with `restoreOwnerRulesChangedWithoutWords` and its notices. The shared helpers move first, as item 1 says.
 2. Rule-file reading, the file writers, and the gates removed, and the pre-store route and notice added.
 3. `lervo knowledge store revert` and the undo test on a copy added, then `lervo knowledge store restore` removed.
 
-The paused Hub removal (`lervo/hub-removal-paused-556d2a88c`) touches six of the same files: `instruction-capture-attention.ts`, `knowledge-instruction-capture-command.ts`, `durable-instruction-apply.ts`, `durable-instruction-resolution.ts`, and two tests. Whichever lands second rebases. Supersession stays for that removal.
+The paused Hub removal (`lervo/hub-removal-paused-556d2a88c`) touches many of the same files: the publication wiring in `knowledge-convergence-ownership.ts`, `loop.ts`, and `loop-options.ts`, continuity, and four owner-rule files (`instruction-capture-attention.ts`, `knowledge-instruction-capture-command.ts`, `durable-instruction-apply.ts`, and `durable-instruction-resolution.ts`). Whichever lands second rebases. Supersession, continuity, the convergence owner host, and the publication settings they read stay for that removal.
 
-Documents updated with the code: [migration](../../../specifications/knowledge/knowledge-store/migration.md) (the migration window and rollback), [rollout](../../../specifications/knowledge/knowledge-store/rollout.md) (step 6), [delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (the rule-deletion gate and the restore watch), [durable-instruction intake](../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md), and the ADRs named above, each marked `superseded` with a link to this decision.
+Documents updated with the code: [migration](../../../specifications/knowledge/knowledge-store/migration.md) (the migration window and rollback), [rollout](../../../specifications/knowledge/knowledge-store/rollout.md) (step 6), [delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (the rule-deletion gate and the restore watch), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (restore writing rule frontmatter), [durable-instruction intake](../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md), the specifications that describe knowledge publication (practice learning, work records, the idle wake channel, and ADE coordination), the open-collaboration delivery sequence, and the ADRs named above, each marked `superseded` with a link to this decision. After step 3, `docs` names `lervo knowledge store restore` and `lervo knowledge convergence owner publish` only in superseded ADRs.
 
 ## Verification
 
-1. Every package and the CLI build, typecheck, and pass their scoped tests. No test is run as a full suite on the owner's Mac.
-2. lervo, argo, and axli: `lervo knowledge rules` lists the same rule-set digest before and after, and the pre-tool hook delivers the same rules for the same path.
-3. flemo and shiflo, on copies only, with an isolated `LERVO_USER_STATE_DIRECTORY` and `HOME`, a remote that points nowhere, and Git hooks disabled: `lervo upgrade --knowledge-store` plans the move. The rules counted before (rule files at the base, items in open publication pull requests, and queued owner-rule candidates) equal the rules the plan imports plus those still queued.
+[The removal map](../../../specifications/knowledge/knowledge-store/pre-store-removal.md#verification) lists the checks for each step. In short: every package and the CLI build, typecheck, and pass scoped tests; lervo, argo, and axli keep the same rule-set digest and delivery; a pre-store capture is kept until the move; the store-side undo is proven on a copy before restore goes; and on copies of flemo and shiflo, `lervo upgrade --knowledge-store` plans the move with the rule count unchanged.
 
 ## Consequences
 
