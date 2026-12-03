@@ -1,6 +1,6 @@
 // Retiring an owner rule once the knowledge store holds the rules (rule lifecycle, `retired`):
 // there is no rule file to delete, so the store marks the rule retired on the owner's words.
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -113,4 +113,40 @@ it("retires a stored rule on the owner's words, and keeps it while the check dis
   const again = await retire("agree");
   expect(again.code).toBe(1);
   expect(JSON.parse(again.out).error).toMatchObject({ code: "rule_not_in_force" });
+});
+
+it("retires a stored rule from a checkout whose policy is from before the move", async () => {
+  const root = await moved();
+  // A checkout behind its base still has the policy from before the move; the store decides.
+  const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+  await writeFile(
+    policy,
+    (await readFile(policy, "utf8")).replace(/^knowledge:\n(?:[ \t]+.*\n?)*/mu, ""),
+  );
+  await recordOwnerTurn(root, {
+    turn: WORDS,
+    precedingAgentTurn: null,
+    messageId: `msg_${"f".repeat(24)}`,
+    now: new Date(),
+  });
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runCli(
+    [
+      "knowledge",
+      "instruction",
+      "retire",
+      ruleId,
+      "--provider",
+      "codex",
+      "--owner-words",
+      WORDS,
+      "--json",
+    ],
+    { cwd: root, stdout: (line) => out.push(line), stderr: (line) => err.push(line) },
+    { crossCheckDurableInstruction: async () => ({ verdict: "agree", reasonIds: [] }) },
+  );
+  expect(code, err.join("") + out.join("")).toBe(0);
+  expect(JSON.parse(out.join(""))).toMatchObject({ status: "retired", ruleId });
+  expect(await rulesInForce(root)).toEqual([]);
 });
