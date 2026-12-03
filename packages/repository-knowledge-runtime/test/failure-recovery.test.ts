@@ -9,6 +9,7 @@ import {
   recoverKnowledgeMaterialization,
   sha256,
 } from "@lervo/repository-knowledge";
+import { inspectConvergenceDebt } from "../src/status.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
@@ -119,11 +120,20 @@ it(
       const before = f.events.latest()?.eventHash ?? null;
       expect(await run(f)).toEqual({ status: "busy" });
       expect(f.events.latest()?.eventHash ?? null).toBe(before);
+      // #836: status reads the live write as in progress and advises no recovery.
+      const { status } = await inspectConvergenceDebt(f.storage);
+      expect(status).toMatchObject({ state: "running", reason: "knowledge_materialization_busy" });
+      expect(status).not.toHaveProperty("recoveryCommand");
     } finally {
       owner.kill("SIGKILL");
       await once(owner, "exit");
     }
     // Once the owner is gone the journal is interrupted and needs the explicit owner command.
+    expect((await inspectConvergenceDebt(f.storage)).status).toMatchObject({
+      state: "recovery_required",
+      reason: "knowledge_recovery_required",
+      recoveryCommand: "lervo knowledge materialize --recover",
+    });
     expect(await run(f)).toMatchObject({
       convergence: {
         state: "recovery_required",

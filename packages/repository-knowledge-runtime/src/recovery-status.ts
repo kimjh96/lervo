@@ -6,11 +6,10 @@ import {
 
 import { KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND } from "./materialization-transaction.js";
 
-/**
- * A durable apply journal owns recovery before a stable full scan exists; unknown debt is never
- * zero. The status names the one owner command that resolves the interrupted journal.
- */
-export function convergenceRecoveryStatus(storage: ProjectStorage): KnowledgeConvergenceStatus {
+/** The status while a materialization journal is open: its stage rows, and the last currency. */
+function openJournalStatus(
+  storage: ProjectStorage,
+): Omit<KnowledgeConvergenceStatus, "state" | "reason"> {
   const rows = replayKnowledgeConvergence(storage.events);
   const active = rows.filter((row) => row.outcome === null);
   const current = rows.findLast((row) => row.outcome?.payload.terminalState === "current")?.outcome;
@@ -23,9 +22,6 @@ export function convergenceRecoveryStatus(storage: ProjectStorage): KnowledgeCon
       ? Math.max(0, Date.now() - Date.parse(active[0].baseline.occurredAt))
       : null,
     activeStage: active[0]?.latest?.payload.stage ?? null,
-    state: "recovery_required",
-    reason: "knowledge_recovery_required",
-    recoveryCommand: KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND,
     lastVerifiedCurrency: current
       ? {
           obligationId: current.payload.obligationId,
@@ -33,5 +29,33 @@ export function convergenceRecoveryStatus(storage: ProjectStorage): KnowledgeCon
           resolvedAt: current.payload.resolvedAt,
         }
       : null,
+  };
+}
+
+/**
+ * A durable apply journal owns recovery before a stable full scan exists; unknown debt is never
+ * zero. The status names the one owner command that resolves the interrupted journal.
+ */
+export function convergenceRecoveryStatus(storage: ProjectStorage): KnowledgeConvergenceStatus {
+  return {
+    ...openJournalStatus(storage),
+    state: "recovery_required",
+    reason: "knowledge_recovery_required",
+    recoveryCommand: KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND,
+  };
+}
+
+/**
+ * The status while another running process writes knowledge (#836): the write is in progress and
+ * settles on its own, so it is no stop and names no recovery command. Debt is unknown until it
+ * settles, so it is never reported as zero.
+ */
+export function convergenceMaterializationBusyStatus(
+  storage: ProjectStorage,
+): KnowledgeConvergenceStatus {
+  return {
+    ...openJournalStatus(storage),
+    state: "running",
+    reason: "knowledge_materialization_busy",
   };
 }
