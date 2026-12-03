@@ -627,6 +627,27 @@ describe("a conversation lease at its bounds", () => {
     expect(events[0]!.payload).toMatchObject({ expectedPathCount: 5_001, addedPathCount: 1 });
   });
 
+  it("coalesces long paths at the record's byte bound instead of refusing them", async () => {
+    const root = await repository();
+    const { lead, assignment } = await conversation(root);
+    // 10,000 paths of about 160 bytes pass the 1.5 MiB bound before the count bound.
+    const folder = `src/${"long-section-name/".repeat(7)}`;
+    const result = await widen(root, lead, assignment, [], {
+      mode: "reconcile",
+      detection: undefined,
+      paths: Array.from(
+        { length: 10_000 },
+        (_, index) => `${folder}d${index % 100}/a-document-with-a-long-name-${index}.md`,
+      ),
+    });
+    expect(result.status).toBe("widened");
+    expect(result.addedPaths).toHaveLength(10_000);
+    expect(result.assignment.expectedPaths.length).toBeLessThan(10_000);
+    expect(Buffer.byteLength(JSON.stringify(result.assignment, null, 2))).toBeLessThanOrEqual(
+      1.5 * 1024 * 1024,
+    );
+  });
+
   it("refuses the 10,001st path with lease_path_limit when nothing can coalesce", async () => {
     const root = await repository();
     const { lead, assignment } = await conversation(root, ["."]);

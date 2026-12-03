@@ -118,6 +118,12 @@ describe("what a Claude Code tool call writes", () => {
       expect(paths("rm src/none-*.ts")).toEqual([["src", "directory"]]);
       expect(paths("rm */terminal-a.ts")).toEqual([["", "directory"]]);
       expect(paths("rm src/[z-a].ts")).toEqual([["src", "directory"]]);
+      // A glob over more than 2,000 files claims their folder instead.
+      mkdirSync(resolve(root, "many"));
+      for (let index = 0; index <= 2_000; index += 1)
+        writeFileSync(resolve(root, "many", `f${index}.ts`), "");
+      expect(paths("rm many/*.ts")).toEqual([["many", "directory"]]);
+      expect(paths("rm many/f1*.ts")).toHaveLength(1_111);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

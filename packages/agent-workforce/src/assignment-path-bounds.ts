@@ -17,6 +17,12 @@ export const MAXIMUM_CONVERSATION_EXPECTED_PATHS = 10_000;
  */
 export const CONVERSATION_WRITE_PATH_LIMIT = MAXIMUM_CONVERSATION_EXPECTED_PATHS;
 
+/**
+ * A widened record leaves room below the 2 MiB state bound, so later completion, handoff, and
+ * recovery writes of the same assignment still fit.
+ */
+export const MAXIMUM_WIDENED_ASSIGNMENT_BYTES = 1.5 * 1024 * 1024;
+
 /** The most paths one widening call judges, so each scheduler lock hold stays short. */
 export const MAXIMUM_CLAIM_PATHS_PER_CALL = 2_000;
 

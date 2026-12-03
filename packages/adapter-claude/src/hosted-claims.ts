@@ -44,6 +44,8 @@ function namesDescriptor(operator: string, operand: string): boolean {
   );
 }
 const WILDCARD = /[*?[]/u;
+/** The most files a glob claims one by one; past it the glob claims their folder. */
+const MAXIMUM_GLOB_MATCHES = 2_000;
 
 /**
  * A glob segment as a whole-name pattern, as the shell matches it: `*` any run, `?` one character,
@@ -80,7 +82,7 @@ function segmentPattern(segment: string): RegExp | null {
  * The files a glob matches now when its wildcards are all in its last segment, as the shell will
  * expand it: a session editing `src/terminal-*.ts` claims those files, not all of `src`
  * (pli_6441dba0). Null when a wildcard sits in a directory, the directory cannot be read, or
- * nothing matches; the caller then claims the directory before the wildcard.
+ * nothing or more than 2,000 files match; the caller then claims the directory before the wildcard.
  */
 function expandedGlob(operand: string, directory: string): string[] | null {
   const slash = operand.lastIndexOf("/");
@@ -99,7 +101,10 @@ function expandedGlob(operand: string, directory: string): string[] | null {
   const matched = entries
     .filter((entry) => (name.startsWith(".") || !entry.startsWith(".")) && pattern.test(entry))
     .sort();
-  return matched.length === 0 ? null : matched.map((entry) => resolve(parent, entry));
+  // A glob over thousands of files would fill the lease file by file; the folder holds them as one.
+  return matched.length === 0 || matched.length > MAXIMUM_GLOB_MATCHES
+    ? null
+    : matched.map((entry) => resolve(parent, entry));
 }
 
 /** The targets for an operand, or null when it cannot be resolved to a path. */
