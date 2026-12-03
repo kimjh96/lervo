@@ -120,6 +120,8 @@
   --opacity-disabled: 0.45;
   --opacity-tint-mention: 0.14;
   --opacity-tint-mention-active: 0.24;
+  --opacity-tint-unsent: 0.1;
+  --opacity-tint-unsent-active: 0.15;
   --opacity-tint-dropping: 0.05;
   --opacity-tint-selection: 0.3;
   --opacity-tint-shimmer: 0.1;

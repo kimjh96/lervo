@@ -1,5 +1,5 @@
-/* A path in one line: the folders shrink first and end in an ellipsis; the last part shrinks only
-   once they are gone, so the cut falls in the middle of the path. */
+/* A path in one line: the folders shrink first; the last part shrinks only once they are gone, so
+   the cut falls in the middle of the path. */
 .path {
   display: inline-flex;
   min-width: 0;
@@ -7,20 +7,32 @@
   white-space: nowrap;
 }
 
-.head,
-.tail {
+/* The folders' place: as wide as their whole text allows, which the unseen sizer holds, and
+   shrinking first. What it shows sits at its end, cut to whole characters by script, so the
+   ellipsis meets the last part with no blank between them. */
+.head {
+  position: relative;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* The folders take all the shrinking; the file's own name never shrinks, and truncates at its end
-   only when it alone is wider than the place. */
-.head {
-  flex: 0 1 auto;
+.sizer {
+  visibility: hidden;
 }
 
+.shown {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+}
+
+/* The file's own name never shrinks; it truncates at its end only when it alone is wider than the
+   place. */
 .tail {
   flex: none;
+  min-width: 0;
   max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
