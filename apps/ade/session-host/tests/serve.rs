@@ -2687,7 +2687,16 @@ async fn starts_nothing_for_an_agent_the_owner_stopped_until_the_owner_writes() 
     // The core heard of the stop, and nothing had to be asked of it.
     assert_eq!(told(session), [format!("stopped:{session}")]);
     assert_eq!(told("dec_ses_call_stop"), Vec::<String>::new());
-    assert_eq!(running.get().unwrap()().unsaved_stops, Vec::<String>::new());
+    // The host marks the stop saved once its own save and the provider's stop are done too, which
+    // on a slow machine is after the core heard it.
+    let unsaved = || running.get().unwrap()().unsaved_stops;
+    for _ in 0..100 {
+        if unsaved().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(unsaved(), Vec::<String>::new());
     // A turn that was on its way goes back too, after the stopped turn has ended.
     tokio::time::sleep(Duration::from_millis(300)).await;
     says(&calls, next("stop_3")).await;
