@@ -94,7 +94,8 @@ const ORDER = { stale: 0, derive: 1, retry_on_inputs: 2, retry_transient: 3 } as
 /**
  * The rules a derivation is due for: stale scopes first, then rules never derived, then retries.
  * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment
- * once its inputs changed. The record keeps a retry whose result changed nothing from repeating.
+ * after 7 days and only once its inputs changed. The record keeps a retry whose result changed
+ * nothing from repeating.
  */
 async function dueRules(
   store: KnowledgeStoreStorage,
@@ -122,8 +123,10 @@ async function dueRules(
     const tried = [attempt?.at, profile.scopeDerivation?.decidedAt]
       .map((at) => (at === undefined ? 0 : Date.parse(at)))
       .reduce((latest, at) => Math.max(latest, at), 0);
-    if (why === "retry_transient" && now.getTime() - tried < KNOWLEDGE_RULE_UNSURE_RETRY_MS)
-      continue;
+    // Any retry waits 7 days since the last attempt: the repository's documents change most days,
+    // and drawing a judgment again on each change would wear its independent check down.
+    const waited = now.getTime() - tried >= KNOWLEDGE_RULE_UNSURE_RETRY_MS;
+    if ((why === "retry_transient" || why === "retry_on_inputs") && !waited) continue;
     if (why === "retry_on_inputs") {
       const current = knowledgeRuleScopeInputsDigest({
         ruleContentHash: rule.contentHash,

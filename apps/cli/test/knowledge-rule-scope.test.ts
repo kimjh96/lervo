@@ -284,7 +284,7 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     expect(calls).toContain("aaa:derive");
   });
 
-  it("derives an unsure judgment again only on new inputs, and publishes nothing unchanged (review of #1060, B2)", async () => {
+  it("derives an unsure judgment again only on new inputs after 7 days, and publishes nothing unchanged (review of #1060, B2)", async () => {
     const root = await stored();
     const disagree: (calls: string[]) => (rule: { ruleId: string }) => KnowledgeRuleScopeAsk =
       (calls) => (rule) => async (call) =>
@@ -307,14 +307,19 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
       status: "idle",
     });
     expect(calls).toEqual([]);
-    // A new document in the repository is a new input: derived again, and the same answer
-    // publishes no version, so no session is asked to acknowledge again.
+    // A new document the same day is a new input, but a judgment waits 7 days since its last
+    // attempt, so the repository's daily document changes do not draw it again.
     const grown: KnowledgeRuleScopeRepository = {
       ...map,
       map: { ...map.map, documents: [...map.map.documents, { path: "docs/new.md", title: "New" }] },
       trackedPaths: [...map.trackedPaths, "docs/new.md"],
     };
-    expect(await cycle(root, disagree(calls), { repository: grown })).toMatchObject({
+    expect(await cycle(root, disagree(calls), { repository: grown })).toEqual({ status: "idle" });
+    expect(calls).toEqual([]);
+    // Eight days later on the new inputs, it is derived again, and the same answer publishes no
+    // version, so no session is asked to acknowledge again.
+    const later = { repository: grown, now: "2026-12-12T00:00:00.000Z" };
+    expect(await cycle(root, disagree(calls), later)).toMatchObject({
       unsure: 0,
       unchanged: 1,
       version: null,
@@ -322,6 +327,8 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     expect(calls).toContain("aaa:derive");
     expect(await digest()).toBe(before);
     // Its attempt is recorded, so the same inputs are not asked again.
-    expect(await cycle(root, disagree([]), { repository: grown })).toEqual({ status: "idle" });
+    expect(await cycle(root, disagree([]), { ...later, now: "2026-12-21T00:00:00.000Z" })).toEqual({
+      status: "idle",
+    });
   });
 });
