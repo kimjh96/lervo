@@ -73,6 +73,43 @@ impl<C: Core> Host<C> {
         }
     }
 
+    /// Ends every running session as the session host exits, as a stop ends one, so each provider
+    /// and what it started are asked to end and are killed once that takes too long. A session
+    /// whose actor does not get to the stop in time, such as one that waits for a slow core, has
+    /// its provider ended with what it started through its brake. No session starts meanwhile.
+    pub(crate) async fn end_sessions(&self) {
+        let deadline = tokio::time::Instant::now() + STOP_DEADLINE;
+        let _serial = tokio::time::timeout_at(deadline, self.lifecycle.lock())
+            .await
+            .ok();
+        let running: Vec<SessionHandle> = self
+            .registry()
+            .sessions
+            .values()
+            .filter(|handle| handle.is_running())
+            .cloned()
+            .collect();
+        // Each on its own, so one whose queue is full holds up no other session's stop.
+        let stopping: Vec<_> = running
+            .iter()
+            .cloned()
+            .map(|handle| {
+                tokio::spawn(async move {
+                    handle.send(Command::Stop).await;
+                    handle.ended().await;
+                })
+            })
+            .collect();
+        for stop in stopping {
+            let _ = tokio::time::timeout_at(deadline, stop).await;
+        }
+        for handle in running.iter().filter(|handle| handle.is_running()) {
+            if let Some(brake) = handle.brake() {
+                brake.force().await;
+            }
+        }
+    }
+
     /// Reports the session's exit to the core once its process ends, after the request that
     /// started it has long been answered.
     fn exit_report(&self, session: &Identifier) -> ExitReport {

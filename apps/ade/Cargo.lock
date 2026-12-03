@@ -2225,6 +2225,7 @@ name = "lervo-ade"
 version = "0.20.0"
 dependencies = [
  "block2",
+ "fd-lock",
  "lervo-session-protocol",
  "lervo-session-transport",
  "nix",
@@ -2240,6 +2241,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
+ "tempfile",
  "tokio",
 ]
 
