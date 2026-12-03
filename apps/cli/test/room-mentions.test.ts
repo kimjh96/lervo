@@ -30,6 +30,8 @@ describe("mentions in a conversation's turns", () => {
     );
     // A Latin letter or digit still continues the word, so it is no mention.
     expect(mentionedAgents("@Elion님, @Ciel2에게", team)).toEqual([]);
+    // A combining mark belongs to the letter before it, so "@Cielé" is no mention of Ciel.
+    expect(mentionedAgents("@Ciel\u0301 wrote", team)).toEqual([]);
   });
 
   it("ignores names inside words, e-mail addresses, code, and unknown names", () => {
