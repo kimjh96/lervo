@@ -47,7 +47,7 @@ export function Mark(props: {
         enterOnMount={false}
       >
         {props.src === null ? (
-          <span className={styles.letter} data-color={markColor(props.id)}>
+          <span className={styles.letter} data-color={markColor(props.id)} data-letter="">
             {markLetter(props.name)}
           </span>
         ) : (

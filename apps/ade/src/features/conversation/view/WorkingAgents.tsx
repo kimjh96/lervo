@@ -12,7 +12,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { useDismiss } from "../../../ui/dismiss";
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
-import { AgentMark, useAgentStore } from "../../agents";
+import { MarkStack, useAgentStore } from "../../agents";
 import type { BackgroundLine } from "../model/background-line";
 import { listCloses } from "../model/line-fit";
 import {
@@ -325,11 +325,7 @@ function Chip(props: {
     >
       {/* motion: Working status */}
       {props.chip.waiting ? <span className={styles.attention} aria-hidden="true" /> : null}
-      <span className={styles.marks}>
-        {marks.map((agent) => (
-          <AgentMark key={agent.agentId} agent={agent} size="sm" />
-        ))}
-      </span>
+      <MarkStack agents={marks} />
       {/* motion: Working status */}
       {props.more ? (
         <FormattedMessage id="conversation.working.chipMore" values={{ count }} />
