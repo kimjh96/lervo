@@ -51,8 +51,8 @@ export async function recordTurnEffects(input: {
   store: KnowledgeStoreStorage;
   turn: QueuedAgentMemoryTurn;
   read: AgentMemoryTurnRead;
-  /** Subjects the turn received a correction on, from the feedback it captured. */
-  correctedSubjects: ReadonlySet<string>;
+  /** Whether the work a reached entry is about was found wanting by the time the turn ended. */
+  corrected: (stored: StoredAgentMemory) => boolean;
   now: Date;
 }): Promise<number> {
   const reached = reachedItems(input.store, input.turn);
@@ -74,7 +74,7 @@ export async function recordTurnEffects(input: {
         sessionDigest: input.turn.knowledgeSessionDigest!,
         workDigest,
         checks: input.read.checks,
-        corrected: input.correctedSubjects.has(stored.entry.subject),
+        corrected: input.corrected(stored),
         reverted: restsOnReverted(stored, input.read.reverts),
         occurredAt: input.now.toISOString(),
       },
@@ -98,20 +98,33 @@ function restsOnReverted(stored: StoredAgentMemory, reverts: readonly RevertPair
   return commitsOf(stored).some((sha) => reverts.some((pair) => sameCommit(pair.reverted, sha)));
 }
 
+const planItemsOf = (stored: StoredAgentMemory): string[] =>
+  stored.entry.anchors.flatMap((anchor) => (anchor.kind === "plan_item" ? [anchor.itemId] : []));
+
 /**
  * For one settled turn: its effect records. Whether a revert put a result to rest is decided
- * from the base branch's state, by `scanRevertedResults`, never from one turn's commits.
+ * from the base branch's state, by `scanRevertedResults`, never from one turn's commits. A reached
+ * entry counts as corrected when its agent holds `feedback` on the same work, recorded after the
+ * entry and before the turn ended: a reviewer's `problem` verdict (ADR-0701 decision 4).
  */
 export async function settleTurnEffects(input: {
   store: KnowledgeStoreStorage;
   turn: QueuedAgentMemoryTurn;
   read: AgentMemoryTurnRead;
-  agreed: readonly { kind: string; subject: string }[];
-  root: string;
   now: Date;
 }): Promise<void> {
-  const correctedSubjects = new Set(
-    input.agreed.filter((entry) => entry.kind === "feedback").map((entry) => entry.subject),
+  const feedback = (await readAgentMemory(input.store, input.turn.agentId)).entries.filter(
+    (stored) =>
+      stored.entry.kind === "feedback" && stored.entry.recordedAt <= input.turn.enqueuedAt,
   );
-  await recordTurnEffects({ ...input, correctedSubjects });
+  const corrected = (stored: StoredAgentMemory) => {
+    const items = new Set(planItemsOf(stored));
+    return feedback.some(
+      (given) =>
+        given.itemId !== stored.itemId &&
+        given.entry.recordedAt >= stored.entry.recordedAt &&
+        planItemsOf(given).some((itemId) => items.has(itemId)),
+    );
+  };
+  await recordTurnEffects({ ...input, corrected });
 }

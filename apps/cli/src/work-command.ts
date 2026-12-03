@@ -44,6 +44,7 @@ import {
 } from "./work-command-arguments.js";
 import { ownWorkText, refusalText } from "./work-command-text.js";
 import { bringsNewWork, commitNamed, committedSince } from "./work-commits.js";
+import { rememberWork, workDoneMemory } from "./work-memory.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { teamAgents } from "./workspace-participants.js";
@@ -328,6 +329,17 @@ export async function runWorkCommand(
         });
       const ledger = readWorkLedger(storage);
       const record = ledger.records.get(move.itemId)!;
+      // ADR-0701: the memory a result or a verdict makes, written once, with the change.
+      const memory =
+        action === "done" && move.events.length > 0 ? workDoneMemory(ledger, move.itemId) : null;
+      if (memory !== null)
+        await rememberWork({
+          storage,
+          repositoryRoot: roots.executionRoot,
+          change: memory,
+          io,
+          now: context.now,
+        });
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
         () => undefined,
