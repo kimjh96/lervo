@@ -68,6 +68,15 @@
   animation: global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard);
 }
 
+/* An overlay rises from 0.98 at the trigger's place as it fades in; it takes no space, so its
+   shadow is whole from the first frame (ADE motion, "Overlays"). */
+.layer[data-enter][data-arrival="overlay"]:not([data-leaving]) {
+  transform-origin: var(--overlay-origin, bottom left);
+  animation:
+    global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard),
+    global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
 /* Leaving eases in and out, so the content never drops out at the end of its fade. */
 .layer[data-leaving] {
   pointer-events: none;
@@ -89,7 +98,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .layer[data-enter]:not([data-leaving]),
-  .layer[data-enter][data-arrival="rise"]:not([data-leaving]) {
+  .layer[data-enter][data-arrival="rise"]:not([data-leaving]),
+  .layer[data-enter][data-arrival="overlay"]:not([data-leaving]) {
     animation: none;
   }
 

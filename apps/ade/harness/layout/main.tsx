@@ -37,20 +37,24 @@ interface Scene {
   readonly command?: string;
   /** The second agent does something else. */
   readonly changed?: boolean;
+  /** What the lead does instead, as its words and its group, such as `["Working", "Working"]`. */
+  readonly lead?: readonly [activity: string, group: string];
 }
 
 function lineOf(scene: Scene): LineAgent[] {
   return DOING.slice(0, scene.agents).map(([name, activity, group], index) => {
     const changes = scene.changed === true && index === 1;
     const waits = index < (scene.waiting ?? 0);
+    const [ownActivity, ownGroup] =
+      index === 0 && scene.lead !== undefined ? scene.lead : [activity, group];
     return {
       agentId: `agt_${name}`,
       name,
       lead: index === 0,
       needsYou: waits,
       retrying: !waits && group === "Retrying",
-      activity: waits ? "Needs you" : changes ? "Bash is running" : activity,
-      group: waits ? "Needs you" : changes ? "Bash" : group,
+      activity: waits ? "Needs you" : changes ? "Bash is running" : ownActivity,
+      group: waits ? "Needs you" : changes ? "Bash" : ownGroup,
       startedAtMs: null,
     };
   });

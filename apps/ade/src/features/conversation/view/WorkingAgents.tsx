@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { useDismiss } from "../../../ui/dismiss";
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
-import { StatusRing } from "../../../ui/StatusRing";
 import { AgentMark, useAgentStore } from "../../agents";
-import { runningForOf } from "../model/elapsed";
 import type { BackgroundLine } from "../model/background-line";
 import { listCloses } from "../model/line-fit";
 import {
@@ -18,17 +24,14 @@ import {
   type LineShape,
   type LineStage,
   lineWorks,
-  orderedAgents,
-  pinned,
 } from "../model/working-line";
+import { AgentList } from "./AgentList";
 import { BackgroundList } from "./BackgroundList";
 import { BackgroundWork } from "./BackgroundWork";
 import { useFittedStage } from "./fitted-stage";
 import { chipName } from "./messages";
 import styles from "./WorkingAgents.module.css";
 
-/** How often the opened list's times move on. */
-const TICK_MS = 30_000;
 /** The most marks the chip shows. */
 const CHIP_MARKS = 3;
 
@@ -48,6 +51,9 @@ export function WorkingAgents(props: {
 }) {
   // One list is open at a time: opening one closes the other.
   const [open, setOpen] = useState<"agents" | "background" | null>(null);
+  // Where the opened list rises from: the middle of the control that opened it, at the line.
+  const [origin, setOrigin] = useState("bottom left");
+  const place = useRef<HTMLDivElement>(null);
   const parts = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const places = useMemo(() => [parts, list], []);
@@ -66,10 +72,14 @@ export function WorkingAgents(props: {
   const works = lineWorks(props.agents);
   const background = props.background;
   if (open === "background" && background === null) setOpen(null);
-  const toggle = (list: "agents" | "background") => () =>
+  const toggle = (list: "agents" | "background") => (event: MouseEvent<HTMLElement>) => {
+    const line = place.current?.getBoundingClientRect();
+    const control = event.currentTarget.getBoundingClientRect();
+    if (line !== undefined) setOrigin(`${control.left + control.width / 2 - line.left}px bottom`);
     setOpen((opened) => (opened === list ? null : list));
+  };
   return (
-    <div className={styles.place}>
+    <div ref={place} className={styles.place}>
       {/* Read aloud only when who is on the line changes, never at each new activity. */}
       <span className={styles.announce} role="status">
         <Announcement agents={props.agents} />
@@ -114,11 +124,13 @@ export function WorkingAgents(props: {
           ))}
         </span>
       </div>
-      <div ref={list}>
-        <Presence className={styles.above}>
+      {/* The lists float over the conversation as overlays, rising from the control that opened
+          them, so nothing clips them or their shadow (ADE motion, "Overlays"). */}
+      <div ref={list} style={{ "--overlay-origin": origin } as CSSProperties}>
+        <Presence className={styles.above} arrival="overlay">
           {open === "agents" ? <AgentList agents={props.agents} /> : null}
         </Presence>
-        <Presence className={styles.above}>
+        <Presence className={styles.above} arrival="overlay">
           {open === "background" && background !== null ? (
             <BackgroundList line={background} />
           ) : null}
@@ -133,10 +145,30 @@ const stageKey = (stage: LineStage): string =>
   [
     stage.form.named.map((agent) => `${agent.agentId}=${agent.activity}`).join(","),
     stage.form.chip?.agents.length ?? "",
-    stage.form.groups.map((group) => `${group.group}${group.count}`).join(","),
-    stage.form.other,
+    groupsKey(stage.form.groups, stage.form.other),
     stage.background ?? "",
   ].join(";");
+
+/** What the counts after the chip say. */
+const groupsKey = (groups: readonly LineGroup[], other: number): string =>
+  `${groups.map((group) => `${group.group}${group.count}`).join(",")};${other}`;
+
+/**
+ * Words on the line that change while their place stays, such as an agent's activity: new words
+ * crossfade with the old in place (ADE motion, "Working status"), while the chip and the entries
+ * around them stay put. The fading layers hold the highlighted words whole, since WebKit paints
+ * no text that an inner fading layer holds under `background-clip: text`. Words laid out only to
+ * measure show at once.
+ */
+function Words(props: { wordsKey: string; measuring: boolean; children: ReactNode }) {
+  return props.measuring ? (
+    props.children
+  ) : (
+    <Presence as="span" contentKey={props.wordsKey}>
+      {props.children}
+    </Presence>
+  );
+}
 
 /** Who is on the line, such as "Working: Juno, Orin · Needs you, Yuna"; nothing when no one is. */
 function Announcement(props: { agents: readonly LineAgent[] }) {
@@ -161,23 +193,26 @@ function Announcement(props: { agents: readonly LineAgent[] }) {
 function Form(props: {
   form: LineForm;
   open: boolean;
-  onToggle: () => void;
+  onToggle: (event: MouseEvent<HTMLElement>) => void;
   /** Laid out only to measure, never read or pressed. */
   measuring?: boolean;
 }) {
   const { form } = props;
+  const measuring = props.measuring === true;
   const lead = form.named[0];
   if (form.alone === true && lead !== undefined)
     return (
-      <span className={lead.needsYou ? styles.waits : styles.works}>
-        {/* motion: Working status */}
-        {lead.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
-        {lead.activity}
-      </span>
+      <Words wordsKey={`${lead.needsYou}${lead.activity}`} measuring={measuring}>
+        <span className={lead.needsYou ? styles.waits : styles.works}>
+          {/* motion: Working status */}
+          {lead.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
+          {lead.activity}
+        </span>
+      </Words>
     );
   return (
     <>
-      <Named agents={form.named} />
+      <Named agents={form.named} measuring={measuring} />
       {/* motion: Working status */}
       {form.chip === null ? null : (
         <>
@@ -195,7 +230,11 @@ function Form(props: {
             measuring={props.measuring === true}
           />
           {/* motion: Working status */}
-          {form.groups.length === 0 ? null : <Groups groups={form.groups} other={form.other} />}
+          {form.groups.length === 0 ? null : (
+            <Words wordsKey={groupsKey(form.groups, form.other)} measuring={measuring}>
+              <Groups groups={form.groups} other={form.other} />
+            </Words>
+          )}
         </>
       )}
     </>
@@ -239,17 +278,19 @@ function Groups(props: { groups: readonly LineGroup[]; other: number }) {
   );
 }
 
-function Named(props: { agents: readonly LineAgent[] }) {
+function Named(props: { agents: readonly LineAgent[]; measuring: boolean }) {
   return props.agents.map((agent, position) => (
     <span key={agent.agentId} className={styles.entry}>
-      <span className={agent.needsYou ? styles.waits : styles.works}>
-        {/* motion: Working status */}
-        {agent.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
-        <FormattedMessage
-          id="conversation.working.agent"
-          values={{ name: agent.name ?? "", activity: agent.activity }}
-        />
-      </span>
+      <Words wordsKey={`${agent.needsYou}${agent.activity}`} measuring={props.measuring}>
+        <span className={agent.needsYou ? styles.waits : styles.works}>
+          {/* motion: Working status */}
+          {agent.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
+          <FormattedMessage
+            id="conversation.working.agent"
+            values={{ name: agent.name ?? "", activity: agent.activity }}
+          />
+        </span>
+      </Words>
       {/* motion: Working status */}
       {position === props.agents.length - 1 ? null : (
         <span className={styles.comma}>
@@ -264,7 +305,7 @@ function Chip(props: {
   chip: LineChip;
   more: boolean;
   open: boolean;
-  onToggle: () => void;
+  onToggle: (event: MouseEvent<HTMLElement>) => void;
   measuring: boolean;
 }) {
   const intl = useIntl();
@@ -300,62 +341,4 @@ function Chip(props: {
       </span>
     </button>
   );
-}
-
-/** Every agent on the line, the pinned ones first: its mark, name, state, and how long it ran. */
-function AgentList(props: { agents: readonly LineAgent[] }) {
-  const now = useNow();
-  const known = useAgentStore((store) => store.agents);
-  const rows = orderedAgents(props.agents);
-  const forward = rows.filter(pinned);
-  const rest = rows.filter((agent) => !pinned(agent));
-  const row = (agent: LineAgent) => {
-    const summary = known.find((candidate) => candidate.agentId === agent.agentId);
-    return (
-      <p key={agent.agentId} className={styles.item}>
-        <StatusRing tone={agent.needsYou ? "attention" : "working"} label={agent.activity}>
-          {/* motion: Fixed parts */}
-          {summary === undefined ? null : <AgentMark agent={summary} size="sm" />}
-        </StatusRing>
-        <span className={styles.name}>{agent.name}</span>
-        <span className={agent.needsYou ? styles.stateWaits : styles.state}>{agent.activity}</span>
-        <span className={styles.time}>
-          {/* motion: Fixed parts */}
-          {agent.startedAtMs === null ? null : (
-            <FormattedMessage
-              id="conversation.working.elapsed"
-              values={runningForOf(now - agent.startedAtMs)}
-            />
-          )}
-        </span>
-      </p>
-    );
-  };
-  return (
-    <div className={styles.list} role="region">
-      <p className={styles.heading}>
-        <FormattedMessage
-          id="conversation.working.listHeading"
-          values={{
-            working: rows.filter((agent) => !agent.needsYou).length,
-            needs: rows.filter((agent) => agent.needsYou).length,
-          }}
-        />
-      </p>
-      {forward.map(row)}
-      {/* motion: Fixed parts */}
-      {forward.length > 0 && rest.length > 0 ? <hr className={styles.divider} /> : null}
-      {rest.map(row)}
-    </div>
-  );
-}
-
-/** The time now, moving on while the list shows, so each agent's time grows. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
 }

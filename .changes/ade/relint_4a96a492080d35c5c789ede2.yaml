@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4a96a492080d35c5c789ede2"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The working line's words crossfade in place when an agent's activity or the counts change, and the agent and background lists rise from the control that opened them, with their shadow whole"

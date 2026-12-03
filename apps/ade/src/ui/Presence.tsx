@@ -74,9 +74,12 @@ export function Presence(props: {
   /**
    * How content arrives: it fades in, or, for glass such as a floating button, it rises from 0.98
    * and keeps its glass from the first frame, since WebKit draws no backdrop blur on an element
-   * whose opacity animates (ADE craft rules, 14). Content leaves by fading either way.
+   * whose opacity animates (ADE craft rules, 14). An `overlay`, such as a list that floats over
+   * the conversation, takes no space: it rises from 0.98 at `--overlay-origin`, the trigger's
+   * place, as it fades in, so nothing clips it or its shadow (ADE motion, "Overlays"). Content
+   * leaves by fading either way.
    */
-  arrival?: "fade" | "rise";
+  arrival?: "fade" | "rise" | "overlay";
 }) {
   const present = shownOf(props.children);
   const key = props.contentKey ?? "content";
@@ -120,8 +123,11 @@ export function Presence(props: {
   const own = useRef<HTMLElement | null>(null);
   useTurnedFades(own, layers, setLayers);
   const Element = props.as ?? "div";
+  // An overlay floats over what is around it, so its place never opens or clips a space.
   const space = usePlaceSpace(
-    layers.map((layer) => `${layer.key}${layer.leaving ? "-" : "+"}`).join(" "),
+    props.arrival === "overlay"
+      ? ""
+      : layers.map((layer) => `${layer.key}${layer.leaving ? "-" : "+"}`).join(" "),
     Element === "span" ? "inline" : "block",
   );
   const place = useCallback(
@@ -149,7 +155,7 @@ export function Presence(props: {
           data-leaving={layer.leaving || layer.returning === true ? "" : undefined}
           data-returning={layer.returning === true ? "" : undefined}
           data-enter={(layer.mounted && !mountEnter) || layer.returned === true ? undefined : ""}
-          data-arrival={props.arrival === "rise" ? "rise" : undefined}
+          data-arrival={props.arrival === "fade" ? undefined : props.arrival}
           data-after={layer.after ? "" : undefined}
           aria-hidden={layer.leaving ? true : undefined}
           inert={layer.leaving}
