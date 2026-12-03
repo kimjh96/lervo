@@ -63,6 +63,8 @@ class Host {
   slowOnce = false;
   /** One of the host's repositories cannot be read. */
   broken = false;
+  /** The records cannot be read for now, as while a core that replaced another upgrades them. */
+  locked = false;
   readonly reported = new Set<string>();
   readonly providers = new Map<string, string>();
   /** Every session of the agents that have several. */
@@ -87,7 +89,7 @@ class Host {
         return this.broken ? ["/broken", "/repo"] : ["/repo"];
       },
       ledger: async (root) => {
-        if (root === "/broken") throw new Error("unreadable");
+        if (root === "/broken" || this.locked) throw new Error("unreadable");
         return this.ledger;
       },
       unreadable: (root) => this.reported.add(root),
@@ -464,6 +466,54 @@ describe("a repository whose records cannot be read (ADR-0700)", () => {
     ).toBe(true);
     expect(await host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
     expect(notStarted(host.ledger)).toEqual([]);
+  });
+});
+
+describe("turns cut off while the records cannot be read (ADR-0700, pli_16b57b59)", () => {
+  async function cutOff(): Promise<{ host: Host; work: string }> {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    // The laptop slept and the app came back: juno's turn was cut off.
+    host.restart();
+    host.running.clear();
+    return { host, work };
+  }
+
+  it("are settled once the records can be read, and called again", async () => {
+    const { host, work } = await cutOff();
+    host.locked = true;
+    expect(await host.room.cutOff(NONE)).toEqual([]);
+    expect([...host.reported]).toEqual(["/repo"]);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false });
+    host.locked = false;
+    const [again] = await host.room.due();
+    expect(again).toMatchObject({ agentId: "agt_juno" });
+    expect(host.ledger.records.get(work)).toMatchObject({ again: true });
+    // Settled once: the same call waits to go out, and the turn is not cut off once more.
+    expect((await host.room.due()).map(({ deliveryId }) => deliveryId)).toEqual([
+      again!.deliveryId,
+    ]);
+  });
+
+  it("hold the repository's calls while its turns cannot be written", async () => {
+    const { host, work } = await cutOff();
+    host.failing = 1;
+    expect(await host.room.cutOff(NONE)).toEqual([]);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false });
+    expect(of(await host.room.due())).toEqual(["juno"]);
+  });
+
+  it("are cut off for a session the app said ran, when it ended before they could be read", async () => {
+    const { host } = await cutOff();
+    host.locked = true;
+    host.running.add(session("juno"));
+    expect(await host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
+    host.running.delete(session("juno"));
+    host.locked = false;
+    expect(of(await host.room.due())).toEqual(["juno"]);
   });
 });
 

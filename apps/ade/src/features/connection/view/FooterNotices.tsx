@@ -30,8 +30,10 @@ import { NoticeLine } from "./NoticeLine";
 export function FooterNotices(props: {
   /** The core reports the current project's Lervo knowledge missing on this host. */
   knowledgeEmpty: boolean;
+  /** How many turns run now in every conversation. */
+  turns: number;
 }) {
-  const { knowledgeEmpty } = props;
+  const { knowledgeEmpty, turns } = props;
   const state = useConnectionStore((store) => store.state);
   const update = useConnectionStore((store) => store.update);
   const appUpdate = useConnectionStore((store) => store.appUpdate);
@@ -42,8 +44,10 @@ export function FooterNotices(props: {
   const line = useAfterWait(
     useMemo(
       () =>
-        footerLine(footerNotices({ state, update, appUpdate, knowledgeEmpty, coreUnreachable })),
-      [state, update, appUpdate, knowledgeEmpty, coreUnreachable],
+        footerLine(
+          footerNotices({ state, update, appUpdate, knowledgeEmpty, coreUnreachable, turns }),
+        ),
+      [state, update, appUpdate, knowledgeEmpty, coreUnreachable, turns],
     ),
   );
   useSettledRestart(update.kind === "restarted");

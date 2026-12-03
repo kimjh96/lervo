@@ -63,7 +63,8 @@ function why(
   shown: readonly WorkRecord[],
   nameOf: NameOf,
 ): string {
-  if (record.result !== null) return "This result is yours to take or to send back.";
+  if (record.result !== null)
+    return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return`.";
   if (record.question)
     return `${nameOf(record.worker)} asks you. Answer with \`lervo work return\`.`;
   const wait = waitEnded(ledger, record);

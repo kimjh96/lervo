@@ -4,6 +4,7 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { NoticeDetail } from "../src/features/connection/view/NoticeDetail";
+import { NoticeLine } from "../src/features/connection/view/NoticeLine";
 import { everyMessage } from "./every-message";
 
 describe("the detail of No Lervo knowledge yet", () => {
@@ -22,5 +23,43 @@ describe("the detail of No Lervo knowledge yet", () => {
     expect(html.replace(/<[^>]+>/gu, "")).toBe(
       "Run lervo knowledge store export on a host that has it, then lervo knowledge store import here.",
     );
+  });
+});
+
+describe("the update notice (pli_b5033c07)", () => {
+  const render = (element: Parameters<typeof createElement>[0], props: object) =>
+    renderToStaticMarkup(
+      createElement(
+        IntlProvider,
+        { locale: "en", messages: everyMessage },
+        createElement(element, props),
+      ),
+    );
+  const text = (html: string) => html.replace(/<[^>]+>/gu, "").replaceAll("&#x27;", "'");
+  const tone = (html: string) => /data-tone="([a-z]+)"/u.exec(html)?.[1];
+  const line = (stops: number | null) =>
+    render(NoticeLine, {
+      notice: { kind: "updated", stops },
+      more: 0,
+      open: false,
+      onToggle: () => undefined,
+      onAction: () => undefined,
+    });
+
+  it("says what Restart stops, as the turns that run now are", () => {
+    const detail = (stops: number | null) =>
+      text(render(NoticeDetail, { notice: { kind: "updated", stops } }));
+    expect(detail(null)).toBe("Working agents keep working.");
+    expect(detail(0)).toBe("No agent is working now, so nothing stops. Conversations continue.");
+    expect(detail(1)).toBe("1 working agent's turn stops. Conversations continue.");
+    expect(detail(2)).toBe("2 working agents' turns stop. Conversations continue.");
+  });
+
+  it("is amber only while Restart would stop turns that run, and accent otherwise", () => {
+    expect(tone(line(null))).toBe("accent");
+    expect(tone(line(0))).toBe("accent");
+    expect(tone(line(2))).toBe("attention");
+    // The sentence and the action stay the same.
+    expect(text(line(2))).toBe(text(line(null)));
   });
 });

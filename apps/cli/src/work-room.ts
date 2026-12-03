@@ -3,7 +3,6 @@
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
 // only what a turn is for, what it was shown, and the last words of each agent.
 import {
-  nextWaitEnd,
   ownerStopped,
   ownerTookBack,
   ownerWrote,
@@ -18,12 +17,13 @@ import {
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
-import { callMissed, cutOffTurns } from "./work-room-cut-off.js";
+import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
 import { endWatchedWaits } from "./work-room-waits.js";
 import {
   callOf,
   lastWorked,
+  nextRecordTime,
   readable,
   WorkDeliveries,
   type WorkRoomPorts,
@@ -68,8 +68,10 @@ export class WorkRoom {
   private last: Promise<unknown> = Promise.resolve();
 
   private readonly deliveries: WorkDeliveries;
+  private readonly cutOffs: CutOffTurns;
 
   constructor(private readonly ports: WorkRoomPorts) {
+    this.cutOffs = new CutOffTurns(ports);
     this.deliveries = new WorkDeliveries(ports, this.messages, (sessionId) =>
       this.waitingEnds.has(sessionId),
     );
@@ -228,7 +230,12 @@ export class WorkRoom {
 
   /** The end is saved by now: calls that cannot be read go out with the next change. */
   private dueNow(): Promise<RoomDelivery[]> {
-    return this.deliveries.due().catch(() => []);
+    return this.dueAfterCutOffs().catch(() => []);
+  }
+
+  /** Turns cut off before are settled first; a repository still owed gives out nothing yet. */
+  private async dueAfterCutOffs(): Promise<RoomDelivery[]> {
+    return this.deliveries.due(await this.cutOffs.settle());
   }
 
   /** Nothing the session's last turn started runs any more, and no new turn began. */
@@ -298,11 +305,11 @@ export class WorkRoom {
     return workOf(ledger, partyOf(context)).waitingForOwner.map(ownerLine);
   }
 
-  /** The app came back and says which sessions run ({@link cutOffTurns}). */
+  /** The app came back and says which sessions run ({@link CutOffTurns}). */
   cutOff(sessions: WatchedSessions): Promise<RoomDelivery[]> {
     return this.inOrder(async () => {
-      await cutOffTurns(this.ports, sessions);
-      return this.deliveries.due();
+      this.cutOffs.owe(sessions);
+      return this.dueAfterCutOffs();
     });
   }
 
@@ -372,26 +379,13 @@ export class WorkRoom {
     });
   }
 
-  /**
-   * The next time records move by themselves: the earliest reset time of a usage limit that holds an
-   * agent and is still to come, or the deadline of a wait on a pull request's checks.
-   */
+  /** The next time records move by themselves ({@link nextRecordTime}). */
   nextReset(): Promise<string | null> {
-    return this.inOrder(async () => {
-      const times: string[] = [];
-      for await (const [, ledger] of readable(this.ports)) {
-        for (const { reason, until } of ledger.holds.values())
-          if (reason === "limited" && until !== null && until > this.ports.now()) times.push(until);
-        // One that passed was run out by the last look; a write that failed waits for the next.
-        const wait = nextWaitEnd(ledger);
-        if (wait !== null && wait > this.ports.now()) times.push(wait);
-      }
-      return times.toSorted()[0] ?? null;
-    });
+    return this.inOrder(() => nextRecordTime(this.ports));
   }
 
   /** Every call that may go out now, one for each agent's conversation. */
   due(): Promise<RoomDelivery[]> {
-    return this.inOrder(() => this.deliveries.due());
+    return this.inOrder(() => this.dueAfterCutOffs());
   }
 }

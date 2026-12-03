@@ -125,9 +125,9 @@ describe("the session-host client", () => {
     await flush();
     expect(client.identity).toBeNull();
     const identity = { hostVersion: "0.3.0", appVersion: "0.3.1", replaceable: true };
-    fake.emit({ kind: "host.identified", ...identity });
-    expect(client.identity).toEqual(identity);
-    expect(identities).toEqual([identity]);
+    fake.emit({ kind: "host.identified", ...identity, hostBuild: "" });
+    expect(client.identity).toEqual({ ...identity, hostBuild: null });
+    expect(identities).toEqual([{ ...identity, hostBuild: null }]);
     expect(received).toEqual([]);
     await client.replace();
     expect(fake.replaced()).toBe(1);

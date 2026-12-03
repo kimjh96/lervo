@@ -73,6 +73,8 @@ button.summary {
   height: var(--size-dot-attention);
   border-radius: var(--radius-full);
   background: var(--color-text-tertiary);
+  /* A tone that follows the work, as an update's when turns start or end, changes in place. */
+  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
 }
 
 .dot[data-tone="attention"] {

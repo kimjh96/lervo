@@ -8,6 +8,8 @@ export interface HostIdentified {
   readonly kind: "host.identified";
   readonly hostVersion: string;
   readonly appVersion: string;
+  /** The build of the session host the shell bundles; absent or empty from an older shell. */
+  readonly hostBuild?: string;
   readonly replaceable: boolean;
 }
 

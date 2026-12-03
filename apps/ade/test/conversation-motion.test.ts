@@ -214,10 +214,10 @@ describe("the agent's activity", () => {
       "Retrying (2/10)",
     );
     expect(text({ kind: "retrying", attempt: 4, maxAttempts: 10, delayMs: 30_000 })).toBe(
-      "Retrying (4/10, 30 s)",
+      "Retrying (4/10, 30s)",
     );
     expect(text({ kind: "retrying", attempt: 3 })).toBe("Retrying (3)");
-    expect(text({ kind: "retrying", attempt: 3, delayMs: 12_400 })).toBe("Retrying (3, 12 s)");
+    expect(text({ kind: "retrying", attempt: 3, delayMs: 12_400 })).toBe("Retrying (3, 12s)");
   });
 });
 

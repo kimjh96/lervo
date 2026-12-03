@@ -50,7 +50,13 @@ fn serve(state_dir: Option<std::path::PathBuf>, lervo: Option<String>) -> ExitCo
     let identity = HostIdentity {
         host_id: "host_local".to_owned(),
         name: "lervo-session-host".to_owned(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        // The build rides as semver build metadata, which an older interface's version check
+        // ignores, so a newer session host still reaches it.
+        version: format!(
+            "{}+{}",
+            env!("CARGO_PKG_VERSION"),
+            env!("LERVO_SESSION_HOST_BUILD")
+        ),
     };
     let arguments = ["application", "serve", "--stdio"]
         .map(str::to_owned)

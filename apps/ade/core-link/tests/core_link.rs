@@ -800,6 +800,36 @@ async fn answers_a_base_command_from_the_old_process_while_a_new_one_never_answe
 }
 
 #[tokio::test]
+async fn answers_the_base_command_that_starts_a_swap_before_a_new_process_that_never_answers() {
+    // Issue #794: a base command that found no swap in progress started one itself and waited for
+    // the new process up to the whole command deadline, so the interface's list stalled for two
+    // minutes. It now waits a short bound, and the swap goes on by itself.
+    let (program, starts) = installed("starting");
+    let gate = program.with_file_name("gate");
+    let next = silent(&program, &gate);
+    let core = following(&program, &starts);
+    core.command("workspace.list", none()).await.unwrap();
+    std::fs::rename(&next, &program).unwrap();
+    let list = core.command("workspace.list", none());
+    if tokio::time::timeout(PROMPT, list).await.is_err() {
+        panic!("the base command that started the swap waited for the new process");
+    }
+    assert_eq!(started(&starts), 2, "the command started the new process");
+    // The swap goes on: once the new process answers, it becomes current without a second start.
+    std::fs::write(&gate, "").unwrap();
+    let swapped = async {
+        while core.follow_install().await {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    };
+    if tokio::time::timeout(PROMPT, swapped).await.is_err() {
+        panic!("the swap did not go on");
+    }
+    core.command("workspace.list", none()).await.unwrap();
+    assert_eq!(started(&starts), 2, "the swap in progress was the only one");
+}
+
+#[tokio::test]
 async fn starts_one_new_process_when_base_commands_arrive_during_a_swap() {
     let (core, program, starts, trace) = traced("single-flight");
     let gate = program.with_file_name("gate");

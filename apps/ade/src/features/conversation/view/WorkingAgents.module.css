@@ -188,11 +188,18 @@
   color: var(--color-text-primary);
 }
 
+/* The state's place; a new state crossfades in it, in place. */
 .state {
+  display: grid;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--color-text-secondary);
+  transition: color var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.stateWords {
+  display: block;
+  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }

@@ -98,9 +98,22 @@ export function verdictOf(values: WorkValues): WorkVerdict | null {
 }
 
 /** A whole number from 1 to `maximum`, as `option` gives it. */
-export function countOf(value: string | undefined, option: string, maximum: number): number {
+function countOf(value: string | undefined, option: string, maximum: number): number {
   const number = value === undefined || !/^[1-9][0-9]{0,9}$/u.test(value) ? NaN : Number(value);
   if (!(number <= maximum))
     throw new WorkUsageError(`${option} is a whole number from 1 to ${maximum}.`);
   return number;
+}
+
+/** The pull request `wait` names, and how many minutes it waits at most. */
+export function waitOf(values: WorkValues): { pullRequest: number; minutes: number } {
+  const pullRequest = countOf(values.pr, "--pr", 2_147_483_647);
+  const { minutes } = values;
+  return {
+    pullRequest,
+    minutes:
+      minutes === undefined
+        ? MAXIMUM_WAIT_MINUTES
+        : countOf(minutes, "--minutes", MAXIMUM_WAIT_MINUTES),
+  };
 }
