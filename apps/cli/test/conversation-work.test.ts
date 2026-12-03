@@ -608,6 +608,7 @@ describe("an agent's names that called nobody (ADR-0700, decided 2026-12-02)", (
       named: ["agt_orin"],
       itemId: null,
       providerSessionDigest: null,
+      since: null,
     });
     const ledger = foldWorkLedger(move.ok ? move.events : []);
     expect(conversationParties(ledger, "wsp_room")).toEqual([kept]);

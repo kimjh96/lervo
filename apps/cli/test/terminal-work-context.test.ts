@@ -471,6 +471,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
               named,
               itemId: null,
               providerSessionDigest: digest(juno),
+              since: null,
             }),
           { now },
         );

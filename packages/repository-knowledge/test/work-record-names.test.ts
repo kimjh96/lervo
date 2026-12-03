@@ -7,11 +7,13 @@ import {
   withTurnNames,
 } from "../src/work-record-names.js";
 import { refuseWork } from "../src/work-record-draft.js";
-import { askWork, dropWork } from "../src/work-record-moves.js";
+import { askWork, dropWork, finishWork } from "../src/work-record-moves.js";
 import { foldWorkLedger, partyKey } from "../src/work-record.js";
 import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
-const turn = { itemId: null, providerSessionDigest: null };
+/** What the events say of the turn, and what a turn end is given. */
+const said = { itemId: null, providerSessionDigest: null };
+const turn = { ...said, since: null };
 
 describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
   it("is noted when no open record links the sender and the named agent", () => {
@@ -24,7 +26,7 @@ describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
           agentId: "agt_juno",
           workspaceId: "wsp_room",
           named: ["agt_orin"],
-          ...turn,
+          ...said,
         },
       },
     ]);
@@ -88,7 +90,7 @@ describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
     expect(cleared).toEqual([
       {
         type: "plan.work.unbacked",
-        payload: { agentId: "agt_yuna", workspaceId: "wsp_room", named: [], ...turn },
+        payload: { agentId: "agt_yuna", workspaceId: "wsp_room", named: [], ...said },
       },
     ]);
     expect(foldWorkLedger(cleared, room.ledger).unbacked.has(partyKey(yuna))).toBe(false);
@@ -104,14 +106,16 @@ describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
     );
   });
 
-  it("is judged on the records as the move it rides leaves them", () => {
+  it("is judged on the records as the move it rides leaves them, what it closed still open", () => {
     const room = new Room();
     const root = room.owner(juno);
     const work = room.given(juno, orin, root);
     const input = { agent: juno, named: ["agt_orin"], ...turn };
+    // The turn's end drops Orin's work: that is the hand-over the name goes with (Bora, #1003).
     const dropped = dropWork(room.ledger, { itemId: work, by: juno, aside: false });
     const move = withTurnNames(dropped, room.ledger, input);
-    expect(move.ok && move.events.map(({ type }) => type).at(-1)).toBe("plan.work.unbacked");
+    const names = (move.ok ? move.events : []).filter(({ type }) => type !== "plan.work.changed");
+    expect(names.map(({ type }) => type)).toEqual(["plan.work.backed"]);
     // The same words while the work is open are backed by it.
     const kept = withTurnNames({ ok: true, itemId: root, events: [] }, room.ledger, input);
     expect(kept.ok && kept.events.map(({ type }) => type)).toEqual(["plan.work.backed"]);
@@ -148,6 +152,7 @@ describe("a name a record backs (rule_5a63f674: mentions show handoffs)", () => 
       named: ["agt_orin", "agt_yuna"],
       itemId: root,
       providerSessionDigest: null,
+      since: null,
     });
     expect(move.ok && move.events).toEqual([
       {
@@ -195,7 +200,7 @@ describe("a name a record backs (rule_5a63f674: mentions show handoffs)", () => 
           agentId: "agt_juno",
           workspaceId: "wsp_room",
           backed: [{ agentId: "agt_orin", itemId: first }],
-          ...turn,
+          ...said,
         },
       },
     ]);
@@ -207,5 +212,41 @@ describe("a name a record backs (rule_5a63f674: mentions show handoffs)", () => 
     room.given(juno, orin, root);
     expect(namedBacked(room.ledger, { agent: juno, named: ["agt_yuna"], ...turn })).toEqual([]);
     expect(namedBacked(room.ledger, { agent: juno, named: ["agt_juno"], ...turn })).toEqual([]);
+  });
+
+  it("is backed by a record the turn closed: a lead's done closes the result under it (Bora, #1003)", () => {
+    const room = new Room();
+    const root = room.owner(haru);
+    const work = room.given(haru, orin, root);
+    room.done(orin, work);
+    // Haru's turn starts at 10:30; at 11:00 its `done` on the owner's work closes Orin's result.
+    const done = finishWork(room.ledger, {
+      itemId: root,
+      by: haru,
+      turnItemId: root,
+      result: { commit: null, branch: null, verdict: null, messageDigest: null },
+      now: "2026-12-02T11:00:00.000Z",
+    });
+    room.ledger = foldWorkLedger(
+      (done.ok ? done.events : []).map((event) =>
+        event.type === "plan.work.changed"
+          ? { ...event, payload: { ...event.payload, occurredAt: "2026-12-02T11:00:00.000Z" } }
+          : event,
+      ),
+      room.ledger,
+    );
+    expect(room.record(work).state).toBe("done");
+    const said = (since: string | null) => {
+      const input = { agent: haru, named: ["agt_orin"], itemId: root, providerSessionDigest: null };
+      const move = withTurnNames({ ok: true, itemId: root, events: [] }, room.ledger, {
+        ...input,
+        since,
+      });
+      return move.ok ? move.events.map(({ type }) => type) : [];
+    };
+    expect(said("2026-12-02T10:30:00.000Z")).toEqual(["plan.work.backed"]);
+    // A record that ended before the turn started, or a turn whose start is unknown, backs nothing.
+    expect(said("2026-12-02T11:30:00.000Z")).toEqual(["plan.work.unbacked"]);
+    expect(said(null)).toEqual(["plan.work.unbacked"]);
   });
 });
