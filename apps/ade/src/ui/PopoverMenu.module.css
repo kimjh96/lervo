@@ -31,11 +31,12 @@
   max-width: var(--layout-menu-wide-width);
 }
 
-/* Closing fades out over leave on the fade easing, as everything that leaves does (ADE motion,
-   principle 11). */
+/* Closing, the menu leaves by its glass over leave on the fade easing, never by its own opacity,
+   and its items fade (ADE motion, principle 13). */
 .menu[data-closing] {
   pointer-events: none;
-  animation: menu-sink var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+  animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
+    forwards;
 }
 
 .item {
@@ -117,13 +118,6 @@
 
 @keyframes menu-rise {
   from {
-    transform: scale(var(--motion-scale));
-  }
-}
-
-@keyframes menu-sink {
-  to {
-    opacity: 0;
     transform: scale(var(--motion-scale));
   }
 }

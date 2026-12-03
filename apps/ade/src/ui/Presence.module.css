@@ -88,6 +88,21 @@
   animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
+/* Glass that rose leaves by its glass, never by its opacity, so it keeps its blur to its last frame,
+   and what it holds fades (ADE motion, principle 13). */
+.layer[data-leaving][data-arrival="rise"] {
+  animation: none;
+}
+
+.layer[data-leaving][data-arrival="rise"] > * {
+  animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
+    forwards;
+}
+
+.layer[data-leaving][data-arrival="rise"] > * > * {
+  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+}
+
 /* Content that came back while leaving takes clicks again at once, while its fade turns back. */
 .layer[data-returning] {
   pointer-events: auto;

@@ -22,6 +22,10 @@ const MOVING = new Set([
 // eases in and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity
 // animates and switches it on at the end, so a fading blur would snap (ADE motion, "Overlays").
 const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backdrop-filter"]);
+// A glass surface that closes leaves by its tint, its blur's radius, its edge's light, and its
+// shadow, never by its own opacity (ADE motion, principle 13): a keyframe that animates the blur may
+// also animate these.
+const GLASS_CLOSING = new Set(["background-color", "border-color", "box-shadow"]);
 const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/u;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/u;
 
@@ -75,6 +79,46 @@ function blurFadeViolations(source, file) {
   return violations;
 }
 
+/** Keyframes that end faded out: the shared leaving, and keyframes whose end sets opacity. */
+function fadeOutKeyframes(source) {
+  const names = new Set(["lervo-leave"]);
+  for (const [, name, body] of source.matchAll(
+    /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu,
+  ))
+    if (/(?:to|100%)\s*\{[^}]*\bopacity\s*:/u.test(body)) names.add(name);
+  return names;
+}
+
+/**
+ * A glass surface that closes or leaves keeps its glass to its last frame (ADE motion, principle
+ * 13; craft rules, 14): WebKit draws no backdrop blur on an element whose opacity animates, so a
+ * surface faded out by its opacity drops its blur in its first frame. It leaves by
+ * `lervo-glass-close` instead, while what it holds fades. On 2026-12-04 menus and sheets still sank
+ * by their opacity.
+ */
+function glassClosingViolations(source, file) {
+  const glass = new Set();
+  for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
+    if (/backdrop-filter\s*:\s*(?!none)/u.test(body))
+      for (const [, name] of selector.matchAll(/\.([\w-]+)/gu)) glass.add(name);
+  const fadeOuts = fadeOutKeyframes(source);
+  const violations = [];
+  for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
+    for (const part of selector.split(",")) {
+      if (!/\[data-(?:closing|leaving)\]/u.test(part)) continue;
+      // The surface the rule styles: the last compound of the selector.
+      const subject = part.trim().split(/\s+/u).at(-1) ?? "";
+      const classes = [...subject.matchAll(/\.([\w-]+)/gu)].map((match) => match[1]);
+      if (!classes.some((name) => glass.has(name))) continue;
+      const animation = /animation(?:-name)?\s*:\s*([^;]+)/u.exec(body);
+      const names = animation?.[1].match(/[\w-]+/gu) ?? [];
+      if (names.some((name) => fadeOuts.has(name)))
+        violations.push(`${file}: ${part.trim()} closes a glass surface by its opacity`);
+    }
+  }
+  return violations;
+}
+
 /** The violations in one stylesheet's text. */
 export function motionViolations(css, file) {
   const violations = [];
@@ -101,12 +145,14 @@ export function motionViolations(css, file) {
     /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu,
   )) {
     const [, name, body] = match;
+    const glass = /backdrop-filter\s*:/u.test(body);
     for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
-      if (!KEYFRAMED.has(declaration[1]))
-        violations.push(`${file}: @keyframes ${name} animates ${declaration[1]}`);
+      if (KEYFRAMED.has(declaration[1]) || (glass && GLASS_CLOSING.has(declaration[1]))) continue;
+      violations.push(`${file}: @keyframes ${name} animates ${declaration[1]}`);
     }
   }
   violations.push(...blurFadeViolations(source, file));
+  violations.push(...glassClosingViolations(source, file));
   return violations;
 }
 
