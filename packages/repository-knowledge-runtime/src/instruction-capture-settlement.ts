@@ -31,6 +31,7 @@ import {
 import { exchangeOf } from "./instruction-capture-exchange.js";
 import type { HeldCapture, InstructionCaptureState } from "./instruction-capture-state.js";
 import { routeOwnerFeedbackToAgent } from "./instruction-capture-agent-feedback.js";
+import { routeOwnerInstructionToAgent } from "./instruction-capture-agent-instruction.js";
 
 /**
  * `rejected`: the independent cross-check disagreed again after one regeneration, so the rule was
@@ -50,6 +51,7 @@ type CaptureOutcome =
   | "retry"
   /** ADR-0693: a correction about the addressed agent alone became that agent's memory. */
   | "agent_feedback"
+  | "agent_instruction"
   /** The rule it would replace came from later owner words, so it is held, not stored. */
   | "later_words"
   | { deferred: string };
@@ -327,7 +329,8 @@ export async function settleInstructionCapture(input: {
   if (route === "ignored") return "ignored";
   if (route === "personal_preference") return "personal_preference";
   if (route === "instruction") {
-    const routed = await routeOwnerFeedbackToAgent(input);
+    const routed =
+      (await routeOwnerFeedbackToAgent(input)) ?? (await routeOwnerInstructionToAgent(input));
     if (routed !== null) return "outcome" in routed ? routed.outcome : routed;
     return materializeInstruction(input);
   }
