@@ -185,6 +185,7 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 - A CSS `backdrop-filter` appears only on floating controls and overlays over app content.
 - Reduced transparency replaces every glass layer with `color.surface.opaque` and turns off every `backdrop-filter`, a dialog's blurred backdrop included.
 - **The veil.** Behind a dialog or a sheet, the window blurs under the glass tint at 35%; behind the image viewer, at 55%, so the window recedes further behind the one image that holds the eye.
+- **Two floating depths.** Menus, popovers, lists, and floating buttons hang just above the window and take the close `shadow.menu`. Dialogs, sheets, the image viewer, and the floating input card stand apart from it and take `shadow.window` (owner's choice, 2026-12-04; [craft rules](ade-craft.md), 1).
 - In dark mode, a card on the window separates by its edge alone (`shadow.raised` is `none`); floating surfaces keep their shadows in both modes, because a menu or dialog must still read as lifted over a dark window.
 
 ## Motion
