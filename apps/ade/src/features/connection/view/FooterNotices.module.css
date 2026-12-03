@@ -22,7 +22,7 @@
   border-radius: var(--radius-md);
   color: var(--color-text-primary);
   font-size: var(--type-meta-size);
-  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .line[data-pressable]:hover {
@@ -74,7 +74,7 @@ button.summary {
   border-radius: var(--radius-full);
   background: var(--color-text-tertiary);
   /* A tone that follows the work, as an update's when turns start or end, changes in place. */
-  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .dot[data-tone="attention"] {
@@ -140,7 +140,7 @@ button.summary {
   font-size: var(--type-meta-size);
   background: transparent;
   cursor: pointer;
-  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .action:hover {

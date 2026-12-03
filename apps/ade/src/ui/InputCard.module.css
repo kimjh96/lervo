@@ -20,13 +20,6 @@
   backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .card[data-surface="floating"] {
-    background: var(--color-surface-opaque);
-    backdrop-filter: none;
-  }
-}
-
 .card[data-layout="stacked"] {
   flex-direction: column;
   padding-block: var(--space-14) var(--space-10);

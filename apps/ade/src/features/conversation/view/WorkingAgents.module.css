@@ -206,7 +206,7 @@
   flex: 1;
   min-width: 0;
   color: var(--color-text-secondary);
-  transition: color var(--motion-duration-change) var(--motion-easing-standard);
+  transition: color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .stateWords {

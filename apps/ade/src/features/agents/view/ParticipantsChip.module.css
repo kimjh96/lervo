@@ -16,7 +16,7 @@
      also show in light mode. */
   background: var(--color-surface-hover-filled);
   cursor: pointer;
-  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .chip:hover,

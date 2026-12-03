@@ -71,7 +71,7 @@
   text-align: start;
   background: transparent;
   cursor: pointer;
-  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 /* The group is filled, so the hover darkens in light mode where a lighter fill would not show. */

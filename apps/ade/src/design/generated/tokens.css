@@ -2,6 +2,8 @@
 :root {
   --glass-tint-color: #FAFBFD;
   --glass-tint-opacity: 0.6;
+  --glass-veil-dialog: 0.35;
+  --glass-veil-image: 0.55;
   --glass-overlay-blur: 30px;
   --glass-overlay-saturate: 1.6;
   --color-surface-opaque: #F4F5F8;
@@ -136,6 +138,7 @@
   --shadow-raised: 0 8px 24px rgba(40,52,80,0.08);
   --shadow-selected: 0 1px 2px rgba(20,30,50,0.08);
   --motion-duration-change: 120ms;
+  --motion-duration-color: 120ms;
   --motion-duration-enter: 200ms;
   --motion-duration-exit: 100ms;
   --motion-duration-breathe: 2400ms;
@@ -244,22 +247,7 @@
   --shadow-selected: none;
 }
 
-/* Reduced motion means no movement; reduced transparency means opaque surfaces. */
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --motion-duration-change: 0ms;
-    --motion-duration-enter: 0ms;
-    --motion-duration-exit: 0ms;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass-tint-opacity: 1;
-  }
-}
-
-/* Increased contrast: opaque surfaces, secondary text a step darker or lighter, stronger borders. */
+/* Increased contrast: an opaque window tint, secondary text a step darker or lighter, stronger borders. */
 @media (prefers-contrast: more) {
   :root {
     --glass-tint-opacity: 1;
@@ -271,7 +259,7 @@
 }
 
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --glass-tint-opacity: 1;
     --color-border-subtle: rgba(255,255,255,0.16);
     --color-border-default: rgba(255,255,255,0.30);
@@ -287,5 +275,31 @@
     --color-border-default: rgba(255,255,255,0.30);
     --color-text-secondary: #ECEEF3;
     --color-text-tertiary: #B4BAC7;
+  }
+}
+
+/* Reduced motion means no movement: every duration that moves something becomes instant, and
+   only a control's color change keeps its time (ADE motion, principle 9). */
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  :root:not([data-theme="light"]) {
+    --motion-duration-change: 0ms;
+    --motion-duration-enter: 0ms;
+    --motion-duration-exit: 0ms;
+    --motion-duration-leave: 0ms;
+  }
+}
+
+/* Reduced transparency means opaque surfaces: every glass layer and the window's tint become the
+   opaque surface and no blur remains, while a modal's veil keeps its strength over the unblurred
+   window (ADE craft rules, 4). */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  :root:not([data-theme="light"]) {
+    --glass-tint-color: var(--color-surface-opaque);
+    --glass-tint-opacity: 1;
+    --glass-overlay-blur: 0px;
+    --glass-overlay-saturate: 1;
+    --color-surface-floating: var(--color-surface-opaque);
   }
 }

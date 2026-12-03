@@ -8,7 +8,7 @@
   background: color-mix(in srgb, var(--color-accent) 14%, transparent);
   box-decoration-break: clone;
   cursor: pointer;
-  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .backed:hover,
