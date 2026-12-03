@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 
-import { motion } from "../design/generated/motion";
 import { useConnectionStore } from "../features/connection";
 import { useWorkspaceStore } from "../features/workspaces";
-import { prefersReducedMotion } from "../platform/environment";
 import type { ConnectionState } from "../ports";
+import { leavingMs } from "../ui/reduced-motion";
 
 /**
  * The cold-start budget (ADE performance, "Budgets"): the launch view never holds the first
@@ -61,5 +60,5 @@ function leaveLaunchView(): void {
   if (view === null || view.dataset.leaving !== undefined) return;
   performance.mark("lervo:launched");
   view.dataset.leaving = "";
-  setTimeout(() => view.remove(), prefersReducedMotion() ? 0 : motion.leaveMs);
+  setTimeout(() => view.remove(), leavingMs());
 }

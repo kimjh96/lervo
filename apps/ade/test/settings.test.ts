@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkSettings,
   motionSettingViolations,
+  scriptViolations,
   transparencyViolations,
 } from "../scripts/check-settings.mjs";
 
@@ -48,5 +49,25 @@ describe("the OS settings check", () => {
       "x.css: .wait moves over wait, which reduced motion keeps",
       "x.css: .breath loops on without a stop under reduced motion",
     ]);
+  });
+
+  it("rejects script motion that would still wait or move under reduced motion", () => {
+    const held = `
+      const timer = setTimeout(() => {
+        this.timers.delete(timer);
+        this.setState({ ghosts: [] });
+      }, motion.leaveMs);
+      setTimeout(done, leavingMs());
+      setTimeout(settle, motion.settleMs);
+    `;
+    expect(scriptViolations(held, "x.tsx", instant)).toEqual([
+      "x.tsx: a timer waits out a moving duration that reduced motion keeps",
+    ]);
+    expect(
+      scriptViolations("element.animate(frames, { duration: 200 });", "y.ts", instant),
+    ).toEqual(["y.ts: animates from script without asking for reduced motion"]);
+    expect(
+      scriptViolations("if (reducedMotion()) return; element.animate(frames);", "z.ts", instant),
+    ).toEqual([]);
   });
 });

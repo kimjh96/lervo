@@ -139,21 +139,59 @@ export function instantDurations(tokens) {
   );
 }
 
-async function* stylesheets(directory) {
+/** The delay each `setTimeout` call waits, as written: its last argument, parentheses balanced. */
+function timerDelays(source) {
+  const delays = [];
+  for (const call of source.matchAll(/\bsetTimeout\(/gu)) {
+    let depth = 1;
+    let start = call.index + call[0].length;
+    let index = start;
+    for (; index < source.length && depth > 0; index += 1) {
+      const character = source[index];
+      if (character === "(" || character === "{" || character === "[") depth += 1;
+      else if (character === ")" || character === "}" || character === "]") depth -= 1;
+      else if (character === "," && depth === 1) start = index + 1;
+    }
+    delays.push(source.slice(start, index - 1).trim());
+  }
+  return delays;
+}
+
+/**
+ * Reduced motion in script (ADE motion, principle 9): a timer never waits out a moving duration
+ * read straight from the tokens, which reduced motion does not shorten in script, so it goes
+ * through `leavingMs` or `enteringMs`; and a file that animates from script asks `reducedMotion`
+ * first. On 2026-12-04 a view change held a hidden copy of the old view for 200 ms under reduced
+ * motion this way.
+ */
+export function scriptViolations(source, file, instant) {
+  const violations = [];
+  const camel = [...instant].map((name) =>
+    name.replace(/-([a-z])/gu, (_, letter) => letter.toUpperCase()),
+  );
+  const moving = new RegExp(`^motion\\.(?:${camel.join("|")})Ms$`, "u");
+  if (timerDelays(source).some((delay) => moving.test(delay)))
+    violations.push(`${file}: a timer waits out a moving duration that reduced motion keeps`);
+  if (/\.animate\(/u.test(source) && !/\b(?:reducedMotion|prefersReducedMotion)\(/u.test(source))
+    violations.push(`${file}: animates from script without asking for reduced motion`);
+  return violations;
+}
+
+async function* files(directory, extension) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name !== "generated") yield* stylesheets(path);
-    } else if (entry.name.endsWith(".css")) yield path;
+      if (entry.name !== "generated") yield* files(path, extension);
+    } else if (extension.test(entry.name)) yield path;
   }
 }
 
-/** Every violation in the interface's stylesheets. */
+/** Every violation in the interface's stylesheets and scripts. */
 export async function checkSettings(root) {
   const tokens = JSON.parse(await readFile(join(root, "src/design/tokens.json"), "utf8"));
   const instant = instantDurations(tokens);
   const violations = [];
-  for await (const path of stylesheets(join(root, "src"))) {
+  for await (const path of files(join(root, "src"), /\.css$/u)) {
     const css = await readFile(path, "utf8");
     const file = relative(root, path);
     violations.push(
@@ -161,5 +199,9 @@ export async function checkSettings(root) {
       ...motionSettingViolations(css, file, instant),
     );
   }
+  for await (const path of files(join(root, "src"), /\.tsx?$/u))
+    violations.push(
+      ...scriptViolations(await readFile(path, "utf8"), relative(root, path), instant),
+    );
   return violations;
 }
