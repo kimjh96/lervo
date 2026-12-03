@@ -39,34 +39,48 @@ In the same window, lervo's work records already held what memory is for:
 - 2 questions asked and 2 answered;
 - 76 plan items closed, 15 of them with commit evidence.
 
-These records say what was done, on which work, and with which evidence. Lervo has already checked them, and they cost no AI call.
+These records say what was done, on which work, and with which evidence, and they cost no AI call. Lervo checks only that the evidence exists, such as a commit. A work's title and finished-when condition are the words of the agent that assigned it, and a close reason is the words of the agent that closed the item.
+
+They do not hold everything a memory entry would need. Every `plan.item.closed` event names the `system` as its actor, so it does not say which agent closed the item. An `answered` work record holds no answer text, and a verdict holds only the message's digest; the text stays in the conversation. Of 13 review approvals, 7 were sent with `--approve --commit`, naming the commit under review, not one the reviewer made.
 
 ## Decision
 
 1. **AI reads only the owner's messages.** No AI call reads an agent's turn for memory. The `Stop` hook stops queueing agent turns, and the agent memory capture and cross-check stages are removed. Owner-turn capture ([ADR-0467](../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md)) remains the only AI read of conversation turns, and it reads only the owner's messages, as it does today.
 2. **Results come from work records.** Lervo writes a `result` entry with no AI call when:
-   - work is sent back with `lervo work done --commit`: the entry goes to the worker, its subject is the work's plan item, and its text is built from the work's title and finished-when condition;
-   - a plan item closes with commit, release, or event evidence: the entry goes to the agent that closed it, and its text is built from the item's title and close reason;
+   - work is sent back with `lervo work done --commit` and no verdict: the entry goes to the worker, its subject is the work's plan item, and its text is built from the work's title and finished-when condition. A result with a verdict is a review, so it writes no `result` (decision 4);
+   - a plan item closes with commit, release, or event evidence and names who closed it (decision 3): the entry goes to that agent, and its text is built from the item's title and close reason;
    - a merge or a release that ADR-0693 already observes directly lands.
 
-   The evidence is the record's commit, branch, release, or event, and the evidence check of ADR-0693 runs as before. An entry's text comes only from the record's fields, never from the turn's prose.
+   The evidence is the record's commit, branch, release, or event, and the evidence check of ADR-0693 runs as before. An entry's text comes only from the record's fields, never from the turn's prose. Work sent back without evidence writes nothing, because a result needs verified evidence.
 
-3. **Decisions come from records of a choice.** Lervo writes a `decision` entry with no AI call when:
-   - a question asked with `lervo work ask` is answered: the entry goes to the agent that asked, with the work's title and the answer;
-   - a plan item is cancelled or superseded with a reason: the entry goes to the agent that did it, with the reason.
+3. **Decisions come from records of a choice.** Lervo writes a `decision` entry with no AI call when a plan item is cancelled or superseded with a reason given by `--reason`: the entry goes to the agent that closed it, and its text is built from the item's title and the reason. A work dropped with `lervo work drop` carries Lervo's fixed reason, not a choice, so it writes nothing.
+
+   To name that agent, `plan.item.closed` gains one field:
+   - `closedBy`: `{ kind: "agent", agentId, workspaceId }`, the session's agent as `lervo work` resolves it, or `null` when the command runs outside an agent's session or the agent cannot be resolved.
+   - Privacy: identifiers only, no text, the same as the work record's parties.
+   - Failure: `null` means no one is known, so the close writes no entry. Events written before the field have no closer and write none.
+
+   An answered `lervo work ask` writes nothing: the record does not hold the answer, and keeping the answer's text in the record would bring turn prose into it. An agent that took a decision from an answer records it with `lervo agent memory record`.
 
    The owner's decisions stay owner rules, captured from the owner's messages. Owner feedback that intake classifies as about one agent's work becomes that agent's `feedback` entry, as ADR-0693 decides.
 
-4. **Feedback comes from verdicts.** A `problem` verdict on reviewed work writes a `feedback` entry for the worker, with the verdict's message. An approval writes nothing.
+4. **Feedback comes from verdicts.** A `problem` verdict on reviewed work writes a `feedback` entry for the worker. Its text is built from fields only: the reviewer, the commit reviewed, and the work's title, saying that the reviewer found a problem. Its anchors are the commit and the verdict message's digest, so the worker finds the message in the conversation. The message text is not copied. An approval writes nothing for either agent, with or without `--commit`.
 5. **What no record shows, the agent records itself.** `lervo agent memory record` stays as ADR-0693 defines it, evidence-checked. It remains the only way an agent's own words become an entry.
-6. **Everything else in ADR-0693 stays**, including entries merged by subject, the evidence check, delivery, anchors, recall, the lifecycle, and team levels. An entry still never carries a commitment, as decided on 2026-12-02. The cross-check of decision 2 is dropped, because every entry now comes from a record Lervo checked or from the agent's own `record` command.
-7. **Turns already queued are not read.** The release that stops queueing moves each host's queue to a dated directory beside it, instead of deleting it. The queue holds only transcript pointers, so nothing in it is lost that the transcript does not keep.
+6. **Everything else in ADR-0693 stays**, including entries merged by subject, the evidence check, delivery, anchors, recall, the lifecycle, and team levels. An entry still never carries a commitment, as decided on 2026-12-02. The cross-check of decision 2 is dropped, because every entry's text now comes only from record fields or from the agent's own `record` command, and no AI wrote it.
+7. **Turns already queued are not read.** The release that stops queueing moves each host's queue to a dated directory beside it, instead of deleting it. The queue holds only transcript pointers, so nothing in it is lost that the transcript does not keep. The moved directory is deleted 30 days after the move, which the upgrade report names after the fact.
 
 ## Consequences
 
 - Agent memory makes no background AI call. The ADR-0675 share goes to owner-rule capture and document freshness, which compete for it today.
 - Memory is written when the work record changes, within the same command, not when the queue catches up.
-- A turn that decides something with no work record behind it leaves no memory unless the agent records it. This is the cost. Verification measures it against what the queue would have read.
+- These leave no memory unless the agent records it, and this is the cost:
+  - a turn that decides something with no work record behind it;
+  - work sent back without a commit (6 of the 19 results that were not reviews on 2026-12-03);
+  - a decision taken from an answer to `lervo work ask`;
+  - the content of a `problem` verdict, which stays in the conversation.
+
+  Verification measures the cost against what the queue would have read.
+
 - An entry's text is shorter and more structured: a work's title and condition, not a summary of the turn.
 - Batching in #991 is no longer needed. Its notice for a capture that stays behind is no longer needed either, because the queue goes away.
 - `pli_e5efca52` (putting back copied turns) is closed as moot: no AI reads turns, so there is nothing to put back.
@@ -76,14 +90,14 @@ These records say what was done, on which work, and with which evidence. Lervo h
 - An agent turn's `Stop` queues nothing, and no `run_memcapture` or `run_memcheck` call is made over a day of team work.
 - `lervo work done --commit` writes one `result` entry for the worker, merged by the work's subject, and a second `done` on the same work makes a new version, not a second entry.
 - A `result` whose commit Lervo cannot find is refused with its reason, as before.
-- An answered `lervo work ask` writes a `decision` for the agent that asked. A cancelled plan item with a reason writes a `decision` for the agent that cancelled it.
-- A `problem` verdict writes a `feedback` entry for the worker, and an approval writes none.
+- A plan item cancelled with `--reason` in an agent's session writes a `decision` for that agent, and `plan.item.closed` names it in `closedBy`. A close outside an agent's session has `closedBy: null` and writes nothing. A work drop writes nothing. An answered `lervo work ask` writes nothing.
+- A `problem` verdict writes a `feedback` entry for the worker with no message text, anchored to the commit and the message digest. An approval writes nothing, and `--approve --commit` writes no `result` for the reviewer.
 - No entry's text contains words from the turn that are absent from the work record.
 - Over the first week, entries per working day are counted against the turns the old queue would have read, and the result is recorded in the agent memory spec.
 
 ## Rollout
 
 1. This ADR, reviewed by Bora.
-2. Record-sourced `result`, `decision`, and `feedback` entries, written from the work and plan commands.
+2. `closedBy` on `plan.item.closed`, with its event contract, and record-sourced `result`, `decision`, and `feedback` entries, written from the work and plan commands.
 3. The `Stop` hook stops queueing agent turns. The capture stages are removed, and each host's queue is moved aside on upgrade.
 4. The agent memory spec and the operating-attention contract drop the queue and its notice.
