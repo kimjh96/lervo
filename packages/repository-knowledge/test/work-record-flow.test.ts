@@ -137,7 +137,10 @@ describe("the way the team reviews, from start to end (ADR-0700)", () => {
     room.done(haru, work, Y);
     room.end(yuna, root);
     expect(room.record(work).state).toBe("open");
-    expect(room.done(yuna, root)).toMatchObject({ code: "work_not_approved", involves: [work] });
+    expect(room.done(yuna, root)).toMatchObject({
+      code: "work_result_unapproved",
+      involves: [work],
+    });
   });
 
   it("does not close work while a review of it is open, whoever asked for that review", () => {

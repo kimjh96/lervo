@@ -1,5 +1,11 @@
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
-import { ownerWrote, pendingWorkCalls, sha256 } from "@lervo/repository-knowledge";
+import {
+  assignWork,
+  finishWork,
+  ownerWrote,
+  pendingWorkCalls,
+  sha256,
+} from "@lervo/repository-knowledge";
 import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { loadProjectManifest } from "@lervo/project";
 import { defaultRepositoryRegistryPath, registerRepository } from "@lervo/repository-registry";
@@ -35,9 +41,9 @@ async function setup(schema: 21 | 22 = 22) {
   };
   const now = new Date();
   const { projectId } = await loadProjectManifest(root);
-  const give = (agentId: string) =>
+  const give = (agentId: string, parentId: string | null = ROOT_ITEM, title = "Port it") =>
     givesWorkThere(
-      { repository: projectId, agentId, title: "Port it", doneWhen: "It is ported.", now },
+      { repository: projectId, agentId, title, doneWhen: "It is ported.", parentId, now },
       caller(juno),
     );
   /** The owner writes to Juno, which starts Juno's turn. */
@@ -63,7 +69,7 @@ async function setup(schema: 21 | 22 = 22) {
 }
 
 describe("the work of a conversation an agent starts (ADR-0700)", () => {
-  it("is a record of its lead there, under the turn's work, which calls the lead", async () => {
+  it("is a record of its lead there, under the starter's record it names, which calls the lead", async () => {
     const { juno, orin, store, give, owner, now } = await setup();
     await owner();
     const there = await give(orin);
@@ -97,7 +103,115 @@ describe("the work of a conversation an agent starts (ADR-0700)", () => {
 
   it("is refused before a conversation is made when it could not be given", async () => {
     const without = await setup();
-    await expect(without.give(without.orin)).rejects.toMatchObject({ code: "work_no_turn" });
+    await expect(without.give(without.orin)).rejects.toMatchObject({ code: "work_unknown" });
+    await without.owner();
+    const there = { kind: "agent", agentId: without.orin, workspaceId: CONVERSATION } as const;
+    const orins = `pli_${"2".repeat(24)}`;
+    await without.store((storage) =>
+      moveWork(
+        storage,
+        (ledger) =>
+          assignWork(ledger, {
+            itemId: orins,
+            by: there,
+            to: there,
+            title: "Orin's own",
+            doneWhen: "done",
+            after: [],
+            now: without.now.toISOString(),
+          }),
+        { now: without.now.toISOString() },
+      ),
+    );
+    await expect(without.give(without.juno, orins)).rejects.toMatchObject({
+      code: "work_parent_not_yours",
+    });
+    expect(await without.store((storage) => readWorkLedger(storage).records.size)).toBe(2);
+  });
+
+  it("stands on its own unless it names a parent, so another item's result never blocks the turn's record (case 3)", async () => {
+    const { juno, orin, store, give, owner, now } = await setup();
+    await owner();
+    // In one turn for the owner's record, Juno opens a sub-conversation for a step of that work
+    // and one for another item.
+    await (
+      await give(juno, ROOT_ITEM, "A step of this work")
+    )(THERE);
+    const elsewhere = `wsp_${"f".repeat(24)}`;
+    await (
+      await give(juno, null, "Another item's work")
+    )(elsewhere);
+    const records = [...(await store((storage) => readWorkLedger(storage))).records.values()];
+    const step = records.find(({ title }) => title === "A step of this work")!;
+    const other = records.find(({ title }) => title === "Another item's work")!;
+    expect(step.parentId).toBe(ROOT_ITEM);
+    expect(other.parentId).toBeNull();
+    // The other item is reviewed on its head, and its lead reports the merge commit.
+    const lead = { kind: "agent", agentId: juno, workspaceId: elsewhere } as const;
+    const reviewer = { kind: "agent", agentId: orin, workspaceId: CONVERSATION } as const;
+    const stepLead = { kind: "agent", agentId: juno, workspaceId: THERE } as const;
+    const starter = { kind: "agent", agentId: juno, workspaceId: CONVERSATION } as const;
+    const review = `pli_${"3".repeat(24)}`;
+    const at = now.toISOString();
+    const result = (commit: string | null, verdict: "approve" | null = null) => ({
+      commit,
+      branch: null,
+      verdict,
+      messageDigest: null,
+    });
+    const moves: Parameters<typeof moveWork>[1][] = [
+      (ledger) =>
+        assignWork(ledger, {
+          itemId: review,
+          by: lead,
+          to: reviewer,
+          title: "Review it",
+          doneWhen: "A verdict",
+          after: [],
+          reviews: other.itemId,
+          now: at,
+        }),
+      (ledger) =>
+        finishWork(ledger, {
+          itemId: review,
+          by: reviewer,
+          turnItemId: review,
+          result: result("a".repeat(40), "approve"),
+          now: at,
+        }),
+      (ledger) =>
+        finishWork(ledger, {
+          itemId: other.itemId,
+          by: lead,
+          turnItemId: other.itemId,
+          result: result("b".repeat(40)),
+          now: at,
+        }),
+      (ledger) =>
+        finishWork(ledger, {
+          itemId: step.itemId,
+          by: stepLead,
+          turnItemId: step.itemId,
+          result: result(null),
+          now: at,
+        }),
+      (ledger) =>
+        finishWork(ledger, {
+          itemId: ROOT_ITEM,
+          by: starter,
+          turnItemId: ROOT_ITEM,
+          result: result(null),
+          now: at,
+        }),
+    ];
+    for (const decide of moves)
+      await store((storage) =>
+        expect(moveWork(storage, decide, { now: at })).toMatchObject({ ok: true }),
+      );
+    const ledger = await store((storage) => readWorkLedger(storage));
+    expect(ledger.records.get(ROOT_ITEM)?.state).toBe("done");
+    expect(ledger.records.get(step.itemId)?.state).toBe("done");
+    expect(ledger.records.get(other.itemId)).toMatchObject({ state: "open", with: starter });
   });
 
   it("is refused where work records are not active", async () => {

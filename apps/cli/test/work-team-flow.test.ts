@@ -169,7 +169,9 @@ const words = (title: string) => ["--title", title, "--done-when", `${title} is 
 /** The owner asks Juno, who gives the parser to Haru and its review to Orin. */
 async function begun(at: Team) {
   const root = await at.owner(at.juno);
-  const parser = (await at.run(at.juno, "assign", "--to", at.haru, ...words("Parser"))).itemId!;
+  const parser = (
+    await at.run(at.juno, "assign", "--to", at.haru, ...words("Parser"), "--parent", root)
+  ).itemId!;
   await at.end(at.juno, root);
   expect(await at.called()).toEqual([at.haru]);
   expect(await at.begin(at.haru)).toBe(parser);
@@ -215,8 +217,10 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
       await at.end(at.haru, parser, true);
       expect(await at.called()).toEqual([at.juno]);
       await at.begin(at.juno);
-      // Nothing closes on a commit the reviewer has not approved.
-      expect((await at.run(at.juno, "done", "--commit", second)).code).toBe("work_not_approved");
+      // Nothing closes on a commit the reviewer has not approved; the parser waits for its review.
+      expect((await at.run(at.juno, "done", "--commit", second)).code).toBe(
+        "work_result_unapproved",
+      );
       const again = await at.run(
         at.juno,
         "assign",
@@ -327,7 +331,9 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
     const at = await team();
     try {
       const root = await at.owner(at.juno);
-      const one = (await at.run(at.juno, "assign", "--to", at.haru, ...words("One"))).itemId!;
+      const one = (
+        await at.run(at.juno, "assign", "--to", at.haru, ...words("One"), "--parent", root)
+      ).itemId!;
       const after = ["--after", one];
       const two = await at.run(at.juno, "assign", "--to", at.orin, ...words("Two"), ...after);
       await at.end(at.juno, root);

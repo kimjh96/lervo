@@ -93,7 +93,7 @@ function begin(storage: ProjectStorage): string {
         itemId: id(2),
         by: yuna,
         to: juno,
-        turnItemId: id(1),
+        parentId: id(1),
         title: "Write the store",
         doneWhen: "Its tests pass",
         after: [],

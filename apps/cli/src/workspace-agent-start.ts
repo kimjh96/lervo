@@ -30,6 +30,8 @@ export async function startAgentConversation(
     readonly lead?: string;
     /** When the work is finished, as its record says. */
     readonly doneWhen: string;
+    /** The starter's record this work is a step of; without it, the work is a record of its own. */
+    readonly parentId?: string;
   },
   environment: NodeJS.ProcessEnv = process.env,
   now = new Date(),
@@ -55,11 +57,11 @@ export async function startAgentConversation(
     options.startedBy,
   );
   const lead = options.lead ?? options.startedBy;
-  const { lead: _lead, doneWhen, ...start } = options;
+  const { lead: _lead, doneWhen, parentId = null, ...start } = options;
   const title = titleFor(options.title ?? options.instruction);
   // Refused before anything is prepared: a conversation nobody is called for would only wait.
   const give: GiveWork = await gives(
-    { repository: options.repository, agentId: lead, title, doneWhen, now },
+    { repository: options.repository, agentId: lead, title, doneWhen, parentId, now },
     environment,
   );
   // A conversation an agent starts from another is that conversation's sub-conversation: it nests

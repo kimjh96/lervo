@@ -65,7 +65,7 @@ It is today's plan item, made wider, in the same event store.
 
 `requester` and `worker` name an agent **and its conversation**, so two conversations of one agent never do the same work. `result` holds `commit`, `branch`, and `verdict` in fields of their own; nothing is read out of text. A record is open, done, or cancelled. There are no kinds: a review is work assigned to the reviewer, and its result has a verdict. Work put aside goes back to a plain plan item with no worker.
 
-**One turn is for one record.** Lervo starts a turn because it is that agent's move, and knows for which record. Work assigned in that turn is added to the record's `after`, so a record with open work under it waits. An agent with several records gets them one at a time, oldest first.
+**One turn is for one record.** Lervo starts a turn because it is that agent's move, and knows for which record. Work assigned as a step of the agent's record goes under it, so a record with open work under it waits; other work is a record of its own. An agent with several records gets them one at a time, oldest first.
 
 ### The five commands
 

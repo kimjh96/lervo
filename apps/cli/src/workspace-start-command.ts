@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
-import { isWorkLine, MAXIMUM_WORK_LINE } from "./work-command-arguments.js";
+import { isWorkLine, ITEM_ID, MAXIMUM_WORK_LINE } from "./work-command-arguments.js";
 import { startAgentConversation } from "./workspace-agent-start.js";
 import {
   openWorkspace,
@@ -12,7 +12,7 @@ import {
 
 const MAX_INSTRUCTION_BYTES = 256 * 1024;
 
-export const workspaceStartUsage = `  lervo workspace start --repository <project-id> [--provider <provider>] [--mode native|cli] [--model <model>] [--title <title>] [--started-by <agent-id> --done-when <text> [--lead <agent-id>]] --json < instruction
+export const workspaceStartUsage = `  lervo workspace start --repository <project-id> [--provider <provider>] [--mode native|cli] [--model <model>] [--title <title>] [--started-by <agent-id> --done-when <text> [--lead <agent-id>] [--parent <item-id>]] --json < instruction
   lervo workspace open --workspace <workspace-id> [--mode native|cli] --json`;
 
 async function runStart(args: string[], io: CliIo): Promise<number> {
@@ -27,6 +27,7 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
       title: { type: "string" },
       "started-by": { type: "string" },
       lead: { type: "string" },
+      parent: { type: "string" },
       "done-when": { type: "string" },
       json: { type: "boolean" },
     },
@@ -49,6 +50,10 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
     const startedBy = values["started-by"];
     if (startedBy === undefined && values.lead !== undefined)
       throw new CommandFailure("launch_intent_invalid", "--lead needs --started-by.");
+    if (startedBy === undefined && values.parent !== undefined)
+      throw new CommandFailure("launch_intent_invalid", "--parent needs --started-by.");
+    if (values.parent !== undefined && !ITEM_ID.test(values.parent))
+      throw new CommandFailure("launch_intent_invalid", "--parent takes the ID of work.");
     const doneWhen = values["done-when"]?.trim() ?? "";
     if (startedBy !== undefined && !isWorkLine(doneWhen))
       throw new CommandFailure(
@@ -65,6 +70,7 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
             startedBy,
             doneWhen,
             ...(values.lead === undefined ? {} : { lead: values.lead }),
+            ...(values.parent === undefined ? {} : { parentId: values.parent }),
           });
     io.stdout(
       json

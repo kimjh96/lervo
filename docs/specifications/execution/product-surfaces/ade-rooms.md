@@ -1,7 +1,7 @@
 # Lervo ADE rooms
 
 Status: `proposed`
-As of: 2026-11-30
+As of: 2026-12-03
 
 This specification defines S2g of [ADR-0637](../../../decisions/execution/applications/0637-build-projects-agents-and-conversations-in-the-ade-on-the-core.md): conversations where agents work together and the owner watches. It implements [ADR-0641](../../../decisions/coordination/conversations/agent-organization/0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md) as amended by [ADR-0644](../../../decisions/coordination/conversations/agent-organization/0644-keep-agent-coordination-in-conversations.md). There is no team room; a mention stays in the conversation where it was made. The owner approved the interface on 2026-11-26 (mockup "Lervo ADE · 에이전트끼리 멘션하는 대화 (S2g)").
 
@@ -155,15 +155,15 @@ A conversation an agent starts from another is that conversation's sub-conversat
 
 ### How an agent starts a conversation
 
-1. **The command.** In its session, the agent runs `lervo workspace start --repository <project> --started-by <agent> --done-when <text> [--lead <teammate>] --title <title> --json`, with the first turn on standard input, as the room block tells it with its own IDs and the team's filled in.
+1. **The command.** In its session, the agent runs `lervo workspace start --repository <project> --started-by <agent> --done-when <text> [--lead <teammate>] [--parent <item-id>] --title <title> --json`, with the first turn on standard input, as the room block tells it with its own IDs and the team's filled in.
    - Without `--lead`, the agent leads. With it, the agent gives the conversation to the teammate whose work it is ([ADR-0657](../../../decisions/coordination/conversations/agent-organization/0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md)).
    - The command prepares the worktree and the lead's write launch, with the lead as the only participant, and records `startedBy` in the hosted launch record. It opens no session.
-   - It keeps the first turn as a pending start, and then gives the work to the lead as a record under the work the starter's turn is for, with the title and `--done-when`.
+   - It keeps the first turn as a pending start, and then gives the work to the lead as a record with the title and `--done-when`. The record goes under `--parent`, a record the starter works on; without it, it is a record of its own, whatever the starter's turn is for ([where new work goes](../../knowledge/work-records.md)).
    - A read-access session's allowlist admits the command, since it changes no file in the worktree.
 2. **The guard.** Each is checked before anything is prepared.
    - `--started-by` and `--lead` must each name an active team agent of the project (`participant_invalid`).
    - `--started-by` must equal the calling session's `LERVO_AGENT_ID` (`agent_not_caller`), so an agent starts conversations only as itself, for itself or for any teammate.
-   - The work must be one the agent may give: its refusals are those of `lervo work assign`, such as `work_no_turn`, `work_upward`, and `work_inactive`.
+   - The work must be one the agent may give: its refusals are those of `lervo work assign`, such as `work_parent_not_yours`, `work_upward`, and `work_inactive`.
    - An agent starts at most 12 conversations an hour (`conversation_start_limited`). This is a backstop that keeps a runaway loop from filling the sidebar, never a gate on handing work out (ADR-0657).
 3. **The call.** When the starter's turn ends, the record calls the lead: no session, and the first turn as the starter's message instead of the starter's last one.
 4. **The lead's session.** For a call to the lead of a conversation that started for it, which has no session yet, `room.join` returns the prepared write launch with `lead: true`. The session host starts it as the workspace's own session, with the call as its first turn, so the owner opening the conversation finds it already running. The join drops the pending start. A session that could not start leaves the record, so the call is offered again as any other.

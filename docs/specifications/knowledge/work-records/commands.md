@@ -7,7 +7,7 @@ An agent changes [work records](../work-records.md) with `lervo work` ([ADR-0700
 
 ```text
 lervo work list
-lervo work assign --to <agent-id> --title <text> --done-when <text> [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>]
+lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>]
 lervo work assign <item-id> --to <agent-id> [--in <workspace-id>]
 lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem]
 lervo work ask [<item-id>] [--to <agent-id|owner>]
@@ -21,7 +21,7 @@ Each also takes `--root <path>` and `--json`.
 - **The session that really ran it.** Each change's event carries the session of the nearest process above the command that Lervo launched, as terminal events name it. An environment can name another session of the same user; the event then shows which one ran. It refuses nothing. When no such process is found, the event names no session.
 - **The turn.** Which record a turn is for comes from the ledger, by the session. Without `<item-id>`, `done` and `ask` mean that record.
 - **`list`** shows only the caller's own: its move, what it waits for, what waits for the owner, and what it gave away.
-- **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own.
+- **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own. New work goes under `--parent`, or under the caller's record that `--reviews` or `--after` names; otherwise it is a record of its own ([where new work goes](../work-records.md)). The turn's record never decides it.
 - **`ask`** without `--to` asks the next one above the caller.
 - **`return`** answers a question, sends a result back, or takes up what waited for the owner.
 

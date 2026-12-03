@@ -1,5 +1,5 @@
-// The record of a conversation an agent starts (ADR-0700): the work is given to its lead there, under
-// the record the starting turn is for, so its result comes back like any other.
+// The record of a conversation an agent starts (ADR-0700): the work is given to its lead there, as a
+// record of its own or under the starter's record it names, so its result comes back like any other.
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import { assignWork, type WorkLedger, type WorkMove } from "@lervo/repository-knowledge";
@@ -23,6 +23,8 @@ export interface StartedWork {
   readonly agentId: string;
   readonly title: string;
   readonly doneWhen: string;
+  /** The starter's record the work is a step of, or null for a record of its own. */
+  readonly parentId?: string | null;
   readonly now: Date;
 }
 
@@ -55,7 +57,7 @@ export async function givesWorkThere(
       itemId,
       by: caller.agent,
       to: { kind: "agent", agentId: work.agentId, workspaceId },
-      turnItemId: ledger.sessions.get(caller.sessionDigest)?.itemId ?? null,
+      parentId: work.parentId ?? null,
       title: work.title,
       doneWhen: work.doneWhen,
       after: [],

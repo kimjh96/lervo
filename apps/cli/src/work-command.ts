@@ -119,7 +119,7 @@ const assign: Action = async (context, ledger) => {
   const { values, caller } = context;
   const to = await receiverOf(context);
   if (context.item !== undefined) {
-    const extra = (["title", "done-when", "after", "reviews"] as const).find(
+    const extra = (["title", "done-when", "parent", "after", "reviews"] as const).find(
       (name) => values[name] !== undefined,
     );
     if (extra !== undefined)
@@ -130,19 +130,18 @@ const assign: Action = async (context, ledger) => {
   }
   const title = lineOf(values.title, "--title");
   const doneWhen = lineOf(values["done-when"], "--done-when");
-  const named = [
-    ...(values.after ?? []),
-    ...(values.reviews === undefined ? [] : [values.reviews]),
-  ];
+  const named = [values.parent, ...(values.after ?? []), values.reviews].filter(
+    (value) => value !== undefined,
+  );
   if (!named.every((value) => ITEM_ID.test(value)))
-    throw new WorkUsageError("--after and --reviews take the ID of work.");
+    throw new WorkUsageError("--parent, --after, and --reviews take the ID of work.");
   const itemId = `pli_${randomBytes(12).toString("hex")}`;
   return (latest) =>
     assignWork(latest, {
       itemId,
       by: caller.agent,
       to,
-      turnItemId: turnItemOf(context, latest),
+      parentId: values.parent ?? null,
       title,
       doneWhen,
       after: [...new Set(values.after ?? [])],

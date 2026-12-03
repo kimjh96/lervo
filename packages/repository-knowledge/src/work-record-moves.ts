@@ -1,5 +1,6 @@
 import { workCircle } from "./work-record-circle.js";
 import { unapprovedBy } from "./work-record-approval.js";
+import { parentOfNewWork } from "./work-record-parent.js";
 import {
   callWaiting,
   FRESH,
@@ -44,8 +45,8 @@ export function assignWork(
     readonly itemId: string;
     readonly by: WorkAgent;
     readonly to: WorkAgent;
-    /** The record the assigning turn is for; null outside a turn. */
-    readonly turnItemId: string | null;
+    /** The caller's record this work is a step of; without it, see {@link parentOfNewWork}. */
+    readonly parentId?: string | null;
     readonly title: string;
     readonly doneWhen: string;
     readonly after: readonly string[];
@@ -65,19 +66,25 @@ export function assignWork(
       item.doneWhen === input.doneWhen,
   );
   if (same !== undefined) return { ok: true, itemId: same.itemId, events: [] };
-  const turn = input.turnItemId === null ? undefined : ledger.records.get(input.turnItemId);
-  // Whoever decides on another's record assigns under its own, where its results come back.
-  const parent =
-    turn && withAncestors(ledger, turn).find(({ worker }) => sameParty(worker, input.by));
-  // Who stands above is known only from the record a turn is for.
-  if (parent === undefined) return refuseWork("work_no_turn", null);
+  // Work goes under a record only as a step of the caller's own work there, never because the
+  // caller's turn is for that record; otherwise it is a record of its own.
+  const parent = parentOfNewWork(ledger, input);
+  if (parent !== null && refused(parent)) return parent;
   // Under work someone dropped, nothing goes on. Work an agent gives out after finishing its own
   // still goes under that record, so nobody above it is given work; its result, shown with no
   // open record, comes back to the agent by itself.
-  if (workEnded(parent) && (parent.result === null || !sameParty(parent.worker, input.by)))
+  if (
+    parent !== null &&
+    workEnded(parent) &&
+    (parent.result === null || !sameParty(parent.worker, input.by))
+  )
     return refuseWork("work_ended", parent.itemId);
   const toSelf = sameParty(input.by, input.to);
-  if (!toSelf && above(ledger, parent).some((party) => sameAgent(party, input.to)))
+  if (
+    parent !== null &&
+    !toSelf &&
+    above(ledger, parent).some((party) => sameAgent(party, input.to))
+  )
     return refuseWork("work_upward", parent.itemId);
   const reviewed = input.reviews == null ? null : openWork(ledger, input.reviews);
   if (reviewed !== null) {
@@ -85,7 +92,10 @@ export function assignWork(
     if (sameAgent(reviewed.worker, input.to)) return refuseWork("work_own_review", reviewed.itemId);
   }
   // A review is waited for where the work it reviews was assigned, too.
-  const waits = [parent.itemId, ...(reviewed?.parentId == null ? [] : [reviewed.parentId])];
+  const waits = [
+    ...(parent === null ? [] : [parent.itemId]),
+    ...(reviewed?.parentId == null ? [] : [reviewed.parentId]),
+  ];
   for (const itemId of input.after) {
     if (!ledger.records.has(itemId)) return refuseWork("work_unknown", itemId);
     for (const from of waits) {
@@ -101,7 +111,7 @@ export function assignWork(
     requester: input.by,
     worker: input.to,
     with: input.to,
-    parentId: parent.itemId,
+    parentId: parent?.itemId ?? null,
     after: input.after,
     state: "open",
     result: null,
@@ -209,9 +219,10 @@ export function finishWork(
   const unapproved = results.filter(
     (item) => unapprovedBy(ledger, item, item.result?.commit ?? null).length > 0,
   );
+  // Each waits for its own reviews; none of them is a review of this record.
   if (unapproved.length > 0)
     return refuseWork(
-      "work_not_approved",
+      "work_result_unapproved",
       record.itemId,
       unapproved.map(({ itemId }) => itemId),
     );

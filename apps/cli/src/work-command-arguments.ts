@@ -5,13 +5,14 @@ import type { WorkVerdict } from "@lervo/repository-knowledge";
 
 export const workUsage = [
   "  lervo work list [--root <path>] [--json]",
-  "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
+  "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
   "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem] [--root <path>] [--json]",
   "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--root <path>] [--json]",
   "  lervo work return <item-id> [--commit <sha> [--branch <name>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
+  "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
 ].join("\n");
 
 export const ITEM_ID = /^pli_[a-f0-9]{24}$/u;
@@ -34,6 +35,7 @@ export function parseWorkArguments(args: string[]) {
       in: { type: "string" },
       title: { type: "string" },
       "done-when": { type: "string" },
+      parent: { type: "string" },
       after: { type: "string", multiple: true },
       reviews: { type: "string" },
       commit: { type: "string" },
@@ -53,7 +55,7 @@ export type WorkAction = "assign" | "done" | "ask" | "return" | "drop";
 
 const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   list: [],
-  assign: ["to", "in", "title", "done-when", "after", "reviews"],
+  assign: ["to", "in", "title", "done-when", "parent", "after", "reviews"],
   done: ["commit", "branch", "approve", "problem"],
   ask: ["to"],
   return: ["commit", "branch"],

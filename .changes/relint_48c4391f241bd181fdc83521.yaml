@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_48c4391f241bd181fdc83521"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Work given out in a turn for one record no longer goes under it and keeps it from closing: lervo work assign and workspace start --started-by nest work only with --parent, or under the caller's record that --reviews or --after names."
