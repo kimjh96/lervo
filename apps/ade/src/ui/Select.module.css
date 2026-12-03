@@ -19,7 +19,7 @@
   /* The chip is as wide as the chosen option, not the longest one. */
   field-sizing: content;
   cursor: pointer;
-  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 /* The chip sits in an input card, whose fill a lighter hover would not change in light mode. */

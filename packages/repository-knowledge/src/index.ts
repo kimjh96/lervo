@@ -149,6 +149,10 @@ export {
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";
+export {
+  documentFreshnessAssessmentEventId,
+  documentFreshnessRecoveryEventId,
+} from "./document-freshness-event-identity.js";
 export * from "./document-freshness-policy.js";
 export {
   documentFreshnessFinding,
@@ -300,6 +304,7 @@ export {
 export * from "./practice-contract.js";
 export * from "./knowledge-acknowledgement-gate.js";
 export * from "./knowledge-change-delivery.js";
+export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
 export * from "./knowledge-delivery-selection.js";
 export * from "./knowledge-rule-conflict.js";

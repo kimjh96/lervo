@@ -19,7 +19,7 @@ import { useApplicationCommands, useListCache, useMenus } from "../../../ports";
 import { changesConversations, renameConversation } from "../model/changes";
 import { groupByRepository, workspaceStatus } from "../model/decisions";
 import { nestedRows, type NestedRow, revealedRows } from "../model/nesting";
-import { motion } from "../../../design/generated/motion";
+import { enteringMs } from "../../../ui/reduced-motion";
 import { useWorkspaceStore } from "../model/store";
 import type { Workspace } from "../model/types";
 import { showConversationMenu } from "./conversation-menu";
@@ -229,7 +229,7 @@ function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): R
   }
   useEffect(() => {
     if (revealed.size === 0) return;
-    const timer = setTimeout(() => setRevealed(new Set()), motion.enterMs);
+    const timer = setTimeout(() => setRevealed(new Set()), enteringMs());
     return () => clearTimeout(timer);
   }, [revealed]);
   return current;

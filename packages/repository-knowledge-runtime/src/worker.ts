@@ -13,8 +13,8 @@ import {
   processRepositoryKnowledgeJobs,
   requeueStalledRepositoryKnowledgeJobs,
   withProcessCostScope,
+  withRepositoryKnowledgeScanReuse,
   type KnowledgeConvergenceStatus,
-  type RepositoryKnowledgeJobOutcome,
 } from "@lervo/repository-knowledge";
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 import { createChangeReviewHost } from "./change-review-host.js";
@@ -23,20 +23,14 @@ import { knowledgeProviderAdmissionState } from "./provider-admission.js";
 import { providerAdmissionHolds } from "./foreground-share.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
-import type { ConvergenceSourceObservation } from "./source-observation.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import { runDocumentFreshnessCycleByWriteRoute } from "./freshness-write-route.js";
 import { documentFreshnessMayRun } from "./freshness-convergence-gate.js";
-import type { InstructionCandidateExchangeTransport } from "./instruction-candidate-exchange.js";
 import { exchangeInstructionCandidates } from "./instruction-candidate-exchange.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
-import {
-  runOwnerTurnCaptureWork,
-  type OwnerTurnCaptureWorkResult,
-} from "./owner-turn-capture-work.js";
+import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
-import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
 import {
@@ -44,6 +38,10 @@ import {
   recordMaintenanceObservation,
 } from "./maintenance-observation.js";
 import { reserveFreshnessPreparation } from "./maintenance-schedule.js";
+import type {
+  KnowledgeWorkerCycleInput,
+  KnowledgeWorkerCycleOutcome,
+} from "./worker-cycle-contract.js";
 
 /** A live materialization owns the repository; the cycle yields like a held worker lock. */
 const MATERIALIZATION_BUSY = Symbol("materialization_busy");
@@ -83,61 +81,22 @@ async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise
   );
 }
 
-/** Startup, idle timer, event wakeups and detached CLI calls compose this same owner. */
-export async function runAutonomousKnowledgeWorker(input: {
-  storage: ProjectStorage;
-  workerId: string;
-  provider: "codex" | "claude";
-  executable?: string;
-  signal?: AbortSignal;
-  maximumStages?: number;
-  /** Residents yield after one provider call; explicit one-shot workers retain their stage ceiling. */
-  maximumProviderCallsPerTurn?: number;
-  admissionDirectory?: string;
-  liveWorkPending?: () => Promise<boolean>;
-  /** ADR-0485: another repository waits for the host's full-cycle admission; yield between stages. */
-  shouldYield?: () => Promise<boolean>;
-  /**
-   * ADR-0574: an upgrade waits for the host's full-cycle admission. Asked before each stage of
-   * the cycle; each stage finishes its own durable writes first, and the rest stays due.
-   * ADR-0587: a convergence, freshness, or change-review provider call in flight is abandoned.
-   */
-  yieldToUpgrade?: () => Promise<boolean>;
-  /**
-   * ADR-0466 cross-host owner gate. When present, a non-owner runs only its host-local duties
-   * (ADR-0597); when absent, the legacy single-host behavior applies.
-   */
-  owner?: () => Promise<ConvergenceOwnerVerdict>;
-  /** ADR-0467 Hub adapter for exchanging owner-rule candidates; absent keeps them host-local. */
-  instructionCandidateTransport?: InstructionCandidateExchangeTransport;
-  /**
-   * ADR-0545, ADR-0561: applies every stored owner-rule candidate. It runs only on the convergence
-   * owner, after capture and the Hub exchange; absent leaves candidates stored.
-   */
-  applyOwnerStatedInstructions?: () => Promise<unknown>;
-  /** How convergence observes repository sources; absent, every observation is a full capture. */
-  sourceObservation?: ConvergenceSourceObservation;
-}): Promise<
-  | {
-      status: "busy";
-      reason?:
-        "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold" | "repository_not_on_base";
-    }
-  | {
-      status: "waiting_owner";
-      owner: ConvergenceOwnerVerdict;
-      convergence: KnowledgeConvergenceStatus;
-      /** Owner-turn work runs on every host; null when there was nothing to do or the lock was held. */
-      ownerTurns: OwnerTurnCaptureWorkResult | null;
-    }
-  | {
-      status: "processed";
-      outcomes: RepositoryKnowledgeJobOutcome[];
-      convergence: KnowledgeConvergenceStatus;
-      freshness?: DocumentFreshnessCycleResult;
-      ownerTurns?: OwnerTurnCaptureWorkResult;
-    }
-> {
+/**
+ * Startup, idle timer, event wakeups and detached CLI calls compose this same owner.
+ *
+ * ADR-0706: a cycle's discovery, currency, layout, lint and freshness inspections each scan the
+ * repository. One cycle shares one scan among them while its fingerprint holds (ADR-0582), and
+ * releases it when the cycle ends.
+ */
+export function runAutonomousKnowledgeWorker(
+  input: KnowledgeWorkerCycleInput,
+): Promise<KnowledgeWorkerCycleOutcome> {
+  return withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input));
+}
+
+async function runKnowledgeWorkerCycle(
+  input: KnowledgeWorkerCycleInput,
+): Promise<KnowledgeWorkerCycleOutcome> {
   const root = input.storage.paths.repositoryRoot;
   // ADR-0561: the owner's repository hold stops every effect of the resident here. Nothing is
   // lost: queued owner turns and pending stages stay due until the owner releases the hold.

@@ -133,13 +133,6 @@
   }
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .menu {
-    background: var(--color-surface-opaque);
-    backdrop-filter: none;
-  }
-}
-
 /* Under reduced motion the menu opens and closes at once; script unmounts it without waiting. */
 @media (prefers-reduced-motion: reduce) {
   .menu,

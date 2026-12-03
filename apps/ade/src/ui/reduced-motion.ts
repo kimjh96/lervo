@@ -13,3 +13,11 @@ export function reducedMotion(): boolean {
 export function leavingMs(): number {
   return reducedMotion() ? 0 : motion.leaveMs;
 }
+
+/**
+ * How long an arrival's marks stay, such as a moved or revealed row's: the enter duration, or
+ * nothing under reduced motion, where the arrival does not play.
+ */
+export function enteringMs(): number {
+  return reducedMotion() ? 0 : motion.enterMs;
+}
