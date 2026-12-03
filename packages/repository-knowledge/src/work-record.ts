@@ -193,6 +193,13 @@ export interface WorkLedger {
   readonly causedBy: ReadonlyMap<string, WorkParty>;
   /** When each record last changed. */
   readonly changedAt: ReadonlyMap<string, string>;
+  /** How many results each record was given: changes from no result to one, in order. */
+  readonly resultsGiven: ReadonlyMap<string, number>;
+  /**
+   * By review: for each of its verdicts, how many results the reviewed record had been given when
+   * the verdict was said. Order, never a clock, says which result a verdict came after.
+   */
+  readonly givenAtVerdict: ReadonlyMap<string, readonly number[]>;
   readonly holds: ReadonlyMap<string, WorkHold>;
   /** The change each of the owner's messages made, so one is recorded once. */
   readonly messages: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
@@ -210,6 +217,8 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   undelivered: new Map(),
   causedBy: new Map(),
   changedAt: new Map(),
+  resultsGiven: new Map(),
+  givenAtVerdict: new Map(),
   holds: new Map(),
   messages: new Map(),
   unbacked: new Map(),
@@ -241,6 +250,8 @@ export function foldWorkLedger(
   const undelivered = new Map(base.undelivered);
   const causedBy = new Map(base.causedBy);
   const changedAt = new Map(base.changedAt);
+  const resultsGiven = new Map(base.resultsGiven);
+  const givenAtVerdict = new Map(base.givenAtVerdict);
   const holds = new Map(base.holds);
   const messages = new Map(base.messages);
   const unbacked = new Map(base.unbacked);
@@ -296,6 +307,16 @@ export function foldWorkLedger(
     records.set(record.itemId, record);
     causedBy.set(record.itemId, event.payload.by);
     changedAt.set(record.itemId, event.payload.occurredAt ?? record.createdAt);
+    if (record.result !== null && (current?.result ?? null) === null)
+      resultsGiven.set(record.itemId, (resultsGiven.get(record.itemId) ?? 0) + 1);
+    if (record.reviews !== null && record.verdicts.length > (current?.verdicts.length ?? 0)) {
+      const seen = givenAtVerdict.get(record.itemId) ?? [];
+      const now = resultsGiven.get(record.reviews) ?? 0;
+      givenAtVerdict.set(record.itemId, [
+        ...seen,
+        ...record.verdicts.slice(seen.length).map(() => now),
+      ]);
+    }
     const { message } = event.payload;
     if (message === undefined) continue;
     messages.set(message.id, { itemId: record.itemId, revision: record.revision });
@@ -307,6 +328,8 @@ export function foldWorkLedger(
     undelivered,
     causedBy,
     changedAt,
+    resultsGiven,
+    givenAtVerdict,
     holds,
     messages,
     unbacked,

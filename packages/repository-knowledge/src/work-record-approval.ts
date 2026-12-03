@@ -6,10 +6,11 @@ import { openReviews } from "./work-record-shown.js";
  * once every reviewer's last word approves its commit. A reviewer's problem stays until that
  * reviewer approves, whatever became of the review record.
  *
- * An approval of its commit is one that names it, or a commit that it lands as a merge, or names no
- * commit: a review may end before the work has a commit, and the result's commit may be the merge
- * that landed what was approved (pli_a5c467f2). Neither ever matched before, so such a result never
- * closed. An approval of another commit, such as one before a fix, still does not count.
+ * An approval of its commit is one that names it, or a commit that it lands as a merge. One that
+ * names no commit, which a review that ended before the work had one could give, approves only the
+ * first result given after it (pli_a5c467f2): neither ever matched before, so such a result never
+ * closed. An approval of another commit, or of an earlier result, such as one before a fix, still
+ * does not count.
  */
 interface Word {
   readonly by: WorkAgent;
@@ -17,6 +18,8 @@ interface Word {
   readonly approves: boolean;
   /** The commit the verdict named; null when it named none. */
   readonly commit: string | null;
+  /** How many results the record had been given when the verdict was said. */
+  readonly given: number;
   readonly at: string;
   readonly itemId: string;
 }
@@ -35,7 +38,8 @@ function words(ledger: WorkLedger, record: WorkRecord): Word[] {
   for (const review of ledger.records.values()) {
     if (review.reviews !== record.itemId) continue;
     const dropped = review.state === "cancelled" || review.state === "aside";
-    for (const { by, verdict, commit, at } of review.verdicts) {
+    const given = ledger.givenAtVerdict.get(review.itemId) ?? [];
+    for (const [index, { by, verdict, commit, at }] of review.verdicts.entries()) {
       if (dropped && verdict === "approve") continue;
       if (at < (latest.get(by.agentId)?.at ?? "")) continue;
       latest.set(by.agentId, {
@@ -43,6 +47,7 @@ function words(ledger: WorkLedger, record: WorkRecord): Word[] {
         gone: partyGone(ledger, by),
         approves: verdict === "approve",
         commit,
+        given: given[index] ?? 0,
         at,
         itemId: review.itemId,
       });
@@ -51,10 +56,18 @@ function words(ledger: WorkLedger, record: WorkRecord): Word[] {
   return [...latest.values()];
 }
 
-/** Whether an approval that names `judged` approves `commit`. */
-function covers(judged: string | null, commit: string | null, landed: WorkLanded): boolean {
-  if (judged === null || judged === commit) return true;
-  return commit !== null && (landed.get(commit) ?? []).includes(judged);
+/** Whether `word` approves the record's result with `commit`. */
+function covers(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  word: Pick<Word, "commit" | "given">,
+  commit: string | null,
+  landed: WorkLanded,
+): boolean {
+  if (word.commit === commit) return true;
+  // It approved what the work was then: the result that came next, never a later one.
+  if (word.commit === null) return (ledger.resultsGiven.get(record.itemId) ?? 0) - word.given <= 1;
+  return commit !== null && (landed.get(commit) ?? []).includes(word.commit);
 }
 
 /** The reviews that keep this record from closing with this commit; none when it may close. */
@@ -67,7 +80,7 @@ export function unapprovedBy(
   const pending = openReviews(ledger, record.itemId);
   if (pending.length > 0) return pending.map(({ itemId }) => itemId);
   const all = words(ledger, record);
-  const approves = (word: Word) => word.approves && covers(word.commit, commit, landed);
+  const approves = (word: Word) => word.approves && covers(ledger, record, word, commit, landed);
   // Nobody approves its own work, and another may speak for a reviewer that is gone.
   const own = (word: Word) => word.by.agentId === record.worker.agentId;
   const approved = all.some((word) => approves(word) && !own(word));
@@ -92,9 +105,9 @@ export function approvalsBeside(
   const commit = record.result?.commit ?? null;
   return words(ledger, record)
     .filter((word) => word.approves && word.commit !== commit)
-    .map(({ by, commit: judged }) => ({
-      by,
-      commit: judged,
-      counts: covers(judged, commit, landed),
+    .map((word) => ({
+      by: word.by,
+      commit: word.commit,
+      counts: covers(ledger, record, word, commit, landed),
     }));
 }

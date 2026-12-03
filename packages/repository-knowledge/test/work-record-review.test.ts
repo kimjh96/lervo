@@ -83,6 +83,25 @@ describe("a requester's normal turn end closes the results it was shown", () => 
     expect(room.record(work).state).toBe("done");
   });
 
+  it("but an approval that named no commit only for the first result after it", () => {
+    // Bora's case on 7984848dd: Orin never saw SECOND, the fix after a send-back.
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const review = room.review(yuna, orin, root, work);
+    room.done(orin, review, null, "approve");
+    room.calls();
+    room.done(juno, work, FIRST);
+    room.calls();
+    room.send(yuna, work);
+    room.calls();
+    room.done(juno, work, SECOND);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+    expect(room.done(yuna, root)).toMatchObject({ code: "work_result_unapproved" });
+  });
+
   it("but not for an approval of a commit before a fix", () => {
     const { room, root, work } = reviewed(FIRST, SECOND);
     room.end(yuna, root, { landed: new Map([[MERGE, [FIRST]]]) });

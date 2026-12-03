@@ -27,4 +27,4 @@ Piece 4 (Haru) adds the [work commands](../../specifications/knowledge/work-reco
 - [ ] A finished sub-conversation closes only when nothing is lost, also by a file that comes in late, and is kept with the reason otherwise.
 - [ ] Removing a conversation or retiring an agent hands its work on.
 - [ ] An `@Name` that no open work record backs calls nobody, and the sender's next turn says so once (decided 2026-12-02).
-- [ ] A reviewed result whose approval named no commit, or the commit its merge landed, closes at its requester's next normal turn end that shows it. A result that does not close says in the call which review it waits for (pli_a5c467f2).
+- [ ] A reviewed result whose approval named the commit its merge landed, or named no commit and came before that result, closes at its requester's next normal turn end that shows it. A result that does not close says in the call which review it waits for (pli_a5c467f2).

@@ -37,7 +37,7 @@ function result(
     verdict === "problem" ? "found a problem" : verdict === "approve" ? "approves" : "is done";
   const reviews = approvalsBeside(ledger, record, landed).map(({ by, commit: approved, counts }) =>
     approved === null
-      ? `${nameOf(by)} approved without naming a commit`
+      ? `${nameOf(by)} approved without naming a commit${counts ? "" : ", before an earlier result"}`
       : `${nameOf(by)} approved ${approved}${counts ? ", which it lands" : ""}`,
   );
   const held = unapprovedBy(ledger, record, commit, landed);
