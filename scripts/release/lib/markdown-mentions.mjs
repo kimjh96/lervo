@@ -2,9 +2,13 @@
 // it links a user or team and lists them as a release contributor. Intent summaries name agents,
 // people, and scoped packages as plain text, so every bare `@word` becomes code before publication.
 
-// `@user`, `@org/team`, or `@scope/package.name`; an `@` after an address character (`a@b.io`)
-// is no mention and stays as written.
-const mention = /(?<![\w.%+-])@[A-Za-z0-9][\w-]*(?:\/[\w-]+(?:\.[\w-]+)*)?/gu;
+// `@user`, `@org/team`, or `@scope/package.name` with an optional `@version`. An `@` right after a
+// letter, digit, or underscore (`a@b.io`) is an address, not a mention, and stays as written.
+const mention = /(?<!\w)@[A-Za-z0-9][\w-]*(?:\/[\w-]+(?:\.[\w-]+)*(?:@[\w-]+(?:\.[\w-]+)*)?)?/gu;
+// Link addresses GitHub never mentions in, where code would break the address: a link
+// destination, an autolink, and a bare `scheme://` or `www.` address.
+const linkAddress =
+  /^(?:\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"]*")?\)|<[A-Za-z][A-Za-z0-9.+-]{1,31}:[^\s<>]*>|(?:[A-Za-z][A-Za-z0-9.+-]*:\/\/|www\.)[^\s<>]+)/u;
 const fenceOpening = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/u;
 
 function closesFence(line, fence) {
@@ -27,6 +31,15 @@ function codeMention(word, before, after) {
   return before === "`" || after === "`" ? `<code>${word}</code>` : `\`${word}\``;
 }
 
+/** The link address starting at `index`, or null; a bare address starts no word. */
+function addressAt(line, index) {
+  const address = linkAddress.exec(line.slice(index))?.[0];
+  if (address === undefined) return null;
+  return address.startsWith("]") || address.startsWith("<") || !/\w/u.test(line[index - 1] ?? "")
+    ? address
+    : null;
+}
+
 function codeLineMentions(line) {
   let output = "";
   let text = "";
@@ -43,11 +56,17 @@ function codeLineMentions(line) {
   let index = 0;
   while (index < line.length) {
     const character = line[index];
+    const address = addressAt(line, index);
     if (character === "\\" && index + 1 < line.length) {
       // An escaped character is literal: `\@` is no mention, and `\\` leaves the next `@` one.
       flush(line[index + 1]);
       output += line.slice(index, index + 2);
       index += 2;
+    } else if (address !== null) {
+      // Kept as written, like a code span.
+      flush(address[0]);
+      output += address;
+      index += address.length;
     } else if (character !== "`") {
       text += character;
       index += 1;

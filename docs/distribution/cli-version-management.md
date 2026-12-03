@@ -21,7 +21,7 @@ Add one intent when a pull request changes:
 pnpm release:intent:create --impact patch --summary "Correct bounded diagnostics for unavailable provider entrypoints."
 ```
 
-Summaries may name people, agents, or scoped packages as plain text. Both release-note renderers, CLI and ADE, put every bare `@word` in code, so `@Name` and `@lervo/cli` appear as `` `@Name` `` and `` `@lervo/cli` `` in `.changes/current-release.md`, `.changes/ade/current-release.md`, and the GitHub Release body built from them. GitHub then links no user or team and lists no one as a contributor. Text already in code, fenced blocks, backslash escapes, and email addresses such as `a@b.io` stay as written.
+Summaries may name people, agents, or scoped packages as plain text. Both release-note renderers, CLI and ADE, put every bare `@word` in code, so `@Name` and `@lervo/cli` appear as `` `@Name` `` and `` `@lervo/cli` `` in `.changes/current-release.md`, `.changes/ade/current-release.md`, and the GitHub Release body built from them. GitHub then links no user or team and lists no one as a contributor. Text already in code, fenced blocks, backslash escapes, link addresses such as `https://www.npmjs.com/package/@lervo/cli`, and email addresses such as `a@b.io` stay as written.
 
 Use `patch` for a compatible correction, `minor` for compatible new behavior, and `major` for an incompatible public contract. Before 1.0, `minor` and `major` both advance the minor number, while `major` retains the reviewed breaking-change meaning. A Conventional Commit `!` or `BREAKING CHANGE` marker requires matching `major` intent and never replaces it.
 
