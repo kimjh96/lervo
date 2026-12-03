@@ -76,6 +76,8 @@ class Host {
   /** What each turn's end said of its names, by session. */
   readonly mentions: [string, readonly { agentId: string; itemId: string }[]][] = [];
   readonly openings = new Map<string, string>();
+  /** The type of every event the room wrote, in order. */
+  readonly written: string[] = [];
   private next = 1;
   room = this.start();
 
@@ -107,6 +109,7 @@ class Host {
             : event,
         );
         this.ledger = foldWorkLedger(events, this.ledger);
+        this.written.push(...events.map(({ type }) => type));
         return move;
       },
       contextOf: async (workspaceId) => ({
@@ -1108,6 +1111,25 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
       ],
     ]);
     expect(host.ledger.unbacked.has("agt_juno\0wsp_room")).toBe(false);
+  });
+
+  it("corrects no line of a held end whose names were never saved (Bora, #1038)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    await host.end("yuna", "@Orin, could you look later?");
+    expect(host.ledger.unbacked.get("agt_yuna\0wsp_room")).toEqual(["agt_orin"]);
+    await host.owner("yuna");
+    host.assign("yuna", "juno", root);
+    host.assign("yuna", "orin", root);
+    host.background.add(session("yuna"));
+    host.failing = 1;
+    await expect(host.end("yuna", "@Juno and @Orin: yours now.")).rejects.toThrow();
+    host.background.clear();
+    await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    // The earlier turn's kept names are not this message's: no line judges it.
+    expect(host.mentions).toEqual([[session("yuna"), []]]);
+    expect(host.written).not.toContain("plan.work.backed");
   });
 
   it("keeps a held end when its names cannot be saved", async () => {

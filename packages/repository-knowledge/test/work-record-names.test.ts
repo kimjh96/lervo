@@ -415,6 +415,23 @@ describe("a held end judged after its names (pli_5258517c)", () => {
     expect(turnNames(move.ok ? move.events : [])).toEqual([{ agentId: "agt_orin", itemId }]);
   });
 
+  it("backs no kept name when the end's own names were not saved (Bora, #1038)", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    room.apply({
+      ok: true,
+      itemId: "",
+      events: namedNobody(room.ledger, { agent: juno, named: ["agt_orin"], ...turn }),
+    });
+    const move = withHeldEnd(
+      room.assign(juno, orin, root),
+      room.ledger,
+      { agent: juno, ...turn },
+      false,
+    );
+    expect(move.ok && move.events.map(({ type }) => type)).not.toContain("plan.work.backed");
+  });
+
   it("adds nothing when its move called nobody", () => {
     const room = new Room();
     const move = { ok: true as const, itemId: "", events: [] };

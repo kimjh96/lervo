@@ -41,6 +41,8 @@ export interface TurnEndInput {
   /** When the turn started, when this process saw it start; earlier changes back none of its names. */
   readonly since: string | null;
   readonly part: TurnEndPart;
+  /** For a held end: its names were saved when it arrived, so the names kept are its own. */
+  readonly namesSaved: boolean;
 }
 
 /**
@@ -81,7 +83,7 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
         ? ownerStopped(ledger, agent)
         : nothing;
   const named = namedIn(input);
-  if (input.part === "held") return withHeldEnd(judged, ledger, named);
+  if (input.part === "held") return withHeldEnd(judged, ledger, named, input.namesSaved);
   const whole = withTurnNames(judged, ledger, named);
   if (input.part === "whole" || !whole.ok) return whole;
   return { ...whole, events: whole.events.filter(({ type }) => NAME_EVENTS.has(type)) };
@@ -126,30 +128,35 @@ function mention(
   sessionId: string,
   saved: WorkMove,
   part: TurnEndPart,
-  earlier: readonly BackedName[],
+  earlier: readonly BackedName[] | undefined,
 ): BackedName[] | null {
   const backed = saved.ok ? turnNames(saved.events) : null;
   if (part !== "held") {
     if (backed !== null) ports.mentioned(sessionId, backed);
     return backed;
   }
-  if (backed === null || backed.length === 0) return null;
+  // No line went out when it arrived, so none is corrected (Bora, #1038).
+  if (earlier === undefined || backed === null || backed.length === 0) return null;
   const known = new Set(earlier.map(({ agentId }) => agentId));
-  const all = [...earlier, ...backed.filter(({ agentId }) => !known.has(agentId))];
-  ports.mentioned(sessionId, all.slice(0, MAXIMUM_BACKED_NAMES));
+  const all = [...earlier, ...backed.filter(({ agentId }) => !known.has(agentId))].slice(
+    0,
+    MAXIMUM_BACKED_NAMES,
+  );
+  ports.mentioned(sessionId, all);
   return all;
 }
 
 /**
  * Judges a turn's end and saves the part of it that is due. Answers the backed names its line said,
- * or null when it sent none; `earlier` is what a held end's line said when it arrived.
+ * or null when it sent none; `earlier` is what a held end's line said when it arrived, undefined
+ * when its names were not saved then.
  */
 export async function saveTurnEnd(
   ports: TurnEndPorts,
   { root, sessionId, agent, team, turn }: TurnAt,
   { end, text }: { readonly end: WorkTurnEnding; readonly text: string | null },
   part: TurnEndPart,
-  earlier: readonly BackedName[] = [],
+  earlier?: readonly BackedName[],
 ): Promise<BackedName[] | null> {
   const changedFiles = turn !== null && (await ports.changedFiles(sessionId, turn.startedMs));
   const gave =
@@ -173,6 +180,7 @@ export async function saveTurnEnd(
       providerSessionDigest,
       since: sinceOf(turn),
       part,
+      namesSaved: earlier !== undefined,
     }),
   );
   const said = mention(ports, sessionId, saved, part, earlier);
