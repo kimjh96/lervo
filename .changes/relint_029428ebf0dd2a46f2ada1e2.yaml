@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_029428ebf0dd2a46f2ada1e2"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Add lervo knowledge store status --plan <plan-id> --backup, which checks every backed-up file of a knowledge store move against its hash and compares each moved owner rule with its backup and lifecycle state."

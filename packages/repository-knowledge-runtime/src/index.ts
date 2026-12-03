@@ -92,6 +92,11 @@ export {
   type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
+export {
+  checkKnowledgeStoreMigrationBackup,
+  knowledgeStoreBackupWhole,
+  type KnowledgeStoreBackupCheck,
+} from "./knowledge-store-migration-backup-check.js";
 export { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export {
