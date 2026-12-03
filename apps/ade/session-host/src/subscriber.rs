@@ -139,6 +139,9 @@ impl Output {
 pub(crate) struct Subscriber {
     output: Output,
     budget: Budget,
+    /// Whether the client shows the session as its own conversation or terminal, rather than
+    /// beside another one, as a room's lane follows an agent (Lervo ADE sessions, "Idle sessions").
+    attends: bool,
 }
 
 impl Subscriber {
@@ -146,7 +149,18 @@ impl Subscriber {
         Self {
             output,
             budget: Arc::new(Mutex::new(ClientBudget::default())),
+            attends: true,
         }
+    }
+
+    /// A subscriber that follows the session beside the one its client attends.
+    pub(crate) fn following(mut self) -> Self {
+        self.attends = false;
+        self
+    }
+
+    pub(crate) fn attends(&self) -> bool {
+        self.attends
     }
 
     pub(crate) fn connection(&self) -> u64 {

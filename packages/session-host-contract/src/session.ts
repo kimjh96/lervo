@@ -37,6 +37,12 @@ export const sessionAttachMessageSchema = {
     requestId: identifierSchema,
     sessionId: identifierSchema,
     afterSequence: { type: "integer", minimum: 0 },
+    /**
+     * True for a client that shows the session beside the one it attends, as a room shows its
+     * agents' lanes: it receives the session's items, but it does not keep a resting session's
+     * provider running. Without it, the attachment attends the session.
+     */
+    follows: { type: "boolean" },
   },
 } as const;
 
