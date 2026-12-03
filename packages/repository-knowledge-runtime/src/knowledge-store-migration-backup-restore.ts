@@ -52,16 +52,18 @@ export async function restoreKnowledgeRuleTextFromBackup(
       ...(input.home === undefined ? {} : { home: input.home }),
     })
   ).find((file) => file.path === moved.path)!;
-  // The text being replaced names this undo, so undoing a later restatement is a new request,
-  // while a retry of the same undo, with nothing changed since, is the same one.
-  const replaced = readKnowledgeStore(storage).items.get(input.ruleId)?.contentHash ?? null;
+  // The store version and the text being replaced name this undo, so undoing a later
+  // restatement, even one in the same words, is a new request, while a retry of the same undo,
+  // with nothing changed since, is the same one.
+  const ledger = readKnowledgeStore(storage);
+  const replaced = ledger.items.get(input.ruleId)?.contentHash ?? null;
   if (replaced === backedUp.contentHash) return null;
   // A byte-order mark is kept, so the text the writer encodes is the backed-up bytes exactly.
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(backedUp.bytes);
   const asked =
     input.restorer.by === "owner" ? "owner" : [...input.restorer.evidenceRefs].sort().join(",");
   const decision = await writeOwnerKnowledgeRule(storage, {
-    statementId: `backup:${input.planId}:${sha256(new TextEncoder().encode(`${asked}\n${replaced ?? "absent"}`))}`,
+    statementId: `backup:${input.planId}:${sha256(new TextEncoder().encode(`${asked}\n${replaced ?? "absent"}\n${ledger.version}`))}`,
     ruleId: input.ruleId,
     text,
     supersedes: [],

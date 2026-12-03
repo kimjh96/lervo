@@ -186,6 +186,27 @@ describe("the store-side undo through the CLI (ADR-0708)", () => {
       secondUndo.stderr.join(""),
     ).toBe(0);
     expect(await storeBytes(root, second)).toEqual(before[1]);
+    // The owner restates it in the very words of the first restatement, and the undo still runs.
+    const restateSame = await openKnowledgeStoreStorage(root);
+    try {
+      await writeOwnerKnowledgeRule(restateSame, {
+        statementId: "kic_restated_same",
+        ruleId: second,
+        text: text(second, "Cite sources").replace("Keep it so.", "Keep it so, always."),
+        supersedes: [],
+      });
+    } finally {
+      await restateSame.close();
+    }
+    const sameUndo = storeCommandIo(root);
+    expect(
+      await runKnowledgeRules(
+        ["restore", second, "--text-from-backup", planId, "--evidence", planDigest],
+        sameUndo.value,
+      ),
+      sameUndo.stderr.join(""),
+    ).toBe(0);
+    expect(await storeBytes(root, second)).toEqual(before[1]);
     const versionBefore = await storeVersion(root);
     const again = storeCommandIo(root);
     expect(
