@@ -16,6 +16,7 @@ import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
 } from "../src/knowledge-store-migration.js";
+import { restoreKnowledgeRuleTextFromBackup } from "../src/knowledge-store-migration-backup-restore.js";
 import { changeKnowledgeRule, restoreKnowledgeRule } from "../src/knowledge-rule-changes.js";
 import { readKnowledgeContent, readKnowledgeStore } from "../src/knowledge-store.js";
 import {
@@ -115,10 +116,14 @@ describe("the store-side undo of a one-way move (ADR-0708)", () => {
     ]);
 
     // The undo: the rule's state comes back with `lervo knowledge rules restore`, and the text
-    // comes back from the byte backup as the owner's own statement.
+    // with `lervo knowledge rules restore --text-from-backup`, from the byte backup.
     await restoreKnowledgeRule(storage, { ruleId, restorer: { by: "owner" } });
+    await restoreKnowledgeRuleTextFromBackup(storage, {
+      ruleId: extra,
+      planId,
+      restorer: { by: "owner" },
+    });
     const backedUp = new Uint8Array(await readFile(join(changed.directory, "files", extraPath)));
-    await storeWrite(storage, "owner", [{ itemId: extra, kind: "owner_rule", bytes: backedUp }]);
 
     const undone = await checkKnowledgeStoreMigrationBackup(storage, { planId });
     expect(undone.rules.map((rule) => [rule.ruleId, rule.text, rule.state])).toEqual([
@@ -157,6 +162,15 @@ describe("the store-side undo of a one-way move (ADR-0708)", () => {
     const { storage, planId } = await moved();
     const { directory } = await checkKnowledgeStoreMigrationBackup(storage, { planId });
     await rm(join(directory, "manifest.json"));
+    const check = await checkKnowledgeStoreMigrationBackup(storage, { planId });
+    expect(check.manifestPresent).toBe(false);
+    expect(knowledgeStoreBackupWhole(check)).toBe(false);
+  });
+
+  it("reports an unreadable manifest as not whole instead of throwing", async () => {
+    const { storage, planId } = await moved();
+    const { directory } = await checkKnowledgeStoreMigrationBackup(storage, { planId });
+    await writeFile(join(directory, "manifest.json"), "{");
     const check = await checkKnowledgeStoreMigrationBackup(storage, { planId });
     expect(check.manifestPresent).toBe(false);
     expect(knowledgeStoreBackupWhole(check)).toBe(false);

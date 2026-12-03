@@ -97,6 +97,7 @@ export {
   knowledgeStoreBackupWhole,
   type KnowledgeStoreBackupCheck,
 } from "./knowledge-store-migration-backup-check.js";
+export { restoreKnowledgeRuleTextFromBackup } from "./knowledge-store-migration-backup-restore.js";
 export { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export {

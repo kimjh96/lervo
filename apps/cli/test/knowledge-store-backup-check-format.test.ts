@@ -30,6 +30,7 @@ describe("lervo knowledge store status --backup output (ADR-0708)", () => {
     expect(text).toContain("FAILED changed: b.md");
     expect(text).toContain("1 of 3 moved owner rule(s) unchanged and active");
     expect(text).toContain("lervo knowledge rules restore rule_b");
+    expect(text).not.toContain("rule_b --text-from-backup");
     expect(text).toContain(
       "removed from the store: rule_c (backed up at files/docs/instructions/generated/rule_c.md)",
     );
@@ -44,6 +45,21 @@ describe("lervo knowledge store status --backup output (ADR-0708)", () => {
         files: [],
         rules: [],
       }),
-    ).toContain("FAILED: the backup has no manifest");
+    ).toContain("FAILED: the backup has no readable manifest");
+  });
+});
+
+describe("a moved rule whose text changed", () => {
+  it("points at its backed-up file and the text restore", () => {
+    const text = formatKnowledgeStoreBackupCheck({
+      planId: "kmp_x",
+      directory: "/d",
+      manifestPresent: true,
+      files: [],
+      rules: [rule("rule_d", "changed", "active")],
+    });
+    expect(text).toContain(
+      "backed up at files/docs/instructions/generated/rule_d.md; lervo knowledge rules restore rule_d --text-from-backup kmp_x",
+    );
   });
 });

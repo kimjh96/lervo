@@ -38,7 +38,7 @@ export interface KnowledgeMovedRuleCheck {
 export interface KnowledgeStoreBackupCheck {
   planId: string;
   directory: string;
-  /** False when the backup has no manifest, so no file can be trusted to be whole. */
+  /** False when the backup has no readable manifest, so no file can be trusted to be whole. */
   manifestPresent: boolean;
   files: KnowledgeBackupFileCheck[];
   rules: KnowledgeMovedRuleCheck[];
@@ -55,7 +55,12 @@ async function readManifest(
 ): Promise<{ path: string; contentHash: string }[] | null> {
   const text = await readFile(join(directory, "manifest.json"), "utf8").catch(() => null);
   if (text === null) return null;
-  const parsed = JSON.parse(text) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
   return Array.isArray(parsed)
     ? parsed.filter(
         (entry): entry is { path: string; contentHash: string } =>
