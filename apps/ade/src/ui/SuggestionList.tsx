@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { insideWindow, MENU_GAP, MENU_MARGIN } from "./menu-place";
+import { insideWindow, keepInView, MENU_GAP, MENU_MARGIN } from "./menu-place";
 import styles from "./PopoverMenu.module.css";
 import { scrollEdgesClass, useScrollEdges } from "./scroll-edges";
 
@@ -44,13 +44,7 @@ export function SuggestionList(props: {
   useEffect(() => {
     const list = rows.current;
     const row = document.getElementById(suggestionId(id, active));
-    if (list === null || row === null) return;
-    const spare = row.offsetHeight / 2;
-    const start = row.offsetTop - list.offsetTop - spare;
-    const end = row.offsetTop - list.offsetTop + row.offsetHeight + spare;
-    if (start < list.scrollTop) list.scrollTo({ top: start });
-    else if (end > list.scrollTop + list.clientHeight)
-      list.scrollTo({ top: end - list.clientHeight });
+    if (list !== null && row !== null) keepInView(list, row);
   }, [rows, id, active]);
   // A list that closes stays until its sinking ends; under reduced motion it leaves at once.
   const [shown, setShown] = useState(props.open);

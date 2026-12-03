@@ -1,6 +1,7 @@
 import {
   Fragment,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -11,7 +12,7 @@ import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "./focus-return";
 import { CheckIcon } from "./icons";
-import { type MenuAnchor, menuPlacement } from "./menu-place";
+import { keepInView, type MenuAnchor, menuPlacement } from "./menu-place";
 import styles from "./PopoverMenu.module.css";
 import { scrollEdgesClass, useScrollEdges } from "./scroll-edges";
 
@@ -84,9 +85,8 @@ export function PopoverMenu(props: {
   const [closing, setClosing] = useState(false);
   const [active, setActive] = useState(props.openedByKey === true ? 0 : -1);
   const items = props.items.filter(isItem);
-  const menu = useRef<HTMLDivElement>(null);
   const rows = useScrollEdges<HTMLDivElement>();
-  const [above, setAbove] = useState(false);
+  const menu = useMenuPlace(rows, props.anchor);
   // Only a key scrolls the chosen row into view; the pointer chooses what it already shows.
   const byKey = useRef(props.openedByKey === true);
   const menuId = useId();
@@ -108,41 +108,10 @@ export function PopoverMenu(props: {
     closeRef.current = close;
   });
 
-  // Placed before the first paint, from its own laid-out size, so it never shows in one place and
-  // then moves.
-  const { anchor } = props;
-  useLayoutEffect(() => {
-    const element = menu.current;
-    const list = rows.current;
-    if (element === null || list === null) return;
-    const row = element.querySelector<HTMLElement>('[role^="menuitem"]');
-    const placed = menuPlacement(
-      anchor,
-      {
-        width: element.offsetWidth,
-        // Its whole height: every row, and the menu's own padding and edge around them.
-        height: list.scrollHeight + element.offsetHeight - list.clientHeight,
-        rowHeight: row?.offsetHeight ?? 0,
-      },
-      { width: window.innerWidth, height: window.innerHeight },
-    );
-    element.style.top = `${placed.top}px`;
-    element.style.left = `${placed.left}px`;
-    element.style.maxHeight = `${placed.maxHeight}px`;
-    setAbove(placed.above);
-  }, [anchor, rows]);
-
   useEffect(() => {
-    if (!byKey.current || active < 0) return;
     const list = rows.current;
-    const row = document.getElementById(itemId(active));
-    if (list === null || row === null) return;
-    const spare = row.offsetHeight / 2;
-    const start = row.offsetTop - list.offsetTop - spare;
-    const end = row.offsetTop - list.offsetTop + row.offsetHeight + spare;
-    if (start < list.scrollTop) list.scrollTo({ top: start });
-    else if (end > list.scrollTop + list.clientHeight)
-      list.scrollTo({ top: end - list.clientHeight });
+    const row = active < 0 ? null : document.getElementById(itemId(active));
+    if (byKey.current && list !== null && row !== null) keepInView(list, row);
   });
 
   useEffect(() => {
@@ -152,7 +121,7 @@ export function PopoverMenu(props: {
     };
     window.addEventListener("pointerdown", outside);
     return () => window.removeEventListener("pointerdown", outside);
-  }, []);
+  }, [menu]);
 
   return createPortal(
     <div
@@ -164,7 +133,6 @@ export function PopoverMenu(props: {
       className={styles.menu}
       data-closing={closing ? "" : undefined}
       data-wide={props.wide === true ? "" : undefined}
-      data-above={above ? "" : undefined}
       style={{ width: props.anchor.width }}
       onAnimationEnd={() => {
         if (closing) onClose();
@@ -270,4 +238,37 @@ function MenuRow(props: {
       ) : null}
     </button>
   );
+}
+
+/**
+ * The menu's element, placed before the first paint from its own laid-out size, so it never shows
+ * in one place and then moves (`menuPlacement`). A menu that hangs above its control is marked
+ * `data-above`, which scales it from its bottom edge.
+ */
+function useMenuPlace(
+  rows: RefObject<HTMLDivElement | null>,
+  anchor: MenuAnchor,
+): RefObject<HTMLDivElement | null> {
+  const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = menu.current;
+    const list = rows.current;
+    if (element === null || list === null) return;
+    const row = element.querySelector<HTMLElement>('[role^="menuitem"]');
+    const placed = menuPlacement(
+      anchor,
+      {
+        width: element.offsetWidth,
+        // Its whole height: every row, and the menu's own padding and edge around them.
+        height: list.scrollHeight + element.offsetHeight - list.clientHeight,
+        rowHeight: row?.offsetHeight ?? 0,
+      },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    element.style.top = `${placed.top}px`;
+    element.style.left = `${placed.left}px`;
+    element.style.maxHeight = `${placed.maxHeight}px`;
+    element.toggleAttribute("data-above", placed.above);
+  }, [rows, anchor]);
+  return menu;
 }

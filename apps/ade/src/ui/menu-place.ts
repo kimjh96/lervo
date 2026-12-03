@@ -50,3 +50,16 @@ export function menuPlacement(
   const top = above ? anchor.top - MENU_GAP - height : anchor.bottom + MENU_GAP;
   return { top, left: insideWindow(anchor.left, size.width, view.width), maxHeight, above };
 }
+
+/**
+ * Scrolls `list` so `row` shows with half a row to spare above and below, so the next row shows
+ * under the edge's fade; a row already in view stays where it is.
+ */
+export function keepInView(list: HTMLElement, row: HTMLElement): void {
+  const spare = row.offsetHeight / 2;
+  const start = row.offsetTop - list.offsetTop - spare;
+  const end = row.offsetTop - list.offsetTop + row.offsetHeight + spare;
+  if (start < list.scrollTop) list.scrollTo({ top: start });
+  else if (end > list.scrollTop + list.clientHeight)
+    list.scrollTo({ top: end - list.clientHeight });
+}
