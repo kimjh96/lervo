@@ -8,13 +8,13 @@ import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   sameParty,
   workChangedElsewhere,
-  workSeenOf,
   type TerminalIntegrationProvider,
   type WorkAgent,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
+import { hostedLaunchOfSession, hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workLine } from "./work-command-text.js";
@@ -65,22 +65,29 @@ export function workChangeOf(
       };
 }
 
+/** The session and what it was told: its digest, when it was launched, and the told file. */
+interface Told {
+  readonly digest: string;
+  /** Before its first read, a session is told what changed after it was launched. */
+  readonly launchedAt: string | null;
+  readonly path: string;
+}
+
 /** The lines for the turn's own record and for the agent's other records, each told once. */
-async function linesOf(
-  ledger: WorkLedger,
-  digest: string,
-  self: WorkAgent,
-  toldPath: string,
-): Promise<string | null> {
+async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise<string | null> {
+  const { digest, path } = told;
   const change = workChangeOf(ledger, digest, self);
   const own =
-    change !== null && (await tellOnce(toldPath, digest, `${change.itemId}@${change.revision}`))
+    change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
       ? change.text
       : null;
   const turnItemId = ledger.sessions.get(digest)?.itemId ?? null;
-  const elsewhere = await readSince(toldPath, digest, workSeenOf(ledger), (seen) =>
-    workChangedElsewhere(ledger, { agent: self, turnItemId, seen }),
-  );
+  // pli_98646d07: read by the store's order, never by clock; before the first read, by launch time.
+  const elsewhere = await readSince(path, digest, ledger.changes, (after) => {
+    if (after === undefined && told.launchedAt === null) return [];
+    const from = after === undefined ? { since: told.launchedAt! } : { after };
+    return workChangedElsewhere(ledger, { agent: self, turnItemId, from });
+  });
   const lines = [own, workElsewhereText(elsewhere, self)].filter((text) => text !== null);
   return lines.length === 0 ? null : lines.join("\n\n");
 }
@@ -112,7 +119,13 @@ export async function workChangeBeforeTool(input: {
     } finally {
       await storage.close();
     }
-    return await linesOf(ledger, digest, self, input.toldPath ?? workToldPath());
+    const launch = await hostedLaunchOfSession(
+      hostedLaunchRecordsPath(),
+      input.provider,
+      input.providerSessionId,
+    );
+    const path = input.toldPath ?? workToldPath();
+    return await linesOf(ledger, self, { digest, launchedAt: launch?.preparedAt ?? null, path });
   } catch {
     return null;
   }

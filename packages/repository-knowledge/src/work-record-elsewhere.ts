@@ -13,12 +13,11 @@ import {
  * not been told; it decides nothing and reads no text.
  */
 
-/** How far a session has read the records: the newest change, and the records written then. */
-export interface WorkSeen {
-  readonly at: string;
-  /** `<itemId>@<revision>` of the changes written at `at`, which a later read must not repeat. */
-  readonly keys: readonly string[];
-}
+/**
+ * Where a session reads from: after the change at a place in the store's order, which it has read
+ * up to; or, before its first read, after the time its session was launched.
+ */
+export type WorkReadFrom = { readonly after: number } | { readonly since: string };
 
 export type WorkElsewhereChange = "dropped" | "aside" | "stopped" | "waits";
 
@@ -27,8 +26,6 @@ export interface WorkElsewhere {
   readonly change: WorkElsewhereChange;
   readonly by: WorkParty;
 }
-
-const keyOf = (record: WorkRecord): string => `${record.itemId}@${record.revision}`;
 
 /** What became of the agent's record, or null when the session need not be told. */
 function changeOf(record: WorkRecord, agent: WorkAgent): WorkElsewhereChange | null {
@@ -47,42 +44,35 @@ function changeOf(record: WorkRecord, agent: WorkAgent): WorkElsewhereChange | n
   return record.state === "open" && record.stopped === null && elsewhere && calls ? "waits" : null;
 }
 
-/** How far these records go: the newest change, and every change written at that time. */
-export function workSeenOf(ledger: WorkLedger): WorkSeen | null {
-  let at: string | null = null;
-  for (const time of ledger.changedAt.values()) if (at === null || time > at) at = time;
-  if (at === null) return null;
-  const keys = [...ledger.changedAt]
-    .filter(([, time]) => time === at)
-    .map(([itemId]) => keyOf(ledger.records.get(itemId)!));
-  return { at, keys };
+/** Whether the record's last change comes after where the session reads from. */
+function isNew(ledger: WorkLedger, itemId: string, from: WorkReadFrom): boolean {
+  if ("after" in from) return (ledger.changedOrder.get(itemId) ?? 0) > from.after;
+  return (ledger.changedAt.get(itemId) ?? "") > from.since;
 }
 
 /**
- * The changes somebody else made to the agent's records since `seen`, oldest first. The record a
- * session's turn is for is told by its own line, and is left out.
+ * The changes somebody else made to the agent's records after `from`, in the store's order. The
+ * record a session's turn is for is told by its own line, and is left out.
  */
 export function workChangedElsewhere(
   ledger: WorkLedger,
   input: {
     readonly agent: WorkAgent;
     readonly turnItemId: string | null;
-    readonly seen: WorkSeen;
+    readonly from: WorkReadFrom;
   },
 ): WorkElsewhere[] {
-  const { agent, seen } = input;
-  const told = new Set(seen.keys);
-  const changed: (WorkElsewhere & { readonly at: string })[] = [];
-  for (const [itemId, at] of ledger.changedAt) {
-    if (at < seen.at || itemId === input.turnItemId) continue;
+  const { agent, from } = input;
+  const changed: (WorkElsewhere & { readonly order: number })[] = [];
+  for (const [itemId, order] of ledger.changedOrder) {
+    if (itemId === input.turnItemId || !isNew(ledger, itemId, from)) continue;
     const record = ledger.records.get(itemId)!;
-    if (at === seen.at && told.has(keyOf(record))) continue;
     const by = ledger.causedBy.get(itemId);
     if (by === undefined || sameParty(by, agent)) continue;
     const change = changeOf(record, agent);
-    if (change !== null) changed.push({ record, change, by, at });
+    if (change !== null) changed.push({ record, change, by, order });
   }
   return changed
-    .toSorted((left, right) => left.at.localeCompare(right.at))
+    .toSorted((left, right) => left.order - right.order)
     .map(({ record, change, by }) => ({ record, change, by }));
 }

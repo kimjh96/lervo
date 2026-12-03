@@ -27,11 +27,11 @@ Lervo work of yours changed:
 
 No text is read. The hook reads the session's agent and conversation from its launch record, and the records from the ledger.
 
-**What each session was told.** `work-told.json`, beside the launch records, keeps for each session digest `seen`: the time of the newest change of any record when the session last looked. Only changes written after it are told. A session that has no `seen` yet sets it at its first tool call and tells nothing, so a new session does not hear every old change. The file keeps at most 256 sessions, the oldest dropped first.
+**What each session was told.** The fold counts the changes it applies, in the store's order, and keeps for each record the place of its last change (`changes`, `changedOrder`). `work-told.json`, beside the launch records, keeps for each session digest `seen`: the number of changes in the records when the session last read them. Only a change placed after it is told. The order is the store's, never a clock: a writer that read the clock first and was stored after the session read is still told (Bora, #1075). A session with no `seen` yet is told what changed after its launch record was prepared, so a change made between its launch and its first tool call is told too (Bora, #1075), and a new session does not hear older changes. The file keeps at most 256 sessions, the oldest dropped first.
 
-- Fields: `seen`, a map from session digest to an ISO time the ledger wrote. No new event.
-- Privacy: digests and times only, in the host's private state directory, never in the repository.
-- Failure meaning: a ledger or file that cannot be read tells nothing and never fails the tool call. A `seen` that cannot be written is told again at the next tool call. A session that makes no tool call hears it at its next turn's first tool call.
+- Fields: `seen`, a map from session digest to a whole number. `changes` and `changedOrder` are derived by the fold. No new event.
+- Privacy: digests and counts only, in the host's private state directory, never in the repository.
+- Failure meaning: a ledger or file that cannot be read tells nothing and never fails the tool call. A `seen` that cannot be written is told again at the next tool call. A session that makes no tool call hears it at its next turn's first tool call. A session with no launch record is told nothing before its first read. An entry written by the first version of this change, a time, is not a count and reads as no entry.
 
 ## A session that waits for what it started
 
@@ -59,7 +59,7 @@ On 2026-12-03 at 17:23Z Mira asked Yuna about the ADE doc conflicts (pli_69b646f
 
 ## Tests
 
-- `apps/cli/test/terminal-work-elsewhere.test.ts`: the freeze replay. Yuna drops Juno's and Eren's freeze records in the main conversation; Juno's two sub-conversation sessions and Eren's are each told once at their next tool call. A new session is told nothing old, and a result the requester closed is not told.
+- `apps/cli/test/terminal-work-elsewhere.test.ts`: the freeze replay. Yuna drops Juno's and Eren's freeze records in the main conversation; Juno's two sub-conversation sessions and Eren's are each told once at their next tool call. Each session's first tool call hears the freeze given after it was launched, a change between launch and the first tool call is told, a session launched after a change is not told of it, and a result the requester closed is not told.
 - `packages/repository-knowledge/test/work-record-question.test.ts`: the menu replay. Mira's question record, Eren's work `--after` it, nothing called until the owner's answer, then Eren is called and Mira's record goes on once Eren's work ends. The same holds when Yuna answers for the owner, for a drop of the question, and for every role.
-- `packages/repository-knowledge/test/work-record-elsewhere.test.ts`: a drop, a put-aside, and the owner's stop are told; the turn's own record and the session's own change are not; a change written in the same millisecond the session last looked is told once.
+- `packages/repository-knowledge/test/work-record-elsewhere.test.ts`: a drop, a put-aside, and the owner's stop are told; the turn's own record and the session's own change are not; a change stored after the session read is told whatever time its writer stamped; a session that never read is told what changed after its launch.
 - `apps/cli/test/work-question-flow.test.ts`: the menu replay with the real `lervo work` commands and store. `--title` and `--done-when` are refused without `--to owner`, and asking the same question again returns the open record.

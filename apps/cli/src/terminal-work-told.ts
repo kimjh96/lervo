@@ -3,7 +3,6 @@
 // record, and how far the session has read its agent's other records. Digests, IDs, and times only.
 import { dirname, resolve } from "node:path";
 
-import type { WorkSeen } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
@@ -12,8 +11,8 @@ import { withPrivateFileLock } from "./private-file-lock.js";
 interface ToldFile {
   /** By session digest, the last change of the turn's record told: `<itemId>@<revision>`. */
   readonly told: Record<string, string>;
-  /** By session digest, how far the session has read its agent's other records. */
-  readonly seen: Record<string, WorkSeen>;
+  /** By session digest, the place in the store's order of changes up to which the session read. */
+  readonly seen: Record<string, number>;
 }
 
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -26,11 +25,7 @@ export function workToldPath(environment: NodeJS.ProcessEnv = process.env): stri
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-const isSeen = (value: unknown): value is WorkSeen =>
-  isObject(value) &&
-  typeof value.at === "string" &&
-  Array.isArray(value.keys) &&
-  value.keys.every((key) => typeof key === "string");
+const isSeen = (value: unknown): value is number => Number.isSafeInteger(value);
 
 async function readTold(path: string): Promise<ToldFile> {
   const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
@@ -68,20 +63,21 @@ export async function tellOnce(path: string, digest: string, key: string): Promi
 }
 
 /**
- * Reads what the session has not been told since it last looked, and keeps `now` as how far it has
- * read. A session that never looked starts at `now` and is told nothing.
+ * Reads what the session has not been told since it last read, and keeps `now`, the number of
+ * changes in the records it read, as how far it has read. `since` gets that place, or undefined
+ * when the session never read; an entry from before (a time) is not a place and reads as none.
  */
 export async function readSince<T>(
   path: string,
   digest: string,
-  now: WorkSeen | null,
-  since: (seen: WorkSeen) => readonly T[],
+  now: number,
+  since: (after: number | undefined) => readonly T[],
 ): Promise<readonly T[]> {
   let unread: readonly T[] = [];
   await update(path, (file) => {
     const before = file.seen[digest];
-    if (before !== undefined) unread = since(before);
-    if (now === null || JSON.stringify(before) === JSON.stringify(now)) return null;
+    unread = since(before);
+    if (before === now) return null;
     return { ...file, seen: keptLast(file.seen, digest, now) };
   });
   return unread;

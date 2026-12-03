@@ -176,8 +176,15 @@ describe("a work change reaches every session of its agent (pli_98646d07)", () =
       await give(item, agent, `Work in ${agent.workspaceId}`);
       await called(checkout, item, id);
     }
-    // Each session looks once before the lift; nothing of the freeze is new to it then.
-    for (const { id } of sessions) expect(await toolCall(checkout, id)).not.toContain("freeze");
+    // Each session's first tool call hears the freeze its agent was given in the main
+    // conversation after the session was launched, once.
+    for (const { id, agent } of sessions) {
+      const freeze = agent.agentId === JUNO ? JUNO_FREEZE : EREN_FREEZE;
+      expect(await toolCall(checkout, id)).toContain(
+        `${freeze} \\"Merge freeze on main until the release is tagged\\" (in ${MAIN}): it waits for you there`,
+      );
+      expect(await toolCall(checkout, id)).not.toContain("freeze");
+    }
     return checkout;
   }
 
@@ -228,7 +235,7 @@ describe("a work change reaches every session of its agent (pli_98646d07)", () =
     }
   });
 
-  it("tells nothing of an accepted result, nor a new session of old changes", async () => {
+  it("tells nothing of an accepted result, nor a session launched after the change", async () => {
     const checkout = await frozen();
     const [release] = sessions;
     // Juno gives the result of the release work and Yuna takes it: nothing new for Juno.
@@ -251,11 +258,24 @@ describe("a work change reaches every session of its agent (pli_98646d07)", () =
       }),
     );
     expect(await toolCall(checkout, "juno-roles")).not.toContain(release.item);
-    // A session that never looked before starts from now.
+    // A session launched after a change is not told of it.
     await change(checkout, (ledger) =>
       dropWork(ledger, { itemId: JUNO_FREEZE, by: yuna, aside: false }),
     );
     await launched("juno-new", party(JUNO, JUNO_ROLES));
     expect(await toolCall(checkout, "juno-new")).not.toContain(JUNO_FREEZE);
+  });
+
+  // Bora, #1075: the lift came after Juno's session was launched but before its first tool call.
+  it("tells a session of a change made before its first tool call", async () => {
+    const checkout = await frozen();
+    await launched("juno-late", party(JUNO, JUNO_ROLES));
+    await change(checkout, (ledger) =>
+      dropWork(ledger, { itemId: JUNO_FREEZE, by: yuna, aside: false }),
+    );
+    expect(await toolCall(checkout, "juno-late")).toContain(
+      `${JUNO_FREEZE} \\"Merge freeze on main until the release is tagged\\" (in ${MAIN}): ${yuna.agentId} dropped it; stop working on it.`,
+    );
+    expect(await toolCall(checkout, "juno-late")).not.toContain(JUNO_FREEZE);
   });
 });
