@@ -102,6 +102,47 @@ describe("a worker that waits on its own pull request's checks (pli_7a000996)", 
     expect(again(later(9))).toMatchObject({ ok: false, code: "work_waits_spent" });
   });
 
+  it("ends for good when the record leaves the worker, so a send-back or an answer finds none", () => {
+    const sentBack = waiting();
+    sentBack.room.end(haru, sentBack.work, { startedAt: at });
+    sentBack.room.done(haru, sentBack.work);
+    sentBack.room.send(yuna, sentBack.work);
+    expect(sentBack.room.record(sentBack.work)).toMatchObject({ with: haru });
+    expect(heldWait(sentBack.room.ledger, sentBack.work)).toBeNull();
+    expect(sentBack.room.ledger.waits.get(sentBack.work)).toMatchObject({ ended: "left" });
+    // Its old deadline changes nothing, and calls nobody a second time.
+    expect(sentBack.room.calls()).toEqual([`haru:${sentBack.work}`]);
+    expect(waitsRunOut(sentBack.room.ledger, later(40))).toMatchObject({ ok: true, events: [] });
+    const answered = waiting();
+    answered.room.ask(haru, answered.work, yuna);
+    answered.room.calls();
+    answered.room.send(yuna, answered.work);
+    expect(heldWait(answered.room.ledger, answered.work)).toBeNull();
+    expect(nextWaitEnd(answered.room.ledger)).toBeNull();
+  });
+
+  it("ends when a later call on the record reaches the worker", () => {
+    const { room, work } = waiting();
+    room.end(haru, work, { startedAt: at });
+    const record = room.record(work);
+    room.deliver({ itemId: work, revision: record.revision + 1, agent: haru });
+    expect(heldWait(room.ledger, work)).toBeNull();
+    expect(room.ledger.waits.get(work)).toMatchObject({ ended: "called" });
+  });
+
+  it("says nothing of the wait in a call it did not make", () => {
+    // A result from below is still to be delivered when the deadline passes.
+    const { room, work } = waiting();
+    room.end(haru, work, { startedAt: at });
+    const done = room.given(haru, juno, work);
+    room.done(juno, done);
+    room.apply(waitsRunOut(room.ledger, later(31)));
+    expect(room.ledger.waits.get(work)).toMatchObject({
+      ended: "timeout",
+      endedAt: null,
+    });
+  });
+
   it("is only for the worker whose move the record is", () => {
     const { room, work } = waiting();
     const by = (agent: typeof juno, itemId = work) =>

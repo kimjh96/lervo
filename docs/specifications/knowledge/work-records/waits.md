@@ -23,13 +23,14 @@ A turn declared the wait when it started at or before the wait's `since`, or whe
 
 ## How it ends
 
-| What happens                                                                                      | Then                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The watch ends: nothing the turn left running in the background still runs, and no new turn began | The worker is called once: "Your watch on PR #12 checks ended." `again` does not change, so the wake is not a step of rule 2                                          |
-| The watch ends while a later turn of the worker already runs                                      | The wait ends and nobody is called. Rule 2 judges that turn's end                                                                                                     |
-| A later turn for the record ends, or a turn ends failed, interrupted, or cut off                  | The wait ends, and rule 2 judges that end as before                                                                                                                   |
-| The deadline passes                                                                               | The time waited counts as a turn that brought nothing: the worker gets the record once more, or it goes one step up if it already had. The call says the wait ran out |
-| The record leaves the worker: a result, a hand-over, a drop, or the owner's stop                  | The wait no longer holds                                                                                                                                              |
+| What happens                                                                                      | Then                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The watch ends: nothing the turn left running in the background still runs, and no new turn began | The worker is called once: "Your watch on PR #12 checks ended." `again` does not change, so the wake is not a step of rule 2                                                                                                                                    |
+| The watch ends while a later turn of the worker already runs                                      | The wait ends and nobody is called. Rule 2 judges that turn's end                                                                                                                                                                                               |
+| A later turn for the record ends, or a turn ends failed, interrupted, or cut off                  | The wait ends, and rule 2 judges that end as before                                                                                                                                                                                                             |
+| The deadline passes                                                                               | The time waited counts as a turn that brought nothing: the worker gets the record once more, or it goes one step up if it already had. The call says the wait ran out. When work under the record is open, or a call on it is still to come, the wait only ends |
+| The record leaves the worker: a result, a question, a hand-over, a drop, or the owner's stop      | The wait ends for good. A send-back or an answer that brings the record back finds no wait                                                                                                                                                                      |
+| A later call on the record reaches the worker                                                     | The wait ends. It was for the turn before, and rule 2 judges the new turn's end                                                                                                                                                                                 |
 
 ## Bounds
 
@@ -39,16 +40,17 @@ A turn declared the wait when it started at or before the wait's `since`, or whe
 
 ## The event
 
-`plan.work.waiting` is written when a wait begins, and again with `ended` set when it ends.
+`plan.work.waiting` is written when a wait begins, and again with `ended` set when the watch, the deadline, or a turn's end ends it. When the record leaves the worker, or a later call on it reaches the worker, the fold ends the wait and nothing is written. A call says why it came from the wait only when `revision` names its revision.
 
-| Field                    | Meaning                                                  |
-| ------------------------ | -------------------------------------------------------- |
-| `itemId`                 | The record                                               |
-| `agentId`, `workspaceId` | The worker and its conversation                          |
-| `pullRequest`            | The pull request's number                                |
-| `since`, `until`         | When the wait began, and its deadline                    |
-| `ended`                  | `null` when it began; else `watch`, `timeout`, or `turn` |
-| `occurredAt`             | When it was written                                      |
+| Field                    | Meaning                                                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `itemId`                 | The record                                                                                                                    |
+| `agentId`, `workspaceId` | The worker and its conversation                                                                                               |
+| `pullRequest`            | The pull request's number                                                                                                     |
+| `since`, `until`         | When the wait began, and its deadline                                                                                         |
+| `ended`                  | `null` when it began; else `watch`, `timeout`, or `turn`                                                                      |
+| `revision`               | When it began, the record's revision; when it ended, the revision its own change left, or `null` when the end changed nothing |
+| `occurredAt`             | When it was written                                                                                                           |
 
 **Privacy.** Numbers, IDs, and times only. It holds no title, branch, URL, check name, or check output.
 

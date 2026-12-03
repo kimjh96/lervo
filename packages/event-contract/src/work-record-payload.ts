@@ -29,6 +29,7 @@ export const workRecordPayloadAllowlists = {
     "since",
     "until",
     "ended",
+    "revision",
     "occurredAt",
   ],
 } as const;

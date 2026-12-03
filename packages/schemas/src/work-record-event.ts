@@ -296,6 +296,11 @@ export const planWorkWaitingEventPayloadSchema = {
     until: timestampSchema,
     /** Null when the wait began; otherwise what ended it. */
     ended: { enum: ["watch", "timeout", "turn", null] },
+    /**
+     * When the wait began, the record's revision; when it ended, the revision its own change left,
+     * or null when the end changed nothing.
+     */
+    revision: { anyOf: [revision, { type: "null" }] },
     occurredAt: timestampSchema,
   },
   required: [
@@ -306,6 +311,7 @@ export const planWorkWaitingEventPayloadSchema = {
     "since",
     "until",
     "ended",
+    "revision",
     "occurredAt",
   ],
 } as const;

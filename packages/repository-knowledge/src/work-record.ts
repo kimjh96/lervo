@@ -129,7 +129,7 @@ export interface WorkHold {
   readonly unordered?: true;
 }
 
-/** Why a wait on a worker's own pull request ended: rule 2 judges the turn's end after it. */
+/** Why a wait on a worker's own pull request ended, as its event says. */
 export type WorkWaitEnd = "watch" | "timeout" | "turn";
 
 /**
@@ -142,9 +142,14 @@ export interface WorkWait {
   readonly since: string;
   /** The deadline, never more than the longest wait after `since`. */
   readonly until: string;
-  /** Null while it holds. */
-  readonly ended: WorkWaitEnd | null;
-  /** The record's revision when it ended, so a call can say why it came. */
+  /** The record's revision when the wait began. */
+  readonly revision: number;
+  /**
+   * Null while it holds. Besides its event's reasons, `left`: the record left the worker; `called`:
+   * a later call on the record reached the worker. Neither is written; the fold reads them.
+   */
+  readonly ended: WorkWaitEnd | "left" | "called" | null;
+  /** The revision its end's own change left, so that call can say why it came; else null. */
   readonly endedAt: number | null;
   /** How many waits the record has had, this one included. */
   readonly count: number;
@@ -163,6 +168,8 @@ export type WorkLedgerEvent =
         readonly since: string;
         readonly until: string;
         readonly ended: WorkWaitEnd | null;
+        /** At the start, the record's revision; at the end, the one its change left, or null. */
+        readonly revision: number | null;
       };
     }
   | {
@@ -327,14 +334,14 @@ export function foldWorkLedger(
     if (event.type === "plan.work.waiting") {
       const { itemId, agentId, workspaceId, pullRequest, since, until, ended } = event.payload;
       const before = waits.get(itemId);
+      const revision = event.payload.revision ?? 0;
       if (ended === null) {
         const agent: WorkAgent = { kind: "agent", agentId, workspaceId };
         const count = (before?.count ?? 0) + 1;
-        waits.set(itemId, { agent, pullRequest, since, until, ended, endedAt: null, count });
-      } else if (before?.ended === null && before.since === since) {
-        const endedAt = records.get(itemId)?.revision ?? null;
-        waits.set(itemId, { ...before, ended, endedAt });
-      }
+        const wait = { agent, pullRequest, since, until, revision, ended, endedAt: null, count };
+        waits.set(itemId, wait);
+      } else if (before?.ended === null && before.since === since)
+        waits.set(itemId, { ...before, ended, endedAt: event.payload.revision });
       continue;
     }
     if (event.type === "plan.work.held") {
@@ -350,6 +357,10 @@ export function foldWorkLedger(
     if (event.type === "plan.work.called") {
       const { itemId, revision, providerSessionDigest } = event.payload;
       if (revision > (called.get(itemId) ?? 0)) called.set(itemId, revision);
+      // A later call starts a turn of its own for the record: the wait was for the one before.
+      const wait = waits.get(itemId);
+      if (wait?.ended === null && revision > wait.revision)
+        waits.set(itemId, { ...wait, ended: "called", endedAt: null });
       if (providerSessionDigest) {
         sessions.delete(providerSessionDigest);
         sessions.set(providerSessionDigest, { itemId, revision });
@@ -377,6 +388,9 @@ export function foldWorkLedger(
       continue;
     if (current !== undefined && current.state !== "open") continue;
     records.set(record.itemId, record);
+    const wait = waits.get(record.itemId);
+    if (wait?.ended === null && !withWorker(record, wait.agent))
+      waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
     causedBy.set(record.itemId, event.payload.by);
     const at = event.payload.occurredAt ?? record.createdAt;
     changedAt.set(record.itemId, at);
@@ -417,6 +431,16 @@ export function foldWorkLedger(
     reached,
     waits,
   };
+}
+
+/** The open record is its worker's move, with no result: a wait of that worker can hold on it. */
+export function withWorker(record: WorkRecord, agent: WorkAgent): boolean {
+  return (
+    record.state === "open" &&
+    record.result === null &&
+    sameParty(record.with, agent) &&
+    sameParty(record.worker, agent)
+  );
 }
 
 /**

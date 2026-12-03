@@ -1,5 +1,6 @@
 import {
   sameParty,
+  withWorker,
   type WorkAgent,
   type WorkLedger,
   type WorkLedgerEvent,
@@ -31,16 +32,24 @@ export const MAXIMUM_WAITS = 3;
 export function heldWait(ledger: WorkLedger, itemId: string): WorkWait | null {
   const wait = ledger.waits.get(itemId);
   const record = ledger.records.get(itemId);
-  if (wait === undefined || wait.ended !== null || record?.state !== "open") return null;
-  return sameParty(record.with, wait.agent) && sameParty(record.worker, wait.agent) ? wait : null;
+  if (wait === undefined || wait.ended !== null || record === undefined) return null;
+  return withWorker(record, wait.agent) ? wait : null;
 }
 
-function endWait(draft: WorkDraft, itemId: string, wait: WorkWait, ended: WorkWaitEnd): void {
+/** Ends the wait; `changed` when the end itself just changed the record, which a call then says. */
+function endWait(
+  draft: WorkDraft,
+  itemId: string,
+  wait: WorkWait,
+  ended: WorkWaitEnd,
+  changed = false,
+): void {
   const { agent, pullRequest, since, until } = wait;
   const { agentId, workspaceId } = agent;
+  const revision = changed ? draft.ledger.records.get(itemId)!.revision : null;
   draft.add({
     type: "plan.work.waiting",
-    payload: { itemId, agentId, workspaceId, pullRequest, since, until, ended },
+    payload: { itemId, agentId, workspaceId, pullRequest, since, until, ended, revision },
   });
 }
 
@@ -76,6 +85,7 @@ export function waitForChecks(
       since: input.now,
       until,
       ended: null,
+      revision: record.revision,
     },
   });
   return draft.move(itemId);
@@ -101,7 +111,7 @@ export function waitAtTurnEnd(draft: WorkDraft, itemId: string, end: WaitTurnEnd
   if (wait === null || !sameParty(wait.agent, end.agent)) return false;
   if (end.normal && end.watchEnded) {
     draft.change(itemId, "ready", {}, true);
-    endWait(draft, itemId, wait, "watch");
+    endWait(draft, itemId, wait, "watch", true);
     return true;
   }
   const declared = end.startedAt === null || Date.parse(end.startedAt) <= Date.parse(wait.since);
@@ -148,7 +158,7 @@ export function waitsRunOut(ledger: WorkLedger, now: string): WorkMove {
       record.callRevision > (current.called.get(itemId) ?? 0);
     if (!moving && record.again) moveUp(draft, record, wait.agent);
     else if (!moving) draft.change(itemId, "again", { again: true }, true);
-    endWait(draft, itemId, wait, "timeout");
+    endWait(draft, itemId, wait, "timeout", !moving);
     events.push(...draft.events);
     ran.push(itemId);
     current = draft.ledger;
