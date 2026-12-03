@@ -3,6 +3,7 @@ import {
   type MouseEvent,
   type ReactNode,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -13,6 +14,7 @@ import { useDepartingInPlace } from "../../../ui/departing";
 import { useDismiss } from "../../../ui/dismiss";
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
+import { useItemSpace } from "../../../ui/space";
 import { MarkStack, useAgentStore } from "../../agents";
 import type { BackgroundLine } from "../model/background-line";
 import { listCloses } from "../model/line-fit";
@@ -88,16 +90,16 @@ export function WorkingAgents(props: {
       <div ref={row} className={styles.row}>
         {/* The dot comes and goes with its space, so the words beside it slide instead of
             jumping when someone starts or stops waiting on the person. */}
-        <Presence as="span">
+        <Presence as="span" enterOnMount={false}>
           {works ? <span className={styles.dot} aria-hidden="true" /> : null}
         </Presence>
         <span ref={parts} className={styles.own}>
-          <Presence as="span">
+          <Presence as="span" enterOnMount={false}>
             {stage === undefined ? null : (
               <Form form={stage.form} open={open === "agents"} onToggle={toggle("agents")} />
             )}
           </Presence>
-          <Presence as="span">
+          <Presence as="span" enterOnMount={false}>
             {background === null || stage === undefined || stage.background === null ? null : (
               <BackgroundWork
                 line={background}
@@ -166,18 +168,15 @@ const groupsKey = (groups: readonly LineGroup[], other: number): string =>
  * The fading layers hold the highlighted words whole, since WebKit paints no text that an inner
  * fading layer holds under `background-clip: text`. A part laid out only to measure shows at once.
  */
-function LinePresence(props: {
-  measuring: boolean;
-  contentKey?: string;
-  enterOnMount?: boolean;
-  children: ReactNode;
-}) {
+function LinePresence(props: { measuring: boolean; contentKey?: string; children: ReactNode }) {
   if (props.measuring) return props.children;
+  // What the line holds when its place mounts, as with a conversation opened while it works,
+  // shows at once; what changes later fades (ADE motion, principle 8).
   return (
     <Presence
       as="span"
       {...(props.contentKey === undefined ? {} : { contentKey: props.contentKey })}
-      enterOnMount={props.enterOnMount !== false}
+      enterOnMount={false}
     >
       {props.children}
     </Presence>
@@ -303,43 +302,57 @@ function Groups(props: { groups: readonly LineGroup[]; other: number }) {
  */
 function Named(props: { agents: readonly LineAgent[]; measuring: boolean }) {
   const departing = useDepartingInPlace(props.agents, agentIdOf);
-  const [initial] = useState(() => new Set(props.agents.map(agentIdOf)));
+  // The entries the line first shows take their places at once; any that mounts later, including
+  // an agent that left and starts again, is an arrival.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => setSettled(true), []);
   const shown = props.measuring
     ? props.agents.map((item) => ({ item, leaving: false }))
     : departing;
   const last = shown.filter((entry) => !entry.leaving).at(-1)?.item.agentId;
   return shown.map(({ item: agent, leaving }) => (
-    <LinePresence
-      key={agent.agentId}
-      measuring={props.measuring}
-      enterOnMount={!initial.has(agent.agentId)}
-    >
-      {leaving ? null : (
-        <span className={styles.entry}>
-          <LinePresence
-            measuring={props.measuring}
-            contentKey={`${agent.needsYou}${agent.activity}`}
-          >
-            <span className={agent.needsYou ? styles.waits : styles.works}>
-              {/* motion: Fixed parts */}
-              {agent.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
-              <FormattedMessage
-                id="conversation.working.agent"
-                values={{ name: agent.name ?? "", activity: agent.activity }}
-              />
-            </span>
-          </LinePresence>
-          <LinePresence measuring={props.measuring}>
-            {agent.agentId === last ? null : (
-              <span className={styles.comma}>
-                <FormattedMessage id="conversation.working.comma" />
-              </span>
-            )}
-          </LinePresence>
+    <NamedEntry key={agent.agentId} arrived={settled && !props.measuring} leaving={leaving}>
+      <LinePresence measuring={props.measuring} contentKey={`${agent.needsYou}${agent.activity}`}>
+        <span className={agent.needsYou ? styles.waits : styles.works}>
+          {/* motion: Fixed parts */}
+          {agent.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
+          <FormattedMessage
+            id="conversation.working.agent"
+            values={{ name: agent.name ?? "", activity: agent.activity }}
+          />
         </span>
-      )}
-    </LinePresence>
+      </LinePresence>
+      <LinePresence measuring={props.measuring}>
+        {leaving || agent.agentId === last ? null : (
+          <span className={styles.comma}>
+            <FormattedMessage id="conversation.working.comma" />
+          </span>
+        )}
+      </LinePresence>
+    </NamedEntry>
   ));
+}
+
+/**
+ * One agent's place on the line, as a mark's place in a group: an arrival opens its width from
+ * nothing as it fades in, and a leaving one fades out as its width closes, so the entries beside
+ * it slide (ADE motion, "Coming and going" and "Space"; craft rules, 26).
+ */
+function NamedEntry(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
+  // Whether it arrived is read once, when it mounts: the entries already shown stay still.
+  const [arrived] = useState(props.arrived);
+  const space = useItemSpace<HTMLSpanElement>(arrived, props.leaving, "inline");
+  return (
+    <span
+      ref={space}
+      className={styles.entry}
+      data-arrived={arrived ? "" : undefined}
+      data-leaving={props.leaving ? "" : undefined}
+      aria-hidden={props.leaving ? true : undefined}
+    >
+      {props.children}
+    </span>
+  );
 }
 
 const agentIdOf = (agent: LineAgent): string => agent.agentId;

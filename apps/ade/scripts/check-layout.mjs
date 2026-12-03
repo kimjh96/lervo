@@ -194,6 +194,40 @@ const checks = {
     await listsBecome(page, 0);
   },
 
+  "an agent that joins, or leaves and comes back, opens its place instead of jumping in": async (
+    page,
+  ) => {
+    await resize(page, WIDE);
+    await show(page, { agents: 0 });
+    // The third agent is on the line from the start, leaves, and comes back.
+    await show(page, { agents: 3 });
+    await show(page, { agents: 2 });
+    await page.waitForTimeout(400);
+    const widths = page.evaluate(
+      (row) =>
+        new Promise((done) => {
+          const seen = [];
+          const tick = () => {
+            const entries = [...document.querySelectorAll(`${row} [class*="entry"]`)].filter(
+              (entry) => !entry.closest('[aria-hidden="true"]'),
+            );
+            if (entries.length === 3) seen.push(entries[1].getBoundingClientRect().width);
+            if (seen.length < 16) requestAnimationFrame(tick);
+            else done(seen);
+          };
+          requestAnimationFrame(tick);
+        }),
+      ROW,
+    );
+    await show(page, { agents: 3 });
+    const opening = await widths;
+    assert.ok(
+      opening[0] < opening.at(-1) / 4,
+      `its place opens from nothing: ${opening.join(", ")}`,
+    );
+    assert.ok(opening.at(-1) > 0, "its place ends open");
+  },
+
   "the row keeps one height at any count and width": async (page) => {
     const heights = new Set();
     for (const width of [NARROW, 700, WIDE])
