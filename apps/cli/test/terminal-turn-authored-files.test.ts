@@ -95,6 +95,22 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
   });
 
+  it("does not bind what another checkout committed during the turn and the turn merged", async () => {
+    // pli_a833ba95: another agent's work merged to main while the turn ran has a commit date after
+    // the turn began, but this checkout's reflog never created it.
+    const repo = await repository();
+    const elsewhere = `${repo.root}-elsewhere`;
+    roots.push(elsewhere);
+    await git(repo.root, ["worktree", "add", "-q", elsewhere, "other"]);
+    await writeFile(join(elsewhere, "e.ts"), "export const e = 1;\n");
+    await git(elsewhere, ["add", "e.ts"]);
+    await git(elsewhere, ["commit", "-q", "-m", "another agent's work, during the turn"]);
+    await git(repo.root, ["merge", "-q", "--no-edit", "other"]);
+    await writeFile(join(repo.root, "a.md"), "# A, revised\n");
+    await git(repo.root, ["commit", "-q", "-am", "the turn's change"]);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+  });
+
   it("binds a commit the turn rebased even when the rebase dates it before the turn", async () => {
     const repo = await repository();
     await git(repo.root, ["checkout", "-q", "-b", "mine"]);

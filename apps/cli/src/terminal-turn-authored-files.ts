@@ -17,8 +17,8 @@ const MOVING_ENTRY = /Fast-forward|\((?:start|finish)\)/u;
 
 /**
  * The commits this checkout created since the turn began, from HEAD's reflog, which keeps the
- * host's own time of each step, even when a rebase keeps author dates as commit dates. Commit dates
- * count too; null means the reflog cannot be read, and commit dates alone decide.
+ * host's own time of each step, even when a rebase keeps author dates as commit dates. Null means
+ * the reflog cannot be read, and commit dates decide.
  */
 async function reflogCreated(root: string, started: number): Promise<Set<string> | null> {
   try {
@@ -67,8 +67,10 @@ async function preTurnTips(
     .filter((line) => line !== "")
     .map((line) => {
       const [hash, time, ...parents] = line.split(" ");
-      // Either sign makes it the turn's: binding too much is safe, binding too little is not.
-      const made = created?.has(hash!) === true || Number(time) >= started;
+      // The reflog alone decides when it can be read (pli_a833ba95). A commit date after the turn
+      // began does not make a commit the turn's: another agent's work merged to main during the
+      // turn carries one too, and binding it makes the declaration list files it never wrote.
+      const made = created === null ? Number(time) >= started : created.has(hash!);
       return { hash: hash!, made, parents };
     });
   const tips = new Set([preparedHead]);
