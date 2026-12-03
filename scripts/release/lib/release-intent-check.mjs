@@ -55,15 +55,10 @@ function releasedToolingPath(path) {
       "scripts/distribution/manage-runtime-service.mjs",
       "scripts/distribution/lib/runtime-service-management.mjs",
       "scripts/distribution/lib/node-cli-configuration-transition.mjs",
-      "scripts/distribution/build-hub-runtime-distribution.mjs",
-      "scripts/distribution/check-hub-runtime-distribution.mjs",
-      "scripts/distribution/install-hub-runtime-distribution.mjs",
-      "scripts/distribution/verify-hub-runtime-distribution.mjs",
       "scripts/distribution/build-node-runtime-distribution.mjs",
       "scripts/distribution/check-node-runtime-distribution.mjs",
       "scripts/distribution/install-node-runtime-distribution.mjs",
       "scripts/distribution/verify-node-runtime-distribution.mjs",
-      "scripts/distribution/lib/hub-runtime-distribution.mjs",
       "scripts/distribution/lib/node-runtime-distribution.mjs",
       "scripts/distribution/lib/product-release-version.mjs",
       "packages/filesystem-durability/scripts/build-native.mjs",
@@ -76,9 +71,7 @@ function releasedToolingPath(path) {
       "scripts/shared/native-runtime-artifact.mjs",
       "scripts/shared/native-runtime-contract.mjs",
       "apps/cli/scripts/build-bundle.mjs",
-      "apps/hub-runtime/scripts/build-bundle.mjs",
       "apps/node-runtime/scripts/build-bundle.mjs",
-      "scripts/distribution/lib/hub-runtime-distribution-contract.mjs",
       "scripts/distribution/lib/node-runtime-distribution-contract.mjs",
       "scripts/distribution/lib/runtime-distribution-sbom.mjs",
       "scripts/shared/cli-release-files.mjs",
@@ -101,7 +94,6 @@ function releasedToolingPath(path) {
       "scripts/shared/schema-validator-artifact.mjs",
       "scripts/shared/schema-validator-contract.mjs",
     ].includes(path) ||
-    path.startsWith("apps/hub/assets/") ||
     path.startsWith("packages/filesystem-durability/native/") ||
     path.startsWith("packages/cas/native/")
   );
@@ -154,7 +146,6 @@ export async function inspectReleaseIntent(input) {
   const releaseArtifactDirectories = workspaceClosure(catalog, [
     ...bundledNames,
     ...cliWorkspaceDependencies,
-    "@lervo/hub-runtime",
     "@lervo/node-runtime",
     "@lervo/node-runtime-dependencies",
   ]);

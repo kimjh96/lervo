@@ -14,12 +14,6 @@ vi.mock("../src/repository-knowledge-loop.js", () => ({
 const { startDeploymentKnowledgeLoop } = await import("../src/deployment-knowledge.js");
 
 const DAY = 24 * 60 * 60_000;
-const hub = {
-  baseUrl: "https://hub.example/",
-  bearerTokenFile: "/owner-only/hub-token",
-  destinationId: "hub:primary",
-  hubIdentityHash: `sha256:${"a".repeat(64)}`,
-};
 const directories: string[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -86,21 +80,20 @@ it("starts no resident for an undelegated repository on a host without a continu
     storage,
     store: {} as never,
     signal: new AbortController().signal,
-    hub,
   });
   expect(ports.start).not.toHaveBeenCalled();
 });
 
-it("starts a resident with the policy's provider and the Node's Hub coordinates", async () => {
+it("starts a resident with the policy's provider and no Hub coordinates (ADR-0694)", async () => {
   const storage = await repository();
   await installPolicy(storage);
   await startDeploymentKnowledgeLoop({
     storage,
     store: {} as never,
     signal: new AbortController().signal,
-    hub,
   });
-  expect(ports.start).toHaveBeenCalledWith(expect.objectContaining({ provider: "codex", hub }));
+  expect(ports.start).toHaveBeenCalledWith(expect.objectContaining({ provider: "codex" }));
+  expect(ports.start).not.toHaveBeenCalledWith(expect.objectContaining({ hub: expect.anything() }));
 });
 
 it("starts the resident child for an outdated writer so it holds and resumes after activation", async () => {

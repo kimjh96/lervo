@@ -1,5 +1,7 @@
 # Hub and node runtimes
 
+[ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub and removed its code. A registered repository Node still runs locally; the Hub parts of these pages are history.
+
 - [Authentication and credentials](hub-and-nodes/authentication.md)
 - [Node apply and upgrade](hub-and-nodes/rollout.md)
 - [Workstream and event replication](hub-and-nodes/replication.md)

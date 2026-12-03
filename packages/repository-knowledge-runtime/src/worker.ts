@@ -28,8 +28,6 @@ import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import { runDocumentFreshnessCycleByWriteRoute } from "./freshness-write-route.js";
 import { documentFreshnessMayRun } from "./freshness-convergence-gate.js";
-import type { InstructionCandidateExchangeTransport } from "./instruction-candidate-exchange.js";
-import { exchangeInstructionCandidates } from "./instruction-candidate-exchange.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
 import {
   runOwnerTurnCaptureWork,
@@ -108,11 +106,9 @@ export async function runAutonomousKnowledgeWorker(input: {
    * (ADR-0597); when absent, the legacy single-host behavior applies.
    */
   owner?: () => Promise<ConvergenceOwnerVerdict>;
-  /** ADR-0467 Hub adapter for exchanging owner-rule candidates; absent keeps them host-local. */
-  instructionCandidateTransport?: InstructionCandidateExchangeTransport;
   /**
    * ADR-0545, ADR-0561: applies every stored owner-rule candidate. It runs only on the convergence
-   * owner, after capture and the Hub exchange; absent leaves candidates stored.
+   * owner, after capture; absent leaves candidates stored.
    */
   applyOwnerStatedInstructions?: () => Promise<unknown>;
   /** How convergence observes repository sources; absent, every observation is a full capture. */
@@ -180,9 +176,6 @@ export async function runAutonomousKnowledgeWorker(input: {
         signal,
         providerQuantum,
         liveWorkPending,
-        ...(input.instructionCandidateTransport === undefined
-          ? {}
-          : { transport: input.instructionCandidateTransport }),
       }),
     );
   // ADR-0610: every later stage can write or commit in this checkout, so off the base branch the
@@ -211,23 +204,12 @@ export async function runAutonomousKnowledgeWorker(input: {
     reason: "knowledge_cycle_yielded_to_upgrade",
   } as const;
   const owner = input.owner === undefined ? null : await input.owner();
-  const transport = input.instructionCandidateTransport;
   if (owner !== null && owner.role !== "owner")
     return runNonOwnerCycle({
       storage: input.storage,
       owner,
       captureOwnerTurns: ownerTurnWork,
       observePractice: () => runPracticeLearningCycle(practiceContext, "observe"),
-      ...(transport === undefined
-        ? {}
-        : {
-            exchangeCandidates: () =>
-              exchangeInstructionCandidates({
-                storage: input.storage,
-                transport,
-                now: () => new Date(),
-              }),
-          }),
       upgradeWaiting,
     });
   const upgradePreemption =

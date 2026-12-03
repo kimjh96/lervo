@@ -14,7 +14,6 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import { repositoryKnowledgeJobAdmission } from "./convergence-owner-fence.js";
 import { AGENT_MEMORY_QUEUE } from "./agent-memory-queue.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
-import type { InstructionCandidateExchangeResult } from "./instruction-candidate-exchange.js";
 import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
 import { recordMaintenanceObservation } from "./maintenance-observation.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
@@ -80,8 +79,7 @@ export type NonOwnerCycleResult =
 
 /**
  * ADR-0597 (amending ADR-0466, ADR-0467 and ADR-0518): a host that does not own convergence runs
- * only its host-local duties: its own queued owner turns and practice observation, the Hub
- * candidate exchange, and retirement of its own convergence checkouts. It never scans, lints or
+ * only its host-local duties: its own queued owner turns and practice observation, and retirement of its own convergence checkouts. It never scans, lints or
  * records staleness or lifecycle, because the owner discards a non-owner's observation. ADR-0605:
  * it holds no repository knowledge job either; any it still has, from before it lost ownership or
  * from an earlier release, settle as `stale` (`convergence_owner_elsewhere`).
@@ -91,29 +89,18 @@ export async function runNonOwnerCycle(input: {
   owner: ConvergenceOwnerVerdict;
   captureOwnerTurns: () => Promise<OwnerTurnCaptureWorkResult>;
   observePractice: () => Promise<void>;
-  /** The Hub exchange alone; absent when this host has no Hub transport. */
-  exchangeCandidates?: () => Promise<InstructionCandidateExchangeResult>;
   upgradeWaiting: () => Promise<boolean>;
 }): Promise<NonOwnerCycleResult> {
   const yielded = { status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" } as const;
   const root = input.storage.paths.repositoryRoot;
   if (await input.upgradeWaiting()) return yielded;
-  const exchange = input.exchangeCandidates;
   const work = (await nonOwnerCapturePending(root))
     ? async () => {
         const captured = await input.captureOwnerTurns();
         await input.observePractice();
         return captured;
       }
-    : exchange === undefined
-      ? null
-      : async (): Promise<OwnerTurnCaptureWorkResult> => ({
-          instructionCapture: { status: "idle" },
-          agentMemory: { status: "idle" },
-          candidateExchange: await exchange().catch((): InstructionCandidateExchangeResult => ({
-            status: "unavailable",
-          })),
-        });
+    : null;
   const ownerTurns = work === null ? null : await withRepositoryKnowledgeWorkerLock(root, work);
   if (await input.upgradeWaiting()) return yielded;
   // ADR-0605: the admission rule that keeps jobs off this host settles the ones it still holds.

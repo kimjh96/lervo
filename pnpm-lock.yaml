@@ -298,101 +298,6 @@ importers:
         specifier: 2.9.0
         version: 2.9.0
 
-  apps/hub:
-    dependencies:
-      '@lervo/capabilities':
-        specifier: workspace:*
-        version: link:../../packages/capabilities
-      '@lervo/event-contract':
-        specifier: workspace:*
-        version: link:../../packages/event-contract
-      '@lervo/hub-command':
-        specifier: workspace:*
-        version: link:../../packages/hub-command
-      '@lervo/hub-control':
-        specifier: workspace:*
-        version: link:../../packages/hub-control
-      '@lervo/hub-policy':
-        specifier: workspace:*
-        version: link:../../packages/hub-policy
-      '@lervo/hub-sync':
-        specifier: workspace:*
-        version: link:../../packages/hub-sync
-      '@lervo/hub-trace':
-        specifier: workspace:*
-        version: link:../../packages/hub-trace
-      '@lervo/knowledge-graph':
-        specifier: workspace:*
-        version: link:../../packages/knowledge-graph
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../../packages/schemas
-      '@lervo/sync-contract':
-        specifier: workspace:*
-        version: link:../../packages/sync-contract
-    devDependencies:
-      '@lervo/cas':
-        specifier: workspace:*
-        version: link:../../packages/cas
-      '@lervo/event-store-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/event-store-sqlite
-      '@lervo/hub-sync-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/hub-sync-sqlite
-      '@lervo/policy':
-        specifier: workspace:*
-        version: link:../../packages/policy
-      '@lervo/policy-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/policy-sqlite
-      '@lervo/remote-command':
-        specifier: workspace:*
-        version: link:../../packages/remote-command
-      '@lervo/remote-command-contract':
-        specifier: workspace:*
-        version: link:../../packages/remote-command-contract
-      '@lervo/remote-command-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/remote-command-sqlite
-      '@lervo/sync':
-        specifier: workspace:*
-        version: link:../../packages/sync
-
-  apps/hub-runtime:
-    dependencies:
-      '@lervo/capabilities':
-        specifier: workspace:*
-        version: link:../../packages/capabilities
-      '@lervo/cas':
-        specifier: workspace:*
-        version: link:../../packages/cas
-      '@lervo/hub':
-        specifier: workspace:*
-        version: link:../hub
-      '@lervo/hub-control':
-        specifier: workspace:*
-        version: link:../../packages/hub-control
-      '@lervo/hub-sync-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/hub-sync-sqlite
-      '@lervo/policy':
-        specifier: workspace:*
-        version: link:../../packages/policy
-      '@lervo/remote-command':
-        specifier: workspace:*
-        version: link:../../packages/remote-command
-      '@lervo/runtime-security':
-        specifier: workspace:*
-        version: link:../../packages/runtime-security
-    devDependencies:
-      '@lervo/sync-contract':
-        specifier: workspace:*
-        version: link:../../packages/sync-contract
-      esbuild:
-        specifier: 0.28.2
-        version: 0.28.2
-
   apps/node-runtime:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
@@ -452,21 +357,12 @@ importers:
       '@lervo/interaction':
         specifier: workspace:*
         version: link:../../packages/interaction
-      '@lervo/managed-provider-host':
-        specifier: workspace:*
-        version: link:../../packages/managed-provider-host
       '@lervo/node-work-admission':
         specifier: workspace:*
         version: link:../../packages/node-work-admission
       '@lervo/orchestrator':
         specifier: workspace:*
         version: link:../../packages/orchestrator
-      '@lervo/policy':
-        specifier: workspace:*
-        version: link:../../packages/policy
-      '@lervo/policy-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/policy-sqlite
       '@lervo/project':
         specifier: workspace:*
         version: link:../../packages/project
@@ -476,12 +372,6 @@ importers:
       '@lervo/provider-writing-evaluator':
         specifier: workspace:*
         version: link:../../packages/provider-writing-evaluator
-      '@lervo/remote-command':
-        specifier: workspace:*
-        version: link:../../packages/remote-command
-      '@lervo/remote-command-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/remote-command-sqlite
       '@lervo/repository-context':
         specifier: workspace:*
         version: link:../../packages/repository-context
@@ -494,6 +384,9 @@ importers:
       '@lervo/repository-knowledge-runtime':
         specifier: workspace:*
         version: link:../../packages/repository-knowledge-runtime
+      '@lervo/repository-registry':
+        specifier: workspace:*
+        version: link:../../packages/repository-registry
       '@lervo/roles':
         specifier: workspace:*
         version: link:../../packages/roles
@@ -524,25 +417,10 @@ importers:
       '@lervo/workspace-host-git':
         specifier: workspace:*
         version: link:../../packages/workspace-host-git
-      '@lervo/workspace-reservation-hub':
-        specifier: workspace:*
-        version: link:../../packages/workspace-reservation-hub
       '@lervo/writing':
         specifier: workspace:*
         version: link:../../packages/writing
     devDependencies:
-      '@lervo/hub':
-        specifier: workspace:*
-        version: link:../hub
-      '@lervo/hub-sync-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/hub-sync-sqlite
-      '@lervo/policy-contract':
-        specifier: workspace:*
-        version: link:../../packages/policy-contract
-      '@lervo/remote-command-contract':
-        specifier: workspace:*
-        version: link:../../packages/remote-command-contract
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -715,9 +593,6 @@ importers:
       '@lervo/conversation-deliberation-contract':
         specifier: workspace:*
         version: link:../conversation-deliberation-contract
-      '@lervo/hub-control':
-        specifier: workspace:*
-        version: link:../hub-control
       '@lervo/interaction':
         specifier: workspace:*
         version: link:../interaction
@@ -967,130 +842,6 @@ importers:
 
   packages/filesystem-durability: {}
 
-  packages/hub-command:
-    dependencies:
-      '@lervo/event-contract':
-        specifier: workspace:*
-        version: link:../event-contract
-      '@lervo/remote-command-contract':
-        specifier: workspace:*
-        version: link:../remote-command-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-
-  packages/hub-control:
-    dependencies:
-      '@lervo/hub-policy':
-        specifier: workspace:*
-        version: link:../hub-policy
-      '@lervo/hub-sync':
-        specifier: workspace:*
-        version: link:../hub-sync
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-
-  packages/hub-policy:
-    dependencies:
-      '@lervo/policy-contract':
-        specifier: workspace:*
-        version: link:../policy-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-
-  packages/hub-sync:
-    dependencies:
-      '@lervo/remote-command-contract':
-        specifier: workspace:*
-        version: link:../remote-command-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/sync-contract':
-        specifier: workspace:*
-        version: link:../sync-contract
-
-  packages/hub-sync-sqlite:
-    dependencies:
-      '@lervo/context-coverage':
-        specifier: workspace:*
-        version: link:../context-coverage
-      '@lervo/event-contract':
-        specifier: workspace:*
-        version: link:../event-contract
-      '@lervo/hub-command':
-        specifier: workspace:*
-        version: link:../hub-command
-      '@lervo/hub-policy':
-        specifier: workspace:*
-        version: link:../hub-policy
-      '@lervo/hub-sync':
-        specifier: workspace:*
-        version: link:../hub-sync
-      '@lervo/hub-trace':
-        specifier: workspace:*
-        version: link:../hub-trace
-      '@lervo/knowledge-graph':
-        specifier: workspace:*
-        version: link:../knowledge-graph
-      '@lervo/policy-contract':
-        specifier: workspace:*
-        version: link:../policy-contract
-      '@lervo/remote-command-contract':
-        specifier: workspace:*
-        version: link:../remote-command-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/sqlite-connection':
-        specifier: workspace:*
-        version: link:../sqlite-connection
-      '@lervo/sync-contract':
-        specifier: workspace:*
-        version: link:../sync-contract
-    devDependencies:
-      '@lervo/cas':
-        specifier: workspace:*
-        version: link:../cas
-      '@lervo/event-store-sqlite':
-        specifier: workspace:*
-        version: link:../event-store-sqlite
-      '@lervo/policy':
-        specifier: workspace:*
-        version: link:../policy
-      '@lervo/remote-command':
-        specifier: workspace:*
-        version: link:../remote-command
-      '@lervo/remote-command-sqlite':
-        specifier: workspace:*
-        version: link:../remote-command-sqlite
-      '@lervo/sync':
-        specifier: workspace:*
-        version: link:../sync
-
-  packages/hub-trace:
-    dependencies:
-      '@lervo/context-coverage':
-        specifier: workspace:*
-        version: link:../context-coverage
-      '@lervo/execution-observability':
-        specifier: workspace:*
-        version: link:../execution-observability
-      '@lervo/hub-sync':
-        specifier: workspace:*
-        version: link:../hub-sync
-      '@lervo/knowledge-graph':
-        specifier: workspace:*
-        version: link:../knowledge-graph
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/sync-contract':
-        specifier: workspace:*
-        version: link:../sync-contract
-
   packages/interaction:
     dependencies:
       '@lervo/conversation-contract':
@@ -1136,58 +887,6 @@ importers:
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
-
-  packages/managed-provider-host:
-    dependencies:
-      '@lervo/adapter-contract':
-        specifier: workspace:*
-        version: link:../adapter-contract
-      '@lervo/context':
-        specifier: workspace:*
-        version: link:../context
-      '@lervo/execution-contract':
-        specifier: workspace:*
-        version: link:../execution-contract
-      '@lervo/orchestrator':
-        specifier: workspace:*
-        version: link:../orchestrator
-      '@lervo/project':
-        specifier: workspace:*
-        version: link:../project
-      '@lervo/project-storage':
-        specifier: workspace:*
-        version: link:../project-storage
-      '@lervo/remote-command':
-        specifier: workspace:*
-        version: link:../remote-command
-      '@lervo/repository-context':
-        specifier: workspace:*
-        version: link:../repository-context
-      '@lervo/repository-knowledge':
-        specifier: workspace:*
-        version: link:../repository-knowledge
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/skills':
-        specifier: workspace:*
-        version: link:../skills
-      '@lervo/storage-contract':
-        specifier: workspace:*
-        version: link:../storage-contract
-      '@lervo/sync-contract':
-        specifier: workspace:*
-        version: link:../sync-contract
-      '@lervo/verification':
-        specifier: workspace:*
-        version: link:../verification
-    devDependencies:
-      '@lervo/adapter-codex':
-        specifier: workspace:*
-        version: link:../adapter-codex
-      '@lervo/remote-command-contract':
-        specifier: workspace:*
-        version: link:../remote-command-contract
 
   packages/node-work-admission:
     dependencies:
@@ -1256,48 +955,6 @@ importers:
         specifier: workspace:*
         version: link:../workspace-host-git
 
-  packages/policy:
-    dependencies:
-      '@lervo/policy-contract':
-        specifier: workspace:*
-        version: link:../policy-contract
-      '@lervo/remote-command':
-        specifier: workspace:*
-        version: link:../remote-command
-      '@lervo/remote-command-contract':
-        specifier: workspace:*
-        version: link:../remote-command-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-
-  packages/policy-contract:
-    dependencies:
-      '@lervo/event-contract':
-        specifier: workspace:*
-        version: link:../event-contract
-      '@lervo/remote-command-contract':
-        specifier: workspace:*
-        version: link:../remote-command-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-
-  packages/policy-sqlite:
-    dependencies:
-      '@lervo/policy':
-        specifier: workspace:*
-        version: link:../policy
-      '@lervo/policy-contract':
-        specifier: workspace:*
-        version: link:../policy-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/sqlite-connection':
-        specifier: workspace:*
-        version: link:../sqlite-connection
-
   packages/project:
     dependencies:
       '@lervo/event-contract':
@@ -1348,36 +1005,6 @@ importers:
       '@lervo/writing':
         specifier: workspace:*
         version: link:../writing
-
-  packages/remote-command:
-    dependencies:
-      '@lervo/remote-command-contract':
-        specifier: workspace:*
-        version: link:../remote-command-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-
-  packages/remote-command-contract:
-    dependencies:
-      '@lervo/event-contract':
-        specifier: workspace:*
-        version: link:../event-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-
-  packages/remote-command-sqlite:
-    dependencies:
-      '@lervo/remote-command':
-        specifier: workspace:*
-        version: link:../remote-command
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/sqlite-connection':
-        specifier: workspace:*
-        version: link:../sqlite-connection
 
   packages/repository-context:
     dependencies:
@@ -1671,30 +1298,7 @@ importers:
         specifier: workspace:*
         version: link:../schemas
 
-  packages/sync:
-    dependencies:
-      '@lervo/event-contract':
-        specifier: workspace:*
-        version: link:../event-contract
-      '@lervo/hub-sync':
-        specifier: workspace:*
-        version: link:../hub-sync
-      '@lervo/runtime-security':
-        specifier: workspace:*
-        version: link:../runtime-security
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/storage-contract':
-        specifier: workspace:*
-        version: link:../storage-contract
-      '@lervo/sync-contract':
-        specifier: workspace:*
-        version: link:../sync-contract
-    devDependencies:
-      '@lervo/event-store-sqlite':
-        specifier: workspace:*
-        version: link:../event-store-sqlite
+  packages/sync: {}
 
   packages/sync-contract:
     dependencies:
@@ -1770,18 +1374,6 @@ importers:
       '@lervo/workspace-host-git':
         specifier: workspace:*
         version: link:../workspace-host-git
-
-  packages/workspace-reservation-hub:
-    dependencies:
-      '@lervo/agent-workforce':
-        specifier: workspace:*
-        version: link:../agent-workforce
-      '@lervo/hub-sync':
-        specifier: workspace:*
-        version: link:../hub-sync
-      '@lervo/orchestrator':
-        specifier: workspace:*
-        version: link:../orchestrator
 
   packages/writing:
     dependencies:

@@ -142,10 +142,6 @@ async function verifyPackageGuide(consumerRoot) {
     assert.equal(guide.includes(requiredText), true);
   }
   assert.match(guide, /\bNode\.js 22\.13(?:\+| or (?:later|newer))(?:\.|\s|$)/u);
-  assert.match(
-    guide,
-    /\b(?:works?(?: locally)?|operates?|runs?) without a Hub\b|\bdo(?:es)? not require a Hub\b|\brequires? no Hub\b/u,
-  );
   assert.match(guide, /[Pp]rovider(?: configuration is separate| separately)/u);
 }
 

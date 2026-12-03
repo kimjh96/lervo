@@ -3,8 +3,6 @@ import type { ProcessCostMeasurement } from "@lervo/repository-knowledge";
 
 import type { ConvergenceContinuity } from "./convergence-continuity.js";
 import type { ConvergenceOwnership } from "./convergence-owner.js";
-import type { KnowledgeHubChangeTransport } from "./hub-knowledge-changes.js";
-import type { InstructionCandidateExchangeTransport } from "./instruction-candidate-exchange.js";
 import type { KnowledgePublicationOutcome } from "./knowledge-publication.js";
 import type { KnowledgePublicationRepairEvents } from "./knowledge-publication-repair.js";
 import type { runAutonomousKnowledgeWorker } from "./worker.js";
@@ -38,9 +36,8 @@ export interface AutonomousKnowledgeWorkerInput {
   onFailure: (error: unknown) => void;
   intervalMilliseconds?: number;
   reconcileCeilingMilliseconds?: number;
-  /** ADR-0466 cross-host owner; absent keeps the legacy single-host resident. */
+  /** ADR-0466 owner fence; absent keeps the legacy single-host resident. */
   ownership?: ConvergenceOwnership;
-  ownerHeartbeatMilliseconds?: number;
   /**
    * Publishes the owner's settled commits after each cycle; absent disables publication. The
    * resident's event store receives `knowledge.publication.repaired` (ADR-0473).
@@ -48,12 +45,8 @@ export interface AutonomousKnowledgeWorkerInput {
   publish?: (context: {
     events: KnowledgePublicationRepairEvents;
   }) => Promise<KnowledgePublicationOutcome>;
-  /** ADR-0467 Hub adapter for owner-rule candidates; absent keeps them host-local. */
-  instructionCandidateTransport?: InstructionCandidateExchangeTransport;
   /** ADR-0545 owner-stated rule application on the convergence owner; absent keeps candidates. */
   applyOwnerStatedInstructions?: () => Promise<unknown>;
   /** ADR-0469 delegation and host continuity; it runs before each ownership observation. */
   continuity?: ConvergenceContinuity;
-  /** ADR-0602 Hub `knowledge` change waits; absent keeps the resident on local signals only. */
-  hubChanges?: KnowledgeHubChangeTransport;
 }

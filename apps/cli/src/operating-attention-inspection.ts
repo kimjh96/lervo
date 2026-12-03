@@ -123,9 +123,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRepositoryReplicaDivergence(input.repositoryRoot),
       readDocumentFreshnessAttention(input.repositoryRoot, observedAt),
       readInstructionCaptureAttention(input.repositoryRoot),
-      readKnowledgeConvergenceAttention(input.repositoryRoot, storage.manifest.projectId).catch(
-        () => null,
-      ),
+      readKnowledgeConvergenceAttention(input.repositoryRoot).catch(() => null),
       readHeldEffectsWithRepositoryHold(input.repositoryRoot),
       readWakeChannelAttention(input.repositoryRoot, storage.events),
       Promise.all([

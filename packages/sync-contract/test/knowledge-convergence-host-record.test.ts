@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isKnowledgeConvergenceHostRecord,
-  knowledgeConvergenceHostRecordFacts,
   knowledgeConvergenceScopeHash,
-  mergeKnowledgeConvergenceHostRecord,
   type KnowledgeConvergenceHostRecord,
 } from "../src/knowledge-convergence-host-record.js";
 
@@ -72,41 +70,9 @@ describe("knowledge convergence host record", () => {
       ),
     ).toBe(false);
   });
-
-  it("compares facts without observation times or the presence a Hub listing adds (ADR-0602)", () => {
-    const published = hostRecord();
-    const listed = {
-      ...hostRecord({ observedAt: "2026-10-06T00:05:00.000Z" }),
-      presence: { connected: true, since: "2026-10-06T00:00:00.000Z" },
-    };
-    expect(knowledgeConvergenceHostRecordFacts(listed)).toBe(
-      knowledgeConvergenceHostRecordFacts(published),
-    );
-    expect(
-      knowledgeConvergenceHostRecordFacts(hostRecord({ findings: ["resident_cycle_failed"] })),
-    ).not.toBe(knowledgeConvergenceHostRecordFacts(published));
-  });
-
-  it("keeps the newer observation of one host", () => {
-    const current = hostRecord({ observedAt: "2026-10-06T01:00:00.000Z" });
-    expect(mergeKnowledgeConvergenceHostRecord({ current: null, incoming: current }).status).toBe(
-      "created",
-    );
-    expect(
-      mergeKnowledgeConvergenceHostRecord({
-        current,
-        incoming: hostRecord({ observedAt: "2026-10-06T00:30:00.000Z" }),
-      }),
-    ).toEqual({ next: current, status: "stale" });
-    const newer = hostRecord({ observedAt: "2026-10-06T02:00:00.000Z" });
-    expect(mergeKnowledgeConvergenceHostRecord({ current, incoming: newer })).toEqual({
-      next: newer,
-      status: "updated",
-    });
-  });
 });
 
-it("exchanges detected and admitted provider versions while rejecting paths and provider output", () => {
+it("accepts detected and admitted provider versions while rejecting paths and provider output", () => {
   const providerAdmission: NonNullable<KnowledgeConvergenceHostRecord["providerAdmission"]> = {
     observedAt: "2026-10-31T00:00:00Z",
     detectionFailure: null,
@@ -133,9 +99,6 @@ it("exchanges detected and admitted provider versions while rejecting paths and 
   };
   const incoming = hostRecord({ providerAdmission });
   expect(isKnowledgeConvergenceHostRecord(incoming)).toBe(true);
-  expect(
-    mergeKnowledgeConvergenceHostRecord({ current: null, incoming }).next.providerAdmission,
-  ).toEqual(providerAdmission);
   expect(isKnowledgeConvergenceHostRecord(hostRecord())).toBe(true);
   expect(
     isKnowledgeConvergenceHostRecord({

@@ -49,12 +49,6 @@ function distributedEvidence(inventoryHash = `sha256:${"a".repeat(64)}`) {
     },
     readers: [
       {
-        readerId: "reader_hub_000000000000000000000001",
-        readerKind: "hub" as const,
-        peerIdentityHash: `sha256:${"c".repeat(64)}`,
-        capabilities,
-      },
-      {
         readerId: "reader_local_runtime",
         readerKind: "local" as const,
         peerIdentityHash: null,
@@ -68,6 +62,33 @@ function distributedEvidence(inventoryHash = `sha256:${"a".repeat(64)}`) {
       },
     ],
   };
+}
+
+function localEvidence() {
+  return {
+    schemaVersion: 1 as const,
+    projectId: "prj_cliwriter1",
+    observedAt: "2026-09-01T09:00:00.000Z",
+    readers: [
+      {
+        readerId: "reader_local_runtime",
+        readerKind: "local" as const,
+        peerIdentityHash: null,
+        capabilities: createEventReaderCapabilities(),
+      },
+    ],
+  };
+}
+
+async function withHubSync(root: string, enabled: boolean): Promise<void> {
+  const manifestPath = resolve(root, ".lervo/project.yaml");
+  await writeFile(
+    manifestPath,
+    (await readFile(manifestPath, "utf8")).replace(
+      "hubSyncEnabled: false",
+      `hubSyncEnabled: ${enabled}`,
+    ),
+  );
 }
 
 afterEach(async () => {
@@ -274,5 +295,69 @@ describe("event-contract command", () => {
       }),
     ).resolves.toBe(1);
     expect(staleOutput.stderr.join("")).toContain("event_writer_plan_stale");
+  });
+
+  // ADR-0694: the readers come from the Node registry every time, so supplied evidence can never
+  // leave a registered Node out, whatever hubSyncEnabled says and whatever the target is.
+  it.each([
+    [false, []],
+    [true, []],
+    [false, ["--schema-version", "3"]],
+    [true, ["--schema-version", "3"]],
+  ] as const)(
+    "never skips a registered Node, hubSyncEnabled %s, arguments %j",
+    async (hubSyncEnabled, target) => {
+      const root = await fixture();
+      await withHubSync(root, hubSyncEnabled);
+      let collected = 0;
+      const collectEvidence = async () => {
+        collected += 1;
+        return distributedEvidence();
+      };
+      const skipped = io(root, JSON.stringify(localEvidence()));
+      await expect(
+        runEventContractCommand(["activate", "--stdin", ...target], skipped.value, {
+          collectEvidence,
+        }),
+      ).resolves.toBe(1);
+      expect(skipped.stderr.join("")).toContain("event_writer_plan_stale");
+      expect(collected).toBe(1);
+
+      const exact = io(root, JSON.stringify(distributedEvidence()));
+      await expect(
+        runEventContractCommand(["activate", "--stdin", "--json", ...target], exact.value, {
+          collectEvidence,
+        }),
+      ).resolves.toBe(0);
+      expect(JSON.parse(exact.stdout.join(""))).toMatchObject({ status: "ready" });
+      expect(collected).toBe(2);
+    },
+  );
+
+  it("refuses evidence that names a Hub reader (ADR-0694)", async () => {
+    const root = await fixture();
+    const distributed = distributedEvidence();
+    const withHub = {
+      ...distributed,
+      readers: [
+        {
+          readerId: "reader_hub_000000000000000000000001",
+          readerKind: "hub" as const,
+          peerIdentityHash: `sha256:${"c".repeat(64)}`,
+          capabilities: createEventReaderCapabilities(),
+        },
+        ...distributed.readers,
+      ],
+    };
+    const output = io(root, JSON.stringify(withHub));
+    await expect(
+      runEventContractCommand(["activate", "--stdin", "--json"], output.value, {
+        collectEvidence: async () => withHub,
+      }),
+    ).resolves.toBe(1);
+    expect(JSON.parse(output.stdout.join(""))).toMatchObject({
+      status: "blocked",
+      blockers: [expect.objectContaining({ code: "reader_inventory_incomplete" })],
+    });
   });
 });

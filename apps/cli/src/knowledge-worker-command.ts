@@ -12,8 +12,6 @@ import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
   createKnowledgePublisher,
-  instructionCandidateTransport,
-  knowledgeHubChangeTransport,
 } from "./knowledge-convergence-ownership.js";
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
@@ -50,7 +48,6 @@ export async function runKnowledgeWorker(input: {
       return await runAutonomousKnowledgeWorker({
         storage,
         owner: () => ownership.observe(),
-        instructionCandidateTransport,
         applyOwnerStatedInstructions: () =>
           applyStoredInstructionCandidates({
             repositoryRoot: storage.paths.repositoryRoot,
@@ -116,8 +113,6 @@ export async function runKnowledgeWorkerCommand(
         provider,
         ownership: createKnowledgeConvergenceOwnership(storage, provider),
         continuity: createKnowledgeConvergenceContinuity(storage),
-        instructionCandidateTransport,
-        hubChanges: knowledgeHubChangeTransport,
         applyOwnerStatedInstructions: () =>
           applyStoredInstructionCandidates({
             repositoryRoot: storage.paths.repositoryRoot,
