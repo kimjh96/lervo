@@ -123,6 +123,7 @@ function exempt(path) {
       "scripts/release/lib/release-intent.mjs",
       "scripts/release/lib/release-intent-check.mjs",
       "scripts/release/lib/release-preparation.mjs",
+      "scripts/release/lib/markdown-mentions.mjs",
       "scripts/release/lib/release-notes.mjs",
       "scripts/release/lib/release-tag.mjs",
       ".github/workflows/release-preparation.yml",

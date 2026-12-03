@@ -21,6 +21,8 @@ Add one intent when a pull request changes:
 pnpm release:intent:create --impact patch --summary "Correct bounded diagnostics for unavailable provider entrypoints."
 ```
 
+Summaries may name people, agents, or scoped packages as plain text. Both release-note renderers, CLI and ADE, put every bare `@word` in code, so `@Name` and `@lervo/cli` appear as `` `@Name` `` and `` `@lervo/cli` `` in `.changes/current-release.md`, `.changes/ade/current-release.md`, and the GitHub Release body built from them. GitHub then links no user or team and lists no one as a contributor. Text already in code, fenced blocks, backslash escapes, and email addresses such as `a@b.io` stay as written.
+
 Use `patch` for a compatible correction, `minor` for compatible new behavior, and `major` for an incompatible public contract. Before 1.0, `minor` and `major` both advance the minor number, while `major` retains the reviewed breaking-change meaning. A Conventional Commit `!` or `BREAKING CHANGE` marker requires matching `major` intent and never replaces it.
 
 Tests, documentation, release-management files, and internal refactors outside every released-artifact closure are exempt. Refactors inside the CLI, Hub, or Node closure require intent because the checker cannot prove packaged behavior is unchanged. CI rejects missing, malformed, content-ID-mismatched, or unnecessary records. Hub and Node use `@lervo/cli` as their sole product release coordinate; their private workspace versions are not independent releases.

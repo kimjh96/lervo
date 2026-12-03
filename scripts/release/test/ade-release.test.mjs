@@ -79,7 +79,7 @@ describe("ADE release preparation (ADR-0615)", () => {
     await createReleaseIntent(root, { impact: "minor", summary, target: "ade" });
     await createReleaseIntent(root, {
       impact: "patch",
-      summary: "Size the agent chooser to the chosen agent.",
+      summary: "Size the agent chooser to the chosen @Name.",
       target: "ade",
     });
     const plan = await planAdeRelease(root);
@@ -106,7 +106,7 @@ describe("ADE release preparation (ADR-0615)", () => {
         "## What's changed",
         "",
         `- ${summary}`,
-        "- Size the agent chooser to the chosen agent.",
+        "- Size the agent chooser to the chosen `@Name`.",
         "",
       ].join("\n"),
     );
@@ -161,7 +161,7 @@ describe("ADE release preparation (ADR-0615)", () => {
     });
     await createReleaseIntent(root, {
       impact: "patch",
-      summary: "Size the agent chooser to the chosen agent.",
+      summary: "Size the agent chooser to the chosen @Name.",
       target: "ade",
     });
     expect(await planAdeTag(root, none)).toMatchObject({

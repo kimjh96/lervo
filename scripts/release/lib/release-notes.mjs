@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { codeMentions } from "./markdown-mentions.mjs";
+
 export const currentReleaseNotesPath = ".changes/current-release.md";
 
 const releaseMarker =
@@ -14,19 +16,26 @@ export class ReleaseNotesError extends Error {
   }
 }
 
-export function renderCurrentReleaseNotes(version, intents) {
-  const summaries = intents
+/**
+ * The sorted change list that every release's notes carry, CLI and ADE alike. A bare `@word` in a
+ * summary is put in code, so GitHub mentions no one (see `markdown-mentions.mjs`).
+ */
+export function renderChangeList(intents) {
+  return intents
     .toSorted(
       (left, right) =>
         left.summary.localeCompare(right.summary) || left.intentId.localeCompare(right.intentId),
     )
-    .map((intent) => `- ${intent.summary}`);
+    .map((intent) => `- ${codeMentions(intent.summary)}`);
+}
+
+export function renderCurrentReleaseNotes(version, intents) {
   return [
     `<!-- lervo-release package="@lervo/cli" version="${version}" schema="1" -->`,
     "",
     "## What's changed",
     "",
-    ...summaries,
+    ...renderChangeList(intents),
     "",
   ].join("\n");
 }
