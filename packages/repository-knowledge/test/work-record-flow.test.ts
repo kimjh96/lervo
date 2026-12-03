@@ -70,6 +70,28 @@ describe("the way the team reviews, from start to end (ADR-0700)", () => {
     expect(room.calls()).toEqual([`yuna:${next}`]);
   });
 
+  it("shows a result that came while its requester's turn ran, once that turn ends", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const first = room.given(yuna, haru, root);
+    const second = room.given(yuna, juno, root);
+    room.end(yuna, root);
+    room.calls();
+    // Haru's result lands while Yuna works on the owner's next words, which show no result.
+    room.owner(yuna);
+    expect(room.done(haru, first, X).ok).toBe(true);
+    room.end(haru, first, { changedFiles: true });
+    room.end(yuna, root, { shown: [] });
+    // Juno's work is still open, yet the result is shown now, and not taken as accepted unseen.
+    expect(room.record(first).state).toBe("open");
+    expect(room.calls()).toEqual([`yuna:${root}`]);
+    // A turn that shows it accepts it, and nothing calls again.
+    room.end(yuna, root);
+    expect(room.record(first).state).toBe("done");
+    expect(room.record(second).state).toBe("open");
+    expect(room.calls()).toEqual([]);
+  });
+
   it("still gives out nothing under work its requester dropped", () => {
     const room = new Room();
     const root = room.owner(yuna);
