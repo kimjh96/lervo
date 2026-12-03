@@ -580,8 +580,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md
 # sha256:48d8b1c7086e62612e8f9363e4585345e217082997c8ad396ab9d6f9e3cfb52f
 /docs/decisions/knowledge/maintenance/0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md
-# sha256:be81f2910e5b1140ae46c5f3452535f876d8cab2125cc2199646d1f79cbba60e
-/docs/decisions/knowledge/maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md
 # sha256:133b62cd28130dd2e30405c755d4708c47bb8ba9dbb802df6140cd73494f2bb1
 /docs/decisions/knowledge/maintenance/0495-separate-fast-maintenance-status-from-expensive-verification.md
 # sha256:8c1a7b6769560cd6de750cdf2c6850df6935cdb05d5bc29137f3bcbb9fab6fd7
@@ -2746,8 +2744,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/knowledge/document-freshness/candidates.md
 # sha256:9003ac81aeacdb753143596ced50a8c07ff2a05a27cc2adb519b4928efde3791
 /docs/specifications/knowledge/document-freshness/operations.md
-# sha256:5100c4220a9d380b5a0324cb8a82f28da98383b1ae681b9184145c47aa1ee63c
-/docs/specifications/knowledge/document-freshness/pipeline.md
 # sha256:b4f6d5ff0d379cf3fb7f31781fb6d31f9acf0db11ff8e07ccc50ea59c6843fe0
 /docs/specifications/knowledge/instruction-capture.md
 # sha256:025deaaab7c0a011b1c4b17e07c113bf0caa37ae34d8eee2d8b94afc65b06530
