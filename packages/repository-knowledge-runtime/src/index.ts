@@ -79,6 +79,10 @@ export {
 } from "./knowledge-write-route.js";
 export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowledge-owner-writes.js";
 export {
+  waitingLinkProposals,
+  type WaitingLinkProposals,
+} from "./knowledge-store-migration-link-proposals.js";
+export {
   applyKnowledgeStoreMigration,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,

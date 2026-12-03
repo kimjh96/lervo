@@ -17,7 +17,9 @@ import {
   recordKnowledgeStoreEvent,
   writeKnowledge,
 } from "./knowledge-store.js";
+import { baseBranchRef } from "./checkout-base-branch.js";
 import { knowledgeStoreEventId } from "./knowledge-store-event-identity.js";
+import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
 import { committedFiles, revision, viewGit } from "./knowledge-store-view-git.js";
 
 /** A proposal left unapplied this long raises `knowledge_proposal_aged` (delivery.md). */
@@ -68,7 +70,13 @@ export class DocumentProposalBaseUnresolved extends Error {
  * takes no proposal with it. An `origin` with none of those branches throws
  * `DocumentProposalBaseUnresolved` rather than read a feature branch as the base.
  */
-export async function documentProposalBaseRef(checkoutRoot: string): Promise<string> {
+export async function documentProposalBaseRef(
+  checkoutRoot: string,
+  /** The store moved under a plan read from the checkout's own branch (pli_b0304b57). */
+  ownBranch = false,
+): Promise<string> {
+  const ownBase = (remoteRef: string) =>
+    ownBranch ? localBase(checkoutRoot, remoteRef) : Promise.resolve(remoteRef);
   const named = await viewGit(
     checkoutRoot,
     ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
@@ -77,15 +85,29 @@ export async function documentProposalBaseRef(checkoutRoot: string): Promise<str
     (output) => output.toString("utf8").trim(),
     () => "",
   );
-  if (named !== "" && (await revision(checkoutRoot, named)) !== null) return named;
+  if (named !== "" && (await revision(checkoutRoot, named)) !== null) return ownBase(named);
   for (const branch of ["refs/remotes/origin/main", "refs/remotes/origin/master"])
-    if ((await revision(checkoutRoot, branch)) !== null) return branch;
+    if ((await revision(checkoutRoot, branch)) !== null) return ownBase(branch);
   const origin = await viewGit(checkoutRoot, ["config", "--get", "remote.origin.url"], "base").then(
     () => true,
     () => false,
   );
   if (origin) throw new DocumentProposalBaseUnresolved();
   return "HEAD";
+}
+
+/** The local branch instead of origin's, when it holds commits origin lacks (pli_b0304b57). */
+async function localBase(checkoutRoot: string, remoteRef: string): Promise<string> {
+  const branch = remoteRef.slice("refs/remotes/origin/".length);
+  return (await baseBranchRef(checkoutRoot, branch))?.ref ?? remoteRef;
+}
+
+async function movedFromOwnBranch(storage: KnowledgeStoreStorage): Promise<boolean> {
+  const ledger = readKnowledgeStore(storage);
+  const planId = ledger.appliedPlans.get(storage.manifest.projectId);
+  const record = planId === undefined ? undefined : ledger.migrations.get(planId);
+  if (record === undefined) return false;
+  return (await readKnowledgeStoreMigrationPlan(storage, record)).baseSource === "local";
 }
 
 /** The bytes `paths` hold at `ref`; an absent path, or a ref that names no commit, is missing. */
@@ -111,7 +133,9 @@ export async function inspectDocumentProposals(
 }> {
   const ledger = readKnowledgeStore(storage);
   const proposals = await readDocumentProposals(storage, ledger);
-  const baseRef = await documentProposalBaseRef(checkoutRoot);
+  // A repository whose store moved from its own unpushed branch lands proposals there; any other
+  // lands them only once origin holds them, so an unpushed commit settles nothing.
+  const baseRef = await documentProposalBaseRef(checkoutRoot, await movedFromOwnBranch(storage));
   const committed = await committedDocuments(
     checkoutRoot,
     proposals.map((proposal) => proposal.path),
