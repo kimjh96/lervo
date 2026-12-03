@@ -16,6 +16,13 @@ export interface LearnedEffectNotice {
 export type LearnedStoreUnread = "policy_unreadable" | "store_unreadable";
 
 /** ADR-0549: one thing Lervo committed or applied, with the reason it records. */
+export interface LearnedScopeNotice {
+  outcome: "derived" | "unsure";
+  paths: string[];
+  actions: string[];
+  reasonIds: string[];
+}
+
 export interface LearnedNoticeEntry {
   kind: "owner_rule" | "skill" | "canonical" | "freshness" | "effect" | "updated";
   path: string;
@@ -28,6 +35,11 @@ export interface LearnedNoticeEntry {
   kept?: string[];
   /** ADR-0561: the owner rule was retired (deleted) rather than stored. */
   retired?: true;
+  /**
+   * Rule lifecycle, "Deriving scope": Lervo derived where the rule applies, or kept it
+   * repository-wide because the derivation was unsure.
+   */
+  scope?: LearnedScopeNotice;
   /** ADR-0561 freshness notice; `effect` is `refresh` or `archive`. */
   freshness?: LearnedEffectNotice;
   /**
@@ -83,6 +95,16 @@ const KINDS = ["owner_rule", "skill", "canonical", "freshness", "effect", "updat
 const strings = (value: unknown): boolean =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
+function validScope(scope: LearnedScopeNotice | undefined): boolean {
+  return (
+    scope === undefined ||
+    ((scope.outcome === "derived" || scope.outcome === "unsure") &&
+      strings(scope.paths) &&
+      strings(scope.actions) &&
+      strings(scope.reasonIds))
+  );
+}
+
 function validEffect(value: LearnedEffectNotice): boolean {
   return (
     [value.effect, value.reason, value.undo, value.crossCheck?.verdict].every(
@@ -121,6 +143,7 @@ function validNotice(value: unknown): value is LearnedNotice {
         (entry.kept === undefined ||
           (Array.isArray(entry.kept) && entry.kept.every((id) => typeof id === "string"))) &&
         (entry.retired === undefined || entry.retired === true) &&
+        validScope(entry.scope) &&
         (entry.freshness === undefined ||
           ((entry.freshness.effect === "refresh" || entry.freshness.effect === "archive") &&
             validEffect(entry.freshness))) &&

@@ -294,8 +294,11 @@ export function TurnSummaryLine(props: {
   const failed = entry?.state === "failed" ? entry.code : null;
   const shown = summary === null ? [] : facts(summary, props.elapsedMs);
   return (
+    // A summary already read shows at once when its row mounts again; one that arrives later fades
+    // in (ADE motion, principle 8).
     <Presence
       className={styles.turn}
+      enterOnMount={false}
       contentKey={summary !== null ? "summary" : failed !== null ? "failed" : "none"}
     >
       {summary === null ? (

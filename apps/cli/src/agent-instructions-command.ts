@@ -25,6 +25,7 @@ import {
 import { CommandFailure } from "./command-error-output.js";
 import { commandActor } from "./organization-authority.js";
 import { agentRoleDefaults } from "./role-catalog.js";
+import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
 
@@ -208,7 +209,9 @@ export async function runAgentInstructionsCommand(
   ports: InstructionPorts = defaultInstructionPorts,
 ): Promise<number> {
   const { values, positionals } = parse(args);
-  const root = resolve(io.cwd, values.root ?? ".");
+  // The owner's turns, the agents, and the repository's defaults are the main checkout's; a linked
+  // worktree reads them there, as instruction intake does (pli_d0c5d4ec).
+  const root = (await resolveCommandRoots(resolve(io.cwd, values.root ?? "."))).evidenceRoot;
   const action = positionals.join(" ");
   if (values.agent === undefined || !["add", "list", "retire"].includes(action))
     throw new Error(`The agent instructions action is invalid.\n${agentInstructionsUsage}`);

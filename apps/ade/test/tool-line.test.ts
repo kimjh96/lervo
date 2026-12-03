@@ -81,7 +81,7 @@ describe("tool lines", () => {
       }),
     );
     expect(read).toContain("42 lines");
-    expect(read).not.toContain("<button");
+    expect(read).not.toContain('role="button"');
     const failed = render(
       tool({
         name: "Bash",
@@ -99,7 +99,7 @@ describe("tool lines", () => {
   it("reads each count in the unit of what the call read, and a reported zero in words", () => {
     const end = (name: string, counts: NonNullable<ToolItem["tool"]["detail"]>["counts"]) =>
       render(tool({ name, detail: { subject: { kind: "path", text: "a" }, counts } })).match(
-        /<span class="[^"]*result[^"]*">(.*?)<\/span><\/p>/u,
+        /<span class="[^"]*result(?!Place)[^"]*">(.*?)<\/span><\/span><\/span><\/div>/u,
       )?.[1];
     expect(end("Read", { kind: "image", width: 2000, height: 2000 })).toBe("Image, 2000 × 2000");
     expect(end("Read", { kind: "image" })).toBe("Image");

@@ -55,9 +55,22 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
+/* The images share one cell the size of the viewer's content box, so their percentage bounds
+   resolve and an old image fades out exactly where the new one fades in. Clicks pass through to the
+   veil around them. */
+.stage {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .image {
   position: relative;
-  flex: none;
+  grid-area: 1 / 1;
   max-width: 100%;
   max-height: 100%;
   border-radius: var(--radius-md);
@@ -66,6 +79,16 @@
   animation:
     global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade),
     grow var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+/* An image that replaces another fades in halfway through the old one's leaving, without growing. */
+.image[data-after] {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade)
+    calc(var(--motion-duration-leave) / 2) backwards;
+}
+
+.image[data-leaving] {
+  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
 @keyframes grow {
@@ -156,6 +179,8 @@
   .viewer[data-closing] .blur,
   .veil,
   .image,
+  .image[data-after],
+  .image[data-leaving],
   .close,
   .arrow,
   .count,

@@ -1,5 +1,5 @@
-// What `lervo work` says (ADR-0700): why a change was refused and what can be done instead, and an
-// agent's own records.
+// What `lervo work` says (ADR-0700): what a change did, why a change was refused and what can be
+// done instead, and an agent's own records.
 import type {
   WorkAgent,
   WorkParty,
@@ -9,6 +9,47 @@ import type {
 
 import type { WorkAction } from "./work-command-arguments.js";
 import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.js";
+
+const SAID: Readonly<Record<WorkAction, string>> = {
+  assign: "Assigned",
+  done: "Recorded the result of",
+  ask: "Asked about",
+  return: "Gave back",
+  drop: "Dropped",
+};
+
+/** One `--json` answer, with what a text caller reads on stderr as its `warnings`. */
+export function answerJson(body: object, warnings: readonly string[]): string {
+  const said = warnings.length === 0 ? {} : { warnings };
+  return `${JSON.stringify({ schemaVersion: 1, ...body, ...said }, null, 2)}\n`;
+}
+
+/** What a change says: its record as JSON, or one line as text. */
+export function changeAnswer(input: {
+  json: boolean;
+  action: WorkAction;
+  changed: boolean;
+  record: WorkRecord;
+  /** The requester took the worker's result with `done`. */
+  accepted: boolean;
+  /** The record is a question for the owner, which work can wait for (pli_98646d07). */
+  question: boolean;
+  /** Why the change's memory was not kept; text callers are told on stderr instead. */
+  memoryMiss: string | null;
+  warnings: readonly string[];
+}): string {
+  const { action, changed, record, memoryMiss } = input;
+  if (input.json) {
+    const memory = memoryMiss === null ? {} : { memory: { kept: false, reason: memoryMiss } };
+    return answerJson({ action, changed, record, ...memory }, input.warnings);
+  }
+  if (!changed)
+    return `${record.itemId} "${record.title}" is already open; no second one was made.\n`;
+  if (action === "ask" && input.question)
+    return `Asked the owner ${record.itemId} "${record.title}". Assign work that waits for the answer with --after ${record.itemId}.\n`;
+  const said = input.accepted ? "Accepted the result of" : SAID[action];
+  return `${said} ${record.itemId} "${record.title}".\n`;
+}
 
 const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_unknown: "No such work is recorded here. `lervo work list` shows yours.",
@@ -64,30 +105,4 @@ export function ownWorkText(own: OwnWork, agent: WorkAgent): string {
   return shown.length === 0
     ? "You have no open work here.\n"
     : `${shown.map(([title, lines]) => [title, ...lines].join("\n")).join("\n")}\n`;
-}
-
-const SAID: Readonly<Record<WorkAction, string>> = {
-  assign: "Assigned",
-  done: "Recorded the result of",
-  ask: "Asked about",
-  return: "Gave back",
-  drop: "Dropped",
-};
-
-/** What a change said, as text: a question for the owner names how work waits for its answer. */
-export function changedText(input: {
-  readonly action: WorkAction;
-  readonly record: WorkRecord;
-  readonly changed: boolean;
-  /** A requester's `done` took the worker's result. */
-  readonly accepted: boolean;
-  /** The record is a question for the owner (pli_98646d07). */
-  readonly question: boolean;
-}): string {
-  const { action, record } = input;
-  const named = `${record.itemId} "${record.title}"`;
-  if (!input.changed) return `${named} is already open; no second one was made.\n`;
-  if (action === "ask" && input.question)
-    return `Asked the owner ${named}. Assign work that waits for the answer with --after ${record.itemId}.\n`;
-  return `${input.accepted ? "Accepted the result of" : SAID[action]} ${named}.\n`;
 }

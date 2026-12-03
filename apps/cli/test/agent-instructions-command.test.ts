@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -308,6 +310,82 @@ describe("lervo agent instructions (pli_713c2e93)", () => {
     const nine = Array.from({ length: 9 }, (_, index) => `말 ${index}.`);
     await expect(add(nine, ports(nine))).rejects.toMatchObject({ code: "owner_words_too_many" });
     expect(await revision()).toBe(before);
+  });
+
+  it("reads the owner's turns from the main checkout when run in a linked worktree (pli_d0c5d4ec)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-agent-instructions-worktree-"));
+    roots.push(root);
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@example.invalid",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@example.invalid",
+        },
+      });
+    git("init", "-q", "-b", "main");
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_instructions_worktree" }));
+    await (await openProjectStorage(root)).close();
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "-m", "base");
+    const agent = await registerAgent({
+      repositoryRoot: root,
+      roleId: "developer",
+      origin: "team",
+    });
+    const revision = async () =>
+      (await listAgents(root)).find((item) => item.agentId === agent.agentId)!.revision;
+    const worktree = `${root}-linked`;
+    roots.push(worktree);
+    git("worktree", "add", "-q", "-b", "lervo/linked", worktree, "main");
+    const words = "Juno는 차분하고 짧게 말해.";
+    const read: string[] = [];
+    const given = ports([words]);
+    const spied: InstructionPorts = {
+      ...given,
+      ownerSource: async (input) => (read.push(input.repositoryRoot), given.ownerSource(input)),
+    };
+    expect(
+      await runAgentInstructionsCommand(
+        ["add", "--agent", agent.agentId, "--kind", "persona", "--owner-words", words].concat([
+          "--provider",
+          "claude",
+          "--revision",
+          `${await revision()}`,
+          "--write",
+        ]),
+        io(worktree).value,
+        spied,
+      ),
+    ).toBe(0);
+    expect(read.map((path) => realpathSync(path))).toEqual([realpathSync(root)]);
+  });
+
+  it("asks the check whether this agent follows the words, never that they are for it alone (pli_b446f34d)", async () => {
+    const { root, agent, revision } = await project();
+    const words = "모든 에이전트는 사용자님께 쉬운 한국어 해요체로 짧게 말해요.";
+    const checked: CrossCheckCall[] = [];
+    await runAgentInstructionsCommand(
+      ["add", "--agent", agent.agentId, "--kind", "habit", "--owner-words", words].concat([
+        "--provider",
+        "claude",
+        "--revision",
+        `${await revision()}`,
+        "--write",
+      ]),
+      io(root).value,
+      ports([words], null, [words], checked),
+    );
+    expect(checked[0]!.instruction.statement).toBe(
+      `This owner instruction applies to the agent ${agent.displayName} (${agent.agentId}), whether the owner gave it to that agent alone or to it among others: ${words}`,
+    );
+    expect(checked[0]!.instruction.statement).not.toContain("alone,");
+    // The whole message, never an excerpt, so every agent's check gets the same owner text.
+    expect(checked[0]).toMatchObject({ ownerTextOmitted: false });
   });
 
   it("refuses an instruction past the byte budget", async () => {

@@ -4,6 +4,7 @@ import styles from "./AttachmentTray.module.css";
 import { useDepartingInPlace } from "./departing";
 import { FileChip } from "./FileChip";
 import { CloseIcon } from "./icons";
+import { Presence } from "./Presence";
 import { useItemSpace } from "./space";
 
 /** An image waiting in an input card: what to draw, its accessible name, and whether it is ready. */
@@ -66,17 +67,20 @@ export function AttachmentTray(props: {
             {/* The image's text names the button. */}
             <img className={styles.image} src={image.src} alt={image.alt} />
           </button>
-          {/* motion: Coming and going */}
-          {image.preparing ? null : (
-            <button
-              type="button"
-              className={styles.remove}
-              aria-label={image.removeLabel}
-              onClick={() => props.onRemove(image.key)}
-            >
-              <CloseIcon size="sm" />
-            </button>
-          )}
+          {/* The remove button fades in once the image is ready, rather than appearing in one
+              frame; it overhangs the tile, so its place takes no space. */}
+          <Presence as="span">
+            {image.preparing ? null : (
+              <button
+                type="button"
+                className={styles.remove}
+                aria-label={image.removeLabel}
+                onClick={() => props.onRemove(image.key)}
+              >
+                <CloseIcon size="sm" />
+              </button>
+            )}
+          </Presence>
         </TrayItem>
       ))}
       {files.map(({ item: file, leaving }) => (

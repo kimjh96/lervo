@@ -6,7 +6,8 @@
 .waiting {
   display: inline-flex;
   align-items: center;
-  min-height: var(--type-meta-line-height);
+  /* A unitless line height means nothing to min-height, so the line's height is computed. */
+  min-height: calc(var(--type-meta-size) * var(--type-meta-line-height));
   white-space: nowrap;
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
