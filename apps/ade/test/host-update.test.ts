@@ -121,6 +121,19 @@ describe("the session host update", () => {
       kind: "available",
       reason: "host",
     });
+    // An older application leaves a newer session host of another build alone (Orin, #1027).
+    expect(
+      updateFor({
+        hostVersion: "0.21.0+bb63fe341e910b5b",
+        appVersion: "0.20.0",
+        hostBuild: same,
+        replaceable: true,
+      }),
+    ).toEqual({ kind: "none" });
+    // A session host of another build and the same version, as a development build, is offered.
+    expect(
+      updateFor({ ...kept, hostVersion: "0.20.0+bb63fe341e910b5b", replaceable: true }),
+    ).toEqual({ kind: "available", reason: "host" });
     // The build is no part of the version a feature asks for.
     expect(hostKnows({ ...kept, replaceable: true }, "messages")).toBe(true);
   });

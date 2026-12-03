@@ -5,8 +5,10 @@
 //! A release that changes only the shell, the interface, or a test keeps the same build.
 //!
 //! It reads the session host crate and every crate it depends on by path: their manifests, build
-//! scripts, and `src`, but not `tests`; the protocol documents the protocol crate embeds; the lock
-//! file without the version lines of the ADE's own crates; and the toolchain file. FNV-1a tells
+//! scripts, and `src`, but not `tests`; the protocol documents the protocol crate embeds; the
+//! workspace manifest, whose release profile, edition, and Rust version shape the binary, without
+//! its shared version line; the lock file without the version lines of the ADE's own crates; and
+//! the toolchain file. FNV-1a tells
 //! builds apart; it is no security boundary.
 
 use std::collections::BTreeSet;
@@ -48,6 +50,7 @@ pub fn host_build(workspace: &Path) -> io::Result<HostBuild> {
     }
     files.insert(workspace.join("rust-toolchain.toml"));
     let lock = workspace.join("Cargo.lock");
+    let manifest = workspace.join("Cargo.toml");
     let mut hash = Fnv::default();
     for file in &files {
         let relative = file.strip_prefix(&root).unwrap_or(file);
@@ -56,9 +59,16 @@ pub fn host_build(workspace: &Path) -> io::Result<HostBuild> {
         hash.write(&fs::read(file)?);
         hash.write(&[0]);
     }
+    hash.write(shared_version_removed(&fs::read_to_string(&manifest)?).as_bytes());
+    hash.write(&[0]);
     hash.write(own_versions_removed(&fs::read_to_string(&lock)?).as_bytes());
     let mut read: Vec<PathBuf> = crates.into_iter().collect();
-    read.extend([documents, workspace.join("rust-toolchain.toml"), lock]);
+    read.extend([
+        documents,
+        workspace.join("rust-toolchain.toml"),
+        manifest,
+        lock,
+    ]);
     Ok(HostBuild {
         digest: format!("{:016x}", hash.0),
         read,
@@ -116,6 +126,24 @@ fn sources(directory: &Path, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The workspace manifest without the `version` line of `[workspace.package]`, the ADE's one version
+/// (ADR-0615), which every release changes whether or not the session host did.
+fn shared_version_removed(manifest: &str) -> String {
+    let mut kept = String::with_capacity(manifest.len());
+    let mut shared = false;
+    for line in manifest.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            shared = trimmed == "[workspace.package]";
+        } else if shared && trimmed.starts_with("version") {
+            continue;
+        }
+        kept.push_str(line);
+        kept.push('\n');
+    }
+    kept
 }
 
 /// The lock file without the version line of each ADE crate (`lervo-*`), which every release

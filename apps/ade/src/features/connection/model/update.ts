@@ -47,14 +47,18 @@ function buildOf(hostVersion: string): string | null {
 }
 
 /**
- * Whether the reached session host is another build than the one the application bundles. The
- * ADE's one version changes with every release, also one that leaves the session host as it was,
- * so the builds decide when both are known; only a session host or shell that names no build is
- * compared by version, as before.
+ * Whether the application should offer to replace the reached session host. The ADE's one version
+ * changes with every release, also one that leaves the session host as it was, so when both builds
+ * are known they decide: another build is offered, unless the session host is newer than the
+ * application, which an older application leaves alone. A session host or shell that names no
+ * build is compared by version, as before.
  */
 export function hostChanged(identity: HostIdentity): boolean {
   const running = buildOf(identity.hostVersion);
-  if (running !== null && identity.hostBuild !== null) return running !== identity.hostBuild;
+  if (running !== null && identity.hostBuild !== null)
+    return (
+      running !== identity.hostBuild && !olderVersion(identity.appVersion, identity.hostVersion)
+    );
   return olderVersion(identity.hostVersion, identity.appVersion);
 }
 
