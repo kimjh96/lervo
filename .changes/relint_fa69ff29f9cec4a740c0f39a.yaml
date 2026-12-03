@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fa69ff29f9cec4a740c0f39a"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Each team agent follows a persona from its role, and any default instructions the repository sets in .lervo/agent-defaults.json, until the owner gives their own; defaults are shown apart from the owner's words."
