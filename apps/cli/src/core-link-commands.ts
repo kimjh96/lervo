@@ -129,6 +129,8 @@ export function commandAnswer(
       return optional(handlers.routeRoom, arguments_, "This core holds no rooms.");
     case "room.answers":
       return optional(handlers.roomAnswers, arguments_, "This core holds no rooms.");
+    case "work.read":
+      return optional(handlers.readWork, arguments_, "This core keeps no work records.");
     case "workspace.retire":
       // An invalid ID fails this request alone, never the link.
       return {

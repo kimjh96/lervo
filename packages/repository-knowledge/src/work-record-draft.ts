@@ -1,10 +1,8 @@
 import {
   foldWorkLedger,
   OWNER,
-  partiesAbove,
   partyKey,
   sameParty,
-  waitingFor,
   type WorkAgent,
   type WorkCause,
   type WorkChange,
@@ -13,6 +11,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
+import { waitingFor, partiesAbove } from "./work-record-links.js";
 import { openReviews, shownWithParent } from "./work-record-shown.js";
 
 /**
@@ -37,7 +36,10 @@ export type WorkRefusalCode =
   | "work_stopped"
   | "work_stopped_gone"
   | "work_you_are_stopped"
-  | "work_verdict_needed";
+  | "work_verdict_needed"
+  /** The requester takes a result with `done` alone; a verdict or commit would be ignored. */
+  | "work_take_has_no_verdict"
+  | "work_waits_spent";
 
 export type WorkMove =
   | { readonly ok: true; readonly itemId: string; readonly events: readonly WorkLedgerEvent[] }

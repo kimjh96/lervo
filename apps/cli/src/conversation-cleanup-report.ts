@@ -34,6 +34,10 @@ export interface RemovedWorktree {
   head: string;
   /** The ref that keeps `head` for as long as this. */
   headRef: string;
+  /** Refs that keep the commits only the worktree's reflog reached, for as long. */
+  commitRefs?: string[];
+  /** Where Lervo's own files of the worktree were carried, at their paths in it, for as long. */
+  lervoFiles?: string;
 }
 
 /**
@@ -56,12 +60,27 @@ export interface KeptEntry extends Closed {
   since: string;
 }
 
+/** A branch Lervo made that it deleted once its work landed, with what brings it back (ADR-0703). */
+export interface PrunedBranch {
+  repositoryRoot: string;
+  projectId: string;
+  branch: string;
+  commit: string;
+  /** The ref that keeps `commit` for as long as this. */
+  ref: string;
+  prunedAt: string;
+  /** The command that brings the branch back. */
+  restore: string;
+}
+
 export interface ConversationCleanupReport {
   schemaVersion: 1;
   /** Removals before this the owner has seen. */
   acknowledgedAt: string | null;
   removed: RemovedEntry[];
   kept: KeptEntry[];
+  /** Lervo's branches it deleted, for 30 days; absent before any was. */
+  prunedBranches?: PrunedBranch[];
 }
 
 export type ReportReading =
@@ -73,6 +92,11 @@ export function conversationCleanupReportPath(
   environment: NodeJS.ProcessEnv = process.env,
 ): string {
   return resolve(dirname(defaultRepositoryRegistryPath(environment)), "conversation-cleanup.json");
+}
+
+/** Where Lervo's own files of removed worktrees are kept, one directory per worktree. */
+export function closedWorktreeFilesDirectory(environment: NodeJS.ProcessEnv = process.env): string {
+  return resolve(dirname(conversationCleanupReportPath(environment)), "closed-worktrees");
 }
 
 export function emptyReport(): ConversationCleanupReport {
@@ -99,10 +123,14 @@ const strings = (value: unknown, keys: readonly string[]) =>
 const listOf = (value: unknown, holds: (item: unknown) => boolean) =>
   Array.isArray(value) && value.every(holds);
 const optionalString = (value: unknown) => value === null || typeof value === "string";
+const optionalStrings = (value: unknown) =>
+  value === undefined || listOf(value, (item) => typeof item === "string");
 
 const isWorktree = (value: unknown) =>
   strings(value, ["repositoryRoot", "path", "head", "headRef"]) &&
-  optionalString((value as RemovedWorktree).branch);
+  optionalString((value as RemovedWorktree).branch) &&
+  ["undefined", "string"].includes(typeof (value as RemovedWorktree).lervoFiles) &&
+  optionalStrings((value as RemovedWorktree).commitRefs);
 
 const isRemoved = (value: unknown) =>
   strings(value, ["workspaceId", "projectId", "title", "removedAt"]) &&
@@ -114,13 +142,17 @@ const isKept = (value: unknown) =>
   typeof (value as KeptEntry).closed === "boolean" &&
   KEPT_REASONS.has((value as KeptEntry).reason);
 
+const isPrunedBranch = (value: unknown) =>
+  strings(value, ["repositoryRoot", "projectId", "branch", "commit", "ref", "prunedAt", "restore"]);
+
 /** The report, or null when any part of it is not what this version writes. */
 export function parseReport(value: unknown): ConversationCleanupReport | null {
   return isObject(value) &&
     value.schemaVersion === 1 &&
     optionalString(value.acknowledgedAt) &&
     listOf(value.removed, isRemoved) &&
-    listOf(value.kept, isKept)
+    listOf(value.kept, isKept) &&
+    (value.prunedBranches === undefined || listOf(value.prunedBranches, isPrunedBranch))
     ? (value as unknown as ConversationCleanupReport)
     : null;
 }
@@ -136,16 +168,20 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /**
  * The command that brings a removed worktree back, at its path: on its branch while that holds the
- * commit it had, and else on that commit.
+ * commit it had, and else on that commit. Lervo's own files carried out of it come back with it.
  */
 export function restoreCommand(worktree: RemovedWorktree): string {
   const git = `git -C ${quote(worktree.repositoryRoot)}`;
   const path = quote(worktree.path);
   const head = quote(worktree.headRef);
   const detached = `${git} worktree add --detach ${path} ${head}`;
-  if (worktree.branch === null) return detached;
+  const files =
+    worktree.lervoFiles === undefined
+      ? ""
+      : ` && cp -Rp ${quote(`${worktree.lervoFiles}/.`)} ${quote(`${worktree.path}/`)}`;
+  if (worktree.branch === null) return `${detached}${files}`;
   const branch = quote(`refs/heads/${worktree.branch}`);
-  return `${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}`;
+  return `${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}${files}`;
 }
 
 /** Rewrites the report under its file lock. One that cannot be read is never written over. */
@@ -186,9 +222,13 @@ export async function recordClosing(
     const stays = current(report, now, dropped);
     const last = stays.at(-1);
     const open = last?.workspaceId === closed.workspaceId ? last : null;
+    // A close that stopped after it carried Lervo's files out keeps where they went.
+    const { lervoFiles } = open?.worktrees.find((entry) => entry.path === worktree.path) ?? {};
     const worktrees = [
       ...(open?.worktrees.filter((entry) => entry.path !== worktree.path) ?? []),
-      worktree,
+      worktree.lervoFiles === undefined && lervoFiles !== undefined
+        ? { ...worktree, lervoFiles }
+        : worktree,
     ];
     const entry = {
       ...closed,
@@ -275,4 +315,41 @@ export async function acknowledgeConversationCleanup(
     acknowledgedAt: now.toISOString(),
   }));
   return written === "written" ? "acknowledged" : "unreadable";
+}
+
+/**
+ * Adds a branch about to be deleted; `dropped` gets those past their 30 days, whose refs go with
+ * them.
+ */
+export async function recordPrunedBranch(
+  path: string,
+  entry: PrunedBranch,
+  now: Date,
+): Promise<{ written: "written" | "unreadable"; dropped: PrunedBranch[] }> {
+  const dropped: PrunedBranch[] = [];
+  const cutoff = now.getTime() - REMOVED_RETENTION_MS;
+  const written = await update(path, (report) => {
+    const before = report.prunedBranches ?? [];
+    const stays = before.filter((item) => Date.parse(item.prunedAt) >= cutoff);
+    const kept = [...stays, entry].slice(-MAXIMUM_REMOVED);
+    dropped.push(...before.filter((item) => !kept.includes(item)));
+    return { ...report, prunedBranches: kept };
+  });
+  return { written, dropped };
+}
+
+/** Takes a branch back off the record, because it was not deleted. */
+export function forgetPrunedBranch(
+  path: string,
+  { repositoryRoot, branch, prunedAt }: PrunedBranch,
+): Promise<"written" | "unreadable"> {
+  return update(path, (report) => ({
+    ...report,
+    prunedBranches: (report.prunedBranches ?? []).filter(
+      (item) =>
+        item.repositoryRoot !== repositoryRoot ||
+        item.branch !== branch ||
+        item.prunedAt !== prunedAt,
+    ),
+  }));
 }

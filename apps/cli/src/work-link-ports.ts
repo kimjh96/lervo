@@ -28,7 +28,7 @@ export interface WorkLinkRoom {
   cutOff(sessions: WatchedSessions): Promise<readonly RoomDelivery[]>;
   reported(report: TurnReport): Promise<boolean>;
   due(): Promise<readonly RoomDelivery[]>;
-  /** The earliest reset time of a usage limit that holds an agent, or null. */
+  /** The earliest reset time of a usage limit that holds an agent, or wait deadline, or null. */
   nextReset(): Promise<string | null>;
   /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
   lastWorked(

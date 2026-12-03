@@ -29,6 +29,7 @@ import { useShowsTurnSummaries } from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
+import { BackedMention } from "./BackedMention";
 import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 
@@ -78,7 +79,11 @@ function RowItem(props: {
 }) {
   return (
     <NoticesOver over={props.over}>
-      <MentionJudgmentProvider judgment={props.judgment ?? null} Unsent={UnsentMention}>
+      <MentionJudgmentProvider
+        judgment={props.judgment ?? null}
+        Unsent={UnsentMention}
+        Backed={BackedMention}
+      >
         <ConversationItemView item={props.item} />
       </MentionJudgmentProvider>
     </NoticesOver>

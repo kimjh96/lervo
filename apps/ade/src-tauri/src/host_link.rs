@@ -22,6 +22,10 @@ use crate::host_program::HostProgram;
 
 const CONNECT_ATTEMPTS: u32 = 50;
 const CONNECT_INTERVAL: Duration = Duration::from_millis(100);
+/// How long the shell waits for a session host that is ending before it starts the next one. A
+/// session host ends its sessions before it lets go of its lock, which takes up to 10 seconds
+/// (core link, "What a provider started, when its session ends").
+const LONGEST_ENDING: Duration = Duration::from_secs(15);
 const OUTGOING_QUEUE: usize = 256;
 
 /// What the interface sends.
@@ -101,6 +105,9 @@ async fn connect(program: &HostProgram, layout: &Layout) -> Result<Stream, Trans
     if let Ok(stream) = socket::connect(&layout.socket).await {
         return Ok(stream);
     }
+    // One that is ending removed its socket and still holds its lock, so the session host started
+    // meanwhile would find the lock held and exit, and nothing would answer.
+    wait_while_ending(&layout.lock, LONGEST_ENDING).await;
     program.start().await?;
     for _ in 0..CONNECT_ATTEMPTS {
         tokio::time::sleep(CONNECT_INTERVAL).await;
@@ -113,6 +120,24 @@ async fn connect(program: &HostProgram, layout: &Layout) -> Result<Stream, Trans
     Err(TransportError::Closed)
 }
 
+/// Waits, at most `longest`, while a session host holds the lock at `lock`.
+async fn wait_while_ending(lock: &std::path::Path, longest: Duration) {
+    let until = tokio::time::Instant::now() + longest;
+    while held(lock) && tokio::time::Instant::now() < until {
+        tokio::time::sleep(CONNECT_INTERVAL).await;
+    }
+}
+
+/// Whether a session host holds the lock at `lock`. Taking it for a moment starts nothing: only
+/// the shell starts a session host, and not while it asks.
+fn held(lock: &std::path::Path) -> bool {
+    let Ok(file) = std::fs::OpenOptions::new().write(true).open(lock) else {
+        return false;
+    };
+    let mut lock = fd_lock::RwLock::new(file);
+    lock.try_write().is_err()
+}
+
 /// A sender the interface's commands use, replaced on each connection.
 pub fn outgoing_queue() -> (mpsc::Sender<Outgoing>, mpsc::Receiver<Outgoing>) {
     mpsc::channel(OUTGOING_QUEUE)
@@ -120,7 +145,54 @@ pub fn outgoing_queue() -> (mpsc::Sender<Outgoing>, mpsc::Receiver<Outgoing>) {
 
 #[cfg(test)]
 mod tests {
-    use super::peer_process;
+    use std::time::Duration;
+
+    use super::{held, peer_process, wait_while_ending};
+
+    #[test]
+    fn waits_for_a_session_host_that_is_ending_before_it_starts_one() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("session-host.lock");
+        assert!(!held(&path), "no session host ever ran");
+        let file = std::fs::File::create(&path)?;
+        let (locked, taken) = std::sync::mpsc::channel();
+        // It lets go of its lock once its sessions ended.
+        let releasing = std::thread::spawn(move || {
+            let mut ending = fd_lock::RwLock::new(file);
+            let guard = ending.try_write();
+            let _ = locked.send(guard.is_ok());
+            std::thread::sleep(Duration::from_millis(400));
+            drop(guard);
+        });
+        assert_eq!(taken.recv().ok(), Some(true));
+        assert!(held(&path));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?;
+        let started = std::time::Instant::now();
+        runtime.block_on(wait_while_ending(&path, Duration::from_secs(5)));
+        let waited = started.elapsed();
+        releasing.join().ok();
+        assert!(waited >= Duration::from_millis(300), "{waited:?}");
+        assert!(waited < Duration::from_secs(2), "{waited:?}");
+        assert!(!held(&path));
+        Ok(())
+    }
+
+    #[test]
+    fn waits_no_longer_than_it_may_for_a_session_host_that_never_ends() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("session-host.lock");
+        let mut ending = fd_lock::RwLock::new(std::fs::File::create(&path)?);
+        let _guard = ending.try_write()?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?;
+        let started = std::time::Instant::now();
+        runtime.block_on(wait_while_ending(&path, Duration::from_millis(300)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        Ok(())
+    }
 
     #[test]
     fn the_socket_names_the_process_at_its_other_end() -> std::io::Result<()> {

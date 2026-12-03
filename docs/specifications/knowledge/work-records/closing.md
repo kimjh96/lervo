@@ -1,9 +1,9 @@
 # Closing conversations, and where work goes
 
 Status: `planned`
-As of: 2026-12-02
+As of: 2026-12-03
 
-Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). It replaces the sweep of ADR-0695, which nothing called, and `lervo workspace done`.
+Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md), [ADR-0703](../../../decisions/coordination/work-records/0703-let-nothing-of-lervos-keep-a-finished-worktree.md)). It replaces the sweep of ADR-0695, which nothing called, and `lervo workspace done`.
 
 ## When a conversation is finished
 
@@ -23,10 +23,12 @@ Closing a conversation and removing its worktree are two things.
 | Finished, and something in a worktree may be the only copy          | Closes                  | Is left, with reason |
 | Finished, and everything is certain                                 | Closes                  | Goes                 |
 
-Only two things are certain: what Git on this host holds, and a directory the tool that made it marked as its own. Such a directory is a `node_modules` with a tracked `package.json` beside it and its installer's mark in it, or one with a valid `CACHEDIR.TAG`, with no other repository inside. A name such as `build` or `dist` says nothing. No remote is asked.
+Only two things are certain: what Git on this host holds, and a directory the tool that made it marked as its own. Such a directory is a `node_modules` with a tracked `package.json` beside it and its installer's mark in it, or one with a valid `CACHEDIR.TAG`, with no other repository inside. In a pnpm workspace, a package's `node_modules` counts as marked when the root's `node_modules` carries pnpm's mark and the lockfile pnpm keeps there, `node_modules/.pnpm/lock.yaml`, names the package as an importer. A name such as `build` or `dist` says nothing. Each package's build in this repository ends by tagging its ignored `dist/` with `CACHEDIR.TAG`, so its output is marked, also after Vite empties it. No remote is asked.
+
+Lervo's own files never keep a worktree. They are `.lervo/state/`, `.lervo/data/`, and `.claude/settings.local.json` when it holds only the claim handler a workspace start wrote. Right before the worktree goes, and after what brings it back is recorded, they move to `closed-worktrees/<workspace>/<worktree>/` beside the report, at the same paths. The restore command copies them back. When the worktree is not removed, they go back first, and it is left (`not_removed`). When even that fails, the record of the removal is taken back, and what did not go back stays under `closed-worktrees/`, where nothing deletes it. Otherwise they are deleted with the record, after 30 days, and only from under `closed-worktrees/`. Local settings with anything of the user's keep the worktree (`ignored_files`).
 
 - **Stays open:** `uncommitted_changes`, `operation_in_progress` (a rebase, merge, cherry-pick, revert, or bisect), `in_use` (a program runs in it), `waits_for_integration`, or `not_checked` when Git cannot be read.
-- **Is left:** `hidden_changes` (a file that differs although a flag of the index hides it), `reflog_only_commits` (a commit no branch holds), `worktree_refs`, `ignored_files`, `not_checked` (submodules, or a check that did not finish), or `not_removed` when Git refuses.
+- **Is left:** `hidden_changes` (a file that differs although a flag of the index hides it), `reflog_only_commits` (more than 64 commits that no branch holds), `worktree_refs`, `ignored_files`, `not_checked` (submodules, or a check that did not finish), or `not_removed` when Git refuses.
 
 A left worktree keeps its files, its branch, and its coordination records until it is gone, but it holds nobody up:
 
@@ -45,9 +47,9 @@ The core closes a conversation only for `workspace.retire` with `finished: true`
 1. It is a sub-conversation, and its records say it is finished. Otherwise `conversation_not_finished`.
 2. Every worktree of it, its members' included, is looked at before anything is removed. One that stays open stops it with `conversation_kept`.
 3. Right before each worktree goes, the records and the worktree are both looked at once more.
-4. Before it is removed, the report ([conversation cleanup](../../execution/operating-attention/report-contract.md#conversation-cleanup)) gets the command that brings it back, and a ref under `refs/lervo/closed/` holds its commit for as long, 30 days. A close that stops or is killed in between leaves what brings back every worktree that went. When that cannot be recorded, nothing is removed (`conversation_not_recorded`).
+4. Before it is removed, the report ([conversation cleanup](../../execution/operating-attention/report-contract.md#conversation-cleanup)) gets the command that brings it back, and a ref under `refs/lervo/closed/` holds its commit for as long, 30 days. A ref beside it, `…-reflog-<n>`, holds each commit that only the worktree's reflog reaches and no branch or remote holds. Lervo's own files are carried out after that. A close that stops or is killed in between leaves what brings back every worktree that went. When that cannot be recorded, nothing is removed (`conversation_not_recorded`).
 
-Whatever keeps a conversation open, or a worktree, is in the owner's list with its reason. It leaves the list when the conversation closes or has work again, or when the left worktree is gone. A conversation that was kept open is noted anew, and tried again, when a record of the project changes and what kept it is gone. Nothing looks by the clock.
+Whatever keeps a conversation open, or a worktree, is in the owner's list with its reason. It leaves the list when the conversation closes or has work again, or when the left worktree is gone. A conversation that was kept open is noted anew, and tried again, when a record of the project changes and what kept it is gone. A conversation that closed while worktrees of it were left is closed again once each time the resident core (`lervo application serve`) starts, when every worktree it left would go now, by the same rules; one that would still stay keeps it as it is. A close again also carries out a package's untagged `dist/`, whenever it was built (beside a tracked `package.json`, with no other repository in it) when the default branch or its upstream holds the worktree's commit; it is kept and brought back like Lervo's own files. A close again that is refused, such as while a program runs in the folder, changes nothing of the list, so the conversation stays listed as closed and is tried again at the next start. Nothing looks by the clock.
 
 ## Where work goes
 

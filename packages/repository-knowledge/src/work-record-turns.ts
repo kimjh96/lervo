@@ -1,18 +1,16 @@
 import {
-  childrenOf,
   OWNER,
-  partiesAbove,
-  partyGone,
   partyKey,
   sameParty,
-  waitingFor,
   type WorkAgent,
   type WorkLedger,
   type WorkParty,
 } from "./work-record.js";
+import { childrenOf, waitingFor, partyGone, partiesAbove } from "./work-record-links.js";
 import { openReviews, shownResults } from "./work-record-shown.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
+import { waitAtTurnEnd } from "./work-record-waits.js";
 
 /** ADR-0700: what the owner's message, a turn's end, and a party that is gone do to records. */
 export type WorkTurnEnding =
@@ -33,6 +31,10 @@ export interface WorkTurnEnd {
   readonly changedFiles: boolean;
   /** What the merge commits of the results it was shown landed, as Git says. */
   readonly landed?: WorkLanded;
+  /** When the turn started, when that is known; a wait declared after it does not hold for it. */
+  readonly startedAt?: string | null;
+  /** The end is judged now because what the turn left running in the background has ended. */
+  readonly watchEnded?: boolean;
 }
 
 /**
@@ -262,6 +264,13 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
   // Something came in while the turn ran, and its call is still to be delivered.
   if (record.callRevision > (draft.ledger.called.get(record.itemId) ?? 0))
     return draft.move(end.itemId);
+  const waited = waitAtTurnEnd(draft, record.itemId, {
+    agent: end.agent,
+    normal,
+    startedAt: end.startedAt ?? null,
+    watchEnded: end.watchEnded === true,
+  });
+  if (waited) return draft.move(end.itemId);
   if (!record.again && (byWorker || !normal))
     draft.change(record.itemId, "again", { again: !brought }, true);
   else moveUp(draft, record, end.agent);
@@ -279,8 +288,9 @@ export function retireParty(
     type: "plan.work.held",
     payload: { agentId, workspaceId, reason: "gone", until: null },
   });
-  // A party that is gone has no next turn to be told in.
-  if (ledger.unbacked.has(partyKey(input.party)))
+  // A party that is gone has no next turn to be told in, and no turn to end.
+  const key = partyKey(input.party);
+  if (ledger.unbacked.has(key) || ledger.reached.has(key))
     draft.add({
       type: "plan.work.unbacked",
       payload: { agentId, workspaceId, named: [], itemId: null, providerSessionDigest: null },

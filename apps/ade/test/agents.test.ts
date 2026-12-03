@@ -17,7 +17,7 @@ import {
   teamAgents,
 } from "../src/features/agents/model/decisions";
 import { useAgentStore } from "../src/features/agents/model/store";
-import { workspaceStatus } from "../src/features/workspaces/model";
+import { turnsRunning, workspaceStatus } from "../src/features/workspaces/model";
 import { type ApplicationCommands, RequestFailure } from "../src/ports";
 
 const agent = (displayName: string, origin: "team" | "lervo"): AgentSummary => ({
@@ -171,6 +171,12 @@ describe("the sidebar's agents", () => {
     expect(agentActivity(ciel.agentId, [room], { s3: "idle", s4: "working" })).toBeNull();
     expect(workspaceStatus(room, { s3: "idle", s4: "working" })).toBe("working");
     expect(workspaceStatus(room, { s3: "working", s4: "needs_user" })).toBe("needsYou");
+    // A restart of the session host stops the turns of the listed sessions only, one waiting for
+    // the owner's answer included; a status the list no longer names counts nothing (Orin, #1027).
+    const statuses = { s3: "working", s4: "needs_user", gone: "working" } as const;
+    expect(turnsRunning([room], statuses)).toBe(2);
+    expect(turnsRunning([room], { s3: "idle", s4: "ended", gone: "working" })).toBe(0);
+    expect(turnsRunning([], statuses)).toBe(0);
   });
 });
 
@@ -188,6 +194,13 @@ describe("mentions in a conversation's text", () => {
       " and mail ops@Arin.dev",
     ]);
     expect(mentionParts("no mention here", team)).toEqual(["no mention here"]);
+    // A Korean particle written onto the name ends it, as in the core (pli_43a481c4).
+    expect(mentionParts("@Arin의 결과를 @Arin-92AE에게", team)).toEqual([
+      { agentId: "agt_arin", name: "@Arin" },
+      "의 결과를 ",
+      { agentId: "agt_writer", name: "@Arin-92AE" },
+      "에게",
+    ]);
   });
 });
 

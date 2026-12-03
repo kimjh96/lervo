@@ -13,7 +13,7 @@
     }
   },
   "scripts": {
-    "build": "tsc --project tsconfig.json && node scripts/write-protocol-document.mjs"
+    "build": "tsc --project tsconfig.json && node scripts/write-protocol-document.mjs && node ../../scripts/distribution/mark-build-output.mjs ."
   },
   "dependencies": {
     "json-schema-to-ts": "3.1.1"

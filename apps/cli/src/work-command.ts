@@ -18,6 +18,7 @@ import {
   type WorkMove,
   type WorkParty,
   type WorkRecord,
+  waitForChecks,
 } from "@lervo/repository-knowledge";
 import {
   earlierResultCommits,
@@ -37,6 +38,7 @@ import {
   lineOf,
   parseWorkArguments,
   verdictOf,
+  waitOf,
   WORKSPACE_ID,
   workUsage,
   WorkUsageError,
@@ -259,12 +261,27 @@ const drop: Action = async (context) => {
     });
 };
 
+/** The worker waits on its own pull request's checks, so its turn may end while a watch runs. */
+const wait: Action = async (context, ledger) => {
+  const itemId = itemOf(context, ledger);
+  const { pullRequest, minutes } = waitOf(context.values);
+  return (latest) =>
+    waitForChecks(latest, {
+      itemId,
+      by: context.caller.agent,
+      pullRequest,
+      minutes,
+      now: context.now.toISOString(),
+    });
+};
+
 const ACTIONS: Readonly<Record<WorkAction, Action>> = {
   assign,
   done,
   ask,
   return: giveBack,
   drop,
+  wait,
 };
 
 async function change(context: Context, action: WorkAction): Promise<WorkMove> {
@@ -292,6 +309,7 @@ const SAID: Readonly<Record<WorkAction, string>> = {
   ask: "Asked about",
   return: "Gave back",
   drop: "Dropped",
+  wait: "Waiting on the checks for",
 };
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
@@ -335,9 +353,16 @@ export async function runWorkCommand(
         });
       const ledger = readWorkLedger(storage);
       const record = ledger.records.get(move.itemId)!;
+      // A requester's `done` accepts the worker's result; the worker's own `done` wrote its memory.
+      const accepted =
+        action === "done" &&
+        record.worker.kind === "agent" &&
+        record.worker.agentId !== caller.agent.agentId;
       // ADR-0701: the memory a result or a verdict makes, written once, with the change.
       const memory =
-        action === "done" && move.events.length > 0 ? workDoneMemory(ledger, move.itemId) : null;
+        action === "done" && !accepted && move.events.length > 0
+          ? workDoneMemory(ledger, move.itemId)
+          : null;
       if (memory !== null)
         await rememberWork({
           storage,
@@ -355,7 +380,7 @@ export async function runWorkCommand(
           ? `${JSON.stringify({ schemaVersion: 1, action, changed: move.events.length > 0, record }, null, 2)}\n`
           : move.events.length === 0
             ? `${record.itemId} "${record.title}" is already open; no second one was made.\n`
-            : `${SAID[action as WorkAction]} ${record.itemId} "${record.title}".\n`,
+            : `${accepted ? "Accepted the result of" : SAID[action as WorkAction]} ${record.itemId} "${record.title}".\n`,
       );
       return 0;
     } finally {

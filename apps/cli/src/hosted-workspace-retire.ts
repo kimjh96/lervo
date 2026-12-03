@@ -37,7 +37,7 @@ async function leftOrIdle(
 }
 
 /** Branches Lervo creates for hosted workspaces; retiring never deletes any other branch. */
-const HOSTED_BRANCH = /^lervo\/[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{6}$/u;
+export const HOSTED_BRANCH = /^lervo\/[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{6}$/u;
 
 /** What retiring reads and changes, so tests can run it without Git or a process table. */
 export interface WorkspaceRetireEffects {
@@ -79,6 +79,12 @@ export interface WorkspaceRetireOptions {
    * and once more right before each worktree is removed (ADR-0700).
    */
   finished?: boolean;
+  /**
+   * The conversation closed already, and only worktrees it left are tried again (ADR-0703). A
+   * refusal then changes nothing of the report, so the conversation stays listed as closed and is
+   * tried again at the next start.
+   */
+  again?: boolean;
   /** How long to wait for processes to leave the worktree; tests shorten it. */
   leaveWaitMs?: number;
 }
@@ -99,10 +105,16 @@ async function worktreeOf(
 interface Closing {
   readonly launch: HostedLaunchRecord;
   readonly title: string;
+  /** A close again of what an earlier close left, which also carries out old build output. */
+  readonly again: boolean;
 }
 
 /** Refuses to close a conversation whose worktree still holds work that goes on. */
-function assertNotOpen({ launch }: Closing, worktree: string, state: WorktreeState): void {
+function assertNotOpen(
+  { launch }: Closing,
+  worktree: string,
+  state: WorktreeState,
+): asserts state is Exclude<WorktreeState, { kind: "open" }> {
   if (state.kind !== "open") return;
   throw new CommandFailure(
     "conversation_kept",
@@ -141,7 +153,8 @@ async function assertClosable(
     const worktree = own === null ? null : await worktreeOf(effects, root, own);
     if (worktree === null) continue;
     await assertLeft(effects, worktree, workspaceId, waitMs);
-    assertNotOpen(closing, worktree, await effects.closing.state(worktree));
+    const check = { buildOutput: closing.again };
+    assertNotOpen(closing, worktree, await effects.closing.state(worktree, check));
   }
 }
 
@@ -180,14 +193,15 @@ async function closeConversation(
 ): Promise<WorkspaceRetireResult> {
   const { launch, root } = await locate(workspaceId, effects);
   const own = await worktreeOf(effects, root, launch);
-  const closing = { launch, title: await effects.closing.title(launch, own) };
+  const title = await effects.closing.title(launch, own);
+  const closing = { launch, title, again: options.again === true };
   try {
     await assertClosable(effects, root, closing, options.leaveWaitMs ?? LEAVE_WAIT_MS);
     // What the owner may discard is never discarded here.
     const kept = { ...options, discardChanges: false };
     return await removeWorkspace(workspaceId, effects, kept, closing);
   } catch (error) {
-    await explain(effects, closing, own, error).catch(() => undefined);
+    if (options.again !== true) await explain(effects, closing, own, error).catch(() => undefined);
     throw error;
   }
 }
@@ -218,13 +232,20 @@ async function removeOrLeave(
   // Work or a file may have come in since the first look.
   await effects.closing.assertFinished(root, launch);
   const endHolds = await effects.conversation.holds(root, workspaceId);
-  const state = await effects.closing.state(worktree);
+  const state = await effects.closing.state(worktree, { buildOutput: closing.again });
   assertNotOpen(closing, worktree, state);
   if (state.kind === "leave") {
     if (NOTHING_UNCOMMITTED.has(state.reason)) await endHolds();
     return leave(state.reason);
   }
-  const recorded = await effects.closing.closing(launch, { root, title, worktree });
+  let recorded: { undo(): Promise<void> };
+  try {
+    const { carry, commits } = state;
+    recorded = await effects.closing.closing(launch, { root, title, worktree, carry, commits });
+  } catch (error) {
+    if (errorCode(error) === "lervo_files_not_carried") return leave("not_removed");
+    throw error;
+  }
   try {
     await effects.removeWorktree(root, worktree, false);
     return "removed";

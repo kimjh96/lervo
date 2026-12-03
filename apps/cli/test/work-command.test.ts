@@ -15,6 +15,7 @@ import {
   sha256,
   type WorkAgent,
   type WorkRecord,
+  MAXIMUM_WAITS,
 } from "@lervo/repository-knowledge";
 import {
   capturePlanItem,
@@ -722,6 +723,38 @@ describe("lervo work (ADR-0700)", () => {
     expect(await list(at.orin)).toBe(
       `Waiting:\n- ${record.itemId} "Write the parser": with ${at.juno}\n`,
     );
+  });
+
+  it("records a worker's wait on its pull request's checks, and lists it (pli_7a000996)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const list = async () => {
+      const session = io(at.root);
+      expect(await runWorkCommand(["list"], session.value, caller(at.orin))).toBe(0);
+      return session.stdout.join("");
+    };
+    expect(await at.run(at.juno, "wait", record.itemId, "--pr", "12")).toMatchObject({
+      code: 1,
+      error: { code: "work_not_yours" },
+    });
+    for (const bad of [["--pr", "0"], ["--pr", "12", "--minutes", "61"], []]) {
+      const refused = io(at.root);
+      expect(await runWorkCommand(["wait", ...bad], refused.value, caller(at.orin))).toBe(1);
+      expect(refused.stderr.join("")).toMatch(
+        /--pr is a whole number|--minutes is a whole number/u,
+      );
+    }
+    const waited = await at.run(at.orin, "wait", "--pr", "12", "--minutes", "20");
+    expect(waited, waited.text).toMatchObject({ code: 0, changed: true });
+    expect(await list()).toBe(
+      `Waiting:\n- ${record.itemId} "Write the parser": waiting for PR #12 checks\n`,
+    );
+    for (let n = 1; n < MAXIMUM_WAITS; n += 1)
+      expect((await at.run(at.orin, "wait", "--pr", "13")).code).toBe(0);
+    expect(await at.run(at.orin, "wait", "--pr", "13")).toMatchObject({
+      code: 1,
+      error: { code: "work_waits_spent" },
+    });
   });
 
   it("is only for a session Lervo started for the agent, and only once the records are on", async () => {

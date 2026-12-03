@@ -36,14 +36,12 @@ pub(crate) use first_input::FirstInput;
 pub(crate) use first_turn::Outcome;
 pub(crate) use prepare::{IndexPlace, StartError, prepare};
 
-use ending::ask_to_end;
+use ending::{EXIT_GRACE, Ending, Known};
 use first_turn::FirstTurn;
 use owner_message::HeldMessage;
 
 /// How long the end of a provider that was ended waits for the core, which may be why.
 const LONGEST_CLOSE: Duration = Duration::from_millis(200);
-/// How long a provider may run after closing its output before the session host stops it.
-const EXIT_GRACE: Duration = Duration::from_secs(5);
 /// How long a session no one shows and no work holds keeps its provider running (Lervo ADE
 /// sessions, "Idle sessions"). Each provider process holds about 150 MB; reopening the
 /// conversation resumes the session, and a mention joins the agent again.
@@ -83,6 +81,8 @@ struct Native<D> {
     outage: Outage,
     /// Whether the run's provider finished a turn yet, which tells a start failure.
     first_turn: FirstTurn,
+    /// What the provider started, as it was when its last turn finished.
+    known: Known,
 }
 
 impl<D: StreamDecoder> Native<D> {
@@ -91,10 +91,10 @@ impl<D: StreamDecoder> Native<D> {
         self.send_first_input(&mut process).await;
         let mut stopped = false;
         let mut listening = true;
-        // Armed once the provider is asked to end; a provider still running then is killed.
+        // Armed once the provider is asked to end; it and what it started are killed then.
         let kill = tokio::time::sleep(Duration::ZERO);
         tokio::pin!(kill);
-        let mut kill_armed = false;
+        let mut ending = Ending::default();
         // Armed while the session rests: unattended, between turns, asking nothing, owed nothing.
         let idle = tokio::time::sleep(IDLE_STOP);
         tokio::pin!(idle);
@@ -151,7 +151,7 @@ impl<D: StreamDecoder> Native<D> {
                 command = commands.recv(), if listening => match command {
                     Some(Command::Stop) => {
                         stopped = true;
-                        ask_to_end(&mut process, kill.as_mut(), &mut kill_armed).await;
+                        ending.ask(&mut process, kill.as_mut()).await;
                     }
                     Some(Command::Send { request, text, images, message_id, reply }) => {
                         if text.is_empty() && images.is_empty() {
@@ -186,12 +186,13 @@ impl<D: StreamDecoder> Native<D> {
                     Some(command) => self.command(command),
                     None => {
                         listening = false;
-                        ask_to_end(&mut process, kill.as_mut(), &mut kill_armed).await;
+                        ending.ask(&mut process, kill.as_mut()).await;
                     }
                 },
-                () = &mut kill, if kill_armed => {
-                    kill_armed = false;
-                    let _ = process.kill().await;
+                // Not its output either: what it started and the session host spares may hold it.
+                () = &mut kill, if ending.armed => {
+                    ending.kill(&mut process).await;
+                    break;
                 }
                 () = &mut unheld, if held_until.is_some() => {}
                 () = &mut idle, if idle_armed => {
@@ -199,10 +200,12 @@ impl<D: StreamDecoder> Native<D> {
                     stopped = true;
                     idled = true;
                     idle_armed = false;
-                    ask_to_end(&mut process, kill.as_mut(), &mut kill_armed).await;
+                    ending.ask(&mut process, kill.as_mut()).await;
                 }
             }
         }
+        // A turn the provider ran when it ended may have started what nothing ties to it any more.
+        let mid_turn = self.in_turn;
         self.apply(vec![Decoded::Conversation(Input::Finish)]);
         let forced = self.show_forced().await;
         stopped |= forced;
@@ -214,6 +217,10 @@ impl<D: StreamDecoder> Native<D> {
         self.drop_waiting();
         self.drop_held();
         process.close_input().await;
+        if !forced {
+            let ended = ending.finish(&mut process, &self.known, mid_turn).await;
+            self.show_left(ended);
+        }
         let exit = match tokio::time::timeout(EXIT_GRACE, process.wait()).await {
             Ok(exit) => exit,
             Err(_) => {
@@ -316,6 +323,8 @@ impl<D: StreamDecoder> Native<D> {
                         SessionEvent::TurnFinished => {
                             self.set_turn(false);
                             self.outage.over();
+                            // Work it keeps across turns is known before its tie may be lost.
+                            self.known.remember();
                         }
                         _ => {}
                     }

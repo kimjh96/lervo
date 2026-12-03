@@ -5,6 +5,7 @@ import { useIntl } from "react-intl";
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
 import { type HostFeature, useHostKnows } from "../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
+import { backedWorkReader } from "../model/backed-work";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
 import { laneOf } from "../model/questions";
@@ -16,6 +17,7 @@ import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
 import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
+import { BackedWorkProvider } from "./mention-judgment";
 import { useRoom } from "./room";
 
 /** How far before the send a reply's item may be stamped, by the core's clock. */
@@ -130,6 +132,13 @@ export function WorkspaceConversation(props: {
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a
   // session host that knows `session.answer`. A joined agent's question goes to its own session.
   const answers = useBothKnow("answers", "decoder.questions");
+  // Only a core that advertises `work.read`, through a session host whose contract knows its
+  // result, opens a backed name's work.
+  const readsWork = useBothKnow("workRead", "work.read");
+  const backedRead = useMemo(
+    () => (workspaceId === null || !readsWork ? null : backedWorkReader(commands, workspaceId)),
+    [commands, workspaceId, readsWork],
+  );
   const answer = useMemo(
     () =>
       sessionId === null || !answers
@@ -145,28 +154,30 @@ export function WorkspaceConversation(props: {
     [host, sessionId, answers],
   );
   return (
-    <ConversationPane
-      source={source}
-      line={line}
-      background={people.background}
-      paused={room.pause}
-      draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
-      waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
-      onStop={working && !starting && !stopping && stops ? stop : undefined}
-      continues={firstMessage !== undefined}
-      summarize={summarize}
-      onSend={send}
-      onCheck={check}
-      acceptsImages={takesImages}
-      readsMessages={readsMessages}
-      mentionables={room.mentionables}
-      onAnswer={answer}
-      queuedSince={queuedSince}
-      notice={
-        /* motion: Lervo notices in the conversation */
-        startNotices({ baseNotice, hireFailure, coordinationFailure })
-      }
-    />
+    <BackedWorkProvider value={backedRead}>
+      <ConversationPane
+        source={source}
+        line={line}
+        background={people.background}
+        paused={room.pause}
+        draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
+        waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
+        onStop={working && !starting && !stopping && stops ? stop : undefined}
+        continues={firstMessage !== undefined}
+        summarize={summarize}
+        onSend={send}
+        onCheck={check}
+        acceptsImages={takesImages}
+        readsMessages={readsMessages}
+        mentionables={room.mentionables}
+        onAnswer={answer}
+        queuedSince={queuedSince}
+        notice={
+          /* motion: Lervo notices in the conversation */
+          startNotices({ baseNotice, hireFailure, coordinationFailure })
+        }
+      />
+    </BackedWorkProvider>
   );
 }
 

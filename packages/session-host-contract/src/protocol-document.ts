@@ -34,6 +34,7 @@ import {
   roomSessionSchema,
 } from "./application-room-results.js";
 import { turnSummaryResultSchema, turnSummarySchema } from "./application-turn-results.js";
+import { workReadResultSchema } from "./application-work-results.js";
 import {
   providerCapabilitiesSchema,
   providerListResultSchema,
@@ -153,6 +154,7 @@ const coreLinkDefinitions: readonly (readonly [string, object])[] = [
     roomJoinResultSchema,
     roomAnswersResultSchema,
     roomRouteResultSchema,
+    workReadResultSchema,
   ].map((schema) => [schema.title, schema] as const),
   ...[
     ...coreLinkRequestSchemas,

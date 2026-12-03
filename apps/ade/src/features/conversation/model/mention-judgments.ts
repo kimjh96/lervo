@@ -1,5 +1,5 @@
 // Which @Name mentions in an agent's message a work record backs (Lervo ADE rooms, "The ADE";
-// work records, "A name that shows a hand-over").
+// work record names, "A name that shows a hand-over").
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 import { laneOf } from "./questions";
@@ -13,6 +13,8 @@ export interface MentionJudgment {
   readonly sender: string | null;
   /** The work record each backed agent's name opens, by agent ID. */
   readonly backed: ReadonlyMap<string, string>;
+  /** When the core judged the names: the time of its `work_mentions` line. */
+  readonly atMs: number;
   /**
    * Whether the names the line leaves out are unbacked. A full line may have left some out
    * unjudged, so they stay plain pills.
@@ -67,6 +69,7 @@ export function mentionJudgments(
       judgments.set(message, {
         sender: senderOf(message),
         backed,
+        atMs: item.createdAtMs,
         judged: backed.size < MENTIONS_CARRIED,
       });
     }

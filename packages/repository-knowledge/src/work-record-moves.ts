@@ -13,22 +13,24 @@ import {
   type WorkMove,
 } from "./work-record-draft.js";
 import {
-  childrenOf,
-  inParties,
   OWNER,
-  partiesAbove,
-  partyGone,
   sameAgent,
   sameParty,
-  waitingFor,
-  withAncestors,
-  workEnded,
   type WorkAgent,
   type WorkLedger,
   type WorkParty,
   type WorkRecord,
   type WorkResult,
 } from "./work-record.js";
+import {
+  workEnded,
+  childrenOf,
+  waitingFor,
+  withAncestors,
+  partyGone,
+  inParties,
+  partiesAbove,
+} from "./work-record-links.js";
 
 /** ADR-0700: what an agent does to a record with `lervo work`, decided from one copy of the ledger. */
 /** The agents no new work under `record` may be given to: everyone who asked for what is above. */
@@ -193,6 +195,43 @@ export function handWork(
   return draft.move(record.itemId);
 }
 
+/** A result its requester holds, which that requester may accept. */
+function heldResult(record: WorkRecord, by: WorkAgent): boolean {
+  return (
+    record.result !== null &&
+    !sameParty(record.worker, by) &&
+    sameParty(record.requester, by) &&
+    sameParty(record.with, by)
+  );
+}
+
+/**
+ * The requester accepts the result it holds now, as the end of its turn would: `lervo work done`
+ * on it. Without this a requester could only leave it, and one that ran `done` and then `return`
+ * sent back a result it meant to take. Reviews must approve the commit first, as at a turn's end.
+ */
+function acceptResult(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  input: {
+    readonly by: WorkAgent;
+    readonly turnItemId: string | null;
+    readonly result: WorkResult;
+    readonly landed?: WorkLanded;
+  },
+): WorkMove {
+  // Taking says nothing more: a `--problem` meant to send it back, or a commit, is refused rather
+  // than read as acceptance; `lervo work return` sends a result back.
+  if (input.result.verdict !== null || input.result.commit !== null)
+    return refuseWork("work_take_has_no_verdict", record.itemId);
+  const reviews = unapprovedBy(ledger, record, record.result!.commit, input.landed);
+  if (reviews.length > 0) return refuseWork("work_not_approved", record.itemId, reviews);
+  const draft = new WorkDraft(ledger, input.by);
+  const closed = draft.change(record.itemId, "closed", { state: "done" });
+  callWaiting(draft, closed, { itemId: input.turnItemId, agent: input.by });
+  return draft.move(record.itemId);
+}
+
 export function finishWork(
   ledger: WorkLedger,
   input: {
@@ -208,6 +247,7 @@ export function finishWork(
   const record = openWork(ledger, input.itemId);
   if (refused(record)) return record;
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
+  if (heldResult(record, input.by)) return acceptResult(ledger, record, input);
   if (!sameParty(record.worker, input.by) || !sameParty(record.with, input.by))
     return refuseWork("work_not_yours", record.itemId);
   // A review says nothing by ending: only its verdict does.

@@ -3,14 +3,11 @@ import { createPortal } from "react-dom";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { motion } from "../../../design/generated/motion";
-import { sizes } from "../../../design/generated/sizes";
 import { useDismiss } from "../../../ui/dismiss";
+import { usePopoverPlace } from "../../../ui/popover-place";
 import { Presence } from "../../../ui/Presence";
 import { useAgentStore } from "../../agents";
 import styles from "./UnsentMention.module.css";
-
-/** How far below the name its popover hangs (`space.6`). */
-const GAP = sizes.space["6"];
 
 /**
  * A team agent's @Name in an agent's message that no work record backs, so the name called nobody
@@ -31,9 +28,9 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
   const popover = useRef<HTMLDivElement>(null);
   const why = useId();
   const [open, setOpen] = useState(false);
-  // Where the popover hangs. It stays after closing, so the popover fades out where it was; the
-  // portal comes with the first opening, so a pill that never opens leaves nothing in the body.
-  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  // Where the popover hangs, kept inside the window. It stays after closing, so the popover fades
+  // out where it was; the portal comes with the first opening.
+  const { hang, at, place } = usePopoverPlace(open, popover);
   const resting = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settle = () => {
     if (resting.current !== null) clearTimeout(resting.current);
@@ -42,9 +39,8 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
   useEffect(() => settle, []);
   const show = () => {
     settle();
-    const box = pill.current?.getBoundingClientRect();
-    if (box === undefined) return;
-    setAt({ top: box.bottom + GAP, left: box.left });
+    if (pill.current === null) return;
+    hang(pill.current);
     setOpen(true);
   };
   const hide = () => {
@@ -92,7 +88,11 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
       {at === null
         ? null
         : createPortal(
-            <div className={styles.place} style={{ top: at.top, left: at.left } as CSSProperties}>
+            <div
+              ref={place}
+              className={styles.place}
+              style={{ top: at.top, left: at.left } as CSSProperties}
+            >
               <Presence arrival="rise">
                 {open ? (
                   <div

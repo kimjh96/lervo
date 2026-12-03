@@ -21,6 +21,8 @@ import { turnCheckWaitsPath } from "./turn-check-waits.js";
 import { recordHostedSessionExit } from "./hosted-session-exit.js";
 import { retireHostedWorkspace } from "./hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.js";
+import { hostLeftWorktreeRetry, retryLeftWorktrees } from "./left-worktree-retry.js";
+import { pruneHostMergedBranches } from "./merged-branch-prune.js";
 import { withLervoCall } from "./lervo-command-detail.js";
 import { summarizeWorkspaceTurns } from "./turn-summary-service.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
@@ -28,6 +30,7 @@ import { restoreRetiredWorkspace } from "./workspace-restore.js";
 import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
 import { loadRoomContext } from "./room-context.js";
 import { roomAnswers } from "./room-answers.js";
+import { readWork } from "./work-read.js";
 import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
 import { residentWorkLink } from "./work-link-resident.js";
 
@@ -73,6 +76,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   loadRoomContext,
   routeRoom: routeRoomTurn,
   roomAnswers,
+  readWork,
   openWorkspace: (workspaceId, mode) => openWorkspace(workspaceId, mode),
   createDecoder: createHostedStreamDecoder,
   readTranscript: (workspaceId, offset, limit) => transcripts.read(workspaceId, offset, limit),
@@ -122,6 +126,31 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   const server = new CoreLinkServer(handlers, (line) => {
     process.stdout.write(`${line}\n`);
   });
+  // Once per start, what earlier closes left is closed again by the same rules (ADR-0703).
+  const close = (workspaceId: string) =>
+    retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), {
+      finished: true,
+      again: true,
+    });
+  // Then Lervo's branches whose work landed go, with what brings each back.
+  const cleanup = retryLeftWorktrees(hostLeftWorktreeRetry(close))
+    .then(
+      ({ closedAgain, refused }) => {
+        if (closedAgain.length + refused.length > 0)
+          process.stderr.write(
+            `left_worktrees_retried closed=${closedAgain.length} refused=${refused.length}\n`,
+          );
+      },
+      () => process.stderr.write("left_worktrees_retry_failed\n"),
+    )
+    .then(() => pruneHostMergedBranches())
+    .then(
+      (pruned) => {
+        if (pruned.length > 0) process.stderr.write(`merged_branches_pruned ${pruned.length}\n`);
+      },
+      () => process.stderr.write("merged_branches_prune_failed\n"),
+    );
+  void cleanup;
   const end = await server.serve(process.stdin);
   if (server.usage.dropped > 0)
     process.stderr.write(`core_link_turn_usage_dropped ${server.usage.dropped}\n`);

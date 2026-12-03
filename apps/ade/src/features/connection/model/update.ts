@@ -28,6 +28,8 @@ const HOST_RELEASES = {
   images: "0.7.0",
   answers: "0.10.0",
   messages: "0.19.0",
+  /** `work.read` joined the core link's results in this release. */
+  workRead: "0.21.0",
 } as const;
 
 /** A request or field that only some session host releases know. */
@@ -41,14 +43,34 @@ export function hostKnows(identity: HostIdentity | null, feature: HostFeature): 
   return identity !== null && !olderVersion(identity.hostVersion, HOST_RELEASES[feature]);
 }
 
+/** The session host's own build, from its version's build metadata; null when it names none. */
+function buildOf(hostVersion: string): string | null {
+  return /\+([a-f0-9]{16})$/u.exec(hostVersion)?.[1] ?? null;
+}
+
+/**
+ * Whether the application should offer to replace the reached session host. The ADE's one version
+ * changes with every release, also one that leaves the session host as it was, so when both builds
+ * are known they decide: another build is offered, unless the session host is newer than the
+ * application, which an older application leaves alone. A session host or shell that names no
+ * build is compared by version, as before.
+ */
+export function hostChanged(identity: HostIdentity): boolean {
+  const running = buildOf(identity.hostVersion);
+  if (running !== null && identity.hostBuild !== null)
+    return (
+      running !== identity.hostBuild && !olderVersion(identity.appVersion, identity.hostVersion)
+    );
+  return olderVersion(identity.hostVersion, identity.appVersion);
+}
+
 /**
  * The update a session host with `identity` offers, when its resident core is `coreOutdated` or
- * not. An older session host is named first: restarting it also starts a current core.
+ * not. A session host of another build is named first: restarting it also starts a current core.
  */
 export function updateFor(identity: HostIdentity, coreOutdated = false): HostUpdate {
   if (!identity.replaceable) return { kind: "none" };
-  if (olderVersion(identity.hostVersion, identity.appVersion))
-    return { kind: "available", reason: "host" };
+  if (hostChanged(identity)) return { kind: "available", reason: "host" };
   return coreOutdated ? { kind: "available", reason: "core" } : { kind: "none" };
 }
 
@@ -78,7 +100,7 @@ export function coreOutdatedIn(message: HostMessage): boolean | undefined {
 }
 
 /**
- * Offers to replace a session host older than the application, or one whose resident core runs
+ * Offers to replace a session host of another build than the application's, or one whose resident core runs
  * an outdated CLI, on each connection. Nothing is replaced without the user: the session host's
  * sessions end with it, and the interface cannot tell when it has heard every running session's
  * status. The core's state belongs to one connection, so it is forgotten when the connection

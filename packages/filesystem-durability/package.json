@@ -12,6 +12,6 @@
     }
   },
   "scripts": {
-    "build": "tsc --project tsconfig.json && node scripts/build-native.mjs"
+    "build": "tsc --project tsconfig.json && node scripts/build-native.mjs && node ../../scripts/distribution/mark-build-output.mjs ."
   }
 }

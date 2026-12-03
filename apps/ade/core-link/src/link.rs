@@ -23,6 +23,11 @@ mod follow;
 
 pub use follow::Followed;
 
+/// How long a request that starts following the installed executable waits for the new process
+/// before the current one answers it. A new process that never answers, or one slow to start,
+/// then delays no request longer than this (#794).
+pub(crate) const SWAP_WAIT: Duration = Duration::from_secs(2);
+
 /// Why a request got no answer.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum LinkError {
@@ -95,7 +100,7 @@ pub struct Link {
     sinks: Arc<Sinks>,
     residents: Mutex<Residents>,
     /// Held while following the installed executable, so one swap runs at a time.
-    following: tokio::sync::Mutex<()>,
+    following: Arc<tokio::sync::Mutex<()>>,
     /// The current process's generation, 0 before the first start.
     current: AtomicU64,
     next_id: AtomicU64,
@@ -117,7 +122,7 @@ impl Link {
             codec: Arc::new(codec),
             sinks,
             residents: Mutex::new(Residents::default()),
-            following: tokio::sync::Mutex::new(()),
+            following: Arc::new(tokio::sync::Mutex::new(())),
             current: AtomicU64::new(0),
             next_id: AtomicU64::new(1),
             started: AtomicU64::new(0),
@@ -177,11 +182,11 @@ impl Link {
 
     /// Sends `request` along `route` and waits up to `deadline` for its answer, with the
     /// generation of the process that answered. With `refresh`, a `Current` request first follows
-    /// the installed executable, waiting up to `deadline` for a new process to answer. While
-    /// another caller already follows it, the request goes to the current process at once: a new
-    /// process that never answers delays only the caller that started it.
+    /// the installed executable. It waits for the new process at most [`SWAP_WAIT`]: the swap goes
+    /// on by itself up to `deadline`, and the current process answers meanwhile (#794). While
+    /// another caller already follows it, the request goes to the current process at once.
     pub async fn request(
-        &self,
+        self: &Arc<Self>,
         request: Map<String, Value>,
         deadline: Duration,
         route: Route,
@@ -189,9 +194,15 @@ impl Link {
     ) -> Result<(CoreLinkResponse, u64), LinkError> {
         if refresh
             && route == Route::Current
-            && let Ok(_following) = self.following.try_lock()
+            && let Ok(following) = Arc::clone(&self.following).try_lock_owned()
         {
-            let _ = self.swap(deadline).await;
+            let link = Arc::clone(self);
+            let swap = tokio::spawn(async move {
+                let _following = following;
+                link.swap(deadline).await
+            });
+            // A handle dropped when the wait ends leaves the swap running.
+            let _ = tokio::time::timeout(deadline.min(SWAP_WAIT), swap).await;
         }
         let process = self.route(route)?;
         let answered = self

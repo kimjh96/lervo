@@ -276,11 +276,13 @@ describe("branch-bound workstream selection", () => {
     });
   }, 60_000);
 
-  it("skips a conversation's mirror when every bound branch still exists", async () => {
+  it("skips a conversation's mirror when every bound branch is still in use", async () => {
     const root = await gitRepository();
     const repositoryWide = await start(root, "Repository program");
     const conversationWork = `wks_${"e".repeat(24)}`;
-    const head = await git(root, "rev-parse", "HEAD");
+    // Work the default branch does not hold, so no binding is free.
+    const tree = await git(root, "rev-parse", "HEAD^{tree}");
+    const head = await git(root, "commit-tree", tree, "-p", "HEAD", "-m", "unmerged");
     const names = Array.from({ length: 255 }, (_, index) => `kept-${index}`);
     for (const name of names) await git(root, "update-ref", `refs/heads/${name}`, head);
     const full = {
@@ -310,6 +312,28 @@ describe("branch-bound workstream selection", () => {
     await expect(bindCheckedOutBranch(root, `wks_${"f".repeat(24)}`, root)).rejects.toMatchObject({
       code: "knowledge_reconciliation_conflict",
     });
+  }, 60_000);
+
+  it("binds again once the full file's branches have all landed and no worktree uses them", async () => {
+    const root = await gitRepository();
+    const repositoryWide = await start(root, "Repository program");
+    const landed = `wks_${"e".repeat(24)}`;
+    const head = await git(root, "rev-parse", "HEAD");
+    const names = Array.from({ length: 255 }, (_, index) => `landed-${index}`);
+    for (const name of names) await git(root, "update-ref", `refs/heads/${name}`, head);
+    const full = {
+      schemaVersion: 1,
+      defaultBranch: "main",
+      bindings: {
+        main: repositoryWide,
+        ...Object.fromEntries(names.map((name) => [name, landed])),
+      },
+    };
+    await writeFile(resolve(root, bindingsPath), JSON.stringify(full));
+    await git(root, "switch", "-q", "-c", "next-work");
+    const next = `wks_${"f".repeat(24)}`;
+    await bindCheckedOutBranch(root, next, root);
+    expect((await bindings(root)).bindings).toEqual({ main: repositoryWide, "next-work": next });
   }, 60_000);
 
   it("loses no binding when many conversations bind and retire at once", async () => {

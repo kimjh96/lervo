@@ -8,7 +8,6 @@ import {
   ownerWrote,
   partyKey,
   shownResults,
-  turnNames,
   type WorkAgent,
   type WorkCall,
   workOf,
@@ -18,12 +17,13 @@ import {
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
-import { callMissed, cutOffTurns } from "./work-room-cut-off.js";
-import { gaveResult, turnEndMove } from "./work-room-turn-end.js";
+import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
+import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
+import { endWatchedWaits } from "./work-room-waits.js";
 import {
   callOf,
   lastWorked,
-  landedOf,
+  nextRecordTime,
   readable,
   WorkDeliveries,
   type WorkRoomPorts,
@@ -68,8 +68,10 @@ export class WorkRoom {
   private last: Promise<unknown> = Promise.resolve();
 
   private readonly deliveries: WorkDeliveries;
+  private readonly cutOffs: CutOffTurns;
 
   constructor(private readonly ports: WorkRoomPorts) {
+    this.cutOffs = new CutOffTurns(ports);
     this.deliveries = new WorkDeliveries(ports, this.messages, (sessionId) =>
       this.waitingEnds.has(sessionId),
     );
@@ -215,15 +217,25 @@ export class WorkRoom {
     ended: EndedWorkTurn,
   ): Promise<RoomDelivery[]> {
     if (ended.text !== null) this.messages.set(partyKey(partyOf(context)), ended.text);
-    // The owner's stop holds at once; a turn whose command still runs goes on by itself.
-    if (ended.background && ended.end.kind === "normal") this.waitingEnds.set(sessionId, ended);
-    else await this.judge(context, sessionId, ended);
+    // The owner's stop holds at once; a turn whose command still runs goes on by itself. Its words
+    // go out with what it called now, so its names are judged now, on the records as its end would
+    // leave them: the end may be judged after a later turn began, or be replaced by that turn's end
+    // (pli_5258517c). It is held first, so a names write that fails loses no end.
+    if (ended.background && ended.end.kind === "normal") {
+      this.waitingEnds.set(sessionId, ended);
+      await this.save(context, sessionId, ended, "names");
+    } else await this.judge(context, sessionId, ended, "whole");
     return this.dueNow();
   }
 
   /** The end is saved by now: calls that cannot be read go out with the next change. */
   private dueNow(): Promise<RoomDelivery[]> {
-    return this.deliveries.due().catch(() => []);
+    return this.dueAfterCutOffs().catch(() => []);
+  }
+
+  /** Turns cut off before are settled first; a repository still owed gives out nothing yet. */
+  private async dueAfterCutOffs(): Promise<RoomDelivery[]> {
+    return this.deliveries.due(await this.cutOffs.settle());
   }
 
   /** Nothing the session's last turn started runs any more, and no new turn began. */
@@ -236,54 +248,42 @@ export class WorkRoom {
     sessionId: string,
   ): Promise<RoomDelivery[]> {
     const ended = this.waitingEnds.get(sessionId);
+    const root = context.repositoryRoot;
+    // A later turn already runs, and its own end is judged, so the watch's end calls nobody.
+    if (this.ports.runs(sessionId) && root !== undefined)
+      await endWatchedWaits(this.ports, root, partyOf(context));
     if (ended === undefined || this.ports.runs(sessionId)) return [];
-    await this.judge(context, sessionId, ended);
+    await this.judge(context, sessionId, ended, "held");
     return this.dueNow();
+  }
+
+  /** Saves the part of a turn's end that is due ({@link TurnEndPart}). */
+  private async save(
+    context: RoomContext,
+    sessionId: string,
+    ended: EndedWorkTurn,
+    part: TurnEndPart,
+  ): Promise<void> {
+    const root = context.repositoryRoot;
+    if (root === undefined) return;
+    const turn = await this.turnOf(root, context, sessionId);
+    const at = { root, sessionId, agent: partyOf(context), team: context.team, turn };
+    await saveTurnEnd(this.ports, at, ended, part);
   }
 
   private async judge(
     context: RoomContext,
     sessionId: string,
-    { end, text }: EndedWorkTurn,
+    ended: EndedWorkTurn,
+    part: Exclude<TurnEndPart, "names">,
   ): Promise<void> {
-    const root = context.repositoryRoot;
-    const turn = root === undefined ? null : await this.turnOf(root, context, sessionId);
     // Kept until it is saved, so an end that is tried again is the same turn's.
     const over = () => {
       this.waitingEnds.delete(sessionId);
       this.turns.delete(sessionId);
     };
-    if (root === undefined) {
-      if (end.kind === "stopped") await this.stoppedNow(context);
-      return over();
-    }
-    const agent = partyOf(context);
-    const changedFiles =
-      turn !== null && (await this.ports.changedFiles(sessionId, turn.startedMs));
-    const gave =
-      turn !== null &&
-      end.kind === "normal" &&
-      text !== null &&
-      gaveResult(await this.ports.ledger(root), agent, turn.itemId);
-    const providerSessionDigest = await this.ports.sessionDigest(sessionId);
-    const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
-    const landed = await landedOf(this.ports, root, shown);
-    const saved = await this.ports.move(root, (ledger) =>
-      turnEndMove(ledger, {
-        agent,
-        turn,
-        ending: end,
-        changedFiles,
-        landed,
-        text,
-        team: context.team,
-        providerSessionDigest,
-      }),
-    );
+    await this.save(context, sessionId, ended, part);
     over();
-    const backed = saved.ok ? turnNames(saved.events) : null;
-    if (backed !== null) this.ports.mentioned(sessionId, backed);
-    if (gave) this.ports.note(root, agent, turn!.itemId, text!);
   }
 
   /** The owner pressed stop while no turn ran. */
@@ -305,11 +305,11 @@ export class WorkRoom {
     return workOf(ledger, partyOf(context)).waitingForOwner.map(ownerLine);
   }
 
-  /** The app came back and says which sessions run ({@link cutOffTurns}). */
+  /** The app came back and says which sessions run ({@link CutOffTurns}). */
   cutOff(sessions: WatchedSessions): Promise<RoomDelivery[]> {
     return this.inOrder(async () => {
-      await cutOffTurns(this.ports, sessions);
-      return this.deliveries.due();
+      this.cutOffs.owe(sessions);
+      return this.dueAfterCutOffs();
     });
   }
 
@@ -379,20 +379,13 @@ export class WorkRoom {
     });
   }
 
-  /** The earliest reset time of a usage limit that holds an agent and is still to come. */
+  /** The next time records move by themselves ({@link nextRecordTime}). */
   nextReset(): Promise<string | null> {
-    return this.inOrder(async () => {
-      const resets: string[] = [];
-      for await (const [, { holds }] of readable(this.ports))
-        for (const { reason, until } of holds.values())
-          if (reason === "limited" && until !== null && until > this.ports.now())
-            resets.push(until);
-      return resets.toSorted()[0] ?? null;
-    });
+    return this.inOrder(() => nextRecordTime(this.ports));
   }
 
   /** Every call that may go out now, one for each agent's conversation. */
   due(): Promise<RoomDelivery[]> {
-    return this.inOrder(() => this.deliveries.due());
+    return this.inOrder(() => this.dueAfterCutOffs());
   }
 }

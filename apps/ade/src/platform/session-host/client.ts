@@ -182,8 +182,13 @@ export class SessionHostClient implements SessionHost, HostReplacement {
       return;
     }
     if (message.kind === "host.identified") {
-      const { hostVersion, appVersion, replaceable } = message;
-      this.hostIdentity = { hostVersion, appVersion, replaceable };
+      const { hostVersion, appVersion, hostBuild, replaceable } = message;
+      this.hostIdentity = {
+        hostVersion,
+        appVersion,
+        hostBuild: hostBuild === undefined || hostBuild === "" ? null : hostBuild,
+        replaceable,
+      };
       for (const listener of this.identityListeners) listener(this.hostIdentity);
       return;
     }
