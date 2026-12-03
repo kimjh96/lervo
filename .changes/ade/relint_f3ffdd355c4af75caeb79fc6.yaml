@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f3ffdd355c4af75caeb79fc6"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Give every scrolling list one fade length, size.scrollEdge at 24 px, and reject any other fade length in the design value check."

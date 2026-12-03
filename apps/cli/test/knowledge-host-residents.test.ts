@@ -33,7 +33,8 @@ afterEach(async () => {
   vi.clearAllMocks();
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
-    await rm(f.directory, { recursive: true, force: true });
+    // A resident the test stopped can still finish a write as the directory goes.
+    await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -245,7 +246,9 @@ it(
   "repairs missing and invalid host pointers each cycle without owner action",
   { timeout: 30_000 },
   async () => {
-    const { state } = await delegatedHost();
+    const { delegated, state } = await delegatedHost();
+    // Its own storage, not whatever an earlier test left on the port: a scan opens it.
+    ports.open.mockResolvedValue({ ...delegated.storage, close: async () => undefined });
     const store = resolve(state, "terminal-hooks");
     const { ensureHostTerminalRuntime } = await vi.importActual<
       typeof import("../src/terminal-runtime.js")

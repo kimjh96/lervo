@@ -30,7 +30,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { runPlanCommand } from "../src/plan-command.js";
-import { callerOfWork } from "../src/work-caller.js";
+import { branchRefs, callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { ownWorkText } from "../src/work-command-text.js";
 import { ownWork } from "../src/work-own-records.js";
@@ -38,6 +38,7 @@ import {
   caller,
   CONVERSATION,
   io,
+  launchSession,
   repository,
   sessionOf,
   useSessionFixture,
@@ -374,6 +375,28 @@ describe("lervo work (ADR-0700)", () => {
     });
   });
 
+  it("takes a merge that is on the remote's main though local main lags behind (pli_5bec6f94)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    await at.committed("base");
+    const merged = await at.committed("merged on the remote");
+    // The remote's main holds the merge; this checkout's main is one behind it.
+    await at.git("update-ref", "refs/remotes/origin/main", merged);
+    await at.git("reset", "-q", "--hard", "HEAD~1");
+    expect(
+      await at.run(at.orin, "done", "--commit", merged, "--branch", "elsewhere"),
+    ).toMatchObject({
+      code: 1,
+      error: { code: "work_branch_without_commit" },
+    });
+    expect(await at.run(at.orin, "done", "--commit", merged, "--branch", "main")).toMatchObject({
+      code: 0,
+      record: { itemId: record.itemId, result: { commit: merged, branch: "main" } },
+    });
+    // A remote branch named in full is read as the remote's copy.
+    expect(branchRefs("origin/main")).toContain("refs/remotes/origin/main");
+  });
+
   it("ties an approval to the commit the reviewer names", async () => {
     const at = await setup();
     await at.owner(at.juno);
@@ -579,6 +602,55 @@ describe("lervo work (ADR-0700)", () => {
         code: 0,
         record: { with: named ? party(at.orin) : { kind: "owner" } },
       });
+    });
+  });
+
+  it("keeps two rounds of a review's problem and fix between reviewer and reviewee (pli_32684804)", async () => {
+    await inWorktree(async (at, { commit }) => {
+      const hired = io(at.root);
+      await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value);
+      const reviewer = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+      // The reviewer works in a worktree of its own, where the reviewee's fixes are not (#1029).
+      await launchSession(reviewer, "claude", "lervo/reviewer-fixture");
+      await at.owner(at.juno);
+      const own = await at.run(
+        at.juno,
+        "assign",
+        "--to",
+        at.juno,
+        "--title",
+        "Write it",
+        "--done-when",
+        "It is written",
+      );
+      const review = await at.run(
+        at.juno,
+        "assign",
+        "--to",
+        reviewer,
+        "--title",
+        "Review it",
+        "--done-when",
+        "A verdict",
+        "--reviews",
+        own.record!.itemId,
+        "--parent",
+        ROOT,
+      );
+      expect(review.code, review.text).toBe(0);
+      const reviewId = review.record!.itemId;
+      const fixes: string[] = [];
+      for (const round of ["first fix", "second fix"]) {
+        const problem = await at.run(reviewer, "done", reviewId, "--problem");
+        expect(problem.code, problem.text).toBe(0);
+        fixes.push(await commit(round));
+        const back = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
+        expect(back, back.text).toMatchObject({ code: 0, record: { with: party(reviewer) } });
+      }
+      // The same fix named again is nothing new, so that send-back goes one step up.
+      expect((await at.run(reviewer, "done", reviewId, "--problem")).code).toBe(0);
+      const again = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
+      expect(again, again.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
     });
   });
 

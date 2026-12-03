@@ -46,7 +46,11 @@
   inset: 0;
   padding: 0;
   border: 0;
-  background-color: color-mix(in srgb, var(--glass-tint-color) 55%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--glass-tint-color) calc(var(--glass-veil-image) * 100%),
+    transparent
+  );
   cursor: zoom-out;
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }

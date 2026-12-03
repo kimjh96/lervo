@@ -26,11 +26,3 @@ body {
 :root[data-material="native"] body {
   background: var(--window-tint);
 }
-
-/* Reduced transparency means opaque surfaces. */
-@media (prefers-reduced-transparency: reduce) {
-  :root[data-material="native"] body {
-    background:
-      linear-gradient(var(--window-tint), var(--window-tint)), var(--color-surface-opaque);
-  }
-}

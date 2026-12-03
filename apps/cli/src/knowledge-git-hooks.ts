@@ -29,7 +29,7 @@ const REPOSITORY_GIT_HOOK_DIRECTORY = ".lervo/hooks";
  * The checkout's opt-in to run them. Checking out a branch must not run its code, which is why Git
  * never clones hooks, so the opt-in is Git config outside the tree, shared by every worktree.
  */
-const REPOSITORY_GIT_HOOKS_CONFIG = "lervo.repositoryHooks";
+export const REPOSITORY_GIT_HOOKS_CONFIG = "lervo.repositoryHooks";
 
 /**
  * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the

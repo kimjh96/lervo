@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { motion } from "../design/generated/motion";
+import { enteringMs } from "./reduced-motion";
 
 /**
  * The rows that moved to another place: keys new in `next` whose item `previous` already listed
@@ -37,7 +37,7 @@ export function useMoved<T>(
   }
   useEffect(() => {
     if (moved.size === 0) return;
-    const timer = setTimeout(() => setMoved(new Set()), motion.enterMs);
+    const timer = setTimeout(() => setMoved(new Set()), enteringMs());
     return () => clearTimeout(timer);
   }, [moved]);
   return moved;

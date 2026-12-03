@@ -30,6 +30,8 @@ import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
+import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
+import type { GitPushVerifySkippedAttempt } from "./push-verify-skipped.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import { workAttentionItems, type WorkAttention } from "./work-attention-items.js";
 import {
@@ -248,6 +250,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
   skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
+  /** ADR-0704: agents' pushes without Git's hooks that the provider hook refused in the last day. */
+  gitPushVerifySkipped?: readonly GitPushVerifySkippedAttempt[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
@@ -296,6 +300,7 @@ export function createOperatingAttentionReport(
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
+        ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,

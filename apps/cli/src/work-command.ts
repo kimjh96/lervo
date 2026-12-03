@@ -208,9 +208,23 @@ const ask: Action = async (context, ledger) => {
   return (latest) => askWork(latest, { itemId, by: agent, to: asked(latest), changedFiles });
 };
 
-/** Whether a result's commit holds something its worker made since it took the work. */
-async function isNewResult(context: Context, record: WorkRecord, commit: string): Promise<boolean> {
-  const worktree = await context.caller.worktreeOf(record.worker);
+/**
+ * Who makes what a result is sent back for: the record's worker, or for a review, the worker of the
+ * work it reviews, whose fix it is (pli_32684804).
+ */
+function authorOf(ledger: WorkLedger, record: WorkRecord): WorkAgent {
+  const reviewed = record.reviews === null ? undefined : ledger.records.get(record.reviews);
+  return reviewed?.worker ?? record.worker;
+}
+
+/** Whether a result's commit holds something its author made since the work was taken. */
+async function isNewResult(
+  context: Context,
+  record: WorkRecord,
+  commit: string,
+  author: WorkAgent,
+): Promise<boolean> {
+  const worktree = await context.caller.worktreeOf(author);
   if (worktree === null) return false;
   const history = readWorkHistory(context.storage, record.itemId);
   const before = history.findLastIndex(({ record: was }) => !sameParty(was.worker, record.worker));
@@ -236,7 +250,9 @@ const giveBack: Action = async (context, ledger) => {
   const given = named ?? record?.result?.commit ?? null;
   // The rules count any other commit as something new, so only one that is new reaches them.
   const isNew =
-    record !== undefined && given !== null && (await isNewResult(context, record, given));
+    record !== undefined &&
+    given !== null &&
+    (await isNewResult(context, record, given, authorOf(ledger, record)));
   return (latest) => {
     if (latest.records.get(itemId)?.revision !== record?.revision) throw new WorkChangedMeanwhile();
     return returnWork(latest, {

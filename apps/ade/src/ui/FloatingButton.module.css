@@ -29,10 +29,3 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
 }
-
-@media (prefers-reduced-transparency: reduce) {
-  .pill {
-    background: var(--color-surface-opaque);
-    backdrop-filter: none;
-  }
-}
