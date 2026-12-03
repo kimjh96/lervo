@@ -110,8 +110,6 @@
   color: var(--color-text-primary);
 }
 
-/* The chip's marks sit side by side, a hair apart and uncut, so every letter reads (owner,
-   2026-12-02). */
 .caret {
   display: inline-grid;
   color: var(--color-text-tertiary);
