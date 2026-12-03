@@ -4,7 +4,6 @@ Status: `accepted`
 Decision date: 2026-11-29
 Amends: [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md), whose server served one request at a time
 Related: [ADR-0636](0636-answer-a-served-prompt-before-recording-it.md), [ADR-0645](0645-answer-an-unserved-prompt-from-the-cached-base.md), [ADR-0652](0652-refuse-a-write-lervo-could-not-check.md)
-Amended by: [ADR-0705](0705-keep-context-server-lanes-light-and-name-each-replacement.md) (a lane warms nothing, and each overrun exit names its cause in the follower's log)
 
 ## Context
 
