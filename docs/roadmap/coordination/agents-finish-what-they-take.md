@@ -26,3 +26,4 @@ Piece 4 (Haru) adds the [work commands](../../specifications/knowledge/work-reco
 - [ ] No turn's end is refused for a document proposal, and the next turn shows it.
 - [ ] A finished sub-conversation closes only when nothing is lost, also by a file that comes in late, and is kept with the reason otherwise.
 - [ ] Removing a conversation or retiring an agent hands its work on.
+- [ ] An `@Name` that no open work record backs calls nobody, and the sender's next turn says so once (decided 2026-12-02).
