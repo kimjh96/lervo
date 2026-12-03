@@ -8,7 +8,15 @@ import { baseBranchCommits } from "../src/base-branch-commits.js";
 import { checkoutOnBaseBranch } from "../src/checkout-base-branch.js";
 import { knowledgeEffectPreflight } from "../src/knowledge-effect-guard.js";
 import { readKnowledgePublicationState } from "../src/knowledge-publication-state.js";
-import { alignLocalBase, nextLocalBaseHold } from "../src/local-base-alignment.js";
+import {
+  acknowledgeKnowledgePublicationAttention,
+  readKnowledgePublicationAcknowledged,
+} from "../src/knowledge-publication-tracking.js";
+import {
+  alignAndRecordLocalBase,
+  alignLocalBase,
+  nextLocalBaseRecord,
+} from "../src/local-base-alignment.js";
 import {
   advanceRemoteMain,
   commit,
@@ -26,7 +34,8 @@ const settings = {
   merge: "never" as const,
   scope: "delegation" as const,
 };
-const none = { published: new Set<string>(), excluded: new Set<string>() };
+const none = { published: new Set<string>(), excluded: new Set<string>(), publicationOpen: false };
+const carrying = (published: string[]) => ({ ...none, published: new Set(published) });
 const head = (root: string) => git(root, ["rev-parse", "HEAD"]);
 const fetch = (root: string) => git(root, ["fetch", "--quiet", "origin"]);
 const leftWorktrees = async () =>
@@ -43,23 +52,52 @@ describe("ADR-0704: the local base follows the remote base", () => {
       from: before,
       to: await remoteMain(remote),
       replayed: 0,
+      rewritten: false,
     });
     expect(await head(root)).toBe(await remoteMain(remote));
     expect(await alignLocalBase(root, settings, none)).toEqual({ status: "current" });
   });
 
   it(
-    "keeps Lervo's commits in place while each still waits for its publication",
+    "keeps the commits an open publication carries in place, and holds the branch visibly",
     { timeout: 60_000 },
     async () => {
       const { root, remote } = await setup();
       await commit(root, "docs/runtime.md", "# Runtime\n\nLervo.\n", knowledge);
       const tip = await head(root);
-      expect(await alignLocalBase(root, settings, none)).toEqual({ status: "current" });
+      const open = { ...none, publicationOpen: true };
+      expect(await alignLocalBase(root, settings, open)).toEqual({ status: "current" });
       await advanceRemoteMain(remote, "docs/other.md", "# Other\n");
       await fetch(root);
-      expect(await alignLocalBase(root, settings, none)).toEqual({ status: "pending" });
+      expect(await alignLocalBase(root, settings, open)).toEqual({
+        status: "held",
+        reason: "publication_open",
+        head: tip,
+      });
       expect(await head(root)).toBe(tip);
+    },
+  );
+
+  // Bora's reproduction on #1053: a declined publication's commit is never carried again, so
+  // waiting for it froze the checkout behind origin/main without a word.
+  it(
+    "replays commits no open publication carries, declined ones included, however far the base moved",
+    { timeout: 60_000 },
+    async () => {
+      const { root, remote } = await setup();
+      await commit(root, "docs/runtime.md", "# Runtime\n\nLervo.\n", knowledge);
+      const tip = await head(root);
+      for (let n = 0; n < 5; n += 1)
+        await advanceRemoteMain(remote, `docs/other-${n}.md`, `# ${n}\n`);
+      await fetch(root);
+      expect(await alignLocalBase(root, settings, none)).toMatchObject({
+        status: "moved",
+        from: tip,
+        replayed: 1,
+        rewritten: true,
+      });
+      expect(await git(root, ["rev-parse", "HEAD^"])).toBe(await remoteMain(remote));
+      expect(await git(root, ["show", "HEAD:docs/runtime.md"])).toBe("# Runtime\n\nLervo.");
     },
   );
 
@@ -76,11 +114,8 @@ describe("ADR-0704: the local base follows the remote base", () => {
       await advanceRemoteMain(remote, "docs/a.md", "# A\n");
       await advanceRemoteMain(remote, "docs/other.md", "# Other\n");
       await fetch(root);
-      const moved = await alignLocalBase(root, settings, {
-        published: new Set([published]),
-        excluded: new Set(),
-      });
-      expect(moved).toMatchObject({ status: "moved", from: lervo, replayed: 1 });
+      const moved = await alignLocalBase(root, settings, carrying([published]));
+      expect(moved).toMatchObject({ status: "moved", from: lervo, replayed: 1, rewritten: true });
       expect(await git(root, ["rev-parse", "HEAD^"])).toBe(await remoteMain(remote));
       expect(await git(root, ["show", "HEAD:docs/runtime.md"])).toBe("# Runtime\n\nLervo.");
       expect(await git(root, ["log", "-1", "--format=%ae %ce %s"])).toBe(
@@ -112,6 +147,7 @@ describe("ADR-0704: the local base follows the remote base", () => {
       await advanceRemoteMain(remote, "docs/c.md", "# C\n");
       await fetch(root);
       const moved = await alignLocalBase(root, settings, {
+        ...none,
         published: new Set([published]),
         excluded: new Set([superseded]),
       });
@@ -194,8 +230,7 @@ describe("ADR-0704: the local base follows the remote base", () => {
       const tip = await head(root);
       await advanceRemoteMain(remote, "docs/runtime.md", "# Runtime\n\nA person's edit.\n");
       await fetch(root);
-      const carried = { published: new Set([published]), excluded: new Set<string>() };
-      expect(await alignLocalBase(root, settings, carried)).toEqual({
+      expect(await alignLocalBase(root, settings, carrying([published]))).toEqual({
         status: "held",
         reason: "replay_conflict",
         head: tip,
@@ -275,29 +310,80 @@ describe("the publication cycle keeps the local base current", () => {
   );
 });
 
-describe("the publication state's local base hold", () => {
+describe("the publication state's local base record", () => {
   const since = "2026-12-04T00:00:00.000Z";
+  const later = "2026-12-04T01:00:00.000Z";
   const hold = { reason: "other_commits" as const, head: "a".repeat(40), since };
+  const lastMove = { from: "c".repeat(40), to: "d".repeat(40), replayed: 1, at: since };
   it("keeps one hold while it lasts and ends it once the base follows", () => {
-    const later = "2026-12-04T01:00:00.000Z";
     const again = {
       status: "held" as const,
       reason: "other_commits" as const,
       head: "b".repeat(40),
     };
-    expect(nextLocalBaseHold(hold, again, later)).toBe(hold);
+    expect(nextLocalBaseRecord({ localBase: hold }, again, later)).toEqual({ localBase: hold });
     expect(
-      nextLocalBaseHold(
-        hold,
+      nextLocalBaseRecord(
+        { localBase: hold },
         { status: "held", reason: "replay_conflict", head: "b".repeat(40) },
         later,
       ),
-    ).toEqual({ reason: "replay_conflict", head: "b".repeat(40), since: later });
-    expect(nextLocalBaseHold(hold, { status: "current" }, later)).toBeUndefined();
-    expect(nextLocalBaseHold(hold, { status: "pending" }, later)).toBeUndefined();
-    expect(nextLocalBaseHold(hold, { status: "no_remote_base" }, later)).toBeUndefined();
+    ).toEqual({ localBase: { reason: "replay_conflict", head: "b".repeat(40), since: later } });
+    for (const status of ["current", "pending", "no_remote_base"] as const)
+      expect(nextLocalBaseRecord({ localBase: hold }, { status }, later)).toEqual({});
     // An alignment that failed or could not look says nothing new.
-    expect(nextLocalBaseHold(hold, null, later)).toBe(hold);
-    expect(nextLocalBaseHold(hold, { status: "not_on_base" }, later)).toBe(hold);
+    const previous = { localBase: hold, localBaseMove: lastMove };
+    expect(nextLocalBaseRecord(previous, null, later)).toBe(previous);
+    expect(nextLocalBaseRecord(previous, { status: "not_on_base" }, later)).toBe(previous);
   });
+
+  it("records a move that rewrote the branch, and keeps the last one through a fast-forward", () => {
+    const moved = (rewritten: boolean) => ({
+      status: "moved" as const,
+      from: "e".repeat(40),
+      to: "f".repeat(40),
+      replayed: rewritten ? 2 : 0,
+      rewritten,
+    });
+    expect(nextLocalBaseRecord({ localBase: hold }, moved(true), later)).toEqual({
+      localBaseMove: { from: "e".repeat(40), to: "f".repeat(40), replayed: 2, at: later },
+    });
+    expect(nextLocalBaseRecord({ localBaseMove: lastMove }, moved(false), later)).toEqual({
+      localBaseMove: lastMove,
+    });
+  });
+
+  // Bora's reproduction on #1053: a move of the owner's checked-out branch left no record.
+  it(
+    "writes the move with its undo at once, even when the cycle ends early",
+    { timeout: 60_000 },
+    async () => {
+      const { root, remote, publish } = await setup({ merge: "never" });
+      await publish();
+      await commit(root, "docs/a.md", "# A\n", knowledge);
+      const published = await head(root);
+      await commit(root, "docs/runtime.md", "# Runtime\n\nLervo.\n", knowledge);
+      const before = await head(root);
+      await advanceRemoteMain(remote, "docs/a.md", "# A\n");
+      await fetch(root);
+      const previous = await readKnowledgePublicationState(root);
+      const record = await alignAndRecordLocalBase(root, settings, previous, {
+        carried: carrying([published]),
+        at: later,
+      });
+      const after = await head(root);
+      expect(after).not.toBe(before);
+      expect(record).toEqual({
+        localBaseMove: { from: before, to: after, replayed: 1, at: later },
+      });
+      expect((await readKnowledgePublicationState(root))?.localBaseMove).toEqual(
+        record.localBaseMove,
+      );
+      // The owner's acknowledgement names the move it ends.
+      await expect(
+        acknowledgeKnowledgePublicationAttention(root, await readKnowledgePublicationState(root)),
+      ).resolves.toMatchObject({ localBaseMove: after });
+      expect((await readKnowledgePublicationAcknowledged(root))?.localBaseMove).toBe(after);
+    },
+  );
 });

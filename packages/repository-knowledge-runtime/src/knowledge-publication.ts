@@ -49,7 +49,7 @@ import {
 import {
   alignAndRecordLocalBase,
   alignLocalBase,
-  nextLocalBaseHold,
+  nextLocalBaseRecord,
 } from "./local-base-alignment.js";
 import {
   knowledgePublicationViolationDetail,
@@ -121,7 +121,7 @@ export async function publishKnowledgeOutputs(input: {
   const { superseded, published } = await carriedCommits(root, previous, cachedLocal, now);
   // ADR-0704: the local base follows the remote base before anything is read from it.
   const localBase = await alignAndRecordLocalBase(root, settings, previous, {
-    carried: { published, excluded: superseded },
+    carried: { published, excluded: superseded, publicationOpen: publicationOpen(previous) },
     at: now().toISOString(),
   });
   const scope = await loadKnowledgePublicationScope(root, settings, now());
@@ -184,7 +184,7 @@ export async function publishKnowledgeOutputs(input: {
     failure: null,
     supersededCommits: previous?.supersededCommits ?? [],
     ...carriedState(previous),
-    ...(localBase === undefined ? {} : { localBase }),
+    ...localBase,
   };
   // The latest durable progress, so a failure after the pull request opened keeps its coordinates.
   const progress: Progress = { current: base, requeue: false };
@@ -245,6 +245,18 @@ export async function publishKnowledgeOutputs(input: {
         ? knowledgePublicationWaitDelay(state.wait)
         : null,
   };
+}
+
+/**
+ * ADR-0704: whether a publication pull request may still be open, so the local base keeps the
+ * commit ids it carries. A failed cycle keeps its pull request's number while it may be open.
+ */
+function publicationOpen(state: KnowledgePublicationState | null): boolean {
+  return (
+    state !== null &&
+    state.pullRequestNumber !== null &&
+    (PULL_REQUEST_OPEN.has(state.status) || state.status === "failed")
+  );
 }
 
 /**
@@ -461,10 +473,15 @@ async function afterMerge(
 ): Promise<KnowledgePublicationState> {
   // ADR-0704: the local base follows the merge at once. A failed catch-up never undoes the merge;
   // the next cycle retries it.
-  const aligned = await alignLocalBase(root, settings, carried).catch(() => null);
-  const localBase = nextLocalBaseHold(state.localBase, aligned, state.updatedAt);
+  const aligned = await alignLocalBase(root, settings, {
+    ...carried,
+    publicationOpen: false,
+  }).catch(() => null);
   return {
-    ...withKnowledgePublicationLocalBase(state, localBase),
+    ...withKnowledgePublicationLocalBase(
+      state,
+      nextLocalBaseRecord(state, aligned, state.updatedAt),
+    ),
     status: aligned === null || aligned.status === "held" ? "local_diverged" : "merged",
   };
 }

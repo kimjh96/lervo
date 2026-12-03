@@ -17,6 +17,7 @@ import {
   withKnowledgePublicationLocalBase,
   writeKnowledgePublicationState,
   type KnowledgePublicationLocalBaseHold,
+  type KnowledgePublicationLocalBaseRecord,
   type KnowledgePublicationState,
 } from "./knowledge-publication-state.js";
 
@@ -25,12 +26,18 @@ const REFLOG_ACTION = "lervo: keep the base branch at its remote copy";
 /** Lervo's own Git work never runs the owner's hooks or signing. */
 const QUIET = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false"];
 
+/** What a cycle passes in about Lervo's commits on the branch. */
+export interface LocalBaseCarried {
+  /** Commits a merged publication carried. */
+  readonly published: ReadonlySet<string>;
+  /** Superseded commits, which leave the branch. */
+  readonly excluded: ReadonlySet<string>;
+  /** Whether a publication pull request is open, whose commits must keep their ids until it ends. */
+  readonly publicationOpen: boolean;
+}
+
 export type LocalBaseAlignment =
-  /**
-   * `pending`: every Lervo commit on the branch still waits for its publication, so the branch
-   * stays on the older base; moving it would change the commits an open publication carries. A
-   * commit that landed during the alignment also leaves the move to the next cycle.
-   */
+  /** `pending`: a commit landed during the alignment, so the move waits for the next cycle. */
   | { status: "current" | "pending" | "not_on_base" | "no_remote_base" }
   | {
       status: "moved";
@@ -39,6 +46,8 @@ export type LocalBaseAlignment =
       to: string;
       /** Lervo commits replayed on top of the remote base. */
       replayed: number;
+      /** False for a fast-forward; true when the move dropped or replayed commits. */
+      rewritten: boolean;
     }
   | { status: "held"; reason: KnowledgePublicationLocalBaseHold["reason"]; head: string };
 
@@ -108,17 +117,18 @@ async function replayOnto(
 
 /**
  * Brings the checked-out base branch to the remote base as the last fetch saw it, keeping Lervo's
- * unpublished commits on top. It fast-forwards when the branch holds nothing else. Once some Lervo
- * commit is upstream by patch, carried by a merged publication (`published`), or superseded
- * (`excluded`), or an owner's commit landed by content, the remaining Lervo commits are replayed
- * onto the remote base, and the branch moves there by `reset --keep`. While every one still waits for its publication, the branch stays (`pending`). A
- * commit of the owner's or a merge leaves the branch as it is, and so does a replay conflict or a
- * refused reset. Throws when Git fails.
+ * unpublished commits on top. It fast-forwards when the branch holds nothing else. Otherwise the
+ * Lervo commits that are not upstream by patch, not carried by a merged publication, and not
+ * superseded are replayed onto the remote base, declined ones included, and the branch moves there
+ * by `reset --keep`. While a publication pull request is open and nothing on the branch landed, the
+ * branch keeps its commits' ids, which that pull request carries (`publication_open`). A commit of
+ * the owner's or a merge leaves the branch as it is, and so does a replay conflict or a refused
+ * reset. Throws when Git fails.
  */
 export async function alignLocalBase(
   root: string,
   settings: KnowledgePublicationSettings,
-  carried: { published: ReadonlySet<string>; excluded: ReadonlySet<string> },
+  carried: LocalBaseCarried,
 ): Promise<LocalBaseAlignment> {
   const branch = (
     await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"], "sync").catch(() => "")
@@ -129,7 +139,7 @@ export async function alignLocalBase(
   const head = (await git(root, ["rev-parse", "HEAD"], "sync")).trim();
   if (head === remote) return { status: "current" };
   // A fast-forward: the branch holds nothing the remote lacks.
-  if (await isAncestor(root, head, remote)) return move(root, head, remote, 0);
+  if (await isAncestor(root, head, remote)) return move(root, head, remote, 0, false);
   const commits = await baseBranchCommits(root, remote, head);
   if (commits.other.length > 0) return { status: "held", reason: "other_commits", head };
   const upstream =
@@ -137,12 +147,14 @@ export async function alignLocalBase(
   const replay = commits.lervo.filter(
     ({ sha }) => !upstream.has(sha) && !carried.published.has(sha) && !carried.excluded.has(sha),
   );
-  // Until a publication lands some of them, the branch keeps every Lervo commit where it is.
-  if (replay.length === commits.lervo.length && commits.landed.length === 0)
-    return (await isAncestor(root, remote, head)) ? { status: "current" } : { status: "pending" };
+  if (replay.length === commits.lervo.length && commits.landed.length === 0) {
+    if (await isAncestor(root, remote, head)) return { status: "current" };
+    // ADR-0602: an open publication's waits are keyed to these commits' ids.
+    if (carried.publicationOpen) return { status: "held", reason: "publication_open", head };
+  }
   const target = replay.length === 0 ? remote : await replayOnto(root, remote, replay);
   if (target === null) return { status: "held", reason: "replay_conflict", head };
-  return move(root, head, target, replay.length);
+  return move(root, head, target, replay.length, true);
 }
 
 /**
@@ -155,6 +167,7 @@ async function move(
   head: string,
   target: string,
   replayed: number,
+  rewritten: boolean,
 ): Promise<LocalBaseAlignment> {
   if ((await git(root, ["rev-parse", "HEAD"], "sync")).trim() !== head)
     return { status: "pending" };
@@ -165,44 +178,53 @@ async function move(
     () => false,
   );
   return moved
-    ? { status: "moved", from: head, to: target, replayed }
+    ? { status: "moved", from: head, to: target, replayed, rewritten }
     : { status: "held", reason: "local_changes", head };
 }
 
 /**
- * The publication state's `localBase` after an alignment: the same hold keeps its first head and
- * time, a move or a current branch ends it, and an alignment that failed or ran off the base branch
- * says nothing new, so the previous hold stays.
+ * The publication state's local base record after an alignment. The same hold keeps its first head
+ * and time, a move or a current branch ends it, and an alignment that failed or ran off the base
+ * branch says nothing new, so the previous hold stays. A move that rewrote the branch replaces the
+ * last move, so its undo can be shown; a fast-forward needs none.
  */
-export function nextLocalBaseHold(
-  previous: KnowledgePublicationLocalBaseHold | undefined,
+export function nextLocalBaseRecord(
+  previous: KnowledgePublicationLocalBaseRecord,
   aligned: LocalBaseAlignment | null,
-  now: string,
-): KnowledgePublicationLocalBaseHold | undefined {
+  at: string,
+): KnowledgePublicationLocalBaseRecord {
   if (aligned === null || aligned.status === "not_on_base") return previous;
-  if (aligned.status !== "held") return undefined;
-  return previous?.reason === aligned.reason
-    ? previous
-    : { reason: aligned.reason, head: aligned.head, since: now };
+  const localBaseMove =
+    aligned.status === "moved" && aligned.rewritten
+      ? { from: aligned.from, to: aligned.to, replayed: aligned.replayed, at }
+      : previous.localBaseMove;
+  const move = localBaseMove === undefined ? {} : { localBaseMove };
+  if (aligned.status !== "held") return move;
+  return {
+    localBase:
+      previous.localBase?.reason === aligned.reason
+        ? previous.localBase
+        : { reason: aligned.reason, head: aligned.head, since: at },
+    ...move,
+  };
 }
 
 /**
- * Aligns the local base and records a changed hold at once, so a cycle that ends before it writes
- * its state keeps the hold too. Declined commits stay on the branch, unpublished, as before;
- * superseded ones leave it. Returns the hold, or undefined while the branch follows.
+ * Aligns the local base and records a changed record at once, so a cycle that ends before it
+ * writes its state keeps it too. Returns the record.
  */
 export async function alignAndRecordLocalBase(
   root: string,
   settings: KnowledgePublicationSettings,
   previous: KnowledgePublicationState | null,
-  input: {
-    carried: { published: ReadonlySet<string>; excluded: ReadonlySet<string> };
-    at: string;
-  },
-): Promise<KnowledgePublicationLocalBaseHold | undefined> {
+  input: { carried: LocalBaseCarried; at: string },
+): Promise<KnowledgePublicationLocalBaseRecord> {
   const aligned = await alignLocalBase(root, settings, input.carried).catch(() => null);
-  const hold = nextLocalBaseHold(previous?.localBase, aligned, input.at);
-  if (previous !== null && hold !== previous.localBase)
-    await writeKnowledgePublicationState(root, withKnowledgePublicationLocalBase(previous, hold));
-  return hold;
+  const record = nextLocalBaseRecord(previous ?? {}, aligned, input.at);
+  if (
+    previous !== null &&
+    (record.localBase !== previous.localBase || record.localBaseMove !== previous.localBaseMove)
+  )
+    await writeKnowledgePublicationState(root, withKnowledgePublicationLocalBase(previous, record));
+  return record;
 }

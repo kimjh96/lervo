@@ -102,6 +102,20 @@ export interface KnowledgePublicationState {
    * since when, and at which head. Absent while it follows.
    */
   localBase?: KnowledgePublicationLocalBaseHold;
+  /**
+   * ADR-0704: the last move that rewrote the local base instead of fast-forwarding it, so its undo
+   * can be shown until the owner acknowledges it. Absent until the first such move.
+   */
+  localBaseMove?: KnowledgePublicationLocalBaseMove;
+}
+
+export interface KnowledgePublicationLocalBaseMove {
+  /** The tip before the move; `git reset --keep <from>` restores it. */
+  from: string;
+  to: string;
+  /** Lervo commits replayed on top of the remote base. */
+  replayed: number;
+  at: string;
 }
 
 export interface KnowledgePublicationLocalBaseHold {
@@ -111,8 +125,10 @@ export interface KnowledgePublicationLocalBaseHold {
    *   supersedes it.
    * - `local_changes`: `reset --keep` refused, because uncommitted edits touch paths the move
    *   changes.
+   * - `publication_open`: the remote base moved while a publication pull request is open, so the
+   *   branch keeps the commits it carries until it merges or closes.
    */
-  reason: "other_commits" | "replay_conflict" | "local_changes";
+  reason: "other_commits" | "replay_conflict" | "local_changes" | "publication_open";
   /** The local base's head when the hold began. */
   head: string;
   since: string;
@@ -161,7 +177,28 @@ const STATUSES = new Set([
 ]);
 const COMMIT = /^[0-9a-f]{40,64}$/u;
 
-const LOCAL_BASE_HOLD_REASONS = new Set(["other_commits", "replay_conflict", "local_changes"]);
+const LOCAL_BASE_HOLD_REASONS = new Set([
+  "other_commits",
+  "replay_conflict",
+  "local_changes",
+  "publication_open",
+]);
+
+function validLocalBaseMove(value: unknown): boolean {
+  const move = value as Partial<KnowledgePublicationLocalBaseMove> | null;
+  return (
+    move !== null &&
+    typeof move === "object" &&
+    typeof move.from === "string" &&
+    COMMIT.test(move.from) &&
+    typeof move.to === "string" &&
+    COMMIT.test(move.to) &&
+    Number.isSafeInteger(move.replayed) &&
+    move.replayed! >= 0 &&
+    typeof move.at === "string" &&
+    !Number.isNaN(Date.parse(move.at))
+  );
+}
 
 function validLocalBaseHold(value: unknown): boolean {
   const hold = value as Partial<KnowledgePublicationLocalBaseHold> | null;
@@ -192,6 +229,7 @@ function validOptional(value: Partial<KnowledgePublicationState>): boolean {
   const changed = value.baseChanged;
   return (
     (value.localBase === undefined || validLocalBaseHold(value.localBase)) &&
+    (value.localBaseMove === undefined || validLocalBaseMove(value.localBaseMove)) &&
     (value.wait === undefined || validKnowledgePublicationWait(value.wait)) &&
     (value.historyUncached === undefined || value.historyUncached === true) &&
     (value.transientFailures === undefined ||
@@ -287,13 +325,23 @@ export async function writeKnowledgePublicationState(
   }
 }
 
-/** ADR-0704: the state with `localBase` set, or without it while the local base follows. */
+/** ADR-0704: what the state records of the local base: its hold, and its last rewrite. */
+export type KnowledgePublicationLocalBaseRecord = Pick<
+  KnowledgePublicationState,
+  "localBase" | "localBaseMove"
+>;
+
+/** ADR-0704: the state with the local base's record in place of the one it held. */
 export function withKnowledgePublicationLocalBase(
   state: KnowledgePublicationState,
-  localBase: KnowledgePublicationLocalBaseHold | undefined,
+  record: KnowledgePublicationLocalBaseRecord,
 ): KnowledgePublicationState {
-  const { localBase: _previous, ...rest } = state;
-  return localBase === undefined ? rest : { ...rest, localBase };
+  const { localBase: _hold, localBaseMove: _move, ...rest } = state;
+  return {
+    ...rest,
+    ...(record.localBase === undefined ? {} : { localBase: record.localBase }),
+    ...(record.localBaseMove === undefined ? {} : { localBaseMove: record.localBaseMove }),
+  };
 }
 
 /** Repeats of one failure code keep their first observation and count, so attention stays one item. */
