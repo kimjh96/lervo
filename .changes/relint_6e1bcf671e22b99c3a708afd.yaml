@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6e1bcf671e22b99c3a708afd"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Each team agent follows its role's default persona and the habit of answering in plain Korean until the owner gives their own instructions, shown apart from the owner's words."
