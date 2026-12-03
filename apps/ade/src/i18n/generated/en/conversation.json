@@ -4755,24 +4755,6 @@
       ]
     }
   ],
-  "room.resumeUnavailable": [
-    {
-      "type": 1,
-      "value": "agent"
-    },
-    {
-      "type": 0,
-      "value": " has no session here to resume. Mention "
-    },
-    {
-      "type": 1,
-      "value": "agent"
-    },
-    {
-      "type": 0,
-      "value": " to start again."
-    }
-  ],
   "room.startFailed": [
     {
       "type": 1,

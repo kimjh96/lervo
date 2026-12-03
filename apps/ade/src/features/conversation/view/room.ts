@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { useAgentStore } from "../../agents";
+import { useHostKnows } from "../../connection";
 import { useWorkspaceStore } from "../../workspaces";
 import { mentionablesOf } from "../model/mentionables";
 import { loadRoomAnswers } from "../model/room-answers";
@@ -48,15 +49,16 @@ export function useRoom(input: {
     .map((session) => `${session.agentId}=${session.sessionId}`)
     .join(",");
   const room = useRef<RoomMembers | null>(null);
+  const follows = useHostKnows("follows");
   useEffect(() => {
     if (workspaceId === null || sessionId === null || !coreRooms) return;
-    const created = new RoomMembers(host, commands, workspaceId, leadAgentId);
+    const created = new RoomMembers(host, leadAgentId, follows);
     room.current = created;
     return () => {
       created.close();
       if (room.current === created) room.current = null;
     };
-  }, [host, commands, workspaceId, sessionId, coreRooms, leadAgentId]);
+  }, [host, workspaceId, sessionId, coreRooms, leadAgentId, follows]);
   useEffect(() => {
     for (const pair of memberKey === "" ? [] : memberKey.split(",")) {
       const [agentId = "", memberSession = ""] = pair.split("=");

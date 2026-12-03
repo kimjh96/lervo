@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d79110e49cc20c032e8dee3b"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "An open conversation no longer keeps its agents running: their lanes follow each session without holding its provider, so an agent that rests stops after 10 minutes and starts again when a turn mentions it, and opening a conversation starts no agent"
