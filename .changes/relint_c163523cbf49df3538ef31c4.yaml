@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c163523cbf49df3538ef31c4"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Give each team agent a persona with lervo agent persona set|show; its sessions get it with their room at every start and after every compaction."
