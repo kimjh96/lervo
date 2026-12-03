@@ -30,7 +30,7 @@ const QUIET = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false"];
 export interface LocalBaseCarried {
   /** Commits a merged publication carried. */
   readonly published: ReadonlySet<string>;
-  /** Superseded commits, which leave the branch. */
+  /** Superseded commits and those of declined publications, which leave the branch. */
   readonly excluded: ReadonlySet<string>;
   /** Whether a publication pull request is open, whose commits must keep their ids until it ends. */
   readonly publicationOpen: boolean;
@@ -119,8 +119,8 @@ async function replayOnto(
  * Brings the checked-out base branch to the remote base as the last fetch saw it, keeping Lervo's
  * unpublished commits on top. It fast-forwards when the branch holds nothing else. Otherwise the
  * Lervo commits that are not upstream by patch, not carried by a merged publication, and not
- * superseded are replayed onto the remote base, declined ones included, and the branch moves there
- * by `reset --keep`. While a publication pull request is open and nothing on the branch landed, the
+ * superseded or declined (`excluded`) are replayed onto the remote base, and the branch moves
+ * there by `reset --keep`. While a publication pull request is open and nothing on the branch landed, the
  * branch keeps its commits' ids, which that pull request carries (`publication_open`). A commit of
  * the owner's or a merge leaves the branch as it is, and so does a replay conflict or a refused
  * reset. Throws when Git fails.

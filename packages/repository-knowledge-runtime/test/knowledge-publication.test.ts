@@ -293,6 +293,13 @@ describe("knowledge output publication", () => {
       await expect(
         git(remote, ["rev-parse", "refs/heads/lervo/knowledge-outputs"]),
       ).rejects.toThrow();
+      // ADR-0704: the next cycle drops the declined commit from the local base, once, with the
+      // move's undo, so no later replay can give it a new id that the decline no longer names.
+      const declinedCommit = await git(root, ["rev-parse", "HEAD"]);
+      expect(await publish()).toMatchObject({
+        state: { status: "idle", localBaseMove: { from: declinedCommit, replayed: 0 } },
+      });
+      expect(await git(root, ["rev-parse", "HEAD"])).toBe(await remoteMain(remote));
       // Still a decision on the next cycle, which needs no GitHub read for it.
       const reads = forge.historyCalls;
       expect(await publish()).toEqual({ status: "unchanged" });
@@ -305,7 +312,7 @@ describe("knowledge output publication", () => {
       });
       expect(forge.pullRequests[1]!.body).toContain(`Lervo-Publication-Commit: ${head}`);
       expect(forge.pullRequests[1]!.body).not.toContain(
-        `Lervo-Publication-Commit: ${await git(root, ["rev-parse", "HEAD~1"])}`,
+        `Lervo-Publication-Commit: ${declinedCommit}`,
       );
       // Without unpublished commits, a closed or unknown pull request leaves nothing to wait for.
       forge.pullRequests[1]!.state = "closed";

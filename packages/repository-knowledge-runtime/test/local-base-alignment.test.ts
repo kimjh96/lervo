@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { baseBranchCommits } from "../src/base-branch-commits.js";
 import { checkoutOnBaseBranch } from "../src/checkout-base-branch.js";
 import { knowledgeEffectPreflight } from "../src/knowledge-effect-guard.js";
+import { inventoryKnowledgePublication } from "../src/knowledge-publication-git.js";
 import { readKnowledgePublicationState } from "../src/knowledge-publication-state.js";
 import {
   acknowledgeKnowledgePublicationAttention,
@@ -78,10 +79,10 @@ describe("ADR-0704: the local base follows the remote base", () => {
     },
   );
 
-  // Bora's reproduction on #1053: a declined publication's commit is never carried again, so
+  // Bora's reproduction on #1053: a commit no open publication carries never moved again, so
   // waiting for it froze the checkout behind origin/main without a word.
   it(
-    "replays commits no open publication carries, declined ones included, however far the base moved",
+    "replays every unpublished commit while no publication is open, however far the base moved",
     { timeout: 60_000 },
     async () => {
       const { root, remote } = await setup();
@@ -98,6 +99,33 @@ describe("ADR-0704: the local base follows the remote base", () => {
       });
       expect(await git(root, ["rev-parse", "HEAD^"])).toBe(await remoteMain(remote));
       expect(await git(root, ["show", "HEAD:docs/runtime.md"])).toBe("# Runtime\n\nLervo.");
+    },
+  );
+
+  // Bora's second reproduction on #1053: a declined commit replayed under a new id lost the
+  // decline, which is recorded by commit id, so the next cycle could publish it again.
+  it(
+    "drops a declined commit instead of replaying it, so its decline still holds",
+    { timeout: 60_000 },
+    async () => {
+      const { root, remote } = await setup();
+      await commit(root, "docs/runtime.md", "# Runtime\n\nLervo.\n", knowledge);
+      const declined = await head(root);
+      await advanceRemoteMain(remote, "docs/other.md", "# Other\n");
+      await fetch(root);
+      expect(
+        await alignLocalBase(root, settings, { ...none, excluded: new Set([declined]) }),
+      ).toEqual({
+        status: "moved",
+        from: declined,
+        to: await remoteMain(remote),
+        replayed: 0,
+        rewritten: true,
+      });
+      // No copy under a new id is left for a later cycle to publish, whatever it remembers.
+      expect(await git(root, ["rev-list", "origin/main..HEAD"])).toBe("");
+      const inventory = await inventoryKnowledgePublication(root, settings);
+      expect(inventory?.candidateCommits).toEqual([]);
     },
   );
 

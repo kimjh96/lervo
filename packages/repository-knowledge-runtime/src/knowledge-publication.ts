@@ -118,10 +118,15 @@ export async function publishKnowledgeOutputs(input: {
   const cache = await readKnowledgePublicationHistoryCache(root);
   // ADR-0607: the local part answers only for this host; the history part, for the repository.
   const cachedLocal = cache?.local?.hostHash === host.hostHash ? cache.local : null;
-  const { superseded, published } = await carriedCommits(root, previous, cachedLocal, now);
+  const { superseded, withheld, published } = await carriedCommits(
+    root,
+    previous,
+    cachedLocal,
+    now,
+  );
   // ADR-0704: the local base follows the remote base before anything is read from it.
   const localBase = await alignAndRecordLocalBase(root, settings, previous, {
-    carried: { published, excluded: superseded, publicationOpen: publicationOpen(previous) },
+    carried: { published, excluded: withheld, publicationOpen: publicationOpen(previous) },
     at: now().toISOString(),
   });
   const scope = await loadKnowledgePublicationScope(root, settings, now());
@@ -136,12 +141,9 @@ export async function publishKnowledgeOutputs(input: {
     ...(input.events === undefined ? {} : { events: input.events }),
   }).catch(() => null);
   // Without new local commits or an open pull request there is nothing to ask the remote.
-  const local = await inventoryKnowledgePublication(
-    root,
-    settings,
-    new Set([...superseded, ...(cachedLocal?.declined ?? []).flatMap((item) => item.commits)]),
-    published,
-  ).catch(() => null);
+  const local = await inventoryKnowledgePublication(root, settings, withheld, published).catch(
+    () => null,
+  );
   // ADR-0603: the cache answers only for the host, base and head it was derived for; anything
   // else, and a merge whose commit the forge had not reported yet, asks GitHub again.
   const covered =
@@ -261,23 +263,33 @@ function publicationOpen(state: KnowledgePublicationState | null): boolean {
 
 /**
  * The commits a cycle must not publish again: superseded ones, including those a replica brought
- * back from another host, which leave this branch first, and published ones. ADR-0603: GitHub says
- * what is published; the cache and the legacy local ledger only spare a cycle that has nothing to
- * ask it, and the next cycle that asks rebuilds them.
+ * back from another host, which leave this branch first; `withheld`, which adds the commits of
+ * pull requests a person declined; and published ones. ADR-0704: withheld commits leave the local
+ * base when it moves, so a decline, recorded by commit id, is never lost to a replay's new ids.
+ * ADR-0603: GitHub says what is published; the cache and the legacy local ledger only spare a
+ * cycle that has nothing to ask it, and the next cycle that asks rebuilds them.
  */
 async function carriedCommits(
   root: string,
   previous: KnowledgePublicationState | null,
-  cachedLocal: { published?: readonly string[] } | null,
+  cachedLocal: {
+    published?: readonly string[];
+    declined?: readonly { commits: readonly string[] }[];
+  } | null,
   now: () => Date,
-): Promise<{ superseded: Set<string>; published: Set<string> }> {
+): Promise<{ superseded: Set<string>; withheld: Set<string>; published: Set<string> }> {
   const supersession = await reconcileKnowledgeSupersession({ repositoryRoot: root, now }).catch(
     () => null,
   );
+  const superseded = new Set([
+    ...(previous?.supersededCommits ?? []),
+    ...(supersession?.entries.map((entry) => entry.commit) ?? []),
+  ]);
   return {
-    superseded: new Set([
-      ...(previous?.supersededCommits ?? []),
-      ...(supersession?.entries.map((entry) => entry.commit) ?? []),
+    superseded,
+    withheld: new Set([
+      ...superseded,
+      ...(cachedLocal?.declined ?? []).flatMap((item) => item.commits),
     ]),
     published: new Set<string>([
       ...(cachedLocal?.published ?? []),

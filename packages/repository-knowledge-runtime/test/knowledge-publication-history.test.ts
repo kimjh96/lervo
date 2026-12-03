@@ -309,10 +309,17 @@ describe("published is what GitHub's merged pull requests carried (ADR-0603)", (
       // Both happen between two cycles, so Lervo never sees it open: only its head tells.
       forge.pullRequests[0]!.state = "open";
       await forge.closeByPerson(1);
-      // Its patches are read again for the new head: both commits are now held back by it.
+      // Its patches are read again for the new head, which now holds back the second commit.
+      // ADR-0704: the first left the local base, declined, and the second was replayed without
+      // it; the head's patch still names the replay, so it is held back by content.
       await expect(publish()).resolves.toMatchObject({
-        state: { declined: [{ pullRequestNumber: 1, commitCount: 2 }] },
+        state: { declined: [{ pullRequestNumber: 1, commitCount: 1 }] },
       });
+      expect(await git(root, ["rev-list", "--count", "origin/main..HEAD"])).toBe("1");
+      expect(await git(root, ["show", "HEAD:docs/b.md"])).toBe("# B");
+      // And it stays held back: the next cycle publishes nothing.
+      await expect(publish()).resolves.not.toMatchObject({ state: { status: "awaiting_checks" } });
+      expect(forge.pullRequests).toHaveLength(1);
     },
   );
 
