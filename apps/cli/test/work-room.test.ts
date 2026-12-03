@@ -909,6 +909,96 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     expect(host.ledger.unbacked.get("agt_yuna\0wsp_room")).toEqual(["agt_juno"]);
   });
 
+  it("leaves out the requester above, whom the turn handed nothing (Noel, 13:31Z)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna", "@Juno, please fix it."));
+    // Juno's turn hands Orin a re-review only; Yuna asked for Juno's work but gets nothing now.
+    const review = host.assign("juno", "orin", work);
+    await host.end("juno", "@Orin: re-review. @Yuna: decide after Orin passes.");
+    expect(host.mentions.at(-1)).toEqual([
+      session("juno"),
+      [{ agentId: "agt_orin", itemId: review }],
+    ]);
+    expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
+  });
+
+  it("judges the names of a turn its command outlives, as its words go out (Noel, 13:31Z)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna", "@Juno, please fix it."));
+    // Juno hands Orin a re-review and ends while its CI watcher still runs.
+    const review = host.assign("juno", "orin", work);
+    host.background.add(session("juno"));
+    await host.end("juno", "@Orin: re-review. @Yuna: decide after Orin passes.");
+    expect(host.mentions.at(-1)).toEqual([
+      session("juno"),
+      [{ agentId: "agt_orin", itemId: review }],
+    ]);
+    expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
+    // The watcher's end starts Juno's next turn at once, which ends with another watcher running.
+    host.running.add(session("juno"));
+    expect(await host.room.backgroundEnded(context("juno"), session("juno"))).toEqual([]);
+    await host.end("juno", "CI passed.");
+    // The held end is not judged again: its names stay as they were said.
+    expect(host.mentions.filter(([id]) => id === session("juno"))).toHaveLength(1);
+    expect(host.ledger.unbacked.has("agt_juno\0wsp_room")).toBe(false);
+  });
+
+  it("backs no name with work given before the turn started, as history no end cleared", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    await host.end("juno", "Done.");
+    // Work Juno gave before this release, whose turn end cleared nothing it reached.
+    host.assign("juno", "orin", root);
+    host.now = "2026-12-02T11:00:00.000Z";
+    await host.owner("juno");
+    await host.end("juno", "@Orin, how is it going?");
+    expect(host.mentions.at(-1)).toEqual([session("juno"), []]);
+    expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_orin"]);
+  });
+
+  it("backs the agent a held end calls itself, and leaves no reach for the next turn (Bora, #1023)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna", "@Juno, please fix it."));
+    // Juno's first turn brings nothing; its next one, held for a watcher, goes one step up.
+    await host.deliver(await host.end("juno", "Looking."));
+    expect(host.ledger.records.get(work)).toMatchObject({ again: true });
+    host.background.add(session("juno"));
+    await host.end("juno", "@Yuna, waiting on CI.");
+    expect(host.mentions.at(-1)).toEqual([
+      session("juno"),
+      [{ agentId: "agt_yuna", itemId: work }],
+    ]);
+    expect(host.ledger.unbacked.has("agt_juno\0wsp_room")).toBe(false);
+    host.background.clear();
+    await host.room.backgroundEnded(context("juno"), session("juno"));
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("yuna") });
+    // The held end sends no second line, and what it reached is cleared with it.
+    expect(host.mentions.filter(([id]) => id === session("juno"))).toHaveLength(1);
+    expect(host.ledger.reached.has("agt_juno\0wsp_room")).toBe(false);
+  });
+
+  it("keeps a held end when its names cannot be saved", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.background.add(session("yuna"));
+    host.failing = 1;
+    await expect(host.end("yuna", "@Juno, look.")).rejects.toThrow();
+    host.background.clear();
+    await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    expect(host.ledger.records.get(root)).toMatchObject({ again: true });
+  });
+
   it("says nothing of a turn that names no other agent", async () => {
     const host = new Host();
     await host.owner("juno");

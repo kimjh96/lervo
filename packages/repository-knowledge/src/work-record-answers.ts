@@ -8,16 +8,8 @@ import {
   WorkDraft,
   type WorkMove,
 } from "./work-record-draft.js";
-import {
-  childrenOf,
-  inParties,
-  partiesAbove,
-  partyGone,
-  sameParty,
-  type WorkAgent,
-  type WorkLedger,
-  type WorkRecord,
-} from "./work-record.js";
+import { sameParty, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { childrenOf, partyGone, inParties, partiesAbove } from "./work-record-links.js";
 
 /** ADR-0700: answering a question, sending work back, and taking up what waited for the owner. */
 
