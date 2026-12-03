@@ -1,9 +1,12 @@
-// ADR-0704, rollout step 2: an agent's `git push` that tells Git to run no hook. Git then runs no
-// pre-push check and no Lervo Git hook, so nothing on the host would see the push. The provider's
-// pre-tool hook refuses it before it runs and keeps a private record of the attempt in the
-// repository's Lervo state, which the attention report shows for a day as
-// `git_push_verify_skipped`.
+// ADR-0704, rollout step 2: an agent's `git push` that tells Git to run no hook, in a checkout that
+// runs its repository's own pre-push check (`lervo.repositoryHooks`). Git then runs neither that
+// check nor Lervo's Git hook, so nothing on the host would see the push. The provider's pre-tool
+// hook refuses it before it runs and keeps a private record of the attempt in the repository's
+// Lervo state, which the attention report shows for a day as `git_push_verify_skipped`. Elsewhere
+// a push without hooks runs as before, like `git commit --no-verify` (ADR-0687).
+import { execFile } from "node:child_process";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
@@ -12,6 +15,13 @@ import { lookUpSessionAgent } from "./session-agent.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+
+const execute = promisify(execFile);
+
+/** The checkout's opt-in to its repository's own Git hooks, shared by every worktree (ADR-0704). */
+export const REPOSITORY_HOOKS_CONFIG = "lervo.repositoryHooks";
+/** How long reading the opt-in may take; one that does not answer counts as not set. */
+const OPT_IN_BUDGET_MS = 1000;
 
 /** One private record per repository, beside the other knowledge hook records. */
 export const GIT_PUSH_VERIFY_SKIPPED = ".lervo/state/knowledge/git-push-verify-skipped.json";
@@ -40,6 +50,27 @@ export function skipsPushHooks(calls: readonly TerminalKnowledgeCall[]): boolean
   return calls.some(
     (call) => call.kind === "action" && call.action === "push" && call.hooksSkipped === true,
   );
+}
+
+/**
+ * Whether the checkout at `directory` runs its repository's own hooks, read as Lervo's Git hook
+ * reads it. Git is spawned only for a push that skips the hooks, never on another tool call. A
+ * value Git cannot read counts as not set, as it does for the Git hook.
+ */
+export async function repositoryHooksOptedIn(directory: string): Promise<boolean> {
+  try {
+    const { stdout } = await execute(
+      "git",
+      ["config", "--bool", "--get", REPOSITORY_HOOKS_CONFIG],
+      {
+        cwd: directory,
+        timeout: OPT_IN_BUDGET_MS,
+      },
+    );
+    return stdout.trim() === "true";
+  } catch {
+    return false;
+  }
 }
 
 function attempt(value: unknown): GitPushVerifySkippedAttempt | null {

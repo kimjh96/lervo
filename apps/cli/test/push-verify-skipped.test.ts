@@ -1,7 +1,10 @@
-// ADR-0704, rollout step 2: an agent's `git push` that skips Git's hooks is refused by the provider
-// pre-tool hook, for Claude and Codex, and recorded as `git_push_verify_skipped`.
+// ADR-0704, rollout step 2: in a checkout that runs its repository's own hooks, an agent's `git
+// push` that skips Git's hooks is refused by the provider pre-tool hook, for Claude and Codex, and
+// recorded as `git_push_verify_skipped`.
+import { execFile } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { sha256 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
@@ -17,6 +20,7 @@ import {
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { repository, storeEvents } from "./knowledge-delivery-fixture.js";
 
+const execute = promisify(execFile);
 const agentId = `agt_${"d".repeat(24)}`;
 const now = new Date("2026-12-04T09:00:00.000Z");
 
@@ -35,6 +39,13 @@ async function launched(sessionId: string, provider: "claude" | "codex"): Promis
     preparedAt: "2026-12-04T08:00:00.000Z",
     agentId,
   });
+}
+
+/** A fixture repository whose checkout opted in to its own hooks, as lervo's owner's does. */
+async function optedIn(): Promise<string> {
+  const root = await repository();
+  await execute("git", ["-C", root, "config", "lervo.repositoryHooks", "true"]);
+  return root;
 }
 
 async function answer(
@@ -66,7 +77,7 @@ describe("a push that skips Git's hooks (ADR-0704)", () => {
   it.each(["claude", "codex"] as const)(
     "is refused in a %s session and recorded with its agent",
     async (provider) => {
-      const root = await repository();
+      const root = await optedIn();
       await launched("session-1", provider);
       const refused = await answer(root, provider, "git push --no-verify origin HEAD:feature");
       expect(refused.hookSpecificOutput?.permissionDecision).toBe("deny");
@@ -90,14 +101,18 @@ describe("a push that skips Git's hooks (ADR-0704)", () => {
   );
 
   it("refuses every way the shell asks Git to skip the hook, and nothing else", async () => {
-    const root = await repository();
-    for (const command of [
+    const root = await optedIn();
+    const refused = [
       "git push --no-verify",
       "git push --no-veri origin HEAD:x",
       "git push --verify --no-verify origin HEAD:x",
       "git -c core.hooksPath=/dev/null push origin HEAD:x",
+      "git -c CORE.HOOKSPATH=/dev/null push origin HEAD:x",
+      "git --config-env=core.hooksPath=HP push origin HEAD:x",
+      "git --config-env core.hooksPath=HP push origin HEAD:x",
       "pnpm test && git -C . push --no-verify origin HEAD:x",
-    ])
+    ];
+    for (const command of refused)
       expect((await answer(root, "claude", command)).hookSpecificOutput?.permissionDecision).toBe(
         "deny",
       );
@@ -107,18 +122,38 @@ describe("a push that skips Git's hooks (ADR-0704)", () => {
       "git push --no-verify --verify origin HEAD:x",
       "git push origin -- --no-verify",
       "git commit --no-verify -m x",
+      "git -c core.editor=vi push origin HEAD:x",
+      "git -C core.hooksPath=x push origin HEAD:x",
     ])
       expect(
         (await answer(root, "claude", command)).hookSpecificOutput?.permissionDecisionReason ?? "",
       ).not.toContain("git_push_verify_skipped");
     // The session no launch record names is recorded without an agent.
     expect((await readGitPushVerifySkipped(root, now)).map((entry) => entry.agentId)).toEqual(
-      Array(5).fill(null),
+      Array(refused.length).fill(null),
     );
   });
 
+  it("runs as before in a checkout that did not opt in to its repository's hooks", async () => {
+    for (const value of [null, "false"]) {
+      const root = await repository();
+      if (value !== null)
+        await execute("git", ["-C", root, "config", "lervo.repositoryHooks", value]);
+      await launched("session-1", "claude");
+      const answered = await answer(root, "claude", "git push --no-verify origin HEAD:x");
+      expect(answered.hookSpecificOutput?.permissionDecisionReason ?? "").not.toContain(
+        "git_push_verify_skipped",
+      );
+      expect(await readGitPushVerifySkipped(root, now)).toEqual([]);
+      // The push goes through the knowledge gate like any other, and is recorded there.
+      const checks = await storeEvents(root, "knowledge.action.checked");
+      expect(checks.length).toBeGreaterThan(0);
+      expect(checks.every((check) => check.action === "push")).toBe(true);
+    }
+  });
+
   it("is refused even when the record cannot be written, and says so", async () => {
-    const root = await repository();
+    const root = await optedIn();
     // A directory where the record goes: the atomic rename onto it fails.
     await mkdir(resolve(root, GIT_PUSH_VERIFY_SKIPPED), { recursive: true });
     const refused = await answer(root, "claude", "git push --no-verify origin HEAD:x");

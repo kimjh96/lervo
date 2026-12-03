@@ -18,6 +18,9 @@ export function shellCommandWords(statement: readonly string[]): string[] {
   return words.slice(first);
 }
 
+/** `git`'s global options whose value is the next word. */
+const TAKES_VALUE = new Set(["-C", "-c", "--config-env", "--git-dir", "--work-tree"]);
+
 /**
  * `git`'s subcommand after its global options, such as `-C <dir>` and `-c <name>=<value>`, and
  * where it stands in the words.
@@ -25,21 +28,33 @@ export function shellCommandWords(statement: readonly string[]): string[] {
 function gitSubcommand(words: readonly string[]): { name: string; at: number } | undefined {
   for (let at = 1; at < words.length; at += 1) {
     const word = words[at]!;
-    if (word === "-C" || word === "-c" || word === "--git-dir" || word === "--work-tree") at += 1;
+    if (TAKES_VALUE.has(word)) at += 1;
     else if (!word.startsWith("-")) return { name: word, at };
   }
   return undefined;
 }
 
+/** A global option's value that sets `core.hooksPath`, whose key Git reads in any case. */
+const HOOKS_PATH = /^core\.hookspath=/iu;
+
 /**
  * Whether a `git push` tells Git to run no hook (ADR-0704): `--no-verify`, or an abbreviation Git
  * takes for it, when no later `--verify` turns it back on, or a global `-c core.hooksPath=<dir>`
- * that points Git at other hooks. Words after `--` are refspecs, and `--no-ver` and shorter are
- * ambiguous with `--no-verbose`, so Git refuses them.
+ * or `--config-env` of it that points Git at other hooks. Words after `--` are refspecs, and
+ * `--no-ver` and shorter are ambiguous with `--no-verbose`, so Git refuses them.
  */
 function pushSkipsHooks(words: readonly string[], subcommandAt: number): boolean {
-  for (let at = 1; at < subcommandAt; at += 1)
-    if (words[at] === "-c" && /^core\.hookspath=/iu.test(words[at + 1] ?? "")) return true;
+  for (let at = 1; at < subcommandAt; at += 1) {
+    const word = words[at]!;
+    const setting =
+      word === "-c" || word === "--config-env"
+        ? words[at + 1]!
+        : word.startsWith("--config-env=")
+          ? word.slice("--config-env=".length)
+          : null;
+    if (setting !== null && HOOKS_PATH.test(setting)) return true;
+    if (TAKES_VALUE.has(word)) at += 1;
+  }
   let skips = false;
   for (const word of words.slice(subcommandAt + 1)) {
     if (word === "--") break;
