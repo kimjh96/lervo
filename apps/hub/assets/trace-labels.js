@@ -144,6 +144,7 @@ const eventLabels = {
   "plan.work.undelivered": "A call that no session took",
   "plan.work.held": "Agent held by the owner or a usage limit",
   "plan.work.adopted": "Older work moved into records",
+  "plan.work.unbacked": "Agent named others without giving them work",
   "application.workspace.started": "ADE workspace started",
   "terminal.session.launch_prepared": "Hosted session launch prepared",
   "terminal.session.launched": "Hosted session launched",
