@@ -1255,6 +1255,27 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       expect(Date.parse(capture.expiresAt)).toBe(reset + 24 * 3_600_000);
   });
 
+  it("never lets a turn expire while the store is older than capture's events (pli_62e009ba)", async () => {
+    const f = await captureFixture();
+    await f.plan([]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    const today = new Date();
+    const result = await runInstructionCaptureCycle({
+      storage: { ...f.storage, writableEventSchemaVersion: 3 },
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      signal: new AbortController().signal,
+      liveWorkPending: async () => false,
+      now: () => today,
+    });
+    expect(result).toEqual({ status: "unavailable" });
+    const reset = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+    const [waiting] = await listQueuedInstructionCaptures(f.root);
+    expect(Date.parse(waiting!.expiresAt)).toBe(reset + 24 * 3_600_000);
+    expect(await f.calls()).toEqual([]);
+  });
+
   it("drops a turn after three failed assessments and expires stale queue records", async () => {
     const f = await captureFixture();
     await f.plan([{ ownerTurn: ENGLISH_RULE, fail: true }]);

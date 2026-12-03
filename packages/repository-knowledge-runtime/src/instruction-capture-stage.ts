@@ -27,6 +27,7 @@ import {
   INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION,
 } from "./instruction-capture-events.js";
 import {
+  listQueuedInstructionCaptures,
   pruneInstructionCaptureQueue,
   renewQueuedInstructionCapture,
   recordInstructionCaptureAttempt,
@@ -193,6 +194,21 @@ async function writeSettledPlanItems(
 }
 
 /**
+ * True when the store cannot take this release's capture events yet. Its queued owner turns are
+ * renewed as a budget's are, so a resident held on an older store until its upgrade does not let
+ * them expire unassessed (Bora's note on #1090).
+ */
+async function captureStoreOutdated(context: InstructionCaptureContext): Promise<boolean> {
+  const storage = context.storage;
+  if ((storage.writableEventSchemaVersion ?? 1) >= INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION)
+    return false;
+  const now = context.now();
+  for (const capture of await listQueuedInstructionCaptures(storage.paths.repositoryRoot))
+    await renewQueuedInstructionCapture(storage.paths.repositoryRoot, capture, now);
+  return true;
+}
+
+/**
  * The ADR-0467 capture stage of the knowledge resident. It drains the transient owner-turn queue
  * under the hourly, daily, and per-cycle budget, assesses each turn semantically through the
  * governed provider path, and turns the result into a cross-checked rule candidate that the
@@ -204,8 +220,7 @@ export async function runInstructionCaptureCycle(
 ): Promise<InstructionCaptureCycleResult> {
   const storage = context.storage;
   const root = storage.paths.repositoryRoot;
-  if ((storage.writableEventSchemaVersion ?? 1) < INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION)
-    return { status: "unavailable" };
+  if (await captureStoreOutdated(context)) return { status: "unavailable" };
   const now = context.now();
   const counts: CycleCounts = {
     assessedCount: 0,
