@@ -71,15 +71,23 @@ export function workspaceStatus(
 }
 
 /**
- * How many sessions run a turn now, in every conversation, as their last statuses say: the turns
- * a restart of the session host would stop. One that waits for the owner's answer is in a turn too.
+ * How many sessions of the listed conversations run a turn now, as their last statuses say: the
+ * turns a restart of the session host would stop. One that waits for the owner's answer is in a
+ * turn too. A status the list no longer names, such as one left from before a reconnect, counts
+ * nothing (Orin, #1027).
  */
 export function turnsRunning(
+  workspaces: readonly Workspace[],
   statuses: Readonly<Record<string, SessionStatus | undefined>>,
 ): number {
+  const sessions = new Set(
+    workspaces.flatMap((workspace) => sessionsOf(workspace).map(({ sessionId }) => sessionId)),
+  );
   let count = 0;
-  for (const status of Object.values(statuses))
+  for (const sessionId of sessions) {
+    const status = statuses[sessionId];
     if (status === "starting" || status === "working" || status === "needs_user") count += 1;
+  }
   return count;
 }
 

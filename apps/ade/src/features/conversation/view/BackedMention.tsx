@@ -3,10 +3,10 @@ import { createPortal } from "react-dom";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { motion } from "../../../design/generated/motion";
-import { sizes } from "../../../design/generated/sizes";
 import { failureCode } from "../../../ports";
 import { useDismiss } from "../../../ui/dismiss";
 import { ArrowRightIcon } from "../../../ui/icons";
+import { usePopoverPlace } from "../../../ui/popover-place";
 import { Presence } from "../../../ui/Presence";
 import { AgentMark, useAgentStore } from "../../agents";
 import {
@@ -18,9 +18,6 @@ import {
 } from "../model/backed-work";
 import { OpeningReads, type ReadStart } from "../model/opening-reads";
 import styles from "./BackedMention.module.css";
-
-/** How far below the name its popover hangs (`space.6`). */
-const GAP = sizes.space["6"];
 
 type Read = { readonly work: BackedWork } | { readonly failed: string } | null;
 
@@ -62,8 +59,10 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
   const popover = useRef<HTMLDivElement>(null);
   const described = useId();
   const [open, setOpen] = useState(false);
+  // Where the popover hangs, kept inside the window. It stays after closing, so the popover fades
+  // out where it was; the portal comes with the first opening.
+  const { hang, at, place } = usePopoverPlace(open, popover);
   const [read, setRead] = useState<Read>(null);
-  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const resting = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Which read may open the popover: the newest, unless the pointer's rest started it and left.
   const reads = useRef(new OpeningReads());
@@ -84,10 +83,9 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
     );
   };
   const reveal = (next: Read) => {
-    const box = pill.current?.getBoundingClientRect();
-    if (box === undefined) return;
+    if (pill.current === null) return;
     setRead(next);
-    setAt({ top: box.bottom + GAP, left: box.left });
+    hang(pill.current);
     setOpen(true);
   };
   const hide = () => {
@@ -152,7 +150,11 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
       {at === null
         ? null
         : createPortal(
-            <div className={styles.place} style={{ top: at.top, left: at.left } as CSSProperties}>
+            <div
+              ref={place}
+              className={styles.place}
+              style={{ top: at.top, left: at.left } as CSSProperties}
+            >
               <Presence arrival="rise">
                 {open && read !== null ? (
                   <div

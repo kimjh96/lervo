@@ -24,6 +24,9 @@
 /* Where the popover hangs, under the name, left edges aligned; the window's body draws it. */
 .place {
   position: fixed;
+  /* As wide as its popover wherever it hangs, so the window's edge never wraps its words; the
+     placement keeps it inside the window instead. */
+  width: max-content;
   --overlay-origin: top left;
 }
 
