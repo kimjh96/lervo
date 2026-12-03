@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-10-08
 Amends on acceptance: [ADR-0463](../documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [ADR-0464](../documents/0464-report-document-drift-and-historical-documents.md)
+Amended by: [ADR-0706](../repository/source-intake/0706-share-one-repository-scan-across-a-knowledge-worker-cycle.md) (a freshness maintenance event's identity includes its time)
 Related: [ADR-0493](0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md), [ADR-0495](0495-separate-fast-maintenance-status-from-expensive-verification.md)
 
 ## Context
@@ -33,13 +34,13 @@ Before generation, actionable findings must have resolving evidence for their re
 
 Distinguish these outcomes:
 
-| Outcome | Owner and next action |
-| --- | --- |
-| `evidence_incomplete` | Agent collects the next bounded page or narrower source evidence. |
-| `evidence_unavailable` | Agent reports history, source, permission, or adapter failure with a retry dependency. |
-| `semantic_ambiguity` | Agent prepares concrete unresolved alternatives and supporting evidence. |
-| `verified_pending_authority` | Owner receives an exact patch, source hash, output hash, and apply command. |
-| `verified_no_change` | Detector accepts a current assessment witness; repository bytes remain unchanged. |
+| Outcome                      | Owner and next action                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------------------- |
+| `evidence_incomplete`        | Agent collects the next bounded page or narrower source evidence.                      |
+| `evidence_unavailable`       | Agent reports history, source, permission, or adapter failure with a retry dependency. |
+| `semantic_ambiguity`         | Agent prepares concrete unresolved alternatives and supporting evidence.               |
+| `verified_pending_authority` | Owner receives an exact patch, source hash, output hash, and apply command.            |
+| `verified_no_change`         | Detector accepts a current assessment witness; repository bytes remain unchanged.      |
 
 Existing user-owned statement/policy and consequential cross-check requirements remain. Owner approval cannot replace missing evidence. Recovery must not invent or install a new principal mandate.
 
