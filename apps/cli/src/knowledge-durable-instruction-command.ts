@@ -245,7 +245,10 @@ async function retire(
   let evidence: string[];
   try {
     if (store !== null && store.text === null)
-      throw new Error(`No owner rule ${ruleId} is in force in the knowledge store.`);
+      throw new CommandFailure(
+        "rule_not_in_force",
+        `No owner rule ${ruleId} is in force in the knowledge store. Nothing changed.`,
+      );
     evidence = await confirmOwnerRetires({
       repositoryRoot,
       ruleId,

@@ -112,5 +112,5 @@ it("retires a stored rule on the owner's words, and keeps it while the check dis
   expect(JSON.parse(listed.join("")).rules).toEqual([]);
   const again = await retire("agree");
   expect(again.code).toBe(1);
-  expect(again.out + again.err).toContain("No owner rule");
+  expect(JSON.parse(again.out).error).toMatchObject({ code: "rule_not_in_force" });
 });
