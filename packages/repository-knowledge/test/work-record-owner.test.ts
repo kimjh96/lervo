@@ -21,6 +21,23 @@ function missed(room: Room, itemId: string, code: string, revision = room.record
 }
 
 describe("the owner's list (ADR-0700)", () => {
+  it("has open work whose conversation is closed, as nobody can take it up there", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const closed = new Set([juno.workspaceId]);
+    expect(
+      ownersWork(room.ledger, at, closed).map(({ record, reason }) => [record.itemId, reason]),
+    ).toEqual([
+      [root, "conversation_closed"],
+      [work, "conversation_closed"],
+    ]);
+    // Ended work is no longer anybody's.
+    room.drop(yuna, work);
+    room.done(yuna, root);
+    expect(ownersWork(room.ledger, at, closed)).toEqual([]);
+  });
+
   it("has the question, the stopped work, and nothing an agent is working on", () => {
     const room = new Room();
     const root = room.owner(yuna);

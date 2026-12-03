@@ -51,6 +51,33 @@ describe("the way the team reviews, from start to end (ADR-0700)", () => {
     expect(room.calls()).toEqual([]);
   });
 
+  it("lets an agent that finished its own work in a turn give out more, which comes back to it", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    expect(room.done(yuna, root).ok).toBe(true);
+    // The same turn hands out what comes next: it is Yuna's own work, and its result calls her.
+    const next = room.given(yuna, haru, root);
+    expect(room.record(next)).toMatchObject({
+      parentId: null,
+      requester: yuna,
+      worker: haru,
+      state: "open",
+    });
+    room.end(yuna, root);
+    expect(room.calls()).toEqual([`haru:${next}`]);
+    expect(room.done(haru, next, X).ok).toBe(true);
+    room.end(haru, next, { changedFiles: true });
+    expect(room.calls()).toEqual([`yuna:${next}`]);
+  });
+
+  it("still gives out nothing under work its requester dropped", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    expect(room.drop(yuna, work).ok).toBe(true);
+    expect(room.assign(haru, juno, work)).toMatchObject({ code: "work_ended", itemId: work });
+  });
+
   it("does the same when the worker asks for its own review", () => {
     const room = new Room();
     const root = room.owner(yuna);

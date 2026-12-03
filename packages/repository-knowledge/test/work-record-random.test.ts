@@ -208,7 +208,12 @@ class Simulation {
       const held =
         record.with.kind === "agent" &&
         this.room.ledger.holds.get(partyKey(record.with))?.reason === "stopped";
-      return waits || shown || held;
+      // An agent's own work, given after its record ended, calls that agent on itself.
+      const own =
+        record.parentId === null &&
+        record.requester.kind === "agent" &&
+        sameParty(record.with, record.requester);
+      return waits || shown || held || own;
     };
     return this.records().filter((record) => {
       seen.clear();
