@@ -7,7 +7,8 @@ import { resolve } from "node:path";
 import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
 
 import { lervoFilesOf } from "./conversation-worktree-lervo-files.js";
-import { toolMarks } from "./conversation-worktree-marks.js";
+import { toolMarks, untaggedBuildOutput } from "./conversation-worktree-marks.js";
+import { tipMergedIntoDefault } from "./hosted-branch-merged.js";
 import { runGit } from "./workspace-base-git.js";
 
 export type WorktreeState =
@@ -96,19 +97,35 @@ async function listed(worktree: string, ...arguments_: string[]): Promise<string
   return output.split("\0").filter((entry) => entry !== "");
 }
 
+/** What a check of a worktree may carry out besides Lervo's own files. */
+export interface WorktreeCheck {
+  /**
+   * A close again of what an earlier close left (ADR-0703): an untagged `dist/` of a package is
+   * carried out too, kept as long as the close's record, when the default branch holds the
+   * worktree's commit, so the build makes it again from there.
+   */
+  readonly buildOutput?: boolean;
+}
+
 /**
- * Lervo's own files among what Git ignores in the worktree, or null when it holds something else
- * Git ignores that its tool did not mark.
+ * What a close carries out of the worktree among what Git ignores in it, or null when it holds
+ * something else Git ignores that its tool did not mark.
  */
-async function lervoFilesIn(worktree: string): Promise<string[] | null> {
-  const marked = await toolMarks(worktree, new Set(await listed(worktree, "--cached")));
+async function carriedIn(worktree: string, check: WorktreeCheck): Promise<string[] | null> {
+  const tracked = new Set(await listed(worktree, "--cached"));
+  const marked = await toolMarks(worktree, tracked);
+  let merged: Promise<boolean> | undefined;
+  const rebuilt = async (entry: string) =>
+    check.buildOutput === true &&
+    (await untaggedBuildOutput(worktree, tracked, entry)) &&
+    (await (merged ??= tipMergedIntoDefault(worktree, "HEAD").catch(() => false)));
   const ignored = ["--others", "--ignored", "--exclude-standard", "--directory"];
   const carry = new Set<string>();
   for (const entry of await listed(worktree, ...ignored)) {
-    const own = await lervoFilesOf(worktree, entry);
+    const own = (await lervoFilesOf(worktree, entry)) ?? ((await rebuilt(entry)) ? [entry] : null);
     if (own === null && !(await marked(entry))) return null;
     // Git may list a directory and the file Lervo owns in it.
-    for (const path of own ?? []) carry.add(path);
+    for (const path of own ?? []) carry.add(path.replace(/\/+$/u, ""));
   }
   return [...carry].sort();
 }
@@ -145,7 +162,10 @@ async function unfinished(worktree: string): Promise<ConversationKeptReasonV1 | 
 type Removal = Omit<Extract<WorktreeState, { kind: "remove" }>, "kind">;
 
 /** The first thing in the worktree that may be the only copy, or what its close keeps. */
-async function uncertain(worktree: string): Promise<ConversationKeptReasonV1 | Removal> {
+async function uncertain(
+  worktree: string,
+  check: WorktreeCheck,
+): Promise<ConversationKeptReasonV1 | Removal> {
   if (await holdsHiddenChange(worktree)) return "hidden_changes";
   // A submodule has commits, changes, and stashes of its own, which nothing here looks into.
   if ((await listed(worktree, "--stage")).some((entry) => entry.startsWith("160000 ")))
@@ -159,15 +179,18 @@ async function uncertain(worktree: string): Promise<ConversationKeptReasonV1 | R
   if (commits.length > MAXIMUM_KEPT_COMMITS) return "reflog_only_commits";
   if ((await runGit(worktree, ["for-each-ref", "--count=1", "refs/worktree/"])) !== "")
     return "worktree_refs";
-  const carry = await lervoFilesIn(worktree);
+  const carry = await carriedIn(worktree, check);
   return carry === null ? "ignored_files" : { carry, commits };
 }
 
 /** What becomes of the worktree now; what cannot be told never removes anything. */
-export async function worktreeState(worktree: string): Promise<WorktreeState> {
+export async function worktreeState(
+  worktree: string,
+  check: WorktreeCheck = {},
+): Promise<WorktreeState> {
   const open = await unfinished(worktree).catch(() => "not_checked" as const);
   if (open !== null) return { kind: "open", reason: open };
-  const leave = await uncertain(worktree).catch(() => "not_checked" as const);
+  const leave = await uncertain(worktree, check).catch(() => "not_checked" as const);
   return typeof leave === "string"
     ? { kind: "leave", reason: leave }
     : { kind: "remove", ...leave };

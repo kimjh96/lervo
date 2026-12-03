@@ -74,6 +74,25 @@ async function pnpmInstalled(worktree: string): Promise<ReadonlySet<string>> {
 }
 
 /**
+ * Whether a directory Git ignores is a package's build output from before the build tagged it:
+ * a `dist/` beside a tracked `package.json`, with no other repository inside. Only a close again
+ * of a worktree whose commit the default branch holds carries it out (ADR-0703).
+ */
+export async function untaggedBuildOutput(
+  worktree: string,
+  tracked: ReadonlySet<string>,
+  path: string,
+): Promise<boolean> {
+  const parts = path.split("/").filter((part) => part !== "");
+  const owner = parts.slice(0, -1).join("/");
+  return (
+    parts.at(-1) === "dist" &&
+    tracked.has(owner === "" ? "package.json" : `${owner}/package.json`) &&
+    (await holdsNoRepository(resolve(worktree, path)))
+  );
+}
+
+/**
  * Tells whether the tool that made a directory Git ignores in the worktree marked it as one it
  * makes again; `tracked` holds the paths Git tracks there.
  */
