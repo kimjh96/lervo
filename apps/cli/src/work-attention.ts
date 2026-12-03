@@ -44,9 +44,9 @@ async function unavailable(root: string): Promise<UnavailableWorkRecords | null>
 }
 
 /**
- * The conversations open work is with that are closed: no launch record names them, or every one
- * that does is retired. Closing a conversation checks its work first, so only old records moved
- * in after it closed are left there.
+ * The conversations open work is with that are closed: launch records name them, and every one is
+ * retired. Closing a conversation checks its work first, so only old records moved in after it
+ * closed are left there.
  */
 export async function closedConversations(
   ledger: Pick<WorkLedger, "records">,
@@ -58,7 +58,9 @@ export async function closedConversations(
   const closed = new Set<string>();
   for (const workspaceId of named) {
     const records = await roomSessionRecords(path, workspaceId);
-    if (records.every(({ retiredAt }) => retiredAt !== undefined)) closed.add(workspaceId);
+    // No record of an agent there says nothing: this host may not run it, or none joined yet.
+    if (records.length > 0 && records.every(({ retiredAt }) => retiredAt !== undefined))
+      closed.add(workspaceId);
   }
   return closed;
 }

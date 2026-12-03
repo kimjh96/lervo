@@ -122,10 +122,8 @@ describe("work records in the owner's list (ADR-0700)", () => {
         d: open("wsp_ended", "done"),
       }),
     );
-    expect([...(await closedConversations({ records } as never, path))].sort()).toEqual([
-      "wsp_closed",
-      "wsp_unknown",
-    ]);
+    // No launch record there: this host may not run it, or no agent joined yet.
+    expect([...(await closedConversations({ records } as never, path))]).toEqual(["wsp_closed"]);
   });
 
   it("says where open work of a closed conversation stands, and asks the owner what becomes of it", () => {

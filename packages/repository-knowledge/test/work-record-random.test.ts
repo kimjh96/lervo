@@ -38,6 +38,8 @@ class Simulation {
   readonly turns: Turn[] = [];
   private commits = 0;
   private readonly left = new Set<string>();
+  /** Work given out under a record that had ended: its giver waits for it alone. */
+  readonly followUps = new Set<string>();
 
   constructor(private readonly next: () => number) {}
 
@@ -96,6 +98,18 @@ class Simulation {
     return started;
   }
   act(): void {
+    const ended = new Set(
+      this.records()
+        .filter((item) => workEnded(item))
+        .map(({ itemId }) => itemId),
+    );
+    const known = new Set(this.room.ledger.records.keys());
+    this.move();
+    for (const item of this.records())
+      if (!known.has(item.itemId) && ended.has(item.parentId ?? ""))
+        this.followUps.add(item.itemId);
+  }
+  private move(): void {
     const turn = this.pick(this.turns);
     const any = this.records();
     const target = this.next() < 0.7 ? turn.itemId : this.pick(any).itemId;
@@ -208,9 +222,9 @@ class Simulation {
       const held =
         record.with.kind === "agent" &&
         this.room.ledger.holds.get(partyKey(record.with))?.reason === "stopped";
-      // An agent's own work, given after its record ended, calls that agent on itself.
+      // Work an agent gave out after finishing its record calls that agent on itself.
       const own =
-        record.parentId === null &&
+        workEnded(this.room.ledger.records.get(record.parentId ?? "")) &&
         record.requester.kind === "agent" &&
         sameParty(record.with, record.requester);
       return waits || shown || held || own;
@@ -337,7 +351,12 @@ describe("random commands (ADR-0700)", () => {
       for (const record of world.room.ledger.records.values())
         if (record.state !== "open")
           for (const child of childrenOf(world.room.ledger, record.itemId))
-            if (child.state === "open" && !workEnded(child) && record.state === "done")
+            if (
+              child.state === "open" &&
+              !workEnded(child) &&
+              record.state === "done" &&
+              !world.followUps.has(child.itemId)
+            )
               throw new Error(`seed ${seed}: ${record.itemId} is done over open ${child.itemId}`);
     }
   }, 120_000);
