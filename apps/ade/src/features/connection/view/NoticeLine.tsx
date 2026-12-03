@@ -22,13 +22,16 @@ const sentences: Readonly<Record<NoticeKind, { id: string }>> = {
   restarted: { id: "connection.notice.restarted" },
 };
 
-type Tone = "attention" | "accent" | "waiting" | "quiet";
+type Tone = "failed" | "attention" | "accent" | "waiting" | "quiet";
 
-/** The dot's tone: amber when blocked or stale, accent when there is something to do. */
+/**
+ * The dot's tone: red for a failure, amber when blocked or stale, accent when there is something
+ * to do (ADE design patterns, "One line, one shape").
+ */
 const tones: Readonly<Record<NoticeKind, Tone>> = {
-  startFailed: "attention",
+  startFailed: "failed",
   hubUnreachable: "attention",
-  restartFailed: "attention",
+  restartFailed: "failed",
   updated: "accent",
   knowledgeEmpty: "attention",
   restarting: "waiting",
@@ -56,7 +59,7 @@ function actionOf(notice: Notice): { id: string } | null {
 
 /**
  * One sidebar footer notice (owner-confirmed mockup, 2026-11-30): a status dot, a short sentence,
- * at most "+N", then one small outlined action or a caret. Pressing the line opens what it leaves
+ * at most "+N", then one small action on the secondary fill or a caret. Pressing the line opens what it leaves
  * out under it, in place (ADE motion, "Disclosure"); a wait or a passing line has nothing to open.
  */
 export function NoticeLine(props: {

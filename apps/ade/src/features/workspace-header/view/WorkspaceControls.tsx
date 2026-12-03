@@ -96,7 +96,7 @@ export function WorkspaceControls(props: {
               ? intl.formatMessage({ id: "workspace.retire.questionWithChanges" })
               : intl.formatMessage({ id: "workspace.retire.question" })}
           </span>
-          <Button variant="outlined" onClick={() => retire(step.discard)}>
+          <Button variant="secondary" onClick={() => retire(step.discard)}>
             <FormattedMessage id="workspace.retire.confirm" />
           </Button>
           <Button

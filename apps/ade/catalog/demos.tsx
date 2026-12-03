@@ -22,7 +22,7 @@ export function PresenceDemo() {
   const [shown, setShown] = useState(true);
   return (
     <span style={{ display: "inline-flex", gap: "var(--space-12)", alignItems: "center" }}>
-      <Button variant="outlined" onClick={() => setShown(!shown)}>
+      <Button variant="secondary" onClick={() => setShown(!shown)}>
         {shown ? "Hide" : "Show"}
       </Button>
       <Presence as="span">{shown ? "Restarted the session host" : null}</Presence>
@@ -34,7 +34,7 @@ export function ViewPresenceDemo() {
   const [view, setView] = useState<"start" | "workspace">("start");
   return (
     <div style={{ display: "grid", gap: "var(--space-12)", justifyItems: "start" }}>
-      <Button variant="outlined" onClick={() => setView(view === "start" ? "workspace" : "start")}>
+      <Button variant="secondary" onClick={() => setView(view === "start" ? "workspace" : "start")}>
         Change the view
       </Button>
       <div style={{ display: "flex", width: "320px", height: "96px" }}>
@@ -197,7 +197,7 @@ export function ImageViewerDemo() {
   ];
   return (
     <span>
-      <Button variant="outlined" onClick={() => setIndex(0)}>
+      <Button variant="secondary" onClick={() => setIndex(0)}>
         Open two images
       </Button>
       {index === null ? null : (
@@ -225,7 +225,7 @@ export function PopoverMenuDemo() {
   return (
     <span>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => setAnchor(document.activeElement?.getBoundingClientRect() ?? null)}
       >
         Add Project
@@ -253,7 +253,7 @@ export function SuggestionListDemo() {
   return (
     <span>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => setAnchor(document.activeElement?.getBoundingClientRect() ?? null)}
       >
         Type @
@@ -291,7 +291,7 @@ export function SheetDemo() {
   return (
     <span>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => {
           setDismissed(false);
           setOpen(true);
@@ -317,7 +317,7 @@ export function SheetDemo() {
                 <input className={sheetStyles.input} placeholder="Bora" />
               </SheetField>
               <div className={sheetStyles.actions}>
-                <Button variant="outlined" onClick={close}>
+                <Button variant="secondary" onClick={close}>
                   Cancel
                 </Button>
               </div>

@@ -6,7 +6,8 @@
   grid-template-columns: auto 1fr;
   height: 100vh;
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade) backwards;
-  animation-delay: calc(var(--motion-duration-exit) / 2);
+  /* It starts halfway through the launch mark's leaving, which takes `leave`. */
+  animation-delay: calc(var(--motion-duration-leave) / 2);
 }
 
 /* The sidebar keeps its place when the main area changes views; its changes show at once. */

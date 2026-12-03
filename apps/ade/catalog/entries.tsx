@@ -139,10 +139,11 @@ export const entries: readonly Entry[] = [
   {
     module: "Button",
     name: "Button",
-    purpose: "A secondary action in a bar: quiet text or a quiet icon, or an outlined answer.",
+    purpose:
+      "A secondary action in a bar: quiet text or a quiet icon, or an answer on the secondary fill.",
     use: [
       "A header control, such as removing the workspace, as a quiet icon with a name",
-      "The answers to a question in a bar: the action outlined, the safe answer quiet and focused",
+      "The answers to a question in a bar: the action on the secondary fill, the safe answer quiet and focused",
     ],
     avoid: [
       "The one primary action of an input card, which is an icon button",
@@ -161,7 +162,7 @@ export const entries: readonly Entry[] = [
         name: "Question answers",
         render: () => (
           <span style={{ display: "inline-flex", gap: "var(--space-6)" }}>
-            <Button variant="outlined" onClick={() => undefined}>
+            <Button variant="secondary" onClick={() => undefined}>
               Remove
             </Button>
             <Button variant="quiet" onClick={() => undefined}>
@@ -173,7 +174,7 @@ export const entries: readonly Entry[] = [
       {
         name: "Disabled",
         render: () => (
-          <Button variant="outlined" disabled onClick={() => undefined}>
+          <Button variant="secondary" disabled onClick={() => undefined}>
             Remove
           </Button>
         ),
