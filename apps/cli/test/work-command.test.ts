@@ -453,6 +453,53 @@ describe("lervo work (ADR-0700)", () => {
   });
 
   it.each([
+    ["names the fix's commit, and stays with the worker", true],
+    ["names no commit, and goes one step up", false],
+  ])("sends a result back a second time that %s", async (_what, named) => {
+    await inWorktree(async (at, { commit }) => {
+      const record = await given(at);
+      const give = giver(at, record);
+      expect(await give(await commit("first"))).toEqual(party(at.orin));
+      // The fix is committed, but the result that follows names no commit.
+      const fix = await commit("fix");
+      const done = await at.run(at.orin, "done", record.itemId);
+      expect(done.code, done.text).toBe(0);
+      const args = named ? ["--commit", fix, "--branch", "lervo/session-fixture"] : [];
+      const second = await at.run(at.juno, "return", record.itemId, ...args);
+      expect(second, second.text).toMatchObject({
+        code: 0,
+        record: { with: named ? party(at.orin) : { kind: "owner" } },
+      });
+    });
+  });
+
+  it("checks the commit a return names, and counts only a new one", async () => {
+    await inWorktree(async (at, { commit, git }) => {
+      const record = await given(at);
+      const give = giver(at, record);
+      const first = await commit("first");
+      expect(await give(first)).toEqual(party(at.orin));
+      await commit("fix");
+      await at.run(at.orin, "done", record.itemId);
+      const unknown = await at.run(at.juno, "return", record.itemId, "--commit", "f".repeat(40));
+      expect(unknown).toMatchObject({ code: 1, error: { code: "work_commit_unknown" } });
+      const elsewhere = await at.run(
+        at.juno,
+        "return",
+        record.itemId,
+        "--commit",
+        await git("rev-parse", "HEAD"),
+        "--branch",
+        "main",
+      );
+      expect(elsewhere).toMatchObject({ code: 1, error: { code: "work_branch_without_commit" } });
+      // The earlier result's commit is nothing new, so the record goes one step up.
+      const old = await at.run(at.juno, "return", record.itemId, "--commit", first);
+      expect(old, old.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+    });
+  });
+
+  it.each([
     ["an earlier commit", async ({ git }: Own) => git("rev-parse", "HEAD~1")],
     [
       "an empty commit",
@@ -620,6 +667,7 @@ describe("lervo work (ADR-0700)", () => {
     [["return"], "Name the work"],
     [["return", "pli_1"], "is not the ID of work"],
     [["drop", `pli_${"1".repeat(24)}`, "--commit", "x"], "drop takes no --commit"],
+    [["return", `pli_${"1".repeat(24)}`, "--branch", "main"], "--branch says where --commit is"],
     [["ask", "--to", "juno"], "--to is"],
     [["done"], "This turn is for no work"],
   ])("refuses %j with a usage line", async (args, message) => {

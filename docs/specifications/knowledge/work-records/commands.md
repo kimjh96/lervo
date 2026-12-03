@@ -1,7 +1,7 @@
 # Work commands
 
 Status: `planned`
-As of: 2026-12-02
+As of: 2026-12-03
 
 An agent changes [work records](../work-records.md) with `lervo work` ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). It says the rest in its message. Until the repository's event writer selects schema 22, a change is refused with `work_inactive`.
 
@@ -11,7 +11,7 @@ lervo work assign --to <agent-id> --title <text> --done-when <text> [--after <it
 lervo work assign <item-id> --to <agent-id> [--in <workspace-id>]
 lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem]
 lervo work ask [<item-id>] [--to <agent-id|owner>]
-lervo work return <item-id>
+lervo work return <item-id> [--commit <sha> [--branch <name>]]
 lervo work drop <item-id> [--aside]
 ```
 
@@ -29,8 +29,8 @@ Each also takes `--root <path>` and `--json`.
 
 The rules trust the commit they are given, so the commands check it first.
 
-- **`done --commit`** must name a commit of this repository (`work_commit_unknown`), and `--branch` a branch that holds it (`work_branch_without_commit`). An approval of a result that has a commit must name the commit.
-- **`return`** takes no commit. A result counts as new only when its commit holds a file's content that its worker committed itself, in its own worktree, since it took the work, and that no earlier result holds. A commit an earlier result's commit already holds is not new. Neither is another's commit, an empty one, a new message, a change taken back, or one made again. A rebase keeps what was the worker's own.
+- **`done --commit` and `return --commit`** must name a commit of this repository (`work_commit_unknown`), and `--branch` a branch that holds it (`work_branch_without_commit`). An approval of a result that has a commit must name the commit.
+- **`return`** reads the commit of the result it sends back. When the worker fixed something and its result names no commit, the one sending it back names the fix with `--commit`; that commit is read instead. Without a new commit, a second send-back goes one step up. A result counts as new only when its commit holds a file's content that its worker committed itself, in its own worktree, since it took the work, and that no earlier result holds. A commit an earlier result's commit already holds is not new. Neither is another's commit, an empty one, a new message, a change taken back, or one made again. A rebase keeps what was the worker's own.
 - **`ask` and handing over** count as tried again with something new only when the worker's own worktree committed such a content since the last try. The `HEAD` reflog says who made a commit. It keeps whole seconds, so one in the same second does not count.
 - **Being new and being ground differ.** Work may end on a commit that was there before, such as one another agent made.
 - **What Git cannot read** is not new.
