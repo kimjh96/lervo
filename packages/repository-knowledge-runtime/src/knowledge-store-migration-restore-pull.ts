@@ -15,7 +15,7 @@ import {
 } from "./knowledge-store-migration-context.js";
 import type { KnowledgeStoreMigrationPullRequest } from "./knowledge-store-migration-forge.js";
 import {
-  fetchBaseRevision,
+  fetchRemoteRevision,
   pushCleanupBranch,
   readBlobs,
   treeEntries,
@@ -38,7 +38,7 @@ const TITLE = "chore: restore Lervo knowledge to the repository";
  * What the restore pull request writes: the base branch's backed-up files after a merged cleanup,
  * then what the store changed since apply over them.
  */
-function restoreChanges(
+export function restoreChanges(
   files: readonly BackupFile[] | null,
   carry: KnowledgeRestoreCarry,
 ): Changes {
@@ -209,7 +209,7 @@ export async function advanceKnowledgeRestorePullRequests(
   // An open branch gets one commit with what it lacks on top of its head, pushed only while the
   // head is still the one compared, so nothing anyone pushed to it is lost.
   const extend = async (target: string) => {
-    const head = await fetchBaseRevision(root, remote, target);
+    const head = await fetchRemoteRevision(root, remote, target);
     const missing = await missingAt(root, head, carry.expected);
     if (!empty(missing)) await push(target, head, missing, { lease: head });
   };
@@ -220,7 +220,7 @@ export async function advanceKnowledgeRestorePullRequests(
   }
   if (restore?.state !== "merged") {
     if (!(await input.beforeFirstPush())) return "cleanup_merged";
-    const base = await fetchBaseRevision(root, remote, plan.baseBranch);
+    const base = await fetchRemoteRevision(root, remote, plan.baseBranch);
     let pushed = await push(
       branch,
       base,
@@ -252,7 +252,7 @@ export async function advanceKnowledgeRestorePullRequests(
   // no longer needs the revert or the backup.
   const followUpBranch = `${branch}-carry`;
   const followUp = await context.forge.pullRequest(followUpBranch);
-  const base = await fetchBaseRevision(root, remote, plan.baseBranch);
+  const base = await fetchRemoteRevision(root, remote, plan.baseBranch);
   const missing = await missingAt(root, base, carry.expected);
   if (empty(missing)) {
     if (followUp?.state === "open")

@@ -87,4 +87,24 @@ describe("work record events (ADR-0700)", () => {
     expect(valid("planWorkChangedEventPayload", changed({ title: "a".repeat(241) }))).toBe(false);
     expect(valid("planWorkChangedEventPayload", changed({ doneWhen: "" }))).toBe(false);
   });
+
+  it("keep of a name that called nobody only agent IDs and the turn, and a bounded number", () => {
+    const named = (fields: object) =>
+      valid("planWorkUnbackedEventPayload", {
+        agentId: "agt_a1",
+        workspaceId: "wsp_b2",
+        named: ["agt_c3"],
+        itemId: null,
+        providerSessionDigest: null,
+        occurredAt: at,
+        ...fields,
+      });
+    expect(named({})).toBe(true);
+    expect(named({ named: [] })).toBe(true);
+    expect(named({ itemId: record.itemId })).toBe(true);
+    expect(named({ named: ["@Orin, please look"] })).toBe(false);
+    expect(named({ named: ["agt_c3", "agt_c3"] })).toBe(false);
+    expect(named({ named: Array.from({ length: 17 }, (_, n) => `agt_n${n}`) })).toBe(false);
+    expect(named({ text: "@Orin" })).toBe(false);
+  });
 });

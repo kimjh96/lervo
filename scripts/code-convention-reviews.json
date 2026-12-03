@@ -74,7 +74,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:085007f501f7875617869e6404407048d8cfe24d93745b19b2e9d94de164253a",
+      "contentHash": "sha256:2c45b4651ad44ebd60d1b17741b08ea6936caa371a86a265d7f22367dc93421e",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:70b3d43ddcb234f0697bc590093290f18e38bedd892b46540355110855af9828",
+      "contentHash": "sha256:2e3d146ebfe292ca0b5e8682370442c7ecb000335737ec2207728db5c27442a1",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"
@@ -263,9 +263,9 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:e7a74c34e7ad83b22e605678855ac58d254d184da0325976b2b71bf893b45a0a",
+      "contentHash": "sha256:f6260439c4106459e32c04a6e1cc92605ae6ae5fbef3169578ddfe2483136766",
       "responsibility": "Declarative schema registration catalog",
-      "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, and agent commitment ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
+      "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, agent commitment, and work record ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
     },
     {

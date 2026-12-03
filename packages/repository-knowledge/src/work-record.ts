@@ -155,6 +155,17 @@ export type WorkLedgerEvent =
         readonly until: string | null;
         readonly unordered?: true;
       };
+    }
+  | {
+      /** The names in an agent's last turn that no open record backed; empty clears them. */
+      readonly type: "plan.work.unbacked";
+      readonly payload: {
+        readonly agentId: string;
+        readonly workspaceId: string;
+        readonly named: readonly string[];
+        readonly itemId: string | null;
+        readonly providerSessionDigest: string | null;
+      };
     };
 
 export interface WorkLedger {
@@ -174,6 +185,11 @@ export interface WorkLedger {
   readonly holds: ReadonlyMap<string, WorkHold>;
   /** The change each of the owner's messages made, so one is recorded once. */
   readonly messages: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
+  /**
+   * By party: the agents its last turn named that no open record linked to it, until its next turn
+   * ends. Agent IDs only.
+   */
+  readonly unbacked: ReadonlyMap<string, readonly string[]>;
 }
 
 export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
@@ -185,6 +201,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   changedAt: new Map(),
   holds: new Map(),
   messages: new Map(),
+  unbacked: new Map(),
 });
 
 export function partyKey(party: WorkParty): string {
@@ -215,7 +232,15 @@ export function foldWorkLedger(
   const changedAt = new Map(base.changedAt);
   const holds = new Map(base.holds);
   const messages = new Map(base.messages);
+  const unbacked = new Map(base.unbacked);
   for (const event of events) {
+    if (event.type === "plan.work.unbacked") {
+      const { agentId, workspaceId, named } = event.payload;
+      const key = partyKey({ kind: "agent", agentId, workspaceId });
+      if (named.length === 0) unbacked.delete(key);
+      else unbacked.set(key, named);
+      continue;
+    }
     if (event.type === "plan.work.held") {
       const { agentId, workspaceId, reason, until, unordered } = event.payload;
       const key = partyKey({ kind: "agent", agentId, workspaceId });
@@ -262,7 +287,17 @@ export function foldWorkLedger(
     if (message === undefined) continue;
     messages.set(message.id, { itemId: record.itemId, revision: record.revision });
   }
-  return { records, called, sessions, undelivered, causedBy, changedAt, holds, messages };
+  return {
+    records,
+    called,
+    sessions,
+    undelivered,
+    causedBy,
+    changedAt,
+    holds,
+    messages,
+    unbacked,
+  };
 }
 
 /** Whether the work waits no longer: it ended, or its result waits for its requester. */
@@ -324,51 +359,4 @@ export function partiesAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[
     if (!inParties(above, item.requester)) above.push(item.requester);
   }
   return inParties(above, OWNER) ? above : [...above, OWNER];
-}
-
-/** Whether the requester sees this result with the record it assigned the work under. */
-export function shownWithParent(ledger: WorkLedger, record: WorkRecord): boolean {
-  const parent = record.parentId === null ? undefined : ledger.records.get(record.parentId);
-  return (
-    parent?.state === "open" &&
-    parent.result === null &&
-    sameParty(parent.worker, record.with) &&
-    sameParty(parent.with, record.with)
-  );
-}
-
-/**
- * The results a turn for this record is shown, and accepts unless they are sent back: those of the
- * work under it or, for a turn about a result, its reviews and the results that came with it.
- */
-export function shownResults(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
-  const { itemId, parentId, result } = record;
-  return [...ledger.records.values()].filter(
-    (item) =>
-      item.itemId !== itemId &&
-      item.state === "open" &&
-      item.result !== null &&
-      sameParty(item.with, record.with) &&
-      (item.parentId === itemId ||
-        (result !== null &&
-          (item.reviews === itemId || (parentId !== null && item.parentId === parentId)))),
-  );
-}
-
-/** Whether a review's result is shown with the result it reviews, so it calls nobody by itself. */
-export function shownWithReviewed(ledger: WorkLedger, record: WorkRecord): boolean {
-  const reviewed = record.reviews === null ? undefined : ledger.records.get(record.reviews);
-  return (
-    reviewed?.state === "open" &&
-    reviewed.result !== null &&
-    sameParty(reviewed.with, record.with) &&
-    shownResults(ledger, reviewed).includes(record)
-  );
-}
-
-/** The reviews of a record that have no verdict yet. */
-export function openReviews(ledger: WorkLedger, itemId: string): WorkRecord[] {
-  return [...ledger.records.values()].filter(
-    (item) => item.reviews === itemId && item.state === "open" && item.result === null,
-  );
 }

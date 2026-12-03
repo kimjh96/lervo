@@ -759,3 +759,54 @@ describe("a stopped agent's teammates (ADR-0700)", () => {
     expect(of(await host.room.due())).toEqual(["juno"]);
   });
 });
+
+describe("a name that no work backs (ADR-0700, decided 2026-12-02)", () => {
+  const juno = "agt_juno\0wsp_room";
+
+  it("calls nobody, is kept for the sender's next turn, and that turn's end clears it", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    const turns = await host.end("juno", "@Orin, can you look? `@Yuna` in code is only text.");
+    // Juno goes on by rule 2; Orin is not called.
+    expect(of(turns)).toEqual(["juno"]);
+    expect(host.ledger.unbacked.get(juno)).toEqual(["agt_orin"]);
+    await host.owner("juno");
+    await host.end("juno", "Done.");
+    expect(host.ledger.unbacked.has(juno)).toBe(false);
+  });
+
+  it("is not kept for an agent that work links to the sender, nor for the sender itself", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("juno", "orin", root);
+    const turns = await host.end("juno", "@Orin, please write the store. @Juno will check it.");
+    expect(of(turns)).toEqual(["orin"]);
+    expect(host.ledger.unbacked.size).toBe(0);
+  });
+
+  it("is not kept for the agent work was handed to, which gets the sender's words", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    host.apply(handWork(host.ledger, { itemId: work, by: agent("juno"), to: agent("orin") }));
+    await host.end("juno", "@Orin, this is yours now.");
+    expect(host.ledger.unbacked.size).toBe(0);
+  });
+
+  it("is kept also from a turn this process did not see start", async () => {
+    const host = new Host();
+    await host.end("orin", "@Yuna, what do you think?");
+    expect(host.ledger.unbacked.get("agt_orin\0wsp_room")).toEqual(["agt_yuna"]);
+  });
+
+  it("is not lost when the turn's end could not be saved: the end is tried again", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    host.failing = 1;
+    await expect(host.end("juno", "@Orin, look.")).rejects.toThrow();
+    await host.end("juno", "@Orin, look.");
+    expect(host.ledger.unbacked.get(juno)).toEqual(["agt_orin"]);
+  });
+});

@@ -30,7 +30,13 @@ export {
   type AgentMemoryHoldReason,
   type QueuedAgentMemoryTurn,
 } from "./agent-memory-queue.js";
-export type { AgentMemoryCycleResult } from "./agent-memory-capture.js";
+export type { AgentMemoryCycleResult } from "./agent-memory-cycle.js";
+export {
+  recordWorkMemory,
+  workMemoryEntry,
+  type WorkMemoryAgent,
+  type WorkMemoryChange,
+} from "./agent-memory-from-work.js";
 export {
   agentMemoryAnchorStates,
   anchorView,

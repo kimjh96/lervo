@@ -1,0 +1,74 @@
+// ADR-0701: the work and plan commands write the agent memory their change makes, in the same
+// command and with no AI call. The change itself is already made: a memory that cannot be written
+// is said on stderr with its reason and never fails the command.
+import { openKnowledgeStoreStorage, type ProjectStorage } from "@lervo/project-storage";
+import type { WorkLedger } from "@lervo/repository-knowledge";
+import {
+  createAgentMemoryEvidenceCheck,
+  readPlanLedger,
+  recordWorkMemory,
+  type WorkMemoryChange,
+} from "@lervo/repository-knowledge-runtime";
+
+import type { CliIo } from "./types.js";
+
+export async function rememberWork(input: {
+  storage: ProjectStorage;
+  /** The checkout whose Git answers for commits and tags. */
+  repositoryRoot: string;
+  change: WorkMemoryChange;
+  io: CliIo;
+  now: Date;
+}): Promise<void> {
+  let reason: string | null;
+  try {
+    const store = await openKnowledgeStoreStorage(input.storage.paths.repositoryRoot);
+    try {
+      reason = await recordWorkMemory(
+        store,
+        input.change,
+        createAgentMemoryEvidenceCheck({
+          repositoryRoot: input.repositoryRoot,
+          readPlanLedger: () => readPlanLedger(input.storage),
+        }),
+        input.now,
+      );
+    } finally {
+      await store.close();
+    }
+  } catch {
+    reason = "knowledge_store_unavailable";
+  }
+  if (reason !== null && reason !== "no_text")
+    input.io.stderr(`Lervo kept no agent memory of this change (${reason}).\n`);
+}
+
+/**
+ * The memory `lervo work done` makes, or null for none: a result without a verdict and with a
+ * commit is the worker's; a `problem` verdict is feedback to the reviewed work's worker. An
+ * approval makes none, with or without its commit, because the reviewer did not do that work.
+ */
+export function workDoneMemory(ledger: WorkLedger, itemId: string): WorkMemoryChange | null {
+  const record = ledger.records.get(itemId);
+  const result = record?.result;
+  if (record === undefined || result == null || record.worker.kind !== "agent") return null;
+  if (result.verdict === null)
+    return result.commit === null
+      ? null
+      : {
+          kind: "work_done",
+          worker: { agentId: record.worker.agentId, workspaceId: record.worker.workspaceId },
+          item: { itemId: record.itemId, title: record.title, doneWhen: record.doneWhen },
+          commit: result.commit,
+        };
+  if (result.verdict !== "problem") return null;
+  const reviewed = ledger.records.get(record.reviews ?? "");
+  if (reviewed === undefined || reviewed.worker.kind !== "agent") return null;
+  return {
+    kind: "review_problem",
+    worker: { agentId: reviewed.worker.agentId, workspaceId: reviewed.worker.workspaceId },
+    reviewerAgentId: record.worker.agentId,
+    item: { itemId: reviewed.itemId, title: reviewed.title },
+    commit: result.commit ?? reviewed.result?.commit ?? null,
+  };
+}

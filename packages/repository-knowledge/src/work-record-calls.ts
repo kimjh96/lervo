@@ -1,15 +1,13 @@
 import {
-  openReviews,
   partyKey,
   sameParty,
-  shownWithParent,
-  shownWithReviewed,
   waitingFor,
   type WorkAgent,
   type WorkHold,
   type WorkLedger,
   type WorkRecord,
 } from "./work-record.js";
+import { openReviews, shownWithParent, shownWithReviewed } from "./work-record-shown.js";
 
 /** ADR-0700: the turns the records ask for. Reading them changes nothing. */
 export interface WorkCall {

@@ -70,10 +70,20 @@ const result: AgentMemoryEntry = {
     workDigest: null,
     evidence: [{ kind: "commit", sha: commit.slice(0, 9) }],
   },
-  anchors: [],
+  anchors: [{ kind: "plan_item", itemId: `pli_${"c".repeat(24)}` }],
   closesOn: [],
   level: "agent",
   recordedAt: "2026-12-01T10:00:00.000Z",
+};
+
+/** A reviewer's problem verdict on the same work, given to the worker (ADR-0701 decision 4). */
+const feedback: AgentMemoryEntry = {
+  ...result,
+  subject: `review/${"c".repeat(24)}`,
+  kind: "feedback",
+  text: "A reviewer found a problem with the parser.",
+  source: { origin: "observed", sessionDigest: null, workDigest: null, evidence: [] },
+  recordedAt: "2026-12-01T11:05:00.000Z",
 };
 
 const turn = {
@@ -97,10 +107,6 @@ const revert = "b".repeat(40);
 
 function read(overrides: Partial<AgentMemoryTurnRead> = {}): AgentMemoryTurnRead {
   return {
-    prompt: "Fix the parser.",
-    reply: "Reverted it.",
-    evidence: { commits: [], planItems: [], tags: [] },
-    closedPlanItems: [],
     checks: "failed",
     reverts: [{ revert, reverted: commit }],
     ...overrides,
@@ -136,21 +142,20 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
       },
       new Date("2026-12-01T11:10:00.000Z"),
     );
-    const agreed = [{ kind: "feedback", subject: "parser/first" }];
+    await recordAgentMemory(storage, {
+      entry: feedback,
+      checkEvidence: async () => ({ verdict: "verified" }),
+    });
     await settleTurnEffects({
       store: storage,
       turn,
       read: read(),
-      agreed,
-      root: storage.paths.repositoryRoot,
       now,
     });
     await settleTurnEffects({
       store: storage,
       turn,
       read: read(),
-      agreed,
-      root: storage.paths.repositoryRoot,
       now,
     });
     const effects = storage.events
@@ -181,8 +186,6 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
       store: storage,
       turn,
       read: read({ reverts: [] }),
-      agreed: [],
-      root: storage.paths.repositoryRoot,
       now,
     });
     expect(

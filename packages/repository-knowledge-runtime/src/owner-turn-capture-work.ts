@@ -9,7 +9,7 @@ import {
   runInstructionCaptureCycle,
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
-import type { AgentMemoryCycleResult } from "./agent-memory-capture.js";
+import type { AgentMemoryCycleResult } from "./agent-memory-cycle.js";
 
 export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
@@ -19,8 +19,8 @@ export interface OwnerTurnCaptureWorkResult {
 
 /**
  * ADR-0467 owner-turn work of one resident cycle on any host, owner or not: assess this host's
- * own queued turns under this host's delegation and budget, capture agents' own turns as their
- * memory (ADR-0693), then exchange candidates through the Hub. It writes no repository bytes, so it is not gated on the ADR-0466 convergence owner lease.
+ * own queued turns under this host's delegation and budget, keep agents' memory current
+ * (ADR-0693, ADR-0701), then exchange candidates through the Hub. It writes no repository bytes, so it is not gated on the ADR-0466 convergence owner lease.
  * Each part fails closed on its own and never blocks convergence.
  */
 export async function runOwnerTurnCaptureWork(input: {
@@ -48,9 +48,9 @@ export async function runOwnerTurnCaptureWork(input: {
   const instructionCapture = await runInstructionCaptureCycle(context).catch(
     (): InstructionCaptureCycleResult => ({ status: "unavailable" }),
   );
-  // ADR-0693: an agent's own turns, under the same delegation, admission, and budget. ADR-0542:
-  // transcript reading is the resident's, so the hook bundle never loads this module.
-  const agentMemory = await import("./agent-memory-capture.js")
+  // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701). ADR-0542: transcript reading is the
+  // resident's, so the hook bundle never loads this module.
+  const agentMemory = await import("./agent-memory-cycle.js")
     .then(({ runAgentMemoryCycle }) => runAgentMemoryCycle(context))
     .catch((): AgentMemoryCycleResult => ({ status: "unavailable" }));
   const candidateExchange = await exchangeInstructionCandidates({

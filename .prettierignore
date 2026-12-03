@@ -2218,8 +2218,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/agent-workspace-events/hub-audit-transitions.md
 # sha256:73cb4f042cf8a3a1dc1233ffedf4262169fcef552af8c322ce825e949fe5e3f4
 /docs/specifications/execution/events-and-privacy/agent-workspace-events/workspace-lifecycle.md
-# sha256:7a33b675aac402bbcdf1f2b9e3b637cb66479eedc7abb5862c22498efa840e0a
-/docs/specifications/execution/events-and-privacy/event-envelope-compatibility.md
 # sha256:976799fbfb6746a5597f565cc2936201be8dacc9bdaaa8f5ebe093645c1d8af8
 /docs/specifications/execution/events-and-privacy/event-envelope-compatibility/payload-contracts.md
 # sha256:df13f76fb8218f2abb0ccf8e00e0fad3d2b5ff4d7e83c95373b7a0adb1120672
@@ -2322,8 +2320,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/operating-attention/formatting.md
 # sha256:c11f6f73da71b6f7dc5552a605e8958924113b3e30c6ce17315289cc9de82ca8
 /docs/specifications/execution/operating-attention/replica-receipts.md
-# sha256:478c4a2231381e823650cead477f794ce6e35afea5a0fe3be4ff2cb84e476aa0
-/docs/specifications/execution/operating-attention/report-contract.md
 # sha256:418732392faa4eca4e1bd3019d5c73e48eebef633463857e077f748dbafa4f4c
 /docs/specifications/execution/operations-and-recovery.md
 # sha256:e98e93695576e7b9f3a94fef3a8c168e1a72e1f7da64206c132895580c07ba65

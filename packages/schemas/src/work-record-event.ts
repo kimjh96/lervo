@@ -10,6 +10,7 @@ export const workRecordEventTypes = [
   "plan.work.undelivered",
   "plan.work.held",
   "plan.work.adopted",
+  "plan.work.unbacked",
 ] as const;
 
 const itemId = { type: "string", pattern: "^pli_[a-f0-9]{24}$" } as const;
@@ -220,4 +221,25 @@ export const planWorkAdoptedEventPayloadSchema = {
     occurredAt: timestampSchema,
   },
   required: ["read", "written", "sources", "occurredAt"],
+} as const;
+
+/**
+ * ADR-0700, decided 2026-12-02: the agents a turn's last words named that no open record backed,
+ * kept for the sender's next turn. Agent IDs and a turn reference only, never the words.
+ */
+export const planWorkUnbackedEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    agentId,
+    workspaceId,
+    /** Empty when the sender's next turn ended and named nobody that way. */
+    named: { type: "array", maxItems: 16, uniqueItems: true, items: agentId },
+    /** The record the turn was for, when it is known. */
+    itemId: { anyOf: [itemId, { type: "null" }] },
+    /** sha256 of the provider session id, or null when the session is not known. */
+    providerSessionDigest: { anyOf: [sha256Schema, { type: "null" }] },
+    occurredAt: timestampSchema,
+  },
+  required: ["agentId", "workspaceId", "named", "itemId", "providerSessionDigest", "occurredAt"],
 } as const;

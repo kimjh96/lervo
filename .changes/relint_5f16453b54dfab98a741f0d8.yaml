@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5f16453b54dfab98a741f0d8"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Tell an agent's next turn when an @Name in its last words called nobody because no open work record links them."

@@ -1,0 +1,162 @@
+import { execFile } from "node:child_process";
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+import { FileSystemCas } from "@lervo/cas";
+import { SQLiteEventStore } from "@lervo/event-store-sqlite";
+import {
+  applyInitPlan,
+  createInitPlan,
+  loadProjectManifest,
+  resolveProjectPaths,
+} from "@lervo/project";
+import type { ProjectStorage } from "@lervo/project-storage";
+import { sha256 } from "@lervo/repository-knowledge";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
+import { enqueueAgentMemoryTurn, listAgentMemoryTurns } from "../src/agent-memory-queue.js";
+import { readAgentMemory } from "../src/agent-memory-store.js";
+import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
+import { terminalTranscriptPosition } from "../src/terminal-skill-queue.js";
+
+vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
+const governed = vi.mocked(runGovernedCaptureCall);
+
+const execute = promisify(execFile);
+const roots: string[] = [];
+const opened: { close(): unknown }[] = [];
+const configured = process.env.CLAUDE_CONFIG_DIR;
+let claudeHome = "";
+beforeEach(async () => {
+  claudeHome = await mkdtemp(resolve(tmpdir(), "lervo-memory-claude-"));
+  roots.push(claudeHome);
+  process.env.CLAUDE_CONFIG_DIR = claudeHome;
+  governed.mockReset();
+});
+afterEach(async () => {
+  if (configured === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = configured;
+  await Promise.all(opened.splice(0).map((handle) => handle.close()));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const agentId = `agt_${"a".repeat(24)}`;
+const now = new Date(Date.now() + 60_000);
+
+/** A project at writer 21 in a git checkout with two commits: the turn made the second. */
+async function project() {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-memory-capture-"));
+  roots.push(root);
+  const git = (...args: string[]) =>
+    execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
+  await git("init", "-q", "-b", "main");
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_memory_capture1" }));
+  await git("add", ".");
+  await git("commit", "-q", "-m", "fixture");
+  const before = (await git("rev-parse", "HEAD")).stdout.trim();
+  await writeFile(resolve(root, "parser.ts"), "export const parse = () => 1;\n");
+  await git("add", "parser.ts");
+  await git("commit", "-q", "-m", "add the parser");
+  const after = (await git("rev-parse", "HEAD")).stdout.trim();
+  const paths = resolveProjectPaths(root);
+  const events = await SQLiteEventStore.open({
+    path: paths.eventDatabase,
+    projectId: (await loadProjectManifest(root)).projectId,
+    writableEventSchemaVersion: 21,
+  });
+  opened.push(events);
+  const storage: ProjectStorage = {
+    manifest: await loadProjectManifest(root),
+    paths,
+    events,
+    artifacts: await FileSystemCas.open(paths.cas),
+    writableEventSchemaVersion: 21,
+    close: async () => {},
+  };
+  return { root, storage, before, after };
+}
+
+/** Queues one agent turn whose transcript holds `reply`, read back from its verified range. */
+async function queueTurn(root: string, before: string, after: string, reply: string) {
+  const directory = resolve(claudeHome, "projects", "fixture");
+  await mkdir(directory, { recursive: true });
+  const transcript = resolve(directory, `${sha256(reply).slice(7, 19)}.jsonl`);
+  await writeFile(transcript, "");
+  const start = await terminalTranscriptPosition("claude", transcript);
+  const lines = [
+    {
+      type: "user",
+      uuid: "u1",
+      sessionId: "session",
+      message: { role: "user", content: "Add the parser." },
+    },
+    {
+      type: "assistant",
+      uuid: "a1",
+      sessionId: "session",
+      message: { role: "assistant", content: [{ type: "text", text: reply }] },
+    },
+  ];
+  await appendFile(transcript, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  const end = await terminalTranscriptPosition("claude", transcript);
+  expect(start).not.toBeNull();
+  const contextEventId = `evt_${sha256(reply).slice(7, 31)}`;
+  expect(
+    await enqueueAgentMemoryTurn(root, {
+      agentId,
+      workspaceId: `wsp_${"b".repeat(24)}`,
+      provider: "claude",
+      providerSessionDigest: sha256("claude\0session"),
+      contextEventId,
+      start,
+      end,
+      startedAt: new Date(now.getTime() - 120_000).toISOString(),
+      enqueuedAt: new Date(now.getTime() - 60_000).toISOString(),
+      revisionBefore: before,
+      revisionAfter: after,
+    }),
+  ).toBe(true);
+  return contextEventId;
+}
+
+function context(storage: ProjectStorage) {
+  return {
+    storage,
+    provider: "claude" as const,
+    signal: new AbortController().signal,
+    liveWorkPending: async () => false,
+    now: () => now,
+  };
+}
+
+const openStore = (storage: ProjectStorage) => async () => ({ ...storage, close: async () => {} });
+
+describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
+  it("reads every queued turn in one cycle with no AI call, and writes no entry from it", async () => {
+    const { root, storage, before, after } = await project();
+    for (const reply of ["Added the parser.", "Fixed the parser.", "Renamed the parser."])
+      await queueTurn(root, before, after, reply);
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({ status: "completed", read: 3, unreadable: 0 });
+    expect(governed).not.toHaveBeenCalled();
+    expect((await listAgentMemoryTurns(root, now)).turns).toEqual([]);
+    expect((await readAgentMemory(storage, null)).entries).toEqual([]);
+  });
+
+  it("does nothing before the writer selects schema 21", async () => {
+    const { storage } = await project();
+    expect(
+      await runAgentMemoryCycle(context(storage), {
+        openStore: async () => ({
+          ...storage,
+          writableEventSchemaVersion: 20,
+          close: async () => {},
+        }),
+      }),
+    ).toEqual({ status: "unavailable" });
+  });
+});
