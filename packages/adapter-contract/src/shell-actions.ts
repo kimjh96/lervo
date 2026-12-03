@@ -18,14 +18,35 @@ export function shellCommandWords(statement: readonly string[]): string[] {
   return words.slice(first);
 }
 
-/** `git`'s subcommand after its global options, such as `-C <dir>` and `-c <name>=<value>`. */
-function gitSubcommand(words: readonly string[]): string | undefined {
+/**
+ * `git`'s subcommand after its global options, such as `-C <dir>` and `-c <name>=<value>`, and
+ * where it stands in the words.
+ */
+function gitSubcommand(words: readonly string[]): { name: string; at: number } | undefined {
   for (let at = 1; at < words.length; at += 1) {
     const word = words[at]!;
     if (word === "-C" || word === "-c" || word === "--git-dir" || word === "--work-tree") at += 1;
-    else if (!word.startsWith("-")) return word;
+    else if (!word.startsWith("-")) return { name: word, at };
   }
   return undefined;
+}
+
+/**
+ * Whether a `git push` tells Git to run no hook (ADR-0704): `--no-verify`, or an abbreviation Git
+ * takes for it, when no later `--verify` turns it back on, or a global `-c core.hooksPath=<dir>`
+ * that points Git at other hooks. Words after `--` are refspecs, and `--no-ver` and shorter are
+ * ambiguous with `--no-verbose`, so Git refuses them.
+ */
+function pushSkipsHooks(words: readonly string[], subcommandAt: number): boolean {
+  for (let at = 1; at < subcommandAt; at += 1)
+    if (words[at] === "-c" && /^core\.hookspath=/iu.test(words[at + 1] ?? "")) return true;
+  let skips = false;
+  for (const word of words.slice(subcommandAt + 1)) {
+    if (word === "--") break;
+    if (/^--no-veri(?:f|fy)?$/u.test(word)) skips = true;
+    else if (/^--veri(?:f|fy)?$/u.test(word)) skips = false;
+  }
+  return skips;
 }
 
 /** The consequential action a statement runs: `git commit`, `git push`, `gh pr merge`, a claim. */
@@ -35,8 +56,11 @@ export function shellConsequentialAction(
   const [command, first, second] = words;
   if (command === "git") {
     const subcommand = gitSubcommand(words);
-    if (subcommand === "commit") return { kind: "action", action: "commit" };
-    if (subcommand === "push") return { kind: "action", action: "push" };
+    if (subcommand?.name === "commit") return { kind: "action", action: "commit" };
+    if (subcommand?.name === "push")
+      return pushSkipsHooks(words, subcommand.at)
+        ? { kind: "action", action: "push", hooksSkipped: true }
+        : { kind: "action", action: "push" };
   }
   if (command === "gh" && first === "pr" && second === "merge")
     return { kind: "action", action: "merge" };

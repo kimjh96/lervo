@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0311c18ba5cd4096f3d03563"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Refuse an agent session's git push that skips Git's hooks (--no-verify or -c core.hooksPath) at the Claude and Codex pre-tool hook, and show the refused attempts as git_push_verify_skipped in the attention report."

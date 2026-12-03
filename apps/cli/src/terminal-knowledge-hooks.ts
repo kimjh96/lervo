@@ -29,6 +29,7 @@ import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
+import { refuseGitPushVerifySkipped, skipsPushHooks } from "./push-verify-skipped.js";
 import { memorySessionLookup } from "./memory-session-agent.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool } from "./terminal-work-change.js";
@@ -113,6 +114,20 @@ async function knowledgeHookAnswer(
     calls = [];
     classified = false;
   }
+  // ADR-0704: a push without Git's hooks is refused before anything else, whatever the session's
+  // rules say, since nothing on the host would check it.
+  if (skipsPushHooks(calls))
+    return only(
+      reading.denyAnswer(
+        await refuseGitPushVerifySkipped({
+          workingDirectory,
+          provider,
+          providerSessionId: input.providerSessionId,
+          environment,
+          now,
+        }),
+      ),
+    );
   let answering = true;
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
   const answer = await withinTerminalDeadline(performance.now() + budgetMs, async () => {
