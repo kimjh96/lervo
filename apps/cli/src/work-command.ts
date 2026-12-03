@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
+  askOwner,
   askWork,
   assignWork,
   childrenOf,
@@ -191,14 +192,30 @@ const done: Action = async (context, ledger) => {
 };
 
 const ask: Action = async (context, ledger) => {
-  const { to } = context.values;
+  const { to, title, "done-when": doneWhen } = context.values;
   if (to !== undefined && to !== "owner" && !AGENT_ID.test(to))
     throw new WorkUsageError("--to is `owner` or the ID of an agent above you.");
+  if (to !== "owner" && (title !== undefined || doneWhen !== undefined))
+    throw new WorkUsageError(
+      "--title and --done-when name a question for the owner: add --to owner.",
+    );
   const itemId = itemOf(context, ledger);
   const { agent } = context.caller;
   const changedFiles = await broughtChanges(context, ledger.records.get(itemId));
+  // pli_98646d07: the worker's question for the owner is a record that work can wait for.
+  if (to === "owner") {
+    const question = {
+      itemId,
+      questionId: `pli_${randomBytes(12).toString("hex")}`,
+      by: agent,
+      title: title === undefined ? null : lineOf(title, "--title"),
+      doneWhen: doneWhen === undefined ? null : lineOf(doneWhen, "--done-when"),
+      now: context.now.toISOString(),
+      changedFiles,
+    };
+    return (latest) => askOwner(latest, question);
+  }
   const asked = (latest: WorkLedger): WorkParty => {
-    if (to === "owner") return OWNER;
     if (to !== undefined) return { ...agent, agentId: to };
     const record = latest.records.get(itemId);
     if (record === undefined) return OWNER;
@@ -362,7 +379,9 @@ export async function runWorkCommand(
           ? `${JSON.stringify({ schemaVersion: 1, action, changed: move.events.length > 0, record }, null, 2)}\n`
           : move.events.length === 0
             ? `${record.itemId} "${record.title}" is already open; no second one was made.\n`
-            : `${accepted ? "Accepted the result of" : SAID[action as WorkAction]} ${record.itemId} "${record.title}".\n`,
+            : action === "ask" && ledger.questions.has(record.itemId)
+              ? `Asked the owner ${record.itemId} "${record.title}". Assign work that waits for the answer with --after ${record.itemId}.\n`
+              : `${accepted ? "Accepted the result of" : SAID[action as WorkAction]} ${record.itemId} "${record.title}".\n`,
       );
       return 0;
     } finally {

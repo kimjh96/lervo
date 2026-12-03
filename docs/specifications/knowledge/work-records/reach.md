@@ -33,11 +33,11 @@ No text is read. The hook reads the session's agent and conversation from its la
 - Privacy: digests and times only, in the host's private state directory, never in the repository.
 - Failure meaning: a ledger or file that cannot be read tells nothing and never fails the tool call. A `seen` that cannot be written is told again at the next tool call. A session that makes no tool call hears it at its next turn's first tool call.
 
-## A call reaches a session that waits for what it started
+## A session that waits for what it started
 
-A turn can end while a command it started still runs, such as a watch on its own checks ([waits](waits.md)). The core held every call to that session until the command ended or 60 minutes passed. On 2026-12-03 Haru's land record pli_71725971 waited `--after` the freeze; it became ready at 18:41:05Z, and its call waited until 19:23Z while Haru's sub-conversation watched for tags that no longer mattered.
+A turn can end while a command it started still runs, such as a watch on its own checks ([waits](waits.md)). The core still holds every call to that session until the command ends or 60 minutes pass, and a waiting session makes no tool call, so the line above does not reach it either. On 2026-12-03 Haru's land record pli_71725971 waited `--after` the freeze; it became ready at 18:41:05Z, and its call waited until 19:23Z while Haru's sub-conversation watched for tags that no longer mattered.
 
-Now a call to a session whose ended turn waits goes out at once when the records hold that wait (`plan.work.waiting`). The records keep the wait, so rule 2 still does not judge that end: a call on the same record ends the wait, as [waits](waits.md) says, and a call on another record leaves it, so the end of the command still wakes it. Calls stay held only for a held end that the records do not hold as a wait, because its end is judged by rule 2 when its command ends. No event or field is new.
+Sending such a call at once, when the records hold the session's wait, is a separate change that reverses the rule "sends nothing to an agent whose command still runs". It is follow-up work with its own review: the branch `lervo/reach-waiting-session` holds the change and its test (`apps/cli/test/work-room-reach.test.ts`). Until it lands, work that must start when something ends waits `--after` that record, and starts when the session's command ends or its wait runs out.
 
 ## A question for the owner is a record
 
@@ -59,6 +59,7 @@ On 2026-12-03 at 17:23Z Mira asked Yuna about the ADE doc conflicts (pli_69b646f
 
 ## Tests
 
-- `apps/cli/test/terminal-work-elsewhere.test.ts`: the freeze replay. Yuna drops Juno's and Eren's freeze records in the main conversation; Juno's two sub-conversation sessions and Eren's are each told once at their next tool call. A new session is told nothing old, an agent's own change is not told, and a result the requester closed is not told.
+- `apps/cli/test/terminal-work-elsewhere.test.ts`: the freeze replay. Yuna drops Juno's and Eren's freeze records in the main conversation; Juno's two sub-conversation sessions and Eren's are each told once at their next tool call. A new session is told nothing old, and a result the requester closed is not told.
 - `packages/repository-knowledge/test/work-record-question.test.ts`: the menu replay. Mira's question record, Eren's work `--after` it, nothing called until the owner's answer, then Eren is called and Mira's record goes on once Eren's work ends. The same holds when Yuna answers for the owner, for a drop of the question, and for every role.
-- `apps/cli/test/work-room.test.ts`: a ready call reaches a session whose ended turn waits for its watch, and the end of the watch still wakes the record it waited on.
+- `packages/repository-knowledge/test/work-record-elsewhere.test.ts`: a drop, a put-aside, and the owner's stop are told; the turn's own record and the session's own change are not; a change written in the same millisecond the session last looked is told once.
+- `apps/cli/test/work-question-flow.test.ts`: the menu replay with the real `lervo work` commands and store. `--title` and `--done-when` are refused without `--to owner`, and asking the same question again returns the open record.

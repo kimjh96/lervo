@@ -221,9 +221,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:df3d3de4c772497c0137ccec54a894a11678811753930e893559325da8b4f43c",
+      "contentHash": "sha256:b44f8980320bacbef9c541a28a5a1e3c20af90b7f94a601df0e2d994ce2ddcd4",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map change together with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits on pull request checks are decided in their own work-record modules, and persistence is in the runtime store.",
+      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map or set (such as the question records first written asked) changes together with the fold. It decides nothing: turn ends, moves, answers, questions, calls, names, changes told elsewhere, and waits are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
     },
     {

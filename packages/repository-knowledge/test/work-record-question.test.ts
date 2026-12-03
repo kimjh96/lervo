@@ -73,9 +73,9 @@ describe("a question for the owner is a record (pli_98646d07)", () => {
     expect(room.ledger.questions.has(move.itemId)).toBe(true);
     // The record asked about stays with Mira and waits; it is not the question.
     expect(room.record(work)).toMatchObject({ with: mira, question: false });
-    expect(ownersWork(room.ledger, at).map(({ record, reason }) => [record.itemId, reason])).toEqual(
-      [[move.itemId, "question"]],
-    );
+    expect(
+      ownersWork(room.ledger, at).map(({ record, reason }) => [record.itemId, reason]),
+    ).toEqual([[move.itemId, "question"]]);
     // Without a title it is named after the record asked about.
     const unnamed = asked(room, mira, work, null);
     expect(unnamed.ok && room.record(unnamed.itemId).title).toBe(

@@ -10,11 +10,12 @@ export const workUsage = [
   "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
   "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem] [--root <path>] [--json]",
-  "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--root <path>] [--json]",
+  "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>] [--root <path>] [--json]",
   "  lervo work return <item-id> [--commit <sha> [--branch <name>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
+  "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
 ].join("\n");
 
 export const ITEM_ID = /^pli_[a-f0-9]{24}$/u;
@@ -79,7 +80,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   list: [],
   assign: ["to", "in", "title", "done-when", "parent", "after", "reviews"],
   done: ["commit", "branch", "approve", "problem"],
-  ask: ["to"],
+  ask: ["to", "title", "done-when"],
   return: ["commit", "branch"],
   drop: ["aside"],
 };
