@@ -33,3 +33,5 @@ limits:
   maxFiles: 131072
   maxFileBytes: 1048576
   maxTotalBytes: 134217728
+knowledge:
+  authority: store
