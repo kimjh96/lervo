@@ -1,10 +1,11 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "./focus-return";
 import { CheckIcon } from "./icons";
+import { type MenuAnchor, menuPlacement } from "./menu-place";
 import styles from "./PopoverMenu.module.css";
-import { sizes } from "../design/generated/sizes";
+import { scrollEdgesClass, useScrollEdges } from "./scroll-edges";
 
 export interface PopoverMenuItem {
   readonly text: string;
@@ -19,8 +20,14 @@ export interface PopoverMenuItem {
   readonly run: () => void;
 }
 
-/** A menu hangs 4 px below its control (ADE craft rules, 10). */
-const MENU_GAP = sizes.space["4"];
+/** A caption over a group of items, such as "On the team"; it scrolls with the rows. */
+export interface PopoverMenuHeading {
+  readonly heading: string;
+}
+
+export type PopoverMenuEntry = PopoverMenuItem | PopoverMenuHeading;
+
+const isItem = (entry: PopoverMenuEntry): entry is PopoverMenuItem => !("heading" in entry);
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -28,17 +35,23 @@ const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").match
  * A menu the interface draws, directly below the control that opened it and as wide as it (ADE
  * motion, "Overlays: command palette, menus, popovers"). Its opening and closing motion stay
  * visible, where the system menu freezes the window for a moment after it closes. Up and Down
- * move between items, Return chooses, and Escape or a click outside closes it. As in a macOS menu,
- * no item is chosen until the pointer or a key chooses one, except that a menu a key opened starts
- * on its first item. The menu keeps the focus and names its chosen item as its active
- * descendant, so a screen reader reads the item the keys move to, and focus returns to the
- * control that opened it when it closes.
+ * move between items, Home and End go to the first and last, Return chooses, and Escape or a click
+ * outside closes it. As in a macOS menu, no item is chosen until the pointer or a key chooses one,
+ * except that a menu a key opened starts on its first item. The menu keeps the focus and names its
+ * chosen item as its active descendant, so a screen reader reads the item the keys move to, and
+ * focus returns to the control that opened it when it closes.
+ *
+ * It stays in the window (`menuPlacement`): its height stops `space.8` short of the window's edge
+ * and its rows scroll inside it, the edge that hides rows fading them; it opens above its control
+ * only when fewer than three rows fit below. A key that moves to a row scrolls it into view with
+ * half a row to spare, so the next row shows under the fade.
  */
 export function PopoverMenu(props: {
   /** The bounds of the control that opened the menu, in window coordinates. */
-  anchor: { readonly left: number; readonly bottom: number; readonly width: number };
+  anchor: MenuAnchor;
   label: string;
-  items: readonly PopoverMenuItem[];
+  /** The items, with captions over their groups. */
+  items: readonly PopoverMenuEntry[];
   /** Whether a key opened the menu, so its first item starts chosen. */
   openedByKey?: boolean;
   /** A wider menu, for items that carry a line of detail. */
@@ -49,7 +62,12 @@ export function PopoverMenu(props: {
 }) {
   const [closing, setClosing] = useState(false);
   const [active, setActive] = useState(props.openedByKey === true ? 0 : -1);
+  const items = props.items.filter(isItem);
   const menu = useRef<HTMLDivElement>(null);
+  const rows = useScrollEdges<HTMLDivElement>();
+  const [above, setAbove] = useState(false);
+  // Only a key scrolls the chosen row into view; the pointer chooses what it already shows.
+  const byKey = useRef(props.openedByKey === true);
   const menuId = useId();
   const itemId = (index: number) => `${menuId}-${String(index)}`;
   useFocusReturn(menu);
@@ -67,6 +85,43 @@ export function PopoverMenu(props: {
   const closeRef = useRef(close);
   useEffect(() => {
     closeRef.current = close;
+  });
+
+  // Placed before the first paint, from its own laid-out size, so it never shows in one place and
+  // then moves.
+  const { anchor } = props;
+  useLayoutEffect(() => {
+    const element = menu.current;
+    const list = rows.current;
+    if (element === null || list === null) return;
+    const row = element.querySelector<HTMLElement>('[role^="menuitem"]');
+    const placed = menuPlacement(
+      anchor,
+      {
+        width: element.offsetWidth,
+        // Its whole height: every row, and the menu's own padding and edge around them.
+        height: list.scrollHeight + element.offsetHeight - list.clientHeight,
+        rowHeight: row?.offsetHeight ?? 0,
+      },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    element.style.top = `${placed.top}px`;
+    element.style.left = `${placed.left}px`;
+    element.style.maxHeight = `${placed.maxHeight}px`;
+    setAbove(placed.above);
+  }, [anchor, rows]);
+
+  useEffect(() => {
+    if (!byKey.current || active < 0) return;
+    const list = rows.current;
+    const row = document.getElementById(itemId(active));
+    if (list === null || row === null) return;
+    const spare = row.offsetHeight / 2;
+    const start = row.offsetTop - list.offsetTop - spare;
+    const end = row.offsetTop - list.offsetTop + row.offsetHeight + spare;
+    if (start < list.scrollTop) list.scrollTo({ top: start });
+    else if (end > list.scrollTop + list.clientHeight)
+      list.scrollTo({ top: end - list.clientHeight });
   });
 
   useEffect(() => {
@@ -88,64 +143,98 @@ export function PopoverMenu(props: {
       className={styles.menu}
       data-closing={closing ? "" : undefined}
       data-wide={props.wide === true ? "" : undefined}
-      style={{
-        top: props.anchor.bottom + MENU_GAP,
-        left: props.anchor.left,
-        width: props.anchor.width,
-      }}
+      data-above={above ? "" : undefined}
+      style={{ width: props.anchor.width }}
       onAnimationEnd={() => {
         if (closing) onClose();
       }}
       onPointerLeave={() => setActive(-1)}
       onKeyDown={(event) => {
-        const count = props.items.length;
-        if (event.key === "ArrowDown") setActive((index) => (index + 1) % count);
-        else if (event.key === "ArrowUp") setActive((index) => (index < 0 ? count : index) - 1);
-        else if (event.key === "Enter") choose(props.items[active]);
+        const count = items.length;
+        const move = (to: (index: number) => number) => {
+          byKey.current = true;
+          setActive(to);
+        };
+        if (event.key === "ArrowDown") move((index) => (index + 1) % count);
+        else if (event.key === "ArrowUp") move((index) => (index < 0 ? count : index) - 1);
+        else if (event.key === "Home") move(() => 0);
+        else if (event.key === "End") move(() => count - 1);
+        else if (event.key === "Enter") choose(items[active]);
         else if (event.key === "Escape") close();
         else return;
         event.preventDefault();
       }}
     >
-      {props.items.map((item, index) => (
-        <button
-          key={item.text}
-          id={itemId(index)}
-          type="button"
-          role={props.multiple === true ? "menuitemcheckbox" : "menuitem"}
-          aria-checked={props.multiple === true ? item.checked === true : undefined}
-          tabIndex={-1}
-          className={styles.item}
-          data-active={index === active ? "" : undefined}
-          onPointerEnter={() => setActive(index)}
-          onClick={() => choose(item)}
-        >
-          {/* motion: Fixed parts */}
-          {item.leading === undefined ? null : (
-            <span className={styles.leading}>{item.leading}</span>
-          )}
-          {/* motion: Fixed parts */}
-          {item.detail === undefined ? (
-            <span>{item.text}</span>
+      <div ref={rows} className={`${styles.rows} ${scrollEdgesClass}`}>
+        {props.items.map((entry) =>
+          isItem(entry) ? (
+            <MenuRow
+              key={entry.text}
+              item={entry}
+              id={itemId(items.indexOf(entry))}
+              active={items.indexOf(entry) === active}
+              multiple={props.multiple === true}
+              onPoint={() => {
+                byKey.current = false;
+                setActive(items.indexOf(entry));
+              }}
+              onChoose={() => choose(entry)}
+            />
           ) : (
-            <span className={styles.texts}>
-              <span>{item.text}</span>
-              <span className={styles.detail}>{item.detail}</span>
+            <span key={`heading ${entry.heading}`} className={styles.heading} role="presentation">
+              {entry.heading}
             </span>
-          )}
-          {/* motion: Fixed parts */}
-          {item.shortcut === undefined ? null : (
-            <span className={styles.shortcut}>{item.shortcut}</span>
-          )}
-          {/* motion: Fixed parts */}
-          {props.multiple === true ? (
-            <span className={styles.check} data-checked={item.checked === true ? "" : undefined}>
-              <CheckIcon size="sm" />
-            </span>
-          ) : null}
-        </button>
-      ))}
+          ),
+        )}
+      </div>
     </div>,
     document.body,
+  );
+}
+
+/** One item of the menu. */
+function MenuRow(props: {
+  item: PopoverMenuItem;
+  id: string;
+  active: boolean;
+  multiple: boolean;
+  onPoint: () => void;
+  onChoose: () => void;
+}) {
+  const { item } = props;
+  return (
+    <button
+      id={props.id}
+      type="button"
+      role={props.multiple ? "menuitemcheckbox" : "menuitem"}
+      aria-checked={props.multiple ? item.checked === true : undefined}
+      tabIndex={-1}
+      className={styles.item}
+      data-active={props.active ? "" : undefined}
+      onPointerEnter={props.onPoint}
+      onClick={props.onChoose}
+    >
+      {/* motion: Fixed parts */}
+      {item.leading === undefined ? null : <span className={styles.leading}>{item.leading}</span>}
+      {/* motion: Fixed parts */}
+      {item.detail === undefined ? (
+        <span>{item.text}</span>
+      ) : (
+        <span className={styles.texts}>
+          <span>{item.text}</span>
+          <span className={styles.detail}>{item.detail}</span>
+        </span>
+      )}
+      {/* motion: Fixed parts */}
+      {item.shortcut === undefined ? null : (
+        <span className={styles.shortcut}>{item.shortcut}</span>
+      )}
+      {/* motion: Fixed parts */}
+      {props.multiple ? (
+        <span className={styles.check} data-checked={item.checked === true ? "" : undefined}>
+          <CheckIcon size="sm" />
+        </span>
+      ) : null}
+    </button>
   );
 }

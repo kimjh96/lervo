@@ -5,11 +5,13 @@ import { readFile, readdir } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
 /**
- * Scrolling regions that need no focus of their own, each with why: every row in them is a
- * control, so moving the focus through the rows scrolls the region.
+ * Scrolling regions that need no focus of their own, each with why: every row in the workspace
+ * list is a control, so moving the focus through the rows scrolls it; a menu keeps the focus and
+ * its keys scroll the row they choose into view.
  */
 const SCROLLS_THROUGH_ITS_CONTROLS = new Set([
   "src/features/workspaces/view/WorkspaceList.module.css .list",
+  "src/ui/PopoverMenu.module.css .rows",
 ]);
 
 const SCROLLS = /(?:^|[;{\s])overflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b/u;
@@ -109,6 +111,13 @@ export function overlayViolations(source, file) {
   // A dialog takes the focus as it opens, without waiting for its motion (ADE motion, "Overlays").
   if (dialog && !/\.focus\(/u.test(source))
     violations.push(`${file}: a dialog never takes the focus as it opens`);
+  // A menu or a list of suggestions stays in the window: it places itself by the menu rule, which
+  // caps its height at the window's edge so its rows scroll (the approved menu mockup, 2026-12-04;
+  // a 17-role hire menu ran past the window's bottom before it).
+  if ((menu || /role="listbox"/u.test(source)) && !source.includes('from "./menu-place"'))
+    violations.push(
+      `${file}: a menu places itself without the menu rule that keeps it in the window`,
+    );
   // A menu keeps the focus, so it names the item the keys chose for a screen reader.
   if (menu && source.includes("data-active") && !source.includes("aria-activedescendant"))
     violations.push(`${file}: a menu never names its chosen item as its active descendant`);

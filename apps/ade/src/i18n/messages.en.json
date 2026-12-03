@@ -2243,8 +2243,16 @@
     "defaultMessage": "Conversation title",
     "description": "Accessible label of the field that edits a conversation's title in place."
   },
+  "agents.hire.onTeam": {
+    "defaultMessage": "On the team",
+    "description": "The caption over the hire menu's roles that agents on the project's team already hold."
+  },
+  "agents.hire.otherRoles": {
+    "defaultMessage": "Other roles",
+    "description": "The caption over the hire menu's roles no agent on the team holds yet, and the new role."
+  },
   "agents.hire.newRole": {
-    "defaultMessage": "New Role",
+    "defaultMessage": "New role",
     "description": "The last item of the hire menu: hires an agent for a role the project adds first."
   },
   "agents.hire.newRole.detail": {
