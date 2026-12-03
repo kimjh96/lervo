@@ -5,12 +5,31 @@ import {
   TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES,
   TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
 } from "@lervo/repository-knowledge";
-import { copyFile, readFile, stat } from "node:fs/promises";
+import { copyFile, readFile, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { nodeSqliteBundlePlugin } from "../../../scripts/distribution/lib/node-sqlite-bundle.mjs";
 import { normalizeGeneratedTextFile } from "../../../scripts/quality/lib/generated-text.mjs";
+
+/**
+ * V8 keeps a module's source for the life of the process, and one character above Latin-1 makes
+ * it keep all of it at two bytes a character: each context server process and lane held the 8 MB
+ * runtime as a 16 MB string. esbuild's ASCII charset escapes strings and templates but leaves
+ * regular expression literals as written, so their characters are escaped here, one UTF-16 code
+ * unit at a time. `\uXXXX` matches the same character in a pattern, a surrogate pair of them
+ * matches one code point under the `u` flag, and in a string it is the same value.
+ */
+async function escapeRegularExpressionText(path) {
+  const source = await readFile(path, "utf8");
+  const escaped = source.replace(/[^\x00-\x7f]/gu, (character) =>
+    Array.from(
+      { length: character.length },
+      (_, index) => `\\u${character.charCodeAt(index).toString(16).padStart(4, "0")}`,
+    ).join(""),
+  );
+  if (escaped !== source) await writeFile(path, escaped);
+}
 
 /** Produces stable launcher bytes and a host bundle whose identity also binds native assets. */
 export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDirectory }) {
@@ -48,7 +67,8 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
     outfile: resolve(outputDirectory, "terminal-hook.js"),
     bundle: true,
     minify: true,
-    charset: "utf8",
+    // ASCII, escaping every other character: see `escapeRegularExpressionText` below.
+    charset: "ascii",
     banner: {
       js:
         `// Host native inventory: ${nativeDigest}\n` +
@@ -81,10 +101,12 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
       `Resident skill parsing entered the hook bundle: ${residentSkillInputs.join(", ")}`,
     );
 
+  await escapeRegularExpressionText(resolve(outputDirectory, "terminal-hook.js"));
   await normalizeGeneratedTextFile(resolve(outputDirectory, "terminal-hook.js"));
-  const runtimeHash = `sha256:${createHash("sha256")
-    .update(await readFile(resolve(outputDirectory, "terminal-hook.js")))
-    .digest("hex")}`;
+  const runtimeBytes = await readFile(resolve(outputDirectory, "terminal-hook.js"));
+  if (runtimeBytes.some((byte) => byte > 0x7f))
+    throw new Error("dist/terminal-hook.js holds a non-ASCII byte; its source would double in V8.");
+  const runtimeHash = `sha256:${createHash("sha256").update(runtimeBytes).digest("hex")}`;
 
   await copyFile(
     resolve(cliRoot, "src/terminal-hook-launcher.mjs"),

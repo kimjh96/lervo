@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_52b25fd0c5396abec775dfab"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When a turn's end that waited for its watcher is judged and a change made while it waited, such as the result its watcher gave, reached an agent its last words named, send that message's work_mentions line again so the ADE shows the name as backed instead of not sent."

@@ -20,7 +20,7 @@ vi.mock("../src/terminal-hook-command.js", () => ({
   ),
 }));
 
-const { runServedTerminalHook } = await import("../src/terminal-context-serve.js");
+const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
 
 it("keeps the records' launches for a relaying client instead of starting them in the server", async () => {
   const answer = await runServedTerminalHook({

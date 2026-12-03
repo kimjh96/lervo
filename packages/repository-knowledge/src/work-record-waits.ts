@@ -112,12 +112,24 @@ export function waitAtTurnEnd(draft: WorkDraft, itemId: string, end: WaitTurnEnd
   return false;
 }
 
-/** The watch ended while a later turn of the agent already runs: that turn's end is judged. */
-export function watchEndedInTurn(ledger: WorkLedger, agent: WorkAgent): WorkMove {
+/**
+ * What the agent's session started has all ended, so each wait of that agent in that conversation
+ * is over. Its worker is woken on each record, once, as for the end the wait was for; a call made
+ * while a turn runs waits for that turn. Only the record of the turn that runs now, `running`, is
+ * not called: that turn's own end is judged.
+ */
+export function backgroundWorkEnded(
+  ledger: WorkLedger,
+  agent: WorkAgent,
+  running: string | null,
+): WorkMove {
   const draft = new WorkDraft(ledger, agent);
   for (const itemId of ledger.waits.keys()) {
     const wait = heldWait(draft.ledger, itemId);
-    if (wait !== null && sameParty(wait.agent, agent)) endWait(draft, itemId, wait, "watch");
+    if (wait === null || !sameParty(wait.agent, agent)) continue;
+    const woken = itemId !== running;
+    if (woken) draft.change(itemId, "ready", {}, true);
+    endWait(draft, itemId, wait, "watch", woken);
   }
   return draft.move(agent.workspaceId);
 }

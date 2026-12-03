@@ -49,10 +49,20 @@ function failedRunAnswer(kind: TerminalContextKind): string {
   return `${JSON.stringify(answer)}\n`;
 }
 
+/**
+ * Why a process exits after a served hook instead of serving the next: the hook ran past half the
+ * budget (`overran`), its stages' work did not settle within the drain wait (`undrained`), the
+ * work after it drained left work running (`left_running`), it failed (`failed`), or it did not
+ * settle within the run limit (`run_limit`).
+ */
+export type TerminalContextOverrunReason =
+  "overran" | "undrained" | "left_running" | "failed" | "run_limit";
+
 /** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
 export interface TerminalContextRunner {
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
-  onOverrun?: () => void;
+  /** The process must exit, for `reason`, after the hook of `kind`. */
+  onOverrun?: (reason: TerminalContextOverrunReason, kind: TerminalContextKind) => void;
   runLimitMs?: number;
   /**
    * Notes how long a served hook took to answer, from the client's start to the answer leaving
@@ -125,7 +135,10 @@ export function serveAcceptedTerminalContext(
     const committedAt = performance.now();
     const current = request;
     // A run that never settles would keep the server busy forever; the caller exits instead.
-    const watchdog = setTimeout(() => input.onOverrun?.(), input.runLimitMs ?? 30_000);
+    const watchdog = setTimeout(
+      () => input.onOverrun?.("run_limit", current.kind),
+      input.runLimitMs ?? 30_000,
+    );
     void input
       .run(current)
       .then(
@@ -148,18 +161,21 @@ export function serveAcceptedTerminalContext(
           // The relay that holds the connection now starts what the records asked for.
           if (relayed && !socket.destroyed)
             socket.end(`${JSON.stringify({ launches: answer.laterLaunches?.() ?? [] })}\n`);
-          if (answer.overran || !drained) return true;
-          return (await answer.afterDrain?.().catch(() => true)) === false;
+          if (answer.overran) return "overran" as const;
+          if (!drained) return "undrained" as const;
+          return (await answer.afterDrain?.().catch(() => true)) === false
+            ? ("left_running" as const)
+            : null;
         },
         () => {
           if (!socket.destroyed) socket.end(failedRunAnswer(current.kind));
-          return true;
+          return "failed" as const;
         },
       )
-      .then((overran) => {
+      .then((reason) => {
         clearTimeout(watchdog);
-        settle(overran);
-        if (overran) input.onOverrun?.();
+        settle(reason !== null);
+        if (reason !== null) input.onOverrun?.(reason, current.kind);
       });
   }
 }

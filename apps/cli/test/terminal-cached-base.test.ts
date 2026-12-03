@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { validateSchema } from "@lervo/schemas";
 import {
   answeredFromCachedBaseSince,
@@ -31,12 +32,13 @@ const environment = {
   XDG_STATE_HOME: null,
 };
 const args = ["--provider", "claude", "--contract", "2"];
+// What the base preparation gives since ADR-0687: no owner rules, which knowledge delivery brings.
 const lines = [
   "Read AGENTS.md.",
   "Repository publication policy: en.",
-  "Applied owner rules: complete; 1 complete clauses prepared; provider delivery unobserved.",
-  "Owner rule: be brief.",
+  "Lervo workstream: Ship the fix (revision 2).",
 ];
+const prepared = { lines, abandoned: false, complete: true, reads: Promise.resolve() };
 
 async function store() {
   const path = await mkdtemp(resolve(tmpdir(), "lervo-cached-base-"));
@@ -59,7 +61,7 @@ function ports(overrides: Partial<TerminalCachedBasePorts> = {}) {
   const value: TerminalCachedBasePorts = {
     roots: async () => ({ evidenceRoot: "/repository", executionRoot: "/repository" }),
     claimed: async () => false,
-    prepare: vi.fn(async () => ({ lines, abandoned: false })),
+    prepare: vi.fn(async () => prepared),
     openStorage: async () => storage as never,
     ...overrides,
   };
@@ -82,7 +84,7 @@ it("writes the base as the prompt answer the launcher prints, owner-only", async
   expect(answer.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
   const context: string = answer.hookSpecificOutput.additionalContext;
   expect(context.startsWith("Read AGENTS.md.\n\nLervo cached base context, prepared ")).toBe(true);
-  expect(context).toContain("Owner rule: be brief.");
+  expect(context).toContain("Lervo workstream: Ship the fix (revision 2).");
   if (process.platform !== "win32") expect((await stat(file)).mode & 0o077).toBe(0);
 });
 
@@ -111,12 +113,37 @@ it("keeps no base for a checkout a workspace claims, and removes one found there
   expect(value.prepare).not.toHaveBeenCalled();
 });
 
-it("writes no base when the owner rules did not load, so the next prompt retries", async () => {
+it("writes the base a real preparation gives, which holds no owner rules (ADR-0687)", async () => {
+  // From 2026-12-01 the base was never written: it waited for an owner-rule line that the
+  // preparation no longer gives, so every checkout only collected `.retry` files.
+  const path = await store();
+  const repository = await store();
+  await writeFile(resolve(repository, "README.md"), "# Fixture\n");
+  await applyInitPlan(await createInitPlan({ root: repository, projectId: "prj_cached_base_02" }));
+  const result = await keepTerminalCachedBase({
+    store: path,
+    cwd: repository,
+    args,
+    environment,
+    ports: {
+      roots: async () => ({ evidenceRoot: repository, executionRoot: repository }),
+      claimed: async () => false,
+    },
+  });
+  expect(result).toEqual({ recorded: 0, refreshed: true, settled: true });
+  const names = await readdir(resolve(path, "base"));
+  expect(names.filter((name) => name.endsWith(".json"))).toHaveLength(1);
+  expect(names.filter((name) => name.endsWith(".retry"))).toEqual([]);
+});
+
+it("writes no base when a read did not finish in time, so the next prompt retries", async () => {
   const path = await store();
   const { value } = ports({
     prepare: vi.fn(async () => ({
       lines: ["Read AGENTS.md.", "Repository publication policy: en."],
       abandoned: false,
+      complete: false,
+      reads: Promise.resolve(),
     })),
   });
   expect((await keep(path, value)).refreshed).toBe(false);
@@ -283,12 +310,40 @@ it("caps the cached context like any compact context", () => {
   expect(Buffer.byteLength(answer.hookSpecificOutput.additionalContext)).toBeLessThanOrEqual(4096);
 });
 
-it("reports work it left running when preparation reached its deadline", async () => {
+it("waits for reads the deadline abandoned instead of leaving them running", async () => {
+  // An unsettled result exits the server and its lanes; reads that end soon after need no exit.
   const path = await store();
   const { value } = ports({
-    prepare: async () => ({ lines: ["Read AGENTS.md."], abandoned: true }),
+    prepare: async () => ({
+      lines: ["Read AGENTS.md."],
+      abandoned: true,
+      complete: false,
+      reads: new Promise<void>((done) => setTimeout(done, 20)),
+    }),
   });
-  expect(await keep(path, value)).toEqual({ recorded: 0, refreshed: false, settled: false });
+  expect(await keep(path, value)).toEqual({ recorded: 0, refreshed: false, settled: true });
+});
+
+it("reports reads still running after the wait, so the process exits as after an overrun", async () => {
+  const path = await store();
+  const { value } = ports({
+    prepare: async () => ({
+      lines: ["Read AGENTS.md."],
+      abandoned: true,
+      complete: false,
+      reads: new Promise<void>(() => undefined),
+    }),
+  });
+  expect(
+    await keepTerminalCachedBase({
+      store: path,
+      cwd: "/repository",
+      args,
+      environment,
+      ports: value,
+      abandonedReadsMs: 20,
+    }),
+  ).toEqual({ recorded: 0, refreshed: false, settled: false });
 });
 
 it("does nothing more while the base is fresh and no delivery waits", async () => {

@@ -20,7 +20,7 @@ export function mentionParts(
   if (agents.length === 0 || !text.includes("@")) return [text];
   const names = [...agents].sort((a, b) => b.displayName.length - a.displayName.length);
   const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}_@])@(${names.map((agent) => escaped(agent.displayName)).join("|")})(?![\\p{N}_-]|(?!\\p{Script=Hangul})\\p{L})`,
+    `(?<![\\p{L}\\p{N}_@])@(${names.map((agent) => escaped(agent.displayName)).join("|")})(?![\\p{M}\\p{N}_-]|(?!\\p{Script=Hangul})\\p{L})`,
     "giu",
   );
   const parts: MentionPart[] = [];

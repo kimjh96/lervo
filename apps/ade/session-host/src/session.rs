@@ -230,9 +230,11 @@ impl Fanout {
         }
     }
 
-    /// Whether a client shows the session now, its conversation or its terminal.
+    /// Whether a client shows the session now as its own conversation or terminal. A room's lane
+    /// that follows an agent beside the conversation does not: an open room kept every member's
+    /// provider running for as long as it stayed open, idle or not (pli_37e01583).
     pub(crate) fn attended(&self) -> bool {
-        !self.subscribers.is_empty()
+        self.subscribers.iter().any(Subscriber::attends)
     }
 
     /// Whether the agent waits for the person, as a question does.
@@ -284,8 +286,11 @@ pub(crate) fn undelivered(commands: &mut mpsc::Receiver<Command>) -> Vec<String>
 mod tests {
     use std::time::Duration;
 
-    use super::{Command, SessionHandle, undelivered};
+    use super::{Command, Fanout, SessionHandle, undelivered};
+    use crate::subscriber::{Output, Subscriber};
     use lervo_session_core::ports::ConversationMode;
+    use lervo_session_protocol::Identifier;
+    use tokio::sync::{mpsc, watch};
 
     #[tokio::test]
     async fn answers_the_deliveries_still_queued_when_a_session_ends_without_lingering() {
@@ -310,6 +315,24 @@ mod tests {
         ended.send_replace(true);
         assert!(handle.ended_within(Duration::from_millis(20)).await);
         assert!(!handle.is_running());
+    }
+
+    #[tokio::test]
+    async fn lets_a_session_rest_that_only_a_rooms_lane_follows() {
+        let mut fanout = Fanout::new(
+            Identifier::try_from("ses_1").unwrap(),
+            watch::channel(false).0,
+            crate::watch::spawn(),
+        );
+        let (sender, _queue) = mpsc::unbounded_channel();
+        let output = |connection| Output::new(connection, sender.clone());
+        fanout.subscribe(Subscriber::new(output(1)).following(), true);
+        assert!(!fanout.attended());
+        // The conversation opened on its own keeps it running until it closes.
+        fanout.subscribe(Subscriber::new(output(2)), true);
+        assert!(fanout.attended());
+        fanout.detach(2);
+        assert!(!fanout.attended());
     }
 
     #[tokio::test]

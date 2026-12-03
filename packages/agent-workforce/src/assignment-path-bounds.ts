@@ -11,11 +11,17 @@ export const MAXIMUM_ASSIGNMENT_EXPECTED_PATHS = 128;
 export const MAXIMUM_CONVERSATION_EXPECTED_PATHS = 10_000;
 
 /**
- * How many paths this release writes into a conversation's lease. Released readers accept at most
- * 128 expected paths, and readers ship first: a later release raises this to 10,000 once every
- * reader in the fleet reads conversation records of that size. Until then coalescing applies at 128.
+ * How many paths this release writes into a conversation's lease: the reader bound. Readers of
+ * 10,000 shipped in v0.63.0 and the fleet is one host past it, so a lease holds the files a
+ * session changes and coalesces into folders only past 10,000 (pli_6441dba0).
  */
-export const CONVERSATION_WRITE_PATH_LIMIT = 128;
+export const CONVERSATION_WRITE_PATH_LIMIT = MAXIMUM_CONVERSATION_EXPECTED_PATHS;
+
+/**
+ * A widened record leaves room below the 2 MiB state bound, so later completion, handoff, and
+ * recovery writes of the same assignment still fit.
+ */
+export const MAXIMUM_WIDENED_ASSIGNMENT_BYTES = 1.5 * 1024 * 1024;
 
 /** The most paths one widening call judges, so each scheduler lock hold stays short. */
 export const MAXIMUM_CLAIM_PATHS_PER_CALL = 2_000;

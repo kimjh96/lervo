@@ -6,7 +6,7 @@ import {
   heldWait,
   nextWaitEnd,
   waitsRunOut,
-  watchEndedInTurn,
+  backgroundWorkEnded,
   type WorkAgent,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
@@ -32,15 +32,19 @@ export async function endWaitsRunOut(
   return moved?.ok === true ? ports.ledger(root) : ledger;
 }
 
-/** The watch ended while a later turn of the agent runs: its waits end, and that turn is judged. */
+/**
+ * What the agent's session started has ended: its other waits here end, woken unless their record
+ * is the turn that runs now ({@link backgroundWorkEnded}).
+ */
 export async function endWatchedWaits(
   ports: WaitPorts,
   root: string,
   agent: WorkAgent,
+  running: string | null,
 ): Promise<void> {
   const ledger = await ports.ledger(root);
   const held = [...ledger.waits.keys()].some((itemId) => heldWait(ledger, itemId) !== null);
-  if (held) await ports.move(root, (latest) => watchEndedInTurn(latest, agent));
+  if (held) await ports.move(root, (latest) => backgroundWorkEnded(latest, agent, running));
 }
 
 /**

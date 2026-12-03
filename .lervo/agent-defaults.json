@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "instructions": [
+    {
+      "kind": "habit",
+      "text": "Answer the owner in plain, short Korean in the 해요체 register."
+    }
+  ]
+}

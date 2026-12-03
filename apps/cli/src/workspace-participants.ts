@@ -1,4 +1,9 @@
-import { listAgents } from "@lervo/agent-workforce";
+import {
+  effectiveAgentInstructions,
+  listAgents,
+  readAgentDefaults,
+  rolePersona,
+} from "@lervo/agent-workforce";
 import { lervoAgentIds, loadConvergenceDelegation } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
@@ -61,9 +66,20 @@ export interface TeamAgent {
   readonly roleName: string;
   /** Present when the agent's role does not resolve: it is shown, but no session starts for it. */
   readonly roleUnresolved?: true;
-  /** The owner's instructions for this agent alone, in the owner's words (pli_713c2e93). */
-  readonly instructions?: readonly { readonly kind: string; readonly text: string }[];
+  /**
+   * The owner's instructions for this agent alone, in the owner's words (pli_713c2e93), then the
+   * defaults, its role's persona and the repository's, for each kind the owner gave none of, which
+   * `byDefault` marks (pli_052e709f).
+   */
+  readonly instructions?: readonly {
+    readonly kind: string;
+    readonly text: string;
+    readonly byDefault: boolean;
+  }[];
 }
+
+const withInstructions = (instructions: NonNullable<TeamAgent["instructions"]>) =>
+  instructions.length === 0 ? {} : { instructions };
 
 /**
  * The project's active team agents, in the order they were hired. Lervo's own agents are never
@@ -76,8 +92,10 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
     (await loadConvergenceDelegation(repositoryRoot).catch(() => null))?.delegation ?? null;
   const lervos = lervoAgentIds(agents, delegation);
   // A malformed role file names no role; the agent keeps its role ID.
-  const { names } = await roleCatalog(repositoryRoot).catch(() => ({
+  const defaults = await readAgentDefaults(repositoryRoot);
+  const { names, roles } = await roleCatalog(repositoryRoot).catch(() => ({
     names: new Map<string, string>(),
+    roles: [] as { roleId: string; name: string; description: string }[],
   }));
   return agents
     .filter(
@@ -91,8 +109,11 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
       displayName: agent.displayName,
       roleName: names.get(agent.roleId) ?? agent.roleId,
       ...(agent.roleResolution === undefined ? {} : { roleUnresolved: true as const }),
-      ...(agent.instructions === undefined
-        ? {}
-        : { instructions: agent.instructions.map(({ kind, text }) => ({ kind, text })) }),
+      ...withInstructions(
+        effectiveAgentInstructions(agent.instructions, [
+          ...defaults,
+          ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
+        ]),
+      ),
     }));
 }

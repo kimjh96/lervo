@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { WorkAgent } from "../src/work-record.js";
 import {
+  backgroundWorkEnded,
   heldWait,
   MAXIMUM_WAIT_MINUTES,
   MAXIMUM_WAITS,
   nextWaitEnd,
   waitForBackground,
   waitsRunOut,
-  watchEndedInTurn,
 } from "../src/work-record-waits.js";
 import { at, haru, juno, Room, yuna } from "./work-record-fixture.js";
 
@@ -98,11 +98,22 @@ describe("a turn that ends while what it started still runs (pli_cd30d7e1)", () 
     expect(room.record(work)).toMatchObject({ with: haru, again: true });
   });
 
-  it("ends without a call when the work ends while a later turn already runs", () => {
+  it("ends without a call when the work ends while a turn for that record already runs", () => {
     const { room, work } = waiting();
-    room.apply(watchEndedInTurn(room.ledger, haru));
+    room.apply(backgroundWorkEnded(room.ledger, haru, work));
     expect(heldWait(room.ledger, work)).toBeNull();
     expect(room.calls()).toEqual([]);
+  });
+
+  it("wakes every other record that waited when the work ends (Bora, #1057)", () => {
+    const { room, work } = waiting();
+    // The owner's message gave Haru a turn of its own on another record meanwhile.
+    const message = room.owner(haru);
+    room.calls();
+    room.apply(backgroundWorkEnded(room.ledger, haru, message));
+    expect(room.ledger.waits.get(work)).toMatchObject({ ended: "watch" });
+    expect(room.record(work)).toMatchObject({ with: haru, again: false });
+    expect(room.calls()).toEqual([`haru:${work}`]);
   });
 
   it("ends for good when the record leaves the worker, so a send-back or an answer finds none", () => {

@@ -42,6 +42,19 @@ const mentions = (id: string, backed: readonly string[]): ConversationItem => ({
 });
 
 describe("which @Name mentions in an agent's message a work record backs (rule_5a63f674)", () => {
+  it("takes the newest line after a message, so a held end's correction turns a pill backed (pli_9b55c606)", () => {
+    const judged = mentionJudgments(
+      [
+        said("a1"),
+        mentions("n1", ["agt_orin pli_1"]),
+        mentions("n2", ["agt_orin pli_1", "agt_yuna pli_2"]),
+      ],
+      () => "agt_juno",
+    );
+    expect(isUnsent("agt_yuna", judged.get("a1")!)).toBe(false);
+    expect(judged.get("a1")?.backed.get("agt_yuna")).toBe("pli_2");
+  });
+
   it("reads the line after the message's turn, in the message's own session", () => {
     const judged = mentionJudgments(
       [

@@ -2,7 +2,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { applyInitPlan, createInitPlan } from "@lervo/project";
+import {
+  applyEventWriterActivationPlan,
+  applyInitPlan,
+  createInitPlan,
+  planEventWriterActivation,
+} from "@lervo/project";
+import { createEventReaderCapabilities } from "@lervo/event-contract";
+import { openProjectStorage } from "@lervo/project-storage";
 
 import { prepareTerminalInstructionPreamble } from "../src/terminal-instruction-context.js";
 
@@ -74,4 +81,55 @@ it("observes a prompt with no text without recording a contract failure (ADR-063
     });
     expect(JSON.stringify(prepared.quality)).not.toContain("context_contract_invalid");
   }
+});
+
+it("records the quality observation only for a context a prompt asked for", async () => {
+  const root = await repositoryWithRules(rules);
+  const evidence = {
+    schemaVersion: 1,
+    projectId: "prj_terminalrules",
+    observedAt: new Date().toISOString(),
+    readers: [
+      {
+        readerId: "reader_fixture01",
+        readerKind: "local",
+        peerIdentityHash: null,
+        capabilities: createEventReaderCapabilities(),
+      },
+    ],
+  };
+  const activation = await planEventWriterActivation({
+    repositoryRoot: root,
+    evidence,
+    targetEventSchemaVersion: 6,
+  });
+  await applyEventWriterActivationPlan({
+    plan: activation,
+    approval: activation.planId,
+    currentEvidence: evidence,
+  });
+  const qualityEvents = async () => {
+    const storage = await openProjectStorage(root);
+    try {
+      return storage.events.list().filter((event) => event.type === "context.quality.prepared")
+        .length;
+    } finally {
+      await storage.close();
+    }
+  };
+  const prepare = (record?: boolean) =>
+    prepareTerminalInstructionPreamble({
+      root,
+      preamble: "Lervo compact terminal context.",
+      maximumBytes: 4096,
+      prompt: "",
+      sourceSnapshotId: "ksnap_fixture",
+      ...(record === undefined ? {} : { record }),
+    });
+  // The context server's warming prepared this every minute in each process, and each one became
+  // a recorded observation of a prompt nobody sent.
+  await prepare(false);
+  expect(await qualityEvents()).toBe(0);
+  await prepare();
+  expect(await qualityEvents()).toBe(1);
 });

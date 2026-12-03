@@ -1,38 +1,36 @@
 // ADR-0645: the context server keeps each checkout's base answer current, and the launcher prints
 // it for a prompt the server could not take. The launcher leaves a marker for each such prompt,
 // which the server records as `terminal.context.base_delivered` on its next served prompt there.
-import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { isConversationWorkspace, readNewestCheckoutWorkspace } from "@lervo/agent-workforce";
 import { replaceFile } from "@lervo/filesystem-durability";
-import { baseDeliveryEventSchemaVersion } from "@lervo/event-contract";
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
-import {
-  terminalBaseDeliveryReasons,
-  type TerminalContextBaseDeliveredEventPayload,
-} from "@lervo/schemas";
+import { openProjectStorage } from "@lervo/project-storage";
 
 import { capContextBytes, MAXIMUM_COMPACT_CONTEXT_BYTES } from "./terminal-context-budget.js";
 import { prepareTerminalBaseParts } from "./terminal-degraded-context.js";
-import { TERMINAL_OBSERVATION_POLICY_VERSION } from "./terminal-event-coordinates.js";
+import {
+  baseDeliveryMarkerNames,
+  recordBaseDeliveries,
+  TERMINAL_BASE_FILE_RETENTION_MS,
+  type BaseDeliveryStorage,
+} from "./terminal-cached-base-delivery.js";
 import {
   TERMINAL_CACHED_BASE_DIRECTORY,
   terminalCachedBaseNameDigest,
 } from "./terminal-cached-base-turn.js";
 import { TERMINAL_CONTEXT_ENVIRONMENT } from "./terminal-context-request.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { checkoutPathDigests } from "./checkout-path-digests.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
 /** The launcher prints a cached base younger than this; the server refreshes it well before. */
 const REFRESH_AFTER_MS = 5 * 60_000;
-const MAXIMUM_CACHE_AGE_MS = 30 * 60_000;
-const MARKER_RETENTION_MS = 24 * 60 * 60_000;
-const MAXIMUM_MARKERS = 32;
-const MARKER_NAME = /^([a-f0-9]{16})\.(\d{13})\.(\d{1,10})\.unserved$/u;
 /** How long the server spends preparing a base, so a slow store never holds it busy for long. */
 const PREPARATION_MS = 1_000;
+/** How long the process waits for reads the preparation deadline abandoned. */
+const ABANDONED_READS_MS = 5_000;
 
 /**
  * The file name stem the launcher derives from its real working directory, its arguments, and the
@@ -62,8 +60,7 @@ export function formatTerminalCachedBase(lines: readonly string[], preparedAt: D
   return `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
 }
 
-/** Replaces `path` with `content`, synced with its directory, so a marker's identity survives a
- * power loss whenever the store's commit that follows it does. */
+/** Replaces `path` with `content`, synced with its directory. */
 const writeAtomically = (path: string, content: string) => replaceFile(path, content);
 
 async function ageMilliseconds(path: string, now: number): Promise<number | null> {
@@ -71,46 +68,6 @@ async function ageMilliseconds(path: string, now: number): Promise<number | null
     return now - (await lstat(path)).mtimeMs;
   } catch {
     return null;
-  }
-}
-
-interface Marker {
-  name: string;
-  payload: TerminalContextBaseDeliveredEventPayload | null;
-  /** The random identity the server gave the delivery, once it tried to record it. */
-  id: string | null;
-}
-
-/** A marker the launcher may still be writing, which is left for the next prompt. */
-const MARKER_SETTLE_MS = 10_000;
-
-function parseMarker(name: string, content: string, now: number): Marker | null {
-  const match = MARKER_NAME.exec(name)!;
-  const deliveredAt = Number(match[2]);
-  if (content === "" && now - deliveredAt < MARKER_SETTLE_MS) return null;
-  const dropped = { name, payload: null, id: null };
-  if (now - deliveredAt > MARKER_RETENTION_MS) return dropped;
-  try {
-    const value = JSON.parse(content) as { reason?: unknown; age?: unknown; id?: unknown };
-    const reason = terminalBaseDeliveryReasons.find((known) => known === value.reason);
-    if (
-      reason === undefined ||
-      !Number.isSafeInteger(value.age) ||
-      (value.age as number) < 0 ||
-      (value.age as number) > MAXIMUM_CACHE_AGE_MS
-    )
-      return dropped;
-    return {
-      name,
-      payload: {
-        reason,
-        cacheAgeMilliseconds: value.age as number,
-        deliveredAt: new Date(deliveredAt).toISOString(),
-      },
-      id: typeof value.id === "string" && /^[a-f0-9]{32}$/u.test(value.id) ? value.id : null,
-    };
-  } catch {
-    return dropped;
   }
 }
 
@@ -126,15 +83,10 @@ async function sweepOldFiles(directory: string, now: number): Promise<void> {
     )
       continue;
     const age = await ageMilliseconds(resolve(directory, name), now);
-    if (age !== null && age > MARKER_RETENTION_MS)
+    if (age !== null && age > TERMINAL_BASE_FILE_RETENTION_MS)
       await rm(resolve(directory, name), { force: true });
   }
 }
-
-type DeliveryStorage = Pick<
-  ProjectStorage,
-  "writableEventSchemaVersion" | "manifest" | "events" | "close"
->;
 
 /** What keeping the cached base reads beyond its own directory; tests replace each. */
 export interface TerminalCachedBasePorts {
@@ -145,15 +97,16 @@ export interface TerminalCachedBasePorts {
    */
   claimed: (executionRoot: string) => Promise<boolean>;
   /**
-   * Prepares the base by `deadline`, a `performance.now()` time; `abandoned` says a read reached
-   * the deadline and may still be running.
+   * Prepares the base by `deadline`, a `performance.now()` time. `complete` says every read
+   * finished in time; `abandoned` says a read reached the deadline and may still be running, and
+   * `reads` resolves once every read ended.
    */
   prepare: (
     evidenceRoot: string,
     executionRoot: string,
     deadline: number,
-  ) => Promise<{ lines: string[]; abandoned: boolean }>;
-  openStorage: (evidenceRoot: string) => Promise<DeliveryStorage>;
+  ) => Promise<{ lines: string[]; abandoned: boolean; complete: boolean; reads: Promise<void> }>;
+  openStorage: (evidenceRoot: string) => Promise<BaseDeliveryStorage>;
 }
 
 const defaultPorts: TerminalCachedBasePorts = {
@@ -170,85 +123,6 @@ const defaultPorts: TerminalCachedBasePorts = {
     prepareTerminalBaseParts(evidenceRoot, deadline, 0, executionRoot),
   openStorage: openProjectStorage,
 };
-
-/** The checkout's delivery markers, oldest first, at most 32. */
-async function markerNames(directory: string, key: string): Promise<string[]> {
-  return (await readdir(directory))
-    .filter((name) => MARKER_NAME.exec(name)?.[1] === key)
-    .sort()
-    .slice(0, MAXIMUM_MARKERS);
-}
-
-/**
- * Records the checkout's delivery markers at writer schema 14. Each delivery gets a random
- * identity, written into its marker before the record, so a marker that a failed removal or an
- * exit left behind is recognised and never recorded twice, and no identity reveals the checkout.
- * A marker stays until it was recorded or proved unrecordable, so a busy store only delays it.
- */
-async function recordDeliveries(
-  directory: string,
-  names: readonly string[],
-  open: () => Promise<DeliveryStorage>,
-  now: number,
-): Promise<number> {
-  if (names.length === 0) return 0;
-  const markers: Marker[] = [];
-  for (const name of names) {
-    const path = resolve(directory, name);
-    const stat = await lstat(path).catch(() => null);
-    const content =
-      stat?.isFile() === true && stat.size <= 256
-        ? await readFile(path, "utf8").catch(() => "")
-        : "";
-    const marker = parseMarker(name, content, now);
-    if (marker !== null) markers.push(marker);
-  }
-  const recordable = markers.filter((marker) => marker.payload !== null);
-  for (const marker of recordable)
-    if (marker.id === null) {
-      marker.id = randomUUID().replaceAll("-", "");
-      await writeAtomically(
-        resolve(directory, marker.name),
-        JSON.stringify({
-          reason: marker.payload!.reason,
-          age: marker.payload!.cacheAgeMilliseconds,
-          id: marker.id,
-        }),
-      );
-    }
-  let recorded = 0;
-  if (recordable.length > 0) {
-    const storage = await open();
-    try {
-      if ((storage.writableEventSchemaVersion ?? 1) >= baseDeliveryEventSchemaVersion) {
-        storage.events.transact((transaction) => {
-          for (const marker of recordable) {
-            const id = marker.id!;
-            if (storage.events.get(`evt_${id}`) !== null) continue;
-            transaction.append({
-              eventId: `evt_${id}`,
-              projectId: storage.manifest.projectId,
-              runId: `run_basedelivery_${id}`,
-              sessionId: `ses_basedelivery_${id}`,
-              type: "terminal.context.base_delivered",
-              occurredAt: marker.payload!.deliveredAt,
-              actor: { kind: "system" },
-              schemaVersion: baseDeliveryEventSchemaVersion,
-              policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
-              payload: marker.payload!,
-            });
-            recorded += 1;
-          }
-        });
-      }
-    } finally {
-      await storage.close();
-    }
-  }
-  // Recorded, or one an older writer cannot record, too old, or malformed: dropped either way.
-  await Promise.all(markers.map((marker) => rm(resolve(directory, marker.name), { force: true })));
-  return recorded;
-}
 
 /** A hold this old belongs to a process that exited while it kept the checkout. */
 const HOLD_STALE_MS = 60_000;
@@ -293,8 +167,8 @@ const lastSweeps = new Map<string, number>();
  * With a fresh base and no markers it stats the base and lists the directory, and does nothing
  * more.
  *
- * `settled` is false when a read reached the preparation deadline: its work may still run, and
- * the server must not serve the next hook beside it, so it exits as after an overrun.
+ * `settled` is false when a read that reached the preparation deadline still ran five seconds
+ * later: the server must not serve the next hook beside it, so it exits as after an overrun.
  */
 export async function keepTerminalCachedBase(input: {
   store: string;
@@ -303,6 +177,8 @@ export async function keepTerminalCachedBase(input: {
   environment: Parameters<typeof terminalCachedBaseKey>[2];
   now?: () => number;
   ports?: Partial<TerminalCachedBasePorts>;
+  /** How long to wait for reads the preparation deadline abandoned; five seconds by default. */
+  abandonedReadsMs?: number;
 }): Promise<{ recorded: number; refreshed: boolean; settled: boolean }> {
   const now = input.now ?? Date.now;
   const ports = { ...defaultPorts, ...input.ports };
@@ -318,17 +194,25 @@ export async function keepTerminalCachedBase(input: {
   // Modification times carry fractions of a millisecond, so a file just written can look a
   // moment younger than the clock; a second's allowance still refreshes one dated in the future.
   const fresh = age !== null && age > -1_000 && age < REFRESH_AFTER_MS;
-  if (fresh && (await markerNames(directory, key)).length === 0)
+  if (fresh && (await baseDeliveryMarkerNames(directory, key)).length === 0)
     return { recorded: 0, refreshed: false, settled: true };
   const release = await holdCheckout(directory, key, now());
   if (release === null) return { recorded: 0, refreshed: false, settled: true };
   try {
     // Listed again under the hold: another process may have recorded some since.
-    const names = await markerNames(directory, key);
+    const names = await baseDeliveryMarkerNames(directory, key);
     return await keepHeldCheckout({ ...input, directory, key, file, fresh, names, ports, now });
   } finally {
     await release();
   }
+}
+
+/** Whether `work` ends within `milliseconds`. */
+function endsWithin(work: Promise<void>, milliseconds: number): Promise<boolean> {
+  return withinTerminalDeadline(performance.now() + milliseconds, () => work).then(
+    () => true,
+    () => false,
+  );
 }
 
 /** The rest of keeping a checkout's base, while this process holds the checkout. */
@@ -341,11 +225,12 @@ async function keepHeldCheckout(input: {
   names: readonly string[];
   ports: TerminalCachedBasePorts;
   now: () => number;
+  abandonedReadsMs?: number;
 }): Promise<{ recorded: number; refreshed: boolean; settled: boolean }> {
   const { directory, key, file, fresh, names, ports, now } = input;
   const { evidenceRoot, executionRoot } = await ports.roots(input.cwd);
   // Each step stands alone: a busy store must not keep the base from being refreshed.
-  const recorded = await recordDeliveries(
+  const recorded = await recordBaseDeliveries(
     directory,
     names,
     () => ports.openStorage(evidenceRoot),
@@ -362,20 +247,22 @@ async function keepHeldCheckout(input: {
   const waited = await ageMilliseconds(retry, now());
   if (waited !== null && waited > -1_000 && waited < REFRESH_AFTER_MS)
     return { recorded, refreshed: false, settled: true };
-  const { lines, abandoned } = await ports.prepare(
+  const { lines, abandoned, complete, reads } = await ports.prepare(
     evidenceRoot,
     executionRoot,
     performance.now() + PREPARATION_MS,
   );
-  const settled = !abandoned;
-  // A base whose owner rules did not load in time would stand for half an hour without them; the
-  // next served prompt after the wait tries again instead.
-  if (!lines.some((line) => line.startsWith("Applied owner rules: "))) {
+  // Reads the deadline abandoned only read: waiting for them keeps this process busy a moment
+  // longer, where exiting would replace the server and its lanes with cold processes.
+  const settled =
+    !abandoned || (await endsWithin(reads, input.abandonedReadsMs ?? ABANDONED_READS_MS));
+  // A base missing a read would stand for half an hour without it; a prompt after the wait retries.
+  // Owner rules are no part of it: knowledge delivery brings them to each session (ADR-0687).
+  if (!complete) {
     await writeAtomically(retry, "").catch(() => undefined);
     return { recorded, refreshed: false, settled };
   }
-  // A base that cannot be written leaves the old one to expire and waits like a failed
-  // preparation; `settled` still reports reads either way.
+  // A base that cannot be written leaves the old one to expire and waits as after a failure.
   const written = await writeAtomically(
     file,
     formatTerminalCachedBase(lines, new Date(now())),

@@ -12,7 +12,7 @@ import type { TerminalStageObservationPort } from "./terminal-stage-observation.
 import type { CliIo } from "./types.js";
 import { writeTerminalActivationReceipt } from "./terminal-activation-state.js";
 import { launchDetachedKnowledgeWorker } from "./detached-knowledge-worker.js";
-import { terminalWorkerEntry } from "./terminal-worker-entry.js";
+import { startStopKnowledgeWorker } from "./terminal-stop-knowledge-worker.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { TERMINAL_OBSERVATION_POLICY_VERSION } from "./terminal-event-coordinates.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
@@ -151,17 +151,11 @@ export async function completeTerminalHookTurn({
     }),
   );
   const hookRuntime = process.env.LERVO_TERMINAL_HOOK_RUNTIME;
-  // ADR-0542: background work runs in the bound full CLI, never in the hook runtime. Without a
-  // current binding nothing starts; the host resident's next cycle does the same work.
-  const workerEntry = await terminalWorkerEntry(root).catch(() => null);
-  if (workerEntry !== null)
-    await withinTerminalDeadline(timing.observationDeadlineMs ?? performance.now() + 1000, () =>
-      launchDetachedKnowledgeWorker({
-        root,
-        entry: workerEntry,
-        args: ["knowledge", "worker", "--once", "--provider", provider],
-      }),
-    ).catch(() => false);
+  // ADR-0542: background work runs in the bound full CLI, never in the hook runtime, and only
+  // where no host resident serves the checkout.
+  await withinTerminalDeadline(timing.observationDeadlineMs ?? performance.now() + 1000, () =>
+    startStopKnowledgeWorker({ root, provider }),
+  ).catch(() => "failed");
   // Prepare the next compact prompt's knowledge snapshot after this turn's final bytes, and
   // (ADR-0687) observe which delivered rules this turn's transcript shows the model received.
   for (const args of hookRuntime === undefined ? [] : [["prefetch-context"], ["observe-knowledge"]])

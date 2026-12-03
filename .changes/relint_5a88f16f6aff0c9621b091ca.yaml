@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5a88f16f6aff0c9621b091ca"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A teammate's name followed by an accent mark is no longer taken as a mention of that teammate."

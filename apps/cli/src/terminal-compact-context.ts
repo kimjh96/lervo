@@ -73,12 +73,8 @@ function optionalTurnLines(
   ];
 }
 
-/**
- * Compact terminal context keeps every prompt fast and small: the continuation headline, decisions
- * the user owns, and blocking attention. It runs no provider projection and no document retrieval;
- * repository rules stay on demand through `lervo knowledge query`, as AGENTS.md requires.
- */
-export async function prepareCompactTerminalPromptContext(input: {
+/** What a prompt's compact context is prepared from. */
+interface CompactTerminalPromptInput {
   root: string;
   /** The checkout whose bytes the context describes; defaults to `root`. */
   executionRoot?: string;
@@ -88,7 +84,18 @@ export async function prepareCompactTerminalPromptContext(input: {
   timing: TerminalStageObservationPort;
   declarationInstruction: string;
   workSession?: TerminalWorkSession;
-}): Promise<PreparedTerminalPromptContext> {
+  /** Whether the prompt's quality observation is recorded; defaults to true. */
+  recordQuality?: boolean;
+}
+
+/**
+ * Compact terminal context keeps every prompt fast and small: the continuation headline, decisions
+ * the user owns, and blocking attention. It runs no provider projection and no document retrieval;
+ * repository rules stay on demand through `lervo knowledge query`, as AGENTS.md requires.
+ */
+export async function prepareCompactTerminalPromptContext(
+  input: CompactTerminalPromptInput,
+): Promise<PreparedTerminalPromptContext> {
   const requestDigest = sha256(input.prompt);
   const observedAt = new Date();
   // The checkout's own bytes: its snapshot, knowledge snapshot, policy, and pointers. Everything
@@ -197,6 +204,7 @@ export async function prepareCompactTerminalPromptContext(input: {
     prompt: input.prompt,
     optionalLines: optionalTurnLines(anchors.pointers, governance, learned, query.work.lines),
     sourceSnapshotId,
+    record: input.recordQuality ?? true,
   });
   // Only pointers that reached the context are selected; their bodies are never loaded here.
   const selectedPointers = anchors.pointers

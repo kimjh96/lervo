@@ -94,6 +94,8 @@ export async function prepareTerminalPromptContext(input: {
   workspaceBinding: TerminalWorkspaceBinding | null;
   timing: TerminalStageObservationPort;
   workSession?: TerminalWorkSession;
+  /** False for a context no prompt asked for, such as the server's warming. Defaults to true. */
+  recordQuality?: boolean;
 }): Promise<PreparedTerminalPromptContext> {
   return prepareCompactTerminalPromptContext({
     ...input,

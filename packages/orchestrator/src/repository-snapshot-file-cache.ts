@@ -99,7 +99,23 @@ export async function capturePersistentRepositorySnapshot(
  * so the file is read again.
  */
 const written = new Map<string, { identity: string; cache: RepositorySnapshotCacheState }>();
-const REMEMBERED_CACHE_LIMIT = 8;
+let rememberedCacheLimit = 8;
+
+/**
+ * How many written caches this process keeps in memory. A process that only writes caches for
+ * others to read, such as the ADE core warming each new conversation's worktree, never reads them
+ * back, so it keeps none: each is several MB parsed, and eight of them stayed for the life of the
+ * core (pli_b2a16e3b).
+ */
+export function rememberRepositorySnapshotCaches(limit: number): void {
+  rememberedCacheLimit = Math.max(0, Math.floor(limit));
+  while (written.size > rememberedCacheLimit) written.delete(written.keys().next().value!);
+}
+
+/** How many written caches this process holds now. */
+export function rememberedRepositorySnapshotCacheCount(): number {
+  return written.size;
+}
 
 function fileIdentity(stats: { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigint }): string {
   return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}`;
@@ -133,8 +149,10 @@ async function persistCache(cachePath: string, cache: RepositorySnapshotCacheSta
       await handle.close();
     }
     await rename(temporary, cachePath);
-    if (written.size >= REMEMBERED_CACHE_LIMIT) written.delete(written.keys().next().value!);
-    written.set(cachePath, { identity, cache });
+    if (rememberedCacheLimit > 0) {
+      if (written.size >= rememberedCacheLimit) written.delete(written.keys().next().value!);
+      written.set(cachePath, { identity, cache });
+    }
   } catch {
     // The cache is an optimization; failing to persist it never fails the capture.
     await rm(temporary, { force: true }).catch(() => undefined);

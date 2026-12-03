@@ -43,6 +43,15 @@ export { recordAgentOrigins } from "./agent-origin.js";
 export { pruneRetiredLervoAgents, RETAINED_RETIRED_LERVO_AGENTS } from "./agent-retention.js";
 export * from "./agent-mark.js";
 export * from "./agent-instructions.js";
+export {
+  AGENT_DEFAULTS_PATH,
+  effectiveAgentInstructions,
+  readAgentDefaults,
+  rolePersona,
+  type DefaultInstructionText,
+  type EffectiveAgentInstruction,
+  type RoleDefaultSource,
+} from "./role-default-instructions.js";
 export * from "./agent-model.js";
 export {
   CONVERSATION_TASK_TYPE,

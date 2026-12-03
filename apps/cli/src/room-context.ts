@@ -151,16 +151,31 @@ export function recalledNotes(
 }
 
 /**
- * The owner's instructions for this agent alone, in the owner's words (pli_713c2e93). The room
- * block carries them at every session start and after every compaction, so they stay in the context
+ * The owner's instructions for this agent alone, in the owner's words (pli_713c2e93), and apart
+ * from them its defaults, from its role and the repository (pli_052e709f). The room block carries them at every session start and after every compaction, so they stay in the context
  * for every turn; a prompt's own context is too small for them.
  */
 export function instructionLines(instructions: TeamAgent["instructions"]): string | null {
-  if (instructions === undefined || instructions.length === 0) return null;
-  return [
-    "The owner's instructions for you, in the owner's own words; follow them in every reply:",
-    ...instructions.map(({ kind, text }) => `- (${kind}) ${text.replaceAll("\n", "\n  ")}`),
-  ].join("\n");
+  const listed = (items: NonNullable<TeamAgent["instructions"]>) =>
+    items.map(({ kind, text }) => `- (${kind}) ${text.replaceAll("\n", "\n  ")}`);
+  const owners = (instructions ?? []).filter((item) => !item.byDefault);
+  const defaults = (instructions ?? []).filter((item) => item.byDefault);
+  // A default is never shown as the owner's words (pli_052e709f).
+  const parts = [
+    owners.length === 0
+      ? null
+      : [
+          "The owner's instructions for you, in the owner's own words; follow them in every reply:",
+          ...listed(owners),
+        ].join("\n"),
+    defaults.length === 0
+      ? null
+      : [
+          "Your default instructions, from your role and this repository, until the owner gives their own; follow them too:",
+          ...listed(defaults),
+        ].join("\n"),
+  ].filter((part): part is string => part !== null);
+  return parts.length === 0 ? null : parts.join("\n");
 }
 
 /**
