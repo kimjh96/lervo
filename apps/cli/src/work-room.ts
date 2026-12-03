@@ -23,6 +23,7 @@ import { gaveResult, turnEndMove } from "./work-room-turn-end.js";
 import {
   callOf,
   lastWorked,
+  landedOf,
   readable,
   WorkDeliveries,
   type WorkRoomPorts,
@@ -265,12 +266,15 @@ export class WorkRoom {
       text !== null &&
       gaveResult(await this.ports.ledger(root), agent, turn.itemId);
     const providerSessionDigest = await this.ports.sessionDigest(sessionId);
+    const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
+    const landed = await landedOf(this.ports, root, shown);
     const saved = await this.ports.move(root, (ledger) =>
       turnEndMove(ledger, {
         agent,
         turn,
         ending: end,
         changedFiles,
+        landed,
         text,
         team: context.team,
         providerSessionDigest,

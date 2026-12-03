@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { OWNER } from "../src/work-record.js";
 import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
-const [FIRST, SECOND] = ["a".repeat(40), "b".repeat(40)];
+const [FIRST, SECOND, MERGE] = ["a".repeat(40), "b".repeat(40), "c".repeat(40)];
 
 /** What the review of piece 1 found (ADR-0700), each as it was reproduced. */
 describe("reviews belong to the work they review", () => {
@@ -33,6 +33,7 @@ describe("reviews belong to the work they review", () => {
       room.calls();
       room.end(yuna, root);
       expect(room.record(work).state).toBe("open");
+      expect(room.done(yuna, root)).toMatchObject({ code: "work_result_unapproved" });
     }
   });
 
@@ -42,6 +43,85 @@ describe("reviews belong to the work they review", () => {
     const work = room.given(yuna, juno, root);
     room.done(juno, work, null, "problem");
     expect(room.done(yuna, root).ok).toBe(true);
+  });
+});
+
+/**
+ * pli_a5c467f2: nine results sat with Yuna through dozens of her normal turn ends. Each one's
+ * reviewer approved before the result came, naming no commit, or approved the commit that the
+ * result's merge commit landed. The approval rule matched only the result's commit itself, so the
+ * requester's turn end skipped them every time and said nothing.
+ */
+describe("a requester's normal turn end closes the results it was shown", () => {
+  const reviewed = (approved: string | null, given: string) => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const review = room.review(yuna, orin, root, work);
+    room.done(orin, review, approved, "approve");
+    room.done(juno, work, given);
+    // The owner's turn shows no result, so the result is shown in a turn of its own.
+    room.end(yuna, root, { shown: [] });
+    expect(room.record(work).state).toBe("open");
+    expect(room.calls()).toEqual([`yuna:${root}`]);
+    return { room, root, work };
+  };
+
+  it("for an approval that named no commit", () => {
+    const { room, root, work } = reviewed(null, SECOND);
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("done");
+    expect(room.shown(root)).toEqual([]);
+  });
+
+  it("for an approval of the commit its merge commit landed, as Git says", () => {
+    const unseen = reviewed(FIRST, MERGE);
+    unseen.room.end(yuna, unseen.root);
+    expect(unseen.room.record(unseen.work).state).toBe("open");
+    const { room, root, work } = reviewed(FIRST, MERGE);
+    room.end(yuna, root, { landed: new Map([[MERGE, [FIRST]]]) });
+    expect(room.record(work).state).toBe("done");
+  });
+
+  it("but not for an approval of a commit before a fix", () => {
+    const { room, root, work } = reviewed(FIRST, SECOND);
+    room.end(yuna, root, { landed: new Map([[MERGE, [FIRST]]]) });
+    expect(room.record(work).state).toBe("open");
+  });
+
+  it("and so does the requester's own result", () => {
+    const { room, root, work } = reviewed(null, SECOND);
+    expect(room.done(yuna, root).ok).toBe(true);
+    expect(room.record(work).state).toBe("done");
+  });
+
+  it("but not one it sent back, nor one a turn that failed was shown", () => {
+    const failed = reviewed(null, SECOND);
+    failed.room.end(yuna, failed.root, { ending: { kind: "failed" } });
+    expect(failed.room.record(failed.work).state).toBe("open");
+    const sent = reviewed(null, SECOND);
+    sent.room.send(yuna, sent.work);
+    sent.room.end(yuna, sent.root);
+    expect(sent.room.record(sent.work)).toMatchObject({ state: "open", with: juno });
+  });
+
+  it("but not while a review is open, or a reviewer's problem stands", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const [open, problem] = [
+      room.review(yuna, orin, root, work),
+      room.review(yuna, haru, root, work),
+    ];
+    room.done(haru, problem, FIRST, "problem");
+    room.done(juno, work, SECOND);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+    room.done(orin, open, SECOND, "approve");
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
   });
 });
 

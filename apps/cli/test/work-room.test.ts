@@ -56,6 +56,8 @@ class Host {
   readonly committed = new Set<string>();
   readonly background = new Set<string>();
   now = at;
+  /** Each merge commit, with the commits it merged in. */
+  readonly merges = new Map<string, [string, string[]][]>();
   /** The next request takes a while, so a later one could overtake it. */
   slowOnce = false;
   /** One of the host's repositories cannot be read. */
@@ -117,6 +119,8 @@ class Host {
       note: (_root, { agentId }, itemId, text) => this.notes.push([agentId, itemId, text]),
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
       newItemId: () => id(this.next++),
+      landed: async (_root, commits) =>
+        new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
       sessionDigest: async (sessionId) => {
         const provider = this.providers.get(sessionId) ?? "claude";
         const hex = Buffer.from(`${provider}${sessionId}`).toString("hex");
@@ -229,6 +233,69 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     await host.deliver(turns);
     await host.end("yuna", "Thanks, Juno.");
     expect(host.ledger.records.get(first)!.state).toBe("done");
+  });
+
+  // pli_a5c467f2: Juno's reviewed result sat with Yuna through every one of her normal turn ends.
+  describe("a reviewed result its requester was shown (pli_a5c467f2)", () => {
+    const [APPROVED, FIX, MERGE] = ["a", "b", "c"].map((hex) => hex.repeat(40)) as [
+      string,
+      string,
+      string,
+    ];
+    /** Orin's review ends with `approved`; then Juno gives `given`, while Yuna answers the owner. */
+    const shownAfterOwner = async (approved: string | null, given: string) => {
+      const host = new Host();
+      host.merges.set(MERGE, [[MERGE, [APPROVED]]]);
+      await host.owner("yuna");
+      const root = [...host.ledger.records.keys()][0]!;
+      const work = host.assign("yuna", "juno", root, "fix");
+      const review = id(900);
+      host.apply(
+        assignWork(host.ledger, {
+          ...{ itemId: review, by: agent("yuna"), to: agent("orin"), parentId: root },
+          ...{ title: "review", doneWhen: "a verdict", after: [], reviews: work, now: at },
+        }),
+      );
+      await host.deliver(await host.end("yuna"));
+      const result = (by: Name, itemId: string, commit: string | null, verdict: "approve" | null) =>
+        host.apply(
+          finishWork(host.ledger, {
+            ...{ itemId, by: agent(by), turnItemId: itemId, now: at },
+            result: { commit, branch: null, verdict, messageDigest: null },
+          }),
+        );
+      result("orin", review, approved, "approve");
+      await host.end("orin");
+      result("juno", work, given, null);
+      await host.end("juno");
+      await host.owner("yuna");
+      const turns = await host.end("yuna", "I answered the owner.");
+      expect(of(turns)).toEqual(["yuna"]);
+      await host.deliver(turns);
+      const next = await host.end("yuna", "Thanks, Juno.");
+      return { state: host.ledger.records.get(work)!.state, text: turns[0]!.text, next, work };
+    };
+
+    it("closes at its normal turn end when the approval named no commit", async () => {
+      const { state, text, next, work } = await shownAfterOwner(null, FIX);
+      expect(text).toContain("Orin approved without naming a commit");
+      expect(state).toBe("done");
+      expect(next.some((turn) => turn.text.includes(work))).toBe(false);
+    });
+
+    it("closes at its normal turn end when its merge commit landed the approved one", async () => {
+      const { state, text } = await shownAfterOwner(APPROVED, MERGE);
+      expect(text).toContain(`Orin approved ${APPROVED}, which it lands`);
+      expect(state).toBe("done");
+    });
+
+    it("stays open, and says so, when the approval was of a commit before a fix", async () => {
+      const { state, text } = await shownAfterOwner(APPROVED, FIX);
+      expect(text).toContain(
+        `Orin approved ${APPROVED}; it does not close until review ${id(900)} approves this commit`,
+      );
+      expect(state).toBe("open");
+    });
   });
 
   it("calls nobody for text, whoever it names", async () => {

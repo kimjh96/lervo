@@ -1,31 +1,48 @@
-import { partyGone, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { partyGone, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
 import { openReviews } from "./work-record-shown.js";
 
 /**
  * ADR-0700: whether what a record brings is approved. A result may always be given; it closes only
- * once every reviewer's last word approves exactly its commit. A reviewer's problem stays until that
+ * once every reviewer's last word approves its commit. A reviewer's problem stays until that
  * reviewer approves, whatever became of the review record.
+ *
+ * An approval of its commit is one that names it, or a commit that it lands as a merge, or names no
+ * commit: a review may end before the work has a commit, and the result's commit may be the merge
+ * that landed what was approved (pli_a5c467f2). Neither ever matched before, so such a result never
+ * closed. An approval of another commit, such as one before a fix, still does not count.
  */
 interface Word {
-  readonly agentId: string;
+  readonly by: WorkAgent;
   readonly gone: boolean;
   readonly approves: boolean;
+  /** The commit the verdict named; null when it named none. */
+  readonly commit: string | null;
   readonly at: string;
   readonly itemId: string;
 }
 
-function words(ledger: WorkLedger, record: WorkRecord, commit: string | null): Word[] {
+/**
+ * Of each merge commit a result names, the commits it merged in. Only Git can say, so the caller
+ * that reads Git passes it; without it, an approval of a commit a merge landed is not seen as one.
+ */
+export type WorkLanded = ReadonlyMap<string, readonly string[]>;
+
+const NOTHING_LANDED: WorkLanded = new Map();
+
+/** Each reviewer's last word on the record. */
+function words(ledger: WorkLedger, record: WorkRecord): Word[] {
   const latest = new Map<string, Word>();
   for (const review of ledger.records.values()) {
     if (review.reviews !== record.itemId) continue;
     const dropped = review.state === "cancelled" || review.state === "aside";
-    for (const { by, verdict, commit: judged, at } of review.verdicts) {
+    for (const { by, verdict, commit, at } of review.verdicts) {
       if (dropped && verdict === "approve") continue;
       if (at < (latest.get(by.agentId)?.at ?? "")) continue;
       latest.set(by.agentId, {
-        agentId: by.agentId,
+        by,
         gone: partyGone(ledger, by),
-        approves: verdict === "approve" && judged === commit,
+        approves: verdict === "approve",
+        commit,
         at,
         itemId: review.itemId,
       });
@@ -34,19 +51,50 @@ function words(ledger: WorkLedger, record: WorkRecord, commit: string | null): W
   return [...latest.values()];
 }
 
+/** Whether an approval that names `judged` approves `commit`. */
+function covers(judged: string | null, commit: string | null, landed: WorkLanded): boolean {
+  if (judged === null || judged === commit) return true;
+  return commit !== null && (landed.get(commit) ?? []).includes(judged);
+}
+
 /** The reviews that keep this record from closing with this commit; none when it may close. */
 export function unapprovedBy(
   ledger: WorkLedger,
   record: WorkRecord,
   commit: string | null,
+  landed: WorkLanded = NOTHING_LANDED,
 ): string[] {
   const pending = openReviews(ledger, record.itemId);
   if (pending.length > 0) return pending.map(({ itemId }) => itemId);
-  const all = words(ledger, record, commit);
+  const all = words(ledger, record);
+  const approves = (word: Word) => word.approves && covers(word.commit, commit, landed);
   // Nobody approves its own work, and another may speak for a reviewer that is gone.
-  const own = (word: Word) => word.agentId === record.worker.agentId;
-  const approved = all.some((word) => word.approves && !own(word));
+  const own = (word: Word) => word.by.agentId === record.worker.agentId;
+  const approved = all.some((word) => approves(word) && !own(word));
   return all
-    .filter((word) => (own(word) || word.gone ? !approved : !word.approves))
+    .filter((word) => (own(word) || word.gone ? !approved : !approves(word)))
     .map(({ itemId }) => itemId);
+}
+
+/**
+ * The approvals that do not name the result's commit itself: none, one it lands, or another one.
+ * The requester's call shows them, so what its turn end takes, or leaves open, is never silent.
+ */
+export function approvalsBeside(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  landed: WorkLanded = NOTHING_LANDED,
+): {
+  readonly by: WorkAgent;
+  readonly commit: string | null;
+  readonly counts: boolean;
+}[] {
+  const commit = record.result?.commit ?? null;
+  return words(ledger, record)
+    .filter((word) => word.approves && word.commit !== commit)
+    .map(({ by, commit: judged }) => ({
+      by,
+      commit: judged,
+      counts: covers(judged, commit, landed),
+    }));
 }

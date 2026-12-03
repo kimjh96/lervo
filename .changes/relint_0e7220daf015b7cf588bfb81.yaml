@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0e7220daf015b7cf588bfb81"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Count a review's approval for a result when it names no commit or the commit the result's merge landed, so the requester's normal turn end closes it, and name each such approval in the call."

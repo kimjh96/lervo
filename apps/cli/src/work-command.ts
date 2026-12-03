@@ -5,6 +5,7 @@ import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage"
 import {
   askWork,
   assignWork,
+  childrenOf,
   dropWork,
   finishWork,
   handWork,
@@ -43,7 +44,7 @@ import {
   type WorkValues,
 } from "./work-command-arguments.js";
 import { ownWorkText, refusalText } from "./work-command-text.js";
-import { bringsNewWork, commitNamed, committedSince } from "./work-commits.js";
+import { bringsNewWork, commitNamed, committedSince, landedBy } from "./work-commits.js";
 import { rememberWork, workDoneMemory } from "./work-memory.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -175,6 +176,9 @@ const done: Action = async (context, ledger) => {
   // An approval holds for one commit, so the reviewer says which it read.
   if (verdict === "approve" && commit === null && reviewed?.result?.commit != null)
     throw new WorkUsageError("Name the commit you approve with --commit.");
+  // A merge that lands an approved commit is approved with it, here and in the results under it.
+  const under = childrenOf(ledger, itemId).map((item) => item.result?.commit ?? null);
+  const landed = await landedBy(context.repositoryRoot, [commit, ...under]);
   return (latest) =>
     finishWork(latest, {
       itemId,
@@ -182,6 +186,7 @@ const done: Action = async (context, ledger) => {
       turnItemId: turnItemOf(context, latest),
       result: { commit, branch: context.values.branch ?? null, verdict, messageDigest: null },
       now: context.now.toISOString(),
+      landed,
     });
 };
 
