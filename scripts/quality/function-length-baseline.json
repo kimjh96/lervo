@@ -116,7 +116,7 @@
     "packages/repository-knowledge-runtime/src/full-cycle-admission.ts:acquireFullCycleAdmission": 162,
     "packages/repository-knowledge-runtime/src/host.ts:createConvergenceRuntimeHost": 277,
     "packages/repository-knowledge-runtime/src/hub-knowledge-changes.ts:watchHubKnowledgeChanges": 163,
-    "packages/repository-knowledge-runtime/src/instruction-capture-stage.ts:runInstructionCaptureCycle": 202,
+    "packages/repository-knowledge-runtime/src/instruction-capture-stage.ts:runInstructionCaptureCycle": 180,
     "packages/repository-knowledge-runtime/src/knowledge-publication-github.ts:createGitHubKnowledgePublicationForge": 225,
     "packages/repository-knowledge-runtime/src/knowledge-publication-standing.ts:readKnowledgePublicationStanding": 220,
     "packages/repository-knowledge-runtime/src/knowledge-publication.ts:publishKnowledgeOutputs": 155,

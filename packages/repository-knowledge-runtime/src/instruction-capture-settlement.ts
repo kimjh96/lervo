@@ -27,6 +27,7 @@ import {
   recordInstructionCaptureDisagreement,
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
+import { exchangeOf } from "./instruction-capture-exchange.js";
 import type { HeldCapture, InstructionCaptureState } from "./instruction-capture-state.js";
 import { routeOwnerFeedbackToAgent } from "./instruction-capture-agent-feedback.js";
 
@@ -250,6 +251,16 @@ async function sourceTurns(
   capture: QueuedInstructionCapture,
   now: Date,
 ): Promise<RuleSourceTurn[]> {
+  // ADR-0702: an exchange's rule rests on each of its messages, each said at its own time.
+  const exchange = exchangeOf(capture);
+  if (exchange !== undefined)
+    return [...exchange.earlier, capture].map((message) => ({
+      turn: message.ownerTurn,
+      precedingAgentTurn: message.precedingAgentTurn,
+      via: "app" as const,
+      messageId: message.messageId ?? null,
+      saidAt: message.saidAt ?? message.enqueuedAt,
+    }));
   const ids = capture.messageIds ?? (capture.messageId === undefined ? [] : [capture.messageId]);
   const whole = { turn: capture.ownerTurn, precedingAgentTurn: capture.precedingAgentTurn };
   if (ids.length === 0)

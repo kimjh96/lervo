@@ -11,6 +11,7 @@ import {
   type InstructionCaptureAssessmentCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
+import { exchangeOf } from "./instruction-capture-exchange.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
 
 export const INSTRUCTION_CROSS_CHECK_STAGE = "instruction_cross_check";
@@ -18,6 +19,16 @@ export const INSTRUCTION_CROSS_CHECK_STAGE = "instruction_cross_check";
 export type CapturedInstructionCrossCheck =
   | { status: "agree" | "disagree"; reasonIds: string[]; tokens: number }
   | Extract<InstructionCaptureAssessmentCall, { status: "deferred" | "failed" }>;
+
+function exchangeOwnerText(capture: QueuedInstructionCapture): { ownerText: string } {
+  const exchange = exchangeOf(capture);
+  if (exchange === undefined) return { ownerText: capture.ownerTurn };
+  return {
+    ownerText: [...exchange.earlier.map((message) => message.ownerTurn), capture.ownerTurn].join(
+      "\n\n",
+    ),
+  };
+}
 
 /**
  * ADR-0561: before a captured rule is stored, an independent no-capability session that did not
@@ -53,7 +64,8 @@ export async function crossCheckCapturedInstruction(input: {
     sourceRevision: input.sourceRevision,
     request: async () =>
       durableInstructionCrossCheckRequest({
-        ownerText: input.capture.ownerTurn,
+        // ADR-0702: the owner's words of the whole exchange, so its later words win here too.
+        ...exchangeOwnerText(input.capture),
         precedingAgentTurn: input.capture.precedingAgentTurn,
         instruction: input.instruction,
         replaces,

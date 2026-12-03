@@ -3,7 +3,7 @@ export { MentionText } from "./view/MentionText";
 export { AgentList } from "./view/AgentList";
 export { ParticipantMarks } from "./view/ParticipantMarks";
 export { ParticipantsChip } from "./view/ParticipantsChip";
-export { AgentProfile } from "./view/AgentProfile";
+export { AgentProfile, preloadAgentProfile } from "./view/LazyAgentProfile";
 export { AgentMark } from "./view/AgentMark";
 export { MarkStack } from "./view/MarkStack";
 export { AgentSheets, preloadAgentSheets } from "./view/LazyAgentSheets";

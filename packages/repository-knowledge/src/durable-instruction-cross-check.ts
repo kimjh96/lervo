@@ -42,6 +42,7 @@ export const durableInstructionCrossCheckInstruction = [
   "laterRules, when present, lists rules the owner stated after these words, with their text. The owner's later words win: disagree, with reasonId later_owner_words_conflict, when proposedRule contradicts, weakens, or undoes any of them. A rule about another matter does not conflict.",
   "When proposedRule.authority is inferred, also agree only when the owner text, read with the preceding agent turn, clearly establishes this rule for future work in the repository rather than for the current task alone.",
   "Broad, policy, removal, or authority-changing rules are judged the same way: you check fidelity, not whether the rule is wise.",
+  "Disagree, with reasonId feature_decision_not_rule, when proposedRule only fixes how one feature, screen, document, or piece of work looks or behaves: that is a decision for that work, not a rule for future work across the repository.",
   "Return verdict agree, disagree, or unclear, with reasonIds naming why, as exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
 
