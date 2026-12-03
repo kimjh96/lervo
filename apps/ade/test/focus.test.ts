@@ -66,4 +66,31 @@ describe("the focus check", () => {
     ]);
     expect(overlayViolations(`useFocusReturn(menu); ${menu}`, "Menu.tsx")).toEqual([]);
   });
+
+  it("rejects a dialog that never takes the focus and a menu that never names its item", () => {
+    const dialog = 'useFocusReturn(box); createPortal(<div role="dialog" />, document.body)';
+    expect(overlayViolations(dialog, "Dialog.tsx")).toEqual([
+      "Dialog.tsx: a dialog never takes the focus as it opens",
+    ]);
+    const menu =
+      'useFocusReturn(box); box.current?.focus(); createPortal(<div role="menu"><b data-active="" /></div>, document.body)';
+    expect(overlayViolations(menu, "Menu.tsx")).toEqual([
+      "Menu.tsx: a menu never names its chosen item as its active descendant",
+    ]);
+  });
+
+  it("follows a stylesheet another module passes on", () => {
+    const sheet = 'import styles from "./Sheet.module.css";\nexport { styles as sheetStyles };';
+    const form =
+      'import { Sheet, sheetStyles } from "./Sheet";\nexport const F = () => <input className={sheetStyles.input} />;';
+    const css = ".input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--color-accent); }";
+    expect(
+      ringViolations(
+        form,
+        "/x/Form.tsx",
+        () => css,
+        (module: string) => (module === "/x/Sheet" ? sheet : undefined),
+      ),
+    ).toEqual(["/x/Form.tsx: <input> styled .input draws no focus ring"]);
+  });
 });

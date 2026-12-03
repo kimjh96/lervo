@@ -37,13 +37,24 @@ function* controls(source) {
 const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//gu, "");
 
 /** The stylesheet modules a component imports, by the name it reads them with. */
-function stylesheetsOf(source, file) {
-  return new Map(
+function stylesheetsOf(source, file, sourceOf = () => undefined) {
+  const found = new Map(
     [...source.matchAll(/import (\w+) from "(\.[^"]+\.module\.css)"/gu)].map(([, name, path]) => [
       name,
       resolve(dirname(file), path),
     ]),
   );
+  // A stylesheet another module passes on, such as `sheetStyles` from `ui/Sheet`.
+  for (const [, names, path] of source.matchAll(/import \{([^}]*)\} from "(\.[^"]+)"/gu)) {
+    const module = resolve(dirname(file), path);
+    const passed = sourceOf(module);
+    if (passed === undefined) continue;
+    const own = stylesheetsOf(passed, module);
+    for (const [, inner, outer] of passed.matchAll(/export \{\s*(\w+) as (\w+)\s*\}/gu))
+      for (const imported of names.split(","))
+        if (imported.trim() === outer && own.has(inner)) found.set(outer, own.get(inner));
+  }
+  return found;
 }
 
 /**
@@ -69,9 +80,9 @@ function drawsRing(css, className) {
  * without a ring for its focus. A control kept out of the focus order (`tabIndex={-1}`), such as a
  * menu's item under the menu's own focus, needs none.
  */
-export function ringViolations(source, file, readStylesheet) {
+export function ringViolations(source, file, readStylesheet, sourceOf) {
   const violations = [];
-  const stylesheets = stylesheetsOf(source, file);
+  const stylesheets = stylesheetsOf(source, file, sourceOf);
   for (const [tag, attributes] of controls(source)) {
     if (/tabIndex=\{-1\}/u.test(attributes)) continue;
     const styled = /className=\{(\w+)\.(\w+)\}/u.exec(attributes);
@@ -84,14 +95,24 @@ export function ringViolations(source, file, readStylesheet) {
 }
 
 /**
- * The violations in one component: an overlay that takes the focus, a dialog or a menu drawn in a
- * portal, gives it back to the control that opened it when it closes (`useFocusReturn`).
+ * The violations in one component's overlay drawn in a portal: a dialog or a menu gives the focus
+ * back to the control that opened it when it closes (`useFocusReturn`), a dialog takes the focus as
+ * it opens, and a menu names its chosen item.
  */
 export function overlayViolations(source, file) {
-  const takesFocus = /role="(?:dialog|menu)"/u.test(source) && source.includes("createPortal(");
-  return takesFocus && !source.includes("useFocusReturn(")
-    ? [`${file}: an overlay that takes the focus never gives it back`]
-    : [];
+  if (!source.includes("createPortal(")) return [];
+  const violations = [];
+  const dialog = /role="dialog"/u.test(source);
+  const menu = /role="menu"/u.test(source);
+  if ((dialog || menu) && !source.includes("useFocusReturn("))
+    violations.push(`${file}: an overlay that takes the focus never gives it back`);
+  // A dialog takes the focus as it opens, without waiting for its motion (ADE motion, "Overlays").
+  if (dialog && !/\.focus\(/u.test(source))
+    violations.push(`${file}: a dialog never takes the focus as it opens`);
+  // A menu keeps the focus, so it names the item the keys chose for a screen reader.
+  if (menu && source.includes("data-active") && !source.includes("aria-activedescendant"))
+    violations.push(`${file}: a menu never names its chosen item as its active descendant`);
+  return violations;
 }
 
 /** The classes a stylesheet lets scroll. */
@@ -140,13 +161,17 @@ export async function checkFocus(root) {
   const components = [];
   for await (const path of files(join(root, "src"), /\.tsx$/u))
     components.push({ path, file: relative(root, path), source: await readFile(path, "utf8") });
+  const sourcesByPath = new Map(components.map(({ path, source }) => [path, source]));
   const violations = [];
   for (const { path, file, source } of components) {
     violations.push(...overlayViolations(source, file));
     violations.push(
-      ...ringViolations(source, path, (css) => stylesheets.get(css) ?? "").map((violation) =>
-        violation.replace(path, file),
-      ),
+      ...ringViolations(
+        source,
+        path,
+        (css) => stylesheets.get(css) ?? "",
+        (module) => sourcesByPath.get(`${module}.tsx`) ?? sourcesByPath.get(`${module}.ts`),
+      ).map((violation) => violation.replace(path, file)),
     );
   }
   for (const [path, css] of stylesheets) {

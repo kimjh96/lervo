@@ -90,7 +90,11 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 - **Scrolling regions.** A region that scrolls apart from the page, such as a code block, a wide table, a tool's output, or an opened list, joins the focus order while it has more to show than fits, so the arrow keys scroll it (`ui/scroll-focus.ts`). WebKit never focuses one by itself. A list whose every row is a control, such as the workspace list, needs none.
 - **Hidden parts leave the focus order.** A part that fades out while it stays mounted, such as the working line away from the live end, is inert until it shows again.
 - **Full keyboard access.** macOS moves Tab between buttons only when the person turns on keyboard navigation, as in every Mac app. Text fields and selects take Tab always.
-- **Focus is always visible.** A control draws `focus.ring` around itself, and a container that holds the focused field, such as an input card or the conversation frame, draws it for the field. A ring that its container would clip, in a row or a scrolling region, sits inside at `focus.ring.inset`. `apps/ade/scripts/check-focus.mjs` rejects a control without a ring, a scrolling region that cannot take the focus, and an overlay that never returns it.
+- **Focus is always visible.** A control draws `focus.ring` around itself, and a container that holds the focused field, such as an input card or the conversation frame, draws it for the field. A ring that its container would clip, in a row or a scrolling region, sits inside at `focus.ring.inset`. `apps/ade/scripts/check-focus.mjs` rejects a control without a ring, a scrolling region that cannot take the focus, an overlay that never returns it, a dialog that never takes it, and a menu that never names its chosen item. It cannot catch:
+  - a control whose class is built at run time, or a control drawn by a component that passes its class in, such as a field given `className`;
+  - a part that fades out while it stays mounted and focusable, such as the working line before it became inert;
+  - a fold or other action that only the pointer reaches, such as the sub-conversation fold before its row took the arrow keys;
+  - whether a ring shows whole, which only a render shows.
 
 ### Input
 
