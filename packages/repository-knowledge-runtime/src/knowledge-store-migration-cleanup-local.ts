@@ -147,17 +147,13 @@ export async function commitKnowledgeCleanupLocally(
       throw held(
         `The checkout's branch does not hold the base ${plan.baseRevision.slice(0, 12)} plan ${plan.planId} read; switch to ${plan.baseBranch} and run it again.`,
       );
-    const edited = await editedSincePlan(root, plan, at);
-    if (edited.length > 0)
+    // Authority goes to the store with this commit, so the repository's knowledge must still be
+    // what the store imported: a rule added after the plan would stop applying, and one retired
+    // after it would apply again, both with no notice.
+    const changed = await changedSincePlan(root, plan, at);
+    if (changed.length > 0)
       throw held(
-        `${edited.length} moved file(s) changed since plan ${plan.planId}, such as ${edited[0]}; plan the move again.`,
-      );
-    // Authority goes to the store with this commit, so knowledge the store never got would stay in
-    // the repository with no reader: a rule committed after the plan would silently stop applying.
-    const unplanned = await unplannedSincePlan(root, plan, at);
-    if (unplanned.length > 0)
-      throw held(
-        `${unplanned.length} knowledge file(s) came after plan ${plan.planId}, such as ${unplanned[0]}, and the store does not hold them; nothing was committed. Restore the plan with \`lervo knowledge store restore --plan ${plan.planId}\` and apply again, so a new plan moves them.`,
+        `${changed.length} knowledge file(s) changed after plan ${plan.planId}, such as ${changed[0]!.path} (${changed[0]!.change}), and the store does not hold them as they are; nothing was committed. Restore the plan with \`lervo knowledge store restore --plan ${plan.planId}\` and apply again, so a new plan reads them.`,
       );
   }
   const commit =
@@ -173,18 +169,27 @@ export async function commitKnowledgeCleanupLocally(
   return { commit, linkProposals: await proposeLinkRewrites(context, plan) };
 }
 
-/** Files the move would take that `revision` added or changed after the plan's base. */
-async function unplannedSincePlan(
+interface ChangedKnowledge {
+  path: string;
+  change: "added" | "edited" | "deleted";
+}
+
+/**
+ * The knowledge files `revision` holds otherwise than the plan: a planned file deleted or holding
+ * other bytes than the store imported, a companion changed in any way, or a file the move would
+ * take that the plan does not name. A planned file the base lacked, such as one a publication pull
+ * request brought, counts only when its bytes differ from the imported ones.
+ */
+async function changedSincePlan(
   root: string,
   plan: KnowledgeStoreMigrationPlan,
   revision: string,
-): Promise<string[]> {
+): Promise<ChangedKnowledge[]> {
   const output = await git(root, [
     "diff",
-    "--name-only",
+    "--name-status",
     "-z",
     "--no-renames",
-    "--diff-filter=AM",
     plan.baseRevision,
     revision,
     "--",
@@ -192,41 +197,32 @@ async function unplannedSincePlan(
   ]);
   if (output === null)
     throw held(`Git could not compare ${revision.slice(0, 12)} with the plan's base.`);
-  const planned = new Set(plan.items.flatMap((item) => [item.path, ...item.companions]));
-  return output
-    .split("\0")
-    .filter(
-      (path) =>
-        path !== "" &&
-        !planned.has(path) &&
-        knowledgeStoreMigrationDecision(path)?.decision === "moves",
-    )
-    .sort();
-}
-
-/** Moved files whose bytes at `revision` are not the ones the store imported. */
-async function editedSincePlan(
-  root: string,
-  plan: KnowledgeStoreMigrationPlan,
-  revision: string,
-): Promise<string[]> {
-  const entries = await treeEntries(
-    root,
-    revision,
-    plan.items.map((item) => item.path),
-  );
+  const fields = output.split("\0").filter((field) => field !== "");
+  const items = new Map(plan.items.map((item) => [item.path, item]));
+  const companions = new Set(plan.items.flatMap((item) => item.companions));
+  const changed: ChangedKnowledge[] = [];
+  const present: string[] = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const [status, path] = [fields[index]!, fields[index + 1]!];
+    const deleted = status === "D";
+    if (items.has(path)) {
+      if (deleted) changed.push({ path, change: "deleted" });
+      else present.push(path);
+    } else if (companions.has(path))
+      changed.push({ path, change: deleted ? "deleted" : status === "A" ? "added" : "edited" });
+    else if (!deleted && knowledgeStoreMigrationDecision(path)?.decision === "moves")
+      changed.push({ path, change: status === "A" ? "added" : "edited" });
+  }
+  // Without paths, `ls-tree` would read the whole tree.
+  const entries = present.length === 0 ? [] : await treeEntries(root, revision, present);
   const blobs = await readBlobs(
     root,
     entries.map((entry) => entry.blob),
   );
-  const at = new Map(entries.map((entry) => [entry.path, blobs.get(entry.blob)]));
-  return plan.items
-    .filter((item) => {
-      const bytes = at.get(item.path);
-      return bytes !== undefined && sha256(bytes) !== item.contentHash;
-    })
-    .map((item) => item.path)
-    .sort();
+  for (const entry of entries)
+    if (sha256(blobs.get(entry.blob)!) !== items.get(entry.path)!.contentHash)
+      changed.push({ path: entry.path, change: "edited" });
+  return changed.sort((left, right) => left.path.localeCompare(right.path));
 }
 
 /**

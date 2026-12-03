@@ -160,6 +160,27 @@ describe("a knowledge store migration from the checkout's own main (pli_b0304b57
     expect(await exists(join(checkout, laterPath))).toBe(true);
   });
 
+  it("commits nothing when a rule was retired after the plan, so it never applies again", async () => {
+    const setup = await fixture();
+    const { checkout, context } = setup;
+    await unpushedRule(setup);
+    git(checkout, "checkout", "--quiet", "-b", "feature");
+    await expect(applyKnowledgeStoreMigration(context)).rejects.toMatchObject({
+      code: "knowledge_store_migration_cleanup_held",
+    });
+    git(checkout, "checkout", "--quiet", "main");
+    // The owner retires a planned rule meanwhile, which removes its file.
+    git(checkout, "rm", "--quiet", extraPath);
+    git(checkout, "commit", "--quiet", "-m", "docs: retire a rule after the plan");
+    const before = head(checkout);
+    await expect(applyKnowledgeStoreMigration(context)).rejects.toMatchObject({
+      code: "knowledge_store_migration_cleanup_held",
+      message: expect.stringContaining(`${extraPath} (deleted)`),
+    });
+    expect(head(checkout)).toBe(before);
+    expect(await exists(join(checkout, rulePath))).toBe(true);
+  });
+
   it("commits nothing off the base branch, and finishes once the checkout is back on it", async () => {
     const setup = await fixture();
     const { checkout, context } = setup;

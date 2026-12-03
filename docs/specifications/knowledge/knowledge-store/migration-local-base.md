@@ -26,10 +26,9 @@ The commit changes only bytes Lervo manages:
 The commit needs two conditions:
 
 - The checkout must hold the plan's base. If it does not, the commit waits.
-- Each moved file must still hold the bytes the store imported. If one changed since the plan, the commit waits and names the file.
-- The checkout must not hold knowledge that the move would take but the plan does not, such as a rule committed after the plan. This commit hands authority to the store, so such a rule would stay in the repository with no reader. The commit waits, names the file, and says to restore the plan and apply again.
+- The repository's knowledge must still be what the store imported. A planned file that was deleted or changed, a companion that changed in any way, or a file the move would take that the plan does not name all stop the commit. This commit hands authority to the store, so a rule added after the plan would stay in the repository with no reader, and a rule retired after it would apply again. The commit names the file and says to restore the plan and apply again.
 
-In both cases apply fails with `knowledge_store_migration_cleanup_held`. Running apply again finds an earlier cleanup commit by its trailers and changes nothing.
+In every case apply fails with `knowledge_store_migration_cleanup_held`. Running apply again finds an earlier cleanup commit by its trailers and changes nothing.
 
 ## Links in the owner's documents
 
