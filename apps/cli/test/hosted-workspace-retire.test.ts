@@ -22,7 +22,7 @@ const launch: HostedLaunchRecord = {
   preparedAt: "2026-11-24T00:00:00Z",
 };
 
-const REMOVE: WorktreeState = { kind: "remove" };
+const REMOVE: WorktreeState = { kind: "remove", carry: [], commits: [] };
 const open = (reason: "uncommitted_changes" | "not_checked"): WorktreeState => ({
   kind: "open",
   reason,
@@ -55,6 +55,8 @@ function effects(state: {
   states?: WorktreeState[];
   /** Whether Git refuses to remove the worktree. */
   removeFails?: boolean;
+  /** Whether Lervo's own files do not move out of the worktree. */
+  carryFails?: boolean;
   /** Whether ending the conversation's claims fails. */
   releaseFails?: boolean;
   /** Whether handing the work on fails. */
@@ -121,8 +123,12 @@ function effects(state: {
       kept: async (_launch, { reason, closed }) =>
         void reports.push(`${closed ? "left" : "open"} ${reason}`),
       notOpen: async () => void reports.push("not open"),
-      closing: async (_launch, { worktree }) => {
-        changes.push(`recorded ${worktree}`);
+      closing: async (_launch, { worktree, carry }) => {
+        if (state.carryFails === true)
+          throw Object.assign(new Error("not carried"), { code: "lervo_files_not_carried" });
+        changes.push(
+          `recorded ${worktree}${carry.length === 0 ? "" : ` carrying ${carry.join(",")}`}`,
+        );
         return {
           undo: async () => void changes.push(`forgot ${worktree}`),
         };
@@ -354,6 +360,23 @@ describe("closing a finished conversation (ADR-0700)", () => {
       "forgot /repo-wt/fix",
       "retired wsp_a",
     ]);
+    expect(reports).toEqual(["left not_removed", "not open", "handed on wsp_a"]);
+  });
+
+  it("carries Lervo's own files out of a worktree as it records it, before it goes", async () => {
+    const carry = [".lervo/data", ".lervo/state"];
+    const { port, changes } = effects({ finished: true, states: [REMOVE, { ...REMOVE, carry }] });
+    expect(await close(port)).toMatchObject({ worktree: "removed" });
+    expect(steps(changes).slice(0, 2)).toEqual([
+      "recorded /repo-wt/fix carrying .lervo/data,.lervo/state",
+      "worktree /repo-wt/fix",
+    ]);
+  });
+
+  it("leaves one whose Lervo files do not move, with everything back in place", async () => {
+    const { port, changes, reports } = effects({ finished: true, carryFails: true });
+    expect(await close(port)).toMatchObject({ worktree: "kept" });
+    expect(steps(changes)).toEqual(["retired wsp_a"]);
     expect(reports).toEqual(["left not_removed", "not open", "handed on wsp_a"]);
   });
 

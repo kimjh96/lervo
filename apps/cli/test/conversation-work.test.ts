@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import { runAgentCommand } from "../src/agent-command.js";
 import { conversationClosingEffects } from "../src/conversation-closing.js";
 import {
+  closedWorktreeFilesDirectory,
   conversationCleanupReportPath,
   presentCleanupReport,
   readConversationCleanupReport,
@@ -368,6 +369,57 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
       kept: [{ workspaceId: SUB, closed: true, reason: "not_removed" }],
     });
     expect(at.git(at.root, "for-each-ref", "refs/lervo/closed/")).toBe("");
+  });
+
+  it("carries Lervo's own files out before its worktree goes, and brings them back with it", async () => {
+    const at = await setup();
+    await writeFile(resolve(at.root, ".git/info/exclude"), ".lervo/\n");
+    const current = resolve(at.worktree, ".lervo/state/workstreams/current.json");
+    await mkdir(dirname(current), { recursive: true });
+    await writeFile(current, '{"title":"Parser"}');
+    await finished(at);
+    expect(await at.close()).toMatchObject({ worktree: "removed" });
+    const reading = await at.report();
+    const [closed] = reading.status === "read" ? reading.report.removed : [];
+    const kept = closed!.worktrees[0]!.lervoFiles!;
+    expect(kept.startsWith(closedWorktreeFilesDirectory(at.environment))).toBe(true);
+    expect(await readFile(resolve(kept, ".lervo/state/workstreams/current.json"), "utf8")).toBe(
+      '{"title":"Parser"}',
+    );
+    execFileSync("sh", ["-c", closed!.restore[0]!]);
+    expect(await readFile(current, "utf8")).toBe('{"title":"Parser"}');
+  });
+
+  it("keeps each commit only its reflog reached, and lets go of it with the record", async () => {
+    const at = await setup();
+    await writeFile(resolve(at.worktree, "draft.txt"), "draft");
+    at.git(at.worktree, "add", "draft.txt");
+    at.git(at.worktree, "commit", "-q", "-m", "draft");
+    const draft = at.git(at.worktree, "rev-parse", "HEAD");
+    at.git(at.worktree, "reset", "-q", "--hard", "HEAD~1");
+    await finished(at);
+    expect(await at.close()).toMatchObject({ worktree: "removed" });
+    const reading = await at.report();
+    const [closed] = reading.status === "read" ? reading.report.removed : [];
+    const [ref] = closed!.worktrees[0]!.commitRefs!;
+    expect(at.git(at.root, "rev-parse", ref!)).toBe(draft);
+  });
+
+  it("puts Lervo's own files back when the worktree was not removed after all", async () => {
+    const at = await setup();
+    await writeFile(resolve(at.root, ".git/info/exclude"), ".lervo/\n");
+    const current = resolve(at.worktree, ".lervo/state/workstreams/current.json");
+    await mkdir(dirname(current), { recursive: true });
+    await writeFile(current, "{}");
+    await finished(at);
+    at.effects.removeWorktree = async () => {
+      throw new Error("git refused");
+    };
+    expect(await at.close()).toMatchObject({ worktree: "kept" });
+    expect(await readFile(current, "utf8")).toBe("{}");
+    await expect(
+      readFile(resolve(closedWorktreeFilesDirectory(at.environment), SUB)),
+    ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("stays when work comes in after the first check", async () => {

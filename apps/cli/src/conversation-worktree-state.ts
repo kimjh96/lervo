@@ -1,15 +1,25 @@
 // What becomes of a finished conversation's worktree (ADR-0700): it goes, it is left, or it keeps the
 // conversation open. Only two things are certain: what Git holds, and a directory the tool that made
 // it marked as its own. A name says nothing. It only reads, and it asks no remote.
-import { access, open, readdir } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
 
+import { lervoFilesOf } from "./conversation-worktree-lervo-files.js";
+import { toolMarks } from "./conversation-worktree-marks.js";
 import { runGit } from "./workspace-base-git.js";
 
 export type WorktreeState =
-  | { readonly kind: "remove" }
+  /**
+   * Everything is certain once Lervo's own files at `carry` are carried out, and refs of the close
+   * keep `commits`, which only the worktree's reflog reaches.
+   */
+  | {
+      readonly kind: "remove";
+      readonly carry: readonly string[];
+      readonly commits: readonly string[];
+    }
   /** Finished, but something in it may be the only copy: the conversation closes, the folder stays. */
   | { readonly kind: "leave"; readonly reason: ConversationKeptReasonV1 }
   /** Not finished, or not known to be: the conversation stays open. */
@@ -28,17 +38,8 @@ const OPERATIONS = [
 const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const CHECKOUT = "checkout: moving from ";
 const RESET = "reset: moving to ";
-/** The signature a cache directory's tag starts with (bford.info/cachedir). */
-const CACHE_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";
-/** What an installer writes at the top of the `node_modules` it made. */
-const INSTALLER_MARKS = [
-  ".modules.yaml",
-  ".package-lock.json",
-  ".yarn-integrity",
-  ".yarn-state.yml",
-];
-/** Entries one look into a marked directory reads; past this, it is not known. */
-const MAXIMUM_ENTRIES = 1_000_000;
+/** Commits only a reflog reaches that a close keeps under refs; past this, the worktree is left. */
+const MAXIMUM_KEPT_COMMITS = 64;
 
 const lines = (text: string) => text.split("\n").filter((line) => line !== "");
 const exists = (path: string) =>
@@ -71,19 +72,29 @@ async function leftBehind(worktree: string): Promise<string[] | null> {
   return [...left];
 }
 
-/** Whether any of `commits` is reachable from no branch and no remote; true when Git cannot say. */
-async function onlyInReflog(worktree: string, commits: readonly string[]): Promise<boolean> {
-  if (commits.length === 0) return false;
-  const found = await runGit(worktree, [
-    "rev-list",
-    "--max-count=1",
-    "--ignore-missing",
-    ...commits,
-    "--not",
-    "--branches",
-    "--remotes",
-  ]).catch(() => null);
-  return found !== "";
+/**
+ * Those of `commits` that no branch and no remote reaches, up to one past the bound; null when Git
+ * cannot say. A commit Git no longer has is not among them.
+ */
+async function onlyInReflog(
+  worktree: string,
+  commits: readonly string[],
+): Promise<string[] | null> {
+  const found: string[] = [];
+  for (const commit of new Set(commits)) {
+    const beyond = ["--not", "--branches", "--remotes"];
+    const reached = await runGit(worktree, [
+      "rev-list",
+      "--max-count=1",
+      "--ignore-missing",
+      commit,
+      ...beyond,
+    ]).catch(() => null);
+    if (reached === null) return null;
+    if (reached !== "") found.push(commit);
+    if (found.length > MAXIMUM_KEPT_COMMITS) break;
+  }
+  return found;
 }
 
 /** Every entry a NUL-separated list of Git holds. */
@@ -92,54 +103,21 @@ async function listed(worktree: string, ...arguments_: string[]): Promise<string
   return output.split("\0").filter((entry) => entry !== "");
 }
 
-async function tagged(directory: string): Promise<boolean> {
-  const file = await open(resolve(directory, "CACHEDIR.TAG")).catch(() => null);
-  if (file === null) return false;
-  try {
-    const { buffer, bytesRead } = await file.read(Buffer.alloc(64), 0, 64, 0);
-    return buffer.subarray(0, bytesRead).toString("utf8").startsWith(CACHE_SIGNATURE);
-  } finally {
-    await file.close();
-  }
-}
-
-/** Whether the directory holds no other repository, as far as the bound allows to say. */
-async function holdsNoRepository(directory: string): Promise<boolean> {
-  const left = [directory];
-  let seen = 0;
-  for (let next = left.pop(); next !== undefined; next = left.pop())
-    for (const entry of await readdir(next, { withFileTypes: true })) {
-      seen += 1;
-      if (entry.name === ".git" || seen > MAXIMUM_ENTRIES) return false;
-      // A link is only removed itself; where it leads stays.
-      if (entry.isDirectory()) left.push(resolve(next, entry.name));
-    }
-  return true;
-}
-
-/** Whether the tool that made a directory Git ignores marked it as one it makes again. */
-async function markedByItsTool(
-  worktree: string,
-  path: string,
-  tracked: ReadonlySet<string>,
-): Promise<boolean> {
-  const directory = resolve(worktree, path);
-  const parts = path.split("/").filter((part) => part !== "");
-  const manifest = [...parts.slice(0, -1), "package.json"].join("/");
-  const installed =
-    parts.at(-1) === "node_modules" &&
-    tracked.has(manifest) &&
-    (await readdir(directory)).some((entry) => INSTALLER_MARKS.includes(entry));
-  return (installed || (await tagged(directory))) && holdsNoRepository(directory);
-}
-
-/** Whether the worktree holds something Git ignores that its tool did not mark. */
-async function holdsUnmarkedIgnored(worktree: string): Promise<boolean> {
-  const tracked = new Set(await listed(worktree, "--cached"));
+/**
+ * Lervo's own files among what Git ignores in the worktree, or null when it holds something else
+ * Git ignores that its tool did not mark.
+ */
+async function lervoFilesIn(worktree: string): Promise<string[] | null> {
+  const marked = await toolMarks(worktree, new Set(await listed(worktree, "--cached")));
   const ignored = ["--others", "--ignored", "--exclude-standard", "--directory"];
-  for (const entry of await listed(worktree, ...ignored))
-    if (!(await markedByItsTool(worktree, entry, tracked))) return true;
-  return false;
+  const carry = new Set<string>();
+  for (const entry of await listed(worktree, ...ignored)) {
+    const own = await lervoFilesOf(worktree, entry);
+    if (own === null && !(await marked(entry))) return null;
+    // Git may list a directory and the file Lervo owns in it.
+    for (const path of own ?? []) carry.add(path);
+  }
+  return [...carry].sort();
 }
 
 /** Whether a file differs that Git was told not to look at, with a flag of its index. */
@@ -171,8 +149,10 @@ async function unfinished(worktree: string): Promise<ConversationKeptReasonV1 | 
   return operations.some(Boolean) ? "operation_in_progress" : null;
 }
 
-/** The first thing in the worktree that may be the only copy. */
-async function uncertain(worktree: string): Promise<ConversationKeptReasonV1 | null> {
+type Removal = Omit<Extract<WorktreeState, { kind: "remove" }>, "kind">;
+
+/** The first thing in the worktree that may be the only copy, or what its close keeps. */
+async function uncertain(worktree: string): Promise<ConversationKeptReasonV1 | Removal> {
   if (await holdsHiddenChange(worktree)) return "hidden_changes";
   // A submodule has commits, changes, and stashes of its own, which nothing here looks into.
   if ((await listed(worktree, "--stage")).some((entry) => entry.startsWith("160000 ")))
@@ -181,10 +161,13 @@ async function uncertain(worktree: string): Promise<ConversationKeptReasonV1 | n
   // A reflog that does not read may hold the only reference to a commit.
   if (left === null) return "not_checked";
   const head = await runGit(worktree, ["rev-parse", "HEAD"]);
-  if (await onlyInReflog(worktree, [head, ...left])) return "reflog_only_commits";
+  const commits = await onlyInReflog(worktree, [head, ...left]);
+  if (commits === null) return "not_checked";
+  if (commits.length > MAXIMUM_KEPT_COMMITS) return "reflog_only_commits";
   if ((await runGit(worktree, ["for-each-ref", "--count=1", "refs/worktree/"])) !== "")
     return "worktree_refs";
-  return (await holdsUnmarkedIgnored(worktree)) ? "ignored_files" : null;
+  const carry = await lervoFilesIn(worktree);
+  return carry === null ? "ignored_files" : { carry, commits };
 }
 
 /** What becomes of the worktree now; what cannot be told never removes anything. */
@@ -192,5 +175,7 @@ export async function worktreeState(worktree: string): Promise<WorktreeState> {
   const open = await unfinished(worktree).catch(() => "not_checked" as const);
   if (open !== null) return { kind: "open", reason: open };
   const leave = await uncertain(worktree).catch(() => "not_checked" as const);
-  return leave === null ? { kind: "remove" } : { kind: "leave", reason: leave };
+  return typeof leave === "string"
+    ? { kind: "leave", reason: leave }
+    : { kind: "remove", ...leave };
 }
