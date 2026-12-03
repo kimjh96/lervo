@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_953121f8495aba8476ab228f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Owner-rule capture keeps every message of a batch the budget holds back, so none expires before it is read"

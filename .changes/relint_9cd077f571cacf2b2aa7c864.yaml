@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9cd077f571cacf2b2aa7c864"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo stores an owner's change to one clause of a rule as a replacement of that rule, when the new words state every changed clause; an amendment that changes anything else is still held."
