@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_deef44bda5f2e96d121027e9"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Stop works at once while Lervo is slow or gone: an agent that does not stop in two seconds is ended with the commands it started"

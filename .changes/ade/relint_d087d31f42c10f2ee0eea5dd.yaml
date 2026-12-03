@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d087d31f42c10f2ee0eea5dd"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A folded conversation keeps its working ring while an agent works in it or under it, and every sidebar conversation row keeps one height, with or without the ring"

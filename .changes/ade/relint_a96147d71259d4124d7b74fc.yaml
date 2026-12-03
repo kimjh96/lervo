@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a96147d71259d4124d7b74fc"
-"package": "@lervo/ade"
-"impact": "minor"
-"summary": "Lervo can start an agent's next turn while every agent rests or after a restart, and an agent you stopped starts nothing until you write to it"

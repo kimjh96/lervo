@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_72667a89932f1a9a3efcf048"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A Lervo notice the app does not know reads as the sentence Lervo sends with it, and a failed save of waiting messages says so."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7be1665d52d9e960e3744ec0"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Name lervo workspace sweep acknowledge as a quiet line in the conversation."

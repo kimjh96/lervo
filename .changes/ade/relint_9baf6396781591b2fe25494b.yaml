@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9baf6396781591b2fe25494b"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Every mark in an overlapping group keeps its letter in its own middle again, as it did before"

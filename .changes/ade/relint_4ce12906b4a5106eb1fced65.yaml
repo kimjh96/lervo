@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4ce12906b4a5106eb1fced65"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The working line's chip shows its agents' marks as one overlapping group, as the sidebar and header do, and a covered mark's letter sits whole in the part that shows"
