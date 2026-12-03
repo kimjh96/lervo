@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ff28648161afdaa399f3ab94"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo terminal declare counts only the commits its checkout made as the turn's, so merging main after other agents' merges no longer refuses the declaration, and a refusal names the mismatched files."
