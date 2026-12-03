@@ -3,6 +3,7 @@
 // for the few forms that plainly write, and anything it cannot resolve is left to the turn's end.
 // The package exports this module alone as `./claims`, so the terminal hook runtime reads claims
 // without loading the adapter.
+import { readdirSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 
 import {
@@ -44,17 +45,76 @@ function namesDescriptor(operator: string, operand: string): boolean {
 }
 const WILDCARD = /[*?[]/u;
 
-/** A target for an operand, or null when it cannot be resolved to a path. */
-function target(operand: string, directory: string, kind: "file" | "directory") {
+/**
+ * A glob segment as a whole-name pattern, as the shell matches it: `*` any run, `?` one character,
+ * and `[...]` one of a set, `!` or `^` negating it. Null for a set left open, which the shell would
+ * take literally.
+ */
+function segmentPattern(segment: string): RegExp | null {
+  let source = "";
+  for (let at = 0; at < segment.length; at += 1) {
+    const character = segment[at]!;
+    if (character === "*") source += ".*";
+    else if (character === "?") source += ".";
+    else if (character === "[") {
+      const end = segment.indexOf("]", at + 2);
+      if (end < 0) return null;
+      const set = segment.slice(at + 1, end);
+      source +=
+        `[${set.startsWith("!") || set.startsWith("^") ? `^${set.slice(1)}` : set}]`.replace(
+          /\\/gu,
+          "\\\\",
+        );
+      at = end;
+    } else source += character.replace(/[.+^${}()|\\]/gu, "\\$&");
+  }
+  try {
+    return new RegExp(`^${source}$`, "u");
+  } catch {
+    // A set the shell reads but a pattern cannot, such as `[z-a]`, is claimed by its directory.
+    return null;
+  }
+}
+
+/**
+ * The files a glob matches now when its wildcards are all in its last segment, as the shell will
+ * expand it: a session editing `src/terminal-*.ts` claims those files, not all of `src`
+ * (pli_6441dba0). Null when a wildcard sits in a directory, the directory cannot be read, or
+ * nothing matches; the caller then claims the directory before the wildcard.
+ */
+function expandedGlob(operand: string, directory: string): string[] | null {
+  const slash = operand.lastIndexOf("/");
+  const parent = resolve(directory, slash < 0 ? "." : operand.slice(0, slash) || "/");
+  const name = operand.slice(slash + 1);
+  if (WILDCARD.test(operand.slice(0, Math.max(0, slash))) || name === "") return null;
+  const pattern = segmentPattern(name);
+  if (pattern === null) return null;
+  let entries: string[];
+  try {
+    entries = readdirSync(parent);
+  } catch {
+    return null;
+  }
+  // A leading dot is matched only by a pattern that starts with one, as the shell does.
+  const matched = entries
+    .filter((entry) => (name.startsWith(".") || !entry.startsWith(".")) && pattern.test(entry))
+    .sort();
+  return matched.length === 0 ? null : matched.map((entry) => resolve(parent, entry));
+}
+
+/** The targets for an operand, or null when it cannot be resolved to a path. */
+function targets(operand: string, directory: string, kind: "file" | "directory") {
   if (operand.includes("$") || operand.includes("`") || operand.startsWith("~")) return null;
   const wildcard = operand.search(WILDCARD);
   if (wildcard >= 0) {
-    // A glob claims the deepest directory before its first wildcard.
+    const expanded = expandedGlob(operand, directory);
+    if (expanded !== null) return expanded.map((path) => ({ path, kind }));
+    // Otherwise a glob claims the deepest directory before its first wildcard.
     const before = operand.slice(0, wildcard);
     const base = before.endsWith("/") ? before.slice(0, -1) : dirname(before);
-    return { path: resolve(directory, base === "" ? "." : base), kind: "directory" as const };
+    return [{ path: resolve(directory, base === "" ? "." : base), kind: "directory" as const }];
   }
-  return { path: isAbsolute(operand) ? resolve(operand) : resolve(directory, operand), kind };
+  return [{ path: isAbsolute(operand) ? resolve(operand) : resolve(directory, operand), kind }];
 }
 
 /** A command's operands: its words that are not options. An empty word names no path. */
@@ -157,15 +217,17 @@ function written(words: readonly string[]): { operand: string; kind: "file" | "d
  * the branches its `git` statements push to or detach onto.
  */
 function shellIntent(command: string, workingDirectory: string): HostedWriteIntent {
-  const targets: HostedWriteTarget[] = [];
+  const writeTargets: HostedWriteTarget[] = [];
   const branches: HostedBranchTarget[] = [];
   let directory = workingDirectory;
   let undetected = false;
   const add = (operand: string, kind: "file" | "directory") => {
     // An operand that starts like an operator, such as `>>>>>`, is a misread word, not a path.
-    const found = /^[<>]/u.test(operand) ? null : target(operand, directory, kind);
+    const found = /^[<>]/u.test(operand) ? null : targets(operand, directory, kind);
     if (found === null) undetected = true;
-    else if (!found.path.startsWith("/dev/")) targets.push({ ...found, operand });
+    else
+      for (const item of found)
+        if (!item.path.startsWith("/dev/")) writeTargets.push({ ...item, operand });
   };
   for (const statement of shellStatements(command)) {
     const words: string[] = [];
@@ -186,9 +248,9 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
       if (operand !== undefined && !namesDescriptor(operator, operand)) add(operand, "file");
     }
     if (words[0] === "cd" && words[1] !== undefined) {
-      const moved = target(words[1], directory, "directory");
-      if (moved === null) undetected = true;
-      else directory = moved.path;
+      const moved = targets(words[1], directory, "directory");
+      if (moved === null || moved.length !== 1) undetected = true;
+      else directory = moved[0]!.path;
       continue;
     }
     for (const { operand, kind } of written(words)) add(operand, kind);
@@ -196,7 +258,7 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
   }
   return {
     toolClass: "shell",
-    targets,
+    targets: writeTargets,
     detection: undetected ? "undetected" : "parsed",
     ...(branches.length === 0 ? {} : { branches }),
   };

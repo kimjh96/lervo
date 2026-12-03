@@ -138,7 +138,7 @@ async function assignmentBytes(root: string, assignmentId: string): Promise<stri
 }
 
 describe("conversation assignments", () => {
-  it("creates only a conversation assignment without paths and writes at most 128", async () => {
+  it("creates only a conversation assignment without paths and writes at most 10,000", async () => {
     const root = await repository();
     const base = {
       repositoryRoot: root,
@@ -153,12 +153,16 @@ describe("conversation assignments", () => {
     await expect(
       createAssignment({ ...base, taskType: "implementation", expectedPaths: [] }),
     ).rejects.toMatchObject({ code: "assignment_invalid" });
-    const many = Array.from({ length: 129 }, (_, index) => `src/f${index}.ts`);
+    const paths = (length: number) => Array.from({ length }, (_, index) => `src/f${index}.ts`);
     await expect(
-      createAssignment({ ...base, taskType: CONVERSATION_TASK_TYPE, expectedPaths: many }),
+      createAssignment({
+        ...base,
+        taskType: CONVERSATION_TASK_TYPE,
+        expectedPaths: paths(10_001),
+      }),
     ).rejects.toMatchObject({ code: "assignment_invalid" });
     await expect(
-      createAssignment({ ...base, taskType: "implementation", expectedPaths: many }),
+      createAssignment({ ...base, taskType: "implementation", expectedPaths: paths(129) }),
     ).rejects.toMatchObject({ code: "assignment_invalid" });
   });
 
@@ -599,55 +603,56 @@ describe("a conversation lease at its bounds", () => {
     ]);
   });
 
-  it("coalesces at 128 entries the deepest directory that overlaps no other holder", async () => {
+  it("coalesces at 10,000 entries the deepest directory that overlaps no other holder", async () => {
     const root = await repository();
     const { lead, assignment } = await conversation(root);
     const filled = await widen(root, lead, assignment, [], {
       mode: "reconcile",
       detection: undefined,
       paths: [
-        ...Array.from({ length: 64 }, (_, index) => `src/a/f${index}.ts`),
-        ...Array.from({ length: 64 }, (_, index) => `src/b/f${index}.ts`),
+        ...Array.from({ length: 5_000 }, (_, index) => `src/a/f${index}.ts`),
+        ...Array.from({ length: 5_000 }, (_, index) => `src/b/f${index}.ts`),
       ],
     });
-    expect(filled.assignment.expectedPaths).toHaveLength(128);
+    // Below the bound every file is its own entry (pli_6441dba0).
+    expect(filled.assignment.expectedPaths).toHaveLength(10_000);
     const events: ConversationLeaseEvent[] = [];
     const result = await widen(root, lead, filled.assignment, events, {
       paths: ["src/a/new.ts"],
     });
     expect(result.status).toBe("widened");
-    expect(result.assignment.expectedPaths).toHaveLength(65);
+    expect(result.assignment.expectedPaths).toHaveLength(5_001);
     expect(result.assignment.expectedPaths[0]).toBe("src/a");
     expect(result.assignment.expectedPaths.some((path) => path.startsWith("src/a/"))).toBe(false);
-    expect(events[0]!.payload).toMatchObject({ expectedPathCount: 65, addedPathCount: 1 });
+    expect(events[0]!.payload).toMatchObject({ expectedPathCount: 5_001, addedPathCount: 1 });
   });
 
-  it("refuses the 129th path with lease_path_limit when nothing can coalesce", async () => {
+  it("refuses the 10,001st path with lease_path_limit when nothing can coalesce", async () => {
     const root = await repository();
     const { lead, assignment } = await conversation(root, ["."]);
     const filled = await widen(root, lead, assignment, [], {
       mode: "reconcile",
       detection: undefined,
-      paths: Array.from({ length: 128 }, (_, index) => `f${index}.ts`),
+      paths: Array.from({ length: 10_000 }, (_, index) => `f${index}.ts`),
     });
-    expect(filled.assignment.expectedPaths).toHaveLength(128);
+    expect(filled.assignment.expectedPaths).toHaveLength(10_000);
     const events: ConversationLeaseEvent[] = [];
-    const result = await widen(root, lead, filled.assignment, events, { paths: ["f128.ts"] });
+    const result = await widen(root, lead, filled.assignment, events, { paths: ["f10000.ts"] });
     expect(result).toMatchObject({
       status: "refused",
       refusals: [
         {
           code: "lease_path_limit",
-          path: "f128.ts",
+          path: "f10000.ts",
           holderAgentId: null,
           holderAssignmentId: null,
           holderWorkspaceId: null,
         },
       ],
     });
-    expect(result.assignment.expectedPaths).toHaveLength(128);
+    expect(result.assignment.expectedPaths).toHaveLength(10_000);
     expect(events.map((event) => event.payload)).toMatchObject([
-      { code: "lease_path_limit", pathDigest: pathDigest("f128.ts") },
+      { code: "lease_path_limit", pathDigest: pathDigest("f10000.ts") },
     ]);
   });
 
@@ -659,8 +664,8 @@ describe("a conversation lease at its bounds", () => {
       mode: "reconcile",
       detection: undefined,
       paths: [
-        ...Array.from({ length: 64 }, (_, index) => `src/a/f${index}.ts`),
-        ...Array.from({ length: 64 }, (_, index) => `src/b/f${index}.ts`),
+        ...Array.from({ length: 5_000 }, (_, index) => `src/a/f${index}.ts`),
+        ...Array.from({ length: 5_000 }, (_, index) => `src/b/f${index}.ts`),
       ],
     });
     const result = await widen(root, lead, filled.assignment, [], { paths: ["src/a/new.ts"] });
@@ -686,7 +691,9 @@ describe("a conversation lease at its bounds", () => {
     });
     const elapsed = performance.now() - started;
     expect(result.status).toBe("widened");
-    expect(result.assignment.expectedPaths).toHaveLength(120);
+    // 19,000 files pass the bound, so the deepest folders coalesce until the lease fits.
+    expect(result.assignment.expectedPaths.length).toBeLessThanOrEqual(10_000);
+    expect(result.assignment.expectedPaths.some((path) => /^src\/[mn]\d+$/u.test(path))).toBe(true);
     expect(result.addedPaths).toHaveLength(10_000);
     // Five lock holds of 2,000 paths each; the quadratic judgment took 27 to 74 seconds here.
     expect(elapsed).toBeLessThan(5_000);
