@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_adc917acc310cef34b162a33"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Let `lervo work return --commit` name a fix's commit, so a second send-back of new work stays with its worker instead of going one step up."

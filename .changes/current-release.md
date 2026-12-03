@@ -1,46 +1,33 @@
-<!-- lervo-release package="@lervo/cli" version="0.80.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.81.0" schema="1" -->
 
 ## What's changed
 
-- A checkout whose origin names no default branch no longer reads its own HEAD as the base for stored document proposals; the gate reports proposal_base_ref_unresolved and nothing settles as applied.
-- A host whose own Hub sources are all removed now becomes a standalone knowledge owner, keeping its host identity and publication setting, instead of staying in Hub mode because other checkouts still name the Hub.
-- A refused branch push names the holding session by its Lervo session label, and hosted sessions carry that label, so two sessions of one agent are told apart
-- Add the conversation sweep runner, its host-local cleanup report, three operating attention kinds for removed, kept, and degraded sweeps, and lervo workspace sweep acknowledge.
-- Add the conversation sweep's retiring and retired marks to hosted launch records, kept apart from the owner's retiredAt, with the restore data a join needs.
-- Bring back a conversation the sweep removed when a turn, join, or open reaches it, wait out a removal in progress, and keep an owner-removed conversation removed.
-- Capture agent memory from each agent turn and close commitments on merges, done plan items, and tags (ADR-0693).
-- Claims: refuse a git push or a detached switch onto a branch another live conversation holds, and a push that would drop commits its worktree never had; a branch check that cannot finish goes ahead with a notice and is checked at the next call.
-- Deliver agent memory to its own agent's sessions and recall it by anchor or subject; add `lervo agent memory show` and `recall` (ADR-0693).
-- Drop an event resume retry whose wait the holder closed or changed, so no stale line reaches the holder.
-- Event resume: an observation hook that fails, cannot take the file lock, or runs out of time leaves a marker read as an unknown session window, so an agent comment of that time never ends its own review wait.
-- Event resume: when a pull request a commitment waits on merges, closes, finishes CI, or gets a review, or a release tag is pushed, the holder's session takes it as its next turn, learned from Lervo sessions' own gh calls and a once-a-minute forge poll while a forge wait is open.
-- Hold an agent session's commit, push, merge, and claim until it acknowledges changed owner rules, tell the change at its next tool call, and install fail-open Lervo Git hooks that leave a user's own hook untouched.
-- Hold back agent memory an owner rule decides differently, and name it to its agent to supersede (ADR-0693).
-- Knowledge store migration: the cleanup pull request passes its own Prettier frozen-list check, and its body says to merge it with a merge commit.
-- Knowledge store restore: a rule retired, superseded, or made dormant in the store comes back that way, learned skills come back too, and a publication pull request's own files stay in that pull request instead of the checkout.
-- Knowledge store restore: an owner rule stated in the store while the restore pull request is open, or after it merged, reaches the repository before readers switch back to it.
-- Knowledge store: under store authority, canonicalization and normalization run in a convergence view and store their verified results as items and document proposals; the store migration also waits for restore readiness and event writer 21.
-- Lervo can judge which finished conversations and worktrees are safe to remove and which to keep for the owner; nothing runs the sweep yet.
-- Lervo moves a repository's knowledge to the Lervo store with lervo upgrade --apply --knowledge-store or lervo knowledge store plan, apply, verify, restore, export, and import; apply waits until convergence stores its proposals.
-- lervo upgrade --apply --knowledge-store now writes every planned item when it resumes an interrupted import, and reports a failed migration verification as failed instead of as a completed move.
-- Let Lervo read its own hosted launch records source again, so lervo knowledge lint on the Lervo repository finishes.
-- Make owner feedback about one agent's work that agent's memory instead of a rule, named in the notice with `lervo agent memory promote` as its undo (ADR-0693).
-- Observe, acknowledge, and measure agent memory per agent and subject, and hand other agents' subject lines to a prompt that names them (ADR-0693).
-- Operating attention reports proposal_base_ref_unresolved for a checkout whose origin names no default branch, even before any commit gate or Stop has checked a stored document proposal there.
-- Publish background knowledge from a standalone owner host, as from a proven Hub owner.
-- Raise lessons agents of a role or the whole team share, after an independent check, and offer lasting ones as rules or skills (ADR-0693).
-- Read event schema 21 for agent memory (ADR-0693); `lervo upgrade` moves the writer to 21 once every reader reads it. Rollback floor: this release.
-- Record agent memory (ADR-0693): `lervo agent memory record` stores evidence-checked entries per agent and subject.
-- Record agent memory only as the calling, registered agent, and never end an open commitment with a decision (ADR-0693).
-- Record an agent session's commit, push, merge, or claim as unchecked when its launch records do not read, find the agent of a session nested in another, and never take LERVO_AGENT_ID alone for the agent.
-- Record what an agent's commitment waits on, with ADR-0696's event names, and derive whether it is actionable (ADR-0693).
-- Record what followed an agent memory entry in each turn it reached, and put a result to rest when a revert undoes it (ADR-0693).
-- Refuse an agent's turn end while it holds a commitment it can act on, at most three times, and add lervo agent commitment add, done, wait, and hand (ADR-0696 part 1). Its five event types ride on schema 21, so this ships in the same release as the agent memory stack.
-- Rooms: messages that reach a busy agent wait and arrive as one turn when its turn ends, newest first, with what moved marked; a restart that loses one says so.
-- Rooms: the exchange budget holds agent messages instead of dropping them and sends them as one batch when its window slides; a loop with no evidence of progress stops only its agents until the product owner resumes it
-- The ADE's repository list reports a project whose Lervo knowledge this host does not have yet, and reports the list again when the project's policy or knowledge store changes.
-- The core reports a native Claude session's background commands, subagents, and monitors to a session host that asks, apart from its turn
-- The core reports what a native Claude turn does between its items, thinking, waiting for the model, compacting, or retrying, to a session host that asks
-- The session-host contract's session status can carry a session's turn activity and background work
-- Under knowledge-store authority, the commit gate and Stop now offer stored document proposals for staged documents, lervo knowledge proposal applies or declines them, and applied, declined, and aged proposals are recorded; knowledge-store migration apply no longer waits for this.
-- Wake the holder of a commitment captured after its turn with nothing to wait on, once per item version, and let an agent withdraw a commitment Lervo captured by mistake.
+- A rule from older owner words no longer replaces one the owner stated since; it is held instead, and a rule's source names no number for app messages no longer kept
+- A write check waits up to 3 seconds for a busy lock instead of giving up almost at once
+- Agent memory comes from work records and plan closes, and no AI reads an agent's turn
+- An agent is no longer woken again for a captured commitment while the record of its unfinished turn still waits to be stored
+- Background knowledge no longer stops when one stage runs two tasks on the same input
+- Carry the messages with which Lervo starts an agent's turn in the app, and hears what became of it, in the core link contract
+- Define the sentence a Lervo notice can carry for an app that does not know its code.
+- Keep work an agent gives out after finishing its own under that record, so it never goes to anyone above; show a requester each result its turn did not show; list work of closed conversations for the owner.
+- Knowledge upkeep no longer stops when an owner rule is replaced: a stage is only stopped by what it wrote, a stop names its file, and it is tried again once that file or the knowledge list changes
+- lervo agent memory promote makes a rule only from the message the owner sent in the app, never from a memory's wording or a team lesson
+- Lervo asks GitHub nothing about agents' work or memory, and a pull request proves and closes nothing. It never refuses the end of a turn for work an agent holds, and a captured commitment wakes no one.
+- lervo knowledge instruction retire retires a rule the knowledge store holds, and the rule list leaves out retired rules
+- lervo knowledge instruction retire takes an owner rule out of force only with the owner's quoted app words that an independent check agrees end it, or a yes typed at a terminal
+- lervo knowledge rules audit lists every owner rule with who said its sentences, or that this Mac keeps no source for it, and takes nothing back
+- lervo knowledge rules show says who said each sentence of a rule: the owner's app message, the reply the owner answered, or an agent's checked wording, kept only on this Mac
+- Lervo puts back an owner rule file changed without the owner's words past the commit gate, in its own commit, and tells the owner after the fact
+- Let `lervo work return --commit` name a fix's commit, so a second send-back of new work stays with its worker instead of going one step up.
+- Migrate a repository's knowledge from its own unpushed main: plan from it, clean up and restore with local commits, and offer the owner's link fixes as one proposal item.
+- Move old commitments, owed answers and held messages into work records when the core starts, without starting a turn, and stop recording work the AI only guessed
+- Only a changed work record calls an agent, not a name in a message. `lervo workspace send` is removed: use `lervo work assign`. `lervo workspace start --started-by` needs `--done-when`. The core upgrades every repository when it starts.
+- Open knowledge store migration: a restore resumes after any interruption, keeps rules stated meanwhile, and survives later edits to the files the cleanup changed; two processes writing the store at once lose neither rule
+- Owner rules come only from words the owner sent in the app: unnumbered queued turns are never assessed, a rule an agent records must quote those words, and an unconfirmed rule is held thirty days, not dropped
+- Record which @Name mentions of an agent's turn a work record backs, and tell the ADE with a silent work_mentions line; the room asks agents to name whom they hand work to.
+- Rooms: each message an agent receives from a teammate says when it was sent, and that a newer message from the same sender holds where they conflict.
+- Tell a running agent at its next tool call when somebody else dropped, put aside, closed, handed on, or stopped the work its turn is for.
+- Tell an agent's next turn when an @Name in its last words called nobody because no open work record links them.
+- The commit gate holds an AI session's commit that adds, changes, or deletes an owner rule file; a rule changes only through intake or retire with the owner's words
+- Under store authority, offer Lervo's own layout moves, instruction bootstraps, and bridge updates as document proposals that land when applied.
+- Work sent to another conversation is never refused for a limit and never lost: it is held, kept until the provider has it, and delivered with a note of how long it waited.

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_54bb82811c187254f0a85306"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge no longer stops when one stage runs two tasks on the same input"

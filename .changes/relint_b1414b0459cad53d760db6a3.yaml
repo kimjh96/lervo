@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b1414b0459cad53d760db6a3"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Lervo asks GitHub nothing about agents' work or memory, and a pull request proves and closes nothing. It never refuses the end of a turn for work an agent holds, and a captured commitment wakes no one."
