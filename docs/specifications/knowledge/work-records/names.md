@@ -1,7 +1,7 @@
 # Names in a turn's last words
 
 Status: `planned`
-As of: 2026-12-03
+As of: 2026-12-04
 
 Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). It says which `@Name` mentions of a turn a work record backs, and what happens to the rest.
 
@@ -25,7 +25,7 @@ A name is backed by the newest entry for that agent that is not older than the t
 
 A turn can end while a command or subagent it started still runs, such as a CI watcher. Its end is not judged then: the turn has not stopped, so rule 2 waits until nothing it started runs. Its last words still go out at once with whatever its changes called. So the room holds the end first, and then saves its names right away and sends the `work_mentions` line. The names are judged on the records as the end would leave them if it were judged now, so an agent the end itself will call is backed. One example is the requester above, after a second turn that brought nothing. Only the name events of that judgment are written. Holding the end before saving its names means a names write that fails loses no end.
 
-The end itself is judged later, when what it started has finished, and its names are not judged again. Its write clears what its own move reached, so a later turn cannot count it. An agent that move called leaves the names kept as calling nobody, because it was called after all. The `work_mentions` line is not sent again, because the ADE takes one line for each message. So if the background changes what the end does, and it calls an agent its names did not back, that pill stays in the failed color. The next turn is not told that the name called nobody. If a turn has started by then, the end may never be judged on its own, because the next end of that conversation speaks for it.
+The end itself is judged later, when what it started has finished, and its names are not judged again from the words. Its write clears what its own move reached, and what changes made while it waited reached, such as a result its watcher gave, so a later turn cannot count them. An agent reached that way leaves the names kept as calling nobody, because it was called after all, and the next turn is not told that the name called nobody. A kept name that is backed now goes into `plan.work.backed` with the record of the newest change that reached it, and the core sends the `work_mentions` line again (pli_9b55c606). The new line carries the names the first line backed and the new ones. The ADE takes the newest line that follows a message, so the pill of that name turns from the failed color to a backed one. Nothing else sends a second line. An end whose names could not be saved when it arrived sent no line, so none is corrected, and no name is backed then: the names its conversation keeps are an earlier turn's (Bora, #1038). If a turn has started by then, the end may never be judged on its own, because the next end of that conversation speaks for it, and the first line stands.
 
 Before this (pli_5258517c), the names waited with the end. On 2026-12-03 Noel ended the 13:31Z turn with a CI watcher running. When the watcher finished at 13:53:45Z, its notice had already started Noel's next turn, so the held end was not judged. That next turn also ended with a watcher running, and its end replaced the held one. The 13:31Z names were never judged, no `work_mentions` line went out, and the ADE drew `@Yuna` as a plain pill. A turn's names that are not judged look like a backed name, so this hid the wrong backing rule as well.
 
