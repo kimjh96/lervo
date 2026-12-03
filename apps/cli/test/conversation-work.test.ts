@@ -48,6 +48,8 @@ import {
   type WorkspaceRetireEffects,
 } from "../src/hosted-workspace-retire.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { worktreeState } from "../src/conversation-worktree-state.js";
+import { retryLeftWorktrees } from "../src/left-worktree-retry.js";
 import {
   caller,
   CONVERSATION,
@@ -454,6 +456,26 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     await rm(at.worktree, { recursive: true });
     const gone = await presentCleanupReport(conversationCleanupReportPath(at.environment));
     expect(gone.status === "read" && gone.report.kept).toEqual([]);
+  });
+
+  it("is closed again at the next start once what kept its worktree is gone", async () => {
+    const at = await setup();
+    await writeFile(resolve(at.root, ".git/info/exclude"), ".env\n");
+    await writeFile(resolve(at.worktree, ".env"), "SECRET=1");
+    await finished(at);
+    expect(await at.close()).toMatchObject({ worktree: "kept" });
+    const reportPath = conversationCleanupReportPath(at.environment);
+    const retry = { reportPath, state: worktreeState, close: () => at.close() };
+    // Still the only copy: nothing is tried.
+    expect(await retryLeftWorktrees(retry)).toEqual({ closedAgain: [], refused: [] });
+    expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
+    await rm(resolve(at.worktree, ".env"));
+    expect(await retryLeftWorktrees(retry)).toEqual({ closedAgain: [SUB], refused: [] });
+    expect(at.git(at.root, "worktree", "list")).not.toContain(at.worktree);
+    const reading = await at.report();
+    expect(reading.status === "read" && reading.report.removed).toMatchObject([
+      { workspaceId: SUB, worktrees: [{ path: at.worktree }] },
+    ]);
   });
 
   it("leaves a worktree an ignored file came into after the first look", async () => {
