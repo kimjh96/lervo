@@ -88,4 +88,16 @@ describe("an agent's default instructions (pli_052e709f)", () => {
       { kind: "focus", text: full.text, byDefault: false },
     ]);
   });
+
+  it("keeps the repository's defaults when a long role persona would not fit beside them", () => {
+    const longRole = { name: "Core Engineer", description: "가".repeat(495) };
+    // Valid alone, but too long to fit beside the repository's habit.
+    expect(rolePersona(longRole)).toHaveLength(1);
+    expect(effectiveAgentInstructions(undefined, rolePersona(longRole))).toHaveLength(1);
+    expect(
+      effectiveAgentInstructions(undefined, [REGISTER, ...rolePersona(longRole)]).map(
+        (item) => item.kind,
+      ),
+    ).toEqual(["habit"]);
+  });
 });

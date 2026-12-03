@@ -38,7 +38,7 @@ export async function agentRoleDefaults(
 ): Promise<EffectiveAgentInstruction[]> {
   const { roles } = await roleCatalog(root).catch(() => ({ roles: [] }));
   return effectiveAgentInstructions(agent.instructions, [
-    ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
     ...(await readAgentDefaults(root)),
+    ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
   ]).filter((item) => item.byDefault);
 }

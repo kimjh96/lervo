@@ -91,10 +91,11 @@ export async function readAgentDefaults(repositoryRoot: string): Promise<Default
 }
 
 /**
- * The instructions an agent follows: all of the owner's, then each default, the role's persona and
- * the repository's, for a kind the owner gave none of, while they fit the count and byte budget.
- * The owner's instruction of a kind replaces the defaults of that kind, and a default never
- * displaces one of the owner's.
+ * The instructions an agent follows: all of the owner's, then each default in the order given, for
+ * a kind the owner gave none of, while they fit the count and byte budget. The owner's instruction
+ * of a kind replaces the defaults of that kind, and a default never displaces one of the owner's.
+ * Callers give the repository's defaults before the role's persona, so a long role description
+ * never pushes out what the repository set, such as the owner's language.
  */
 export function effectiveAgentInstructions(
   owners: readonly AgentInstruction[] | undefined,

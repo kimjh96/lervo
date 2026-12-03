@@ -111,8 +111,8 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
       ...(agent.roleResolution === undefined ? {} : { roleUnresolved: true as const }),
       ...withInstructions(
         effectiveAgentInstructions(agent.instructions, [
-          ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
           ...defaults,
+          ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
         ]),
       ),
     }));
