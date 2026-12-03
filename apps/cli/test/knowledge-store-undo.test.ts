@@ -87,6 +87,15 @@ async function moved(): Promise<{ root: string; planId: string; planDigest: stri
   }
 }
 
+async function storeVersion(root: string): Promise<number> {
+  const storage = await openKnowledgeStoreStorage(root);
+  try {
+    return readKnowledgeStore(storage).version;
+  } finally {
+    await storage.close();
+  }
+}
+
 async function storeBytes(root: string, id: string): Promise<Buffer> {
   const storage = await openKnowledgeStoreStorage(root);
   try {
@@ -156,6 +165,28 @@ describe("the store-side undo through the CLI (ADR-0708)", () => {
       ),
       textBack.stderr.join(""),
     ).toBe(0);
+    // The owner restates it again, and the same command undoes that too: a new request.
+    const restateAgain = await openKnowledgeStoreStorage(root);
+    try {
+      await writeOwnerKnowledgeRule(restateAgain, {
+        statementId: "kic_restated_again",
+        ruleId: second,
+        text: text(second, "Cite sources").replace("Keep it so.", "Keep it so, once more."),
+        supersedes: [],
+      });
+    } finally {
+      await restateAgain.close();
+    }
+    const secondUndo = storeCommandIo(root);
+    expect(
+      await runKnowledgeRules(
+        ["restore", second, "--text-from-backup", planId, "--evidence", planDigest],
+        secondUndo.value,
+      ),
+      secondUndo.stderr.join(""),
+    ).toBe(0);
+    expect(await storeBytes(root, second)).toEqual(before[1]);
+    const versionBefore = await storeVersion(root);
     const again = storeCommandIo(root);
     expect(
       await runKnowledgeRules(
@@ -164,6 +195,7 @@ describe("the store-side undo through the CLI (ADR-0708)", () => {
       ),
     ).toBe(0);
     expect(again.stdout.join("")).toContain("already");
+    expect(await storeVersion(root)).toBe(versionBefore);
 
     const undone = storeCommandIo(root);
     expect(
