@@ -3786,22 +3786,10 @@
       "value": " could not be fetched."
     }
   ],
-  "notice.workspace_base.knowledge_state_unreadable": [
-    {
-      "type": 0,
-      "value": "This work started without Lervo's unpublished knowledge commits, because their publication state could not be read."
-    }
-  ],
   "notice.workspace_base.no_upstream": [
     {
       "type": 0,
       "value": "This work started from your local default branch, which follows no remote branch."
-    }
-  ],
-  "notice.workspace_base.replay_incomplete": [
-    {
-      "type": 0,
-      "value": "This work started without Lervo's unpublished knowledge commits, because they did not apply cleanly."
     }
   ],
   "notice.workspace_base.unknown": [

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-22
 Amends: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (every effect lands as its own commit), [ADR-0478](../../coordination/sync/0478-renew-each-delegation-with-one-writer.md) (the delegation stays untracked)
+Amended by: [ADR-0704](../../operations/services/continuous-integration/0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (the base branch follows its remote copy, and holds effects on top of the owner's commits)
 
 ## Context
 
@@ -60,6 +61,22 @@ Two effect kinds are added: `knowledge_migration` (`docs: refresh the generated 
 On the base branch, the resident's `keepConvergenceDelegationHostLocal` makes one `Lervo Knowledge` commit. The commit adds `knowledge/convergence-delegation.json` to `.lervo/.gitignore` and removes the delegation from the index. A private index builds it, so the owner's other staged entries are neither captured nor changed. The file stays on disk. The ref moves only from the HEAD the commit was built on.
 
 Pulling that commit makes Git delete the file in another checkout. The delegation loader therefore keeps a copy of the last delegation it read under `.lervo/state/knowledge/`. The loader restores that copy only when the delegation is missing, ignored and absent from HEAD, and the last commit touching its path is the untracking commit. It restores once per such commit, so a later removal by the owner stands. A delegation Lervo did not untrack is never restored. A failed untracking attempt puts `.lervo/.gitignore` back as it was, removing it if Lervo created it.
+
+### The base branch follows its remote copy (ADR-0704)
+
+Effects still commit on the local base branch, but that branch is no longer a second line of history. Where the clone has a remote copy, `origin/<base>`, Lervo keeps the local branch at that copy plus its own unpublished commits.
+
+- **Lervo's commits** are non-merge commits that `Lervo Knowledge` both authored and committed. Any other commit there is the owner's, unless the remote copy holds its change by content: every path it touched has the same bytes on both, as after a squash merge. A merge always counts as the owner's.
+- **No effect on top of the owner's commits.** While the base branch holds an owner's commit, `checkoutOnBaseBranch` does not qualify the checkout. The effect preflight returns `commit_unavailable` with detail `base_has_other_commits`, and the resident cycle returns `busy` with `repository_base_has_other_commits`, classified as `waiting` like `repository_not_on_base`. Owner-turn capture still runs. A branch Git cannot read is held the same way. The knowledge store migration, a command the owner runs, still commits on top of them, because it serves a checkout whose own `main` is ahead (pli_b0304b57). Without a remote copy, the rule above is unchanged.
+- **When the branch moves.** The convergence owner's publication cycle aligns the branch before it reads it, from the remote-tracking ref of the last fetch, and again right after a publication merges. That cycle runs after each resident cycle, so each cycle's effects land on the branch the previous cycle aligned.
+  - A branch with nothing the remote lacks fast-forwards.
+  - Once some Lervo commit is upstream by patch, carried by a merged publication, or superseded, or an owner's commit landed by content, Lervo replays its remaining unpublished commits onto the remote copy. It replays them in a temporary worktree, as `Lervo Knowledge` with each commit's own committer date, so the result matches the publication's own replay. A pick the remote already holds is dropped. Commits of a pull request a person declined stay, unpublished, as before.
+  - While every Lervo commit still waits for its publication, the branch stays on the older base. Moving it would change the commits an open publication carries and restart its waits (ADR-0602).
+  - The move is `reset --keep`, so an uncommitted edit or an untracked file at a path the move changes stops it. Lervo never merges. The reflog entry reads `lervo: keep the base branch at its remote copy`, and `git reset --keep <base>@{1}` undoes the move.
+- **What stays as it is.** The branch stays where it is when it holds an owner's commit or a merge (`other_commits`), when a replay conflicts (`replay_conflict`, which the publication then supersedes), or when `reset --keep` refuses (`local_changes`). The publication state records the hold as `localBase: {reason, head, since}`. The same hold keeps its first head and time, and a move or a current branch removes it. A failed alignment, or one off the base branch, keeps the previous record.
+- **Network and credentials.** Alignment reads only local refs. When a fetch or publication fails, effects keep committing on the local branch and wait for the next publication, as before.
+
+New hosted workspaces no longer replay these commits; they start from the upstream tip ([Lervo ADE sessions](../../../specifications/execution/product-surfaces/ade-sessions.md)).
 
 ### Publication neither repairs nor blocks an effect commit
 

@@ -45,8 +45,12 @@ import { planKnowledgePublication } from "./knowledge-publication-policy.js";
 import {
   fetchKnowledgePublicationRefs,
   inventoryKnowledgePublication,
-  syncLocalBaseAfterPublication,
 } from "./knowledge-publication-git.js";
+import {
+  alignAndRecordLocalBase,
+  alignLocalBase,
+  nextLocalBaseHold,
+} from "./local-base-alignment.js";
 import {
   knowledgePublicationViolationDetail,
   repairKnowledgePublication,
@@ -62,6 +66,7 @@ import type { KnowledgePublicationSettings } from "./knowledge-publication-setti
 import {
   nextKnowledgePublicationFailure,
   readKnowledgePublicationState,
+  withKnowledgePublicationLocalBase,
   writeKnowledgePublicationState,
   type KnowledgePublicationState,
 } from "./knowledge-publication-state.js";
@@ -113,20 +118,12 @@ export async function publishKnowledgeOutputs(input: {
   const cache = await readKnowledgePublicationHistoryCache(root);
   // ADR-0607: the local part answers only for this host; the history part, for the repository.
   const cachedLocal = cache?.local?.hostHash === host.hostHash ? cache.local : null;
-  // Superseded commits a replica brought back from another host leave this branch first.
-  const supersession = await reconcileKnowledgeSupersession({ repositoryRoot: root, now }).catch(
-    () => null,
-  );
-  const superseded = new Set([
-    ...(previous?.supersededCommits ?? []),
-    ...(supersession?.entries.map((entry) => entry.commit) ?? []),
-  ]);
-  // ADR-0603: GitHub says what is published; this cache and the legacy local ledger only spare a
-  // cycle that has nothing to ask it, and the next cycle that asks rebuilds them.
-  const published = new Set<string>([
-    ...(cachedLocal?.published ?? []),
-    ...(previous?.publishedCommits ?? []),
-  ]);
+  const { superseded, published } = await carriedCommits(root, previous, cachedLocal, now);
+  // ADR-0704: the local base follows the remote base before anything is read from it.
+  const localBase = await alignAndRecordLocalBase(root, settings, previous, {
+    carried: { published, excluded: superseded },
+    at: now().toISOString(),
+  });
   const scope = await loadKnowledgePublicationScope(root, settings, now());
   // ADR-0473: tool-owned and out-of-scope paths are restored before anything is published. A
   // failed repair publishes nothing either: the scope check below still refuses those paths.
@@ -161,7 +158,7 @@ export async function publishKnowledgeOutputs(input: {
     previous.status !== "failed"
   ) {
     // ADR-0603: a revert of the last merged publication is noticed without asking the remote.
-    const observed = { ...previous };
+    const observed = withKnowledgePublicationLocalBase(previous, localBase);
     observe(observed, null, await observeBaseChange(root, local.base, cachedLocal.lastMerged));
     if (observed.baseChanged?.key !== previous.baseChanged?.key)
       await writeKnowledgePublicationState(root, observed);
@@ -187,6 +184,7 @@ export async function publishKnowledgeOutputs(input: {
     failure: null,
     supersededCommits: previous?.supersededCommits ?? [],
     ...carriedState(previous),
+    ...(localBase === undefined ? {} : { localBase }),
   };
   // The latest durable progress, so a failure after the pull request opened keeps its coordinates.
   const progress: Progress = { current: base, requeue: false };
@@ -246,6 +244,33 @@ export async function publishKnowledgeOutputs(input: {
         state.wait !== undefined && PULL_REQUEST_OPEN.has(state.status)
         ? knowledgePublicationWaitDelay(state.wait)
         : null,
+  };
+}
+
+/**
+ * The commits a cycle must not publish again: superseded ones, including those a replica brought
+ * back from another host, which leave this branch first, and published ones. ADR-0603: GitHub says
+ * what is published; the cache and the legacy local ledger only spare a cycle that has nothing to
+ * ask it, and the next cycle that asks rebuilds them.
+ */
+async function carriedCommits(
+  root: string,
+  previous: KnowledgePublicationState | null,
+  cachedLocal: { published?: readonly string[] } | null,
+  now: () => Date,
+): Promise<{ superseded: Set<string>; published: Set<string> }> {
+  const supersession = await reconcileKnowledgeSupersession({ repositoryRoot: root, now }).catch(
+    () => null,
+  );
+  return {
+    superseded: new Set([
+      ...(previous?.supersededCommits ?? []),
+      ...(supersession?.entries.map((entry) => entry.commit) ?? []),
+    ]),
+    published: new Set<string>([
+      ...(cachedLocal?.published ?? []),
+      ...(previous?.publishedCommits ?? []),
+    ]),
   };
 }
 
@@ -385,7 +410,10 @@ async function publish(input: {
     fetchKnowledgePublicationRefs(root, settings),
   );
   recordMerge({ pullRequestNumber: pullRequest.number, mergeCommit: merged.mergeCommit });
-  return afterMerge(root, settings, done, input.published);
+  return afterMerge(root, settings, done, {
+    published: input.published,
+    excluded: input.superseded,
+  });
 }
 
 /** Nothing is left to publish: follow the previous pull request until it closes or merges. */
@@ -395,6 +423,7 @@ async function settleWithoutKnowledge(input: {
   forge: KnowledgePublicationForge;
   previous: KnowledgePublicationState | null;
   published: Set<string>;
+  superseded: ReadonlySet<string>;
   base: KnowledgePublicationState;
 }): Promise<KnowledgePublicationState> {
   const { root, settings, forge, base } = input;
@@ -418,18 +447,24 @@ async function settleWithoutKnowledge(input: {
       pullRequestNumber: pullRequest.number,
       pullRequestUrl: pullRequest.url,
     };
-  return afterMerge(root, settings, withoutWait(base), input.published);
+  return afterMerge(root, settings, withoutWait(base), {
+    published: input.published,
+    excluded: input.superseded,
+  });
 }
 
 async function afterMerge(
   root: string,
   settings: KnowledgePublicationSettings,
   state: KnowledgePublicationState,
-  published: ReadonlySet<string>,
+  carried: { published: ReadonlySet<string>; excluded: ReadonlySet<string> },
 ): Promise<KnowledgePublicationState> {
-  // A failed local catch-up never undoes the merge; the next cycle retries it.
-  const synced = await syncLocalBaseAfterPublication(root, settings, published).catch(
-    () => "diverged" as const,
-  );
-  return { ...state, status: synced === "diverged" ? "local_diverged" : "merged" };
+  // ADR-0704: the local base follows the merge at once. A failed catch-up never undoes the merge;
+  // the next cycle retries it.
+  const aligned = await alignLocalBase(root, settings, carried).catch(() => null);
+  const localBase = nextLocalBaseHold(state.localBase, aligned, state.updatedAt);
+  return {
+    ...withKnowledgePublicationLocalBase(state, localBase),
+    status: aligned === null || aligned.status === "held" ? "local_diverged" : "merged",
+  };
 }

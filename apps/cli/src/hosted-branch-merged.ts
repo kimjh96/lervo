@@ -19,8 +19,8 @@ async function copiesIn(root: string, against: string, tip: string, limit: strin
  * Whether the default branch already holds every change of `branch`. The branch's tip must be in
  * the local default branch or its upstream, or every commit beyond the upstream must be a copy:
  * a commit whose patch the local default branch or the upstream also holds, such as a knowledge
- * commit a workspace replayed when it started. A merge counts as work, because its change has no
- * patch to compare. A commit made in the workspace, even by Lervo, keeps the branch.
+ * commit a workspace replayed at its start before ADR-0704. A merge counts as work, because its
+ * change has no patch to compare. A commit made in the workspace, even by Lervo, keeps the branch.
  */
 export async function branchMergedIntoDefault(root: string, branch: string): Promise<boolean> {
   return tipMergedIntoDefault(root, `refs/heads/${branch}`);

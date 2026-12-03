@@ -137,16 +137,16 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:249e827f933d121a39d48910d9b089977bb50ee6818e0aef45bf993da9a0e185",
+      "contentHash": "sha256:0e8b08a9eb50bd0eb09b648ad4e15505be1f4a7e87d91faab77ad64dcb4b7847",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge-runtime/src/knowledge-publication.ts",
-      "contentHash": "sha256:2c25e1152b9850c0a4d5fb5d39af7e62823d642379184016eb1e23d3cc31b6d6",
+      "contentHash": "sha256:028e99b7cd1513c793fd0c365d92471976b56c4970ada50aa032a6a64b52058c",
       "responsibility": "Knowledge publication orchestration",
-      "rationale": "The module sequences one owner publication (standing, repair, scope, policy plan, head, merge, supersession, catch-up) into one durable state, failure code and wait. GitHub-derived standing and history, pull patches, the head and pull request, waits, base-change tracking, check recovery, policy, failure, merge gate, release hold (ADR-0686), Git inventory, forge transport, body, tip and state are sibling modules (ADR-0596, ADR-0603, ADR-0607).",
+      "rationale": "The module sequences one owner publication (base alignment, standing, repair, scope, policy plan, head, merge, supersession, catch-up) into one durable state, failure code and wait. GitHub-derived standing and history, pull patches, the head and pull request, waits, base-change tracking, check recovery, policy, failure, merge gate, release hold (ADR-0686), Git inventory, base alignment (ADR-0704), forge transport, body, tip and state are sibling modules (ADR-0596, ADR-0603, ADR-0607).",
       "disposition": "cohesive"
     },
     {

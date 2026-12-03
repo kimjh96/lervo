@@ -11,8 +11,6 @@ const messages: Readonly<Record<string, MessageDescriptor>> = {
   base_unresolved: { id: "notice.workspace_base.base_unresolved" },
   no_upstream: { id: "notice.workspace_base.no_upstream" },
   fetch_failed: { id: "notice.workspace_base.fetch_failed" },
-  knowledge_state_unreadable: { id: "notice.workspace_base.knowledge_state_unreadable" },
-  replay_incomplete: { id: "notice.workspace_base.replay_incomplete" },
 };
 
 /**

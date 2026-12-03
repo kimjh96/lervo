@@ -18,8 +18,8 @@ export const KNOWLEDGE_PUBLICATION_STATE_PATH = ".lervo/state/knowledge/knowledg
  * - `awaiting_checks` also covers a merge gate the forge has not cleared, such as a draft or a
  *   merge queue; `wait` says which.
  * - `merged`: the last pull request merged and the local base branch caught up.
- * - `local_diverged`: the pull request merged, but the local base branch also holds other
- *   unpublished commits, so it was left for its owner to pull or rebase.
+ * - `local_diverged`: the pull request merged, but the local base branch could not follow it, so
+ *   it was left as it is; `localBase` says why.
  * - `superseded`: the knowledge commits conflicted with the current remote base, so they were
  *   not published; `failure` carries `knowledge_publication_superseded`.
  * - `failed`: the last attempt failed; `failure` names the stage and code.
@@ -97,6 +97,25 @@ export interface KnowledgePublicationState {
    * stay the same. Absent in state written before it existed or for a head without failures.
    */
   checksRetry?: KnowledgePublicationChecksRetry;
+  /**
+   * ADR-0704: why the local base branch stays where it is instead of following the remote base,
+   * since when, and at which head. Absent while it follows.
+   */
+  localBase?: KnowledgePublicationLocalBaseHold;
+}
+
+export interface KnowledgePublicationLocalBaseHold {
+  /**
+   * - `other_commits`: it holds commits that are neither Lervo's nor on the remote base by content.
+   * - `replay_conflict`: a Lervo commit no longer applies on the remote base; the publication
+   *   supersedes it.
+   * - `local_changes`: `reset --keep` refused, because uncommitted edits touch paths the move
+   *   changes.
+   */
+  reason: "other_commits" | "replay_conflict" | "local_changes";
+  /** The local base's head when the hold began. */
+  head: string;
+  since: string;
 }
 
 export interface KnowledgePublicationChecksRetry {
@@ -142,6 +161,22 @@ const STATUSES = new Set([
 ]);
 const COMMIT = /^[0-9a-f]{40,64}$/u;
 
+const LOCAL_BASE_HOLD_REASONS = new Set(["other_commits", "replay_conflict", "local_changes"]);
+
+function validLocalBaseHold(value: unknown): boolean {
+  const hold = value as Partial<KnowledgePublicationLocalBaseHold> | null;
+  return (
+    hold !== null &&
+    typeof hold === "object" &&
+    typeof hold.reason === "string" &&
+    LOCAL_BASE_HOLD_REASONS.has(hold.reason) &&
+    typeof hold.head === "string" &&
+    COMMIT.test(hold.head) &&
+    typeof hold.since === "string" &&
+    !Number.isNaN(Date.parse(hold.since))
+  );
+}
+
 function commitList(value: unknown, maximum: number): boolean {
   return (
     value === undefined ||
@@ -156,6 +191,7 @@ const KEY = /^sha256:[0-9a-f]{64}$/u;
 function validOptional(value: Partial<KnowledgePublicationState>): boolean {
   const changed = value.baseChanged;
   return (
+    (value.localBase === undefined || validLocalBaseHold(value.localBase)) &&
     (value.wait === undefined || validKnowledgePublicationWait(value.wait)) &&
     (value.historyUncached === undefined || value.historyUncached === true) &&
     (value.transientFailures === undefined ||
@@ -249,6 +285,15 @@ export async function writeKnowledgePublicationState(
     await rm(temporary, { force: true });
     throw error;
   }
+}
+
+/** ADR-0704: the state with `localBase` set, or without it while the local base follows. */
+export function withKnowledgePublicationLocalBase(
+  state: KnowledgePublicationState,
+  localBase: KnowledgePublicationLocalBaseHold | undefined,
+): KnowledgePublicationState {
+  const { localBase: _previous, ...rest } = state;
+  return localBase === undefined ? rest : { ...rest, localBase };
 }
 
 /** Repeats of one failure code keep their first observation and count, so attention stays one item. */

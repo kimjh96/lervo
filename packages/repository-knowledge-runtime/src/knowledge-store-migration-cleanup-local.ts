@@ -102,13 +102,15 @@ async function commitLocally(input: {
   crossCheck: string;
 }): Promise<string | null> {
   const paths = [...input.changes.remove, ...input.changes.write.keys()];
-  const hold = await knowledgeEffectPreflight(input.root, paths);
+  // The owner runs the migration, so it commits on top of their unpushed work (pli_b0304b57).
+  const hold = await knowledgeEffectPreflight(input.root, paths, { ownerCommand: true });
   if (hold !== null)
     throw held(
       `Lervo's local commit waits: ${hold.reason}${"detail" in hold ? ` (${hold.detail})` : ""}${"paths" in hold ? ` in ${hold.paths.join(", ")}` : ""}. Run the command again once it clears.`,
     );
   const { commit } = await applyCommittedKnowledgeEffect({
     repositoryRoot: input.root,
+    ownerCommand: true,
     paths,
     notice: {
       effect: input.effect,

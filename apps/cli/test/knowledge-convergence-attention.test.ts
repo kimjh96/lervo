@@ -277,6 +277,30 @@ it("projects superseded knowledge commits a checkout could not drop as one atten
   ).toEqual([]);
 });
 
+it("shows a local base that cannot follow its remote copy, with what to do (ADR-0704)", () => {
+  const since = "2026-12-04T00:00:00.000Z";
+  for (const reason of ["other_commits", "replay_conflict", "local_changes"] as const) {
+    const items = knowledgeConvergenceAttentionItems({
+      owner: null,
+      publication: {
+        ...failedPublication,
+        status: "idle",
+        failure: null,
+        localBase: { reason, head: "a".repeat(40), since },
+      },
+    });
+    expect(items).toEqual([
+      expect.objectContaining({
+        failureCode: "knowledge_publication_local_base_held",
+        detail: `${reason} at head aaaaaaaaaaaa`,
+        firstObservedAt: since,
+        state: "lervo_debt",
+        instruction: expect.stringMatching(/\S/u),
+      }),
+    ]);
+  }
+});
+
 it("shows a review, a spent wait, a closed pull request and a base change until acknowledged (ADR-0603)", () => {
   const head = "a".repeat(40);
   const since = "2026-11-21T00:00:00.000Z";
