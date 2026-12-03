@@ -424,6 +424,22 @@ describe("attention authority at consequential effects", () => {
     });
   });
 
+  it("names only the deleted branches when no conversation closed", () => {
+    const branchesOnly = {
+      ...items.conversations_cleaned,
+      count: 0,
+      titles: [],
+      prunedBranches: 3,
+    } as OperatingAttentionItemV1;
+    expect(attributeOperatingAttention(branchesOnly, healthNow)).toMatchObject({
+      attribution: {
+        recommendation: expect.stringMatching(
+          /^Mention the 3 deleted branches in the turn report/u,
+        ),
+      },
+    });
+  });
+
   it("tells what a recovered miss of agent memory lost, as no owner work", () => {
     const recovered = {
       ...items.agent_memory_unattributed,
