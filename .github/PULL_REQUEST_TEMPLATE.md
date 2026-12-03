@@ -33,7 +33,7 @@ review workflow fails when an item is unanswered.
 
 - [ ] A1 Real window (craft 17). Evidence:
 - [ ] A2 Frames (craft 14, 17; motion 11, 13). Evidence:
-- [ ] A3 Motion rows (craft 13, 16; motion 6–8, 10–12, "Pattern catalog"). Evidence:
+- [ ] A3 Motion and changes (craft 13, 16, 22; motion 6–8, 10–12, "Pattern catalog"). Evidence:
 - [ ] A4 Floating surfaces (craft 1, 3, 14; motion 13, "Overlays"; design system "Elevation and material"). Evidence:
 - [ ] A5 System settings (craft 4; motion 9; design system "Accessibility"). Evidence:
 - [ ] A6 Surfaces and controls (craft 2, 5, 6; design system "Typography", "Shape"). Evidence:
@@ -42,9 +42,9 @@ review workflow fails when an item is unanswered.
 - [ ] A9 Placement (craft 10–12, 15). Evidence:
 - [ ] A10 Status and color (craft 20, 21; design system "Color"; patterns "Status"). Evidence:
 - [ ] A11 Copy (craft 7–9; design system "Typography", "Codes, then words"). Evidence:
-- [ ] A12 Keyboard and focus (craft 10; design system "Shape", "Accessibility"; motion "Overlays"). Evidence:
+- [ ] A12 Keyboard and focus (design system "Shape", "Accessibility"; patterns "Keyboard", "Accessible names"; motion "Overlays"). Evidence:
 - [ ] A13 Checks (craft 19; design system "Governance"; motion "Verification"). Evidence:
-- [ ] A14 Specification and owner (motion 10; design system "Governance"). Evidence:
+- [ ] A14 Specification, mockups, and owner (craft 18; motion 10; design system "Governance"). Evidence:
 
 ## Knowledge and documentation
 

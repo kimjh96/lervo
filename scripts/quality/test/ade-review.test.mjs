@@ -93,6 +93,34 @@ describe("ADE review checklist", () => {
     ]);
   });
 
+  it("fails fourteen separate N/A answers at A13, which every interface change needs", () => {
+    const answers = Object.fromEntries(
+      items.map(({ id, title }) => [id, `- [ ] ${id} ${title}. N/A: none.`]),
+    );
+    assert.deepEqual(reviewProblems({ body: body(answers), items, required: true }), [
+      'A13 applies to every interface change, so it takes evidence, not "N/A:".',
+    ]);
+  });
+
+  it("fails a checked N/A answer", () => {
+    const problems = reviewProblems({
+      body: body({ A1: "- [x] A1 Real window. N/A: no visual change." }),
+      items,
+      required: true,
+    });
+    assert.deepEqual(problems, [
+      'A1 is checked but answered "N/A:": leave an N/A or blocked item unchecked.',
+    ]);
+  });
+
+  it("reads no answer from a section pasted inside a code block", () => {
+    const fenced = `## Summary\n\n\`\`\`md\n${body({})}\`\`\`\n`;
+    assert.match(
+      reviewProblems({ body: fenced, items, required: true })[0],
+      /outside a code block/u,
+    );
+  });
+
   it("covers interface files and leaves tests out", () => {
     assert.equal(isInterfacePath("apps/ade/src/ui/Sheet.module.css"), true);
     assert.equal(isInterfacePath("apps/ade/catalog/entries.tsx"), true);

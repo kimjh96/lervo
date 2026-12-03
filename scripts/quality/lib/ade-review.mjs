@@ -13,6 +13,8 @@ const itemRow = /^\| (A\d+) +\| ([^|]+?) +\|/gmu;
 const itemLine = /^- \[([ xX])\] (A\d+)\b/u;
 const answerMarker = /\b(Evidence|N\/A|Blocked):[ \t]*([^\n]*(?:\n(?!- \[)[^\n]*)*)/u;
 const planItem = /\bpli_[0-9a-f]{8,}\b/u;
+// Items an interface change can never skip: `pnpm ade:check` runs on every one (checklist, A13).
+const alwaysApplies = new Set(["A13"]);
 
 /** The checklist's items, in order, from the rows of its table. */
 export function checklistItems(markdown) {
@@ -24,8 +26,11 @@ export function isInterfacePath(path) {
   return /^apps\/ade\/(?:src|catalog)\//u.test(path) && !/\.test\.tsx?$/u.test(path);
 }
 
+// Comments and fenced code blocks hold no answer: a section pasted as code does not count.
 function withoutComments(text) {
-  return text.replace(/<!--[\s\S]*?-->/gu, "");
+  return text
+    .replace(/<!--[\s\S]*?-->/gu, "")
+    .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gmu, "");
 }
 
 /** The text under the section's heading, up to the next second-level heading. */
@@ -59,8 +64,10 @@ function answerProblem(item) {
   const kind = marker?.[1];
   if (kind === undefined || !filled(marker[2]))
     return `${item.id} is unanswered: write what you observed after "Evidence:", or "N/A:" or "Blocked:" with its reason.`;
-  if (item.checked && kind === "Blocked")
-    return `${item.id} is checked but blocked: leave a blocked item unchecked.`;
+  if (item.checked && kind !== "Evidence")
+    return `${item.id} is checked but answered "${kind}:": leave an N/A or blocked item unchecked.`;
+  if (kind === "N/A" && alwaysApplies.has(item.id))
+    return `${item.id} applies to every interface change, so it takes evidence, not "N/A:".`;
   if (!item.checked && kind === "Evidence")
     return `${item.id} has evidence but is unchecked: check it, or answer "N/A:" or "Blocked:".`;
   if (kind === "Blocked" && !planItem.test(marker[2]))
@@ -76,7 +83,9 @@ export function reviewProblems({ body, items, required }) {
   if (!required) return [];
   const section = reviewSection(body ?? "");
   if (section === null)
-    return [`The body has no "## ${sectionHeading}" section; copy it from the template.`];
+    return [
+      `The body has no "## ${sectionHeading}" heading, written exactly so, outside a code block; copy the section from the template.`,
+    ];
   const answered = answeredItems(section);
   if (answered.length === 0)
     return [
