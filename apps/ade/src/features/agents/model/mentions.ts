@@ -10,7 +10,8 @@ function escaped(text: string): string {
 /**
  * The text with each mention of a team agent apart: `@` and the agent's display name, without
  * regard to case, at a word boundary. A longer name wins over a shorter one it begins with, as the
- * core decides, so the interface marks exactly the mentions the core delivers.
+ * core decides, so the interface marks exactly the mentions the core delivers. Korean writes
+ * particles onto the name, so Hangul ends a name, as in the core: `@Sena의` marks Sena.
  */
 export function mentionParts(
   text: string,
@@ -19,7 +20,7 @@ export function mentionParts(
   if (agents.length === 0 || !text.includes("@")) return [text];
   const names = [...agents].sort((a, b) => b.displayName.length - a.displayName.length);
   const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}_@])@(${names.map((agent) => escaped(agent.displayName)).join("|")})(?![\\p{L}\\p{N}_-])`,
+    `(?<![\\p{L}\\p{N}_@])@(${names.map((agent) => escaped(agent.displayName)).join("|")})(?![\\p{N}_-]|(?!\\p{Script=Hangul})\\p{L})`,
     "giu",
   );
   const parts: MentionPart[] = [];

@@ -1,7 +1,13 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
+import {
+  backedWorkReader,
+  shortCommit,
+  shortItem,
+} from "../src/features/conversation/model/backed-work";
 import { isUnsent, mentionJudgments } from "../src/features/conversation/model/mention-judgments";
+import { OpeningReads } from "../src/features/conversation/model/opening-reads";
 
 const user = (id: string): ConversationItem => ({
   kind: "user_message",
@@ -29,7 +35,7 @@ const tool = (id: string): ConversationItem => ({
 const mentions = (id: string, backed: readonly string[]): ConversationItem => ({
   kind: "lervo_notice",
   itemId: id,
-  createdAtMs: 1,
+  createdAtMs: 7,
   state: "complete",
   code: "work_mentions",
   parameters: Object.fromEntries(backed.map((pair, index) => [`mention${index}`, pair])),
@@ -54,10 +60,17 @@ describe("which @Name mentions in an agent's message a work record backs (rule_5
     expect(judged.get("a2")).toEqual({
       sender: "agt_eren",
       backed: new Map([["agt_orin", "pli_1"]]),
+      // When the core judged the names, so the work is read as that turn left it.
+      atMs: 7,
       judged: true,
     });
     // A line with no names says every name in the message is unbacked.
-    expect(judged.get("ses_b:b1")).toEqual({ sender: "agt_haru", backed: new Map(), judged: true });
+    expect(judged.get("ses_b:b1")).toEqual({
+      sender: "agt_haru",
+      backed: new Map(),
+      atMs: 7,
+      judged: true,
+    });
   });
 
   it("judges nothing when there is no line, or across the owner's turn", () => {
@@ -79,6 +92,7 @@ describe("an agent message's mentions as pills", () => {
   const judgment = {
     sender: "agt_eren",
     backed: new Map([["agt_orin", "pli_1"]]),
+    atMs: 7,
     judged: true,
   };
 
@@ -92,5 +106,69 @@ describe("an agent message's mentions as pills", () => {
   it("leaves every name a pill where nothing was judged", () => {
     expect(isUnsent("agt_haru", null)).toBe(false);
     expect(isUnsent("agt_haru", { ...judgment, judged: false })).toBe(false);
+  });
+});
+
+describe("a backed name's work (work.read)", () => {
+  it("is asked of the core with the conversation, the record, both agents, and the line's time", async () => {
+    const asked: unknown[] = [];
+    const read = backedWorkReader(
+      {
+        run: async (command: string, arguments_?: Record<string, unknown>) => {
+          asked.push([command, arguments_]);
+          return { work: null } as never;
+        },
+      } as never,
+      "wsp_room",
+    );
+    expect(await read({ itemId: "pli_1", from: "agt_eren", to: "agt_orin", atMs: 0 })).toBeNull();
+    expect(asked).toEqual([
+      [
+        "work.read",
+        {
+          workspaceId: "wsp_room",
+          itemId: "pli_1",
+          fromAgentId: "agt_eren",
+          toAgentId: "agt_orin",
+          at: "1970-01-01T00:00:00.000Z",
+        },
+      ],
+    ]);
+  });
+
+  it("shows commits and records as short as `lervo work` prints them", () => {
+    expect(shortCommit("e9048110a7c3d2b1")).toBe("e9048110a");
+    expect(shortCommit(null)).toBeNull();
+    expect(shortItem("pli_f14048c6aa11bb22cc33dd44")).toBe("pli_f14048c6");
+  });
+});
+
+describe("which read of a backed name opens its popover (Orin, #1030)", () => {
+  it("opens nothing for a read the pointer's rest started when the pointer left before the answer", () => {
+    const reads = new OpeningReads();
+    const read = reads.start("rest");
+    reads.left();
+    expect(reads.opens(read)).toBe(false);
+  });
+
+  it("opens with a read the rest started while the pointer stays", () => {
+    const reads = new OpeningReads();
+    expect(reads.opens(reads.start("rest"))).toBe(true);
+  });
+
+  it("opens with a press although the pointer leaves, and only with the newest read", () => {
+    const reads = new OpeningReads();
+    const first = reads.start("press");
+    const second = reads.start("press");
+    reads.left();
+    expect(reads.opens(first)).toBe(false);
+    expect(reads.opens(second)).toBe(true);
+  });
+
+  it("opens nothing once the popover closed", () => {
+    const reads = new OpeningReads();
+    const read = reads.start("press");
+    reads.closed();
+    expect(reads.opens(read)).toBe(false);
   });
 });

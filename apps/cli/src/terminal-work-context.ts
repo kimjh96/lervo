@@ -148,7 +148,7 @@ export function terminalWorkContext(
     ].join("\n"),
     lines: [
       ...lines(mine, (record) =>
-        own.move.includes(record) ? moveHint(record) : waitHint(record, agent),
+        own.move.includes(record) ? moveHint(record) : waitHint(record, agent, own),
       ),
       ...(forOwner.length === 0
         ? []

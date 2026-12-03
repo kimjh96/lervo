@@ -2,6 +2,7 @@
 // with the last words of whoever made the change and the record as it is.
 import {
   type BackedName,
+  nextWaitEnd,
   partyKey,
   pendingWorkCalls,
   sameParty,
@@ -17,6 +18,7 @@ import {
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
+import { endWaitsRunOut } from "./work-room-waits.js";
 
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
@@ -122,6 +124,24 @@ export async function lastWorked(
   return last?.sessionId ?? null;
 }
 
+/**
+ * The next time records move by themselves: the earliest reset time of a usage limit that holds an
+ * agent and is still to come, or the deadline of a wait on a pull request's checks.
+ */
+export async function nextRecordTime(
+  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "now">,
+): Promise<string | null> {
+  const times: string[] = [];
+  for await (const [, ledger] of readable(ports)) {
+    for (const { reason, until } of ledger.holds.values())
+      if (reason === "limited" && until !== null && until > ports.now()) times.push(until);
+    // One that passed was run out by the last look; a write that failed waits for the next.
+    const wait = nextWaitEnd(ledger);
+    if (wait !== null && wait > ports.now()) times.push(wait);
+  }
+  return times.toSorted()[0] ?? null;
+}
+
 export class WorkDeliveries {
   constructor(
     private readonly ports: WorkRoomPorts,
@@ -132,12 +152,13 @@ export class WorkDeliveries {
   ) {}
 
   /**
-   * Every call that may go out now, one for each agent's conversation; none of the repositories
-   * `held`, whose turns cut off before are not settled yet.
+   * Every call that may go out now, one for each agent's conversation, once waits ran out; none of
+   * the repositories `held`, whose turns cut off before are not settled yet.
    */
   async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
-    for await (const [root, ledger] of readable(this.ports, held)) {
+    for await (const [root, read] of readable(this.ports, held)) {
+      const ledger = await endWaitsRunOut(this.ports, root, read);
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);

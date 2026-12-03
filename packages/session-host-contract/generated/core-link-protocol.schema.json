@@ -1904,6 +1904,120 @@
         }
       }
     },
+    "WorkReadResult": {
+      "title": "WorkReadResult",
+      "type": "object",
+      "required": [
+        "work"
+      ],
+      "properties": {
+        "work": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "itemId",
+                "fromAgentId",
+                "toAgentId",
+                "title",
+                "doneWhen",
+                "kind",
+                "commit",
+                "status",
+                "statusAgentId",
+                "statusCommit"
+              ],
+              "properties": {
+                "itemId": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "fromAgentId": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "toAgentId": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "doneWhen": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "kind": {
+                  "enum": [
+                    "new_work",
+                    "review",
+                    "done",
+                    "sent_back",
+                    "approved",
+                    "question",
+                    "answer",
+                    "handed",
+                    "other"
+                  ]
+                },
+                "commit": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{7,64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "open",
+                    "done",
+                    "dropped",
+                    "approved",
+                    "sent_back",
+                    "waits",
+                    "taken",
+                    "answered"
+                  ]
+                },
+                "statusAgentId": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Identifier"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "statusCommit": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{7,64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
     "CoreCommandRequest": {
       "title": "CoreCommandRequest",
       "type": "object",
@@ -1959,7 +2073,8 @@
             "role.remove",
             "room.join",
             "room.route",
-            "room.answers"
+            "room.answers",
+            "work.read"
           ]
         },
         "arguments": {

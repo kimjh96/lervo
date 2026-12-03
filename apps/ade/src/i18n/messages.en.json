@@ -419,6 +419,90 @@
     "defaultMessage": "Checked Lervo's version",
     "description": "The agent ran lervo --version."
   },
+  "conversation.mention.backedLabel": {
+    "defaultMessage": "{to}, {kind, select, new_work {new work} review {review} done {done} sent_back {sent back} approved {approved} question {question} answer {answer} handed {handed over} other {work}}: {title}",
+    "description": "The accessible name of an agent's @Name mention that a work record backs, once its work is read; {kind} is what the message gave, such as \"new work\", one of the work kinds, and {title} the work's title."
+  },
+  "conversation.work.kind.new_work": {
+    "defaultMessage": "New work",
+    "description": "What a backed mention's message gave: work assigned to the named agent. Shown in the mention's popover."
+  },
+  "conversation.work.kind.review": {
+    "defaultMessage": "Review",
+    "description": "What a backed mention's message gave: a review assigned to the named agent; the reviewed commit follows."
+  },
+  "conversation.work.kind.done": {
+    "defaultMessage": "Done",
+    "description": "What a backed mention's message gave: a result for the named agent; its commit follows."
+  },
+  "conversation.work.kind.sent_back": {
+    "defaultMessage": "Sent back",
+    "description": "What a backed mention's message gave: work sent back to the named agent, or a review's problem; its commit follows."
+  },
+  "conversation.work.kind.approved": {
+    "defaultMessage": "Approved",
+    "description": "What a backed mention's message gave: a review's approval for the named agent; its commit follows."
+  },
+  "conversation.work.kind.question": {
+    "defaultMessage": "Question",
+    "description": "What a backed mention's message gave: a question to the named agent."
+  },
+  "conversation.work.kind.answer": {
+    "defaultMessage": "Answer",
+    "description": "What a backed mention's message gave: an answer to the named agent's question."
+  },
+  "conversation.work.kind.handed": {
+    "defaultMessage": "Handed over",
+    "description": "What a backed mention's message gave: work handed over to the named agent."
+  },
+  "conversation.work.kind.other": {
+    "defaultMessage": "Work",
+    "description": "A backed mention's work when Lervo cannot tell what the message gave."
+  },
+  "conversation.work.withCommit": {
+    "defaultMessage": "{words} · {commit}",
+    "description": "What a backed mention's work was or how it stands, with the commit it names, such as \"Done · e9048110a\"."
+  },
+  "conversation.work.doneWhen": {
+    "defaultMessage": "Done when",
+    "description": "Above the condition that finishes new work or a review, in a backed mention's popover."
+  },
+  "conversation.work.status.open": {
+    "defaultMessage": "Open · with {agent}",
+    "description": "How a backed mention's work stands now: still open, and {agent} has the move."
+  },
+  "conversation.work.status.done": {
+    "defaultMessage": "Done",
+    "description": "How a backed mention's work stands now: finished; its commit may follow."
+  },
+  "conversation.work.status.dropped": {
+    "defaultMessage": "Dropped",
+    "description": "How a backed mention's work stands now: dropped or put aside."
+  },
+  "conversation.work.status.approved": {
+    "defaultMessage": "Approved",
+    "description": "How a backed mention's review stands now: it approved."
+  },
+  "conversation.work.status.sent_back": {
+    "defaultMessage": "Sent back",
+    "description": "How a backed mention's review stands now: it sent the work back."
+  },
+  "conversation.work.status.waits": {
+    "defaultMessage": "Waits for {agent}",
+    "description": "How a backed mention's result, question, or answer stands now: {agent}, the named agent, has not taken it up yet."
+  },
+  "conversation.work.status.taken": {
+    "defaultMessage": "Taken",
+    "description": "How a backed mention's result or answer stands now: the named agent took it up."
+  },
+  "conversation.work.status.answered": {
+    "defaultMessage": "Answered",
+    "description": "How a backed mention's question stands now: it was answered."
+  },
+  "conversation.work.unreadable": {
+    "defaultMessage": "Lervo could not open this work ({code}).",
+    "description": "A backed mention's popover when its work record cannot be read; {code} names why."
+  },
   "conversation.mention.joins": {
     "defaultMessage": "Joins when mentioned · {role}",
     "description": "Under a team agent outside the conversation in the @ suggestions; {role} is its role's name. The marker comes first, so the menu's truncation never cuts it."
@@ -1474,6 +1558,10 @@
   "lervo.command.work.return": {
     "defaultMessage": "Gave work back",
     "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.wait": {
+    "defaultMessage": "Waited for its pull request's checks",
+    "description": "What Lervo did when the agent ran `lervo work wait`, as a quiet line in the conversation."
   },
   "lervo.command.workspace.cleanup": {
     "defaultMessage": "Cleaned up workspaces",

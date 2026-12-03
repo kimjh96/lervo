@@ -59,6 +59,7 @@ import {
   type RoomAnswersResult,
   type RoomRouteResult,
 } from "./application-room-results.js";
+import { type WorkReadResult, workReadResultSchema } from "./application-work-results.js";
 import { turnSummaryResultSchema, type TurnSummaryResult } from "./application-turn-results.js";
 import {
   workspaceListResultSchema,
@@ -113,6 +114,7 @@ export const applicationCommandNames = [
   "room.join",
   "room.route",
   "room.answers",
+  "work.read",
 ] as const;
 
 /** Commands every core answers. Any other command is sent only to a core that advertises it. */
@@ -156,6 +158,7 @@ export const applicationResultSchemas = {
   "room.join": roomJoinResultSchema,
   "room.route": roomRouteResultSchema,
   "room.answers": roomAnswersResultSchema,
+  "work.read": workReadResultSchema,
 } as const;
 
 export type ApplicationCommandName = (typeof applicationCommandNames)[number];
@@ -194,4 +197,5 @@ export interface ApplicationResults {
   "room.join": RoomJoinResult;
   "room.route": RoomRouteResult;
   "room.answers": RoomAnswersResult;
+  "work.read": WorkReadResult;
 }

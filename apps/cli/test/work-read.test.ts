@@ -1,0 +1,146 @@
+import {
+  assignWork,
+  EMPTY_WORK_LEDGER,
+  finishWork,
+  foldWorkLedger,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkMove,
+} from "@lervo/repository-knowledge";
+import type { EventEnvelope } from "@lervo/schemas";
+import { describe, expect, it } from "vitest";
+
+import { workOf } from "../src/work-read.js";
+
+const agent = (name: string): WorkAgent => ({
+  kind: "agent",
+  agentId: `agt_${name}`,
+  workspaceId: `wsp_${name.padEnd(24, "0")}`,
+});
+const id = (n: number) => `pli_${String(n).padStart(24, "0")}`;
+
+/** The repository's events as the store keeps them, in order, each with its time. */
+class Store {
+  ledger: WorkLedger = EMPTY_WORK_LEDGER;
+  readonly envelopes: EventEnvelope[] = [];
+  apply(move: WorkMove, occurredAt: string): void {
+    if (!move.ok) throw new Error(move.code);
+    this.ledger = foldWorkLedger(move.events, this.ledger);
+    for (const event of move.events)
+      this.envelopes.push({
+        seq: this.envelopes.length + 1,
+        type: event.type,
+        occurredAt,
+        payload: { ...event.payload, occurredAt },
+      } as unknown as EventEnvelope);
+  }
+  readonly events = {
+    latest: () => this.envelopes.at(-1) ?? null,
+    list: ({
+      afterSeq = 0,
+      limit = 500,
+      types,
+    }: {
+      afterSeq?: number;
+      limit?: number;
+      types?: readonly string[];
+    }) =>
+      this.envelopes
+        .filter((event) => event.seq > afterSeq && (types?.includes(event.type) ?? true))
+        .slice(0, limit),
+    listNewestFirst: ({
+      types,
+      beforeSeq,
+      limit = 500,
+    }: {
+      types: readonly string[];
+      beforeSeq?: number;
+      limit?: number;
+    }) =>
+      this.envelopes
+        .filter(
+          (event) =>
+            types.includes(event.type) && (beforeSeq === undefined || event.seq < beforeSeq),
+        )
+        .reverse()
+        .slice(0, limit),
+  };
+}
+
+function assigned(store: Store, by: string, to: string, n: number, at: string, reviews?: string) {
+  store.apply(
+    assignWork(store.ledger, {
+      itemId: id(n),
+      by: agent(by),
+      to: agent(to),
+      parentId: null,
+      title: `Work ${n}`,
+      doneWhen: "it is finished",
+      after: [],
+      now: at,
+      ...(reviews === undefined ? {} : { reviews }),
+    }),
+    at,
+  );
+}
+
+const read = (store: Store, n: number, from: string, to: string, at: string) =>
+  workOf(store as never, { itemId: id(n), from: `agt_${from}`, to: `agt_${to}`, at });
+
+describe("the work a backed name went with (work.read)", () => {
+  it("names new work and its finishing condition, open with the agent it went to", () => {
+    const store = new Store();
+    assigned(store, "mira", "eren", 1, "2026-12-03T10:00:00.000Z");
+    expect(read(store, 1, "mira", "eren", "2026-12-03T10:00:05.000Z")).toEqual({
+      itemId: id(1),
+      fromAgentId: "agt_mira",
+      toAgentId: "agt_eren",
+      title: "Work 1",
+      doneWhen: "it is finished",
+      kind: "new_work",
+      commit: null,
+      status: "open",
+      statusAgentId: "agt_eren",
+      statusCommit: null,
+    });
+  });
+
+  it("names a result by the change of the mentioning turn, and follows the record after it", () => {
+    const store = new Store();
+    assigned(store, "mira", "eren", 1, "2026-12-03T10:00:00.000Z");
+    store.apply(
+      finishWork(store.ledger, {
+        itemId: id(1),
+        by: agent("eren"),
+        turnItemId: id(1),
+        result: { commit: "e9048110a", branch: null, verdict: null, messageDigest: null },
+        now: "2026-12-03T11:00:00.000Z",
+      }),
+      "2026-12-03T11:00:00.000Z",
+    );
+    const result = read(store, 1, "eren", "mira", "2026-12-03T11:00:02.000Z");
+    expect(result).toMatchObject({
+      kind: "done",
+      commit: "e9048110a",
+      doneWhen: null,
+      status: "waits",
+      statusAgentId: "agt_mira",
+    });
+    // The assigning turn's name still reads as new work, now with Mira for her answer.
+    expect(read(store, 1, "mira", "eren", "2026-12-03T10:00:05.000Z")).toMatchObject({
+      kind: "new_work",
+      status: "open",
+      statusAgentId: "agt_mira",
+    });
+  });
+
+  it("says nothing of a record it cannot find, and does not guess a change it cannot find", () => {
+    const store = new Store();
+    assigned(store, "mira", "eren", 1, "2026-12-03T10:00:00.000Z");
+    expect(read(store, 2, "mira", "eren", "2026-12-03T10:00:05.000Z")).toBeNull();
+    expect(read(store, 1, "mira", "eren", "2026-12-03T09:00:00.000Z")).toMatchObject({
+      kind: "other",
+      doneWhen: null,
+    });
+  });
+});

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_89efbb3a3104ec98a7ed1fe9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Read an open knowledge pull request against its own base in a store plan from the checkout's own main, so rules the owner retired locally stay retired."

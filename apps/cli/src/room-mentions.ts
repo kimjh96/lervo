@@ -11,7 +11,8 @@ function escaped(text: string): string {
 /**
  * The agents a text mentions, in the order the text first mentions them: `@` and an agent's
  * display name, without regard to case, at a word boundary and outside code. A longer name wins
- * over a shorter one it begins with, so `@Arin-92AE` never mentions Arin.
+ * over a shorter one it begins with, so `@Arin-92AE` never mentions Arin. Korean writes particles
+ * onto the name, so Hangul ends a name: `@Sena의` and `@Noel에게` mention Sena and Noel.
  */
 export function mentionedAgents(
   text: string,
@@ -23,7 +24,7 @@ export function mentionedAgents(
   const longestFirst = [...agents].sort((a, b) => b.displayName.length - a.displayName.length);
   for (const agent of longestFirst) {
     const pattern = new RegExp(
-      `(?<![\\p{L}\\p{N}_@])@${escaped(agent.displayName)}(?![\\p{L}\\p{N}_-])`,
+      `(?<![\\p{L}\\p{N}_@])@${escaped(agent.displayName)}(?![\\p{N}_-]|(?!\\p{Script=Hangul})\\p{L})`,
       "giu",
     );
     for (const match of prose.matchAll(pattern)) {

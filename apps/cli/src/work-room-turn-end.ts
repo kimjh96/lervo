@@ -72,6 +72,8 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
           ending,
           changedFiles: input.changedFiles,
           landed: input.landed,
+          startedAt: input.since,
+          watchEnded: input.part === "held",
         })
       : ending.kind === "stopped"
         ? ownerStopped(ledger, agent)

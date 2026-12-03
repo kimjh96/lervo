@@ -12,6 +12,7 @@ export const workRecordEventTypes = [
   "plan.work.adopted",
   "plan.work.unbacked",
   "plan.work.backed",
+  "plan.work.waiting",
 ] as const;
 
 const itemId = { type: "string", pattern: "^pli_[a-f0-9]{24}$" } as const;
@@ -275,4 +276,42 @@ export const planWorkBackedEventPayloadSchema = {
     occurredAt: timestampSchema,
   },
   required: ["agentId", "workspaceId", "backed", "itemId", "providerSessionDigest", "occurredAt"],
+} as const;
+
+/**
+ * pli_7a000996: a worker waits on its own pull request's checks, so rule 2 does not read the end of
+ * its turn as stopped work. The same payload with `ended` set says why the wait ended. Numbers and
+ * IDs only: no pull request title, branch, or check output.
+ */
+export const planWorkWaitingEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    itemId,
+    agentId,
+    workspaceId,
+    pullRequest: { type: "integer", minimum: 1, maximum: 2147483647 },
+    since: timestampSchema,
+    /** The deadline; the writer keeps it within the longest wait after `since`. */
+    until: timestampSchema,
+    /** Null when the wait began; otherwise what ended it. */
+    ended: { enum: ["watch", "timeout", "turn", null] },
+    /**
+     * When the wait began, the record's revision; when it ended, the revision its own change left,
+     * or null when the end changed nothing.
+     */
+    revision: { anyOf: [revision, { type: "null" }] },
+    occurredAt: timestampSchema,
+  },
+  required: [
+    "itemId",
+    "agentId",
+    "workspaceId",
+    "pullRequest",
+    "since",
+    "until",
+    "ended",
+    "revision",
+    "occurredAt",
+  ],
 } as const;

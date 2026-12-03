@@ -686,6 +686,102 @@
       "value": "Checked Lervo's version"
     }
   ],
+  "conversation.mention.backedLabel": [
+    {
+      "type": 1,
+      "value": "to"
+    },
+    {
+      "type": 0,
+      "value": ", "
+    },
+    {
+      "type": 5,
+      "value": "kind",
+      "options": {
+        "new_work": {
+          "value": [
+            {
+              "type": 0,
+              "value": "new work"
+            }
+          ]
+        },
+        "review": {
+          "value": [
+            {
+              "type": 0,
+              "value": "review"
+            }
+          ]
+        },
+        "done": {
+          "value": [
+            {
+              "type": 0,
+              "value": "done"
+            }
+          ]
+        },
+        "sent_back": {
+          "value": [
+            {
+              "type": 0,
+              "value": "sent back"
+            }
+          ]
+        },
+        "approved": {
+          "value": [
+            {
+              "type": 0,
+              "value": "approved"
+            }
+          ]
+        },
+        "question": {
+          "value": [
+            {
+              "type": 0,
+              "value": "question"
+            }
+          ]
+        },
+        "answer": {
+          "value": [
+            {
+              "type": 0,
+              "value": "answer"
+            }
+          ]
+        },
+        "handed": {
+          "value": [
+            {
+              "type": 0,
+              "value": "handed over"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "work"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": 0,
+      "value": ": "
+    },
+    {
+      "type": 1,
+      "value": "title"
+    }
+  ],
   "conversation.mention.joins": [
     {
       "type": 0,
@@ -1872,6 +1968,150 @@
     {
       "type": 0,
       "value": ")."
+    }
+  ],
+  "conversation.work.doneWhen": [
+    {
+      "type": 0,
+      "value": "Done when"
+    }
+  ],
+  "conversation.work.kind.answer": [
+    {
+      "type": 0,
+      "value": "Answer"
+    }
+  ],
+  "conversation.work.kind.approved": [
+    {
+      "type": 0,
+      "value": "Approved"
+    }
+  ],
+  "conversation.work.kind.done": [
+    {
+      "type": 0,
+      "value": "Done"
+    }
+  ],
+  "conversation.work.kind.handed": [
+    {
+      "type": 0,
+      "value": "Handed over"
+    }
+  ],
+  "conversation.work.kind.new_work": [
+    {
+      "type": 0,
+      "value": "New work"
+    }
+  ],
+  "conversation.work.kind.other": [
+    {
+      "type": 0,
+      "value": "Work"
+    }
+  ],
+  "conversation.work.kind.question": [
+    {
+      "type": 0,
+      "value": "Question"
+    }
+  ],
+  "conversation.work.kind.review": [
+    {
+      "type": 0,
+      "value": "Review"
+    }
+  ],
+  "conversation.work.kind.sent_back": [
+    {
+      "type": 0,
+      "value": "Sent back"
+    }
+  ],
+  "conversation.work.status.answered": [
+    {
+      "type": 0,
+      "value": "Answered"
+    }
+  ],
+  "conversation.work.status.approved": [
+    {
+      "type": 0,
+      "value": "Approved"
+    }
+  ],
+  "conversation.work.status.done": [
+    {
+      "type": 0,
+      "value": "Done"
+    }
+  ],
+  "conversation.work.status.dropped": [
+    {
+      "type": 0,
+      "value": "Dropped"
+    }
+  ],
+  "conversation.work.status.open": [
+    {
+      "type": 0,
+      "value": "Open · with "
+    },
+    {
+      "type": 1,
+      "value": "agent"
+    }
+  ],
+  "conversation.work.status.sent_back": [
+    {
+      "type": 0,
+      "value": "Sent back"
+    }
+  ],
+  "conversation.work.status.taken": [
+    {
+      "type": 0,
+      "value": "Taken"
+    }
+  ],
+  "conversation.work.status.waits": [
+    {
+      "type": 0,
+      "value": "Waits for "
+    },
+    {
+      "type": 1,
+      "value": "agent"
+    }
+  ],
+  "conversation.work.unreadable": [
+    {
+      "type": 0,
+      "value": "Lervo could not open this work ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "conversation.work.withCommit": [
+    {
+      "type": 1,
+      "value": "words"
+    },
+    {
+      "type": 0,
+      "value": " · "
+    },
+    {
+      "type": 1,
+      "value": "commit"
     }
   ],
   "conversation.working.agent": [
@@ -3190,6 +3430,12 @@
     {
       "type": 0,
       "value": "Gave work back"
+    }
+  ],
+  "lervo.command.work.wait": [
+    {
+      "type": 0,
+      "value": "Waited for its pull request's checks"
     }
   ],
   "lervo.command.workspace.cleanup": [

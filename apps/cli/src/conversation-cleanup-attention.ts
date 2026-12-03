@@ -35,9 +35,26 @@ function cleanedItem(
   const unseen = report.removed
     .filter((entry) => entry.projectId === projectId && (seen === null || entry.removedAt > seen))
     .sort((a, b) => b.removedAt.localeCompare(a.removedAt));
-  const newest = unseen[0];
-  const oldest = unseen.at(-1);
-  if (newest === undefined || oldest === undefined) return [];
+  const branches = (report.prunedBranches ?? []).filter(
+    (entry) => entry.projectId === projectId && (seen === null || entry.prunedAt > seen),
+  );
+  const times = [
+    ...unseen.map((entry) => entry.removedAt),
+    ...branches.map((entry) => entry.prunedAt),
+  ].sort();
+  const [since, last] = [times[0], times.at(-1)];
+  if (since === undefined || last === undefined) return [];
+  const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+  const closed =
+    unseen.length === 0
+      ? ""
+      : `Lervo closed ${plural(unseen.length, "finished conversation")} of this project; each is ` +
+        "in conversation-cleanup.json for 30 days with the `git worktree add` that brings it back. ";
+  const pruned =
+    branches.length === 0
+      ? ""
+      : `Lervo deleted ${plural(branches.length, "branch")} of its own whose work landed; each is ` +
+        "in conversation-cleanup.json for 30 days with the `git branch` that brings it back. ";
   return [
     {
       schemaVersion: 1,
@@ -46,16 +63,13 @@ function cleanedItem(
       state: "informational",
       count: unseen.length,
       titles: unseen.slice(0, MAXIMUM_TITLES).map((entry) => entry.title),
-      since: oldest.removedAt,
-      lastRemovedAt: newest.removedAt,
+      since,
+      lastRemovedAt: last,
+      ...(branches.length === 0 ? {} : { prunedBranches: branches.length }),
       actionOwner: "user",
       requiresUserAction: false,
       blocking: false,
-      instruction:
-        `Lervo closed ${unseen.length} finished conversation${unseen.length === 1 ? "" : "s"} ` +
-        "of this project. Each is in " +
-        "conversation-cleanup.json for 30 days with the `git worktree add` that brings it back. " +
-        "Mention it in the turn report; `lervo workspace sweep acknowledge` marks it seen.",
+      instruction: `${closed}${pruned}Mention it in the turn report; \`lervo workspace sweep acknowledge\` marks it seen.`,
     },
   ];
 }

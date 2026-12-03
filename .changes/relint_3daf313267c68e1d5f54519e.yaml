@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3daf313267c68e1d5f54519e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Remove a finished conversation's worktree when only Lervo's own files, pnpm package folders, or commits only its reflog reaches kept it; Lervo's files and those commits stay restorable for 30 days."

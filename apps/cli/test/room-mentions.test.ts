@@ -24,6 +24,14 @@ describe("mentions in a conversation's turns", () => {
     ]);
   });
 
+  it("ends a name at a Korean particle written onto it (pli_43a481c4)", () => {
+    expect(mentionedAgents("@Ciel의 결과를 @Elio에게 넘기고 @Arin-92AE한테 물어요.", team)).toEqual(
+      ["agt_ciel", "agt_elio", "agt_writer"],
+    );
+    // A Latin letter or digit still continues the word, so it is no mention.
+    expect(mentionedAgents("@Elion님, @Ciel2에게", team)).toEqual([]);
+  });
+
   it("ignores names inside words, e-mail addresses, code, and unknown names", () => {
     const text = [
       "mail me at ops@Elio.dev or write @Elion",

@@ -131,7 +131,7 @@ export function Frame() {
   const project = useCurrentProject();
   // An older core answers no agent command: the sidebar then lists conversations alone.
   const agentsManaged = useWorkspaceStore((store) => managesAgents(store.advertisedCommands));
-  const turns = useWorkspaceStore((store) => turnsRunning(store.statuses));
+  const turns = useWorkspaceStore((store) => turnsRunning(store.workspaces, store.statuses));
   // The conversations' heading arrives with the agents above it, in the same frame, so the rows
   // below slide once (ADE motion, "Space").
   const agentsShown = useAgentStore(listSettled);

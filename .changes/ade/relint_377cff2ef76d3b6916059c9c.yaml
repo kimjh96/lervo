@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_377cff2ef76d3b6916059c9c"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Lervo offers to restart the session host only when the session host itself changed, not for every new ADE version, so working agents are not stopped for an update that leaves it as it was"
