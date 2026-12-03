@@ -94,15 +94,30 @@ The built-in roles are Lervo's central templates. A project adds its own roles f
 - `agents.list` reports each agent's `mark`, or null. `agent.mark.set` (`projectId`, `agentId`, `revision`, `data` in Base64) and `agent.mark.clear` (`projectId`, `agentId`, `revision`) change it and return the agent; `agent.mark.read` (`projectId`, `agentId`) returns the image's hash, format, and Base64 bytes, or null. `lervo agent mark --agent <id> (--image <file> | --clear) --revision <n> --write` does the same in the terminal.
 - The ADE keeps a thumbnail of each image by its hash, in the same bounded cache as project marks, so an agent's image shows at once on the next launch.
 
-## The persona
+## The owner's instructions for one agent
 
-The owner can give each team agent a persona: their own words, up to 2,000 characters, for how that agent speaks and acts, such as one Korean register for every agent (`pli_39b90759`). `lervo agent persona set --agent <id> (--stdin | --clear) --revision <n> --write` sets or clears it, and `lervo agent persona show --agent <id>` prints it. The agent record keeps the text. The agent's room block carries it, so each session gets it at start and again after every compaction, and it stays in the context for every turn between them. A prompt's own context is too small to repeat it. Another agent's persona never reaches a session. A session that is already running gets a changed persona at its next start or compaction.
+The owner can give each team agent instructions for it alone (`pli_713c2e93`). The kinds are `persona` (how it speaks and acts, such as one Korean register for every agent), `focus` (what it attends to), and `habit` (what it always does).
+
+Each instruction is only ever the owner's own words:
+
+- An agent quotes them with `--owner-words`. They are checked against the owner's app messages of the last seven days, as intake checks an owner rule, and the quoted words become the instruction.
+- A person at an interactive terminal states one with `--text` and types yes.
+
+Anything else is refused (`owner_words_missing`, `owner_words_not_found`), and the agent record does not change. Retiring one needs the owner's words or a yes as well.
+
+The commands are `lervo agent instructions add --agent <id> --kind <persona|focus|habit> (--owner-words <sentence>... | --text <instruction>) --revision <n> --write`, `lervo agent instructions list --agent <id>`, and `lervo agent instructions retire --agent <id> --instruction <id> --revision <n> --write`.
+
+Each instruction keeps where its words came from: `app` with the message IDs, or `terminal`, and when the owner said them. An agent holds at most 8 instructions of 1,536 UTF-8 bytes together (`agent_instruction_budget`), about 500 Korean characters.
+
+The agent's room block carries them under "The owner's instructions for you, in the owner's own words". So each of its sessions gets them at start and again after every compaction, and they stay in the context for every turn between those. A prompt's own context is too small for them. Another agent's instructions never reach a session, and a running session gets a change at its next start or compaction.
+
+`list` reports what they cost: their bytes, and about one token per Korean character and one per four ASCII characters. A full budget adds about 512 tokens, plus a header of about 20, to each session start and compaction.
 
 ## State, events, privacy, and failure meaning
 
 - Slice 1 adds no stored state and no event type. `agents.list` reads the registry, the role catalog, and the convergence delegation. `agent.hire` records the existing `agent.registered` event.
 - An image change records the existing `agent.identity.changed` with `changeKind: "mark"`, `previousMarkSha256`, and `markSha256` (each null when there is none). The image's bytes never enter an event.
-- A persona change records `agent.identity.changed` with `changeKind: "persona"`, `previousPersonaSha256`, and `personaSha256` (each null when there is none). The persona's text never enters an event. An empty or overlong persona, or one with control characters other than line breaks, is refused as `agent_invalid`, and a stale revision as `agent_state_conflict`.
+- An instruction change records `agent.identity.changed` with `changeKind: "instruction_added"` or `"instruction_retired"`, `instructionId`, `instructionKind`, and `instructionSha256`. The instruction's text never enters an event. An empty instruction, a missing source, control characters other than tab and line feed, C1 controls, and bidirectional marks are refused as `agent_invalid`. A full budget is `agent_instruction_budget`, and a stale revision is `agent_state_conflict`.
 - Agent names and role names are repository-local operational data, already readable by `lervo agent list`.
 - Role changes add no event type. An edit's and a role move's agent transitions record the existing `agent.identity.changed` (`changeKind: role_binding`) and `agent.status.changed` events, and each role change records one effect notice ([ADR-0662](../../../decisions/coordination/conversations/agent-organization/0662-let-a-lead-shape-the-projects-roles-and-name-hires-like-people.md)).
 
