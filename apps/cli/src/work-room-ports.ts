@@ -125,12 +125,14 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
 }
 
 /**
- * The ports of the resident process; `runs` says whether a turn of a session runs now, and
- * `unreadable` takes a repository whose records could not be read.
+ * The ports of the resident process; `runs` says whether a turn of a session runs now,
+ * `unreadable` takes a repository whose records could not be read, and `mentioned` what a turn's
+ * end said of its names.
  */
 export function workRoomPorts(
   runs: (sessionId: string) => boolean,
   unreadable: WorkRoomPorts["unreadable"],
+  mentioned: WorkRoomPorts["mentioned"],
 ): WorkRoomPorts {
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {
@@ -172,6 +174,7 @@ export function workRoomPorts(
       }
     },
     unreadable,
+    mentioned,
     contextOf,
     opening: async (workspaceId, agentId) =>
       (await pendingStart(pendingStartsPath(), workspaceId, agentId))?.text ?? null,

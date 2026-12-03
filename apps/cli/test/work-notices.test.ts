@@ -2,7 +2,12 @@ import { coreLinkProtocolDocument } from "@lervo/session-host-contract";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 
-import { NOTICE_VALUE_UNITS, noticeValue, WorkNotices } from "../src/work-notices.js";
+import {
+  mentionsShown,
+  NOTICE_VALUE_UNITS,
+  noticeValue,
+  WorkNotices,
+} from "../src/work-notices.js";
 
 const document = coreLinkProtocolDocument();
 const ajv = new Ajv2020({ strict: true });
@@ -42,6 +47,26 @@ describe("lines for a conversation (ADR-0700)", () => {
     for (const message of written) expect(validateCoreLinkResponse(message)).toBe(true);
     // None is told twice.
     expect(made.lines("s1")).toEqual([]);
+  });
+
+  it("say which names of a turn a record backs, by IDs alone (rule_5a63f674)", () => {
+    const { made, written, write } = notices();
+    made.sendWith(write);
+    const item = `pli_${"a".repeat(24)}`;
+    made.add("s1", "work_mentions", mentionsShown([{ agentId: "agt_orin", itemId: item }]));
+    // Every name the turn said is unbacked.
+    made.add("s1", "work_mentions", mentionsShown([]));
+    const many = Array.from({ length: 20 }, (_, n) => ({ agentId: `agt_n${n}`, itemId: item }));
+    made.add("s1", "work_mentions", mentionsShown(many));
+    const lines = written.flatMap(({ notices: sent }) => sent as { parameters: object }[]);
+    expect(lines.map(({ parameters }) => parameters)).toMatchObject([
+      { mention0: `agt_orin ${item}` },
+      {},
+      { mention0: `agt_n0 ${item}`, mention15: `agt_n15 ${item}` },
+    ]);
+    expect(Object.keys(lines[1]!.parameters)).toEqual([]);
+    expect(Object.keys(lines[2]!.parameters)).toHaveLength(16);
+    for (const message of written) expect(validateCoreLinkResponse(message)).toBe(true);
   });
 
   it("ride the session's next answer, once, for an app that did not ask", () => {

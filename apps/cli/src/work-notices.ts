@@ -2,6 +2,7 @@
 // stopped agent says nothing a line could ride on; until an app asks for turns they wait for the
 // session's next answer. No value is longer than the link takes: one that is ends the link.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
+import type { BackedName } from "@lervo/repository-knowledge";
 
 import type { NoticeShown, WorkNotice } from "./work-link.js";
 
@@ -9,6 +10,8 @@ import type { NoticeShown, WorkNotice } from "./work-link.js";
 export const NOTICE_VALUE_UNITS = 256;
 /** The most lines one message carries (core-link contract). */
 const NOTICES_AT_ONCE = 16;
+/** The most values one line holds (core-link contract). */
+const VALUES_OF_A_LINE = 16;
 
 export interface WorkNoticeLine {
   readonly sessionId: string;
@@ -26,6 +29,19 @@ export function noticeValue(value: string): string {
     kept += character;
   }
   return `${kept}…`;
+}
+
+/**
+ * What `work_mentions` carries (rule_5a63f674): `mention0` to `mention15`, each the agent ID and the
+ * item ID of one backed name, in the order the message first named them. IDs only, never the words.
+ * None at all says that every other agent the message named is unbacked.
+ */
+export function mentionsShown(backed: readonly BackedName[]): NoticeShown {
+  return Object.fromEntries(
+    backed
+      .slice(0, VALUES_OF_A_LINE)
+      .map(({ agentId, itemId }, at) => [`mention${at}`, `${agentId} ${itemId}`]),
+  );
 }
 
 export class WorkNotices {

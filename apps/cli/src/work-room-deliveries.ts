@@ -1,6 +1,7 @@
 // The turns the work records ask for now (ADR-0700): one for each agent's conversation that is free,
 // with the last words of whoever made the change and the record as it is.
 import {
+  type BackedName,
   partyKey,
   pendingWorkCalls,
   sameParty,
@@ -37,6 +38,11 @@ export interface WorkRoomPorts {
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
   /** The last message of the session's agent, from its transcript. */
   lastMessage(sessionId: string): Promise<string | null>;
+  /**
+   * What a saved turn's end said of its names: the backed ones with their records; the rest it named
+   * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
+   */
+  mentioned(sessionId: string, backed: readonly BackedName[]): void;
   /** Keeps the agent's own note of work it gave the result of, off this path. */
   note(root: string, agent: WorkAgent, itemId: string, text: string): void;
   newItemId(): string;

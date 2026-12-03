@@ -53,6 +53,21 @@ describe("turns in the conversation", () => {
     expect(turnEnds([user("u1", 1)], false).size).toBe(0);
   });
 
+  it("ends a turn at the last item that shows, not at a line that shows nothing (Bora, #1003)", () => {
+    const items = [
+      user("u1", 1_000),
+      agent("a1", 4_000),
+      notice("n1", 4_500, "work_mentions"),
+      user("u2", 20_000),
+      agent("a2", 23_000),
+      notice("n2", 23_500, "work_mentions"),
+    ];
+    expect([...turnEnds(items, false).entries()]).toEqual([
+      [1, { turn: "u1", elapsedMs: 3_000, window: { startedAtMs: 1_000, endedAtMs: 20_000 } }],
+      [4, { turn: "u2", elapsedMs: 3_000, window: { startedAtMs: 20_000 } }],
+    ]);
+  });
+
   it("keeps the answer to a question with choices within the turn that asked it", () => {
     const asked: ConversationItem = {
       kind: "question",
@@ -102,6 +117,10 @@ describe("turns in the conversation", () => {
     expect(html).toBe("");
     expect(showsNothing(item)).toBe(true);
     expect(showsNothing(notice("n2", 2, "turn_stopped"))).toBe(false);
+  });
+
+  it("shows no line for the backed names of a message, which its mentions show (rule_5a63f674)", () => {
+    expect(showsNothing(notice("n1", 1, "work_mentions"))).toBe(true);
   });
 
   it("sets the room above an item by the nearest item before it that shows", () => {

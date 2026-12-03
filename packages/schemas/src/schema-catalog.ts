@@ -22,6 +22,7 @@ import {
   planWorkCalledEventPayloadSchema,
   planWorkChangedEventPayloadSchema,
   planWorkHeldEventPayloadSchema,
+  planWorkBackedEventPayloadSchema,
   planWorkUnbackedEventPayloadSchema,
   planWorkUndeliveredEventPayloadSchema,
 } from "./work-record-event.js";
@@ -538,6 +539,7 @@ export const schemaCatalog = {
   planWorkUndeliveredEventPayload: planWorkUndeliveredEventPayloadSchema,
   planWorkHeldEventPayload: planWorkHeldEventPayloadSchema,
   planWorkUnbackedEventPayload: planWorkUnbackedEventPayloadSchema,
+  planWorkBackedEventPayload: planWorkBackedEventPayloadSchema,
   planWorkAdoptedEventPayload: planWorkAdoptedEventPayloadSchema,
   applicationWorkspaceStartedEventPayload: applicationWorkspaceStartedEventPayloadSchema,
   terminalSessionLaunchPreparedEventPayload: terminalSessionLaunchPreparedEventPayloadSchema,

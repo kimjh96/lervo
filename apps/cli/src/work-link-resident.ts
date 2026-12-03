@@ -10,6 +10,7 @@ import {
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { readWorkContext } from "./work-context.js";
 import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
+import { mentionsShown } from "./work-notices.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
 import { raiseRepositoriesAtStart, type RepositoryNotRaised } from "./work-raise.js";
 import { WorkRoom } from "./work-room.js";
@@ -70,7 +71,13 @@ export function residentWorkLink(
   let link: WorkLink | undefined;
   let notRaised: readonly RepositoryNotRaised[] = [];
   const runs = (sessionId: string) => link?.runs(sessionId) === true;
-  const room = new WorkRoom(workRoomPorts(runs, () => report("work_records_unreadable")));
+  const room = new WorkRoom(
+    workRoomPorts(
+      runs,
+      () => report("work_records_unreadable"),
+      (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
+    ),
+  );
   // Before anything is recorded or given out, every repository gets records, and the old ones become
   // records (ADR-0700). The old file is copied before anything can write it again.
   const moveOldRecords = moveOldRecordsAtStart(report);

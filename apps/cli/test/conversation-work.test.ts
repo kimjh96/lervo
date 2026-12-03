@@ -11,7 +11,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
-  withNamedNobody,
+  withTurnNames,
 } from "@lervo/repository-knowledge";
 import { changeAgentStatus } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
@@ -603,7 +603,7 @@ describe("where work goes when its conversation or agent goes (ADR-0700)", () =>
 describe("an agent's names that called nobody (ADR-0700, decided 2026-12-02)", () => {
   it("go with the agent's side of a conversation that has no record, when it is removed", () => {
     const kept: WorkAgent = { kind: "agent", agentId: "agt_juno", workspaceId: "wsp_room" };
-    const move = withNamedNobody({ ok: true, itemId: "", events: [] }, foldWorkLedger([]), {
+    const move = withTurnNames({ ok: true, itemId: "", events: [] }, foldWorkLedger([]), {
       agent: kept,
       named: ["agt_orin"],
       itemId: null,

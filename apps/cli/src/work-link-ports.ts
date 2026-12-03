@@ -60,7 +60,8 @@ export interface WorkLinkPorts {
 
 /**
  * What could not be saved, or cannot be recorded in this repository yet. `work_message_unsure`: nobody
- * knows whether the agent got the owner's message, which the line shows.
+ * knows whether the agent got the owner's message, which the line shows. `work_mentions` shows no
+ * line: it says which names of the turn's last message a record backs (rule_5a63f674).
  */
 export type WorkNotice =
   | "work_stop_unsaved"
@@ -69,11 +70,15 @@ export type WorkNotice =
   | "work_call_unrecorded"
   | "work_turn_unrecorded"
   | "owner_words_unsaved"
-  | "work_inactive";
+  | "work_inactive"
+  | "work_mentions";
 
 /**
  * What a line shows: the beginning of a message of the owner's with its number, by which the same
- * message is one line however often it is told, or why a repository's records are not active.
+ * message is one line however often it is told, why a repository's records are not active, or the
+ * backed names of a turn, each as `<agent ID> <item ID>`.
  */
 export type NoticeShown =
-  { readonly text: string; readonly message: string } | { readonly reason: string };
+  | { readonly text: string; readonly message: string }
+  | { readonly reason: string }
+  | Readonly<Record<`mention${number}`, string>>;

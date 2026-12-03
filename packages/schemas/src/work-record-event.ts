@@ -11,6 +11,7 @@ export const workRecordEventTypes = [
   "plan.work.held",
   "plan.work.adopted",
   "plan.work.unbacked",
+  "plan.work.backed",
 ] as const;
 
 const itemId = { type: "string", pattern: "^pli_[a-f0-9]{24}$" } as const;
@@ -242,4 +243,36 @@ export const planWorkUnbackedEventPayloadSchema = {
     occurredAt: timestampSchema,
   },
   required: ["agentId", "workspaceId", "named", "itemId", "providerSessionDigest", "occurredAt"],
+} as const;
+
+/**
+ * rule_5a63f674: the agents a turn's last words named that an open record linked to the sender, each
+ * with that record, so a surface shows the name as the hand-over it goes with. IDs only, never the
+ * words.
+ */
+export const planWorkBackedEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    agentId,
+    workspaceId,
+    backed: {
+      type: "array",
+      minItems: 1,
+      maxItems: 16,
+      uniqueItems: true,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: { agentId, itemId },
+        required: ["agentId", "itemId"],
+      },
+    },
+    /** The record the turn was for, when it is known. */
+    itemId: { anyOf: [itemId, { type: "null" }] },
+    /** sha256 of the provider session id, or null when the session is not known. */
+    providerSessionDigest: { anyOf: [sha256Schema, { type: "null" }] },
+    occurredAt: timestampSchema,
+  },
+  required: ["agentId", "workspaceId", "backed", "itemId", "providerSessionDigest", "occurredAt"],
 } as const;

@@ -23,6 +23,7 @@ export const WORK_LEDGER_EVENT_TYPES = [
   "plan.work.undelivered",
   "plan.work.held",
   "plan.work.unbacked",
+  "plan.work.backed",
 ] as const;
 const PAGE = 500;
 
