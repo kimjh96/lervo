@@ -151,9 +151,11 @@ export function withTurnNames(move: WorkMove, ledger: WorkLedger, input: NamedIn
 
 /**
  * A held end judged after its names were saved when it arrived (pli_5258517c). Its own move may call
- * an agent, such as one step up after a second turn that brought nothing: that agent leaves the
- * names kept as calling nobody, since it was called after all. What the end reached is cleared,
- * since the turn's names were judged already and a later turn's must not count it.
+ * an agent, such as one step up after a second turn that brought nothing, and a change made while it
+ * waited, such as one its watcher made, may have reached another: each such agent leaves the names
+ * kept as calling nobody, since it was called after all. A kept name it backs now goes into
+ * `plan.work.backed`, so its line can be sent again (pli_9b55c606). What the end reached is
+ * cleared, since the turn's names were judged already and a later turn's must not count it.
  */
 export function withHeldEnd(
   move: WorkMove,
@@ -163,10 +165,12 @@ export function withHeldEnd(
   if (!move.ok) return move;
   const { agent } = input;
   const key = partyKey(agent);
-  const reached = foldWorkLedger(move.events, ledger).reached.get(key);
+  const after = foldWorkLedger(move.events, ledger);
+  const reached = after.reached.get(key);
   if (reached === undefined) return move;
   const called = new Set(reached.map(({ agentId }) => agentId));
-  const named = (ledger.unbacked.get(key) ?? []).filter((agentId) => !called.has(agentId));
+  const kept = ledger.unbacked.get(key) ?? [];
+  const named = kept.filter((agentId) => !called.has(agentId));
   const payload = {
     agentId: agent.agentId,
     workspaceId: agent.workspaceId,
@@ -174,7 +178,11 @@ export function withHeldEnd(
     itemId: input.itemId,
     providerSessionDigest: input.providerSessionDigest,
   };
-  return { ...move, events: [...move.events, { type: "plan.work.unbacked", payload }] };
+  const backed = namedBacked(after, { ...input, named: kept, since: null });
+  return {
+    ...move,
+    events: [...move.events, ...backed, { type: "plan.work.unbacked", payload }],
+  };
 }
 
 /**

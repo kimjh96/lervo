@@ -5,6 +5,7 @@ import {
   namedBacked,
   namedNobody,
   unbackedParties,
+  turnNames,
   withHeldEnd,
   withTurnNames,
 } from "../src/work-record-names.js";
@@ -389,6 +390,29 @@ describe("a held end judged after its names (pli_5258517c)", () => {
     expect(
       foldWorkLedger(move.ok ? move.events : [], room.ledger).reached.has(partyKey(juno)),
     ).toBe(false);
+  });
+
+  it("backs a kept name that a change made while it waited reached (pli_9b55c606)", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    room.apply({
+      ok: true,
+      itemId: "",
+      events: namedNobody(room.ledger, { agent: juno, named: ["agt_yuna", "agt_orin"], ...turn }),
+    });
+    const given = room.assign(juno, orin, root);
+    const move = withHeldEnd(given, room.ledger, { agent: juno, ...turn });
+    const itemId = given.ok ? given.itemId : "";
+    expect(move.ok && move.events.find(({ type }) => type === "plan.work.backed")).toEqual({
+      type: "plan.work.backed",
+      payload: {
+        agentId: "agt_juno",
+        workspaceId: "wsp_room",
+        backed: [{ agentId: "agt_orin", itemId }],
+        ...turn,
+      },
+    });
+    expect(turnNames(move.ok ? move.events : [])).toEqual([{ agentId: "agt_orin", itemId }]);
   });
 
   it("adds nothing when its move called nobody", () => {

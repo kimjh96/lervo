@@ -3,6 +3,7 @@
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
 // only what a turn is for, what it was shown, and the last words of each agent.
 import {
+  type BackedName,
   ownerStopped,
   ownerTookBack,
   ownerWrote,
@@ -62,6 +63,8 @@ const partyOf = (context: RoomContext): WorkAgent => ({
 export class WorkRoom {
   private readonly turns = new Map<string, Turn>();
   private readonly waitingEnds = new Map<string, EndedWorkTurn>();
+  /** What the line of each held end said when it arrived, so a correction keeps it (pli_9b55c606). */
+  private readonly heldNames = new Map<string, readonly BackedName[]>();
   private readonly messages = new Map<string, string>();
 
   /** Settles when everything that arrived before is done: what arrives is handled in order. */
@@ -268,7 +271,8 @@ export class WorkRoom {
     if (root === undefined) return;
     const turn = await this.turnOf(root, context, sessionId);
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn };
-    await saveTurnEnd(this.ports, at, ended, part);
+    const said = await saveTurnEnd(this.ports, at, ended, part, this.heldNames.get(sessionId));
+    if (part === "names" && said !== null) this.heldNames.set(sessionId, said);
   }
 
   private async judge(
@@ -280,6 +284,7 @@ export class WorkRoom {
     // Kept until it is saved, so an end that is tried again is the same turn's.
     const over = () => {
       this.waitingEnds.delete(sessionId);
+      this.heldNames.delete(sessionId);
       this.turns.delete(sessionId);
     };
     await this.save(context, sessionId, ended, part);
