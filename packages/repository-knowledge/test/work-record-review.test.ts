@@ -102,6 +102,37 @@ describe("a requester's normal turn end closes the results it was shown", () => 
     expect(room.done(yuna, root)).toMatchObject({ code: "work_result_unapproved" });
   });
 
+  it("but an approval that named no commit for a result only for that result", () => {
+    // Bora's case on 59ac8477b: Orin approved result 1 and never saw SECOND.
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const review = room.review(yuna, orin, root, work);
+    room.done(juno, work, null);
+    room.calls();
+    room.done(orin, review, null, "approve");
+    room.calls();
+    room.send(yuna, work);
+    room.calls();
+    room.done(juno, work, SECOND);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+    expect(room.done(yuna, root)).toMatchObject({ code: "work_result_unapproved" });
+  });
+
+  it("and an approval that named no commit for a result without one closes it", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const review = room.review(yuna, orin, root, work);
+    room.done(juno, work, null);
+    room.done(orin, review, null, "approve");
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("done");
+  });
+
   it("but not for an approval of a commit before a fix", () => {
     const { room, root, work } = reviewed(FIRST, SECOND);
     room.end(yuna, root, { landed: new Map([[MERGE, [FIRST]]]) });

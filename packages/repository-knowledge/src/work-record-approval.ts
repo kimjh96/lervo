@@ -7,8 +7,8 @@ import { openReviews } from "./work-record-shown.js";
  * reviewer approves, whatever became of the review record.
  *
  * An approval of its commit is one that names it, or a commit that it lands as a merge. One that
- * names no commit, which a review that ended before the work had one could give, approves only the
- * first result given after it (pli_a5c467f2): neither ever matched before, so such a result never
+ * names no commit approves only the result it speaks of: the one present when it was said, or else
+ * the first one given after it (pli_a5c467f2). Neither ever matched before, so such a result never
  * closed. An approval of another commit, or of an earlier result, such as one before a fix, still
  * does not count.
  */
@@ -18,8 +18,8 @@ interface Word {
   readonly approves: boolean;
   /** The commit the verdict named; null when it named none. */
   readonly commit: string | null;
-  /** How many results the record had been given when the verdict was said. */
-  readonly given: number;
+  /** The number of the record's result the verdict speaks of ({@link WorkLedger.resultOfVerdict}). */
+  readonly about: number;
   readonly at: string;
   readonly itemId: string;
 }
@@ -38,7 +38,7 @@ function words(ledger: WorkLedger, record: WorkRecord): Word[] {
   for (const review of ledger.records.values()) {
     if (review.reviews !== record.itemId) continue;
     const dropped = review.state === "cancelled" || review.state === "aside";
-    const given = ledger.givenAtVerdict.get(review.itemId) ?? [];
+    const about = ledger.resultOfVerdict.get(review.itemId) ?? [];
     for (const [index, { by, verdict, commit, at }] of review.verdicts.entries()) {
       if (dropped && verdict === "approve") continue;
       if (at < (latest.get(by.agentId)?.at ?? "")) continue;
@@ -47,7 +47,7 @@ function words(ledger: WorkLedger, record: WorkRecord): Word[] {
         gone: partyGone(ledger, by),
         approves: verdict === "approve",
         commit,
-        given: given[index] ?? 0,
+        about: about[index] ?? 0,
         at,
         itemId: review.itemId,
       });
@@ -60,13 +60,13 @@ function words(ledger: WorkLedger, record: WorkRecord): Word[] {
 function covers(
   ledger: WorkLedger,
   record: WorkRecord,
-  word: Pick<Word, "commit" | "given">,
+  word: Pick<Word, "commit" | "about">,
   commit: string | null,
   landed: WorkLanded,
 ): boolean {
   if (word.commit === commit) return true;
   // It approved what the work was then: the result that came next, never a later one.
-  if (word.commit === null) return (ledger.resultsGiven.get(record.itemId) ?? 0) - word.given <= 1;
+  if (word.commit === null) return (ledger.resultsGiven.get(record.itemId) ?? 0) === word.about;
   return commit !== null && (landed.get(commit) ?? []).includes(word.commit);
 }
 
