@@ -117,6 +117,24 @@ describe("the way the team reviews, from start to end (ADR-0700)", () => {
     expect(room.record(work).state).toBe("done");
   });
 
+  it("never reads a requester's done with a verdict or commit as taking the result", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    expect(room.done(haru, work, X).ok).toBe(true);
+    // Meant as a rejection: refused, so the result is not taken by mistake.
+    expect(room.done(yuna, work, null, "problem", root)).toMatchObject({
+      code: "work_take_has_no_verdict",
+    });
+    expect(room.done(yuna, work, null, "approve", root)).toMatchObject({
+      code: "work_take_has_no_verdict",
+    });
+    expect(room.done(yuna, work, Y, null, root)).toMatchObject({
+      code: "work_take_has_no_verdict",
+    });
+    expect(room.record(work).state).toBe("open");
+  });
+
   it("takes no result with done while a review of it has not approved its commit", () => {
     const room = new Room();
     const root = room.owner(yuna);

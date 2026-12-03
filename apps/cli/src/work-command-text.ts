@@ -35,6 +35,8 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_you_are_stopped:
     "The owner stopped you here. Your commands work again once the owner writes.",
   work_verdict_needed: "A review ends with its verdict: add --approve or --problem.",
+  work_take_has_no_verdict:
+    "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id>`.",
 };
 
 export function refusalText(code: WorkRefusalCode, involves: readonly string[]): string {

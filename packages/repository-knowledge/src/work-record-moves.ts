@@ -214,9 +214,14 @@ function acceptResult(
   input: {
     readonly by: WorkAgent;
     readonly turnItemId: string | null;
+    readonly result: WorkResult;
     readonly landed?: WorkLanded;
   },
 ): WorkMove {
+  // Taking says nothing more: a `--problem` meant to send it back, or a commit, is refused rather
+  // than read as acceptance; `lervo work return` sends a result back.
+  if (input.result.verdict !== null || input.result.commit !== null)
+    return refuseWork("work_take_has_no_verdict", record.itemId);
   const reviews = unapprovedBy(ledger, record, record.result!.commit, input.landed);
   if (reviews.length > 0) return refuseWork("work_not_approved", record.itemId, reviews);
   const draft = new WorkDraft(ledger, input.by);
