@@ -565,6 +565,8 @@ function desiredOutputs(input: {
     maxNavigationBytes: number;
   };
   archiveScopes: readonly string[];
+  /** The policy hands the repository's knowledge to the Lervo store. */
+  rulesInStore: boolean;
 }): {
   outputs: DesiredOutput[];
   registeredUserDocuments: number;
@@ -625,6 +627,7 @@ function desiredOutputs(input: {
     );
   });
   const instructionRouteBlock = repositoryInstructionRouteBlock({
+    rulesInStore: input.rulesInStore,
     instructions: input.scan.sources.flatMap((source) =>
       source.status === "included" &&
       source.content !== undefined &&
@@ -1000,6 +1003,7 @@ async function buildKnowledgeMigrationPlan(input: {
     publicationRoot: policy.publicationRoot,
     publication: policy.publication,
     archiveScopes: archiveScopes(layout.taxonomy),
+    rulesInStore: policy.knowledge?.authority === "store",
   });
   const impact = await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
   const reconciliation = await summarizeIncrementalReconciliation({

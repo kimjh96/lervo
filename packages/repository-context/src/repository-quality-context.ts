@@ -23,6 +23,7 @@ import {
   type ContextQualityPreparationResult,
 } from "./context-quality-preparation.js";
 import { contextPreparationHost } from "./context-preparation-host.js";
+import type { StoreOwnerRules } from "./applied-instruction-context.js";
 import { readRepositoryQualitySnapshot } from "./repository-quality-snapshot.js";
 import {
   prepareRepositoryQualityEvidence,
@@ -51,6 +52,8 @@ export interface RepositoryQualityInput {
   deadlineMs?: number;
   recordObservation?: boolean;
   recordingCoordinates?: { runId: string; sessionId: string };
+  /** Under store authority, the rules the store delivers instead of the rule folder. */
+  storeRules?: StoreOwnerRules;
 }
 
 /** All product consumers enter the same bounded preparation; transport claims never grant authority. */
@@ -182,7 +185,9 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
           now: () => performance.now(),
           ports: {
             resolveBindings: async () => {
-              snapshot = await observePort(readRepositoryQualitySnapshot(root, ingress));
+              snapshot = await observePort(
+                readRepositoryQualitySnapshot(root, ingress, input.storeRules),
+              );
               return { status: "resolved", bindings: bindings(snapshot) };
             },
             prepare: async (request) => {
@@ -210,7 +215,9 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
                     )
                       throw new ContextQualityError("context_binding_stale");
                   }
-                  return bindings(await readRepositoryQualitySnapshot(root, ingress));
+                  return bindings(
+                    await readRepositoryQualitySnapshot(root, ingress, input.storeRules),
+                  );
                 })(),
               ),
           },

@@ -21,6 +21,7 @@ import {
 import { recordKnowledgeQueryTurnSelection } from "./knowledge-query-turn-selection.js";
 import { governingPreference, repositoryPathsNamedIn } from "./governing-preference.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { ruleFolderRetired, storeOwnerRules } from "./store-owner-rules.js";
 
 export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<number> {
   try {
@@ -82,8 +83,11 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
         preferred,
       }),
     );
+    const ownerRules = storeOwnerRules(repositoryRoot, roots.executionRoot);
+    const folderRetired = await ruleFolderRetired(repositoryRoot);
     const preparation: RepositoryQualityInput = {
       repositoryRoot,
+      storeRules: ownerRules,
       origin: "terminal",
       recordObservation: true,
       task: {
@@ -125,6 +129,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       quality.instructions ??
       (await prepareAppliedInstructionContext({
         repositoryRoot,
+        storeRules: ownerRules,
         expectedPaths: parsed.values.path ?? null,
         maximumBytes: 12 * 1024,
         targets: {
@@ -156,7 +161,9 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
             ...(instructions.report.status === "complete"
               ? []
               : [
-                  "Inspect applicable full rules in docs/instructions/generated/; use --path for known targets. Keep conditions and exceptions intact.",
+                  folderRetired
+                    ? "Inspect applicable full rules with `lervo knowledge rules show <rule-id>`; use --path for known targets. Keep conditions and exceptions intact."
+                    : "Inspect applicable full rules in docs/instructions/generated/; use --path for known targets. Keep conditions and exceptions intact.",
                 ]),
             ...(instructions.context ? [instructions.context] : []),
             `Context quality: ${quality.result.status}; ${quality.result.reasonCodes.join(", ")}.`,

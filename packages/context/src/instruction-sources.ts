@@ -28,9 +28,21 @@ export interface InstructionSource {
   conditions?: InstructionConditions;
 }
 
+/**
+ * Where a rule the Lervo store holds is named, since its repository folder no longer exists under
+ * store authority: `lervo:owner_rule/<rule-id>.md`, the store's own link form with the file name.
+ */
+export const STORE_OWNER_RULE_PREFIX = "lervo:owner_rule/";
+
+export function storeOwnerRulePath(ruleId: string): string {
+  return `${STORE_OWNER_RULE_PREFIX}${ruleId}.md`;
+}
+
+/** A rule, as a file of the rule folder or as an item of the Lervo store. */
 export function isGeneratedInstructionPath(path: string): boolean {
-  const prefix = `${GENERATED_INSTRUCTION_DIRECTORY}/`;
-  return path.startsWith(prefix) && RULE_FILE.test(path.slice(prefix.length));
+  for (const prefix of [`${GENERATED_INSTRUCTION_DIRECTORY}/`, STORE_OWNER_RULE_PREFIX])
+    if (path.startsWith(prefix) && RULE_FILE.test(path.slice(prefix.length))) return true;
+  return false;
 }
 
 /** Enumerate every admitted rule or fail explicitly; never silently take the first N. */
@@ -88,6 +100,21 @@ export async function readInstructionSource(
   targets: InstructionTargets = {},
 ): Promise<InstructionSource> {
   const bytes = await readRepositoryFile(root, path, MAX_CONTEXT_SOURCE_BYTES);
+  return instructionSourceFromBytes(path, bytes, expectedPaths, targets);
+}
+
+/** A source from bytes already read, such as a rule the Lervo store holds. */
+export function instructionSourceFromBytes(
+  path: string,
+  bytes: Uint8Array,
+  expectedPaths: readonly string[] | null,
+  targets: InstructionTargets = {},
+): InstructionSource {
+  if (bytes.byteLength > MAX_CONTEXT_SOURCE_BYTES)
+    throw new ContextPreparationError(
+      "required_rule_unresolved",
+      "Instruction source is too large.",
+    );
   let content: string;
   try {
     content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);

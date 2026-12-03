@@ -107,8 +107,9 @@ async function safeFilePresent(path: string): Promise<boolean> {
   }
 }
 
-function routeBlock(sources: RepositorySource[]): string {
+function routeBlock(sources: RepositorySource[], rulesInStore: boolean): string {
   return repositoryInstructionRouteBlock({
+    rulesInStore,
     instructions: sources.flatMap((source) =>
       source.status === "included" &&
       source.content !== undefined &&
@@ -209,7 +210,10 @@ export async function createKnowledgeInstructionBootstrapPlan(input: {
     };
     return { ...state, planId: stableId("kinstbootplan", state) };
   }
-  const content = appendBlock(claude.content, routeBlock(scan.sources));
+  const content = appendBlock(
+    claude.content,
+    routeBlock(scan.sources, policy.knowledge?.authority === "store"),
+  );
   const canonicalHash = sha256(content);
   const operationId = stableId("kinstbootop", {
     projectId: scan.projectId,
