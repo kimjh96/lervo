@@ -4,15 +4,26 @@
 
 const collapsed = (text: string): string => text.replace(/\s+/gu, " ").trim();
 const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)]|[①-⑳])\s+/u;
-// The @names a message or a sentence starts with only say whom it is for (pli_0c96a5fb).
-const LEADING_NAMES = /^(?:@[\p{L}\p{N}_.-]+[\s,:]*)+/u;
+const LEADING_NAME = /^@([\p{L}\p{N}_.-]+)[\s,:]+/u;
+
+/**
+ * The text without the @names it starts with, when each names one of `addressees`, the team's
+ * agents: there they only say whom the message is for (pli_0c96a5fb, pli_2e68442c). Any other
+ * @word, such as `@types`, and an @name later in the text, is part of what the owner said.
+ */
+function withoutAddressees(text: string, addressees: readonly string[]): string {
+  const known = new Set(addressees.map((name) => name.toLowerCase()));
+  let rest = text.trimStart();
+  for (let match = LEADING_NAME.exec(rest); match !== null; match = LEADING_NAME.exec(rest)) {
+    if (!known.has(match[1]!.toLowerCase())) break;
+    rest = rest.slice(match[0].length);
+  }
+  return rest;
+}
 
 const segmenter = new Intl.Segmenter("und", { granularity: "sentence" });
 
-/**
- * The sentences of a text, each without its list marker, the @names it starts with, quotation
- * marks, or end punctuation.
- */
+/** The sentences of a text, each without its list marker, quotation marks, or end punctuation. */
 export function ownerSentences(text: string): string[] {
   return sentences(text);
 }
@@ -23,7 +34,6 @@ function sentences(text: string): string[] {
     .flatMap((line) =>
       [...segmenter.segment(line.replace(LIST_ITEM, ""))].map((part) =>
         collapsed(part.segment)
-          .replace(LEADING_NAMES, "")
           .replace(/^["'“‘(\s]+/u, "")
           .replace(/[\s.!?。…"'”’)]+$/u, ""),
       ),
@@ -33,15 +43,26 @@ function sentences(text: string): string[] {
 
 /**
  * Whether the owner said exactly this in `turn`: the whole turn, or whole sentences of it in a row.
- * A piece of a sentence is refused, because it can say the opposite of the sentence. Spacing and
- * the @names a sentence starts with do not count, in the turn or the quote.
+ * A piece of a sentence is refused, because it can say the opposite of the sentence. Spacing, line
+ * breaks, and the team agents' @names the message starts with do not count, in the turn or the quote.
  */
-export function ownerSaid(turn: string, quote: string): boolean {
+export function ownerSaid(
+  turn: string,
+  quote: string,
+  addressees: readonly string[] = [],
+): boolean {
   if (sentences(quote).length === 0) return false;
   if (collapsed(turn) === collapsed(quote)) return true;
-  // A line break inside a sentence, in the turn or the quote, is spacing too: each is read by its
-  // lines and as one line, and whole sentences must still match.
-  const readings = (text: string) => [sentences(text), sentences(collapsed(text))];
+  // A line break inside a sentence is spacing too: each text is read by its lines and as one line.
+  const readings = (text: string) => {
+    const bare = withoutAddressees(text, addressees);
+    return [
+      sentences(text),
+      sentences(collapsed(text)),
+      sentences(bare),
+      sentences(collapsed(bare)),
+    ];
+  };
   return readings(turn).some((said) =>
     readings(quote).some(
       (quoted) =>
