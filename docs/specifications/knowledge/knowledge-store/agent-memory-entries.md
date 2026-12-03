@@ -86,7 +86,7 @@ Nothing else writes an entry:
 
 - An approval, with or without `--commit`, because the reviewer did not do that work.
 - Work sent back without a commit, because a result needs evidence.
-- A close that a work record's own change writes, such as an accepted result or a dropped work, because the work's `done` already wrote the result and the agent that accepts it did not do the work.
+- A close of a work record, whether its own change writes it, such as an accepted result or a dropped work, or an agent closes it with `lervo plan`, because the work's `done` already wrote the result and the agent that closes it did not do the work.
 - A plan close outside an agent's session, which names no one.
 - An answered `lervo work ask`, whose record holds no answer. An agent that took a decision from an answer records it with `lervo agent memory record`.
 

@@ -13,6 +13,7 @@ import {
   capturePlanItem,
   closePlanItem,
   readPlanLedger,
+  readWorkLedger,
   updatePlanItem,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -173,7 +174,8 @@ export async function runPlanCommand(
 /**
  * ADR-0701 decisions 2 and 3: a close in an agent's session is that agent's memory, a result when
  * done and a decision with its reason otherwise. A close outside an agent's session names no one,
- * so it writes nothing; a work record's own close never comes here.
+ * so it writes nothing. A work record closed here is not the closer's work: its worker's `done`
+ * already wrote the result, so it writes nothing either.
  */
 async function rememberClose(input: {
   storage: Parameters<typeof rememberWork>[0]["storage"];
@@ -192,6 +194,7 @@ async function rememberClose(input: {
   // The evidence as the close recorded it, which Lervo resolved and verified.
   const refs = (kind: "commit" | "release") =>
     closed.evidence.flatMap((evidence) => (evidence.kind === kind ? [evidence.ref] : []));
+  if (readWorkLedger(input.storage).records.has(item.itemId)) return;
   const lookup = await lookUpCommandSessionAgent(input.environment).catch(() => null);
   if (lookup?.status !== "agent") return;
   await rememberWork({

@@ -357,6 +357,9 @@ describe("lervo work (ADR-0700)", () => {
     };
     await plan(caller(at.juno), "cancel", kept, "--reason", "ADR-0701 removes the queue");
     await plan({}, "cancel", outside, "--reason", "Not needed");
+    // Another's work record closed through `lervo plan` is not the closer's work.
+    const work = await given(at);
+    await plan(caller(at.juno), "cancel", work.itemId, "--reason", "Taken over");
     const memory = await openKnowledgeStoreStorage(at.root);
     try {
       expect((await readAgentMemory(memory, null)).entries.map(({ entry }) => entry)).toEqual([
