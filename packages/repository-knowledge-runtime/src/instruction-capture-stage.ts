@@ -165,6 +165,34 @@ function ruleCaptureTokens(
 }
 
 /**
+ * ADR-0563 S2: a turn's plan items are written once, from the attempt that settled it. A
+ * regenerated, retried, or deferred attempt writes none, so repeats never add paraphrases.
+ */
+async function writeSettledPlanItems(
+  context: InstructionCaptureContext,
+  capture: QueuedInstructionCapture,
+  call: { value: unknown; provider: "codex" | "claude" },
+  shown: ReturnType<typeof openPlanItemsForCapture>,
+  now: Date,
+): Promise<void> {
+  capturePlanItemsFromAssessment({
+    storage: context.storage,
+    response: call.value,
+    provider: call.provider,
+    shown,
+    now,
+  });
+  await closePlanItemsFromAssessment({
+    storage: context.storage,
+    repositoryRoot: context.storage.paths.repositoryRoot,
+    response: call.value,
+    shown,
+    exchange: [capture.ownerTurn, capture.precedingAgentTurn],
+    now,
+  }).catch(() => undefined);
+}
+
+/**
  * The ADR-0467 capture stage of the knowledge resident. It drains the transient owner-turn queue
  * under the hourly, daily, and per-cycle budget, assesses each turn semantically through the
  * governed provider path, and turns the result into a cross-checked rule candidate that the
@@ -199,7 +227,8 @@ export async function runInstructionCaptureCycle(
   let catalog: DurableInstructionCatalogInspection | null = null;
   let deferred: string | null = null;
   let attempted = 0;
-  for (const capture of queue) {
+  let stoppedAt: number | null = null;
+  for (const [index, capture] of queue.entries()) {
     if (assessed.has(capture.captureId) && capture.retained !== true) {
       await removeQueuedInstructionCapture(root, capture.captureId);
       continue;
@@ -243,6 +272,7 @@ export async function runInstructionCaptureCycle(
       if (practice !== null && call.attempted !== true)
         await releaseUnattemptedPracticeBudget(practice.reservation).catch(() => {});
       deferred = call.reason;
+      stoppedAt = index;
       break;
     }
     state.budget.assessmentsThisHour += 1;
@@ -274,33 +304,11 @@ export async function runInstructionCaptureCycle(
     if (typeof outcome === "object" && outcome !== null) {
       // The cross-check could not run now; the turn stays queued for a later cycle.
       deferred = outcome.deferred;
+      stoppedAt = index;
       break;
     }
-    // ADR-0563 S2: a turn's plan items are written once, from the attempt that settled it. A
-    // regenerated, retried, or deferred attempt writes none, so repeats never add paraphrases.
-    if (
-      call.status === "assessed" &&
-      outcome !== null &&
-      typeof outcome !== "object" &&
-      outcome !== "regenerate" &&
-      outcome !== "retry"
-    ) {
-      capturePlanItemsFromAssessment({
-        storage: context.storage,
-        response: call.value,
-        provider: call.provider,
-        shown: openPlanItems,
-        now,
-      });
-      await closePlanItemsFromAssessment({
-        storage: context.storage,
-        repositoryRoot: root,
-        response: call.value,
-        shown: openPlanItems,
-        exchange: [capture.ownerTurn, capture.precedingAgentTurn],
-        now,
-      }).catch(() => undefined);
-    }
+    if (call.status === "assessed" && outcome !== "regenerate" && outcome !== "retry" && outcome)
+      await writeSettledPlanItems(context, capture, call, openPlanItems, now);
     // ADR-0561: the first cross-check disagreement regenerates the turn in a later cycle.
     if (outcome === "regenerate") continue;
     if (outcome === null || outcome === "retry") {
@@ -319,6 +327,11 @@ export async function runInstructionCaptureCycle(
     state.assessed.push({ captureId: capture.captureId, at: now.toISOString() });
     await removeSettledCapture(root, capture, outcome, now);
   }
+  // A deferral only delays the turn it stopped at and those after it, as a budget does; it never
+  // lets them expire unassessed (Bora's note on #1052).
+  if (stoppedAt !== null)
+    for (const capture of queue.slice(stoppedAt))
+      await renewQueuedInstructionCapture(root, capture, now);
   state.lastCycleAt = now.toISOString();
   // One attention record, not silent holding, when this host may not spend on assessment.
   const remaining = queue.length - counts.assessedCount - counts.failedCount;
