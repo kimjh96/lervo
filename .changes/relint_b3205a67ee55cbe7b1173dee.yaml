@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b3205a67ee55cbe7b1173dee"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo knowledge instruction retire follows the store's own record, so it retires a stored rule from a checkout whose policy predates the move"
