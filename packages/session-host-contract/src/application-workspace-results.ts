@@ -170,7 +170,8 @@ export const workspaceStartBaseSchema = {
     source: { enum: ["upstream", "local"] },
     upstream: { anyOf: [nameSchema, { type: "null" }] },
     // Open, so a newer CLI's notice never fails an older ADE's start. The CLI documents the known
-    // ones: base_unresolved, no_upstream, and fetch_failed.
+    // ones: base_unresolved, no_upstream, and fetch_failed. A CLI released before ADR-0704 may
+    // still send knowledge_state_unreadable or replay_incomplete, which the ADE keeps texts for.
     notice: { anyOf: [{ type: "string", pattern: "^[a-z_]{1,64}$" }, { type: "null" }] },
     replayed: { type: "integer", minimum: 0, maximum: 100_000 },
     skipped: { type: "integer", minimum: 0, maximum: 100_000 },
