@@ -7,6 +7,7 @@ export * from "./improvement-effect.js";
 export * from "./managed-resource-observation.js";
 export * from "./operating-attention.js";
 export * from "./agent-memory-attention.js";
+export * from "./git-push-attention.js";
 export * from "./conversation-cleanup-attention.js";
 export * from "./work-attention.js";
 export * from "./repository-health.js";

@@ -234,6 +234,19 @@ describe("attention authority at consequential effects", () => {
       path: "/home/owner/lervo/app/.git/hooks/pre-commit",
       reason: "user_owned_hook",
     },
+    git_push_verify_skipped: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "git_push_verify_skipped",
+      state: "observed",
+      itemId: "git_push_verify_skipped",
+      count: 2,
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      agentIds: ["agt_0123456789abcdef01234567"],
+      unattributed: 1,
+    },
     terminal_texts_unread: {
       ...base,
       kind: "terminal_texts_unread",
@@ -403,6 +416,8 @@ describe("attention authority at consequential effects", () => {
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.
     ["git_hook_skipped_user_owned", "repository upgrade", false],
+    // ADR-0704: the provider hook refused each push before it ran, so nothing waits on anyone.
+    ["git_push_verify_skipped", "provider hook", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     ["knowledge_convergence_owner", "knowledge resident", false],
