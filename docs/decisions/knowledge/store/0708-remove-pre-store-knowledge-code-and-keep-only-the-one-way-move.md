@@ -66,12 +66,13 @@ No agent loses a rule it receives today: flemo, shiflo, and plen hold no rule fi
 
 ADR-0561 asks for a reversible effect. The move stays reversible where the knowledge now lives:
 
-- Apply still writes the byte-exact backup under `backups/<planId>/` in the project's store directory, and keeps it. `lervo knowledge store status --plan <planId> --backup` reads it with `readKnowledgeStoreMigrationBackup`, checks every file's sha256 against the plan's `contentHash`, and names each missing or changed file. To recover a file, copy it from `backups/<planId>/files/<path>`. The product owner or the agent who ran the move does this, after this check passes.
-- Store history is never rewritten. `lervo knowledge store revert --to <version>` writes the items of an earlier version again as a new version, so a rule changed or removed after the move comes back. It is an ordinary write, recorded like any other.
-- A failed verify keeps `store` authority, and `lervo upgrade` reports it as Lervo debt with the failed checks. Apply is idempotent, so applying the plan again imports what is missing. It repeats the move and does not undo it. A wrong item is corrected with `revert` or a new write, not by returning to files.
+- Apply still writes the byte-exact backup under `backups/<planId>/` in the project's store directory, and keeps it. `lervo knowledge store status --plan <planId> --backup` reads it and the store and changes neither. It checks every file's sha256 against the plan's `contentHash`, names each missing or changed file, and exits 1 when one is. It also lists each moved owner rule whose text or lifecycle state differs from what the move brought.
+- Store history is never rewritten. A rule the store retired, superseded, or made dormant after the move comes back with `lervo knowledge rules restore <rule-id>`. A rule whose text changed after the move changed by the owner's later statement; its pre-move text is the backed-up file, which the owner states again to bring it back. The agent who ran the move, or the product owner, runs these steps after the backup check passes.
+- No command writes a whole earlier version again. It would also remove rules the owner stated after the move, and a rule's state may change only with its reason and event, so a whole-version write is not an undo that loses nothing.
+- A failed verify keeps `store` authority, and `lervo upgrade` reports it as Lervo debt with the failed checks. Apply is idempotent, so applying the plan again imports what is missing. It repeats the move and does not undo it. A wrong item is corrected by a new write, not by returning to files.
 - The cleanup pull request is reviewed. Until it merges, the moved files stay on the base branch.
 
-The product owner accepted this decision on one condition: before restore is deleted, a test proves the store-side undo on a copy. The test moves a repository that holds owner rules, changes and removes rules in the store, reverts the store to the applied version, and shows that every owner rule's bytes equal its backed-up file and its pre-move file, with the same count. Step 3 adds `revert` and that test first, and deletes restore only in the same pull request after they pass.
+The product owner accepted this decision on one condition: before restore is deleted, a test proves the store-side undo on a copy. The test moves a repository that holds owner rules, retires one and restates another in the store, undoes both with the steps above, and shows that every owner rule's bytes equal its backed-up file and its pre-move file, with the same count. The backup check and that test land before step 3 ([the removal map](../../../specifications/knowledge/knowledge-store/pre-store-removal.md#verification) records the run on a copy of argo), and step 3 deletes restore only after they pass.
 
 What is not reversible any more is the return to `repository` authority. That return would need the file readers that this decision removes, and it would write rule bytes into a repository.
 
@@ -87,7 +88,7 @@ Each step is its own pull request with CLI release intent and Bora's review. The
 
 1. Publication removed, with `restoreOwnerRulesChangedWithoutWords` and its notices. The shared helpers move first, as item 1 says.
 2. Rule-file reading, the file writers, and the gates removed, and the pre-store route and notice added.
-3. `lervo knowledge store revert` and the undo test on a copy added, then `lervo knowledge store restore` removed.
+3. `lervo knowledge store restore` removed, after the backup check and the undo test on a copy have landed.
 
 The paused Hub removal (`lervo/hub-removal-paused-556d2a88c`) touches many of the same files: the publication wiring in `knowledge-convergence-ownership.ts`, `loop.ts`, and `loop-options.ts`, continuity, and four owner-rule files (`instruction-capture-attention.ts`, `knowledge-instruction-capture-command.ts`, `durable-instruction-apply.ts`, and `durable-instruction-resolution.ts`). Whichever lands second rebases. Supersession, continuity, the convergence owner host, and the publication settings they read stay for that removal.
 
