@@ -554,6 +554,28 @@ function sourceFileUnit(
     ?.find((item) => item.unitKind === "file");
 }
 
+/** The AGENTS.md route block for the scanned instructions and skills. */
+function instructionRouteBlockOf(scan: RepositoryKnowledgeScan, rulesInStore: boolean): string {
+  return repositoryInstructionRouteBlock({
+    rulesInStore,
+    instructions: scan.sources.flatMap((source) =>
+      source.status === "included" &&
+      source.content !== undefined &&
+      source.path.startsWith("docs/instructions/") &&
+      source.path.endsWith(".md")
+        ? [{ path: source.path, instructionPaths: repositoryInstructionPaths(source.content) }]
+        : [],
+    ),
+    skills: scan.sources.flatMap((source) =>
+      source.status === "included" &&
+      source.path.startsWith(".agents/skills/") &&
+      source.path.endsWith("/SKILL.md")
+        ? [{ path: source.path }]
+        : [],
+    ),
+  });
+}
+
 function desiredOutputs(input: {
   scan: RepositoryKnowledgeScan;
   projectName: string;
@@ -626,24 +648,7 @@ function desiredOutputs(input: {
       source.agentArtifact?.role === "agent_definition"
     );
   });
-  const instructionRouteBlock = repositoryInstructionRouteBlock({
-    rulesInStore: input.rulesInStore,
-    instructions: input.scan.sources.flatMap((source) =>
-      source.status === "included" &&
-      source.content !== undefined &&
-      source.path.startsWith("docs/instructions/") &&
-      source.path.endsWith(".md")
-        ? [{ path: source.path, instructionPaths: repositoryInstructionPaths(source.content) }]
-        : [],
-    ),
-    skills: input.scan.sources.flatMap((source) =>
-      source.status === "included" &&
-      source.path.startsWith(".agents/skills/") &&
-      source.path.endsWith("/SKILL.md")
-        ? [{ path: source.path }]
-        : [],
-    ),
-  });
+  const instructionRouteBlock = instructionRouteBlockOf(input.scan, input.rulesInStore);
   const publicationSourceIds = new Set(
     input.scan.sources
       .filter(repositorySourceCanEnterStructuralPublication)

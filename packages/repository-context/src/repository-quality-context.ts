@@ -56,6 +56,8 @@ export interface RepositoryQualityInput {
   storeRules?: StoreOwnerRules;
 }
 
+type QualitySnapshot = Awaited<ReturnType<typeof readRepositoryQualitySnapshot>>;
+
 /** All product consumers enter the same bounded preparation; transport claims never grant authority. */
 async function prepareWithoutRecording(input: RepositoryQualityInput) {
   const requestId = `qreq_${randomUUID().replaceAll("-", "")}`;
@@ -141,11 +143,10 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
           activePort = promise;
           return promise;
         };
-        let snapshot: Awaited<ReturnType<typeof readRepositoryQualitySnapshot>>;
+        let snapshot: QualitySnapshot;
+        const snapshotOf = () => readRepositoryQualitySnapshot(root, ingress, input.storeRules);
         let prepared: Awaited<ReturnType<typeof prepareRepositoryQualityEvidence>> | undefined;
-        const bindings = (
-          current: Awaited<ReturnType<typeof readRepositoryQualitySnapshot>>,
-        ): ContextQualityBindings => ({
+        const bindings = (current: QualitySnapshot): ContextQualityBindings => ({
           projectId: ingress.projectId,
           taskRevision: ingress.taskRevision,
           taskDigest: contextQualityTaskDigest(ingress),
@@ -185,9 +186,7 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
           now: () => performance.now(),
           ports: {
             resolveBindings: async () => {
-              snapshot = await observePort(
-                readRepositoryQualitySnapshot(root, ingress, input.storeRules),
-              );
+              snapshot = await observePort(snapshotOf());
               return { status: "resolved", bindings: bindings(snapshot) };
             },
             prepare: async (request) => {
@@ -215,9 +214,7 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
                     )
                       throw new ContextQualityError("context_binding_stale");
                   }
-                  return bindings(
-                    await readRepositoryQualitySnapshot(root, ingress, input.storeRules),
-                  );
+                  return bindings(await snapshotOf());
                 })(),
               ),
           },

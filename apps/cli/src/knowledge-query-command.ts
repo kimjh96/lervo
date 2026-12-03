@@ -23,6 +23,29 @@ import { governingPreference, repositoryPathsNamedIn } from "./governing-prefere
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { ruleFolderRetired, storeOwnerRules } from "./store-owner-rules.js";
 
+/** The applied owner rules when context quality prepared none: the store's, or the rule folder's. */
+function queryAppliedInstructions(
+  repositoryRoot: string,
+  executionRoot: string,
+  values: { path?: string[]; artifact?: string[]; action?: string[] },
+) {
+  return prepareAppliedInstructionContext({
+    repositoryRoot,
+    storeRules: storeOwnerRules(repositoryRoot, executionRoot),
+    expectedPaths: values.path ?? null,
+    maximumBytes: 12 * 1024,
+    targets: { artifactKinds: values.artifact ?? [], requestedActions: values.action ?? [] },
+  });
+}
+
+/** Where to read the full rules: the store's reader once the rule folder is gone. */
+async function appliedRulesHint(repositoryRoot: string): Promise<string> {
+  const where = (await ruleFolderRetired(repositoryRoot))
+    ? "with `lervo knowledge rules show <rule-id>`"
+    : "in docs/instructions/generated/";
+  return `Inspect applicable full rules ${where}; use --path for known targets. Keep conditions and exceptions intact.`;
+}
+
 export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<number> {
   try {
     const parsed = parseArgs({
@@ -83,11 +106,9 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
         preferred,
       }),
     );
-    const ownerRules = storeOwnerRules(repositoryRoot, roots.executionRoot);
-    const folderRetired = await ruleFolderRetired(repositoryRoot);
     const preparation: RepositoryQualityInput = {
       repositoryRoot,
-      storeRules: ownerRules,
+      storeRules: storeOwnerRules(repositoryRoot, roots.executionRoot),
       origin: "terminal",
       recordObservation: true,
       task: {
@@ -127,16 +148,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
     );
     const instructions =
       quality.instructions ??
-      (await prepareAppliedInstructionContext({
-        repositoryRoot,
-        storeRules: ownerRules,
-        expectedPaths: parsed.values.path ?? null,
-        maximumBytes: 12 * 1024,
-        targets: {
-          artifactKinds: parsed.values.artifact ?? [],
-          requestedActions: parsed.values.action ?? [],
-        },
-      }));
+      (await queryAppliedInstructions(repositoryRoot, roots.executionRoot, parsed.values));
     const knowledgeBuild = (await repositoryKnowledgeBuilt(repositoryRoot)) ? "built" : "not_built";
     await recordKnowledgeQueryTurnSelection({
       root: repositoryRoot,
@@ -160,11 +172,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
             `Applied owner instructions: ${instructions.report.status}; ${instructions.report.preparedCount} complete clauses prepared; ${instructions.report.omittedCount ?? "unknown"} omitted; provider delivery unobserved.`,
             ...(instructions.report.status === "complete"
               ? []
-              : [
-                  folderRetired
-                    ? "Inspect applicable full rules with `lervo knowledge rules show <rule-id>`; use --path for known targets. Keep conditions and exceptions intact."
-                    : "Inspect applicable full rules in docs/instructions/generated/; use --path for known targets. Keep conditions and exceptions intact.",
-                ]),
+              : [await appliedRulesHint(repositoryRoot)]),
             ...(instructions.context ? [instructions.context] : []),
             `Context quality: ${quality.result.status}; ${quality.result.reasonCodes.join(", ")}.`,
             ...(verification
