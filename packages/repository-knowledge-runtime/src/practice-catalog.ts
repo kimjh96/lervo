@@ -1,7 +1,6 @@
 import { listAgents } from "@lervo/agent-workforce";
 import {
   canonicalJson,
-  inspectDurableInstructionCatalog,
   practicePublicPath,
   sanitizePracticeText,
   scanConfiguredRepositoryKnowledge,
@@ -9,6 +8,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { repositoryPathWithinScope } from "@lervo/work-controller";
 import type { ConvergenceDelegation } from "./delegation.js";
+import { inspectStoreAwareInstructionCatalog } from "./instruction-store-planning.js";
 import type { PracticeState } from "./practice-state.js";
 
 export interface PracticeCatalog {
@@ -47,7 +47,8 @@ export async function loadPracticeCatalog(
   const readRoots = parent?.responsibilityPaths ?? [];
   const prepared = await scanConfiguredRepositoryKnowledge(root);
   const scan = prepared.scan;
-  const rules = inspectDurableInstructionCatalog(prepared).semanticCatalog.canonicalInstructions;
+  const rules = (await inspectStoreAwareInstructionCatalog(root, prepared)).semanticCatalog
+    .canonicalInstructions;
   let remaining = 32 * 1024;
   let complete = rules.complete;
   const skills: PracticeCatalog["skills"] = [];

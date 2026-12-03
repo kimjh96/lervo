@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_db597092a02f7f1bdd92ddc6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner-rule capture sees the rules the knowledge store holds, so a statement replaces a stored rule instead of standing beside it"
