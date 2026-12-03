@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5c518be4bb6cccaa2e1ca2a5"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "An agent's @Name that no work record backs reads as the same pill in the failed color, and pressing it says the name was not sent and why"

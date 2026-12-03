@@ -13,6 +13,7 @@ import { FloatingButton } from "../../../ui/FloatingButton";
 import { Presence } from "../../../ui/Presence";
 import { goesWhenOver, noticesOver } from "../model/notices-over";
 import { openQuestions } from "../model/questions";
+import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
 import { roomView } from "../model/room";
 import { withAnswers } from "../model/room-answers";
 import { useRoomStore } from "../model/room-store";
@@ -26,7 +27,9 @@ import { useToolLineToggles } from "./ToolLinesProvider";
 import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
 import { useShowsTurnSummaries } from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
+import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
+import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 
 /**
@@ -57,8 +60,29 @@ function useTimeline() {
   const answers = useRoomStore((store) => store.answers);
   return useMemo(() => {
     const view = roomView(lead, leadAgentId, Object.values(members));
-    return { ...view, window: withAnswers(view.window, answers) };
+    // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
+    // own when no agent joined.
+    const judgments = mentionJudgments(
+      view.window.items,
+      (itemId) => view.speakers.get(itemId) ?? leadAgentId,
+    );
+    return { ...view, window: withAnswers(view.window, answers), judgments };
   }, [lead, leadAgentId, members, answers]);
+}
+
+/** A row's item, with the notices it waits on and the core's judgment of its mentions. */
+function RowItem(props: {
+  item: ConversationItem;
+  over: ReadonlySet<string>;
+  judgment: MentionJudgment | undefined;
+}) {
+  return (
+    <NoticesOver over={props.over}>
+      <MentionJudgmentProvider judgment={props.judgment ?? null} Unsent={UnsentMention}>
+        <ConversationItemView item={props.item} />
+      </MentionJudgmentProvider>
+    </NoticesOver>
+  );
 }
 
 /**
@@ -106,6 +130,7 @@ export function Conversation(props: {
 }) {
   const room = useTimeline();
   const window = room.window;
+  const judgments = room.judgments;
   const { behind, shown } = useShownItems(window);
   // The questions whose choices still wait for the person (Lervo ADE sessions, "Questions").
   const openNow = useMemo(() => openQuestions(window.items, !window.hasLater), [window]);
@@ -199,9 +224,7 @@ export function Conversation(props: {
                         : undefined
                     }
                   />
-                  <NoticesOver over={over}>
-                    <ConversationItemView item={item} />
-                  </NoticesOver>
+                  <RowItem item={item} over={over} judgment={judgments.get(item.itemId)} />
                   <Presence className={styles.queued} enterOnMount={false}>
                     {queued.has(item.itemId) ? <FormattedMessage id="conversation.queued" /> : null}
                   </Presence>
