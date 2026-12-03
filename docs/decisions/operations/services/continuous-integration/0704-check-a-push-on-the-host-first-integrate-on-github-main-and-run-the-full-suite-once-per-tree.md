@@ -1,8 +1,8 @@
 # ADR-0704: Check a push on the host first, integrate on GitHub main, and run the full suite once per tree
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-03
-Amends: [ADR-0687](../../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (Lervo's Git hooks run the repository's own hook), [ADR-0610](../../../knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md) (effects stop advancing a checkout's local `main`)
+Amends: [ADR-0687](../../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (Lervo's Git hooks run the repository's own hook), [ADR-0610](../../../knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md) (Lervo keeps local `main` at `origin/main` plus its unpublished commits)
 Related: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), owner rule `rule_0336b0ee4538fd7f38960406`
 
 ## Context
@@ -75,7 +75,8 @@ Local `main` as the integration point was rejected: CI, release preparation, and
 
 ### 3. The full suite once per tree
 
-- **Merge only an up-to-date, verified branch.** Branch protection on `main` requires the `CI verification (lervo-ci-v1)` check and a branch that is up to date with `main`, with `enforce_admins: true`. Everyone here acts as the repository admin, so an admin exception would let a failing pull request merge. A pull request's run tests its head merged onto the current `main` (`ci-current-merge.mjs`). Once the head contains `main`, that merge's tree is the head's tree, and it is also the tree the merge commit leaves on `main`. The main push then reuses the build, tests, and distribution checks by tree, as the release merge already does. A `main` that another merge moved can no longer bring broken tests in, as `3f30f854` did to #996 and #997. When `main` moves first, the pull request is updated and runs again. That run replaces today's full main push instead of adding one.
+- **Merge only a verified branch.** Branch protection on `main` requires the `CI verification (lervo-ci-v1)` check with `enforce_admins: true`, since everyone here acts as the repository admin.
+- **An up-to-date branch waits for a measurement.** The product owner accepted this ADR on the condition that `main` does not require an up-to-date branch until step 4 measures it. Once a head contains `main`, the tree `ci-current-merge.mjs` tested is the one that lands, so the main push reuses it by tree and a moved `main` cannot bring broken tests in, as `3f30f854` did to #996 and #997. The price is one update and rerun for each pull request that `main` passed. Over one release cycle's merges, step 4 counts those reruns against the full main-push runs they would replace, and turns the requirement on only if they are fewer.
 - **No merge queue.** GitHub offers merge queues only to organization-owned repositories, and `kimjh96/lervo` belongs to a personal account.
 - **Every automated merge path is checked first.** Before the protection is turned on, step 4 confirms that the release pull request's dispatched status, the knowledge publication pull request's merge, and the release tag workflow each satisfy it. The change and its undo, deleting the protection with `gh api -X DELETE repos/kimjh96/lervo/branches/main/protection`, are reported after the fact.
 - **Prepare the release candidate again only when its inputs change.** Release preparation refreshes the candidate when the pending intent set or the source it was prepared from changes in a way the candidate does not already hold. A main push that changes neither costs no new candidate.
@@ -88,7 +89,7 @@ Each agent watches its own pull request's checks in the background and ends its 
 ## Consequences
 
 - Header, format, type, documentation, and release-intent failures stop costing a 20-minute CI run. A push takes about 5 to 25 seconds longer, and about 85 seconds when `package.json` or the lockfile changes.
-- A worktree with stray files cannot push until they are committed, removed, or ignored. This is deliberate: a file left out of the commit is a common cause of a branch that passes on the host and fails in CI.
+- A worktree with stray files cannot push until they are committed, removed, or ignored, since a file left out of a commit often passes on the host and fails in CI.
 - The hook protects lervo only after the CLI release that carries hook v2 reaches the host and `lervo.repositoryHooks` is set. Hook v2 goes into the next batched release. Until then, agents run the check by hand.
 - A pull request that `main` passed must be updated and verified again before it merges, in exchange for a `main` that never holds an untested tree.
 
@@ -106,7 +107,7 @@ Each agent watches its own pull request's checks in the background and ends its 
 
 ## Rollout
 
-1. This ADR, reviewed by Bora and accepted by the product owner, together with the hook and the check (Sena). After the release that carries hook v2, Sena sets `lervo.repositoryHooks` on the owner's Mac and removes the interim AGENTS.md clause.
+1. This ADR, reviewed by Bora and accepted by the product owner on 2026-12-04, with the hook and the check (Sena). After the release that carries hook v2, Sena sets `lervo.repositoryHooks` on the owner's Mac and removes the interim AGENTS.md clause.
 2. The provider hook denies `git push --no-verify` from an agent's session and records `git_push_verify_skipped` (Noel).
 3. One integration main: Lervo keeps local `main` at `origin/main` plus its unpublished commits, new worktrees start from `origin/main`, and the owner's checkout is reset once (Juno, who wrote the local-base migration).
-4. Branch protection on `main` with `enforce_admins`, candidate refresh only on changed inputs, and quality reuse on the release pull request (Sena).
+4. Branch protection on `main` with `enforce_admins`, the up-to-date measurement, candidate refresh only on changed inputs, and quality reuse on the release pull request (Sena).
