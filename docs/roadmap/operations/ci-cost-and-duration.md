@@ -231,6 +231,15 @@ Owner confirmation was received before implementation. Deliver in this order:
 
 Rollback the workflow graph to the prior full verification configuration if admission or transfer cannot be trusted. Rollback never moves a release tag, publishes npm, or replays an uncertain Git effect automatically.
 
+### Pre-push check, one main, and one full suite per tree (2026-12-03)
+
+[ADR-0704](../../decisions/operations/services/continuous-integration/0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) moves the fast job's checks onto the host before a push, makes GitHub `main` the only integration point, and runs the full suite once per tree. Its steps and owners:
+
+- [ ] Lervo's hook v2 runs the repository's `.lervo/hooks/pre-push` where `lervo.repositoryHooks` is set, and lervo's pre-push check passes its tests (Sena). Done when the pull request merges, the next batched CLI release carries hook v2 to the host, `lervo.repositoryHooks` is set there, and the interim AGENTS.md clause is gone.
+- [ ] The provider hook denies `git push --no-verify` from an agent's session and records it (Noel).
+- [ ] Lervo keeps local `main` at `origin/main` plus its unpublished commits, new worktrees start from `origin/main`, and the owner's checkout is reset once (Juno).
+- [ ] Branch protection on `main` requires the CI verification check, admins included; an up-to-date branch is required only once one release cycle shows its reruns are fewer than the main-push runs they replace; release preparation refreshes the candidate only when its inputs change, and the release pull request reuses quality by content (Sena). Done when one release cycle shows no main push and no candidate refresh running the full suite for a tree that already passed.
+
 ## Related contracts
 
 - [Code convention](../../foundation/code-convention.md) and [repository script architecture](../../architecture/repository-scripts.md).

@@ -13,7 +13,7 @@ Read only relevant entrypoints and linked ADRs; do not load the entire ADR histo
 
 Before committing, follow [the repository commit convention](docs/foundation/commit-convention.md). Optional scopes must exactly match the workspace package name without `@lervo/`; omit scopes for repository-wide changes.
 
-For implementation changes, run `pnpm release:completion:check --base <task-base-revision>` before claiming completion. Add reviewed release intent for CLI or bundled-private behavior. Neither `pnpm check`, a current workstream, nor a successful terminal Stop independently proves release readiness.
+For implementation changes, run `pnpm release:completion:check --base <task-base-revision>` before claiming completion. Add reviewed release intent for CLI or bundled-private behavior. Never push with `--no-verify`. Until the hook ships, run `node scripts/quality/pre-push-check.mjs` before each push (ADR-0704). Neither `pnpm check`, a current workstream, nor a successful terminal Stop independently proves release readiness.
 
 Before opening or updating a pull request, read [the repository pull-request template](.github/PULL_REQUEST_TEMPLATE.md) and apply the existing [`writing_en-human` policy](packages/core/src/writing-contract.ts) to its title and body. Start the body at H2; GitHub renders the title separately, so never duplicate it with an H1. Preserve every section, replace guidance with exact evidence, and use `N/A: <reason>` where needed. Evaluate each checklist item directly: check it only after observing and recording supporting evidence; record blockers for unchecked items. Never submit prose-only summaries or pre-checked boilerplate.
 

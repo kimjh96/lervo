@@ -3,7 +3,9 @@
 // Lervo owns only a hook file it wrote, which says so on its second line. A hook of the user's at
 // that path stays byte for byte as it is: Lervo neither installs beside it nor moves or wraps it,
 // and the checkout relies on the provider hook (owner rule `rule_9e8793dd03de606e27251917`). A
-// `core.hooksPath` Lervo did not set, such as husky's, gets nothing either.
+// `core.hooksPath` Lervo did not set, such as husky's, gets nothing either. A repository keeps its own
+// check in the tracked `.lervo/hooks/<hook>`, which Lervo's hook runs once the gate lets the action
+// run, in a checkout that opted in (ADR-0704), so it needs no file of its own in the hooks directory.
 import { execFile } from "node:child_process";
 import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -21,18 +23,29 @@ export const KNOWLEDGE_GIT_HOOK_MARKER = "# lervo-managed: knowledge-gate";
 const GATE_SECONDS = 2;
 /** `lervo knowledge gate`'s status for a held action; see `GATE_HELD_EXIT`. */
 const HELD_STATUS = 3;
+/** Where a repository keeps its own hooks, relative to the worktree's top level; tracked content. */
+const REPOSITORY_GIT_HOOK_DIRECTORY = ".lervo/hooks";
+/**
+ * The checkout's opt-in to run them. Checking out a branch must not run its code, which is why Git
+ * never clones hooks, so the opt-in is Git config outside the tree, shared by every worktree.
+ */
+const REPOSITORY_GIT_HOOKS_CONFIG = "lervo.repositoryHooks";
 
 /**
  * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the
  * action; any other failure, a missing `lervo`, or the timeout lets it run and appends a line to the
- * failed-open marker, which the next Lervo call in the checkout records.
+ * failed-open marker, which the next Lervo call in the checkout records. Whenever the gate lets the
+ * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
+ * `.lervo/hooks/<hook>` runs next with Git's arguments and input, and its status decides. One that
+ * is there but cannot run refuses the action with the reason.
  */
 export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
   const action = hook === "pre-commit" ? "commit" : "push";
   return `#!/bin/sh
-${KNOWLEDGE_GIT_HOOK_MARKER} v1 (${hook}). Lervo replaces this file on upgrade.
+${KNOWLEDGE_GIT_HOOK_MARKER} v2 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
 # every other ${action} run. Without Lervo, or after ${GATE_SECONDS} seconds, it lets the ${action} run.
+# Where ${REPOSITORY_GIT_HOOKS_CONFIG} is true, ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook} then decides.
 action=${action}
 lervo_failed_open() {
   marker=$(git rev-parse --git-path lervo/failed-open 2>/dev/null) || return 0
@@ -40,9 +53,20 @@ lervo_failed_open() {
   printf '%s git_hook %s\\n' "$action" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$marker" 2>/dev/null
   return 0
 }
-command -v lervo >/dev/null 2>&1 || { lervo_failed_open; exit 0; }
+repository_hook() {
+  [ "$(git config --bool --get ${REPOSITORY_GIT_HOOKS_CONFIG} 2>/dev/null)" = true ] || exit 0
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+  own="$top/${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook}"
+  [ -e "$own" ] || exit 0
+  if [ ! -f "$own" ] || [ ! -x "$own" ]; then
+    echo "lervo: $own is not an executable file, so the ${action} is refused." >&2
+    exit 1
+  fi
+  exec "$own" "$@"
+}
+command -v lervo >/dev/null 2>&1 || { lervo_failed_open; repository_hook "$@"; }
 # The gate writes to a file, not to Git's output, so nothing it leaves running keeps Git waiting.
-output=$(mktemp "\${TMPDIR:-/tmp}/lervo-gate.XXXXXX") || { lervo_failed_open; exit 0; }
+output=$(mktemp "\${TMPDIR:-/tmp}/lervo-gate.XXXXXX") || { lervo_failed_open; repository_hook "$@"; }
 lervo knowledge gate --action "$action" </dev/null >"$output" 2>&1 &
 gate=$!
 ( sleep ${GATE_SECONDS}; kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
@@ -56,9 +80,8 @@ if [ "$status" -eq ${HELD_STATUS} ]; then
   exit 1
 fi
 rm -f "$output"
-[ "$status" -eq 0 ] && exit 0
-lervo_failed_open
-exit 0
+[ "$status" -eq 0 ] || lervo_failed_open
+repository_hook "$@"
 `;
 }
 
