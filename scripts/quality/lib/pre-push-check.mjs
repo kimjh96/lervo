@@ -24,7 +24,11 @@ async function pushedBranches(git, input) {
   return [{ localRef: name, localSha: head, remoteRef: name, remoteSha: "" }];
 }
 
-/** Checks every pushed branch; returns the outcome and what the ledger keeps. */
+/**
+ * Checks every pushed branch. Returns the outcome; a refusal or failure has a `code` the record
+ * keeps and a `message` that is only shown. `baseFetched` is false when the base was compared with
+ * the last fetched default branch.
+ */
 export async function checkPush({ repositoryRoot, remote, input, report }) {
   const git = gitPort(repositoryRoot);
   const refs = await pushedBranches(git, input);
@@ -35,24 +39,31 @@ export async function checkPush({ repositoryRoot, remote, input, report }) {
   try {
     await access(resolve(repositoryRoot, "node_modules/.bin/eslint"));
   } catch {
-    return { outcome: "refused", reason: "Dependencies are not installed; run `pnpm install`." };
+    return {
+      outcome: "refused",
+      code: "dependencies_missing",
+      message: "Dependencies are not installed; run `pnpm install`.",
+    };
   }
   const defaultBranch = await refreshDefaultBranch(git, remote);
   if (!defaultBranch.fetched)
     report(
       `pre-push: could not fetch ${defaultBranch.remote}'s ${defaultBranch.branch}; comparing with the last one fetched.\n`,
     );
+  const baseFetched = defaultBranch.fetched;
   const recorded = [];
   const checks = [];
   for (const ref of branches) {
     const mismatch = await worktreeMismatch(git, ref);
-    if (mismatch !== null) return { outcome: "refused", reason: mismatch, refs: recorded };
+    if (mismatch !== null) return { outcome: "refused", ...mismatch, refs: recorded, baseFetched };
     const base = await pushBase(git, ref, defaultBranch);
     if (base === null)
       return {
         outcome: "refused",
-        reason: `${ref.localRef} shares no history with ${defaultBranch.tracking}.`,
+        code: "no_shared_history",
+        message: `${ref.localRef} shares no history with ${defaultBranch.tracking}.`,
         refs: recorded,
+        baseFetched,
       };
     recorded.push({ remoteRef: ref.remoteRef, localSha: ref.localSha, base });
     const paths = await changedPaths(git, base, ref.localSha);
@@ -76,8 +87,11 @@ export async function checkPush({ repositoryRoot, remote, input, report }) {
   const failed = checks.filter((result) => result.outcome === "failed").map((result) => result.id);
   return {
     outcome: failed.length === 0 ? "passed" : "failed",
-    reason: failed.length === 0 ? undefined : `Failed: ${failed.join(", ")}.`,
+    ...(failed.length === 0
+      ? {}
+      : { code: "checks_failed", message: `Failed: ${failed.join(", ")}.` }),
     refs: recorded,
+    baseFetched,
     checks,
   };
 }

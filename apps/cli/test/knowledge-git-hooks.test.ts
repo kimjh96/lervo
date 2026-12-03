@@ -193,9 +193,14 @@ describe("Lervo's pre-commit hook under a real commit", () => {
 
 describe("the repository's own hook after Lervo's gate", () => {
   /** A checkout with Lervo's hooks, a stand-in `lervo` that runs `gate`, and the repository hooks given. */
-  async function withRepositoryHooks(gate: string | null, hooks: Record<string, string>) {
+  async function withRepositoryHooks(
+    gate: string | null,
+    hooks: Record<string, string>,
+    optedIn: boolean = true,
+  ) {
     const root = await checkout();
     await applyKnowledgeGitHooks(await inspectKnowledgeGitHooks(root));
+    if (optedIn) await execute("git", ["-C", root, "config", "lervo.repositoryHooks", "true"]);
     for (const [name, body] of Object.entries(hooks)) {
       await mkdir(resolve(root, ".lervo/hooks"), { recursive: true });
       await writeFile(resolve(root, ".lervo/hooks", name), body, { mode: 0o755 });
@@ -233,6 +238,15 @@ describe("the repository's own hook after Lervo's gate", () => {
       expect((await passing.commit()).ran, String(gate)).toBe(true);
     }
   }, 30_000);
+
+  it("never runs the branch's hook in a checkout that did not opt in", async () => {
+    const { commit } = await withRepositoryHooks(
+      "exit 0",
+      { "pre-commit": "#!/bin/sh\necho 'repository check failed' >&2\nexit 1\n" },
+      false,
+    );
+    expect(await commit()).toEqual({ ran: true, stderr: "" });
+  });
 
   it("never runs the repository hook when the gate holds the action", async () => {
     const { root, commit } = await withRepositoryHooks("echo 'Held' >&2; exit 3", {

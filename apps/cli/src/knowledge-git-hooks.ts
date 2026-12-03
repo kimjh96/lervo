@@ -5,7 +5,7 @@
 // and the checkout relies on the provider hook (owner rule `rule_9e8793dd03de606e27251917`). A
 // `core.hooksPath` Lervo did not set, such as husky's, gets nothing either. A repository keeps its own
 // check in the tracked `.lervo/hooks/<hook>`, which Lervo's hook runs once the gate lets the action
-// run (ADR-0704), so the repository needs no file of its own in the hooks directory.
+// run, in a checkout that opted in (ADR-0704), so it needs no file of its own in the hooks directory.
 import { execFile } from "node:child_process";
 import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -25,13 +25,19 @@ const GATE_SECONDS = 2;
 const HELD_STATUS = 3;
 /** Where a repository keeps its own hooks, relative to the worktree's top level; tracked content. */
 const REPOSITORY_GIT_HOOK_DIRECTORY = ".lervo/hooks";
+/**
+ * The checkout's opt-in to run them. Checking out a branch must not run its code, which is why Git
+ * never clones hooks, so the opt-in is Git config outside the tree, shared by every worktree.
+ */
+const REPOSITORY_GIT_HOOKS_CONFIG = "lervo.repositoryHooks";
 
 /**
  * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the
  * action; any other failure, a missing `lervo`, or the timeout lets it run and appends a line to the
  * failed-open marker, which the next Lervo call in the checkout records. Whenever the gate lets the
- * action run, the repository's own `.lervo/hooks/<hook>` runs next with Git's arguments and input,
- * and its status decides. One that is there but cannot run refuses the action with the reason.
+ * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
+ * `.lervo/hooks/<hook>` runs next with Git's arguments and input, and its status decides. One that
+ * is there but cannot run refuses the action with the reason.
  */
 export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
   const action = hook === "pre-commit" ? "commit" : "push";
@@ -39,7 +45,7 @@ export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
 ${KNOWLEDGE_GIT_HOOK_MARKER} v2 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
 # every other ${action} run. Without Lervo, or after ${GATE_SECONDS} seconds, it lets the ${action} run.
-# Then the repository's own ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook}, when there is one, decides.
+# Where ${REPOSITORY_GIT_HOOKS_CONFIG} is true, ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook} then decides.
 action=${action}
 lervo_failed_open() {
   marker=$(git rev-parse --git-path lervo/failed-open 2>/dev/null) || return 0
@@ -48,6 +54,7 @@ lervo_failed_open() {
   return 0
 }
 repository_hook() {
+  [ "$(git config --bool --get ${REPOSITORY_GIT_HOOKS_CONFIG} 2>/dev/null)" = true ] || exit 0
   top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
   own="$top/${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook}"
   [ -e "$own" ] || exit 0

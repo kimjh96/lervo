@@ -83,7 +83,7 @@ describe("the pre-push check as Git runs it", () => {
     assert.match(result.stderr, /run `pnpm install`/u);
     const [entry] = await ledger(clone);
     assert.equal(entry.outcome, "refused");
-    assert.match(entry.reason, /pnpm install/u);
+    assert.equal(entry.code, "dependencies_missing");
   });
 
   it("refuses when the worktree differs from the pushed commit", async () => {
@@ -95,6 +95,9 @@ describe("the pre-push check as Git runs it", () => {
     assert.match(result.stderr, /worktree differs from the pushed commit/u);
     assert.match(result.stderr, / M a\.txt/u);
     assert.match(result.stderr, /\?\? loose\.txt/u);
+    const [entry] = await ledger(clone);
+    assert.deepEqual([entry.code, entry.count, entry.baseFetched], ["worktree_differs", 2, true]);
+    assert.doesNotMatch(JSON.stringify(entry), /loose\.txt/u);
   });
 
   it("refuses a pushed branch that is not the checked-out commit", async () => {

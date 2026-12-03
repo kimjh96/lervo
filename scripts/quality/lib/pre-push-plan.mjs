@@ -13,9 +13,11 @@ const LINT_INPUTS = new Set([
   "pnpm-lock.yaml",
   "eslint.config.js",
   "eslint-suppressions.json",
-  "tsconfig.json",
-  "tsconfig.base.json",
 ]);
+/** ESLint's own rule modules and every TypeScript project its typed rules read. */
+const LINT_INPUT_PATTERN =
+  /(?:^scripts\/quality\/lib\/eslint-[^/]*\.mjs$|(?:^|\/)tsconfig[^/]*\.json$)/u;
+const isLintInput = (path) => LINT_INPUTS.has(path) || LINT_INPUT_PATTERN.test(path);
 
 const LINTED = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
 const ESLINT_CACHE = ["--cache", "--cache-location", "node_modules/.cache/lervo/eslint"];
@@ -47,7 +49,7 @@ export function isBranchPush(ref) {
  * with an id. `existing` says whether a changed path is still a file in the worktree.
  */
 export function planPrePushChecks({ base, head, changedPaths, existing }) {
-  const whole = changedPaths.some((path) => LINT_INPUTS.has(path));
+  const whole = changedPaths.some(isLintInput);
   const linted = changedPaths.filter((path) => LINTED.test(path) && existing(path));
   const onlyMarkdown =
     changedPaths.length > 0 && changedPaths.every((path) => path.endsWith(".md"));

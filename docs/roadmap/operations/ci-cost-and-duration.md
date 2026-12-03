@@ -235,10 +235,10 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 [ADR-0704](../../decisions/operations/services/continuous-integration/0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) moves the fast job's checks onto the host before a push, makes GitHub `main` the only integration point, and runs the full suite once per tree. Its steps and owners:
 
-- [ ] Lervo's hook v2 runs the repository's `.lervo/hooks/pre-push`, and lervo's pre-push check passes its tests (Sena). Done when the pull request merges and a CLI release carrying hook v2 reaches the host.
+- [ ] Lervo's hook v2 runs the repository's `.lervo/hooks/pre-push` where `lervo.repositoryHooks` is set, and lervo's pre-push check passes its tests (Sena). Done when the pull request merges, the next batched CLI release carries hook v2 to the host, `lervo.repositoryHooks` is set there, and the interim AGENTS.md clause is gone.
 - [ ] The provider hook denies `git push --no-verify` from an agent's session and records it (Noel).
 - [ ] Lervo's effects build on `origin/main`, and new worktrees stop replaying local Lervo commits (Juno).
-- [ ] Code quality takes `merge_group` through GitHub's merge queue, release preparation refreshes the candidate only when its inputs change, and the release pull request reuses quality by content (Sena). Done when one release cycle shows no main push and no candidate refresh running the full suite for a tree that already passed.
+- [ ] Branch protection on `main` requires the CI verification check on an up-to-date branch, release preparation refreshes the candidate only when its inputs change, and the release pull request reuses quality by content (Sena). Done when one release cycle shows no main push and no candidate refresh running the full suite for a tree that already passed.
 
 ## Related contracts
 

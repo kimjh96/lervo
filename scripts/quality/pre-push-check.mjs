@@ -25,7 +25,8 @@ const result = await checkPush({
   report,
 }).catch((error) => ({
   outcome: "refused",
-  reason: error instanceof Error ? error.message : String(error),
+  code: "unexpected_error",
+  message: error instanceof Error ? error.message : String(error),
 }));
 const durationMs = Math.round(performance.now() - started);
 const ledger = await gitPort(repositoryRoot).tryRun([
@@ -41,11 +42,14 @@ if (ledger !== null)
     durationMs,
     refs: result.refs ?? [],
     checks: result.checks ?? [],
-    ...(result.reason === undefined ? {} : { reason: result.reason }),
+    ...(result.baseFetched === undefined ? {} : { baseFetched: result.baseFetched }),
+    // The record keeps codes and counts, never the shown message, which can name paths or quote Git.
+    ...(result.code === undefined ? {} : { code: result.code }),
+    ...(result.count === undefined ? {} : { count: result.count }),
   }).catch((error) => report(`pre-push: could not record this run: ${error.message}\n`));
 if (result.outcome === "passed")
   report(`pre-push: passed in ${(durationMs / 1000).toFixed(1)}s.\n`);
 else {
-  report(`pre-push: the push is refused. ${result.reason}\n`);
+  report(`pre-push: the push is refused. ${result.message}\n`);
   process.exitCode = 1;
 }

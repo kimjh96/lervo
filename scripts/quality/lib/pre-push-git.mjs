@@ -63,17 +63,25 @@ export async function changedPaths(git, base, head) {
 
 /**
  * Why the worktree cannot stand for the pushed commit, or null when it can: the checks read the
- * worktree's files, so they must be exactly the commit's.
+ * worktree's files, so they must be exactly the commit's. The code and count are what the record
+ * keeps; the message, which names paths, is only shown.
  */
 export async function worktreeMismatch(git, ref) {
   const pushed = await git.tryRun(["rev-parse", "--verify", "--quiet", `${ref.localSha}^{tree}`]);
   const checkedOut = await git.tryRun(["rev-parse", "--verify", "--quiet", "HEAD^{tree}"]);
   if (pushed === null || pushed !== checkedOut)
-    return `${ref.localRef} is not the checked-out commit. Check it out and push again, so the check reads its files.`;
+    return {
+      code: "not_checked_out",
+      message: `${ref.localRef} is not the checked-out commit. Check it out and push again, so the check reads its files.`,
+    };
   const status = await git.run(["status", "--porcelain", "--untracked-files=normal"]);
   const changed = status.split("\n").filter(Boolean);
   if (changed.length === 0) return null;
   const shown = changed.slice(0, 10).map((line) => `  ${line}`);
   if (changed.length > shown.length) shown.push(`  ... and ${changed.length - shown.length} more`);
-  return `The worktree differs from the pushed commit, so the check could not read it. Commit, remove, or ignore these first:\n${shown.join("\n")}`;
+  return {
+    code: "worktree_differs",
+    count: changed.length,
+    message: `The worktree differs from the pushed commit, so the check could not read it. Commit, remove, or ignore these first:\n${shown.join("\n")}`,
+  };
 }

@@ -61,7 +61,14 @@ describe("the checks planned for a pushed branch", () => {
   });
 
   it("lints the whole repository when the lint inputs change", () => {
-    for (const path of ["eslint.config.js", "eslint-suppressions.json", "package.json"])
+    for (const path of [
+      "eslint.config.js",
+      "eslint-suppressions.json",
+      "package.json",
+      "scripts/quality/lib/eslint-error-cause-rule.mjs",
+      "packages/core/tsconfig.json",
+      "tsconfig.base.json",
+    ])
       assert.deepEqual(command(plan([path]), "eslint").slice(3, 4), ["."], path);
   });
 
