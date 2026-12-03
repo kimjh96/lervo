@@ -20,6 +20,32 @@
 
 <!-- List exact commands and results. Do not claim unobserved checks. -->
 
+## ADE review
+
+<!--
+Required when the pull request changes a file under apps/ade/src or apps/ade/catalog other than a
+test. Otherwise, replace the items with "N/A: <reason>". Answer each item as
+docs/specifications/execution/product-surfaces/ade-review-checklist.md says: check it and write what
+you observed after "Evidence:", or leave it unchecked and write "N/A: <reason>" instead, or
+"Blocked: <reason>, <what you checked instead>, <the plan item that holds the check>". The ADE
+review workflow fails when an item is unanswered.
+-->
+
+- [ ] A1 Real window (craft 17). Evidence:
+- [ ] A2 Frames (craft 14, 17; motion 11, 13). Evidence:
+- [ ] A3 Motion rows (craft 13, 16; motion 6–8, 10–12, "Pattern catalog"). Evidence:
+- [ ] A4 Floating surfaces (craft 1, 3, 14; motion 13, "Overlays"; design system "Elevation and material"). Evidence:
+- [ ] A5 System settings (craft 4; motion 9; design system "Accessibility"). Evidence:
+- [ ] A6 Surfaces and controls (craft 2, 5, 6; design system "Typography", "Shape"). Evidence:
+- [ ] A7 Tokens (craft 19; design system "Rules for values"). Evidence:
+- [ ] A8 Layout (craft 23–29; design system "Accessibility"). Evidence:
+- [ ] A9 Placement (craft 10–12, 15). Evidence:
+- [ ] A10 Status and color (craft 20, 21; design system "Color"; patterns "Status"). Evidence:
+- [ ] A11 Copy (craft 7–9; design system "Typography", "Codes, then words"). Evidence:
+- [ ] A12 Keyboard and focus (craft 10; design system "Shape", "Accessibility"; motion "Overlays"). Evidence:
+- [ ] A13 Checks (craft 19; design system "Governance"; motion "Verification"). Evidence:
+- [ ] A14 Specification and owner (motion 10; design system "Governance"). Evidence:
+
 ## Knowledge and documentation
 
 <!-- Identify canonical docs, roadmap criteria, migration, lint, and workstream updates, or explain N/A. -->

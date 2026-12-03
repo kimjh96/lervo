@@ -270,7 +270,7 @@ Each component is specified by its purpose, when to use and not to use it, anato
 ## Accessibility
 
 - WCAG 2.2 AA: contrast of 4.5:1 for text and 3:1 for graphics and focus indicators.
-- Every control is reachable and operable by keyboard, and focus is always visible.
+- Every control is reachable and operable by keyboard, and focus is always visible. An overlay takes focus as it opens and, as it closes, gives it back to the control that opened it.
 - Targets are at least 24 × 24 px.
 - Roles, names, and live regions describe the interface to screen readers.
 - Reduced motion, reduced transparency, increased contrast, and text scaling are honored. `⌘+` and `⌘−` zoom the window, and every layout holds at 200% of the smallest window.
@@ -303,5 +303,6 @@ Design system step 4 checked the start screen, a conversation, and the catalog i
 - A new token, component, variant, or pattern starts with its usage in this specification and joins the catalog with a demo before it ships.
 - Breaking a token's or component's contract follows a deprecation: the old name stays until no consumer reads it.
 - The design system's checks run with `pnpm ade:check`: generated outputs, the motion check, the literal-value check, and the catalog's coverage.
+- A pull request that changes the interface answers the [ADE review checklist](ade-review-checklist.md).
 - A pull request that changes `src/ui/`, the tokens, or a screen's layout reruns the accessibility pass and compares the catalog with `main` in headless WebKit, and records both results. This comparison catches regressions between builds; it does not replace the real-window check and review checklist of the [craft rules](ade-craft.md) (rule 17). The accessibility pass is axe-core, rendered contrast on the opaque material in both modes, a keyboard walk, and the smallest window at 200% zoom. CI takes these checks when one of them misses a regression that reaches `main` ([ADR-0616](../../../decisions/execution/applications/0616-keep-the-design-system-in-the-ade-until-the-site-reads-it.md)).
 - **Packaging.** The design system stays in `apps/ade` until the site's first page needs it. That pull request moves the token file and its generators into `@lervo/design-tokens` with an output the site reads. Components move only if the site renders them (ADR-0616).

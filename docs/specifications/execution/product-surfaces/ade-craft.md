@@ -64,12 +64,4 @@ On 2026-12-04 two independent audits of the whole ADE found that these rules, th
 
 ## Review checklist
 
-A pull request that changes the interface under `apps/ade/src` (views, shared components, stylesheets, tokens, or the message catalog) records the following in its body. A change to the core alone records none of it.
-
-- **Evidence.** Real-window captures before and after, light and dark, of every state it changes (rule 17); a frame-by-frame reading of each element that comes or goes; a capture under `prefers-reduced-motion: reduce`; and one under `prefers-reduced-transparency: reduce` if it changes a glass surface. If the real window could not be captured, the reason, the WebKit renders, and the open plan item that holds the real-window check. Every capture holds the ADE's window alone (`screencapture -l <window ID>`), never the whole screen or another app's window. A capture that enters the repository holds only the ADE window's content, with no secret or private conversation text.
-- **Layout.** Row height with and without signs (rule 23), the signs' spacing (rule 24), rings whole at rest, while folding, and folded (rule 25), the participants chip (rule 26), a bubble's content (rule 27), and attachments in both card layouts (rule 28). The sidebar at its narrowest (`layout.sidebarMinWidth`), captured in the real window with a working row and a participants chip in view, and the window at 200% zoom keep marks, rings, and controls whole, and text 40% longer still fits.
-- **Motion.** Each element the change shows only sometimes, with the catalog row of [ADE motion](ade-motion.md) that governs it; durations and easing from the tokens; space that opens and closes; nothing that stays on screen moves; data that arrives after the first frame fades in; glass that rises from 0.98 instead of fading.
-- **Status and copy.** Status as the [Status pattern](ade-design-patterns.md) says and never twice; text from the message catalog, in sentence case except menu items and window titles (rule 9), without a trailing ellipsis; a failure with its code and next step.
-- **Checks.** The `pnpm ade:check` result and the accessibility pass the [design system](ade-design-system.md) "Governance" section names.
-- **Specification.** A new pattern or exception adds its row to the specification in the same pull request.
-- **Owner reports.** For a defect the owner reported, the capture of that exact case.
+A pull request that changes the ADE's interface answers the [ADE review checklist](ade-review-checklist.md) in its body, item by item, with evidence, and its review and the "ADE review" workflow check the answers. The checklist cites these rules item by item; a change to a rule here changes its item there in the same pull request.
