@@ -2,8 +2,8 @@
 // documents"): what an agent does with a proposal the commit gate or `Stop` offered. `apply` writes
 // the three-way merge into the working tree for the agent to commit as its own separate commit, and
 // keeps the frozen list true in the same change; `decline` records the reason.
-import { readFile, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
@@ -134,7 +134,11 @@ async function apply(input: ProposalCommandInput, id: string | undefined, now: D
     );
   const target = resolve(input.executionRoot, proposal.path);
   if (merge.bytes === null) await rm(target, { force: true });
-  else await writeFile(target, merge.bytes);
+  else {
+    // A layout move proposes a document at a path whose folder may not exist yet.
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, merge.bytes);
+  }
   // The same change keeps the frozen list true: the new bytes' hash, or the line gone.
   const ignorePath = resolve(input.executionRoot, ".prettierignore");
   const ignore = await readFile(ignorePath, "utf8").catch(() => null);
