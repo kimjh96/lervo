@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_82c41b043e53478ba6ecd387"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Back a turn's @Name only when a work change of that turn reached that agent, and judge the names of a turn that ends while its command still runs as its words go out, so naming the requester above one's work shows as not sent."

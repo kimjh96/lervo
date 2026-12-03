@@ -1,11 +1,11 @@
 import {
   partyKey,
   sameParty,
-  waitingFor,
   type WorkAgent,
   type WorkLedger,
   type WorkRecord,
 } from "./work-record.js";
+import { waitingFor } from "./work-record-links.js";
 import { openReviews } from "./work-record-shown.js";
 import { holdInForce, pendingWorkCalls } from "./work-record-calls.js";
 

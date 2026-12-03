@@ -1,4 +1,5 @@
-import { partyGone, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { partyGone } from "./work-record-links.js";
 import { openReviews } from "./work-record-shown.js";
 
 /**
