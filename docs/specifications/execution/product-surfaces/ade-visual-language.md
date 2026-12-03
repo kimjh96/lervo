@@ -116,20 +116,26 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 
 ## Sizes, states, and focus
 
-| Token                                         | Value           | Use                                                                                           |
-| --------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------- |
-| `size.control.sm` / `md` / `lg`               | 24 / 28 / 34 px | Segments, chips, and icon buttons in input cards                                              |
-| `size.dot.default` / `attention`              | 6 / 7 px        | The working line's dot; the needs-you dot                                                     |
-| `size.ring.width` / `gap`                     | 1.5 / 3 px      | The status ring around an agent's mark, and how far it sits outside the mark                  |
-| `size.icon.sm` / `md` / `lg`                  | 12 / 14 / 16 px | Icons beside captions, in rows, and in buttons                                                |
-| `size.logo.launch`                            | 96 px           | The mark in the launch view, two pixels per grid unit, so its edges stay sharp at every scale |
-| `size.logo.welcome`                           | 72 px           | The mark above the first run's welcome, one and a half pixels per grid unit                   |
-| `opacity.disabled`                            | 0.45            | A control that cannot act now                                                                 |
-| `focus.ring.width` / `offset` / `inset`       | 2 / 2 / −2 px   | Focus rings outside a control, or inside a row or segment                                     |
-| `border.width.strong`                         | 2 px            | The question bar                                                                              |
-| `font.weight.regular` / `medium` / `semibold` | 400 / 500 / 600 | The only weights                                                                              |
-| `layout.startMaxWidth`                        | 640 px          | The start screen column                                                                       |
-| `layout.bubbleMaxWidth`                       | 80%             | The user's message bubbles                                                                    |
+| Token                                         | Value           | Use                                                                                                             |
+| --------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------- |
+| `size.control.sm` / `md` / `lg`               | 24 / 28 / 34 px | Segments, chips, and icon buttons in input cards                                                                |
+| `size.dot.default` / `attention`              | 6 / 7 px        | The working line's dot; the needs-you dot                                                                       |
+| `size.ring.width` / `gap`                     | 1.5 / 3 px      | The status ring around an agent's mark, and how far it sits outside the mark                                    |
+| `size.icon.sm` / `md` / `lg`                  | 12 / 14 / 16 px | Icons beside captions, in rows, and in buttons                                                                  |
+| `size.logo.launch`                            | 96 px           | The mark in the launch view, two pixels per grid unit, so its edges stay sharp at every scale                   |
+| `size.logo.welcome`                           | 72 px           | The mark above the first run's welcome, one and a half pixels per grid unit                                     |
+| `opacity.disabled`                            | 0.45            | A control that cannot act now                                                                                   |
+| `opacity.tint.mention` / `mentionActive`      | 0.14 / 0.24     | A mention's fill, the accent or the failure color for one not sent, at rest and under the pointer or while open |
+| `opacity.tint.dropping`                       | 0.05            | The accent over an input card while files are dragged over it                                                   |
+| `opacity.tint.selection`                      | 0.30            | The accent behind selected text in a field that draws its own text                                              |
+| `opacity.tint.shimmer`                        | 0.10            | The primary text color in the band that sweeps a preparing image                                                |
+| `filter.imageHover`                           | 1.08            | How much brighter an image in a message shows under the pointer                                                 |
+| `layout.overlayMaxHeight`                     | 50vh            | The most a list opened over the conversation takes of the window's height before it scrolls                     |
+| `focus.ring.width` / `offset` / `inset`       | 2 / 2 / −2 px   | Focus rings outside a control, or inside a row or segment                                                       |
+| `border.width.strong`                         | 2 px            | The question bar                                                                                                |
+| `font.weight.regular` / `medium` / `semibold` | 400 / 500 / 600 | The only weights                                                                                                |
+| `layout.startMaxWidth`                        | 640 px          | The start screen column                                                                                         |
+| `layout.bubbleMaxWidth`                       | 80%             | The user's message bubbles                                                                                      |
 
 The palette (`palette.*`) holds the solid colors that the semantic color tokens alias. It is a primitive tier: components never read it, and the stylesheet does not expose it.
 

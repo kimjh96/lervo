@@ -1,0 +1,26 @@
+/* A path in one line: the folders shrink first and end in an ellipsis; the last part shrinks only
+   once they are gone, so the cut falls in the middle of the path. */
+.path {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.head,
+.tail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The folders take all the shrinking; the file's own name never shrinks, and truncates at its end
+   only when it alone is wider than the place. */
+.head {
+  flex: 0 1 auto;
+}
+
+.tail {
+  flex: none;
+  max-width: 100%;
+}

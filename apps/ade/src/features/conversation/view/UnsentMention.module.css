@@ -6,14 +6,22 @@
   border-radius: var(--radius-sm);
   color: var(--color-status-failed);
   font-weight: var(--font-weight-medium);
-  background: color-mix(in srgb, var(--color-status-failed) 10%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-status-failed) calc(var(--opacity-tint-mention) * 100%),
+    transparent
+  );
   box-decoration-break: clone;
   cursor: pointer;
 }
 
 .unsent:hover,
 .unsent[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--color-status-failed) 15%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-status-failed) calc(var(--opacity-tint-mention-active) * 100%),
+    transparent
+  );
 }
 
 .unsent:focus-visible {

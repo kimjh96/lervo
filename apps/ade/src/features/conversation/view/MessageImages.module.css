@@ -40,7 +40,7 @@
 }
 
 .open:hover .image {
-  filter: brightness(1.08);
+  filter: brightness(var(--filter-image-hover));
 }
 
 /* An image the session host does not keep: a quiet tile with its size, in the same place. */
