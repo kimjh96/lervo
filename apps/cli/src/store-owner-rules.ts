@@ -5,11 +5,12 @@ import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import type { StoreOwnerRule, StoreOwnerRules } from "@lervo/repository-context";
 import { storeOwnerRulePath } from "@lervo/context";
 import {
-  loadRepositoryKnowledgeAuthority,
   type GeneratedDurableInstruction,
   type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 import { readDeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
+
+import { hostKnowledgeAuthority } from "./knowledge-host-authority.js";
 
 /** The store could not say which rules apply; a report shows it as unavailable, never as none. */
 export class StoreOwnerRulesUnavailable extends Error {
@@ -19,20 +20,26 @@ export class StoreOwnerRulesUnavailable extends Error {
   }
 }
 
-/** Whether the repository's policy hands its knowledge to the store; the folder holds none then. */
+/** Whether the store holds the repository's rules on this host; the folder holds none then. */
 export async function ruleFolderRetired(repositoryRoot: string): Promise<boolean> {
-  return (await loadRepositoryKnowledgeAuthority(repositoryRoot).catch(() => null)) === "store";
+  const held = await hostKnowledgeAuthority(repositoryRoot).catch(() => null);
+  return held?.authority === "store";
 }
 
 /**
- * The active rules the store delivers, or null while the repository holds them. The policy is read
- * first, so a repository that keeps its rules never opens a store.
+ * The active rules the store delivers, or null while the repository holds them. The store's own
+ * record decides, not a checkout's policy that may predate the move (pli_0cde14f6); a host that
+ * never created the store reads the policy, and a store it names but never held says so.
  */
 async function activeStoreRules(
   repositoryRoot: string,
   executionRoot: string,
 ): Promise<KnowledgeRuleProfile[] | null> {
-  if (!(await ruleFolderRetired(repositoryRoot))) return null;
+  const held = await hostKnowledgeAuthority(repositoryRoot).catch(() => {
+    throw new StoreOwnerRulesUnavailable("store_unreadable");
+  });
+  if (held.authority === "repository") return null;
+  if (!held.storeCreated) throw new StoreOwnerRulesUnavailable("store_empty");
   const storage = await openReadOnlyKnowledgeStoreStorage(repositoryRoot).catch(() => {
     throw new StoreOwnerRulesUnavailable("store_unreadable");
   });

@@ -10,10 +10,10 @@ import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   knowledgeRuleProfileItemId,
   knowledgeRuleTitle,
-  loadRepositoryKnowledgeAuthority,
 } from "@lervo/repository-knowledge";
 import { readKnowledgeContent } from "@lervo/repository-knowledge-runtime";
 
+import { hostKnowledgeAuthority } from "./knowledge-host-authority.js";
 import type { LearnedNoticeEntry, LearnedStoreUnread } from "./learned-notice-state.js";
 
 const PUBLISHED = "knowledge.version.published";
@@ -227,7 +227,8 @@ export async function readLearnedStoreRules(input: {
 }): Promise<LearnedStoreRules> {
   let authority: "repository" | "store";
   try {
-    authority = await loadRepositoryKnowledgeAuthority(input.root);
+    // The store's own record decides; a checkout behind its base may keep an old policy.
+    ({ authority } = await hostKnowledgeAuthority(input.root));
   } catch {
     return { status: "unread", reason: "policy_unreadable" };
   }

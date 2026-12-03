@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3abff265ec82566b120f5cec"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Decide whether the Lervo store holds a repository's owner rules from the store's own record, so a checkout behind main never lists its old rule files."
