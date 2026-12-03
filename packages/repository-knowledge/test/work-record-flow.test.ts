@@ -106,6 +106,49 @@ describe("the way the team reviews, from start to end (ADR-0700)", () => {
     expect(room.assign(juno, yuna, next)).toMatchObject({ code: "work_upward", itemId: next });
   });
 
+  it("lets the requester take a result with done, as the end of its turn would", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    expect(room.done(haru, work, X).ok).toBe(true);
+    // Only the requester holding it takes it; nobody else's done reaches it.
+    expect(room.done(juno, work, null, null, root)).toMatchObject({ code: "work_not_yours" });
+    expect(room.done(yuna, work, null, null, root).ok).toBe(true);
+    expect(room.record(work).state).toBe("done");
+  });
+
+  it("never reads a requester's done with a verdict or commit as taking the result", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    expect(room.done(haru, work, X).ok).toBe(true);
+    // Meant as a rejection: refused, so the result is not taken by mistake.
+    expect(room.done(yuna, work, null, "problem", root)).toMatchObject({
+      code: "work_take_has_no_verdict",
+    });
+    expect(room.done(yuna, work, null, "approve", root)).toMatchObject({
+      code: "work_take_has_no_verdict",
+    });
+    expect(room.done(yuna, work, Y, null, root)).toMatchObject({
+      code: "work_take_has_no_verdict",
+    });
+    expect(room.record(work).state).toBe("open");
+  });
+
+  it("takes no result with done while a review of it has not approved its commit", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    const review = room.review(yuna, orin, root, work);
+    room.done(orin, review, X, "problem");
+    room.done(haru, work, Y);
+    expect(room.done(yuna, work, null, null, root)).toMatchObject({
+      code: "work_not_approved",
+      involves: [review],
+    });
+    expect(room.record(work).state).toBe("open");
+  });
+
   it("still gives out nothing under work its requester dropped", () => {
     const room = new Room();
     const root = room.owner(yuna);
