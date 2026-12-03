@@ -7,7 +7,11 @@ import {
 import { discoverConvergenceBaseline } from "./baseline.js";
 import { readConvergenceOwnerFence } from "./convergence-owner-fence.js";
 import { inspectKnowledgeResidentHealth } from "./resident-health.js";
-import { convergenceRecoveryStatus } from "./recovery-status.js";
+import { materializationTransactionState } from "./materialization-transaction.js";
+import {
+  convergenceMaterializationBusyStatus,
+  convergenceRecoveryStatus,
+} from "./recovery-status.js";
 import { withNormalizationScopeGap } from "./normalization-scope-gap.js";
 import { withParkedSourcesStatus } from "./convergence-parking.js";
 import { withVerificationChangesStatus } from "./verification-source-changes.js";
@@ -31,7 +35,16 @@ export async function inspectConvergenceDebt(
     });
   } catch (error) {
     if ((error as { code?: string }).code !== "knowledge_recovery_required") throw error;
-    return { status: convergenceRecoveryStatus(storage), baselineCurrent: false };
+    // Only a journal whose owner is gone needs recovery. One whose owner still runs, or one that
+    // settled since the check above, is a write in progress, not an interrupted one (#836).
+    const interrupted =
+      (await materializationTransactionState(storage.paths.repositoryRoot)) === "recovery_required";
+    return {
+      status: interrupted
+        ? convergenceRecoveryStatus(storage)
+        : convergenceMaterializationBusyStatus(storage),
+      baselineCurrent: false,
+    };
   }
   const baseline = await discoverConvergenceBaseline(
     storage.paths.repositoryRoot,
