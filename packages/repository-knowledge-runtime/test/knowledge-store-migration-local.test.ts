@@ -184,6 +184,42 @@ describe("a knowledge store migration from the checkout's own main (pli_b0304b57
     ).toMatchObject({ source: "publication_pull_request", pullRequest: 2 });
   });
 
+  it("blocks a pull request that edits a rule the local main retired, rather than revive it", async () => {
+    const setup = await fixture();
+    const { checkout, forge, context } = setup;
+    const kept = `rule_${"d".repeat(24)}`;
+    const keptPath = `docs/instructions/generated/${kept}.md`;
+    // Both mains hold the rule; the pull request edits it, and the owner retires it locally.
+    await write(checkout, keptPath, ruleText.replaceAll(ruleId, kept));
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: a rule both mains hold");
+    git(checkout, "push", "--quiet", "origin", "main");
+    git(checkout, "checkout", "--quiet", "-b", "lervo/knowledge-outputs");
+    await write(checkout, keptPath, ruleText.replaceAll(ruleId, kept).replace("two", "three"));
+    git(checkout, "commit", "--quiet", "-am", "docs: edit the rule");
+    const head = git(checkout, "rev-parse", "HEAD").trim();
+    git(checkout, "push", "--quiet", "origin", "lervo/knowledge-outputs");
+    forge.pulls.push({
+      number: 3,
+      state: "open",
+      headRevision: head,
+      mergeCommit: null,
+      url: "https://example.test/pull/3",
+      head: "lervo/knowledge-outputs",
+      base: "main",
+    });
+    git(checkout, "checkout", "--quiet", "main");
+    git(checkout, "rm", "--quiet", keptPath);
+    git(checkout, "commit", "--quiet", "-m", "docs: retire the rule");
+
+    const { plan, blockers } = await planKnowledgeStoreMigration(context, { record: false });
+    expect(plan.baseSource).toBe("local");
+    expect(blockers).toEqual([
+      { code: "knowledge_store_migration_publication_retired_locally", path: keptPath },
+    ]);
+    expect(plan.items.map((item) => item.path)).not.toContain(keptPath);
+  });
+
   it("commits nothing when a rule came after the plan, so no rule silently stops applying", async () => {
     const setup = await fixture();
     const { checkout, context } = setup;

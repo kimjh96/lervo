@@ -81,7 +81,12 @@ export interface KnowledgeStoreMigrationBlocker {
     | "knowledge_store_migration_item_unidentifiable"
     | "knowledge_store_migration_item_too_large"
     | "knowledge_store_migration_item_duplicate"
-    | "knowledge_store_migration_publication_unreadable";
+    | "knowledge_store_migration_publication_unreadable"
+    /**
+     * A local plan only: an open publication pull request changes a file the checkout's own base
+     * deleted, such as a rule the owner retired there. Importing it would bring the rule back.
+     */
+    | "knowledge_store_migration_publication_retired_locally";
   path: string;
 }
 
