@@ -22,7 +22,11 @@ import {
   summarizeReplay,
   writeFindReplayReport,
 } from "./find-replay.js";
-import { readLearnedNoticeCursor, writeLearnedNotice } from "./learned-notice-state.js";
+import {
+  readLearnedNotice,
+  readLearnedNoticeCursor,
+  writeLearnedNotice,
+} from "./learned-notice-state.js";
 import {
   projectRepositoryHealth,
   type HealthProjectionSources,
@@ -175,7 +179,10 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
 }
 
 async function refreshLearnedNotice(root: string, now: Date): Promise<void> {
-  const cursor = await readLearnedNoticeCursor(root);
+  const [cursor, previous] = await Promise.all([
+    readLearnedNoticeCursor(root),
+    readLearnedNotice(root),
+  ]);
   const notice = await projectLearnedNotice({
     root,
     shownThrough: cursor?.shownThrough ?? null,
@@ -184,6 +191,7 @@ async function refreshLearnedNotice(root: string, now: Date): Promise<void> {
     ...(cursor?.storeShownThrough === undefined
       ? {}
       : { storeShownThrough: cursor.storeShownThrough }),
+    ...(previous?.storeUnread === undefined ? {} : { previousStoreUnread: previous.storeUnread }),
     now,
   });
   if (notice !== null) await writeLearnedNotice(root, notice);

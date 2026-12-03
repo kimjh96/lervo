@@ -8,6 +8,7 @@ import {
 } from "@lervo/project-storage";
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  knowledgeRuleProfileItemId,
   knowledgeRuleTitle,
   loadRepositoryKnowledgeAuthority,
 } from "@lervo/repository-knowledge";
@@ -47,14 +48,20 @@ export function storeRulePath(ruleId: string): string {
 
 type NewestFirst = NonNullable<KnowledgeStoreStorage["events"]["listNewestFirst"]>;
 
-/** Rule events newer than the cursor, newest first; a first run looks back 24 hours. */
-function newRuleEvents(
+/**
+ * Rule events of versions newer than the cursor, newest first; a first run looks back 24 hours.
+ * Only a published version ends the read: an event a later repair recorded for an older version
+ * sits after newer versions, so it is skipped, never taken as the cursor.
+ */
+export function newRuleEvents(
   listNewestFirst: NewestFirst,
   shownThrough: number | null,
   now: Date,
 ): RuleEvent[] {
   const since = now.getTime() - FIRST_RUN_WINDOW_MS;
   const events: RuleEvent[] = [];
+  const newer = (floor: number | null) =>
+    floor === null ? events : events.filter((event) => event.version > floor);
   let beforeSeq: number | undefined;
   for (;;) {
     const batch = listNewestFirst({
@@ -66,14 +73,15 @@ function newRuleEvents(
       const payload = event.payload as Record<string, unknown>;
       const version = payload.version;
       if (typeof version !== "number") continue;
-      // A version is written with its events in one transaction, so order by sequence is order
-      // by version, and the first event at or before the cursor ends the read.
-      if (shownThrough !== null ? version <= shownThrough : Date.parse(event.occurredAt) < since)
-        return events;
+      if (
+        event.type === PUBLISHED &&
+        (shownThrough !== null ? version <= shownThrough : Date.parse(event.occurredAt) < since)
+      )
+        return newer(shownThrough ?? version);
       events.push({ version, type: event.type, payload });
-      if (events.length >= MAXIMUM_EVENTS) return events;
+      if (events.length >= MAXIMUM_EVENTS) return newer(shownThrough);
     }
-    if (batch.length < PAGE) return events;
+    if (batch.length < PAGE) return newer(shownThrough);
     beforeSeq = batch.at(-1)!.seq;
   }
 }
@@ -90,47 +98,83 @@ async function ruleTitle(
   return text === null ? null : (knowledgeRuleTitle(text)?.slice(0, 80) ?? null);
 }
 
-/** What one version did to owner rules: rules it stated, retired, imported, and replaced. */
+/** What one version did to owner rules: rules it stated, retired, and replaced. */
 interface VersionRules {
-  stated: Map<string, unknown>;
-  retired: string[];
+  /** Rule text the version published, by rule, with the profile items it published. */
+  texts: Map<string, unknown>;
+  profiles: Set<string>;
+  /** Rules an owner statement changed the state or weight of, or a restore returned. */
+  statements: Set<string>;
+  restored: Set<string>;
   imported: Set<string>;
+  retired: string[];
   replaced: Map<string, string[]>;
+}
+
+function emptyVersion(): VersionRules {
+  return {
+    texts: new Map(),
+    profiles: new Set(),
+    statements: new Set(),
+    restored: new Set(),
+    imported: new Set(),
+    retired: [],
+    replaced: new Map(),
+  };
+}
+
+function readPublished(rules: VersionRules, payload: Record<string, unknown>): void {
+  for (const change of (payload.itemChanges as Record<string, unknown>[] | undefined) ?? []) {
+    if (change.change !== "added" && change.change !== "changed") continue;
+    if (typeof change.itemId !== "string") continue;
+    if (change.kind === "owner_rule" && RULE_ID.test(change.itemId))
+      rules.texts.set(change.itemId, change.contentHash);
+    if (change.kind === "rule_profile") rules.profiles.add(change.itemId);
+  }
+}
+
+function readStateChange(rules: VersionRules, payload: Record<string, unknown>): void {
+  const ruleId = payload.ruleId;
+  if (typeof ruleId !== "string" || !RULE_ID.test(ruleId)) return;
+  if (payload.reason === "imported") rules.imported.add(ruleId);
+  if (payload.by === "owner" && payload.reason === "stated") rules.statements.add(ruleId);
+  if (payload.toState === "active" && payload.reason === "restored") rules.restored.add(ruleId);
+  if (payload.toState === "retired") rules.retired.push(ruleId);
+  if (payload.toState === "superseded" && typeof payload.supersededBy === "string")
+    rules.replaced.set(payload.supersededBy, [
+      ...(rules.replaced.get(payload.supersededBy) ?? []),
+      storeRulePath(ruleId),
+    ]);
 }
 
 function byVersion(events: RuleEvent[]): Map<number, VersionRules> {
   const versions = new Map<number, VersionRules>();
   for (const { version, type, payload } of events) {
-    let rules = versions.get(version);
-    if (rules === undefined) {
-      rules = { stated: new Map(), retired: [], imported: new Set(), replaced: new Map() };
-      versions.set(version, rules);
-    }
-    if (type === PUBLISHED) {
-      for (const change of (payload.itemChanges as Record<string, unknown>[] | undefined) ?? [])
-        if (
-          change.kind === "owner_rule" &&
-          (change.change === "added" || change.change === "changed") &&
-          typeof change.itemId === "string" &&
-          RULE_ID.test(change.itemId)
-        )
-          rules.stated.set(change.itemId, change.contentHash);
-      continue;
-    }
-    const ruleId = payload.ruleId;
-    if (typeof ruleId !== "string" || !RULE_ID.test(ruleId)) continue;
-    // An import carries a rule the repository already held, and its commits reported it then.
-    if (payload.reason === "imported") rules.imported.add(ruleId);
-    else if (payload.toState === "retired") rules.retired.push(ruleId);
-    else if (payload.toState === "active" && !rules.stated.has(ruleId))
-      rules.stated.set(ruleId, undefined);
-    else if (payload.toState === "superseded" && typeof payload.supersededBy === "string")
-      rules.replaced.set(payload.supersededBy, [
-        ...(rules.replaced.get(payload.supersededBy) ?? []),
-        storeRulePath(ruleId),
-      ]);
+    const rules = versions.get(version) ?? emptyVersion();
+    versions.set(version, rules);
+    if (type === PUBLISHED) readPublished(rules, payload);
+    else readStateChange(rules, payload);
   }
   return versions;
+}
+
+/**
+ * The rules an owner stated in one version. An owner statement publishes the rule's text and its
+ * profile together. A migration import does too, but names itself with `reason: imported`; an
+ * import that keeps an existing profile, a bundle import, and a merge publish the text without
+ * the profile, so none of them reads as a new statement.
+ */
+function statedRules(rules: VersionRules): Map<string, unknown> {
+  const stated = new Map<string, unknown>();
+  for (const [ruleId, contentHash] of rules.texts)
+    if (
+      !rules.imported.has(ruleId) &&
+      (rules.statements.has(ruleId) || rules.profiles.has(knowledgeRuleProfileItemId(ruleId)))
+    )
+      stated.set(ruleId, contentHash);
+  // A restore returns a rule to force without new text.
+  for (const ruleId of rules.restored) if (!stated.has(ruleId)) stated.set(ruleId, undefined);
+  return stated;
 }
 
 /** Each rule's latest change after the cursor: stored (or back in force) or retired. */
@@ -155,7 +199,7 @@ async function ruleEntries(
         retired: true,
       });
     }
-    for (const [ruleId, contentHash] of rules.stated) {
+    for (const [ruleId, contentHash] of statedRules(rules)) {
       if (seen.has(ruleId) || rules.imported.has(ruleId)) continue;
       seen.add(ruleId);
       through ??= version;

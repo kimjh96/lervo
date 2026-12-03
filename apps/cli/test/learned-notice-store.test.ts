@@ -6,17 +6,27 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { sha256 } from "@lervo/repository-knowledge";
 import {
   applyKnowledgeStoreMigration,
   changeKnowledgeRule,
+  exportKnowledgeStore,
+  importKnowledgeStore,
   planKnowledgeStoreMigration,
+  readKnowledgeStore,
+  writeKnowledge,
   writeOwnerKnowledgeRule,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import { formatLearnedNotice } from "../src/learned-notice-format.js";
 import { projectLearnedNotice } from "../src/learned-notice-projection.js";
-import { readLearnedNoticeCursor, writeLearnedNoticeCursor } from "../src/learned-notice-state.js";
+import {
+  readLearnedNoticeCursor,
+  unshownLearnedNotice,
+  writeLearnedNoticeCursor,
+} from "../src/learned-notice-state.js";
+import { newRuleEvents } from "../src/learned-notice-store.js";
 import { FakeForge, git, ruleId, storeRepository } from "./knowledge-store-fixture.js";
 
 const roots: string[] = [];
@@ -155,11 +165,106 @@ it("says the store could not be read instead of reporting nothing learned", asyn
   roots.push(elsewhere);
   process.env.LERVO_USER_STATE_DIRECTORY = elsewhere;
   const notice = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
-  expect(notice).toMatchObject({ counts: { owner_rule: 0 }, storeUnread: "store_unreadable" });
+  expect(notice).toMatchObject({
+    counts: { owner_rule: 0 },
+    storeUnread: { reason: "store_unreadable", since: expect.any(String) },
+  });
   const line = formatLearnedNotice(notice!);
   expect(line).not.toBeNull();
   expect(line).toContain("could not read the knowledge store");
   expect(line).not.toContain("no action needed");
+
+  // Told once: the same failure, prepared again, keeps its start and is not shown again.
+  const shown = unshownLearnedNotice(notice!, null)!;
+  expect(shown.storeUnreadSince).toBe(notice!.storeUnread!.since);
+  const cursor = {
+    schemaVersion: 1 as const,
+    shownThrough: head,
+    shownAt: new Date().toISOString(),
+    storeUnreadShownSince: shown.storeUnreadSince!,
+  };
+  const later = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    previousStoreUnread: notice!.storeUnread!,
+    now: new Date(Date.now() + 60_000),
+  });
+  expect(later!.storeUnread).toEqual(notice!.storeUnread);
+  expect(unshownLearnedNotice(later!, cursor)).toBeNull();
+
+  // Once the store reads again and then fails anew, the new failure is told.
+  const anew = await projectLearnedNotice({
+    root,
+    shownThrough: head,
+    now: new Date(Date.now() + 120_000),
+  });
+  expect(anew!.storeUnread!.since).not.toBe(notice!.storeUnread!.since);
+  expect(unshownLearnedNotice(anew!, cursor)).not.toBeNull();
+});
+
+it("does not report rules a store bundle import brings to another host", async () => {
+  const { root, head } = await moved();
+  await withStore(root, (storage) =>
+    writeOwnerKnowledgeRule(storage, {
+      statementId: "statement-korean",
+      ruleId: newRuleId,
+      text: newRuleText,
+      supersedes: [],
+    }),
+  );
+  const bundle = await withStore(root, (storage) => exportKnowledgeStore(storage));
+  // A host without the store imports it: both rules arrive, and neither is new owner text here.
+  const host = await mkdtemp(resolve(tmpdir(), "lervo-learned-store-host-"));
+  roots.push(host);
+  process.env.LERVO_USER_STATE_DIRECTORY = host;
+  await withStore(root, (storage) => importKnowledgeStore(storage, bundle.bytes));
+  const notice = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  expect(notice).toMatchObject({ counts: { owner_rule: 0 }, entries: [] });
+  expect(notice!.storeUnread).toBeUndefined();
+});
+
+it("does not report rule text an import publishes without the rule's profile", async () => {
+  const { root, head } = await moved();
+  // What a migration import publishes for a rule whose profile the store already keeps, or one
+  // with no title: the text alone, with no statement event.
+  const bytes = new TextEncoder().encode(newRuleText);
+  const contentHash = sha256(bytes);
+  await withStore(root, async (storage) =>
+    writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${"a".repeat(24)}`,
+        origin: "lervo",
+        baseVersion: readKnowledgeStore(storage).version,
+        afterRequestIds: [],
+        changes: [{ itemId: newRuleId, kind: "owner_rule", contentHash }],
+      },
+      contents: new Map([[contentHash, bytes]]),
+      writer: "local",
+    }),
+  );
+  const notice = await projectLearnedNotice({ root, shownThrough: head, now: new Date() });
+  expect(notice).toMatchObject({ counts: { owner_rule: 0 }, entries: [] });
+});
+
+it("reads past an event a repair recorded late for an older version", () => {
+  const at = new Date().toISOString();
+  const published = (seq: number, version: number) => ({
+    seq,
+    type: "knowledge.version.published",
+    occurredAt: at,
+    payload: { version, itemChanges: [] },
+  });
+  // Newest first: a late `state_changed` for version 2 sits above versions 4 and 3.
+  const history = [
+    { seq: 9, type: "knowledge.rule.state_changed", occurredAt: at, payload: { version: 2 } },
+    published(8, 4),
+    published(7, 3),
+    published(6, 2),
+  ];
+  const list = (options: { beforeSeq?: number; limit?: number }) =>
+    history.filter((event) => options.beforeSeq === undefined || event.seq < options.beforeSeq);
+  const events = newRuleEvents(list as never, 2, new Date());
+  expect(events.map((event) => event.version)).toEqual([4, 3]);
 });
 
 it("counts a rule once when both a Lervo commit and the store name it", async () => {

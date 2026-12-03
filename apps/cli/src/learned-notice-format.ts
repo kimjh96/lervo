@@ -49,7 +49,7 @@ function describe(entry: LearnedNoticeEntry): string {
 function unreadClause(notice: LearnedNotice): string {
   return notice.storeUnread === undefined
     ? ""
-    : `Lervo could not read the knowledge store (${notice.storeUnread}), so owner rules it holds are not counted here; check: lervo knowledge rules. `;
+    : `Lervo could not read the knowledge store (${notice.storeUnread.reason}), so owner rules it holds are not counted here; check: lervo knowledge rules. `;
 }
 
 /**
