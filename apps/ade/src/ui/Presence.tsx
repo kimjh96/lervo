@@ -77,7 +77,8 @@ export function Presence(props: {
    * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s without
    * fading and keeps its glass from the first frame, since WebKit draws no backdrop blur on an
    * element whose opacity animates (ADE craft rules, 14), and an opaque `overlay`, such as a list
-   * above the working line, also fades in. Content leaves by fading either way.
+   * above the working line, keeps its surface and shadow whole while what the surface holds fades
+   * in. Content leaves by fading either way.
    */
   arrival?: "fade" | "rise" | "overlay";
 }) {
