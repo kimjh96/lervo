@@ -30,6 +30,15 @@
   );
 }
 
+/* A covered mark's letter centers in the part that stays in view: the overlap and the cut take
+   `space.4` and `border.width.strong` off its inline end, so its face gives that much up there.
+   An image is not moved, and the last mark, which nothing covers, keeps its letter centered (Mira,
+   2026-12-03: M, W, and O read whole instead of losing their right side). */
+.mark:has(~ .mark:not([data-leaving])) [data-letter] {
+  box-sizing: border-box;
+  padding-inline-end: calc(var(--space-4) + var(--border-width-strong));
+}
+
 /* A mark that joins the group fades in as its place opens; one that leaves fades out as its place
    closes (ADE motion, "Coming and going" and "Space"). */
 .mark[data-arrived]:not([data-leaving]) {

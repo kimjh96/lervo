@@ -263,30 +263,18 @@ export function SuggestionListDemo() {
         label="Agents to mention"
         open={anchor !== null}
         anchor={anchor ?? { left: 0, top: 0 }}
-        groups={[
+        items={[
           {
-            label: "In this conversation",
-            items: [
-              {
-                key: "agt_catalog_1",
-                text: "Arin",
-                detail: "Researcher",
-                leading: <Mark id="agt_catalog_1" name="Arin" src={null} size="sm" shape="round" />,
-              },
-            ],
+            key: "agt_catalog_1",
+            text: "Arin",
+            detail: "Researcher",
+            leading: <Mark id="agt_catalog_1" name="Arin" src={null} size="sm" shape="round" />,
           },
           {
-            label: "Team",
-            items: [
-              {
-                key: "agt_catalog_2",
-                text: "Tarin",
-                detail: "CEO · joins when mentioned",
-                leading: (
-                  <Mark id="agt_catalog_2" name="Tarin" src={null} size="sm" shape="round" />
-                ),
-              },
-            ],
+            key: "agt_catalog_2",
+            text: "Tarin",
+            detail: "Joins when mentioned · CEO",
+            leading: <Mark id="agt_catalog_2" name="Tarin" src={null} size="sm" shape="round" />,
           },
         ]}
         active={active}

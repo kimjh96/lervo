@@ -205,6 +205,44 @@ const checks = {
   },
 };
 
+/**
+ * Whether every word of the background part sits in a box that ends what overflows it in an
+ * ellipsis: the nearest box around each text that lays out as a block clips it and draws "…".
+ * A fading layer that lays out as its own inline box would cut the words mid-word instead.
+ */
+const backgroundEllipsis = (page) =>
+  page.evaluate((selector) => {
+    const label = document.querySelector(selector)?.children[1];
+    if (label === undefined) return { overflows: false, ellipsis: true };
+    const walker = document.createTreeWalker(label, globalThis.NodeFilter.SHOW_TEXT);
+    let ellipsis = true;
+    for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+      if (text.textContent.trim() === "") continue;
+      let box = text.parentElement;
+      while (box !== label && getComputedStyle(box).display.startsWith("inline"))
+        box = box.parentElement;
+      const style = getComputedStyle(box);
+      if (style.textOverflow !== "ellipsis" || style.overflowX !== "hidden") ellipsis = false;
+    }
+    const boxes = [label, ...label.querySelectorAll("*")];
+    return { overflows: boxes.some((box) => box.scrollWidth > box.clientWidth), ellipsis };
+  }, PART);
+
+checks["the background part's words end in an ellipsis where even the last stage does not fit"] =
+  async (page) => {
+    let overflowed = 0;
+    for (let width = 220; width >= 100; width -= 20) {
+      await resize(page, width);
+      await show(page, { agents: 0 });
+      await show(page, { agents: 1, background: 3, command: "A long command" });
+      const { overflows, ellipsis } = await backgroundEllipsis(page);
+      if (!overflows) continue;
+      overflowed += 1;
+      assert.ok(ellipsis, `at ${width} px the words are cut without an ellipsis`);
+    }
+    assert.ok(overflowed > 0, "no width made the background part's words overflow");
+  };
+
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
 let failed = 0;
 try {

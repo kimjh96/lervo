@@ -1,6 +1,8 @@
+import type { MouseEvent } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
+import { Presence } from "../../../ui/Presence";
 import { type BackgroundLine, groupedNames } from "../model/background-line";
 import type { BackgroundForm } from "../model/working-line";
 import styles from "./BackgroundWork.module.css";
@@ -19,7 +21,7 @@ export function BackgroundWork(props: {
   /** How much the part says, as the working line's width allows (Mira's stage 0). */
   form: BackgroundForm;
   open: boolean;
-  onToggle: () => void;
+  onToggle: (event: MouseEvent<HTMLElement>) => void;
   /** Laid out only to measure, never read or pressed. */
   measuring?: boolean;
 }) {
@@ -27,7 +29,18 @@ export function BackgroundWork(props: {
     <>
       <span className={styles.dot} aria-hidden="true" />
       <span className={styles.label}>
-        <BackgroundLabel line={props.line} form={props.form} />
+        {/* New words crossfade with the old in place; a part laid out only to measure shows its
+            words at once. */}
+        {/* motion: Working status */}
+        {props.measuring === true ? (
+          <BackgroundLabel line={props.line} form={props.form} />
+        ) : (
+          <Presence as="span" fill contentKey={labelKey(props.line, props.form)}>
+            <span className={styles.words}>
+              <BackgroundLabel line={props.line} form={props.form} />
+            </span>
+          </Presence>
+        )}
       </span>
       <span className={styles.caret} data-open={props.open ? "true" : undefined} aria-hidden="true">
         <ChevronDownIcon size="sm" />
@@ -58,6 +71,14 @@ export function BackgroundWork(props: {
     </span>
   );
 }
+
+/** What the part's words say, which changes only when they do. */
+const labelKey = (line: BackgroundLine, form: BackgroundForm): string =>
+  [
+    form,
+    line.agents.map((agent) => agent.name).join(","),
+    line.counts.map(({ kind, count }) => `${kind}${count}`).join(","),
+  ].join(";");
 
 /** The part's words: who and what kinds, who alone, or how many (Mira, spec-b, stage 0). */
 function BackgroundLabel(props: { line: BackgroundLine; form: BackgroundForm }) {

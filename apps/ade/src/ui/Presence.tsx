@@ -72,11 +72,14 @@ export function Presence(props: {
    */
   enterOnMount?: boolean;
   /**
-   * How content arrives: it fades in, or, for glass such as a floating button, it rises from 0.98
-   * and keeps its glass from the first frame, since WebKit draws no backdrop blur on an element
-   * whose opacity animates (ADE craft rules, 14). Content leaves by fading either way.
+   * How content arrives: it fades in, in the flow, opening its space. A floating surface takes no
+   * space and scales from 0.98 at `--overlay-origin`, the edge it hangs from, so nothing clips it
+   * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s without
+   * fading and keeps its glass from the first frame, since WebKit draws no backdrop blur on an
+   * element whose opacity animates (ADE craft rules, 14), and an opaque `overlay`, such as a list
+   * above the working line, also fades in. Content leaves by fading either way.
    */
-  arrival?: "fade" | "rise";
+  arrival?: "fade" | "rise" | "overlay";
 }) {
   const present = shownOf(props.children);
   const key = props.contentKey ?? "content";
@@ -120,8 +123,10 @@ export function Presence(props: {
   const own = useRef<HTMLElement | null>(null);
   useTurnedFades(own, layers, setLayers);
   const Element = props.as ?? "div";
+  // A floating surface lies over what is around it, so its place never opens or clips a space.
+  const floating = props.arrival === "overlay" || props.arrival === "rise";
   const space = usePlaceSpace(
-    layers.map((layer) => `${layer.key}${layer.leaving ? "-" : "+"}`).join(" "),
+    floating ? "" : layers.map((layer) => `${layer.key}${layer.leaving ? "-" : "+"}`).join(" "),
     Element === "span" ? "inline" : "block",
   );
   const place = useCallback(
@@ -149,7 +154,7 @@ export function Presence(props: {
           data-leaving={layer.leaving || layer.returning === true ? "" : undefined}
           data-returning={layer.returning === true ? "" : undefined}
           data-enter={(layer.mounted && !mountEnter) || layer.returned === true ? undefined : ""}
-          data-arrival={props.arrival === "rise" ? "rise" : undefined}
+          data-arrival={props.arrival === "fade" ? undefined : props.arrival}
           data-after={layer.after ? "" : undefined}
           aria-hidden={layer.leaving ? true : undefined}
           inert={layer.leaving}

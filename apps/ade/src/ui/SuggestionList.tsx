@@ -12,11 +12,6 @@ export interface Suggestion {
   readonly detail?: string;
 }
 
-export interface SuggestionGroup {
-  readonly label: string;
-  readonly items: readonly Suggestion[];
-}
-
 /** The element ID of a list's suggestion, for the field's active descendant. */
 export function suggestionId(listId: string, index: number): string {
   return [listId, String(index)].join("-");
@@ -37,8 +32,9 @@ export function SuggestionList(props: {
   open: boolean;
   /** The caret's line, in window coordinates; the list's bottom sits just above it. */
   anchor: { readonly left: number; readonly top: number };
-  groups: readonly SuggestionGroup[];
-  /** The chosen suggestion's index across the groups. */
+  /** The suggestions, in one list without headings (Mira, 2026-12-03). */
+  items: readonly Suggestion[];
+  /** The chosen suggestion's index. */
   active: number;
   onChoose: (suggestion: Suggestion) => void;
   onActive: (index: number) => void;
@@ -50,16 +46,12 @@ export function SuggestionList(props: {
     setShown(false);
   // A closing list sinks where it was, with what it last showed: the field drops its query as it
   // closes, which would move the list to the window's corner and refill it with every agent.
-  const [last, setLast] = useState({ anchor: props.anchor, groups: props.groups });
-  if (props.open && (last.anchor !== props.anchor || last.groups !== props.groups))
-    setLast({ anchor: props.anchor, groups: props.groups });
+  const [last, setLast] = useState({ anchor: props.anchor, items: props.items });
+  if (props.open && (last.anchor !== props.anchor || last.items !== props.items))
+    setLast({ anchor: props.anchor, items: props.items });
   if (!shown) return null;
   const anchor = props.open ? props.anchor : last.anchor;
-  const groups = props.open ? props.groups : last.groups;
-  // Each suggestion's index across the groups, which the field's keys and the active choice use.
-  const offsets = groups.map((_, group) =>
-    groups.slice(0, group).reduce((count, earlier) => count + earlier.items.length, 0),
-  );
+  const items = props.open ? props.items : last.items;
   return createPortal(
     <div
       id={props.id}
@@ -79,42 +71,34 @@ export function SuggestionList(props: {
       // The field keeps the focus: a press on the list never takes it.
       onPointerDown={(event) => event.preventDefault()}
     >
-      {groups.map((group, groupIndex) => (
-        <div key={group.label} role="group" aria-label={group.label} className={styles.group}>
-          <span className={styles.groupLabel} aria-hidden="true">
-            {group.label}
-          </span>
-          {group.items.map((item, itemIndex) => {
-            const at = (offsets[groupIndex] ?? 0) + itemIndex;
-            return (
-              <div
-                key={item.key}
-                id={suggestionId(props.id, at)}
-                role="option"
-                tabIndex={-1}
-                aria-selected={at === props.active}
-                className={styles.item}
-                data-active={at === props.active ? "" : undefined}
-                onPointerEnter={() => props.onActive(at)}
-                // The field keeps the focus and its keys choose; a pointer chooses on release.
-                onPointerUp={() => props.onChoose(item)}
-              >
-                {/* motion: Fixed parts */}
-                {item.leading === undefined ? null : (
-                  <span className={styles.leading}>{item.leading}</span>
-                )}
-                <span className={styles.texts}>
-                  <span>{item.text}</span>
-                  {/* motion: Fixed parts */}
-                  {item.detail === undefined ? null : (
-                    <span className={styles.detail}>{item.detail}</span>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      ))}
+      {items.map((item, at) => {
+        return (
+          <div
+            key={item.key}
+            id={suggestionId(props.id, at)}
+            role="option"
+            tabIndex={-1}
+            aria-selected={at === props.active}
+            className={styles.item}
+            data-active={at === props.active ? "" : undefined}
+            onPointerEnter={() => props.onActive(at)}
+            // The field keeps the focus and its keys choose; a pointer chooses on release.
+            onPointerUp={() => props.onChoose(item)}
+          >
+            {/* motion: Fixed parts */}
+            {item.leading === undefined ? null : (
+              <span className={styles.leading}>{item.leading}</span>
+            )}
+            <span className={styles.texts}>
+              <span>{item.text}</span>
+              {/* motion: Fixed parts */}
+              {item.detail === undefined ? null : (
+                <span className={styles.detail}>{item.detail}</span>
+              )}
+            </span>
+          </div>
+        );
+      })}
     </div>,
     document.body,
   );

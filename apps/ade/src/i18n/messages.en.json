@@ -416,20 +416,12 @@
     "description": "The agent ran lervo --version."
   },
   "conversation.mention.joins": {
-    "defaultMessage": "{role} · joins when mentioned",
-    "description": "Under a team agent outside the conversation in the @ suggestions; {role} is its role's name."
+    "defaultMessage": "Joins when mentioned · {role}",
+    "description": "Under a team agent outside the conversation in the @ suggestions; {role} is its role's name. The marker comes first, so the menu's truncation never cuts it."
   },
   "conversation.mention.label": {
     "defaultMessage": "Agents to mention",
     "description": "The accessible name of the suggestions the reply card's @ offers."
-  },
-  "conversation.mention.participants": {
-    "defaultMessage": "In this conversation",
-    "description": "Above the agents of the conversation in the reply card's @ suggestions."
-  },
-  "conversation.mention.team": {
-    "defaultMessage": "Team",
-    "description": "Above the project's other agents in the reply card's @ suggestions."
   },
   "conversation.opening": {
     "defaultMessage": "Opening the conversation",
