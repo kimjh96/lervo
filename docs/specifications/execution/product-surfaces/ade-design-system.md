@@ -158,6 +158,7 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 - **Header.** Every pane header is `layout.headerHeight`, and the macOS window controls sit in the sidebar's header strip.
 - **Narrow windows.** Below the 760 px breakpoint, which a zoomed window reaches, the workspace list narrows to `layout.sidebarMinWidth` instead of hiding, so navigation never disappears.
 - **Overlay gaps.** A menu, a popover, or a list hangs `space.4` from its control and stays `space.8` inside the window's edges ([craft rules](ade-craft.md), 10).
+- **Scroll edges.** Every scrolling list, the sidebar's and every menu's, fades its rows over `size.scrollEdge` (24 px) at an edge that hides rows, and over no other length. The menu mockup's 28 px gave way to the sidebar's 24 px (Yuna, on the owner's design delegation, 2026-12-04). `apps/ade/scripts/check-literals.mjs` rejects any other fade length.
 - **Density.** One density. List rows use `space.8` vertical padding and sit 1 px apart.
 - **Layers.** From back to front: the window; the sidebar and the content; the dock of floating controls; menus, popovers, and lists; dialogs, sheets, and the image viewer; then notices. A menu or list opened from inside a dialog stacks above that dialog. Each layer takes its place from a stacking token, never a literal `z-index`. Six overlays now render into the document's body, so the tokens are due; until they land, the order rests on which overlay mounted last.
 
