@@ -62,6 +62,10 @@ appendFileSync(
     pendingOwnerRuleCount: request.semanticCatalog?.pendingOwnerRules?.length ?? null,
     priorCrossCheckDisagreementPresent: request.priorCrossCheckDisagreement !== undefined,
     laterRuleCount: request.laterRules?.length ?? 0,
+    earlierOwnerTurnDigests: (request.untrustedEarlierExchange ?? []).map(
+      (message) =>
+        `sha256:${createHash("sha256").update(message.untrustedOwnerTurn).digest("hex")}`,
+    ),
   })}\n`,
 );
 const plan = existsSync(planPath) ? JSON.parse(readFileSync(planPath, "utf8")) : {};
