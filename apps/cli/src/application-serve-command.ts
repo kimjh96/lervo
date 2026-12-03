@@ -1,3 +1,5 @@
+import { rememberRepositorySnapshotCaches } from "@lervo/orchestrator";
+
 import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
 import { dropWritesToClosedPipes } from "./core-link-pipes.js";
@@ -104,6 +106,9 @@ export const coreLinkHandlers: CoreLinkHandlers = {
 export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   // Standard error is a pipe to the session host's log, so a dead session host closes it too.
   dropWritesToClosedPipes([process.stdout, process.stderr]);
+  // The core warms each new conversation's snapshot cache on disk for its sessions to read; it
+  // never reads one back itself, so it keeps none of them in memory (pli_b2a16e3b).
+  rememberRepositorySnapshotCaches(0);
   // The usage text lives in the entrypoint, which is fully loaded once a command runs.
   const { cliUsage } = await import("./main.js");
   const commands = new Set(
