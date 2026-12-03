@@ -73,8 +73,8 @@ export class WorkRoom {
 
   constructor(private readonly ports: WorkRoomPorts) {
     this.cutOffs = new CutOffTurns(ports);
-    this.deliveries = new WorkDeliveries(ports, this.messages, (sessionId, ledger) =>
-      this.held.holdsCalls(sessionId, ledger),
+    this.deliveries = new WorkDeliveries(ports, this.messages, (sessionId) =>
+      this.held.holdsCalls(sessionId),
     );
   }
 
