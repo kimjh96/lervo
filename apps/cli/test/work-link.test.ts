@@ -39,6 +39,8 @@ function link(
     endFails?: number;
     /** How often the conversation cannot be read. */
     contextFails?: number;
+    /** How often the records cannot be read as the app asks for the turns the core starts. */
+    cutOffFails?: number;
   } = {},
 ) {
   const did: string[] = [];
@@ -46,6 +48,7 @@ function link(
   let ownerFails = options.ownerFails ?? 0;
   let endFails = options.endFails ?? 0;
   let contextFails = options.contextFails ?? 0;
+  let cutOffFails = options.cutOffFails ?? 0;
   const notices: string[] = [];
   let due = options.due ?? [];
   const room: WorkLinkRoom = {
@@ -82,6 +85,10 @@ function link(
       }
     },
     cutOff: async ({ running }) => {
+      if (cutOffFails > 0) {
+        cutOffFails -= 1;
+        throw new Error("the records cannot be read");
+      }
       did.push(`cutOff ${running.toSorted().join(",")}`);
       return due;
     },
@@ -345,6 +352,31 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     change();
     await made.settled();
     expect(sent).toHaveLength(2);
+  });
+
+  it("watches the records even when they cannot be read as the app asks, and sends what is due once they can (pli_16b57b59)", async () => {
+    // The core that replaced another during an upgrade read no records for minutes; the app's ask
+    // fell in that time, and no call went out after it until the core started again.
+    const { made, change } = link({ due: [turn(1)], cutOffFails: 1 });
+    const sent: RoomDelivery[][] = [];
+    made.watch((turns) => sent.push([...turns]), NONE);
+    await made.settled();
+    expect(sent).toEqual([]);
+    change();
+    await made.settled();
+    expect(sent).toEqual([[turn(1)]]);
+  });
+
+  it("knows the sessions the app says run although the records cannot be read then (pli_16b57b59)", async () => {
+    // After the laptop slept, the core could not read the records as the app asked; the sessions
+    // the app said run were then not known to run, so their cut-off turns were never judged.
+    const { made, did } = link({ cutOffFails: 1 });
+    made.watch(() => undefined, { running: ["juno"], unknown: [] });
+    expect(made.runs("juno")).toBe(true);
+    await made.settled();
+    made.exited("juno");
+    await made.settled();
+    expect(did).toEqual(["ended juno cut_off - done"]);
   });
 
   it("sends them through the answer to a session only while no app asked", async () => {

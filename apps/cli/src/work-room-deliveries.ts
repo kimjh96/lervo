@@ -85,8 +85,10 @@ export async function landedOf(
 /** Each repository's records. One that cannot be read is reported and stops no other. */
 export async function* readable(
   ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable">,
+  skipped: ReadonlySet<string> = new Set(),
 ): AsyncGenerator<readonly [root: string, ledger: WorkLedger]> {
   for (const root of await ports.roots()) {
+    if (skipped.has(root)) continue;
     let ledger: WorkLedger;
     try {
       ledger = await ports.ledger(root);
@@ -129,10 +131,13 @@ export class WorkDeliveries {
     private readonly waits: (sessionId: string) => boolean,
   ) {}
 
-  /** Every call that may go out now, one for each agent's conversation. */
-  async due(): Promise<RoomDelivery[]> {
+  /**
+   * Every call that may go out now, one for each agent's conversation; none of the repositories
+   * `held`, whose turns cut off before are not settled yet.
+   */
+  async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
-    for await (const [root, ledger] of readable(this.ports)) {
+    for await (const [root, ledger] of readable(this.ports, held)) {
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);

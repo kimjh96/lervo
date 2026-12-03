@@ -170,7 +170,12 @@ describe("an image in the card's tray", () => {
 
   it("renders a dropped PNG as its preview through a session host one release older than the app", async () => {
     // The owner restarted into 0.17.4 while the 0.17.3 session host kept its sessions running.
-    const identity = { hostVersion: "0.17.3", appVersion: "0.17.4", replaceable: true };
+    const identity = {
+      hostVersion: "0.17.3",
+      appVersion: "0.17.4",
+      hostBuild: null,
+      replaceable: true,
+    };
     const card = new Attachments(ports({ described: [file("/w/shot.png")] }).fake, {
       key: "reply:1",
     });

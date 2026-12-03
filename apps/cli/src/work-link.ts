@@ -323,14 +323,25 @@ export class WorkLink {
   watch(push: Push, sessions: WatchedSessions): TurnWatch {
     this.push = push;
     this.numbered ||= sessions.messageIds === true;
+    // The sessions the app says run are known to run before anything can fail, so their ends and
+    // exits are judged and nothing is given to them meanwhile (pli_16b57b59).
+    for (const sessionId of sessions.running) this.of(sessionId).began();
     void this.inOrder(async () => {
-      await this.messages.lookAtLeft([...sessions.running, ...sessions.unknown]);
-      for (const sessionId of sessions.running) this.of(sessionId).began();
-      // The app may not have listed a turn whose answer from here is still on its way.
-      const known = [...this.sessions].flatMap(([id, { running }]) => (running ? [id] : []));
-      const running = [...new Set([...sessions.running, ...known])];
-      this.give(await this.room.cutOff({ running, unknown: sessions.unknown }));
-      this.stopWatch = await this.ports.watchRecords(() => void this.look());
+      // What cannot be read now, as while a core that replaced another upgrades the records, never
+      // keeps the records unwatched: the app took this ask for done and asks no more. The room keeps
+      // the turns it could not settle and settles them before it next gives out calls, as when the
+      // records change (ADR-0700).
+      try {
+        await this.messages.lookAtLeft([...sessions.running, ...sessions.unknown]);
+        // The app may not have listed a turn whose answer from here is still on its way.
+        const known = [...this.sessions].flatMap(([id, { running }]) => (running ? [id] : []));
+        const running = [...new Set([...sessions.running, ...known])];
+        this.give(await this.room.cutOff({ running, unknown: sessions.unknown }));
+      } catch {
+        // Reported where the records failed to read.
+      }
+      if (this.push !== push) return;
+      this.stopWatch = await this.ports.watchRecords(() => void this.look().catch(() => undefined));
       await this.arm();
     }).catch(() => undefined);
     return {

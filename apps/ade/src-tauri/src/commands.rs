@@ -50,8 +50,8 @@ fn note_peer(peer: &SyncMutex<Option<(u64, i32)>>, connection: u64, process: Opt
 }
 
 /// Connects to the session host and streams its messages to `control`. After the handshake,
-/// `{"kind": "host.identified"}` names the session host's version and the shell's, and whether
-/// `host_replace` can end it. `{"kind": "host.disconnected"}` ends each connection; the interface
+/// `{"kind": "host.identified"}` names the session host's version and the shell's, the build of the
+/// session host the shell bundles (empty when unknown), and whether `host_replace` can end it. `{"kind": "host.disconnected"}` ends each connection; the interface
 /// then calls this again.
 #[tauri::command]
 pub async fn host_connect(relay: State<'_, Relay>, control: Channel<Value>) -> Result<(), String> {
@@ -75,6 +75,7 @@ pub async fn host_connect(relay: State<'_, Relay>, control: Channel<Value>) -> R
                     "kind": "host.identified",
                     "hostVersion": facts.version,
                     "appVersion": env!("CARGO_PKG_VERSION"),
+                    "hostBuild": env!("LERVO_SESSION_HOST_BUILD"),
                     "replaceable": facts.process.is_some(),
                 }));
             }

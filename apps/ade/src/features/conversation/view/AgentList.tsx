@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
+import { Presence } from "../../../ui/Presence";
 import { StatusRing } from "../../../ui/StatusRing";
 import { AgentMark, useAgentStore } from "../../agents";
 import { runningForOf } from "../model/elapsed";
@@ -26,7 +27,13 @@ export function AgentList(props: { agents: readonly LineAgent[] }) {
           {summary === undefined ? null : <AgentMark agent={summary} size="sm" />}
         </StatusRing>
         <span className={styles.name}>{agent.name}</span>
-        <span className={agent.needsYou ? styles.stateWaits : styles.state}>{agent.activity}</span>
+        <span className={agent.needsYou ? styles.stateWaits : styles.state}>
+          {/* A new state crossfades with the old one in place, as the working line's words do
+              (ADE motion, "Changing in place"). */}
+          <Presence as="span" fill contentKey={agent.activity}>
+            <span className={styles.stateWords}>{agent.activity}</span>
+          </Presence>
+        </span>
         <span className={styles.time}>
           {/* motion: Fixed parts */}
           {agent.startedAtMs === null ? null : (

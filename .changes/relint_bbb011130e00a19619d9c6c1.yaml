@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bbb011130e00a19619d9c6c1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "After a sleep or an app restart, turns cut off while the work records could not be read are ended and given again once they can be, and the sessions the app says run are known to run before anything can fail, so calls no longer wait until the app is connected"
