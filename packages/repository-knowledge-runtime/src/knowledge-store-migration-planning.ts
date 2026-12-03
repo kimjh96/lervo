@@ -24,6 +24,7 @@ import type { KnowledgeStoreMigrationForge } from "./knowledge-store-migration-f
 import {
   changedPaths,
   fetchBaseRevision,
+  fetchRemoteRevision,
   fetchRevision,
   filesHistory,
   readBlobs,
@@ -146,7 +147,8 @@ async function remoteOnlyKnowledge(input: PlanningInput, local: Set<string>): Pr
 /** The open publication pull requests' changes over the base, which the plan imports. */
 async function publicationChanges(
   input: PlanningInput,
-  baseRevision: string,
+  /** The commit each pull request's changes are read against; a failure blocks that pull request. */
+  pullBase: () => Promise<string>,
   generatedDocuments: Set<string>,
   blockers: KnowledgeStoreMigrationBlocker[],
 ): Promise<{
@@ -162,7 +164,7 @@ async function publicationChanges(
       await fetchRevision(input.repositoryRoot, input.remote, pull.headRevision);
       const changes = await changedPaths(
         input.repositoryRoot,
-        baseRevision,
+        await pullBase(),
         pull.headRevision,
         INVENTORY_ROOTS,
       );
@@ -217,7 +219,13 @@ export async function collectKnowledgeStoreMigrationPlan(
     { generatedDocuments, revision: baseRevision, from: { source: "base_tree" } },
     blockers,
   );
-  const publication = await publicationChanges(input, baseRevision, generatedDocuments, blockers);
+  // An open publication pull request targets the remote's base branch, so its own changes are
+  // read against that. A local base diverged from it long ago (pli_decf54ef): against it, rules the
+  // remote added and the owner retired locally would read as the pull request's and come back.
+  const pullBase = fetched.local
+    ? () => fetchRemoteRevision(input.repositoryRoot, input.remote, input.baseBranch)
+    : async () => baseRevision;
+  const publication = await publicationChanges(input, pullBase, generatedDocuments, blockers);
   const byPath = new Map<string, Located>();
   for (const item of [...base.located, ...base.skillCandidates, ...publication.located])
     byPath.set(item.entry.path, item);
