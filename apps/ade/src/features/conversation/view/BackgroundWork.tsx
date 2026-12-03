@@ -35,8 +35,10 @@ export function BackgroundWork(props: {
         {props.measuring === true ? (
           <BackgroundLabel line={props.line} form={props.form} />
         ) : (
-          <Presence as="span" contentKey={labelKey(props.line, props.form)}>
-            <BackgroundLabel line={props.line} form={props.form} />
+          <Presence as="span" fill contentKey={labelKey(props.line, props.form)}>
+            <span className={styles.words}>
+              <BackgroundLabel line={props.line} form={props.form} />
+            </span>
           </Presence>
         )}
       </span>

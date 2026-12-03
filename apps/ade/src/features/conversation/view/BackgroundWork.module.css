@@ -54,6 +54,15 @@
   text-overflow: ellipsis;
 }
 
+/* The words inside the crossfading place: a block of their own, so they end in the ellipsis
+   too, where an inline layer would be cut mid-word (Orin, 2026-12-03). */
+.words {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .caret {
   display: inline-grid;
   transition: transform var(--motion-duration-change) var(--motion-easing-standard);
