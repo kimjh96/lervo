@@ -56,31 +56,38 @@ function words(ledger: WorkLedger, record: WorkRecord): Word[] {
   return [...latest.values()];
 }
 
-/** Whether `word` approves the record's result with `commit`. */
+/** Whether `word` approves result number `number` of the record, whose commit is `commit`. */
 function covers(
-  ledger: WorkLedger,
-  record: WorkRecord,
   word: Pick<Word, "commit" | "about">,
   commit: string | null,
+  number: number,
   landed: WorkLanded,
 ): boolean {
   // It approved the result it speaks of, never a later one, also when that one has no commit.
-  if (word.commit === null) return (ledger.resultsGiven.get(record.itemId) ?? 0) === word.about;
+  if (word.commit === null) return number === word.about;
   if (word.commit === commit) return true;
   return commit !== null && (landed.get(commit) ?? []).includes(word.commit);
 }
 
-/** The reviews that keep this record from closing with this commit; none when it may close. */
+/** The number of the result the record has now, counted as `resultsGiven` counts. */
+const currentResult = (ledger: WorkLedger, record: WorkRecord): number =>
+  ledger.resultsGiven.get(record.itemId) ?? 0;
+
+/**
+ * The reviews that keep this record from closing with this commit; none when it may close.
+ * `number` is the result judged: the current one, or the next one for a result not yet recorded.
+ */
 export function unapprovedBy(
   ledger: WorkLedger,
   record: WorkRecord,
   commit: string | null,
   landed: WorkLanded = NOTHING_LANDED,
+  number: number = currentResult(ledger, record),
 ): string[] {
   const pending = openReviews(ledger, record.itemId);
   if (pending.length > 0) return pending.map(({ itemId }) => itemId);
   const all = words(ledger, record);
-  const approves = (word: Word) => word.approves && covers(ledger, record, word, commit, landed);
+  const approves = (word: Word) => word.approves && covers(word, commit, number, landed);
   // Nobody approves its own work, and another may speak for a reviewer that is gone.
   const own = (word: Word) => word.by.agentId === record.worker.agentId;
   const approved = all.some((word) => approves(word) && !own(word));
@@ -108,6 +115,6 @@ export function approvalsBeside(
     .map((word) => ({
       by: word.by,
       commit: word.commit,
-      counts: covers(ledger, record, word, commit, landed),
+      counts: covers(word, commit, currentResult(ledger, record), landed),
     }));
 }

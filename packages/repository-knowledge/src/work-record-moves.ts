@@ -234,7 +234,11 @@ export function finishWork(
       unapproved.map(({ itemId }) => itemId),
     );
   const closes = record.requester.kind === "owner" || sameParty(record.requester, record.worker);
-  const reviews = closes ? unapprovedBy(ledger, record, input.result.commit, input.landed) : [];
+  // The result is judged before it is recorded, so it is the next one.
+  const next = (ledger.resultsGiven.get(record.itemId) ?? 0) + 1;
+  const reviews = closes
+    ? unapprovedBy(ledger, record, input.result.commit, input.landed, next)
+    : [];
   if (reviews.length > 0) return refuseWork("work_not_approved", record.itemId, reviews);
   const draft = new WorkDraft(ledger, input.by);
   for (const { itemId } of results) draft.change(itemId, "closed", { state: "done" });

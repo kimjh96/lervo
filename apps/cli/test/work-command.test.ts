@@ -394,10 +394,6 @@ describe("lervo work (ADR-0700)", () => {
       error: { code: "work_not_approved", involves: [review.record!.itemId] },
     });
     await at.turn(at.orin, review.record!);
-    // Before a result exists, the reviewer still names what it read (pli_a5c467f2).
-    const unnamed = await at.run(at.orin, "done", "--approve");
-    expect(unnamed.code).toBe(1);
-    expect(unnamed.text).toContain("Name the commit you approve with --commit.");
     const silent = await at.run(at.orin, "done", "--commit", made);
     expect(silent).toMatchObject({ code: 1, error: { code: "work_verdict_needed" } });
     const both = await at.run(at.orin, "done", "--approve", "--problem");

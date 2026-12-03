@@ -140,6 +140,19 @@ describe("a requester's normal turn end closes the results it was shown", () => 
     expect(room.done(yuna, root)).toMatchObject({ code: "work_result_unapproved" });
   });
 
+  it("and closes owner or own work that a no-commit approval came before", () => {
+    // Bora's cases on c519fd980: the result is judged before it is recorded.
+    const owners = new Room();
+    const root = owners.owner(yuna);
+    owners.done(orin, owners.review(yuna, orin, root, root), null, "approve");
+    expect(owners.done(yuna, root).ok).toBe(true);
+    const own = new Room();
+    const work = own.given(juno, juno, null);
+    own.done(orin, own.review(juno, orin, work, work), null, "approve");
+    expect(own.done(juno, work).ok).toBe(true);
+    expect(own.record(work).state).toBe("done");
+  });
+
   it("and an approval that named no commit for a result without one closes it", () => {
     const room = new Room();
     const root = room.owner(yuna);

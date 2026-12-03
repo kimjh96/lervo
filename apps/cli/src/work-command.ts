@@ -173,10 +173,8 @@ const done: Action = async (context, ledger) => {
   const verdict = verdictOf(context.values);
   const commit = await resultCommit(context);
   const reviewed = ledger.records.get(ledger.records.get(itemId)?.reviews ?? "");
-  // An approval holds for one commit, so the reviewer says which it read. Only a result that has
-  // no commit is approved without one (pli_a5c467f2).
-  const needsCommit = reviewed !== undefined && reviewed.result?.commit !== null;
-  if (verdict === "approve" && commit === null && needsCommit)
+  // An approval holds for one commit, so the reviewer says which it read.
+  if (verdict === "approve" && commit === null && reviewed?.result?.commit != null)
     throw new WorkUsageError("Name the commit you approve with --commit.");
   // A merge that lands an approved commit is approved with it, here and in the results under it.
   const under = childrenOf(ledger, itemId).map((item) => item.result?.commit ?? null);
