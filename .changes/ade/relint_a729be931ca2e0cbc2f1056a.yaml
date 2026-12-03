@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a729be931ca2e0cbc2f1056a"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A mention's popover stays inside the window near its right and bottom edges, and the restart notice counts only the turns of listed conversations"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e366518df7a10396ddff8496"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Running lervo agent instructions add, list, or retire shows as a quiet line in the conversation"
