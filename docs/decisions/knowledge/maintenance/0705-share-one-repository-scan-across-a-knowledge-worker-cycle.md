@@ -1,0 +1,72 @@
+# ADR-0705: Share one repository scan across a knowledge worker cycle
+
+Status: `accepted`
+Decision date: 2026-12-04
+Amends: [ADR-0582](../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (the knowledge worker cycle opens the same scope; a scope closes and empties when its run settles), [ADR-0494](0494-recover-missing-document-evidence-before-requesting-owner-input.md) (a freshness maintenance event's identity includes its time)
+Related: [ADR-0602](0602-wait-on-change-tokens-and-guard-idle-timers.md), [ADR-0595](0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md)
+
+## Context
+
+On 2026-12-04 at about 04:24 KST the host knowledge worker on the owner's Mac (pid 9914, `lervo knowledge worker --watch --host`, 0.82.0) used 41 to 113% CPU and 610 MB to 1.0 GB RSS. It serves `lervo`, `argo`, and `axli`. By 04:36 its RSS was 1.4 GB. `sample` showed the main thread busy 80 to 95% of the time in fs promise callbacks, SQLite page reads, `JSON.stringify`, `RegExp.test`, sorting, synchronous Git processes, and GC.
+
+The host log's cycle costs showed no fast loop. Each repository ran a full cycle on every wake, and each cycle repeated the same reads:
+
+- `argo` stayed `queued` in `assessment`. Each cycle made one provider call (about 10 seconds), then yielded as [ADR-0485](../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) requires, and its events woke the next cycle. Each cycle ran 6 repository scans.
+- `lervo` woke on agent activity about every 30 to 60 seconds. 102 of its cycles in the log failed with `Knowledge convergence failed in /Users/jonghyeok/Lervo/lervo: event_id_conflict`. A wake resets the failure backoff of ADR-0595, so each failure was followed by the next full cycle.
+
+We profiled copies of both repositories with an isolated home, a remote that points nowhere, Git hooks disabled, and a provider executable that fails at once. The live worker, repositories, and stores were only read.
+
+- One `lervo knowledge worker --once` on the `argo` copy took 21 seconds and 23.6 seconds of CPU, with a 750 MB peak RSS, and did no work.
+- A harness ran the installed 0.82.0 bundle's `runAutonomousKnowledgeWorker` in one process on the `lervo` copy. An idle cycle with nothing to do used 27 to 40 seconds of CPU; the first cycle used 87 seconds and peaked at 1.58 GB RSS. The heap after a forced GC stayed about 120 MB from cycle to cycle, so nothing in the heap grew.
+- Process cost scopes in that harness showed 12 scans per `lervo` cycle: 8 under `convergence/discover/scan` (16 to 17 seconds of wall time) and 4 under `freshness/scan` (5 to 6.5 seconds). That is about 23 of the 30 CPU seconds of a cycle.
+- Each scan read the same `store-view/tree`. Stack traces at each scan named the callers: discovery's complete scan; then, inside `inspectRepositoryKnowledgeCurrency`, `createKnowledgeInstructionBridgePlan`, `createRepositoryLayoutMigrationPlan` (twice), `evaluateCurrentRepositoryDocumentLayout` (three times), and lint with its normalization and rewriter inspections; then freshness's lint (four times). The JavaScript CPU profile matched: `scanRepositoryKnowledgeOnce`, its walk, `readRepositoryFileSource`, `canonicalJson`, `stableId`, and YAML parsing of source lineages.
+
+ADR-0582 already reuses one scan while its fingerprint holds, but only inside `lervo upgrade`. The worker cycle had no scope.
+
+The same harness reproduced the `event_id_conflict`. `appendFreshnessMaintenanceEvent` named an event by its type and receipt hash, while the event's content also carries `occurredAt`. A recovery record whose key left the cycle state, for example when its finding dropped out of the ordered set, can recur with the same receipt: the same work key, attempt 1, and the same outcome. On the copy, `evt_402da7061caa26a506f75d9c9ca18165` was stored on 2026-12-01 at 14:57:35, and each later cycle tried to store it again with a new time. The append threw before `writeFreshnessCycleState`, so the state never advanced, and every later cycle met the same conflict.
+
+## Decision
+
+### One worker cycle shares one scan
+
+`runAutonomousKnowledgeWorker` runs each cycle inside `withRepositoryKnowledgeScanReuse`. Discovery, currency inspection, the layout and instruction-bridge plans, lint, and freshness inside one cycle reuse a scan of the same inputs while its ADR-0582 fingerprint holds. A write by a stage, a commit, or anyone else's edit changes the fingerprint, and the next inspection scans again. Exactness and every effect fence are unchanged; only the read is shared.
+
+### A scope keeps nothing after its run
+
+A timer or promise created inside the scope keeps its async context after the run settles. Before this decision, that held the scope's last scans for as long as the timer or promise lived. On the `lervo` copy, the heap after a forced GC grew from about 120 MB to about 290 MB once the cycle opened a scope. `withRepositoryKnowledgeScanReuse` therefore marks its scope closed and empties it when the run settles. A continuation that outlives the run scans without keeping anything, and the heap returned to about 120 MB.
+
+### A freshness maintenance event is named by its type, receipt, and time
+
+`appendFreshnessMaintenanceEvent` derives the event ID from the type, the receipt hash, and `occurredAt`. A recovery that recurs later is a new event and no longer an `event_id_conflict`. An exact retry with the same receipt and time stays idempotent. `document.freshness.assessment.recorded` already binds its time in the receipt, so its events are unchanged in meaning.
+
+## States, privacy, and failure meaning
+
+No event type, payload field, file, or column is added.
+
+- The scope holds at most 2 scans and their fingerprints in the memory of one cycle, as ADR-0582 bounds them, and releases them when the cycle ends.
+- Event IDs of new `document.freshness.evidence.recovered` and `document.freshness.assessment.recorded` events change derivation. Stored events keep their IDs; nothing reads these IDs back.
+- A recurring recovery adds one event each time it recurs. The recovery bound (attempt at most 16, and no retry after an exhausted cursor) still limits how often that happens.
+
+## Consequences
+
+Measured on the `lervo` copy with the installed 0.82.0 bundle, three cycles each, in cycles that only wait for an admitted provider. Cycles that failed with `event_id_conflict` are left out:
+
+| Cycle             | Scans | Cycle CPU      | Discovery CPU  | Freshness CPU | Heap after GC |
+| ----------------- | ----: | -------------- | -------------- | ------------- | ------------- |
+| Before            |    12 | 28.5 to 31.3 s | 19.5 to 20.4 s | 7.8 to 9.6 s  | about 120 MB  |
+| Scope, not closed |     2 | 12.7 to 18.7 s | 9.0 to 13.2 s  | 2.9 to 4.0 s  | about 290 MB  |
+| Scope, closed     |     2 | 13.8 to 19.4 s | not measured   | not measured  | about 120 MB  |
+
+In the repository's own worker fixture, the 7 cycles that bring it to currency scanned 137 times before and 30 times after; the cycle that verified currency scanned 32 times before and 2 after.
+
+The rest of a cycle is not scanning. Discovery's `tool_ownership` runs 24 `git log` calls in 3 to 4 seconds, and the 6 remaining fingerprint checks cost about 2 seconds. Each cycle also reads the whole event log several times: CAS retention's roots, convergence replay in discovery and in the owner, historical obligations, and terminal skill usage. On the `argo` copy that was about 3.2 of 13.4 busy seconds. Follow-up: bound those reads by an event-store high-water mark, with a test that an event appended during the cycle is still read.
+
+This decision does not change how often cycles run. `argo` still has 1,157 historical assessments and makes one provider call per cycle, so it keeps working, now with fewer scans per call. Whether the host is near idle while it yields over 30 minutes, and whether RSS stays flat over two hours, must be measured on the installed build after the release that carries this change.
+
+## Verification
+
+Each test below fails on origin/main.
+
+- `worker-cycle-scan-reuse.test.ts`: in the worker fixture, the cycle that verifies currency scans at most twice and checks the reused scan's fingerprint; on origin/main it scans 32 times. All cycles together scan at most 40 times; 137 on origin/main.
+- `scan-reuse.test.ts`: a continuation started inside a scope that runs after the scope settles scans each time instead of reusing the settled scope's scan; on origin/main it reuses it.
+- `freshness-maintenance-events.test.ts`: the same recovery receipt appended at two different times records two events; on origin/main the second append fails with `event_id_conflict`. An exact retry stays one event.
