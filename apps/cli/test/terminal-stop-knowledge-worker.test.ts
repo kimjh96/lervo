@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { recordKnowledgeResidentHealth } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { startStopKnowledgeWorker } from "../src/terminal-stop-knowledge-worker.js";
+import { residentServes, startStopKnowledgeWorker } from "../src/terminal-stop-knowledge-worker.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -74,5 +74,24 @@ describe("the one-shot knowledge worker a Stop starts (pli_951c0015)", () => {
         },
       ),
     ).toBe("failed");
+  });
+
+  it("counts a resident too old to write the events as not serving", () => {
+    const live = { heartbeatAt: "2026-12-04T00:00:00.000Z" };
+    expect(residentServes({ ...live, status: "healthy", state: "idle", reason: null })).toBe(true);
+    expect(
+      residentServes({ ...live, status: "degraded", state: "attention", reason: "other" }),
+    ).toBe(true);
+    expect(
+      residentServes({
+        ...live,
+        status: "degraded",
+        state: "attention",
+        reason: "event_schema_outdated",
+      }),
+    ).toBe(false);
+    expect(
+      residentServes({ status: "not_running", state: null, heartbeatAt: null, reason: null }),
+    ).toBe(false);
   });
 });

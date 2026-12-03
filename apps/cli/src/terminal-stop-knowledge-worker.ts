@@ -15,13 +15,19 @@ export interface StopKnowledgeWorkerPorts {
   launch: typeof launchDetachedKnowledgeWorker;
 }
 
+/**
+ * Whether a live resident serves the checkout. One whose presence cannot be read is taken as
+ * absent, so the work still starts. So is one held because its release is too old to write the
+ * events, as after an upgrade until it restarts: the newly bound CLI can do the work it cannot.
+ */
+export function residentServes(
+  health: Awaited<ReturnType<typeof inspectKnowledgeResidentHealth>>,
+): boolean {
+  return health.status !== "not_running" && health.reason !== "event_schema_outdated";
+}
+
 const defaultPorts: StopKnowledgeWorkerPorts = {
-  // A resident whose presence cannot be read is taken as absent, so the work still starts.
-  residentServes: (root) =>
-    inspectKnowledgeResidentHealth(root).then(
-      (health) => health.status !== "not_running",
-      () => false,
-    ),
+  residentServes: (root) => inspectKnowledgeResidentHealth(root).then(residentServes, () => false),
   workerEntry: (root) => terminalWorkerEntry(root).catch(() => null),
   launch: launchDetachedKnowledgeWorker,
 };
