@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
 import { watchFiles } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -46,7 +47,7 @@ async function movedProject() {
     name: "Moved",
   })) as { projectId: string; root: string };
   const policy = join(added.root, ".lervo/knowledge/policy.yaml");
-  await writeFile(policy, `${await readFile(policy, "utf8")}knowledge:\n  authority: store\n`);
+  await writeFile(policy, withPolicyKnowledgeAuthority(await readFile(policy, "utf8"), "store"));
   return { ...added, home: state };
 }
 
@@ -66,7 +67,8 @@ async function host(authority?: "repository" | "store" | "unreadable") {
   else if (authority !== undefined)
     await writeFile(
       join(root, ".lervo/knowledge/policy.yaml"),
-      `${base}knowledge:\n  authority: ${authority}\n`,
+      // This repository's own policy may name an authority already, as it does once it moved.
+      withPolicyKnowledgeAuthority(base, authority),
     );
   return { root, home };
 }
