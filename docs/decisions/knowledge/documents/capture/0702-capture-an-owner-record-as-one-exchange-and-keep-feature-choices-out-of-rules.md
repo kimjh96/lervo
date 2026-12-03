@@ -1,6 +1,6 @@
 # ADR-0702: Capture an owner record as one exchange, and keep feature choices out of rules
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-03
 Amends: [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (each owner turn assessed alone)
 Related: [ADR-0700](../../../coordination/work-records/0700-call-agents-only-when-work-changes.md) (rule 1: the owner's message starts or joins a record), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
