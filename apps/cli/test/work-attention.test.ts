@@ -13,7 +13,8 @@ import {
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readWorkAttention } from "../src/work-attention.js";
+import { recordHostedLaunch, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
+import { closedConversations, readWorkAttention } from "../src/work-attention.js";
 import { workAttentionItems } from "../src/work-attention-items.js";
 
 const directories: string[] = [];
@@ -83,6 +84,57 @@ describe("work records in the owner's list (ADR-0700)", () => {
         state: "lervo_debt",
       }),
     ]);
+  });
+
+  it("tells the conversations of open work that are closed from those that are open", async () => {
+    const { registryPath } = await host();
+    const path = resolve(registryPath, "../hosted-launches.json");
+    const launch = (
+      workspaceId: string,
+      agentId: string,
+      retiredAt?: string,
+    ): HostedLaunchRecord => ({
+      schemaVersion: 1,
+      workspaceId,
+      sessionId: `session-${workspaceId}-${agentId}`,
+      provider: "claude",
+      projectId: "prj_1",
+      branch: "lervo/fix-the-build-1a2b3c",
+      conversationMode: "native",
+      argumentDigest: "sha256:x",
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: "2026-11-24T00:00:00Z",
+      agentId,
+      ...(retiredAt === undefined ? {} : { retiredAt }),
+    });
+    await recordHostedLaunch(path, launch("wsp_open", "agt_orin"));
+    await recordHostedLaunch(path, launch("wsp_closed", "agt_juno", "2026-12-02T09:14:36.831Z"));
+    const open = (workspaceId: string, state = "open") => ({
+      state,
+      with: { kind: "agent", agentId: "agt_orin", workspaceId },
+    });
+    const records = new Map(
+      Object.entries({
+        a: open("wsp_open"),
+        b: open("wsp_closed"),
+        c: open("wsp_unknown"),
+        d: open("wsp_ended", "done"),
+      }),
+    );
+    // No launch record there: this host may not run it, or no agent joined yet.
+    expect([...(await closedConversations({ records } as never, path))]).toEqual(["wsp_closed"]);
+  });
+
+  it("says where open work of a closed conversation stands, and asks the owner what becomes of it", () => {
+    const record = ledgerWith(null).records.get(itemId)!;
+    const [item] = workAttentionItems({
+      work: [{ record, reason: "conversation_closed", code: null, since: now.toISOString() }],
+    });
+    expect(item).toMatchObject({ reason: "conversation_closed", requiresUserAction: true });
+    expect(item!.instruction).toBe(
+      "Its conversation is closed, so no agent takes it up there. Tell an agent in an open conversation to take it over, or that it is dropped.",
+    );
   });
 
   it("names every repository of the host whose records cannot be used, in each project's report", async () => {

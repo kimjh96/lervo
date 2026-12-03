@@ -3,7 +3,7 @@
 // repository that calls nobody must not look like one with nothing to do.
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
-import { ownersWork, type OwnerWork } from "@lervo/repository-knowledge";
+import { ownersWork, type OwnerWork, type WorkLedger } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import {
   defaultRepositoryRegistryPath,
@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-registry";
 
 import { inspectEventWriterStage } from "./event-writer-activation-stage.js";
+import { hostedLaunchRecordsPath, roomSessionRecords } from "./hosted-launch-records.js";
 import type { UnavailableWorkRecords, WorkAttention } from "./work-attention-items.js";
 import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
 
@@ -42,6 +43,28 @@ async function unavailable(root: string): Promise<UnavailableWorkRecords | null>
   }
 }
 
+/**
+ * The conversations open work is with that are closed: launch records name them, and every one is
+ * retired. Closing a conversation checks its work first, so only old records moved in after it
+ * closed are left there.
+ */
+export async function closedConversations(
+  ledger: Pick<WorkLedger, "records">,
+  path: string,
+): Promise<Set<string>> {
+  const named = new Set<string>();
+  for (const record of ledger.records.values())
+    if (record.state === "open" && record.with.kind === "agent") named.add(record.with.workspaceId);
+  const closed = new Set<string>();
+  for (const workspaceId of named) {
+    const records = await roomSessionRecords(path, workspaceId);
+    // No record of an agent there says nothing: this host may not run it, or none joined yet.
+    if (records.length > 0 && records.every(({ retiredAt }) => retiredAt !== undefined))
+      closed.add(workspaceId);
+  }
+  return closed;
+}
+
 /** The records of this project, and every registered repository whose records cannot be used. */
 export async function readWorkAttention(
   storage: Pick<ProjectStorage, "events">,
@@ -49,12 +72,15 @@ export async function readWorkAttention(
   now: Date,
   registryPath = defaultRepositoryRegistryPath(),
   movePath = workMoveStatePath(),
+  launchesPath = hostedLaunchRecordsPath(),
 ): Promise<Required<WorkAttention>> {
   const roots = await listRegisteredRepositories(registryPath).catch(() => []);
   const found = await Promise.all(roots.map(({ repositoryRoot }) => unavailable(repositoryRoot)));
   let work: readonly OwnerWork[] = [];
   try {
-    work = ownersWork(readWorkLedger(storage), now.toISOString());
+    const ledger = readWorkLedger(storage);
+    const closed = await closedConversations(ledger, launchesPath).catch(() => new Set<string>());
+    work = ownersWork(ledger, now.toISOString(), closed);
   } catch {
     // The repository itself is listed as unreadable.
   }

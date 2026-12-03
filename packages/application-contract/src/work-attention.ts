@@ -17,7 +17,16 @@ export interface WorkForOwnerAttentionItemV1 extends OperatingAttentionItemBaseV
    * `limited`: a usage limit that named no reset time. `waiting`: nobody has started it for ten
    * minutes although its agent is free.
    */
-  reason: "question" | "stopped" | "result" | "stuck" | "not_started" | "limited" | "waiting";
+  reason:
+    | "question"
+    | "stopped"
+    | "result"
+    | "stuck"
+    | "not_started"
+    | "limited"
+    | "waiting"
+    /** Its conversation is closed, so no agent takes it up there. */
+    | "conversation_closed";
   /** Why the turn did not start, for `not_started`; `unknown` when it may have been written. */
   code: string | null;
   /** The agent that does the work, and its conversation. */
