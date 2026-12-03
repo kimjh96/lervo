@@ -25,6 +25,31 @@ describe("what the owner said", () => {
   ])("does not hold the piece %j", (quote) => {
     expect(ownerSaid(turn, quote)).toBe(false);
   });
+  it("holds one sentence of a message that starts with @names (pli_0c96a5fb)", () => {
+    // The owner's message of 2026-12-03T23:17:41Z, quoted one sentence at a time.
+    const message =
+      "@Yuna  에이전트끼리 하는 말도 포함해서 대화방의 모든 메시지는 한국어 해요체로 해. PR이랑 커밋, 문서는 영어 그대로.";
+    expect(
+      ownerSaid(
+        message,
+        "에이전트끼리 하는 말도 포함해서 대화방의 모든 메시지는 한국어 해요체로 해.",
+      ),
+    ).toBe(true);
+    expect(
+      ownerSaid(
+        message,
+        "@Yuna 에이전트끼리 하는 말도 포함해서 대화방의 모든 메시지는 한국어 해요체로 해",
+      ),
+    ).toBe(true);
+    expect(ownerSaid(message, "PR이랑 커밋, 문서는 영어 그대로.")).toBe(true);
+    expect(ownerSaid(message, "PR이랑  커밋,\n문서는 영어 그대로")).toBe(true);
+    expect(ownerSaid("@Juno @Bora, 이건 지금 고쳐.", "이건 지금 고쳐")).toBe(true);
+    expect(ownerSaid("이 문장은\n두 줄이야. 다음 문장.", "이 문장은 두 줄이야.")).toBe(true);
+    // Leaving out the names never lets a piece of a sentence through.
+    expect(ownerSaid(message, "대화방의 모든 메시지는 한국어 해요체로 해.")).toBe(false);
+    expect(ownerSaid(message, "@Yuna")).toBe(false);
+  });
+
   it("holds a short turn as a whole, without punctuation", () => {
     expect(ownerSaid("권장대로해", "권장대로해")).toBe(true);
     expect(ownerSaid("지식을 PR로 올리는 게 왜 아직도 있는거지?", "지식을 PR로 올리는 게")).toBe(

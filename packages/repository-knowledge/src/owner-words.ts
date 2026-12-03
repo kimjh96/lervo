@@ -4,10 +4,15 @@
 
 const collapsed = (text: string): string => text.replace(/\s+/gu, " ").trim();
 const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)]|[①-⑳])\s+/u;
+// The @names a message or a sentence starts with only say whom it is for (pli_0c96a5fb).
+const LEADING_NAMES = /^(?:@[\p{L}\p{N}_.-]+[\s,:]*)+/u;
 
 const segmenter = new Intl.Segmenter("und", { granularity: "sentence" });
 
-/** The sentences of a text, each without its list marker, quotation marks, or end punctuation. */
+/**
+ * The sentences of a text, each without its list marker, the @names it starts with, quotation
+ * marks, or end punctuation.
+ */
 export function ownerSentences(text: string): string[] {
   return sentences(text);
 }
@@ -18,6 +23,7 @@ function sentences(text: string): string[] {
     .flatMap((line) =>
       [...segmenter.segment(line.replace(LIST_ITEM, ""))].map((part) =>
         collapsed(part.segment)
+          .replace(LEADING_NAMES, "")
           .replace(/^["'“‘(\s]+/u, "")
           .replace(/[\s.!?。…"'”’)]+$/u, ""),
       ),
@@ -27,15 +33,23 @@ function sentences(text: string): string[] {
 
 /**
  * Whether the owner said exactly this in `turn`: the whole turn, or whole sentences of it in a row.
- * A piece of a sentence is refused, because it can say the opposite of the sentence.
+ * A piece of a sentence is refused, because it can say the opposite of the sentence. Spacing and
+ * the @names a sentence starts with do not count, in the turn or the quote.
  */
 export function ownerSaid(turn: string, quote: string): boolean {
-  const quoted = sentences(quote);
-  if (quoted.length === 0) return false;
+  if (sentences(quote).length === 0) return false;
   if (collapsed(turn) === collapsed(quote)) return true;
-  const said = sentences(turn);
-  return said.some((_, start) =>
-    quoted.every((sentence, index) => said[start + index] === sentence),
+  // A line break inside a sentence, in the turn or the quote, is spacing too: each is read by its
+  // lines and as one line, and whole sentences must still match.
+  const readings = (text: string) => [sentences(text), sentences(collapsed(text))];
+  return readings(turn).some((said) =>
+    readings(quote).some(
+      (quoted) =>
+        quoted.length > 0 &&
+        said.some((_, start) =>
+          quoted.every((sentence, index) => said[start + index] === sentence),
+        ),
+    ),
   );
 }
 
