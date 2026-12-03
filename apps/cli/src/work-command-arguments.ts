@@ -9,7 +9,7 @@ export const workUsage = [
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
   "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem] [--root <path>] [--json]",
   "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--root <path>] [--json]",
-  "  lervo work return <item-id> [--root <path>] [--json]",
+  "  lervo work return <item-id> [--commit <sha> [--branch <name>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
 ].join("\n");
@@ -56,7 +56,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   assign: ["to", "in", "title", "done-when", "after", "reviews"],
   done: ["commit", "branch", "approve", "problem"],
   ask: ["to"],
-  return: [],
+  return: ["commit", "branch"],
   drop: ["aside"],
 };
 

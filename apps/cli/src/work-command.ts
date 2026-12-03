@@ -226,8 +226,10 @@ function namedItem(context: Context): string {
 
 const giveBack: Action = async (context, ledger) => {
   const itemId = namedItem(context);
+  const named = await resultCommit(context);
   const record = ledger.records.get(itemId);
-  const given = record?.result?.commit ?? null;
+  // A fix the result does not name is named by whoever sends it back.
+  const given = named ?? record?.result?.commit ?? null;
   // The rules count any other commit as something new, so only one that is new reaches them.
   const isNew =
     record !== undefined && given !== null && (await isNewResult(context, record, given));
