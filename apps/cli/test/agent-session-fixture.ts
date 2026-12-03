@@ -155,8 +155,15 @@ export const CONVERSATION = `wsp_${"d".repeat(24)}`;
 /** A provider session ID for `agentId`, the same each time it is asked. */
 export const sessionOf = (agentId: string) => `0f8a2c1e-9b7d-4e3f-8a6b-${agentId.slice(-12)}`;
 
-/** Records the hosted launch of `agentId`'s Claude session, which names the agent it runs as. */
-export async function launchSession(agentId: string, provider = "claude"): Promise<string> {
+/**
+ * Records the hosted launch of `agentId`'s Claude session, which names the agent it runs as, and the
+ * branch of the worktree it works in.
+ */
+export async function launchSession(
+  agentId: string,
+  provider = "claude",
+  branch = "lervo/session-fixture",
+): Promise<string> {
   const sessionId = sessionOf(agentId);
   await recordHostedLaunch(
     hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: stateDirectory }),
@@ -166,7 +173,7 @@ export async function launchSession(agentId: string, provider = "claude"): Promi
       sessionId,
       provider,
       projectId: "prj_sessionfixture1",
-      branch: "lervo/session-fixture",
+      branch,
       conversationMode: "native",
       argumentDigest: `sha256:${"0".repeat(64)}`,
       settingsDigest: null,

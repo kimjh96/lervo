@@ -37,6 +37,7 @@ import {
   caller,
   CONVERSATION,
   io,
+  launchSession,
   repository,
   sessionOf,
   useSessionFixture,
@@ -567,6 +568,55 @@ describe("lervo work (ADR-0700)", () => {
         code: 0,
         record: { with: named ? party(at.orin) : { kind: "owner" } },
       });
+    });
+  });
+
+  it("keeps two rounds of a review's problem and fix between reviewer and reviewee (pli_32684804)", async () => {
+    await inWorktree(async (at, { commit }) => {
+      const hired = io(at.root);
+      await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value);
+      const reviewer = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+      // The reviewer works in a worktree of its own, where the reviewee's fixes are not (#1029).
+      await launchSession(reviewer, "claude", "lervo/reviewer-fixture");
+      await at.owner(at.juno);
+      const own = await at.run(
+        at.juno,
+        "assign",
+        "--to",
+        at.juno,
+        "--title",
+        "Write it",
+        "--done-when",
+        "It is written",
+      );
+      const review = await at.run(
+        at.juno,
+        "assign",
+        "--to",
+        reviewer,
+        "--title",
+        "Review it",
+        "--done-when",
+        "A verdict",
+        "--reviews",
+        own.record!.itemId,
+        "--parent",
+        ROOT,
+      );
+      expect(review.code, review.text).toBe(0);
+      const reviewId = review.record!.itemId;
+      const fixes: string[] = [];
+      for (const round of ["first fix", "second fix"]) {
+        const problem = await at.run(reviewer, "done", reviewId, "--problem");
+        expect(problem.code, problem.text).toBe(0);
+        fixes.push(await commit(round));
+        const back = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
+        expect(back, back.text).toMatchObject({ code: 0, record: { with: party(reviewer) } });
+      }
+      // The same fix named again is nothing new, so that send-back goes one step up.
+      expect((await at.run(reviewer, "done", reviewId, "--problem")).code).toBe(0);
+      const again = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
+      expect(again, again.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
     });
   });
 
