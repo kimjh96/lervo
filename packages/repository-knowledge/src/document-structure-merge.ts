@@ -1,5 +1,3 @@
-import { constants } from "node:fs";
-import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { parse, stringify } from "yaml";
@@ -16,6 +14,7 @@ import {
 } from "./durable-apply.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { isWithinPublicationRoot } from "./repository-publication-files.js";
+import { conceptRegistryConflict, readConceptRegistryFile } from "./concept-registry-read.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { mergeRepositoryKnowledgeScanSources } from "./scanner.js";
 import {
@@ -96,35 +95,16 @@ const HASH = /^sha256:[a-f0-9]{64}$/;
 async function safeSidecar(
   path: string,
 ): Promise<{ bytes: Buffer; value: Record<string, unknown> }> {
-  let handle;
+  const bytes = await readConceptRegistryFile(path);
+  let value: Record<string, unknown> | null;
   try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const before = await handle.stat();
-    if (!before.isFile() || before.size > 256 * 1024) throw new Error("unsafe sidecar");
-    const bytes = await handle.readFile();
-    const after = await handle.stat();
-    if (
-      before.dev !== after.dev ||
-      before.ino !== after.ino ||
-      before.size !== after.size ||
-      before.mtimeMs !== after.mtimeMs ||
-      bytes.byteLength !== before.size
-    )
-      throw new Error("sidecar changed");
-    const value = parse(bytes.toString("utf8")) as Record<string, unknown> | null;
-    if (value === null || typeof value !== "object" || Array.isArray(value))
-      throw new Error("invalid sidecar");
-    return { bytes, value };
+    value = parse(bytes.toString("utf8")) as Record<string, unknown> | null;
   } catch (error) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The knowledge registry cannot be read safely.",
-      undefined,
-      { cause: error },
-    );
-  } finally {
-    await handle?.close();
+    throw conceptRegistryConflict(error);
   }
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw conceptRegistryConflict(new Error("invalid sidecar"));
+  return { bytes, value };
 }
 
 export function serializableKnowledgeDocumentMergePlan(plan: KnowledgeDocumentMergePlan): Omit<

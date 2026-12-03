@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b9b09c2ca16981b3a02c8fcb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let lervo upgrade read a structural concept up to the concept registry's 1 MiB bound, so a large index concept no longer blocks the knowledge stage."

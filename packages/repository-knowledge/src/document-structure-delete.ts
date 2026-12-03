@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { loadProjectManifest } from "@lervo/project";
 import { parse, stringify } from "yaml";
 
+import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
 import { scanCompleteConfiguredRepositoryKnowledge } from "./compiler.js";
 import {
   applyDurableKnowledgeOperations,
@@ -73,7 +74,8 @@ async function readSidecar(
   try {
     handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const before = await handle.stat();
-    if (!before.isFile() || before.size > 256 * 1024) throw new Error("unsafe sidecar");
+    if (!before.isFile() || before.size > KNOWLEDGE_CONCEPT_MAXIMUM_BYTES)
+      throw new Error("unsafe sidecar");
     const bytes = await handle.readFile();
     const after = await handle.stat();
     if (
