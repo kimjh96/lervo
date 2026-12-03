@@ -1,10 +1,9 @@
 // Where the proposal gate runs in the terminal hooks (ADR-0687, delivery.md "Proposals for
-// repository documents"). Its order beside the other gates is fixed, as the acknowledgement and
-// commitment gates fix theirs:
+// repository documents"), in a fixed order beside what else answers there:
 //   1. Before a commit, `PreToolUse` runs knowledge delivery first, with its acknowledgement gate.
 //      Only a commit that gate lets run is offered proposals, in the same answer's context.
-//   2. At `Stop`, conversation reconciliation and the commitment gate answer first. Only a turn
-//      they let end is offered proposals, by refusing that `Stop` once per proposal and session.
+//   2. At a prompt, the turn's context is made first. The proposals no commit was offered follow it,
+//      in the time that is left. A turn's end offers none and is never refused for one (ADR-0700).
 // The gate has its own time, apart from delivery's: delivery's 3 s and the gate's 3 s both fit the
 // knowledge hook's 10 s provider timeout. A gate that runs past it is unchecked: it says so and is
 // kept as Lervo debt, and so is a tool call the provider reading could not classify.
@@ -20,6 +19,18 @@ import { updateProposalGateState, withUncheckedGate } from "./knowledge-proposal
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+
+/** What a hook adds for proposals, and what to call once it was really shown. */
+export interface ProposalContext {
+  readonly text: string | null;
+  shown(): Promise<void>;
+}
+
+const nothing = async (): Promise<void> => undefined;
+const contextOf = (answer: ProposalOfferAnswer): ProposalContext => ({
+  text: answer.status === "none" ? null : answer.text,
+  shown: answer.status === "offered" ? () => answer.shown() : nothing,
+});
 
 /** How long the gate may take, at a commit's `PreToolUse` and at `Stop` alike. */
 export const PROPOSAL_GATE_MS = 3000;
@@ -48,7 +59,7 @@ export async function proposalGateWithin(
 }
 
 /**
- * The `PreToolUse` context the gate adds before a tool call, or null when it adds none: a commit
+ * The `PreToolUse` context the gate adds before a tool call: a commit
  * is checked within the gate's own time. A call the reading could not classify may have been a
  * commit, so it is unchecked and kept as Lervo debt, never passed.
  */
@@ -58,22 +69,23 @@ export async function proposalContextBeforeTool(input: {
   providerSessionId: string;
   calls: readonly TerminalKnowledgeCall[] | "unclassified";
   now: Date;
-}): Promise<string | null> {
+}): Promise<ProposalContext> {
   const unclassified = input.calls === "unclassified";
   const commit =
     !unclassified &&
     (input.calls as readonly TerminalKnowledgeCall[]).some(
       (call) => call.kind === "action" && call.action === "commit",
     );
-  if (!unclassified && !commit) return null;
+  if (!unclassified && !commit) return { text: null, shown: nothing };
   const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
-  if (roots === null) return uncheckedProposalText("checkout_roots_unresolved");
+  if (roots === null)
+    return { text: uncheckedProposalText("checkout_roots_unresolved"), shown: nothing };
   if (unclassified) {
     const reason = "tool_call_unclassified";
     await updateProposalGateState(roots.evidenceRoot, (state) =>
       withUncheckedGate(state, reason, input.now),
     ).catch(() => undefined);
-    return uncheckedProposalText(reason);
+    return { text: uncheckedProposalText(reason), shown: nothing };
   }
   const answer = await proposalGateWithin(performance.now() + PROPOSAL_GATE_MS, {
     ...roots,
@@ -81,22 +93,26 @@ export async function proposalContextBeforeTool(input: {
     providerSessionId: input.providerSessionId,
     now: input.now,
   });
-  return answer.status === "none" ? null : answer.text;
+  return contextOf(answer);
 }
 
 /**
- * The `Stop` answer once reconciliation and the commitment gate let the turn end: an offer refuses
- * this `Stop` so the agent sees it; an unchecked gate lets the turn end and says so.
+ * The context a prompt adds: what a commit that staged and committed in
+ * one command was not offered. A turn's end is never refused for a proposal (ADR-0700).
  */
-export function proposalStopAnswer(
-  answer: ProposalOfferAnswer,
-  systemMessage: string | null,
-): { blockReason: string | null; systemMessage: string | null } {
-  if (answer.status === "offered") return { blockReason: answer.text, systemMessage: null };
-  if (answer.status === "unchecked")
-    return {
-      blockReason: null,
-      systemMessage: [systemMessage, answer.text].filter((line) => line !== null).join("\n\n"),
-    };
-  return { blockReason: null, systemMessage };
+export async function proposalContextAtPrompt(input: {
+  evidenceRoot: string;
+  executionRoot: string;
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+  now: Date;
+  /** The prompt's own deadline; the gate takes at most its own time before it. */
+  deadline: number;
+}): Promise<ProposalContext> {
+  const { deadline, ...checked } = input;
+  const answer = await proposalGateWithin(
+    Math.min(deadline, performance.now() + PROPOSAL_GATE_MS),
+    checked,
+  );
+  return contextOf(answer);
 }

@@ -14,6 +14,7 @@ import {
   readKnowledgeRule,
   type KnowledgeRuleRestorer,
   readKnowledgeSkill,
+  readRuleSource,
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
@@ -21,6 +22,7 @@ import { knowledgeCommandIdentity, launchedKnowledgeAgent } from "./knowledge-se
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 import {
   formatKnowledgeRule,
+  formatKnowledgeRuleAudit,
   formatKnowledgeRules,
   formatKnowledgeSkills,
   formatKnowledgeUse,
@@ -105,13 +107,18 @@ async function withStorage<T>(
   action: (input: {
     storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>;
     executionRoot: string;
+    evidenceRoot: string;
   }) => Promise<T>,
 ): Promise<T> {
   // ADR-0687: the store is the project's, under the Lervo home, so every checkout reads one version.
   const roots = await resolveCommandRoots(resolve(io.cwd, root ?? "."));
   const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
   try {
-    return await action({ storage, executionRoot: roots.executionRoot });
+    return await action({
+      storage,
+      executionRoot: roots.executionRoot,
+      evidenceRoot: roots.evidenceRoot,
+    });
   } finally {
     await storage.close();
   }
@@ -147,6 +154,25 @@ export async function runKnowledgeRules(
       );
       return 0;
     }
+    if (action === "audit" && positionals.length === 1) {
+      // Reads only: which rules this Mac keeps a source for, and by whom each sentence was said.
+      const audit = await withStorage(io, values.root, async (input) => {
+        const listing = await listKnowledgeRules(input.storage, input.executionRoot);
+        return Promise.all(
+          listing.rules.map(async (rule) => ({
+            ruleId: rule.ruleId,
+            title: rule.title,
+            source: await readRuleSource(input.evidenceRoot, rule.ruleId),
+          })),
+        );
+      });
+      io.stdout(
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, rules: audit }, null, 2)}\n`
+          : formatKnowledgeRuleAudit(audit),
+      );
+      return 0;
+    }
     if (action === "usage" && positionals.length === 1) {
       const use = await withStorage(io, values.root, async (input) =>
         measureKnowledgeStoreUse(input.storage),
@@ -173,16 +199,17 @@ export async function runKnowledgeRules(
     }
     if (action !== "show" || ruleId === undefined || positionals.length !== 2)
       throw new KnowledgeStoreUsageError(
-        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules usage\`, or \`rules restore <rule-id>\`.`,
+        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules audit\`, \`rules usage\`, or \`rules restore <rule-id>\`.`,
       );
     // Old events and epochs name a rule by the path it had before it moved to the store.
-    const { resolvedId, rule } = await withStorage(io, values.root, async (input) => {
+    const { resolvedId, rule, source } = await withStorage(io, values.root, async (input) => {
       const resolvedId = ruleId.includes("/")
         ? ((await readKnowledgeAliases(input.storage)).get(ruleId) ?? ruleId)
         : ruleId;
       return {
         resolvedId,
         rule: await readKnowledgeRule(input.storage, input.executionRoot, resolvedId),
+        source: await readRuleSource(input.evidenceRoot, resolvedId),
       };
     });
     if (rule === null) {
@@ -191,8 +218,8 @@ export async function runKnowledgeRules(
     }
     io.stdout(
       json
-        ? `${JSON.stringify({ schemaVersion: 1, ruleId: resolvedId, ...rule }, null, 2)}\n`
-        : formatKnowledgeRule(rule),
+        ? `${JSON.stringify({ schemaVersion: 1, ruleId: resolvedId, ...rule, source }, null, 2)}\n`
+        : formatKnowledgeRule(rule, source),
     );
     return 0;
   } catch (error) {

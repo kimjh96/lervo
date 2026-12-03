@@ -16,6 +16,7 @@ export {
 } from "./agent-memory-evidence.js";
 export {
   agentMemoryAnchorOf,
+  agentMemoryCloseOf,
   agentMemoryEvidenceOf,
   originGitHubRepository,
   resolveAgentMemoryRefs,
@@ -41,55 +42,3 @@ export {
   agentMemoryCanonUnchecked,
   type AgentMemoryCanonUnchecked,
 } from "./agent-memory-canon-state.js";
-export { agentMemoryOffered } from "./agent-memory-offers.js";
-export {
-  checkCommitmentGate,
-  type CommitmentGateCheck,
-  type CommitmentGateInput,
-  type GateCommitment,
-  type UncheckedWait,
-} from "./agent-commitment-gate.js";
-export {
-  NO_CHECKS_MS,
-  commitmentWaitOutcome,
-  type CommitmentHistoryVersion,
-  type CommitmentWaitInput,
-  type CommitmentWaitOutcome,
-  type ObservedReviewComment,
-  type PullRequestCiSummary,
-  type ResumedCommitmentRecord,
-} from "./agent-commitment-wait.js";
-// Event resume (ADR-0696 part 2): which forge waits ended, read with one forge poll.
-export {
-  decideCommitmentResumes,
-  forgeWaits,
-  oldestReviewSince,
-  pollableWaits,
-  polledAnchors,
-  settledCiWaits,
-  waitKey,
-  type CommitmentResumeDecision,
-  type CommitmentResumeInput,
-  type ForgeWaitingCommitment,
-  type ForgeWaits,
-} from "./commitment-resume.js";
-export { pollForge, type ForgePoll, type PolledAnchor } from "./forge-poll.js";
-// The `gh` the forge poll runs, with the owner's login-shell PATH, as publication runs it.
-export { ghRunner } from "./knowledge-publication-github-cli.js";
-// Session start's wait labels, from the same wait function.
-export {
-  commitmentWaitCheck,
-  commitmentWaitChecks,
-  type CommitmentWaitCheck,
-  type CommitmentWaitChecksInput,
-} from "./commitment-wait-checks.js";
-// The wake of a captured commitment's holder (ADR-0696): which commitments wake, once per version.
-export {
-  CAPTURED_WAKE_WINDOW_MS,
-  capturedWakes,
-  wakeKey,
-  type CapturedCommitment,
-  type CapturedWakeClose,
-  type CapturedWakes,
-  type WokenCommitmentRecord,
-} from "./captured-commitment-wake.js";

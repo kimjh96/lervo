@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -265,15 +265,20 @@ it(
     try {
       await until(() => existsSync(resolve(store, "current.json")));
       const current = await readFile(resolve(store, "current.json"), "utf8");
+      // Replaced by rename, as Lervo writes it: the watched rescan fails on a file that changes
+      // while it reads it.
+      const invalid = resolve(state, "invalid-current.json");
       await writeFile(
-        resolve(store, "current.json"),
+        invalid,
         JSON.stringify({
           schemaVersion: 1,
           contentHash: `sha256:${"a".repeat(64)}`,
           directory: "a".repeat(16),
           predecessor: null,
         }),
+        { mode: 0o600 },
       );
+      await rename(invalid, resolve(store, "current.json"));
       await until(() =>
         readFileSync(resolve(store, "current.json"), "utf8").includes(
           JSON.parse(current).contentHash,

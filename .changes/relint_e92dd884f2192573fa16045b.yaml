@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e92dd884f2192573fa16045b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge upkeep no longer stops when an owner rule is replaced: a stage is only stopped by what it wrote, a stop names its file, and it is tried again once that file or the knowledge list changes"

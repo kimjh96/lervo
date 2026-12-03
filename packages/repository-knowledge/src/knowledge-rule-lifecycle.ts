@@ -65,6 +65,11 @@ export type KnowledgeRuleChangeRefusal =
   | "disuse_measurement_off"
   /** A `required` rule never goes dormant by itself. */
   | "required_never_dormant_by_itself"
+  /**
+   * Only the owner retires a rule because the owner said so; Lervo never does it for them. `by` is
+   * the caller's own word, so a caller passes `owner` only after confirming the owner's words.
+   */
+  | "owner_words_required"
   /** The reason does not lead from this state to that one. */
   | "transition_invalid"
   /** A superseded rule names the rule that supersedes it, and not itself. */
@@ -170,6 +175,8 @@ function decideState(
     return refused("transition_invalid");
   if (request.toState === "dormant" && request.by === "lervo" && rule.weight === "required")
     return refused("required_never_dormant_by_itself");
+  if (request.reason === "owner_said" && request.by !== "owner")
+    return refused("owner_words_required");
   if (
     request.toState === "superseded" &&
     (request.supersededBy === undefined || request.supersededBy === rule.ruleId)

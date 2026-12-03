@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  agentMemoryCaptureInstruction,
   agentMemoryCaptureRequest,
+  agentMemoryCrossCheckInstruction,
   agentMemoryCrossCheckRequest,
   parseAgentMemoryCaptureResponse,
   parseAgentMemoryCrossCheckResponse,
@@ -12,17 +14,15 @@ const entry = {
   kind: "result" as const,
   subject: "knowledge-store/schema-21",
   text: "Opened the schema 21 pull request.",
-  evidence: ["pr:888"],
+  evidence: [`commit:${"a".repeat(40)}`],
   anchors: ["pr:888"],
-  closesOn: [],
-  waitsOn: "",
 };
-const noEvidence = { commits: [], pullRequests: [], planItems: [], tags: [] };
+const noEvidence = { commits: [], planItems: [], tags: [] };
 const turns = [
   {
     prompt: "Implement schema 21.",
     reply: "Opened PR #888.",
-    turnEvidence: { ...noEvidence, pullRequests: ["pr:kimjh96/lervo#888"] },
+    turnEvidence: { ...noEvidence, commits: [`commit:${"a".repeat(40)}`] },
   },
   { prompt: "Thanks.", reply: "Done.", turnEvidence: noEvidence },
 ];
@@ -63,6 +63,12 @@ describe("agent memory capture contract (ADR-0693)", () => {
       [of(0, { subject: "Upper" })],
       [of(0, { text: "x".repeat(601) })],
       [of(0, { evidence: ["file:README.md"] })],
+      // A pull request neither proves nor closes anything (ADR-0700).
+      [of(0, { evidence: ["pr:888"] })],
+      // A promise is never guessed from a turn; a work record says who does what (ADR-0700).
+      [of(0, { kind: "commitment" })],
+      [of(0, { closesOn: [] })],
+      [of(0, { waitsOn: "" })],
       // Only a turn of this batch, at most four times; a turn is never guessed.
       Array.from({ length: 5 }, () => of(0)),
       [entry],
@@ -72,6 +78,12 @@ describe("agent memory capture contract (ADR-0693)", () => {
       [of("0")],
     ])
       expect(() => read(invalid), JSON.stringify(invalid)).toThrow(TypeError);
+  });
+
+  it("asks for no promise, and says nothing of one", () => {
+    const request = JSON.stringify(agentMemoryCaptureRequest({ turns, existingSubjects: [] }));
+    for (const text of [request, agentMemoryCaptureInstruction, agentMemoryCrossCheckInstruction])
+      expect(text).not.toMatch(/commitment|promise|closesOn|waitsOn/u);
   });
 
   it("needs exactly one verdict per proposal, and reads none as agreement by default", () => {

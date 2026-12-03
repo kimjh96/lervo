@@ -3,6 +3,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
   foldKnowledgeStore,
+  knowledgeAuthority,
   KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
   sha256,
   type KnowledgeStoreEvent,
@@ -34,6 +35,14 @@ const MAXIMUM_ITEM_BYTES = 64 * 1024;
 
 /** Reads every store event in sequence order and folds it; bounded pages, no whole-log read. */
 export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeStoreLedger {
+  return readKnowledgeStoreAndSeq(storage).ledger;
+}
+
+/** The ledger with the sequence of the last event it folds. */
+function readKnowledgeStoreAndSeq(storage: KnowledgeStoreStorage): {
+  ledger: KnowledgeStoreLedger;
+  seq: number;
+} {
   const events: KnowledgeStoreEvent[] = [];
   let afterSeq = 0;
   for (;;) {
@@ -44,13 +53,38 @@ export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeSto
     });
     for (const event of page)
       events.push({ type: event.type, payload: event.payload } as KnowledgeStoreEvent);
+    afterSeq = page.at(-1)?.seq ?? afterSeq;
     if (page.length < PAGE) break;
-    afterSeq = page.at(-1)!.seq;
   }
-  return foldKnowledgeStore(events);
+  return { ledger: foldKnowledgeStore(events), seq: afterSeq };
+}
+
+/**
+ * Runs `decide` on the newest ledger under the store's write lock, so no other process publishes
+ * between what it decides on and what it records. The ledger read first is used as it is unless
+ * the store moved since, which keeps the lock short.
+ */
+function decideUnderLock<T>(
+  storage: KnowledgeStoreStorage,
+  decide: (ledger: KnowledgeStoreLedger, append: (event: StoreDraft) => void) => T,
+): T {
+  const read = readKnowledgeStoreAndSeq(storage);
+  return storage.events.transact((transaction) => {
+    const moved =
+      storage.events.list({
+        afterSeq: read.seq,
+        limit: 1,
+        types: KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
+      }).length > 0;
+    return decide(moved ? readKnowledgeStore(storage) : read.ledger, (event) => {
+      if (!storage.events.get(event.eventId)) transaction.append(event);
+    });
+  });
 }
 
 export type KnowledgeStoreEventType = Extract<EventDraftV21["type"], `knowledge.${string}`>;
+
+type StoreDraft = EventDraftV20 | EventDraftV21;
 
 /** An event a write records in the same transaction as the version it publishes. */
 export interface KnowledgeVersionEvent {
@@ -68,7 +102,7 @@ function draft(
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
   identity: unknown = payload,
-): EventDraftV20 | EventDraftV21 {
+): StoreDraft {
   const id = eventIdentity.knowledgeStoreEventDigest(type, identity);
   return {
     eventId: `evt_${id}`,
@@ -81,7 +115,7 @@ function draft(
     actor: { kind: "system" },
     policyVersion: sha256("lervo.knowledge-store.v1"),
     payload,
-  } as EventDraftV20 | EventDraftV21;
+  } as StoreDraft;
 }
 
 /** Appends one store event, once: a repeat of the same identity is the same event. */
@@ -109,6 +143,26 @@ export function recordKnowledgeStoreEvent(
 ): string {
   requireWritable(storage);
   return appendKnowledgeStoreEvent(storage, type, payload, identity);
+}
+
+/**
+ * Records one store event only while the store is still at `version`; `null` when it moved, and
+ * nothing is recorded. The comparison and the record are one write, so no version can land between.
+ */
+export function recordKnowledgeStoreEventAtVersion(
+  storage: KnowledgeStoreStorage,
+  version: number,
+  type: eventIdentity.VersionlessKnowledgeStoreEventType,
+  payload: Record<string, unknown>,
+  identity: unknown,
+): string | null {
+  requireWritable(storage);
+  return decideUnderLock(storage, (ledger, append) => {
+    if (ledger.version !== version) return null;
+    const event = draft(storage, type, payload, identity);
+    append(event);
+    return event.eventId;
+  });
 }
 
 /**
@@ -169,6 +223,11 @@ export async function writeKnowledge(
     now?: Date;
     /** Events the published version carries, recorded in one transaction with it. */
     withVersion?: (version: number) => readonly KnowledgeVersionEvent[];
+    /**
+     * The write counts only while the store holds this repository's knowledge, such as an owner
+     * rule. After a restore no reader would see it, so it is refused and its author tries again.
+     */
+    whileStoreAuthority?: boolean;
   },
 ): Promise<KnowledgeWriteDecision> {
   requireWritable(storage);
@@ -189,75 +248,90 @@ export async function writeKnowledge(
         `Item ${change.itemId}'s content does not match ${change.contentHash}.`,
       );
   }
-  const ledger = readKnowledgeStore(storage);
-  const decision = decideKnowledgeWrite(ledger, input.request, input.writer);
+  return decideUnderLock(storage, (ledger, append) => {
+    if (
+      input.whileStoreAuthority === true &&
+      knowledgeAuthority(ledger, storage.manifest.projectId) !== "store"
+    )
+      throw new KnowledgeStoreError(
+        "knowledge_write_raced",
+        "This repository's knowledge left the store before the write; nothing was stored, and it is tried again where the knowledge is now.",
+      );
+    const decision = decideKnowledgeWrite(ledger, input.request, input.writer);
+    for (const event of decisionEvents(storage, ledger, decision, input)) append(event);
+    return decision;
+  });
+}
+
+/** What a decision records: a version and what it carries, a failed write, or nothing. */
+function decisionEvents(
+  storage: KnowledgeStoreStorage,
+  ledger: KnowledgeStoreLedger,
+  decision: KnowledgeWriteDecision,
+  input: Pick<Parameters<typeof writeKnowledge>[1], "request" | "now" | "withVersion">,
+): StoreDraft[] {
+  const projectId = storage.manifest.projectId;
   const occurredAt = (input.now ?? new Date()).toISOString();
   switch (decision.outcome) {
     case "publish":
-      // A later owner statement replacing another: recorded and resolved before it publishes, so
-      // a retry after a crash in between finds the same events and publishes the same version.
-      for (const superseded of decision.supersededOwnerItems) {
-        const chosen =
-          input.request.changes.find((change) => change.itemId === superseded.itemId)
-            ?.contentHash ?? null;
-        appendKnowledgeStoreEvent(storage, "knowledge.store.conflict.recorded", {
-          projectId: storage.manifest.projectId,
-          itemId: superseded.itemId,
-          publishedVersion: ledger.version,
-          requestId: input.request.requestId,
-          baseVersion: input.request.baseVersion,
-          afterRequestIds: [...input.request.afterRequestIds],
-          proposedContentHash: chosen,
-          occurredAt,
-        });
-        appendKnowledgeStoreEvent(storage, "knowledge.store.conflict.resolved", {
-          projectId: storage.manifest.projectId,
-          itemId: superseded.itemId,
-          chosenContentHash: chosen,
-          discardedContentHash: superseded.discardedContentHash,
+      return [
+        // A later owner statement replacing another: recorded and resolved with the version.
+        ...decision.supersededOwnerItems.flatMap((superseded) => {
+          const chosen =
+            input.request.changes.find((change) => change.itemId === superseded.itemId)
+              ?.contentHash ?? null;
+          return [
+            draft(storage, "knowledge.store.conflict.recorded", {
+              projectId,
+              itemId: superseded.itemId,
+              publishedVersion: ledger.version,
+              requestId: input.request.requestId,
+              baseVersion: input.request.baseVersion,
+              afterRequestIds: [...input.request.afterRequestIds],
+              proposedContentHash: chosen,
+              occurredAt,
+            }),
+            draft(storage, "knowledge.store.conflict.resolved", {
+              projectId,
+              itemId: superseded.itemId,
+              chosenContentHash: chosen,
+              discardedContentHash: superseded.discardedContentHash,
+              version: decision.version,
+              occurredAt,
+            }),
+          ];
+        }),
+        draft(storage, "knowledge.version.published", {
+          projectId,
           version: decision.version,
+          manifestDigest: decision.manifestDigest,
+          baseVersion: decision.baseVersion,
+          requestId: input.request.requestId,
+          writer: decision.writer,
+          ruleSetDigest: decision.ruleSetDigest,
+          itemChanges: decision.itemChanges,
           occurredAt,
-        });
-      }
-      {
-        const events = [
-          draft(storage, "knowledge.version.published", {
-            projectId: storage.manifest.projectId,
-            version: decision.version,
-            manifestDigest: decision.manifestDigest,
-            baseVersion: decision.baseVersion,
-            requestId: input.request.requestId,
-            writer: decision.writer,
-            ruleSetDigest: decision.ruleSetDigest,
-            itemChanges: decision.itemChanges,
-            occurredAt,
-          }),
-          ...(input.withVersion?.(decision.version) ?? []).map((event) =>
-            draft(storage, event.type, { ...event.payload, occurredAt }),
-          ),
-        ];
+        }),
         // A version and the events it carries are one write: neither is recorded without the other.
-        storage.events.transact((transaction) => {
-          for (const event of events)
-            if (!storage.events.get(event.eventId)) transaction.append(event);
-        });
-      }
-      break;
+        ...(input.withVersion?.(decision.version) ?? []).map((event) =>
+          draft(storage, event.type, { ...event.payload, occurredAt }),
+        ),
+      ];
     case "rejected":
-      appendKnowledgeStoreEvent(storage, "knowledge.write.failed", {
-        projectId: storage.manifest.projectId,
-        requestId: input.request.requestId,
-        origin: input.request.origin,
-        failureCode: decision.failureCode,
-        retryable: decision.failureCode === "base_superseded",
-        occurredAt,
-      });
-      break;
+      return [
+        draft(storage, "knowledge.write.failed", {
+          projectId,
+          requestId: input.request.requestId,
+          origin: input.request.origin,
+          failureCode: decision.failureCode,
+          retryable: decision.failureCode === "base_superseded",
+          occurredAt,
+        }),
+      ];
     case "already_applied":
     case "unchanged":
-      break;
+      return [];
   }
-  return decision;
 }
 
 /** Reads an item's bytes by content hash, verified by CAS. */

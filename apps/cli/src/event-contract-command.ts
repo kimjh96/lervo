@@ -14,6 +14,7 @@ import {
   readEventWriterActivationEvidence,
 } from "@lervo/project";
 
+import { withEventWriterLock } from "./event-writer-lock.js";
 import { collectEventReaderActivationEvidence } from "./event-reader-inventory.js";
 import type { CliIo } from "./types.js";
 import {
@@ -29,7 +30,7 @@ export interface EventContractCommandPorts {
 
 export const eventContractUsage = `  lervo event-contract status [--root <path>] [--json]
   lervo event-contract evidence [--root <path>] [--json]
-  lervo event-contract activate (--from <path> | --stdin) [--schema-version <2-21>] [--apply <plan-id>] [--root <path>] [--json]
+  lervo event-contract activate (--from <path> | --stdin) [--schema-version <2-22>] [--apply <plan-id>] [--root <path>] [--json]
   lervo event-contract rollback [--apply <plan-id>] [--root <path>] [--json]
   lervo event-contract recover [--root <path>] [--json]`;
 
@@ -151,11 +152,14 @@ export async function runEventContractCommand(
         io.stdout(`${JSON.stringify(publicPlan(plan), null, 2)}\n`);
         return plan.status === "blocked" ? 1 : 0;
       }
-      const receipt = await applyEventWriterActivationPlan({
-        plan,
-        approval: parsed.values.apply,
-        ...(currentEvidence === undefined ? {} : { currentEvidence }),
-      });
+      const approval = parsed.values.apply;
+      const receipt = await withEventWriterLock(repositoryRoot, () =>
+        applyEventWriterActivationPlan({
+          plan,
+          approval,
+          ...(currentEvidence === undefined ? {} : { currentEvidence }),
+        }),
+      );
       io.stdout(`${JSON.stringify(receipt, null, 2)}\n`);
       return 0;
     }
@@ -168,10 +172,10 @@ export async function runEventContractCommand(
         io.stdout(`${JSON.stringify(publicPlan(plan), null, 2)}\n`);
         return 0;
       }
-      const receipt = await applyEventWriterActivationPlan({
-        plan,
-        approval: parsed.values.apply,
-      });
+      const approval = parsed.values.apply;
+      const receipt = await withEventWriterLock(repositoryRoot, () =>
+        applyEventWriterActivationPlan({ plan, approval }),
+      );
       io.stdout(`${JSON.stringify(receipt, null, 2)}\n`);
       return 0;
     }
@@ -179,7 +183,9 @@ export async function runEventContractCommand(
       if (parsed.values.from || parsed.values.stdin || parsed.values.apply) {
         throw new Error("Recover does not accept activation options.");
       }
-      const result = await recoverEventWriterActivation(repositoryRoot);
+      const result = await withEventWriterLock(repositoryRoot, () =>
+        recoverEventWriterActivation(repositoryRoot),
+      );
       io.stdout(`${JSON.stringify(result, null, 2)}\n`);
       return 0;
     }

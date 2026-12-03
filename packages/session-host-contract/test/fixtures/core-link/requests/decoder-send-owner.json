@@ -1,0 +1,7 @@
+{
+  "kind": "decoder.send",
+  "id": 4,
+  "decoderId": "dec_1",
+  "text": "Add a test.",
+  "messageId": "msg_a1a1a1a1a1a1a1a1a1a1a1a1"
+}

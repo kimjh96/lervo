@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_38fb327df1494fd690be7e1f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent is no longer woken again for a captured commitment while the record of its unfinished turn still waits to be stored"

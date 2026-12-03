@@ -180,6 +180,13 @@ export function lineShapeOf(agents: readonly LineAgent[], background = false): L
   return { stages };
 }
 
+/** Whether an agent on the line works, which its blue dot says; waiting on the owner is no work. */
+export function lineWorks(agents: readonly LineAgent[]): boolean {
+  const rows = orderedAgents(agents);
+  const shown = rows.length > 0 ? rows : agents.filter((agent) => agent.lead);
+  return shown.some((agent) => !agent.needsYou);
+}
+
 /**
  * The agents to read aloud, in an order no activity changes, so a retry never reads the line again;
  * only an agent joining, leaving, or starting or ending its wait on the owner does.

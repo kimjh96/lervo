@@ -17,6 +17,7 @@ import {
   readKnowledgeContent,
   readKnowledgeStore,
   recordKnowledgeStoreEvent,
+  recordKnowledgeStoreEventAtVersion,
 } from "./knowledge-store.js";
 
 export interface KnowledgeStoreMigrationPhaseRecord {
@@ -45,21 +46,64 @@ export function knowledgeStoreMigrationPhaseIdentity(input: {
   };
 }
 
+interface RecordedPlan {
+  planId: string;
+  repositoryId: string;
+  itemCount: number;
+  planDigest: string;
+}
+
 /** Records one phase of `plan` (`knowledge.migration.recorded`) in the plan's current cycle. */
 export function recordKnowledgeStoreMigrationPhase(
   storage: KnowledgeStoreStorage,
-  plan: { planId: string; repositoryId: string; itemCount: number; planDigest: string },
+  plan: RecordedPlan,
   record: KnowledgeStoreMigrationPhaseRecord,
   now: Date,
 ): string {
+  const { payload, identity } = phaseEvent(storage, plan, record, now);
+  return recordKnowledgeStoreEvent(storage, "knowledge.migration.recorded", payload, identity);
+}
+
+/**
+ * Records `restored` only while the store is still at `version`, the one restore compared with the
+ * repository; `false` when it moved. A version that lands first may hold an owner rule no reader
+ * of the repository would see, and one that lands after meets `repository` authority.
+ */
+export function recordKnowledgeStoreMigrationRestored(
+  storage: KnowledgeStoreStorage,
+  plan: RecordedPlan,
+  version: number,
+  now: Date,
+): boolean {
+  const { payload, identity } = phaseEvent(
+    storage,
+    plan,
+    { phase: "restored", storeVersion: version, restoredFromVersion: version },
+    now,
+  );
+  return (
+    recordKnowledgeStoreEventAtVersion(
+      storage,
+      version,
+      "knowledge.migration.recorded",
+      payload,
+      identity,
+    ) !== null
+  );
+}
+
+function phaseEvent(
+  storage: KnowledgeStoreStorage,
+  plan: RecordedPlan,
+  record: KnowledgeStoreMigrationPhaseRecord,
+  now: Date,
+) {
   const { checks, restoredFromVersion, ...rest } = record;
   const cycle = knowledgeStoreMigrationCycle(
     readKnowledgeStore(storage).migrations.get(plan.planId),
   );
-  return recordKnowledgeStoreEvent(
-    storage,
-    "knowledge.migration.recorded",
-    {
+  return {
+    payload: {
       projectId: storage.manifest.projectId,
       repositoryId: plan.repositoryId,
       planId: plan.planId,
@@ -70,13 +114,13 @@ export function recordKnowledgeStoreMigrationPhase(
       ...(checks === undefined ? {} : { checks: checks.map((check) => ({ ...check })) }),
       occurredAt: now.toISOString(),
     },
-    knowledgeStoreMigrationPhaseIdentity({
+    identity: knowledgeStoreMigrationPhaseIdentity({
       planId: plan.planId,
       phase: record.phase,
       cycle,
       checks,
     }),
-  );
+  };
 }
 
 /** Stores the plan document in CAS and returns its digest, the `planDigest` events name. */

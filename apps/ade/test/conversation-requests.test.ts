@@ -58,7 +58,7 @@ describe("replies and resynchronization", () => {
         ? {
             kind: "request.failed",
             requestId: message.requestId,
-            code: "session_ended",
+            code: "application_timeout",
             parameters: {},
           }
         : { kind: "session.sent", requestId: message.requestId, sessionId: "ses_1" };
@@ -71,7 +71,9 @@ describe("replies and resynchronization", () => {
     await controller.open();
     await expect(controller.send("hi")).resolves.toBeUndefined();
     refuse = true;
-    await expect(controller.send("again")).rejects.toEqual(new RequestFailure("session_ended"));
+    await expect(controller.send("again")).rejects.toEqual(
+      new RequestFailure("application_timeout"),
+    );
     controller.close();
   });
 

@@ -22,10 +22,6 @@
       "types": "./dist/no-capability-json-invocation.d.ts",
       "default": "./dist/no-capability-json-invocation.js"
     },
-    "./shell-commands": {
-      "types": "./dist/shell-command-reading.d.ts",
-      "default": "./dist/shell-command-reading.js"
-    },
     "./transcript-activity": {
       "types": "./dist/transcript-activity.d.ts",
       "default": "./dist/transcript-activity.js"

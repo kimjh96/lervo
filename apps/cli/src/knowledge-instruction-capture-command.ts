@@ -7,6 +7,7 @@ import {
   listQueuedInstructionCaptures,
   instructionCandidateApplyAuthority,
   readInstructionCandidateExchangeState,
+  readHeldCaptures,
   readInstructionCaptureState,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -16,7 +17,8 @@ import type { CliIo } from "./types.js";
 /**
  * `lervo knowledge instruction capture`: the ADR-0467 capture status (queue depth, budget
  * windows, held Lervo debt) and `--dismiss <capture-id>` to clear a held item once Lervo has
- * documented the decision or the rejected rule is moot (ADR-0561). It never prints queued turn text.
+ * documented the decision or the rejected rule is moot (ADR-0561). It never prints an owner turn's
+ * text; a rule an agent submitted is printed as the agent wrote it.
  */
 export async function runKnowledgeInstructionCapture(args: string[], io: CliIo): Promise<number> {
   const parsed = parseArgs({
@@ -44,9 +46,10 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
     );
     return dismissed ? 0 : 1;
   }
-  const [queue, state, authority, exchange] = await Promise.all([
+  const [queue, state, held, authority, exchange] = await Promise.all([
     listQueuedInstructionCaptures(repositoryRoot),
     readInstructionCaptureState(repositoryRoot),
+    readHeldCaptures(repositoryRoot),
     instructionCandidateApplyAuthority(repositoryRoot),
     readInstructionCandidateExchangeState(repositoryRoot),
   ]);
@@ -71,7 +74,7 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
     })),
     budget: state.budget,
     lastCycleAt: state.lastCycleAt,
-    held: state.held,
+    held,
   };
   io.stdout(
     parsed.values.json
@@ -89,11 +92,11 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
                 `Assessment is blocked: this host has no knowledge convergence delegation (${state.authorityBlocked.queuedCount} queued since ${state.authorityBlocked.since}).`,
               ]),
           `budget: ${state.budget.assessmentsThisHour} this hour, ${state.budget.assessmentsToday} today, ${state.budget.tokensToday} tokens today`,
-          ...(state.held.length === 0
+          ...(held.length === 0
             ? ["No held decisions or rules."]
-            : state.held.map(
+            : held.map(
                 (entry) =>
-                  `${entry.kind} ${entry.captureId} (${entry.source}, ${entry.capturedAt})\n  ${entry.title}\n  ${entry.statement}`,
+                  `${entry.kind} ${entry.captureId} (${[entry.source, entry.capturedAt, ...(entry.reasonIds ?? []), ...(entry.removeAfter === undefined ? [] : [`removed on ${entry.removeAfter.slice(0, 10)} unless stored first`])].join(", ")})\n  ${entry.title}\n  ${entry.statement}`,
               )),
           "",
         ].join("\n"),

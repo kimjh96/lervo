@@ -21,6 +21,8 @@ pub struct Layout {
     pub diagnostics: PathBuf,
     /// The resident core's standard error, with one rotated file beside it.
     pub core_errors: PathBuf,
+    /// The turns the core may not have heard about, and the sessions the owner stopped.
+    pub turns: PathBuf,
     /// Where the session host claims each provider session it runs, so a second session host
     /// refuses it. Inside `root` for an isolated layout; the executable uses `shared_claims`, so
     /// every session host of the OS user sees the same claims whatever its state directory.
@@ -38,6 +40,7 @@ impl Layout {
             indexes: root.join("conversations"),
             diagnostics: root.join("diagnostics.log"),
             core_errors: root.join("core-stderr.log"),
+            turns: root.join("turns.json"),
             claims: root.join(CLAIMS),
             root,
         }

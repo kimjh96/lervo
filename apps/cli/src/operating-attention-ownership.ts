@@ -6,7 +6,8 @@ import type {
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
-import { exchangeHeldStep } from "./room-exchange-attention.js";
+import { knowledgePublicationStep } from "./knowledge-publication-step.js";
+import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
 
@@ -61,11 +62,6 @@ export function attributeOperatingAttention(
       actor = "resident freshness cycle";
       inspectCommand = "lervo knowledge freshness status";
       break;
-    // Lervo ADE rooms, "Bounds": held messages go out as the window slides or a decider resumes
-    // the loop; none waits on the owner.
-    case "room_exchange_held":
-      ({ actor, waitingSince, recommendation } = exchangeHeldStep(item));
-      break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
       actor = "knowledge resident";
@@ -81,6 +77,16 @@ export function attributeOperatingAttention(
           ? "Document the owner decision once it can be grounded as a canonical rule"
           : "Keep the rejected rule as debt until the owner states it again";
       inspectCommand = "lervo knowledge instruction capture";
+      break;
+    case "terminal_texts_unread":
+      actor = "knowledge resident";
+      waitingSince = item.since;
+      recommendation = "None: rules come from what the owner writes in the app";
+      break;
+    case "owner_words_dropped":
+      actor = "knowledge resident";
+      waitingSince = item.since;
+      recommendation = "None: the owner writes a rule again in the app if it still holds";
       break;
     case "instruction_capture_blocked":
       actor = "knowledge resident";
@@ -101,10 +107,6 @@ export function attributeOperatingAttention(
       recommendation = `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`;
       break;
     case "git_index_lock_stale":
-    case "room_routing_unreadable":
-    case "commitment_gate_unchecked":
-    case "commitment_wake_unrecorded":
-    case "commitment_delivery_failed":
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
@@ -128,14 +130,8 @@ export function attributeOperatingAttention(
       break;
     }
     case "knowledge_publication":
-      actor = "knowledge publisher";
-      waitingSince = item.firstObservedAt;
-      inspectCommand = "lervo knowledge convergence owner status";
-      // A forge failure classed `auth` needs the owner's gh login; Lervo cannot repair credentials.
-      if (/^gh \S+ exit \S+ auth$/u.test(item.detail ?? "")) {
-        consequence = "credentials";
-        recommendation = "Log gh in with an account that can push and merge this repository";
-      }
+      ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
+        knowledgePublicationStep(item, recommendation));
       break;
     // ADR-0561: the coordinator backs up the losing side and prefers the configured one itself.
     case "repository_replica_divergence":
@@ -151,6 +147,12 @@ export function attributeOperatingAttention(
     case "conversations_unrecoverable":
     case "conversation_cleanup_degraded":
       ({ actor, consequence, waitingSince, recommendation } = conversationCleanupStep(item));
+      break;
+    // ADR-0700: what waits for the owner, and repositories where nobody is called.
+    case "work_for_owner":
+    case "work_records_unavailable":
+    case "work_records_unmoved":
+      ({ actor, consequence, waitingSince, recommendation, inspectCommand } = workStep(item));
       break;
     default: {
       // Every kind is handled above; a new kind fails to compile here until it names its owner.
@@ -208,16 +210,7 @@ function attributed(
   };
 }
 
-const CLEANUP_RECOVERY: Readonly<Record<string, string>> = {
-  gh_missing: "Install gh and sign in with gh auth login to judge conversations by pull requests",
-  gh_failed: "Judge by the default branch alone and retry gh on the next sweep",
-  sweep_failed: "Retry the conversation sweep on the next sweep",
-  sweep_interrupted: "Continue on the next sweep; lervo workspace sweep acknowledge clears this",
-  older_rules: "Skip sweeps until the older resident restarts on the installed version",
-  report_unreadable: "Move conversation-cleanup.json aside, keeping its restore commands",
-};
-
-/** ADR-0695: who acts on the conversation sweep's items, and what they do. */
+/** ADR-0700: who acts on what the closing of finished conversations left, and what they do. */
 function conversationCleanupStep(
   item: Extract<
     OperatingAttentionItemV1,
@@ -227,31 +220,27 @@ function conversationCleanupStep(
     }
   >,
 ) {
-  const actor = "conversation sweep";
+  const actor = "conversation cleanup";
   if (item.kind === "conversations_cleaned")
     return {
       actor,
       consequence: null,
       waitingSince: item.since,
-      recommendation: `Mention the ${item.count} removed conversations in the turn report; lervo workspace sweep acknowledge marks them seen`,
+      recommendation: `Mention the ${item.count} closed conversations in the turn report; lervo workspace sweep acknowledge marks them seen`,
     };
   if (item.kind === "conversations_unrecoverable")
     return {
       actor,
       consequence: null,
       waitingSince: item.since,
-      recommendation: `Keep ${item.path} (${item.reason}); Lervo never removes it`,
+      recommendation: `${item.closed ? "Left" : "Open"}: ${item.path} (${item.reason})`,
     };
   return {
-    actor,
-    consequence:
-      item.cause === "gh_missing"
-        ? "credentials"
-        : item.cause === "report_unreadable"
-          ? "owner_host_file"
-          : null,
+    // The file holds the commands that bring conversations back, so only the owner moves it.
+    actor: "owner",
+    consequence: "owner_host_file" as const,
     waitingSince: item.since,
-    recommendation: CLEANUP_RECOVERY[item.cause] ?? "Retry on the next sweep",
+    recommendation: "Move conversation-cleanup.json aside, keeping its restore commands",
   };
 }
 
@@ -287,10 +276,6 @@ function ownerStep(
     {
       kind:
         | "git_index_lock_stale"
-        | "room_routing_unreadable"
-        | "commitment_gate_unchecked"
-        | "commitment_wake_unrecorded"
-        | "commitment_delivery_failed"
         | "agent_memory_unattributed"
         | "workspace_worktree_foreign"
         | "cli_resident_stale";
@@ -304,33 +289,6 @@ function ownerStep(
       consequence: "owner_host_file",
       waitingSince: null,
       recommendation: `Restore ${item.path} as a worktree of the repository, or move it away`,
-      inspectCommand: ATTENTION,
-    };
-  // ADR-0696: the hosted launch records are the owner's host file; Lervo never rewrites them.
-  if (item.kind === "commitment_gate_unchecked")
-    return {
-      actor: "owner",
-      consequence: "owner_host_file",
-      waitingSince: item.since,
-      recommendation: "Make the hosted launch records readable again",
-      inspectCommand: ATTENTION,
-    };
-  // ADR-0696: the event store and Lervo state are the owner's; the resident tries the wake again.
-  if (item.kind === "commitment_wake_unrecorded")
-    return {
-      actor: "owner",
-      consequence: "owner_host_file",
-      waitingSince: item.since,
-      recommendation: "Make the repository's event store and Lervo state readable and writable",
-      inspectCommand: ATTENTION,
-    };
-  // ADR-0696: no session of the agent took the wake; opening its conversation gives it one.
-  if (item.kind === "commitment_delivery_failed")
-    return {
-      actor: "owner",
-      consequence: "owner_process",
-      waitingSince: item.since,
-      recommendation: "Open the agent's conversation, or message the agent there",
       inspectCommand: ATTENTION,
     };
   // ADR-0693: a hook cannot repair the host's launch records; only the owner can look at them.
@@ -351,15 +309,6 @@ function ownerStep(
           recommendation: `Name the ${item.captures} uncaptured turns in the turn report; their memory is not recovered`,
           inspectCommand: ATTENTION,
         };
-  if (item.kind === "room_routing_unreadable")
-    return {
-      // The file set aside is the only record of what the room lost, so only the owner removes it.
-      actor: "owner",
-      consequence: "owner_host_file",
-      waitingSince: item.since,
-      recommendation: `Remove ${item.path} once you have looked`,
-      inspectCommand: ATTENTION,
-    };
   return item.kind === "git_index_lock_stale"
     ? {
         actor: "owner",

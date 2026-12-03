@@ -23,6 +23,8 @@ import { validateSchema } from "@lervo/schemas";
 import {
   changeKnowledgeRule,
   readDeliverableKnowledgeRules,
+  readRuleSource,
+  recordRuleSource,
   readKnowledgeRuleProfile,
   readKnowledgeStore,
   writeKnowledge,
@@ -157,6 +159,9 @@ async function migrate(root: string, rules: Map<string, string>) {
   }
 }
 
+// A rule recorded before Lervo kept who said it.
+const unsourced =
+  "--- Who said it (kept on this Mac only) ---\nNot confirmed: this Mac keeps no source for this rule. It stays in force; Lervo takes back only a rule shown not to be the owner's.\n";
 const yes: TerminalConfirmation = async () => true;
 const no: TerminalConfirmation = async () => false;
 const noTerminal: TerminalConfirmation = async () => null;
@@ -173,10 +178,94 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     });
     const shown = io(root);
     expect(await runKnowledgeRules(["show", ruleId], shown.value)).toBe(0);
-    expect(shown.stdout.join("")).toBe(korean);
+    expect(shown.stdout.join("")).toBe(`${korean}${unsourced}`);
     const skills = io(root);
     expect(await runKnowledgeSkills([], skills.value)).toBe(0);
     expect(skills.stdout.join("")).toContain("still files in this repository");
+  });
+
+  // pli_b060a24e: the owner's quoted words stay on this Mac, out of Git and the store exports carry.
+  it("keeps who said a rule, with the owner's words, out of Git and the store", async () => {
+    const root = await repository();
+    const words = "Respond in Korean, said only in the app.";
+    await recordRuleSource(root, {
+      ruleId,
+      statement: "Respond in Korean.",
+      exceptions: [],
+      turns: [
+        {
+          turn: words,
+          precedingAgentTurn: null,
+          via: "app",
+          messageId: `msg_${"a".repeat(24)}`,
+          saidAt: "2026-12-02T10:00:00.000Z",
+        },
+      ],
+      quotes: [words],
+      now: new Date("2026-12-02T10:00:00.000Z"),
+    });
+    expect(await readRuleSource(root, ruleId)).toMatchObject({ ownerWords: [words] });
+    // Git does not see the record: it is ignored, neither tracked nor shown as new.
+    const status = await execute("git", ["-C", root, "status", "--porcelain", "--ignored=no"]);
+    expect(status.stdout).not.toContain("rule-sources");
+    await execute("git", [
+      "-C",
+      root,
+      "check-ignore",
+      "-q",
+      `.lervo/state/knowledge/instruction-capture/rule-sources/${ruleId}.json`,
+    ]);
+    // The store, which exports carry, holds the rule's text and nothing of who said it.
+    await migrate(root, new Map([[ruleId, korean]]));
+    const shown = io(root);
+    expect(await runKnowledgeRules(["show", ruleId, "--json"], shown.value)).toBe(0);
+    const rule = JSON.parse(shown.stdout.join("")) as { text: string; source: unknown };
+    expect(rule.text).not.toContain(words);
+    expect(rule.source).toMatchObject({ ownerWords: [words] });
+  });
+
+  // pli_2423dd90: which rules have a source on this Mac; nothing is taken back for having none.
+  it("audits each owner rule's source and takes nothing back", async () => {
+    const root = await repository();
+    const listed = io(root);
+    expect(await runKnowledgeRules(["audit"], listed.value)).toBe(0);
+    expect(listed.stdout.join("")).toContain(
+      "1 owner rules; 0 with a source on this Mac, 1 without.",
+    );
+    expect(listed.stdout.join("")).toContain(`${ruleId}  Use Korean for owner-facing responses.`);
+    expect(listed.stdout.join("")).toContain("no source on this Mac: not confirmed, in force");
+    await recordRuleSource(root, {
+      ruleId,
+      statement: "Respond in Korean. Keep it short.",
+      exceptions: [],
+      turns: [
+        {
+          turn: "Respond in Korean.",
+          precedingAgentTurn: null,
+          via: "app",
+          messageId: `msg_${"b".repeat(24)}`,
+          saidAt: "2026-12-02T10:00:00.000Z",
+        },
+      ],
+      quotes: [],
+      now: new Date("2026-12-02T10:00:00.000Z"),
+    });
+    const audited = io(root);
+    expect(await runKnowledgeRules(["audit", "--json"], audited.value)).toBe(0);
+    expect(JSON.parse(audited.stdout.join(""))).toMatchObject({
+      rules: [
+        {
+          ruleId,
+          source: {
+            sentences: [
+              { text: "Respond in Korean", label: "owner_words" },
+              { text: "Keep it short", label: "checked_wording" },
+            ],
+          },
+        },
+      ],
+    });
+    await access(resolve(root, `docs/instructions/generated/${ruleId}.md`));
   });
 
   it("reads the store after migration, with the version, and ignores the stale files", async () => {
@@ -188,7 +277,9 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     expect(listing.stdout.join("")).toContain(`${ruleId}  Use Korean always.`);
     const shown = io(root);
     expect(await runKnowledgeRules(["show", ruleId], shown.value)).toBe(0);
-    expect(shown.stdout.join("")).toBe("# Use Korean always.\n\nAlways answer in Korean.\n");
+    expect(shown.stdout.join("")).toBe(
+      `# Use Korean always.\n\nAlways answer in Korean.\n${unsourced}`,
+    );
   });
 
   it("keeps the store in the user-state directory, so a second clone of the project reads it", async () => {

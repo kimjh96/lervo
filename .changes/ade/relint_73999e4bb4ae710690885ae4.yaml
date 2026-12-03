@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_73999e4bb4ae710690885ae4"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A conversation says when Lervo holds work its agent sent to another conversation, why, and the earliest time it goes out."

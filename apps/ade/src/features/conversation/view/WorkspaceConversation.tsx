@@ -1,13 +1,14 @@
 import type { ImageMark } from "@lervo/session-host-contract";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
-import { useHostKnows } from "../../connection";
+import { type HostFeature, useHostKnows } from "../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
 import { laneOf } from "../model/questions";
+import { checkHeld, type Holding, type MessageNumbering } from "../model/reply-sending";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
 import { turnSummarizer } from "../model/turn-summaries";
@@ -72,10 +73,7 @@ export function WorkspaceConversation(props: {
   const starting = sessionId === null;
   // Only a session host that knows `session.interrupt`, and a core that advertises
   // `decoder.interrupt`, can stop a turn.
-  const hostStops = useHostKnows("interrupt");
-  const coreStops = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("decoder.interrupt") === true,
-  );
+  const stops = useBothKnow("interrupt", "decoder.interrupt");
   // Only a core that advertises `turn.summary` keeps the records a turn summary reads.
   const coreSummarizes = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("turn.summary") === true,
@@ -88,20 +86,30 @@ export function WorkspaceConversation(props: {
     setQueuedSince(null);
     setQueuedFor(source);
   }
-  const send = async (text: string, images: readonly PreparedImage[]) => {
+  // Only a core that advertises `decoder.images` carries images, and only one that advertises
+  // `message.read` keeps the whole of a message, each through a session host that knows it.
+  const takesImages = useBothKnow("images", "decoder.images");
+  const readsMessages = useBothKnow("messages", "message.read");
+  const { stopping, stop } = useStop(source, working);
+  const { holding, hold, check } = useHeldReply(source);
+  const send = async (
+    text: string,
+    images: readonly PreparedImage[],
+    numbering?: MessageNumbering,
+  ) => {
     setQueuedSince(working ? Date.now() - QUEUED_SKEW_MS : null);
     setQueuedFor(source);
-    // The bubble draws the images it carries from the cache, without asking the session host.
-    await remember(images);
-    if (await room.route(text)) return;
-    return source.send(text, sentImages(images));
+    const release = hold(stopping ? "starting" : "sending");
+    try {
+      // The bubble draws the images it carries from the cache, without asking the session host.
+      await remember(images);
+      if (await room.route(text)) return;
+      // Only a session host that knows `message.check` takes the interface's number.
+      await source.send(text, sentImages(images), readsMessages ? numbering : undefined);
+    } finally {
+      release();
+    }
   };
-  // Only a core that advertises `decoder.images` carries images, through a session host that knows
-  // them.
-  const hostTakesImages = useHostKnows("images");
-  const coreTakesImages = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("decoder.images") === true,
-  );
   const summarize = useMemo(
     () =>
       workspaceId === null || sessionId === null || !coreSummarizes
@@ -109,21 +117,7 @@ export function WorkspaceConversation(props: {
         : turnSummarizer(commands, workspaceId),
     [commands, workspaceId, sessionId, coreSummarizes],
   );
-  // The source asked to stop: the working line says so until the turn ends, which its notice
-  // confirms. It resets during render when the turn ends or the conversation changes.
-  const [stopped, setStopped] = useState<ConversationSource | null>(null);
-  if (stopped !== null && (!working || stopped !== source)) setStopped(null);
-  const stopping = stopped === source;
-  const stop = async () => {
-    setStopped(source);
-    try {
-      await source.interrupt();
-    } catch (failure) {
-      setStopped(null);
-      throw failure;
-    }
-  };
-  const lead = useLeadActivity({ sessionId, stopping });
+  const lead = useLeadActivity({ sessionId, stopping, holding });
   const people = useConversationLine({
     sessionId,
     leadAgentId: useWorkspaceStore(
@@ -135,13 +129,10 @@ export function WorkspaceConversation(props: {
   const line = people.lineAgents(lead);
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a
   // session host that knows `session.answer`. A joined agent's question goes to its own session.
-  const hostAnswers = useHostKnows("answers");
-  const coreAnswers = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("decoder.questions") === true,
-  );
+  const answers = useBothKnow("answers", "decoder.questions");
   const answer = useMemo(
     () =>
-      sessionId === null || !hostAnswers || !coreAnswers
+      sessionId === null || !answers
         ? undefined
         : async (itemId: string, questionId: string, answers: Readonly<Record<string, string>>) => {
             await host.request({
@@ -151,7 +142,7 @@ export function WorkspaceConversation(props: {
               answers: { ...answers },
             });
           },
-    [host, sessionId, hostAnswers, coreAnswers],
+    [host, sessionId, answers],
   );
   return (
     <ConversationPane
@@ -161,11 +152,13 @@ export function WorkspaceConversation(props: {
       paused={room.pause}
       draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
       waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
-      onStop={working && !starting && !stopping && hostStops && coreStops ? stop : undefined}
+      onStop={working && !starting && !stopping && stops ? stop : undefined}
       continues={firstMessage !== undefined}
       summarize={summarize}
       onSend={send}
-      acceptsImages={hostTakesImages && coreTakesImages}
+      onCheck={check}
+      acceptsImages={takesImages}
+      readsMessages={readsMessages}
       mentionables={room.mentionables}
       onAnswer={answer}
       queuedSince={queuedSince}
@@ -175,4 +168,51 @@ export function WorkspaceConversation(props: {
       }
     />
   );
+}
+
+/**
+ * The reply the card holds until the agent takes it, as the working line words it (Orin and Yuna,
+ * 2026-12-02): one written during a stop waits for the agent to start, one the card held when the
+ * app ended is asked after, and any other is being sent.
+ */
+function useHeldReply(source: ConversationSource) {
+  const [held, setHeld] = useState<{ source: ConversationSource; holding: Holding } | null>(null);
+  const hold = useCallback(
+    (holding: Holding) => {
+      setHeld({ source, holding });
+      return () => setHeld((current) => (current?.source === source ? null : current));
+    },
+    [source],
+  );
+  const check = useCallback(
+    (messageId: string) => checkHeld(hold, () => source.checkMessage(messageId)),
+    [source, hold],
+  );
+  return { holding: held?.source === source ? held.holding : null, hold, check };
+}
+
+/**
+ * Whether the source was asked to stop: the working line says so until the turn ends, which its
+ * notice confirms. It resets during render when the turn ends or the conversation changes.
+ */
+function useStop(source: ConversationSource, working: boolean) {
+  const [stopped, setStopped] = useState<ConversationSource | null>(null);
+  if (stopped !== null && (!working || stopped !== source)) setStopped(null);
+  const stop = async () => {
+    setStopped(source);
+    try {
+      await source.interrupt();
+    } catch (failure) {
+      setStopped(null);
+      throw failure;
+    }
+  };
+  return { stopping: stopped === source, stop };
+}
+
+/** Whether the session host knows `feature` and the core advertises `command`. */
+function useBothKnow(feature: HostFeature, command: string): boolean {
+  const host = useHostKnows(feature);
+  const core = useWorkspaceStore((store) => store.advertisedCommands?.includes(command) === true);
+  return host && core;
 }

@@ -133,6 +133,20 @@ pub fn core_outdated(outdated: bool) -> Option<HostMessage> {
     }))
 }
 
+/// The `notice` `core_unreachable`: whether the resident core was tried and could not be reached,
+/// so work that waits does not start and the interface offers to try again.
+pub fn core_unreachable(unreachable: bool) -> Option<HostMessage> {
+    let parameters = [(
+        ParametersKey::try_from("unreachable").ok()?,
+        ParametersValue::Boolean(unreachable),
+    )];
+    Some(HostMessage::from(NoticeMessage {
+        code: Code::try_from("core_unreachable").ok()?,
+        kind: NoticeMessageKind::Notice,
+        parameters: Parameters(parameters.into_iter().collect()),
+    }))
+}
+
 /// The `notice` `lists_changed`: a list the interface shows may differ from the one it loaded,
 /// so it loads that list again. It names the list and, for one project's agents, the project.
 pub fn lists_changed(change: &ListChange) -> Option<HostMessage> {
@@ -185,6 +199,40 @@ pub fn image_data(
             .ok()
         })
         .unwrap_or_else(|| failed(request, RequestFailedMessageCode::ImageNotFound))
+}
+
+/// The answer to a `message.check`: what became of the message.
+pub(crate) fn message_checked(
+    request: &Identifier,
+    message_id: &str,
+    outcome: crate::turns::MessageOutcome,
+) -> HostMessage {
+    use crate::turns::MessageOutcome;
+    let outcome = match outcome {
+        MessageOutcome::Written => "written",
+        MessageOutcome::Returned => "returned",
+        // Still on its way is answered once it is not; nobody can tell what a cut one did.
+        MessageOutcome::Pending | MessageOutcome::Unknown => "unknown",
+        MessageOutcome::Absent => "absent",
+    };
+    serde_json::from_value(serde_json::json!({
+        "kind": "message.checked",
+        "requestId": request.as_str(),
+        "messageId": message_id,
+        "outcome": outcome,
+    }))
+    .unwrap_or_else(|_| failed(request, RequestFailedMessageCode::ApplicationFailed))
+}
+
+/// The answer to a `message.read`: the whole of the message.
+pub fn message_text(request: &Identifier, message_id: &str, text: &str) -> HostMessage {
+    serde_json::from_value(serde_json::json!({
+        "kind": "message.text",
+        "requestId": request.as_str(),
+        "messageId": message_id,
+        "text": text,
+    }))
+    .unwrap_or_else(|_| failed(request, RequestFailedMessageCode::ApplicationFailed))
 }
 
 pub fn sent(request: &Identifier, session: &Identifier) -> HostMessage {

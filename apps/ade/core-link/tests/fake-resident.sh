@@ -10,6 +10,11 @@
 # choices and the reply "allow\n", and answers `decoder.answer` with "Blue\n".
 # "watching" also advertises `changes.watch`, answers it, and then reports one project's agents
 # as changed; "unwatching" advertises it and refuses it.
+# "calling" advertises `decoder.deliveries` and `turns.watch`, answers the watch, and then
+# sends one delivery; "uncalling" advertises it and refuses it. "unsaving" is "calling" that cannot
+# save a `session.stopped`, and "mutestops" one that never answers it. "numbering" is "calling" that
+# also advertises `decoder.message_id`, `decoder.pressed_at`, `core.notices`, and `message.read`, and
+# keeps one message; "numbers" advertises `decoder.message_id` alone.
 # "fragile" is "watching" and "brittle" is "current", except that the first process of either
 # exits as it starts, as a resident core that is not ready yet does.
 # "joins" also advertises `room.join`, and "running" `room.join` and `room.running`; both record
@@ -86,6 +91,9 @@ while IFS= read -r line; do
             naming) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder"]}}\n' "$id" ;;
             closing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder","room.interrupted"]}}\n' "$id" ;;
             watching|unwatching|fragile) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","changes.watch"]}}\n' "$id" ;;
+            calling|uncalling|unsaving|mutestops) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input"]}}\n' "$id" ;;
+            numbering) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id","decoder.questions","message.read","decoder.pressed_at","core.notices"]}}\n' "$id" ;;
+            numbers) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id"]}}\n' "$id" ;;
             joins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join"]}}\n' "$id" ;;
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;
             signals) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.background","session.activity"]}}\n' "$id" ;;
@@ -105,7 +113,10 @@ while IFS= read -r line; do
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release:$line" in older:*'"sessionId"'*) exit 1 ;; esac
       case "$line" in *'"deliveries":true'*) routed="$routed|$decoder|" ;; esac
-      printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id" ;;
+      case "$line" in
+        *'"stopInput":true'*) printf '{"kind":"decoder.decoded","id":%s,"events":[],"stopInput":"c3RvcCBub3cK"}\n' "$id" ;;
+        *) printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id" ;;
+      esac ;;
     changes.watch)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release" in
@@ -114,6 +125,27 @@ while IFS= read -r line; do
           printf '{"kind":"core.changed","list":"agents","projectId":"prj_1"}\n' ;;
         *) printf '{"kind":"core.failed","id":%s,"code":"command_unsupported"}\n' "$id" ;;
       esac ;;
+    turns.watch)
+      [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
+      case "$release" in
+        calling|unsaving|mutestops|numbering|numbers)
+          printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
+          printf '{"kind":"core.turns","deliveries":[{"deliveryId":"call_pli_1_4","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}]}\n'
+          [ "$release" = numbering ] && printf '{"kind":"core.notices","notices":[{"sessionId":"ses_said","code":"work_stop_unsaved","parameters":{"reason":"busy"},"createdAtMs":7}]}\n' ;;
+        *) printf '{"kind":"core.failed","id":%s,"code":"command_unsupported"}\n' "$id" ;;
+      esac ;;
+    session.stopped)
+      [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
+      case "$release" in
+        calling|uncalling) printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
+        mutestops) ;;
+        unsaving) printf '{"kind":"core.failed","id":%s,"code":"work_stop_unsaved"}\n' "$id" ;;
+        *) exit 1 ;;
+      esac ;;
+    turns.report)
+      [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
+      case "$release" in calling|numbering) ;; *) exit 1 ;; esac
+      printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
     session.exited)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       printf '{"kind":"core.result","id":%s,"result":{"status":"recorded"}}\n' "$id" ;;
@@ -134,7 +166,13 @@ while IFS= read -r line; do
         continue ;;
       esac
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"hi"},"createdAtMs":1},{"kind":"status","event":"turn_started"}],"input":"aGkK"}\n' "$id" ;;
+    message.read)
+      case "$line" in
+        *msg_0123456789abcdef01234567*) printf '{"kind":"core.result","id":%s,"result":{"text":"The whole message."}}\n' "$id" ;;
+        *) printf '{"kind":"core.failed","id":%s,"code":"message_unknown"}\n' "$id" ;;
+      esac ;;
     decoder.answer)
+      [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"Blue"},"createdAtMs":4}],"input":"Qmx1ZQo="}\n' "$id" ;;
     decoder.output)
       case "$line" in *ZGllCg==*)
@@ -142,6 +180,8 @@ while IFS= read -r line; do
       esac
       case "$line" in
         *YXNrCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"question","text":"Which color?","choices":{"requestId":"req_1","questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":""},{"label":"Blue","description":""}]}]}},"createdAtMs":3},{"kind":"status","event":"question_asked"}],"input":"YWxsb3cK"}\n' "$id"; continue ;;
+        *c2VudGVuY2UK*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"lervo_notice","code":"room_from_a_newer_core","parameters":{"waiting":3,"sentence":"3 messages wait for Sena."}},"createdAtMs":6}]}\n' "$id"; continue ;;
+        *YmVzaWRlCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"lervo_notice","code":"room_from_a_newer_core","parameters":{},"sentence":"3 messages wait for Sena."},"createdAtMs":6}]}\n' "$id"; continue ;;
         *d29yawo=*) printf '{"kind":"decoder.decoded","id":%s,"events":[],"background":{"tasks":[{"id":"b1","kind":"command","description":"pnpm test --watch","startedAtMs":7}]},"activity":{"state":"retrying","attempt":4,"maxAttempts":10,"delayMs":30000}}\n' "$id"; continue ;;
         *ZmluaXNoCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}]}\n' "$id"; continue ;;
         *bWVudGlvbgo=*)

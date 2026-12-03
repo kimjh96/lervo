@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { promoteAgentContext, type AgentContextPromotion } from "../src/agent-context-promotion.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { runCli } from "../src/main.js";
-import { appendRoomEvents, mentionIdOf } from "../src/room-events.js";
+import { appendRoomEvents, mentionIdOf } from "./room-events-fixture.js";
 
 const roots: string[] = [];
 afterEach(async () => {

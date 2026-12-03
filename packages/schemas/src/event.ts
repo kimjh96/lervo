@@ -34,6 +34,7 @@ import {
   terminalUnobservedTurnEventTypes,
 } from "./terminal-unobserved-turn-event.js";
 import { planLedgerEventTypes } from "./plan-ledger-event.js";
+import { workRecordEventTypes } from "./work-record-event.js";
 import { resourceUsageBeforeV11 } from "./resource-usage-event.js";
 import {
   terminalContextPreparedBeforeV15,
@@ -271,7 +272,9 @@ export const eventTypesV21 = [
   ...agentCommitmentEventTypes,
   ...roomExchangeHoldEventTypes,
 ] as const;
-export const eventTypes = eventTypesV21;
+/** ADR-0700: work records. Nothing below 22 may carry them. */
+export const eventTypesV22 = [...eventTypesV21, ...workRecordEventTypes] as const;
+export const eventTypes = eventTypesV22;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -438,6 +441,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV19 }, schemaVersion: { const: 19 } } },
     { properties: { type: { enum: eventTypesV20 }, schemaVersion: { const: 20 } } },
     { properties: { type: { enum: eventTypesV21 }, schemaVersion: { const: 21 } } },
+    { properties: { type: { enum: eventTypesV22 }, schemaVersion: { const: 22 } } },
   ],
 } as const;
 
@@ -519,7 +523,11 @@ export type EventEnvelopeV21 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 21;
   type: (typeof eventTypesV21)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV21, "schemaVersion"> & {
+export type EventEnvelopeV22 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 22;
+  type: (typeof eventTypesV22)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV22, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -541,7 +549,8 @@ export type EventEnvelope = Omit<EventEnvelopeV21, "schemaVersion"> & {
     | 18
     | 19
     | 20
-    | 21;
+    | 21
+    | 22;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -553,4 +562,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV21)[number];
+export type EventType = (typeof eventTypesV22)[number];

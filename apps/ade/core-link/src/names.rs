@@ -38,6 +38,23 @@ pub(crate) const SESSION_BACKGROUND: &str = "session.background";
 /// `decoder.open`'s `activity`: what the turn does between its items, which a decoded answer then
 /// carries apart from its events.
 pub(crate) const SESSION_ACTIVITY: &str = "session.activity";
+/// `turns.watch`, after which a resident process sends the turns to start on its own and takes
+/// `turns.report` about each. No other process hears either.
+pub(crate) const TURNS_WATCH: &str = "turns.watch";
+/// `session.stopped`, with which a resident process saves the owner's stop. No other process
+/// hears it; an older one takes `decoder.interrupt` for the stop.
+pub(crate) const SESSION_STOPPED: &str = "session.stopped";
+/// `decoder.send`'s `messageId`, the number of a message of the owner's, and `turns.watch`'s
+/// `messageIds`. No other process hears either.
+pub(crate) const DECODER_MESSAGE_ID: &str = "decoder.message_id";
+/// `decoder.send`'s `pressedAtMs`, when the owner sent the message. No other process hears it.
+pub(crate) const DECODER_PRESSED_AT: &str = "decoder.pressed_at";
+/// `turns.watch`'s `notices`, after which a process says lines for quiet conversations by itself.
+pub(crate) const CORE_NOTICES: &str = "core.notices";
+/// `message.read`, which answers the whole of a message of the owner's that the core keeps.
+pub(crate) const MESSAGE_READ: &str = "message.read";
+/// `decoder.open`'s `stopInput`: the bytes that stop a turn, with the opening's answer.
+pub(crate) const DECODER_STOP_INPUT: &str = "decoder.stop_input";
 /// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
 /// session that runs. No other core hears the argument.
 pub(crate) const ROOM_RUNNING: &str = "room.running";

@@ -53,6 +53,7 @@ import { regenerateStaleReview, staleReviewContext } from "./review-context-rege
 import { inspectRetainedCanonicalIntegration } from "./canonical-integration-recovery.js";
 import { releasedIntegrationStall } from "./integration-stall-release.js";
 import { readConvergenceAssignmentResult } from "./convergence-stage-artifact.js";
+import { LINT_FAILED, lintFailureHolds, noteLintFailureWatch } from "./stage-lint-failure.js";
 import type { CanonicalBatch } from "./canonical-review.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import {
@@ -303,8 +304,8 @@ export function createConvergenceRuntimeHost(
           return true;
         }
       }
-      // An untyped host failure, or a verification command the host could not run or finish, may
-      // have been external; it holds only until its reevaluation time.
+      if (dependency.code === LINT_FAILED) return lintFailureHolds(root, dependency as never);
+      // An untyped or unfinished host failure may have been external: it holds until reevaluation.
       if (reevaluatedConvergenceFailure(dependency.code ?? ""))
         return Date.parse(dependency.reevaluateAt ?? "") > Date.now();
       // Semantic refusals and unknown provider resets remain content-bound until explicit reviewed change.
@@ -369,7 +370,7 @@ export function createConvergenceRuntimeHost(
             return await verifyConvergenceLifecycle(stageContext, state, assertLease);
         }
       } catch (error) {
-        const failure = error instanceof Error ? error : new Error("Unknown convergence failure.");
+        const failure = await noteLintFailureWatch(root, error);
         if (!(failure as { dependencyHash?: string }).dependencyHash) {
           const proof = await context.storage.artifacts.put(
             canonicalJson({

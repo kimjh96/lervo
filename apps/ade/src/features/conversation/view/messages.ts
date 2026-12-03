@@ -4,10 +4,16 @@ import type { IntlShape, MessageDescriptor } from "react-intl";
 import { type Activity, SHOWN_RETRY_WAIT_MS } from "../model/activity";
 import type { LineChip } from "../model/working-line";
 
+/** What the working line says of the lead outside its activities: before, around, and after a turn. */
+export type LineMoment = "starting" | "stopping" | "reopening" | "sending" | "checking";
+
 /** The working line's text for each activity, with static IDs the catalog check can see. */
 const activityMessages = {
   starting: { id: "conversation.activity.starting" },
   stopping: { id: "conversation.activity.stopping" },
+  reopening: { id: "conversation.activity.reopening" },
+  sending: { id: "conversation.activity.sending" },
+  checking: { id: "conversation.activity.checking" },
   thinking: { id: "conversation.activity.thinking" },
   writing: { id: "conversation.activity.writing" },
   tool: { id: "conversation.tool.running" },
@@ -25,7 +31,7 @@ const activityMessages = {
  */
 export function activityText(
   intl: Pick<IntlShape, "formatMessage">,
-  activity: Activity | { readonly kind: "starting" | "stopping" },
+  activity: Activity | { readonly kind: LineMoment },
 ): string {
   switch (activity.kind) {
     case "tool":
@@ -73,7 +79,7 @@ export function grouped(
  */
 export function activityGroup(
   intl: Pick<IntlShape, "formatMessage">,
-  activity: Activity | { readonly kind: "starting" | "stopping" },
+  activity: Activity | { readonly kind: LineMoment },
 ): string {
   switch (activity.kind) {
     case "tool":

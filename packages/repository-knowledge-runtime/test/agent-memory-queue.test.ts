@@ -80,8 +80,6 @@ describe("the agent memory capture queue (ADR-0693)", () => {
       text: "Parsers return numbers.",
       evidence: [],
       anchors: [],
-      closesOn: [],
-      waitsOn: "",
     };
     const kept = await keepAgentMemoryProposals(root, queued!, [proposal]);
     await holdAgentMemoryTurn(root, kept, "provider_deferred", now);

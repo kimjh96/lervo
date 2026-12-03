@@ -14,3 +14,14 @@ export function blocks(line: Line): Line[] {
     ? content.map(asRecord).filter((block): block is Line => block !== undefined)
     : [];
 }
+
+/** The text of a user message Claude Code repeated. */
+export function replayedText(line: Line): string {
+  const content = asRecord(line.message)?.content;
+  return (
+    text(content) ??
+    blocks(line)
+      .map((block) => text(block.text) ?? "")
+      .join("")
+  );
+}

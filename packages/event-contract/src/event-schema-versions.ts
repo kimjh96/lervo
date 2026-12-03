@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -49,3 +49,5 @@ export const agentMemoryEventSchemaVersion = 21 as const;
  * 21 because they ship in the same release as its readers; below 21 the gate does not run.
  */
 export const agentCommitmentEventSchemaVersion = 21 as const;
+/** The writer version that records work, and calls agents by it (ADR-0700). */
+export const workRecordEventSchemaVersion = 22 as const;

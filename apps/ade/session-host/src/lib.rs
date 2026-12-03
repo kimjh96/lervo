@@ -15,6 +15,7 @@ mod items;
 mod lifecycle;
 mod messages;
 mod native;
+mod notices;
 mod rebuild;
 mod registry;
 mod reports;
@@ -24,9 +25,11 @@ pub mod serve;
 mod session;
 mod signals;
 mod start_failures;
+mod stops;
 mod stored_range;
 mod subscriber;
 mod terminal;
+mod turns;
 mod watch;
 
 /// Where the session host keeps its state, shared with its clients.

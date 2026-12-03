@@ -15,19 +15,29 @@ import { listRepositories, listWorkspaces } from "../src/workspace-list-service.
 import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
-import { pendingSendsOf, pendingSendsPath, SELF_SEND_CHAIN_LIMIT } from "../src/room-sends.js";
-import { pendingStartsOf, pendingStartsPath } from "../src/room-starts.js";
-import { sendToConversation } from "../src/workspace-agent-send.js";
-import { startAgentConversation } from "../src/workspace-agent-start.js";
-import { markConversationDone } from "../src/workspace-agent-done.js";
+import { pendingStart, pendingStartsPath } from "../src/room-starts.js";
+import { startAgentConversation as startConversation } from "../src/workspace-agent-start.js";
 import { roomBlock } from "../src/room-context.js";
 import {
   hostedLaunchRecordsPath,
   recordHostedLaunch,
   roomSessionRecords,
+  markHostedWorkspaceRetired,
 } from "../src/hosted-launch-records.js";
 
 const execute = promisify(execFile);
+
+/** Starts a conversation whose work is given without a record; `workspace-start-work` tests that. */
+const startAgentConversation = (
+  options: Omit<Parameters<typeof startConversation>[0], "doneWhen">,
+  environment: NodeJS.ProcessEnv,
+) =>
+  startConversation(
+    { ...options, doneWhen: "It is done." },
+    environment,
+    new Date(),
+    async () => async () => undefined,
+  );
 const roots: string[] = [];
 const instruction = "Add a health check endpoint\nReturn 200 with the build version.";
 
@@ -417,19 +427,13 @@ describe("lervo workspace start and open", () => {
     const hooks = JSON.parse(await readFile(settings, "utf8")) as {
       hooks: Record<string, { hooks: { command: string }[] }[]>;
     };
-    // The fixture commits no project hooks, so Lervo's terminal hooks join for every event, and
-    // the observation handler of event resume (ADR-0696 part 2) at each end of a tool call.
+    // The fixture commits no project hooks, so Lervo's terminal hooks join for every event.
     expect(Object.keys(hooks.hooks)).toEqual([
       "SessionStart",
       "SessionEnd",
       "UserPromptSubmit",
       "Stop",
-      "PreToolUse",
-      "PostToolUse",
-      "PostToolUseFailure",
     ]);
-    for (const event of ["PreToolUse", "PostToolUse", "PostToolUseFailure"])
-      expect(hooks.hooks[event]?.[0]?.hooks[0]?.command, event).toMatch(/ --observe$/u);
     // The host launcher runs where the install has one, and the CLI's hook where it has none.
     expect(hooks.hooks.UserPromptSubmit?.[0]?.hooks[0]?.command).toMatch(
       /^(?:lervo terminal hook|node '.*\/launcher\.mjs') --provider claude --contract 2$/u,
@@ -544,7 +548,8 @@ describe("agents joining a conversation", () => {
     expect(block).toContain(
       `you are ${lead.displayName}, the Developer, in this conversation with ${researcher.displayName} (Researcher)`,
     );
-    expect(block).toContain("write @Name in your reply");
+    expect(block).toContain("`lervo work assign --to <agent ID>");
+    expect(block).toContain("A name in text calls nobody.");
     expect(block).toContain("joins this conversation and works in its own worktree");
     expect(block).not.toContain("cannot change files");
     const member = await roomBlock(joined.sessionId);
@@ -558,7 +563,7 @@ describe("agents joining a conversation", () => {
     expect(member).toContain(`${lead.displayName} (Developer, ${lead.agentId})`);
     // Every agent learns when to open a sub-conversation, and how to hand one to a teammate.
     expect(member).toContain("Open a sub-conversation of this one for a long, separate stream");
-    expect(member).toContain("add `--lead <agent ID>` to hand it to the teammate whose work it is");
+    expect(member).toContain("add `--lead <agent ID>` to give it to the teammate whose work it is");
     expect(member).toContain("Never message another session through a provider's own tools");
     expect(await roomBlock("00000000-0000-4000-8000-000000000000")).toBeNull();
 
@@ -665,21 +670,12 @@ describe("conversations an agent starts", () => {
     expect(await roomBlock(parent.sessionId)).toContain(
       `"Retry budget" (${sub.workspaceId}), led by`,
     );
-
-    // Only its lead, from its own session, marks it done, and a top-level conversation cannot be.
-    await expect(markConversationDone(as)).rejects.toMatchObject({
-      code: "conversation_not_sub",
-    });
-    await expect(
-      markConversationDone({ ...as, LERVO_AGENT_ID: `agt_${"0".repeat(24)}` }),
-    ).rejects.toMatchObject({ code: "agent_not_lead" });
-    expect(
-      await markConversationDone({ ...as, LERVO_CONVERSATION_ID: sub.workspaceId }),
-    ).toMatchObject({ status: "done", workspaceId: sub.workspaceId });
-    const done = (await listWorkspaces()).workspaces.find(
-      (workspace) => workspace.workspaceId === sub.workspaceId,
-    );
-    expect(done?.doneAt).toEqual(expect.any(String));
+    // Closed with its worktree left on disk, it is no conversation of the list any more.
+    const at = new Date().toISOString();
+    await markHostedWorkspaceRetired(hostedLaunchRecordsPath(), sub.workspaceId, at);
+    const open = (await listWorkspaces()).workspaces.map(({ workspaceId }) => workspaceId);
+    expect(open).not.toContain(sub.workspaceId);
+    expect(open).toContain(parent.workspaceId);
   });
 
   it("prepares the agent's own conversation and opens its lead from the delivered first turn", async () => {
@@ -705,9 +701,8 @@ describe("conversations an agent starts", () => {
       },
       { ...process.env, LERVO_AGENT_ID: ciel.agentId },
     );
-    expect(await pendingStartsOf(pendingStartsPath(), ciel.agentId)).toMatchObject([
-      { workspaceId: started.workspaceId, title: "Fix retry budget", text: instruction },
-    ]);
+    const waits = () => pendingStart(pendingStartsPath(), started.workspaceId, ciel.agentId);
+    expect(await waits()).toMatchObject({ title: "Fix retry budget", text: instruction });
     const listed = (await listWorkspaces()).workspaces.find(
       (workspace) => workspace.workspaceId === started.workspaceId,
     );
@@ -734,7 +729,7 @@ describe("conversations an agent starts", () => {
     expect(opened.launch.initialInput).toBe(
       "[Lervo room] From Ciel (Developer):\nFix the retry budget.",
     );
-    expect(await pendingStartsOf(pendingStartsPath(), ciel.agentId)).toEqual([]);
+    expect(await waits()).toBeNull();
     expect((await openRanWorkspace(started.workspaceId)).sessionId).toBe(started.sessionId);
   });
 
@@ -761,10 +756,8 @@ describe("conversations an agent starts", () => {
       },
       as,
     );
-    // Bora's turn delivers it; Machining leads it.
-    expect(await pendingStartsOf(pendingStartsPath(), bora.agentId)).toMatchObject([
-      { workspaceId: started.workspaceId, agentId: machining.agentId, startedBy: bora.agentId },
-    ]);
+    const waits = () => pendingStart(pendingStartsPath(), started.workspaceId, machining.agentId);
+    expect(await waits()).toMatchObject({ text: instruction });
     const listed = (await listWorkspaces()).workspaces.find(
       (workspace) => workspace.workspaceId === started.workspaceId,
     );
@@ -776,69 +769,8 @@ describe("conversations an agent starts", () => {
     });
     expect(opened).toMatchObject({ lead: true, sessionId: started.sessionId });
     expect(opened.launch.arguments).not.toContain("dontAsk");
-    expect(await pendingStartsOf(pendingStartsPath(), bora.agentId)).toEqual([]);
+    expect(await waits()).toBeNull();
 
-    // Work for that conversation goes there, to Machining, when Bora's turn ends.
-    const queued = await sendToConversation(
-      { workspaceId: started.workspaceId, from: bora.agentId, text: "Then start step 2." },
-      as,
-    );
-    expect(queued).toMatchObject({ status: "queued", agentId: machining.agentId });
-    expect(await pendingSendsOf(pendingSendsPath(), bora.agentId)).toMatchObject([
-      {
-        workspaceId: started.workspaceId,
-        sessionId: started.sessionId,
-        text: "Then start step 2.",
-      },
-    ]);
-    // The lead sends to its own conversation only from another conversation's session (ADR-0670).
-    const asMachining = { ...process.env, LERVO_AGENT_ID: machining.agentId };
-    // No conversation, its own, or one it holds no session in cannot show another session.
-    for (const conversation of [undefined, "", started.workspaceId, "wsp_unknown"])
-      await expect(
-        sendToConversation(
-          { workspaceId: started.workspaceId, from: machining.agentId, text: "Hi." },
-          { ...asMachining, LERVO_CONVERSATION_ID: conversation },
-        ),
-      ).rejects.toMatchObject({ code: "send_target_self" });
-    // A sub-conversation Machining starts from there relates to it as ADR-0666 records.
-    const inStarted = { ...asMachining, LERVO_CONVERSATION_ID: started.workspaceId };
-    const sub = await startAgentConversation(
-      { instruction, repository: app.projectId, startedBy: machining.agentId, title: "Verifier" },
-      inStarted,
-    );
-    const inSub = { ...asMachining, LERVO_CONVERSATION_ID: sub.workspaceId };
-    const down = { workspaceId: sub.workspaceId, from: machining.agentId, text: "Go on." };
-    const up = { workspaceId: started.workspaceId, from: machining.agentId, text: "Done." };
-    expect(await sendToConversation(down, inStarted)).toMatchObject({ status: "queued" });
-    expect(await sendToConversation(up, inSub)).toMatchObject({ status: "queued" });
-    expect(await sendToConversation(down, inStarted)).toMatchObject({ status: "queued" });
-    expect(
-      (await pendingSendsOf(pendingSendsPath(), machining.agentId))
-        .slice(-3)
-        .map((send) => [send.workspaceId, send.from?.relation]),
-    ).toEqual([
-      [sub.workspaceId, "parent"],
-      [started.workspaceId, "sub"],
-      [sub.workspaceId, "parent"],
-    ]);
-    // Its conversations waking each other stop at the backstop, observably.
-    expect(SELF_SEND_CHAIN_LIMIT).toBe(3);
-    await expect(sendToConversation(up, inSub)).rejects.toMatchObject({
-      code: "conversation_send_loop_limited",
-    });
-    // A teammate's send into one of them starts a new run.
-    await sendToConversation(
-      { workspaceId: started.workspaceId, from: bora.agentId, text: "Then step 3." },
-      as,
-    );
-    expect(await sendToConversation(up, inSub)).toMatchObject({ status: "queued" });
-    await expect(
-      sendToConversation(
-        { workspaceId: started.workspaceId, from: bora.agentId, text: "Hi." },
-        { ...process.env, LERVO_AGENT_ID: machining.agentId },
-      ),
-    ).rejects.toMatchObject({ code: "agent_not_caller" });
     // A lead whose session ran and stopped resumes as the conversation's own session to receive it.
     await providerRanWorkspace(started.workspaceId);
     const resumed = await joinWorkspaceRoom({

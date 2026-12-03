@@ -73,21 +73,36 @@ function newlyBrokenLinks(input: {
   );
 }
 
+/** The most findings a failed stage names. */
+const MAXIMUM_NAMED_FINDINGS = 20;
+
+/** A stage's bytes were rolled back because of these findings, each with the file it is about. */
+export class KnowledgeStageLintError extends RepositoryKnowledgeError {
+  readonly findings: ReadonlyArray<{ code: string; path: string }>;
+
+  constructor(message: string, issues: readonly KnowledgeLintIssue[]) {
+    super("knowledge_lint_failed", message);
+    this.findings = issues
+      .slice(0, MAXIMUM_NAMED_FINDINGS)
+      .map(({ code, path }) => ({ code, path }));
+  }
+}
+
 /**
  * A content rewrite broke links it did not break before. The stage's bytes are rolled back like any
  * other blocking finding; the caller settles the rewrite as rejected instead of retrying it.
  */
-export class KnowledgeStageBrokenLinkError extends RepositoryKnowledgeError {
+export class KnowledgeStageBrokenLinkError extends KnowledgeStageLintError {
   readonly links: ReadonlyArray<{ path: string; target: string }>;
 
   constructor(stage: string, issues: readonly KnowledgeLintIssue[]) {
     const links = issues.map((issue) => ({ path: issue.path, target: issue.target ?? "" }));
     super(
-      "knowledge_lint_failed",
       `Deterministic lint failed after ${stage}. Materialized bytes were rejected and rolled back. The rewrite broke ${links.length} Markdown link(s): ${links
-        .slice(0, 20)
+        .slice(0, MAXIMUM_NAMED_FINDINGS)
         .map((link) => `${link.path} -> ${link.target}`)
         .join(", ")}`,
+      issues,
     );
     this.links = links;
   }
@@ -98,6 +113,12 @@ export function validateKnowledgeStage(input: {
   before: KnowledgeLintResult;
   after: KnowledgeLintResult;
   ownedErrorCodes: ReadonlySet<string>;
+  /**
+   * The paths the stage wrote. An owned error that was there before and is about another path does
+   * not block: the stage did not make it, and a later stage repairs it. Without it, every owned
+   * error blocks.
+   */
+  writtenPaths?: ReadonlySet<string>;
   expectedTransitionCodes?: ReadonlySet<string>;
   /**
    * Documents a content-rewriting stage wrote in place. A Markdown link it newly broke in one of
@@ -121,19 +142,20 @@ export function validateKnowledgeStage(input: {
     (issue) =>
       issue.severity === "error" &&
       !expectedTransitions.has(issue.code) &&
-      (input.ownedErrorCodes.has(issue.code) || !beforeErrors.has(issueCoordinate(issue))),
+      (!beforeErrors.has(issueCoordinate(issue)) ||
+        (input.ownedErrorCodes.has(issue.code) && input.writtenPaths?.has(issue.path) !== false)),
   );
   const brokenLinks = newlyBrokenLinks(input);
   if (blocking.length === 0 && brokenLinks.length > 0)
     throw new KnowledgeStageBrokenLinkError(input.stage, brokenLinks);
   if (blocking.length > 0) {
     const summary = blocking
-      .slice(0, 20)
+      .slice(0, MAXIMUM_NAMED_FINDINGS)
       .map((issue) => issueCoordinate(issue))
       .join(", ");
-    throw new RepositoryKnowledgeError(
-      "knowledge_lint_failed",
+    throw new KnowledgeStageLintError(
       `Deterministic lint failed after ${input.stage}. Materialized bytes were rejected and rolled back. Blocking findings observed before rollback: ${summary}`,
+      blocking,
     );
   }
   const issues = input.after.issues.map((issue) => {

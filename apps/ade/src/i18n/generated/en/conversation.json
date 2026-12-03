@@ -5,10 +5,22 @@
       "value": "Lervo"
     }
   ],
+  "conversation.activity.checking": [
+    {
+      "type": 0,
+      "value": "Checking your last message"
+    }
+  ],
   "conversation.activity.compacting": [
     {
       "type": 0,
       "value": "Compacting"
+    }
+  ],
+  "conversation.activity.reopening": [
+    {
+      "type": 0,
+      "value": "Starting the agent"
     }
   ],
   "conversation.activity.retrying": [
@@ -127,6 +139,12 @@
           ]
         }
       }
+    }
+  ],
+  "conversation.activity.sending": [
+    {
+      "type": 0,
+      "value": "Sending your message"
     }
   ],
   "conversation.activity.starting": [
@@ -773,15 +791,7 @@
   "conversation.reply.failed": [
     {
       "type": 0,
-      "value": "The reply did not reach the agent ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). It is back in the input."
+      "value": "Your message did not reach the agent, so it is back here. Send it again."
     }
   ],
   "conversation.reply.label": [
@@ -831,15 +841,7 @@
   "conversation.stop.failed": [
     {
       "type": 0,
-      "value": "The agent did not stop ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). It keeps working."
+      "value": "The agent did not stop and may still be working. Press Stop again."
     }
   ],
   "conversation.tool.added": [
@@ -2084,36 +2086,6 @@
       "value": " other"
     }
   ],
-  "lervo.command.agent.commitment.add": [
-    {
-      "type": 0,
-      "value": "Took on a commitment"
-    }
-  ],
-  "lervo.command.agent.commitment.done": [
-    {
-      "type": 0,
-      "value": "Finished a commitment"
-    }
-  ],
-  "lervo.command.agent.commitment.hand": [
-    {
-      "type": 0,
-      "value": "Handed a commitment to another agent"
-    }
-  ],
-  "lervo.command.agent.commitment.wait": [
-    {
-      "type": 0,
-      "value": "Recorded what a commitment waits on"
-    }
-  ],
-  "lervo.command.agent.commitment.withdraw": [
-    {
-      "type": 0,
-      "value": "Withdrew a commitment captured by mistake"
-    }
-  ],
   "lervo.command.agent.context.handoff": [
     {
       "type": 0,
@@ -3130,16 +3102,46 @@
       "value": "Upgraded the repository's Lervo files"
     }
   ],
+  "lervo.command.work.ask": [
+    {
+      "type": 0,
+      "value": "Asked about its work"
+    }
+  ],
+  "lervo.command.work.assign": [
+    {
+      "type": 0,
+      "value": "Assigned work"
+    }
+  ],
+  "lervo.command.work.done": [
+    {
+      "type": 0,
+      "value": "Gave the result of its work"
+    }
+  ],
+  "lervo.command.work.drop": [
+    {
+      "type": 0,
+      "value": "Dropped work"
+    }
+  ],
+  "lervo.command.work.list": [
+    {
+      "type": 0,
+      "value": "Read its work"
+    }
+  ],
+  "lervo.command.work.return": [
+    {
+      "type": 0,
+      "value": "Gave work back"
+    }
+  ],
   "lervo.command.workspace.cleanup": [
     {
       "type": 0,
       "value": "Cleaned up workspaces"
-    }
-  ],
-  "lervo.command.workspace.done": [
-    {
-      "type": 0,
-      "value": "Finished this sub-conversation"
     }
   ],
   "lervo.command.workspace.hook": [
@@ -3182,12 +3184,6 @@
     {
       "type": 0,
       "value": "Retired unstarted workspaces"
-    }
-  ],
-  "lervo.command.workspace.send": [
-    {
-      "type": 0,
-      "value": "Sent work to a teammate's conversation"
     }
   ],
   "lervo.command.workspace.start": [
@@ -3250,6 +3246,18 @@
       "value": "Lervo could not read the agent's output for a moment. The agent keeps working."
     }
   ],
+  "notice.message_not_given": [
+    {
+      "type": 0,
+      "value": "The agent did not get this message. Send it again."
+    }
+  ],
+  "notice.owner_words_unsaved": [
+    {
+      "type": 0,
+      "value": "Your message went to the agent, but Lervo could not keep it to learn your rules from. If it sets a rule, say that rule again."
+    }
+  ],
   "notice.provider_turn_failed": [
     {
       "type": 0,
@@ -3292,20 +3300,170 @@
       "value": ")."
     }
   ],
+  "notice.stop_unkept": [
+    {
+      "type": 0,
+      "value": "Lervo could not save your stop. If Lervo restarts, this agent may start again."
+    }
+  ],
+  "notice.stop_unsaved": [
+    {
+      "type": 0,
+      "value": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message."
+    }
+  ],
+  "notice.stopped_with_work": [
+    {
+      "type": 0,
+      "value": "You stopped the agent. Its background work ended too. Send a message to continue."
+    }
+  ],
+  "notice.stopped_work_left": [
+    {
+      "type": 0,
+      "value": "The agent stopped, but its background work may still be running."
+    }
+  ],
   "notice.turn_stopped": [
     {
       "type": 0,
       "value": "You stopped the agent's turn. Send a message to continue."
     }
   ],
+  "notice.turns_waiting": [
+    {
+      "type": 0,
+      "value": "Messages to this agent wait until Lervo responds."
+    }
+  ],
   "notice.unknown": [
     {
       "type": 0,
-      "value": "Lervo notice: "
+      "value": "This version of the app cannot show this notice."
+    }
+  ],
+  "notice.unknown.code": [
+    {
+      "type": 0,
+      "value": "Code: "
     },
     {
       "type": 1,
       "value": "code"
+    }
+  ],
+  "notice.work_call_unrecorded": [
+    {
+      "type": 0,
+      "value": "The agent started its work, but Lervo could not record that. If the same work starts again, press Stop."
+    }
+  ],
+  "notice.work_inactive.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not upgrade this repository: "
+    },
+    {
+      "type": 5,
+      "value": "reason",
+      "options": {
+        "event_writer_backup_failed": {
+          "value": [
+            {
+              "type": 0,
+              "value": "its history could not be backed up first"
+            }
+          ]
+        },
+        "event_writer_recovery_required": {
+          "value": [
+            {
+              "type": 0,
+              "value": "an earlier upgrade was cut off in the middle"
+            }
+          ]
+        },
+        "event_writer_coordinate_invalid": {
+          "value": [
+            {
+              "type": 0,
+              "value": "the file that names its history's format is damaged"
+            }
+          ]
+        },
+        "terminal_hook_reader_stale": {
+          "value": [
+            {
+              "type": 0,
+              "value": "an older Lervo is still set up there"
+            }
+          ]
+        },
+        "event_writer_distributed_activation_required": {
+          "value": [
+            {
+              "type": 0,
+              "value": "another computer also reads its history"
+            }
+          ]
+        },
+        "event_writer_plan_stale": {
+          "value": [
+            {
+              "type": 0,
+              "value": "something there changed while it tried"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "a check did not pass"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": 0,
+      "value": ". Agents cannot hand work to each other here yet. Lervo tries again when it next starts."
+    }
+  ],
+  "notice.work_inactive.upgrading": [
+    {
+      "type": 0,
+      "value": "Agents cannot hand work to each other here yet. Lervo upgrades this repository when it next starts."
+    }
+  ],
+  "notice.work_message_unrecorded": [
+    {
+      "type": 0,
+      "value": "Lervo could not record your message yet and tries again when it next starts. If waiting work does not continue, send another message."
+    }
+  ],
+  "notice.work_message_unsure": [
+    {
+      "type": 0,
+      "value": "Lervo does not know if the agent got this message. Send it again if the agent has not acted on it."
+    }
+  ],
+  "notice.work_message_unsure.unread": [
+    {
+      "type": 0,
+      "value": "The whole message could not be read. Try again."
+    }
+  ],
+  "notice.work_stop_unsaved": [
+    {
+      "type": 0,
+      "value": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message."
+    }
+  ],
+  "notice.work_turn_unrecorded": [
+    {
+      "type": 0,
+      "value": "The turn ended, but Lervo could not record that, so work that waits for it may not start. If nothing starts, write to the agent."
     }
   ],
   "notice.workspace_base.base_unresolved": [
@@ -3349,15 +3507,7 @@
   "notice.workspace_base.unknown": [
     {
       "type": 0,
-      "value": "This work started with the notice "
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "."
+      "value": "This work started with a notice this version of the app cannot show."
     }
   ],
   "room.answeredElsewhere": [
@@ -3993,6 +4143,12 @@
       "pluralType": "cardinal"
     }
   ],
+  "room.exchangeUnsaved": [
+    {
+      "type": 0,
+      "value": "Saving failed · Some waiting messages may be lost if Lervo stops before the next save"
+    }
+  ],
   "room.joined": [
     {
       "type": 1,
@@ -4359,6 +4515,82 @@
     {
       "type": 0,
       "value": " times in a row)."
+    }
+  ],
+  "room.workHeld": [
+    {
+      "type": 5,
+      "value": "reason",
+      "options": {
+        "loop": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Work for "
+            },
+            {
+              "type": 8,
+              "value": "link",
+              "children": [
+                {
+                  "type": 1,
+                  "value": "title"
+                }
+              ]
+            },
+            {
+              "type": 0,
+              "value": " is held because these conversations keep answering each other. It goes out by itself, not before "
+            },
+            {
+              "type": 1,
+              "value": "time"
+            },
+            {
+              "type": 0,
+              "value": "."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Work for "
+            },
+            {
+              "type": 8,
+              "value": "link",
+              "children": [
+                {
+                  "type": 1,
+                  "value": "title"
+                }
+              ]
+            },
+            {
+              "type": 0,
+              "value": " is held because "
+            },
+            {
+              "type": 1,
+              "value": "agent"
+            },
+            {
+              "type": 0,
+              "value": " sent a lot this hour. It goes out by itself, not before "
+            },
+            {
+              "type": 1,
+              "value": "time"
+            },
+            {
+              "type": 0,
+              "value": "."
+            }
+          ]
+        }
+      }
     }
   ],
   "room.workSent": [

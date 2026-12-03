@@ -1,0 +1,206 @@
+import { workRecordEventSchemaVersion, type EventDraftV22 } from "@lervo/event-contract";
+import type { ProjectStorage } from "@lervo/project-storage";
+import {
+  EMPTY_WORK_LEDGER,
+  foldWorkLedger,
+  sha256,
+  type WorkLedger,
+  type WorkLedgerEvent,
+  type WorkMove,
+  type WorkRecord,
+} from "@lervo/repository-knowledge";
+
+import { readPlanLedger } from "./plan-ledger-store.js";
+
+/**
+ * ADR-0700: work records in the project's event store. A move is decided and written in one
+ * transaction, so it is always decided from the latest copy: of two processes that move one record,
+ * the second sees what the first did.
+ */
+export const WORK_LEDGER_EVENT_TYPES = [
+  "plan.work.changed",
+  "plan.work.called",
+  "plan.work.undelivered",
+  "plan.work.held",
+] as const;
+const PAGE = 500;
+
+export class WorkRecordsInactiveError extends Error {
+  readonly code = "work_inactive";
+
+  constructor() {
+    super(
+      "Work records are schema 22 events, which this repository activates once every reader supports them (`lervo upgrade`).",
+    );
+    this.name = "WorkRecordsInactiveError";
+  }
+}
+
+/** The ledger as it was last read, and the event it was read up to; a caller keeps it. */
+export class WorkLedgerRead {
+  private ledger: WorkLedger = EMPTY_WORK_LEDGER;
+  private seq = 0;
+
+  /** Reads what is new, or all of it when the store is not the one that was read before. */
+  of(storage: Pick<ProjectStorage, "events">): WorkLedger {
+    const head = storage.events.latest()?.seq ?? 0;
+    if (head < this.seq) {
+      this.ledger = EMPTY_WORK_LEDGER;
+      this.seq = 0;
+    }
+    for (;;) {
+      const page = storage.events.list({
+        afterSeq: this.seq,
+        limit: PAGE,
+        types: WORK_LEDGER_EVENT_TYPES,
+      });
+      if (page.length === 0) return this.ledger;
+      this.ledger = foldWorkLedger(
+        page.map(({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent),
+        this.ledger,
+      );
+      this.seq = page.at(-1)!.seq;
+      if (page.length < PAGE) return this.ledger;
+    }
+  }
+}
+
+const reads = new WeakMap<object, WorkLedgerRead>();
+
+/** The ledger of this store. */
+export function readWorkLedger(
+  storage: Pick<ProjectStorage, "events">,
+  read: WorkLedgerRead = readOf(storage),
+): WorkLedger {
+  return read.of(storage);
+}
+
+function readOf(storage: Pick<ProjectStorage, "events">): WorkLedgerRead {
+  const known = reads.get(storage.events) ?? new WorkLedgerRead();
+  reads.set(storage.events, known);
+  return known;
+}
+
+export function workEventDraft(
+  storage: ProjectStorage,
+  type: EventDraftV22["type"],
+  payload: Record<string, unknown>,
+  executedBy: string | null = null,
+): EventDraftV22 {
+  const id = sha256(JSON.stringify([type, payload])).slice(7, 39);
+  return {
+    eventId: `evt_${id}`,
+    projectId: storage.manifest.projectId,
+    runId: `run_${id}`,
+    // The session that really ran the change, as terminal events name it; its agent is in the payload.
+    sessionId: executedBy === null ? `ses_${id}` : `ses_terminal_${executedBy.slice(7, 31)}`,
+    type,
+    schemaVersion: workRecordEventSchemaVersion,
+    occurredAt: String(payload.occurredAt),
+    actor: { kind: "system" },
+    policyVersion: sha256("lervo.work-records.v1"),
+    payload,
+  } as EventDraftV22;
+}
+
+/** A record is a plan item too: the item opens with its first change and closes with its last. */
+export function workPlanItemEvents(
+  storage: ProjectStorage,
+  record: WorkRecord,
+  changeEventId: string,
+  now: string,
+): EventDraftV22[] {
+  const events: EventDraftV22[] = [];
+  if (record.revision === 1 && !readPlanLedger(storage).items.has(record.itemId))
+    events.push(
+      workEventDraft(storage, "plan.item.captured", {
+        itemId: record.itemId,
+        parentId: record.parentId,
+        kind: "plan",
+        title: record.title,
+        state: "in_progress",
+        source: {
+          origin: "agent_command",
+          provider: null,
+          sessionDigest: null,
+          transcriptOffset: null,
+        },
+        occurredAt: now,
+      }),
+    );
+  if (record.state === "done" || record.state === "cancelled")
+    events.push(
+      workEventDraft(storage, "plan.item.closed", {
+        itemId: record.itemId,
+        state: record.state,
+        reason: record.state === "done" ? "The work was finished." : "The work was dropped.",
+        // What ended the work is the change itself; no commit or release is asked for.
+        evidence: [{ kind: "event", ref: changeEventId, branch: null }],
+        supersededBy: null,
+        occurredAt: now,
+      }),
+    );
+  return events;
+}
+
+/** Decides a move from the latest copy and writes every event of it, or none. */
+export function moveWork(
+  storage: ProjectStorage,
+  decide: (ledger: WorkLedger) => WorkMove,
+  input: {
+    readonly now: string;
+    readonly providerSessionDigest?: string | null;
+    readonly read?: WorkLedgerRead;
+    /** The session the change really ran under, when it is known; only recorded. */
+    readonly executedBy?: string | null;
+  },
+): WorkMove {
+  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
+    throw new WorkRecordsInactiveError();
+  return storage.events.transact((transaction) => {
+    const move = decide(readWorkLedger(storage, input.read ?? readOf(storage)));
+    if (!move.ok) return move;
+    for (const { type, payload } of move.events) {
+      const called =
+        type === "plan.work.called"
+          ? { providerSessionDigest: input.providerSessionDigest ?? null }
+          : {};
+      const draft = workEventDraft(
+        storage,
+        type,
+        { ...payload, ...called, occurredAt: input.now },
+        input.executedBy ?? null,
+      );
+      transaction.append(draft);
+      if (type !== "plan.work.changed") continue;
+      for (const event of workPlanItemEvents(storage, payload.record, draft.eventId, input.now))
+        transaction.append(event);
+    }
+    return move;
+  });
+}
+
+/** Records that a call reached its session. Said twice, it is one event. */
+export function recordWorkCalled(
+  storage: ProjectStorage,
+  call: { readonly itemId: string; readonly revision: number },
+  input: { readonly now: string; readonly providerSessionDigest: string },
+): void {
+  moveWork(
+    storage,
+    (ledger) => ({
+      ok: true,
+      itemId: call.itemId,
+      events:
+        call.revision > (ledger.called.get(call.itemId) ?? 0)
+          ? [
+              {
+                type: "plan.work.called",
+                payload: { itemId: call.itemId, revision: call.revision },
+              },
+            ]
+          : [],
+    }),
+    input,
+  );
+}

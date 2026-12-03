@@ -46,6 +46,15 @@ pub(crate) fn unreachable(failure: &Failure) -> bool {
     failure.code == FailureCode::ApplicationUnavailable && failure.reason.is_none()
 }
 
+/// Whether the resident process gave no answer, so the same request may succeed later: it could
+/// not be reached, did not answer in time, or was replaced.
+pub(crate) fn unanswered(failure: &Failure) -> bool {
+    matches!(
+        failure.code,
+        FailureCode::ApplicationUnavailable | FailureCode::ApplicationTimeout
+    ) && failure.core_code.is_none()
+}
+
 /// The failure for a command the running resident process has not advertised.
 pub(crate) fn unsupported() -> Failure {
     Failure::new(FailureCode::ApplicationUnavailable).because("command_unsupported")
@@ -60,7 +69,7 @@ pub(crate) fn result_invalid() -> Failure {
 mod tests {
     use lervo_session_core::ports::FailureCode;
 
-    use super::{from_core, from_link};
+    use super::{from_core, from_link, unanswered};
     use crate::link::LinkError;
 
     #[test]
@@ -75,6 +84,19 @@ mod tests {
         let unknown = from_core("disk_full", None);
         assert_eq!(unknown.code, FailureCode::ApplicationFailed);
         assert_eq!(unknown.core_code.as_deref(), Some("disk_full"));
+        assert!(!unanswered(&unknown));
+    }
+
+    #[test]
+    fn tells_no_answer_from_a_refusal() {
+        for error in [
+            LinkError::Unavailable,
+            LinkError::Timeout,
+            LinkError::Replaced,
+        ] {
+            assert!(unanswered(&from_link(&error)), "{error:?}");
+        }
+        assert!(!unanswered(&from_core("message_too_long", None)));
     }
 
     #[test]

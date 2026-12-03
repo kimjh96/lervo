@@ -61,6 +61,7 @@ appendFileSync(
     catalogEntryCount: request.semanticCatalog?.canonicalInstructions?.entries?.length ?? null,
     pendingOwnerRuleCount: request.semanticCatalog?.pendingOwnerRules?.length ?? null,
     priorCrossCheckDisagreementPresent: request.priorCrossCheckDisagreement !== undefined,
+    laterRuleCount: request.laterRules?.length ?? 0,
   })}\n`,
 );
 const plan = existsSync(planPath) ? JSON.parse(readFileSync(planPath, "utf8")) : {};
@@ -81,12 +82,15 @@ const none = {
   confidence: "low",
   reasonIds: [],
 };
-// ADR-0561 cross-check: the plan's `crossCheck` verdict, agreeing by default.
+// ADR-0561 cross-check: the plan's `crossCheck` verdict, agreeing by default. `later_conflict`
+// disagrees only when the request shows a rule the owner stated later.
+const laterConflict =
+  entry?.crossCheck === "later_conflict" && (request.laterRules?.length ?? 0) > 0;
 const response = crossCheck
   ? {
       schemaVersion: 1,
-      verdict: entry?.crossCheck === "disagree" ? "disagree" : "agree",
-      reasonIds: ["fixture_cross_check"],
+      verdict: entry?.crossCheck === "disagree" || laterConflict ? "disagree" : "agree",
+      reasonIds: [laterConflict ? "later_owner_words_conflict" : "fixture_cross_check"],
     }
   : (entry?.response ?? {
       schemaVersion: 1,

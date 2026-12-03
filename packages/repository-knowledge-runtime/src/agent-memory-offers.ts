@@ -37,15 +37,6 @@ export async function writeAgentMemoryOffers(
   });
 }
 
-/** Whether `itemId` at `contentHash` is the version Lervo offered the owner. */
-export async function agentMemoryOffered(
-  root: string,
-  itemId: string,
-  contentHash: string,
-): Promise<boolean> {
-  return (await readAgentMemoryOffers(root))[itemId] === contentHash;
-}
-
 const OFFER_AFTER_MS = 14 * 86_400_000;
 
 /** Whether `stored` is an awake team lesson canon does not hold back. */
@@ -97,7 +88,7 @@ export async function offerAgentMemoryGrowth(
       effect: rule ? "agent_memory_rule_offer" : "agent_memory_skill_candidate",
       targets: [stored.itemId],
       reason: rule
-        ? `The team's lesson "${stored.entry.subject}" held for 14 days; make it a rule with lervo agent memory promote ${stored.itemId}`
+        ? `The team's lesson "${stored.entry.subject}" held for 14 days; if it is a rule for every agent, say it in the app in your own words`
         : `The team's procedure "${stored.entry.subject}" held for 14 days and is a skill candidate`,
       crossCheck: { reviewers: ["check against owner rules"], verdict: "consistent" },
       undo: `lervo agent memory retire ${stored.itemId}`,

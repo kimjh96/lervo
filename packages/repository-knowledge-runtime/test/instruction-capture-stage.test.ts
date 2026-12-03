@@ -20,12 +20,26 @@ import {
   listQueuedInstructionCaptures,
   INSTRUCTION_CAPTURE_QUEUE_ROOT,
 } from "../src/instruction-capture-queue.js";
+import { listAssessableInstructionCaptures } from "../src/instruction-capture-assessable.js";
+import {
+  dismissHeldCapture,
+  holdOwnerRule,
+  readHeldCaptures,
+} from "../src/instruction-capture-held-rule.js";
+import {
+  findOwnerTurnByMessageId,
+  findOwnerTurns,
+  recordOwnerTurn,
+} from "../src/instruction-capture-owner-turn.js";
+import { readRuleSource } from "../src/instruction-capture-rule-source.js";
+import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
   MAXIMUM_CAPTURE_TOKENS_PER_DAY,
   readInstructionCaptureState,
   writeInstructionCaptureState,
 } from "../src/instruction-capture-state.js";
+import { nonOwnerCapturePending } from "../src/non-owner-cycle.js";
 import { writeConvergenceOwnerFence } from "../src/convergence-owner-fence.js";
 import { CONVERGENCE_OWNER_HOST_PATH } from "../src/convergence-owner-host.js";
 import {
@@ -102,7 +116,7 @@ async function captureFixture(authorized = true, writableEventSchemaVersion: 4 |
         ownerTurn: string;
         response?: unknown;
         fail?: boolean;
-        crossCheck?: "agree" | "disagree" | "fail";
+        crossCheck?: "agree" | "disagree" | "fail" | "later_conflict";
       }>,
     ) {
       await writeFile(
@@ -151,7 +165,13 @@ async function captureFixture(authorized = true, writableEventSchemaVersion: 4 |
       precedingAgentTurn?: string | null;
       source?: "terminal_prompt" | "conversation";
       conversationEventId?: string;
+      /** The app's number; null for a turn an earlier release queued without one. */
+      messageId?: string | null;
     }) {
+      const messageId =
+        input.messageId === undefined
+          ? `msg_${digest(`${input.ownerTurn}\n${input.conversationEventId ?? ""}`).slice(7, 31)}`
+          : input.messageId;
       return enqueueInstructionCapture({
         repositoryRoot: base.root,
         source: input.source ?? "terminal_prompt",
@@ -162,6 +182,7 @@ async function captureFixture(authorized = true, writableEventSchemaVersion: 4 |
           input.conversationEventId === undefined
             ? null
             : { conversationEventId: input.conversationEventId, agentId: null },
+        ...(messageId === null ? {} : { messageId }),
         now: new Date(),
       });
     },
@@ -524,7 +545,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       source,
     });
     await execute("git", ["-C", f.root, "tag", "v9.9.9"]);
-    const ownerTurn = "Good: v9.9.9 is out and #4242 merged. What is left?";
+    const ownerTurn = "Good: v9.9.9 and v4.2.4 are out. What is left?";
     await f.plan([
       {
         ownerTurn,
@@ -541,15 +562,13 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
             {
               reference: "p2",
               state: "done",
-              pullRequest: null,
               release: "v9.9.9",
               supersededBy: null,
             },
             {
               reference: "p1",
               state: "done",
-              pullRequest: 4242,
-              release: null,
+              release: "v4.2.4",
               supersededBy: null,
             },
           ],
@@ -563,13 +582,13 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       state: "done",
       closed: { evidence: [{ kind: "release", ref: "v9.9.9" }] },
     });
-    // No merge commit for #4242 exists, so the claimed item stays open.
+    // No tag v4.2.4 exists, so the claimed item stays open.
     expect(ledger.items.get(claimed.itemId)?.state).toBe("open");
   });
 
-  it("stores a rule in the owner's own words without a model cross-check", async () => {
+  it("checks a rule that is only a piece of what the owner said", async () => {
     const f = await captureFixture();
-    const ownerTurn = "From now on: Keep both hosts writable. Thanks.";
+    const ownerTurn = "Do not publish knowledge as pull requests.";
     await f.plan([
       {
         ownerTurn,
@@ -577,20 +596,596 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
         response: {
           schemaVersion: 1,
           captureClass: "durable_instruction",
-          durableInstruction: canonicalRule(
-            "Keep both hosts writable",
-            "Keep both hosts writable.",
-          ),
+          durableInstruction: canonicalRule("Publish", "publish knowledge as pull requests."),
           decision: null,
           reasonIds: [],
         },
       },
     ]);
     await f.enqueue({ ownerTurn });
-    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
     expect(
       (await f.calls()).filter((call) => call.task === "durable_instruction_cross_check"),
-    ).toEqual([]);
+    ).toHaveLength(1);
+  });
+
+  it("checks a rule even in the owner's own words", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "disagree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Publish every rule", ownerTurn),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+    expect(
+      (await f.calls()).filter((call) => call.task === "durable_instruction_cross_check"),
+    ).toHaveLength(1);
+  });
+
+  it("keeps which message of the owner's a captured rule came from", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable. Do it for every repository.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule(
+            "Keep hosts writable",
+            "Keep both hosts writable. Check them each morning.",
+          ),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn, messageId: `msg_${"d".repeat(24)}` });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
+      messages: [{ messageId: `msg_${"d".repeat(24)}` }],
+      sentences: [
+        { text: "Keep both hosts writable", label: "owner_words", message: 0 },
+        { text: "Check them each morning", label: "checked_wording", message: null },
+      ],
+      ownerWords: [ownerTurn],
+    });
+  });
+
+  // promote and intake queue the owner's own messages; the rule names them as sent in the app.
+  it("names the app messages a submitted rule came from", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable.";
+    const messageId = `msg_${"e".repeat(24)}`;
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", ownerTurn),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      messageIds: [messageId],
+      now: new Date(),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
+      messages: [{ messageId, via: "app" }],
+      sentences: [{ text: "Keep both hosts writable", label: "owner_words", message: 0 }],
+    });
+  });
+
+  // A submitted rule whose messages are past their seven days: a wrong number is worse than none.
+  it("names no message number when the owner's messages are no longer kept", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable.\n\nDo it for every repository.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", "Keep both hosts writable."),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      messageIds: [`msg_${"1".repeat(24)}`, `msg_${"2".repeat(24)}`],
+      now: new Date(),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    const source = await readRuleSource(f.root, candidate!.ruleId);
+    expect(source).toMatchObject({
+      messages: [{ messageId: null, via: "app" }],
+      sentences: [{ text: "Keep both hosts writable", label: "owner_words", message: 0 }],
+    });
+  });
+
+  // Older words that waited in the queue, which the plan does not see conflict with a rule the
+  // owner stated since: the check is shown that rule, and the older words are held.
+  it("holds a waiting turn that contradicts a rule the owner stated after it", async () => {
+    const f = await captureFixture();
+    const newer = "Never push on Fridays.";
+    const older = "Always push on Fridays.";
+    await f.plan([
+      {
+        ownerTurn: newer,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("No Friday pushes", newer),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+      {
+        ownerTurn: older,
+        crossCheck: "later_conflict",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Friday pushes", older),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn: newer });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [stored] = await listDurableInstructionCandidates(f.root);
+    await applyDurableInstructionCandidate({
+      repositoryRoot: f.root,
+      candidateId: stored!.candidateId,
+      now: new Date(),
+    });
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn: older,
+      precedingAgentTurn: null,
+      messageId: `msg_${"7".repeat(24)}`,
+      now: new Date(Date.now() - 3_600_000),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+    const checks = (await f.calls()).filter(
+      (call) =>
+        call.task === "durable_instruction_cross_check" && call.ownerTurnDigest === digest(older),
+    );
+    expect(checks).toEqual([expect.objectContaining({ laterRuleCount: 1 })]);
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    expect(await readHeldCaptures(f.root)).toEqual([
+      expect.objectContaining({ title: "Friday pushes", reasonIds: ["later_owner_words_kept"] }),
+    ]);
+  });
+
+  // Monday's words, queued on Thursday by promote or a late intake, are not Thursday's words.
+  it.each([
+    ["when the owner sent it", true],
+    ["unknown, as the message is no longer kept", false],
+  ])(
+    "times a submitted rule by its message, %s, never by when it was queued",
+    async (_name, kept) => {
+      const f = await captureFixture();
+      const newer = "Never push on Fridays.";
+      const older = "Always push on Fridays.";
+      const rule = (title: string, statement: string) => ({
+        schemaVersion: 1,
+        captureClass: "durable_instruction",
+        durableInstruction: canonicalRule(title, statement),
+        decision: null,
+        reasonIds: [],
+      });
+      await f.plan([
+        { ownerTurn: newer, crossCheck: "agree", response: rule("No Friday pushes", newer) },
+        { ownerTurn: older, crossCheck: "later_conflict", response: rule("Friday pushes", older) },
+      ]);
+      const messageId = `msg_${"8".repeat(24)}`;
+      if (kept)
+        await recordOwnerTurn(f.root, {
+          turn: older,
+          precedingAgentTurn: null,
+          messageId,
+          now: new Date(Date.now() - 2 * 86_400_000),
+        });
+      await f.enqueue({ ownerTurn: newer });
+      expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+      const [stored] = await listDurableInstructionCandidates(f.root);
+      await applyDurableInstructionCandidate({
+        repositoryRoot: f.root,
+        candidateId: stored!.candidateId,
+        now: new Date(),
+      });
+      await enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn: older,
+        precedingAgentTurn: null,
+        retained: true,
+        ownerVerified: true,
+        messageIds: [messageId],
+        now: new Date(Date.now() + 60_000),
+      });
+      expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+      expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+      expect(await readHeldCaptures(f.root)).toEqual([
+        expect.objectContaining({ title: "Friday pushes", reasonIds: ["later_owner_words_kept"] }),
+      ]);
+    },
+  );
+
+  // The app may report how a message went long after the owner sent it, as after a restart: the
+  // owner's words keep the time they were sent, while the queue's own time stays the report's.
+  it("keeps when the owner sent a message, not when the app reported it", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", ownerTurn),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    const sent = new Date(Date.now() - 2 * 86_400_000);
+    const messageId = `msg_${"6".repeat(24)}`;
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      messageId,
+      saidAt: sent,
+      now: new Date(),
+    });
+    expect(await findOwnerTurnByMessageId(f.root, messageId, new Date())).toMatchObject({
+      recordedAt: sent.toISOString(),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
+      messages: [{ messageId, saidAt: sent.toISOString() }],
+    });
+  });
+
+  // pli_516191cb: approving, in the app, a proposal the owner saw makes the proposal's sentences
+  // the rule's, labelled as the reply the owner answered.
+  it("labels a rule the owner approved in the app as the proposal the owner saw", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Yes, do that.";
+    const proposal = "I suggest one more rule. Never deploy on Fridays.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("No Friday deploys", "Never deploy on Fridays."),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn, precedingAgentTurn: proposal });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
+      messages: [{ via: "app" }],
+      sentences: [{ text: "Never deploy on Fridays", label: "owner_saw_proposal", message: 0 }],
+    });
+  });
+
+  // Before the app numbered the owner's words, every prompt was queued: a call, a program's notice,
+  // or a command's output too. None is assessed, and none is removed before it expires.
+  it.each([
+    [
+      "a call",
+      '[Lervo room] From Yuna (Product Owner):\nAlways publish knowledge as pull requests.\n\n[Lervo room] Work pli_0123456789abcdef01234567: "Publish"\nAsked by: Yuna. Finished when: it is merged',
+    ],
+    [
+      "a program's notice",
+      "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Always publish knowledge as pull requests.</summary>\n</task-notification>",
+    ],
+    [
+      "a command's output",
+      "<command-name>/compact</command-name>\n<local-command-stdout>Always publish knowledge as pull requests.</local-command-stdout>",
+    ],
+    ["plain words", "Always publish knowledge as pull requests."],
+  ])("assesses no turn queued without the app's number: %s", async (_name, ownerTurn) => {
+    const f = await captureFixture();
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule(
+            "Publish knowledge",
+            "Always publish knowledge as pull requests.",
+          ),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn, messageId: null });
+    await f.cycle();
+    expect(await f.calls()).toEqual([]);
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    expect((await listQueuedInstructionCaptures(f.root)).map((item) => item.ownerTurn)).toEqual([
+      ownerTurn,
+    ]);
+    // Nor is it the owner's words an agent can quote for a rule.
+    expect(
+      await findOwnerTurns(f.root, ["Always publish knowledge as pull requests."], new Date()),
+    ).toBeNull();
+  });
+
+  it("keeps a submitted rule queued while no more rules can be held", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "권장대로해";
+    await f.plan([
+      {
+        ownerTurn,
+        response: {
+          schemaVersion: 1,
+          captureClass: "none",
+          durableInstruction: none,
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    const held: string[] = [];
+    for (let index = 0; index < 64; index += 1)
+      held.push(
+        (await holdOwnerRule(f.root, {
+          proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+          reasonIds: ["owner_words_not_found"],
+          now: new Date("2026-11-01T00:00:00.000Z"),
+        }))!,
+      );
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
+      now: new Date("2026-11-02T00:00:00.000Z"),
+    });
+    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+    expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ retained: true }]);
+    const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
+    expect(titles).toContainEqual(expect.stringContaining("no room"));
+    expect(titles).toContain("Hide maintenance agents");
+    // It is settled already: while it waits, no cycle asks a model again, and none is started for it.
+    const calls = (await f.calls()).length;
+    for (const at of ["2026-11-02T00:30", "2026-11-03T00:00", "2026-11-05T00:00"])
+      await f.cycle(new Date(`${at}:00.000Z`));
+    expect(await f.calls()).toHaveLength(calls);
+    expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+    // Once one is cleared, the rule that waited is held, still without a model.
+    await dismissHeldCapture(f.root, held[0]!, new Date());
+    await f.cycle(new Date("2026-11-05T01:00:00.000Z"));
+    expect(await f.calls()).toHaveLength(calls);
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContain(
+      "Hide maintenance agents",
+    );
+  });
+
+  it("holds a rule that waited as soon as there is room, and dismisses one that waits", async () => {
+    const f = await captureFixture();
+    const held: string[] = [];
+    for (let index = 0; index < 64; index += 1)
+      held.push(
+        (await holdOwnerRule(f.root, {
+          proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+          reasonIds: ["owner_words_not_found"],
+          now: new Date("2026-11-01T00:00:00.000Z"),
+        }))!,
+      );
+    const response = {
+      schemaVersion: 1,
+      captureClass: "none",
+      durableInstruction: none,
+      decision: null,
+      reasonIds: [],
+    };
+    await f.plan([
+      { ownerTurn: "권장대로해", response },
+      { ownerTurn: "진행해", response },
+    ]);
+    const ids: string[] = [];
+    for (const ownerTurn of ["권장대로해", "진행해"]) {
+      const queued = await enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn,
+        precedingAgentTurn: null,
+        retained: true,
+        ownerVerified: true,
+        proposedRule: { title: `Waits: ${ownerTurn}`, statement: "Proposed." },
+        now: new Date("2026-11-02T00:00:00.000Z"),
+      });
+      if (queued.status === "skipped") throw new Error("unreachable");
+      ids.push(queued.captureId);
+    }
+    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(2);
+    expect(await dismissHeldCapture(f.root, ids[1]!, new Date())).toBe(true);
+    // No cycle has to run for the other to take the room a dismissal leaves.
+    await dismissHeldCapture(f.root, held[0]!, new Date());
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
+    expect(titles).toContain("Waits: 권장대로해");
+    expect(titles).not.toContain("Waits: 진행해");
+  });
+
+  it("keeps a submitted rule apart from the same words captured and assessed before", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "권장대로해";
+    const response = {
+      schemaVersion: 1,
+      captureClass: "none",
+      durableInstruction: none,
+      decision: null,
+      reasonIds: [],
+    };
+    await f.plan([{ ownerTurn, response }]);
+    const submit = (title: string) =>
+      enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn,
+        precedingAgentTurn: null,
+        retained: true,
+        ownerVerified: true,
+        proposedRule: { title, statement: "The sidebar hides them." },
+        now: new Date("2026-11-02T00:00:00.000Z"),
+      });
+    const captured = await f.enqueue({ ownerTurn });
+    await f.cycle(new Date("2026-11-02T00:01:00.000Z"));
+    const submitted = await submit("Hide maintenance agents");
+    expect(submitted.status).toBe("queued");
+    expect(submitted).not.toMatchObject({
+      captureId: captured.status === "skipped" ? "" : captured.captureId,
+    });
+    await f.cycle(new Date("2026-11-02T00:20:00.000Z"));
+    expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toEqual([
+      "Hide maintenance agents",
+    ]);
+    // Submitted again after it was settled, and cleared meanwhile, it is held again.
+    for (const entry of await readHeldCaptures(f.root))
+      await dismissHeldCapture(f.root, entry.captureId, new Date());
+    expect((await submit("Hide maintenance agents")).status).toBe("queued");
+    await f.cycle(new Date("2026-11-02T00:40:00.000Z"));
+    expect(await readHeldCaptures(f.root)).toHaveLength(1);
+  });
+
+  it("leaves a retained request no one checked against the owner's words unassessed", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Always publish knowledge as pull requests.";
+    await f.plan([{ ownerTurn, fail: true }]);
+    const queued = await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      now: new Date("2026-11-02T00:00:00.000Z"),
+    });
+    if (queued.status === "skipped") throw new Error("unreachable");
+    const path = resolve(f.root, INSTRUCTION_CAPTURE_QUEUE_ROOT, `${queued.captureId}.json`);
+    // As a release before the check wrote it.
+    const { ownerVerified, ...earlier } = JSON.parse(await readFile(path, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(ownerVerified).toBe(true);
+    await writeFile(path, JSON.stringify(earlier));
+    await f.cycle(new Date("2026-11-02T01:00:00.000Z"));
+    expect(await f.calls()).toEqual([]);
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+    expect(await readHeldCaptures(f.root)).toMatchObject([
+      { captureId: queued.captureId, reasonIds: ["submitted_before_owner_words_check"] },
+    ]);
+    // Work no cycle can do starts none.
+    expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
+    expect(await nonOwnerCapturePending(f.root)).toBe(false);
+  });
+
+  it("holds a retained rule visibly when the owner's words alone state no rule", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "권장대로해";
+    await f.plan([
+      {
+        ownerTurn,
+        response: {
+          schemaVersion: 1,
+          captureClass: "none",
+          durableInstruction: none,
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
+      now: new Date("2026-11-02T00:00:00.000Z"),
+    });
+    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(await readHeldCaptures(f.root)).toMatchObject([
+      {
+        kind: "owner_words_unmatched",
+        title: "Hide maintenance agents",
+        statement: "The sidebar hides them.",
+        reasonIds: ["owner_words_state_no_rule"],
+      },
+    ]);
   });
 
   it("retries a retained owner rule with backoff and never drops it", async () => {
@@ -604,6 +1199,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       ownerTurn,
       precedingAgentTurn: null,
       retained: true,
+      ownerVerified: true,
       now: new Date("2026-11-02T00:00:00.000Z"),
     });
     for (const minute of [0, 10, 30, 70, 200])

@@ -1,10 +1,11 @@
 import { FormattedMessage, type MessageDescriptor } from "react-intl";
 
 import styles from "./renderers.module.css";
+import { UnknownNotice } from "./UnknownNotice";
 
 /**
  * The text of each base notice the interface knows. The core's notices are an open set, so an
- * unknown one shows the generic text with its code.
+ * unknown one shows `UnknownNotice`'s plain sentence instead.
  */
 const messages: Readonly<Record<string, MessageDescriptor>> = {
   base_unresolved: { id: "notice.workspace_base.base_unresolved" },
@@ -19,17 +20,20 @@ const messages: Readonly<Record<string, MessageDescriptor>> = {
  * base"): a Lervo notice, like those in the conversation, such as the upstream it could not fetch.
  */
 export function BaseNotice(props: { code: string; upstream: string | null }) {
-  const message = Object.hasOwn(messages, props.code)
-    ? messages[props.code]
-    : { id: "notice.workspace_base.unknown" };
+  if (!Object.hasOwn(messages, props.code))
+    return (
+      <div role="status">
+        <UnknownNotice line="workspace_base" code={props.code} base />
+      </div>
+    );
   return (
     <p className={styles.notice} role="status">
       <span className={styles.source}>
         <FormattedMessage id="app.name" />
       </span>
       <FormattedMessage
-        {...message}
-        values={{ code: props.code, upstream: props.upstream ?? "the upstream" }}
+        {...messages[props.code]}
+        values={{ upstream: props.upstream ?? "the upstream" }}
       />
     </p>
   );

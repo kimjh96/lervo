@@ -23,7 +23,12 @@ export function olderVersion(version: string, than: string): boolean {
  * session host keeps its sessions running, so a feature asks for the release that brought its
  * request, not for a session host as new as the application.
  */
-const HOST_RELEASES = { interrupt: "0.5.0", images: "0.7.0", answers: "0.10.0" } as const;
+const HOST_RELEASES = {
+  interrupt: "0.5.0",
+  images: "0.7.0",
+  answers: "0.10.0",
+  messages: "0.19.0",
+} as const;
 
 /** A request or field that only some session host releases know. */
 export type HostFeature = keyof typeof HOST_RELEASES;

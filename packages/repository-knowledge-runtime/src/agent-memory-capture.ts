@@ -40,7 +40,7 @@ import { readPlanLedger } from "./plan-ledger-store.js";
  * proposes entries from a batch of one agent's turns, and a second, independent call checks them
  * against the same turns. The calls may be cycles apart, so the proposals wait in the queue. Only
  * an entry the check agrees with, whose evidence Lervo verifies, is written. A turn that produced
- * none writes nothing. Then commitments whose `closesOn` fired become results.
+ * none writes nothing.
  */
 const BATCHES_PER_CYCLE = 4;
 /** A turn held this often for its own failure is set aside, and counted; a deferral never counts. */
@@ -51,8 +51,9 @@ export type AgentMemoryCycleResult =
   | {
       status: "completed";
       captured: number;
+      /** Proposals not written because the agent's own entry says something later. */
+      older: number;
       observed: number;
-      closed: number;
       held: number;
       abandoned: number;
       /** Entries a check against the owner rules held back or released this cycle. */
@@ -75,7 +76,7 @@ interface ReadTurn {
 }
 
 type TurnOutcome =
-  | { status: "settled"; captured: number; observed: number }
+  | { status: "settled"; captured: number; older: number; observed: number }
   | { status: "unreadable" }
   | { status: "held"; reason: AgentMemoryHoldReason };
 
@@ -129,7 +130,7 @@ async function settleTurn(
   const recorded = await recordAgreed(root, tools, turn, agreed, now);
   if (recorded.unverified) return { status: "held", reason: "evidence_unverified" };
   await settleTurnEffects({ store: tools.store, turn, read, agreed, root, now });
-  return { status: "settled", captured: recorded.captured, observed };
+  return { status: "settled", captured: recorded.captured, older: recorded.older, observed };
 }
 
 /** Runs one call over a batch of one agent's turns: the cross-check of kept proposals, or new ones. */
@@ -183,6 +184,7 @@ async function applyOutcomes(
   outcomes: BatchOutcome["outcomes"],
   result: {
     captured: number;
+    older: number;
     observed: number;
     held: number;
     abandoned: number;
@@ -207,12 +209,13 @@ async function applyOutcomes(
     if (outcome.status === "unreadable") result.unreadable += 1;
     else {
       result.captured += outcome.captured;
+      result.older += outcome.older;
       result.observed += outcome.observed;
     }
   }
 }
 
-/** One resident cycle of agent memory capture and commitment closure. */
+/** One resident cycle of agent memory capture. */
 export async function runAgentMemoryCycle(
   context: InstructionCaptureContext,
   options: { openStore?: (root: string) => Promise<KnowledgeStoreStorage> } = {},
@@ -234,8 +237,8 @@ export async function runAgentMemoryCycle(
     };
     const result = {
       captured: 0,
+      older: 0,
       observed: 0,
-      closed: 0,
       held: 0,
       abandoned: 0,
       heldAgainstCanon: 0,
@@ -265,20 +268,13 @@ export async function runAgentMemoryCycle(
       result.heldAgainstCanon = canon.held;
       result.releasedByCanon = canon.released;
     }
-    result.closed = await checkAgentMemoryAnchors({
-      root,
-      store,
-      readPlanLedger: readLedger,
-      checkEvidence: tools.checkEvidence,
-      now,
-    });
+    await checkAgentMemoryAnchors({ root, store, readPlanLedger: readLedger, now });
     // ADR-0693 decision 8: team levels and growth, every 6 hours, unless the provider deferred.
     if (!deferred)
       result.rose = (await riseAgentMemory(context, store).catch(() => ({ rose: 0 }))).rose;
     const idle =
       turns.length === 0 &&
       result.setAside === 0 &&
-      result.closed === 0 &&
       result.rose === 0 &&
       result.heldAgainstCanon + result.releasedByCanon === 0;
     return idle ? { status: "idle" } : { status: "completed", ...result };

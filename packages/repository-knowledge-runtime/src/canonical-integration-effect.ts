@@ -69,6 +69,7 @@ export async function integrateCanonicalWorkspace(
         before,
         after: await lintRepositoryKnowledge(root, { allowTransactionPlanId: planId }),
         ownedErrorCodes: structuralKnowledgeLintCodes,
+        writtenPaths: new Set(operations.map(({ path }) => path)),
       });
       const verification = await verifyConvergenceEffect(
         context,
