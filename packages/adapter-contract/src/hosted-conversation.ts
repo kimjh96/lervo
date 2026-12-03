@@ -178,6 +178,27 @@ export function reportsActivity(
   return typeof (decoder as Partial<HostedActivityReporting>).takeActivity === "function";
 }
 
+/** How a turn ended (ADR-0700). */
+export type HostedTurnEnd =
+  | { readonly kind: "normal" | "failed" }
+  /** The person stopped it. */
+  | { readonly kind: "stopped" }
+  /** It met the provider's usage limit; `until` is the reset time the provider named, if any. */
+  | { readonly kind: "limited"; readonly until: string | null };
+
+/** A decoder that says how each of its turns ended. */
+export interface HostedTurnEndReporting {
+  /** The ends of the turns that finished since the last call, in order. */
+  takeTurnEnds(): readonly HostedTurnEnd[];
+}
+
+/** Whether `decoder` says how its turns ended. */
+export function reportsTurnEnds(
+  decoder: HostedStreamDecoder,
+): decoder is HostedStreamDecoder & HostedTurnEndReporting {
+  return typeof (decoder as Partial<HostedTurnEndReporting>).takeTurnEnds === "function";
+}
+
 /**
  * A decoder whose provider repeats each message it receives, which proves that the message reached
  * it. A provider that repeats nothing does not implement it, and proves nothing.

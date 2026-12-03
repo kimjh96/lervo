@@ -30,19 +30,8 @@ import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
-import { capturedWakeAttentionItems, type CapturedWakeMisses } from "./captured-wake-attention.js";
-import {
-  commitmentDeliveryAttentionItems,
-  type CommitmentDeliveryFailures,
-} from "./commitment-delivery-attention.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
-import type { RoomSendsAttentionItem } from "./room-sends-attention.js";
-import type { RoomRoutingAttention } from "./room-exchange-attention.js";
-import { roomRoutingAttentionItems } from "./room-routing-unreadable.js";
-import {
-  commitmentGateAttentionItems,
-  type UnreadableLaunchRecordsGate,
-} from "./commitment-gate-attention.js";
+import { workAttentionItems, type WorkAttention } from "./work-attention-items.js";
 import {
   foreignWorktreeAttentionItems,
   type ForeignWorktree,
@@ -228,7 +217,7 @@ function lifecycleAttentionItems(lifecycle: {
 }
 
 /** The sources one operating attention report projects; each optional source adds its items. */
-export interface OperatingAttentionReportInput extends RoomRoutingAttention {
+export interface OperatingAttentionReportInput extends WorkAttention {
   projectId: string;
   workstream: WorkstreamSnapshot | null;
   /** Freshness of the current workstream; null only when no workstream exists. */
@@ -255,20 +244,13 @@ export interface OperatingAttentionReportInput extends RoomRoutingAttention {
   knowledgeProposals?: Parameters<typeof knowledgeProposalAttentionItems>[0];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
-  /** ADR-0698: sent work that waits, has nowhere to go, or could not be read; null when unseen. */
-  roomSends?: readonly RoomSendsAttentionItem[] | null;
-  /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
-  unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
-  /** ADR-0696: wakes of captured commitments' holders that wait for their record. */
-  capturedWakeMisses?: CapturedWakeMisses | null;
-  commitmentDeliveryFailures?: readonly CommitmentDeliveryFailures[] | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
   skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
-  /** ADR-0695: the host's conversation sweep report; null when it could not be inspected. */
+  /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
@@ -312,12 +294,6 @@ export function createOperatingAttentionReport(
         ...heldEffectAttentionItems(input.heldEffects ?? []),
         ...knowledgeProposalAttentionItems(input.knowledgeProposals),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
-        ...roomRoutingAttentionItems(input.unreadableRoomRouting),
-        ...(input.roomExchangeHeld ?? []),
-        ...(input.roomSends ?? []),
-        ...commitmentGateAttentionItems(input.unreadableLaunchRecordsGate),
-        ...capturedWakeAttentionItems(input.capturedWakeMisses),
-        ...commitmentDeliveryAttentionItems(input.commitmentDeliveryFailures),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
@@ -327,6 +303,7 @@ export function createOperatingAttentionReport(
           input.observedAt,
         ),
         ...cliResidentAttentionItems(input.cliResidents),
+        ...workAttentionItems(input),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),
   ]);

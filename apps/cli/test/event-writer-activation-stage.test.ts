@@ -56,14 +56,14 @@ function ports(overrides: Partial<EventWriterStagePorts> = {}): EventWriterStage
 }
 
 describe("event writer activation stage", () => {
-  it("plans a local-only activation, backs the store up, and applies schema 21", async () => {
+  it("plans a local-only activation, backs the store up, and applies schema 22", async () => {
     const root = await repository();
     const stage = await inspectEventWriterStage(root, ports());
     expect(stage).toMatchObject({
       disposition: "safe_apply",
       reason: "event_writer_activation_ready",
       currentSchemaVersion: 1,
-      targetSchemaVersion: 21,
+      targetSchemaVersion: 22,
       authority: "local",
       blockers: [],
     });
@@ -72,17 +72,17 @@ describe("event writer activation stage", () => {
     const outcome = await applyEventWriterStage(root, stage, ports());
     expect(outcome).toMatchObject({
       status: "activated",
-      receipt: { selectedEventSchemaVersion: 21 },
+      receipt: { selectedEventSchemaVersion: 22 },
       backup: {
-        path: ".lervo/data/event-writer-backups/schema-21",
+        path: ".lervo/data/event-writer-backups/schema-22",
         eventDatabase: "copied",
         coordinate: "absent",
       },
     });
     expect((await inspectEventWriterCoordinate(root)).coordinate.selectedEventSchemaVersion).toBe(
-      21,
+      22,
     );
-    const backup = resolve(root, ".lervo/data/event-writer-backups/schema-21");
+    const backup = resolve(root, ".lervo/data/event-writer-backups/schema-22");
     expect((await stat(resolve(backup, "events.sqlite"))).mode & 0o777).toBe(0o600);
     const copy = new DatabaseSync(resolve(backup, "events.sqlite"), { readOnly: true });
     try {
@@ -94,11 +94,11 @@ describe("event writer activation stage", () => {
     }
     expect(JSON.parse(await readFile(resolve(backup, "backup.json"), "utf8"))).toMatchObject({
       kind: "event_writer_activation_backup",
-      targetEventSchemaVersion: 21,
+      targetEventSchemaVersion: 22,
     });
     expect(await inspectEventWriterStage(root, ports())).toMatchObject({
       disposition: "current",
-      currentSchemaVersion: 21,
+      currentSchemaVersion: 22,
     });
   });
 
@@ -128,9 +128,9 @@ describe("event writer activation stage", () => {
     });
   });
 
-  it("holds a reader that cannot read schema 21 without a backup or a write", async () => {
+  it("holds a reader that cannot read schema 22 without a backup or a write", async () => {
     const root = await repository();
-    // A 0.77 reader, such as a Node that reads 1 through 20 but not 21.
+    // A 0.80.0 reader, such as a Node that reads 1 through 21 but not 22.
     const older = ports({
       collectEvidence: async (input) => {
         const evidence = await collectEventReaderActivationEvidence(input);
@@ -141,7 +141,7 @@ describe("event writer activation stage", () => {
             capabilities: {
               ...reader.capabilities,
               readableEventSchemaVersions: reader.capabilities.readableEventSchemaVersions.filter(
-                (version) => version <= 20,
+                (version) => version <= 21,
               ),
             },
           })),
@@ -149,11 +149,11 @@ describe("event writer activation stage", () => {
       },
     });
     const stage = await inspectEventWriterStage(root, older);
-    expect(stage).toMatchObject({ disposition: "blocked", targetSchemaVersion: 21 });
+    expect(stage).toMatchObject({ disposition: "blocked", targetSchemaVersion: 22 });
     expect(stage.blockers).toEqual([
       expect.objectContaining({
         code: "event_writer_activation_blocked",
-        message: expect.stringContaining("event schema 21"),
+        message: expect.stringContaining("event schema 22"),
       }),
     ]);
     expect(await activateLocalEventWriter(root, older)).toEqual({

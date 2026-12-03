@@ -6,6 +6,7 @@ import {
   stableId,
   type DurableInstructionCatalogInspection,
 } from "@lervo/repository-knowledge";
+import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
@@ -21,12 +22,13 @@ import {
   INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION,
 } from "./instruction-capture-events.js";
 import {
-  listQueuedInstructionCaptures,
   pruneInstructionCaptureQueue,
   renewQueuedInstructionCapture,
   recordInstructionCaptureAttempt,
   removeQueuedInstructionCapture,
+  type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
+import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
 import {
   captureBudgetAvailable,
   currentCaptureBudget,
@@ -80,6 +82,36 @@ async function pendingOwnerRules(
 }
 
 /**
+ * The queued turns to assess: the owner's words only. A cycle skips a turn assessed before, but never
+ * a submitted rule: submitting it again is on purpose.
+ */
+async function assessableCaptures(root: string, now: Date): Promise<QueuedInstructionCapture[]> {
+  await pruneHeldOwnerRules(root, now);
+  return listAssessableInstructionCaptures(root);
+}
+
+/**
+ * Removes a settled turn. An agent's rule that the owner's words, read alone, do not state, such as
+ * an approval of what the agent proposed, is held first: not stored, and never dropped without a word.
+ */
+async function removeSettledCapture(
+  root: string,
+  capture: QueuedInstructionCapture,
+  outcome: string | null,
+  now: Date,
+): Promise<void> {
+  const reasonId =
+    outcome === "rejected"
+      ? "cross_check_disagreed"
+      : outcome === "ignored" || outcome === "personal_preference"
+        ? "owner_words_state_no_rule"
+        : null;
+  if (reasonId !== null && capture.retained === true)
+    return holdSettledRule(root, capture, reasonId, now);
+  await removeQueuedInstructionCapture(root, capture.captureId);
+}
+
+/**
  * The ADR-0467 capture stage of the knowledge resident. It drains the transient owner-turn queue
  * under the hourly, daily, and per-cycle budget, assesses each turn semantically through the
  * governed provider path, and turns the result into a cross-checked rule candidate that the
@@ -106,7 +138,7 @@ export async function runInstructionCaptureCycle(
     skippedForBudget: 0,
     usageObserved: 0,
   };
-  const queue = await listQueuedInstructionCaptures(root);
+  const queue = await assessableCaptures(root, now);
   if (queue.length === 0 && counts.expiredCount === 0) return { status: "idle" };
   const state = await readInstructionCaptureState(root);
   state.budget = currentCaptureBudget(state, now);
@@ -115,7 +147,7 @@ export async function runInstructionCaptureCycle(
   let deferred: string | null = null;
   let attempted = 0;
   for (const capture of queue) {
-    if (assessed.has(capture.captureId)) {
+    if (assessed.has(capture.captureId) && capture.retained !== true) {
       await removeQueuedInstructionCapture(root, capture.captureId);
       continue;
     }
@@ -254,7 +286,7 @@ export async function runInstructionCaptureCycle(
       else if (outcome === "ignored") counts.ignoredCount += 1;
     }
     state.assessed.push({ captureId: capture.captureId, at: now.toISOString() });
-    await removeQueuedInstructionCapture(root, capture.captureId);
+    await removeSettledCapture(root, capture, outcome, now);
   }
   state.lastCycleAt = now.toISOString();
   // One attention record, not silent holding, when this host may not spend on assessment.

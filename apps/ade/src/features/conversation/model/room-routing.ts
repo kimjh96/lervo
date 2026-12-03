@@ -1,6 +1,11 @@
 // Routing the owner's turn in an open conversation to the agents it mentions (Lervo ADE rooms,
 // "Routing").
-import { type ApplicationCommands, failureCode, type SessionHost } from "../../../ports";
+import {
+  type ApplicationCommands,
+  failureCode,
+  RequestFailure,
+  type SessionHost,
+} from "../../../ports";
 import type { RoomMembers } from "./room-members";
 import { mentionedAgents } from "./room-mention-check";
 import { useRoomStore } from "./room-store";
@@ -43,15 +48,20 @@ export async function routeTurn(input: {
   return others.length > 0 && !agents.includes(leadAgentId);
 }
 
+/** Failures of a session that took nothing, because it does not run. */
+const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
+
 /**
- * Sends the turn to a joined agent's session. False when the session host could not take it, so
- * the agent rejoins with the turn instead, through the core.
+ * Sends the turn to a joined agent's session. False when the session ended and took nothing, so
+ * the agent rejoins with the turn instead, through the core. Any other failure may have reached
+ * the agent, so it is not sent again: it goes back to the reply card.
  */
 async function delivered(host: SessionHost, sessionId: string, text: string): Promise<boolean> {
   try {
     await host.request({ kind: "session.send", sessionId, text });
     return true;
-  } catch {
-    return false;
+  } catch (failure) {
+    if (failure instanceof RequestFailure && NOT_TAKEN.has(failure.code)) return false;
+    throw failure;
   }
 }

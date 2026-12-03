@@ -58,6 +58,13 @@ export class DecoderTable {
     return this.sessions.get(decoderId);
   }
 
+  /** The decoders that serve the session. */
+  ofSession(sessionId: string): HostedStreamDecoder[] {
+    return [...this.decoders].flatMap(([decoderId, decoder]) =>
+      this.sessions.get(decoderId) === sessionId ? [decoder] : [],
+    );
+  }
+
   /**
    * Holds `decoder` under `decoderId`, in place of one already there. A decoder that opens again
    * without naming its session keeps the one it served: a session host that lost its record of

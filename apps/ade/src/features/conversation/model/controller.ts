@@ -8,6 +8,7 @@ import type {
 
 import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "./arrivals";
+import { type MessageNumbering, newMessageNumber } from "./reply-sending";
 import { DeltaBuffer } from "./deltas";
 import { dataUrl } from "./images";
 import { openFailureCode, openFailureProcess } from "./open-failure";
@@ -37,6 +38,9 @@ export interface SessionTarget {
 
 /** The windows of conversations closed recently, shared by every controller. */
 const recentWindows = new RecentWindows();
+
+/** A reply that failed so reached no provider: the session it was for had ended. */
+const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
 
 /**
  * Shows one workspace's native conversation. It attaches to the session, loads the newest page,
@@ -106,14 +110,40 @@ export class ConversationController implements ConversationSource {
       .catch(() => undefined);
   }
 
-  /** Sends a reply; it resolves once the provider received it and rejects with the failure. */
-  async send(text: string, images: readonly SentImage[] = []): Promise<void> {
-    await this.client.request({
-      kind: "session.send",
-      sessionId: this.sessionId,
-      text,
-      ...(images.length === 0 ? {} : { images: [...images] }),
-    });
+  /**
+   * Sends a reply; it resolves once the provider received it and rejects with the failure. A
+   * session that ended did not take it, such as one that was ended because it did not stop: it
+   * opens again, and the reply goes out once.
+   */
+  async send(
+    text: string,
+    images: readonly SentImage[] = [],
+    numbering?: MessageNumbering,
+  ): Promise<void> {
+    // The first try has the number the card kept already; each retry is another message with a
+    // number of its own, which the card keeps in its place before it goes.
+    let tries = 0;
+    const reply = () => {
+      tries += 1;
+      const messageId =
+        numbering === undefined ? undefined : tries === 1 ? numbering.first : newMessageNumber();
+      if (messageId !== undefined && tries > 1) numbering?.renumbered(messageId);
+      return this.client.request({
+        kind: "session.send",
+        sessionId: this.sessionId,
+        text,
+        ...(images.length === 0 ? {} : { images: [...images] }),
+        ...(messageId === undefined ? {} : { messageId }),
+      });
+    };
+    try {
+      await reply();
+    } catch (failure) {
+      if (!(failure instanceof RequestFailure) || !NOT_TAKEN.has(failure.code)) throw failure;
+      await this.openSession();
+      await this.attachAndLoad();
+      await reply();
+    }
   }
 
   async readImage(imageId: string): Promise<string> {
@@ -124,6 +154,18 @@ export class ConversationController implements ConversationSource {
     });
     if (answer.kind !== "image.data") throw new RequestFailure("answer_unexpected");
     return dataUrl(answer.mediaType, answer.data);
+  }
+
+  async checkMessage(messageId: string): Promise<"written" | "returned" | "unknown" | "absent"> {
+    const answer = await this.client.request({ kind: "message.check", messageId });
+    if (answer.kind !== "message.checked") throw new RequestFailure("answer_unexpected");
+    return answer.outcome;
+  }
+
+  async readMessage(messageId: string): Promise<string> {
+    const answer = await this.client.request({ kind: "message.read", messageId });
+    if (answer.kind !== "message.text") throw new RequestFailure("answer_unexpected");
+    return answer.text;
   }
 
   async interrupt(): Promise<void> {

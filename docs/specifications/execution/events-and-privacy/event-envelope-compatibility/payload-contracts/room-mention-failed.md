@@ -1,5 +1,7 @@
 # `room.mention.failed`
 
+Nothing writes this event since [ADR-0700](../../../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md); what a store holds stays readable.
+
 In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), a mention that cannot be delivered shows as a room line and as attention, and is never retried silently. Schema 15 adds this event, which records the failure. Schemas 1 through 14 reject the type.
 
 ## Fields
@@ -12,7 +14,7 @@ All three fields are required, and no other key is kept: the payload screen drop
   - `room_session_unavailable`: the agent's session could not start, such as when no one is signed in to its provider.
   - `room_delivery_failed`: the session host could not write the turn to the agent's session.
   - `exchange_paused`: the exchange budget or depth bound stopped the chain. A core from 2026-12-02 holds such a mention instead and never records this code.
-  - `held_text_unreadable`, from schema 21: a held message whose text no transcript gave back after a restart; Lervo's line took its place ([Turns that waited](../../../product-surfaces/ade-rooms/turns-that-waited.md), section 2). Schemas 15 through 20 refuse this code, and the writer records it only at 21 or later.
+  - `held_text_unreadable`, from schema 21: a held message whose text no transcript gave back after a restart; Lervo's line took its place (Turns that waited, section 2). Schemas 15 through 20 refuse this code, and the writer records it only at 21 or later.
 - `occurredAt`: when the failure was observed.
 
 ## Envelope

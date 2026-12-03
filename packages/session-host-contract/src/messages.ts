@@ -15,6 +15,12 @@ import {
 import { helloMessageSchema, rejectedMessageSchema, welcomeMessageSchema } from "./handshake.js";
 import { imageDataMessageSchema, imageReadMessageSchema } from "./image.js";
 import {
+  messageCheckedMessageSchema,
+  messageCheckMessageSchema,
+  messageReadMessageSchema,
+  messageTextMessageSchema,
+} from "./owner-message.js";
+import {
   sessionAttachMessageSchema,
   sessionDetachMessageSchema,
   sessionInterruptMessageSchema,
@@ -43,6 +49,8 @@ export const clientMessageSchemas = [
   sessionInterruptMessageSchema,
   sessionAnswerMessageSchema,
   imageReadMessageSchema,
+  messageReadMessageSchema,
+  messageCheckMessageSchema,
   sessionResizeMessageSchema,
   sessionStopMessageSchema,
   conversationRangeMessageSchema,
@@ -60,6 +68,8 @@ export const hostMessageSchemas = [
   sessionSentMessageSchema,
   sessionInterruptedMessageSchema,
   imageDataMessageSchema,
+  messageTextMessageSchema,
+  messageCheckedMessageSchema,
   sessionResyncRequiredMessageSchema,
   conversationAppendedMessageSchema,
   conversationDeltaMessageSchema,

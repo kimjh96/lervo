@@ -15,9 +15,9 @@ import {
   type WorkforceProvider,
 } from "@lervo/agent-workforce";
 
+import { handOnAgentWork } from "./agent-work-retirement.js";
 import { agentContextUsage, runAgentContextCommand } from "./agent-context-command.js";
 import { agentMandateUsage, runAgentMandateCommand } from "./agent-mandate-command.js";
-import { agentCommitmentUsage, runAgentCommitmentCommand } from "./agent-commitment-command.js";
 import { agentMemoryUsage, runAgentMemoryCommand } from "./agent-memory-command.js";
 import { agentMemoryReadUsage, runAgentMemoryReadCommand } from "./agent-memory-read-command.js";
 import {
@@ -46,7 +46,6 @@ export const agentUsage = [
   agentMemoryUsage,
   agentMemoryReadUsage,
   agentMemoryPromoteUsage,
-  agentCommitmentUsage,
 ].join("\n");
 
 function role(value: string | undefined): string {
@@ -152,6 +151,18 @@ async function statusAction(values: AgentValues, root: string, io: CliIo): Promi
     !["active", "suspended", "retired"].includes(values.status ?? "")
   )
     throw new Error("Agent status requires exact transition coordinates and --write.");
+  // One that is retired already stays so; retiring it again only hands on what is left of its work.
+  const retired =
+    values.status === "retired"
+      ? (await listAgents(root)).find(
+          (item) => item.agentId === values.agent && item.status === "retired",
+        )
+      : undefined;
+  if (retired !== undefined) {
+    await handOnAgentWork(root, retired.agentId);
+    output(io, retired, values.json, `Agent ${retired.agentId} is retired; its work is handed on.`);
+    return;
+  }
   const agent = await mutateWorkforceState(root, (recordEvent) =>
     changeAgentStatus({
       repositoryRoot: root,
@@ -161,6 +172,7 @@ async function statusAction(values: AgentValues, root: string, io: CliIo): Promi
       recordEvent,
     }),
   );
+  if (agent.status === "retired") await handOnAgentWork(root, agent.agentId);
   output(
     io,
     agent,
@@ -292,7 +304,6 @@ export async function runAgentCommand(args: string[], io: CliIo): Promise<number
   if (args[0] === "context") return runAgentContextCommand(args.slice(1), io);
   if (args[0] === "memory" && (args[1] === "promote" || args[1] === "retire"))
     return runAgentMemoryPromoteCommand(args.slice(1), io);
-  if (args[0] === "commitment") return runAgentCommitmentCommand(args.slice(1), io);
   if (args[0] === "memory")
     return ["show", "recall", "usage"].includes(args[1] ?? "")
       ? runAgentMemoryReadCommand(args.slice(1), io)

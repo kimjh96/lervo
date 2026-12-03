@@ -7,6 +7,7 @@ import {
   loadDurableInstructionCandidate,
 } from "@lervo/repository-knowledge";
 import {
+  forgetRuleSource,
   instructionHeldAtIntake,
   instructionHeldSentence,
   withdrawInstructionCandidate,
@@ -15,9 +16,14 @@ import {
 
 import {
   intakeDurableInstruction,
+  refusedDurableInstruction,
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake.js";
+import { parseOwnerWords, resolveOwnerRuleSource } from "./durable-instruction-owner-words.js";
 import { retireDurableInstruction } from "./durable-instruction-retire.js";
+import { confirmOwnerRetires } from "./durable-instruction-retire-owner.js";
+import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { terminalConfirmation } from "./terminal-confirmation.js";
 import type { CliIo, CliServices } from "./types.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 
@@ -25,7 +31,7 @@ async function intakeRequest(
   from: string | undefined,
   useStdin: boolean,
   io: CliIo,
-): Promise<string> {
+): Promise<{ request: string; ownerWords: string[] }> {
   if ((from === undefined) === !useStdin)
     throw new Error("Instruction intake requires exactly one of --from or --stdin.");
   const bytes = useStdin
@@ -33,19 +39,25 @@ async function intakeRequest(
     : await readFile(resolve(io.cwd, from!), "utf8");
   if (Buffer.byteLength(bytes) > 32 * 1024)
     throw new Error("The instruction intake request exceeds 32 KiB.");
-  const value = JSON.parse(bytes) as { schemaVersion?: unknown; request?: unknown };
+  const value = JSON.parse(bytes) as {
+    schemaVersion?: unknown;
+    request?: unknown;
+    ownerWords?: unknown;
+  };
   if (
     value === null ||
     typeof value !== "object" ||
     Array.isArray(value) ||
-    Object.keys(value).length !== 2 ||
+    Object.keys(value).some((key) => !["schemaVersion", "request", "ownerWords"].includes(key)) ||
     value.schemaVersion !== 1 ||
     typeof value.request !== "string" ||
     value.request.trim() === "" ||
     Buffer.byteLength(value.request) > 16 * 1024
   )
-    throw new Error("Instruction intake expects {schemaVersion:1,request:<non-empty string>}.");
-  return value.request;
+    throw new Error(
+      "Instruction intake expects {schemaVersion:1,request:<non-empty string>,ownerWords:[<sentence quoted from the owner>]}.",
+    );
+  return { request: value.request, ownerWords: parseOwnerWords(value.ownerWords) };
 }
 
 function formatCandidate(candidate: Awaited<ReturnType<typeof loadDurableInstructionCandidate>>) {
@@ -69,7 +81,7 @@ async function heldAtLimit(
   return instructionHeldAtIntake(repositoryRoot, result.candidate).catch(() => null);
 }
 
-function formatIntake(
+export function formatIntake(
   result: DurableInstructionIntakeResult,
   fullFolder: GeneratedInstructionCapacity | null,
 ): string {
@@ -91,9 +103,16 @@ function formatIntake(
           : `Stored the owner rule (${result.status}).`;
     return `${state}\nrule: ${result.ruleId}\ntarget: ${result.targetPath}\n${replaced}${held}${commit}fidelity: ${result.fidelity}\n${reasons}\nUndo with lervo knowledge instruction retire ${result.ruleId}.\n`;
   }
+  if (result.status === "queued" && result.reasonIds.includes("held_rules_full"))
+    return `Not in force: the owner's words did not confirm this rule, and it waits for room among the held rules.\ncapture: ${result.captureId}\n${reasons}\nIt takes the place of a held rule you clear with lervo knowledge instruction capture --dismiss <capture-id>.\n`;
   if (result.status === "queued")
     return `The owner rule waits in the private capture queue; the knowledge resident retries it until it is stored.\ncapture: ${result.captureId}\n${reasons}\n`;
-  return `Durable instruction intake: ${result.status}\n${reasons}\nNo repository instruction was stored.\n`;
+  if (result.status === "held")
+    return `Held, not in force: the owner's words do not confirm this rule, so it was not stored.\ncapture: ${result.captureId}\n${reasons}\nTell the owner it is held. Quote the owner's sentences that state it, word for word, in ownerWords; or clear it with lervo knowledge instruction capture --dismiss ${result.captureId}.\n`;
+  const quote = result.reasonIds.some((reason) => reason.startsWith("owner_words_"))
+    ? "An agent records an owner rule only with the owner's own sentences: quote them word for word in ownerWords, from a message the owner wrote in this project in the last seven days.\n"
+    : "";
+  return `Durable instruction intake: ${result.status}\n${reasons}\nNo repository instruction was stored.\n${quote}`;
 }
 
 export async function runKnowledgeDurableInstruction(
@@ -122,13 +141,35 @@ export async function runKnowledgeDurableInstruction(
     // An owner rule is repository-wide: from a linked worktree it goes to the registered repository.
     const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
       .evidenceRoot;
-    const result = await intakeDurableInstruction({
+    const { request, ownerWords } = await intakeRequest(
+      parsed.values.from,
+      parsed.values.stdin === true,
+      io,
+    );
+    const now = new Date();
+    const source = await resolveOwnerRuleSource({
       repositoryRoot,
-      provider: parsed.values.provider,
-      request: await intakeRequest(parsed.values.from, parsed.values.stdin === true, io),
-      now: new Date(),
-      services,
+      request,
+      ownerWords,
+      now,
+      confirm: terminalConfirmation,
     });
+    const result =
+      source.status === "refused"
+        ? await refusedDurableInstruction({
+            repositoryRoot,
+            request,
+            reasonId: source.reasonId,
+            now,
+          })
+        : await intakeDurableInstruction({
+            repositoryRoot,
+            provider: parsed.values.provider,
+            request,
+            owner: source.words,
+            now,
+            services,
+          });
     const held = await heldAtLimit(repositoryRoot, result);
     io.stdout(
       parsed.values.json
@@ -172,15 +213,40 @@ export async function runKnowledgeDurableInstruction(
       args: args.slice(1),
       strict: true,
       allowPositionals: true,
-      options: { root: { type: "string" }, json: { type: "boolean" } },
+      options: {
+        root: { type: "string" },
+        json: { type: "boolean" },
+        provider: { type: "string" },
+        "owner-words": { type: "string", multiple: true },
+      },
     });
     if (parsed.positionals.length !== 1)
       throw new Error("Instruction retire requires one rule ID.");
-    const result = await retireDurableInstruction({
-      repositoryRoot: (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
-        .evidenceRoot,
-      ruleId: parsed.positionals[0]!,
-    });
+    const { provider } = parsed.values;
+    if (provider !== undefined && provider !== "codex" && provider !== "claude")
+      throw new Error("Instruction retire accepts --provider codex or --provider claude.");
+    const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
+      .evidenceRoot;
+    const ruleId = parsed.positionals[0]!;
+    try {
+      await confirmOwnerRetires({
+        repositoryRoot,
+        ruleId,
+        ownerWords: parseOwnerWords(parsed.values["owner-words"]),
+        provider,
+        now: new Date(),
+        confirm: terminalConfirmation,
+        crossCheck: services?.crossCheckDurableInstruction,
+      });
+    } catch (error) {
+      // A refusal names its reason, so the agent can tell the owner why the rule stays.
+      if (!(error instanceof CommandFailure)) throw error;
+      writeCommandError(io, error, { json: parsed.values.json === true });
+      return 1;
+    }
+    const result = await retireDurableInstruction({ repositoryRoot, ruleId });
+    // The source of a retired rule is kept no longer; Git history keeps the rule itself.
+    await forgetRuleSource(repositoryRoot, ruleId);
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify(result, null, 2)}\n`

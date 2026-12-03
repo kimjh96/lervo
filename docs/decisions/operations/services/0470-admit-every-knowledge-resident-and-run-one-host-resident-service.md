@@ -71,6 +71,7 @@ Add a `hostService` upgrade stage for the host's one host resident service. Appl
 - `knowledge-host/config.json` in the user state directory is owner-only and at most 16 KiB. It contains `schemaVersion` (1), `userStateDirectory`, and `provider` (null or a provider name). Create it once; never rewrite a valid file. Invalid configuration blocks with `host_service_config_invalid`.
 - The plan exposes only the manager, service label, action (`install | activate | upgrade`), definition and configuration hashes, repository counts, and whether an unmanaged host resident runs. Include no paths. Apply re-plans, fails with `host_service_plan_stale` if anything changed, then runs the manager with `--write`. An unavailable manager, such as WSL without systemd, blocks with its remedy. Unsupported operating systems remain `pending_authority` (`service_manager_unsupported`).
 - The installed CLI path changes each release. The next `lervo upgrade` reports `host_service_outdated` and transactionally replaces the service.
+- The host has one host resident service, whatever the home or user state directory. When launchd loaded it from another home's definition, or its installed definition names another configuration, the stage is `lervo_debt` with `host_service_owned_elsewhere` and changes nothing: a copy of Lervo upgraded under another home or state directory leaves the real one running.
 
 Emit no new event. As in ADR-0164, the service manager result is an observation, not readiness evidence.
 

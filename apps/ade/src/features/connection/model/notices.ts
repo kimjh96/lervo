@@ -3,6 +3,8 @@ import type { AppUpdate, HostUpdate } from "./store";
 
 /** The code a session host that could not be started or reached is shown with. */
 export const START_FAILED_CODE = "session_host_unavailable";
+/** The code a resident core that could not be started is shown with. */
+export const CORE_FAILED_CODE = "core_unavailable";
 
 /**
  * One notice the sidebar footer can show, most urgent kind first (owner-confirmed mockup,
@@ -46,6 +48,8 @@ export interface NoticeSources {
   readonly appUpdate: AppUpdate;
   /** The core reports the current project's knowledge missing on this host (ADR-0687). */
   readonly knowledgeEmpty: boolean;
+  /** The session host tried its core and could not reach it. */
+  readonly coreUnreachable: boolean;
 }
 
 /**
@@ -54,9 +58,10 @@ export interface NoticeSources {
  * connection's, so only one wait is listed.
  */
 export function footerNotices(sources: NoticeSources): readonly Notice[] {
-  const { state, update, appUpdate, knowledgeEmpty } = sources;
+  const { state, update, appUpdate, knowledgeEmpty, coreUnreachable } = sources;
   const notices: Notice[] = [];
   if (state === "unavailable") notices.push({ kind: "startFailed", code: START_FAILED_CODE });
+  else if (coreUnreachable) notices.push({ kind: "startFailed", code: CORE_FAILED_CODE });
   if (appUpdate.kind === "failed") notices.push({ kind: "restartFailed", code: appUpdate.code });
   else if (update.kind === "failed") notices.push({ kind: "restartFailed", code: update.code });
   // While the window relaunches, its Restart has been pressed, so nothing offers it again.

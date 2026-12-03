@@ -15,3 +15,7 @@ pnpm service:manage install --source <absolute-definition-path> --write
 ```
 
 Use `--manager systemd` on Linux.
+
+A launchd label is one per user account, whatever the home directory. Before it installs, replaces, restarts, or removes a launchd service, the manager reads where launchd loaded the job from (`launchctl print`, its `path`). When that is another home's definition, it changes nothing and fails with `service_owned_elsewhere`; `status` reports the path as `loadedFrom`. A copy of Lervo run under another home therefore never stops, replaces, or disables the service the real home runs.
+
+When a new launchd service does not stay active, the manager boots it out, disables the label while it removes the definition, and then enables the label again. A label left disabled stays disabled across logins and refuses every later bootstrap of it.

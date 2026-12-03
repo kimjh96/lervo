@@ -219,6 +219,10 @@
     "defaultMessage": "Lervo could not start",
     "description": "Sidebar footer notice, beside Try again: the shell could not start or reach the session host. When it doesn't fit beside +N and Try again, Try again moves to a second row; never an ellipsis."
   },
+  "connection.notice.startFailed.core": {
+    "defaultMessage": "Waiting work cannot start until Lervo starts.",
+    "description": "The opened detail under \"Lervo could not start\" when the app runs and Lervo's core could not be started."
+  },
   "connection.notice.startFailed.detail": {
     "defaultMessage": "The session host did not start ({code}).",
     "description": "The opened detail under \"Lervo could not start\"; code names why."
@@ -242,6 +246,18 @@
   "conversation.activity.stopping": {
     "defaultMessage": "Stopping",
     "description": "The working line after the person stopped the agent's turn, until the turn ends."
+  },
+  "conversation.activity.reopening": {
+    "defaultMessage": "Starting the agent",
+    "description": "The working line while a message written during a stop waits for the agent to start again and take it."
+  },
+  "conversation.activity.checking": {
+    "defaultMessage": "Checking your last message",
+    "description": "The working line after the app restarts while the reply card held a message, until Lervo knows what became of it; the reply card reads only meanwhile."
+  },
+  "conversation.activity.sending": {
+    "defaultMessage": "Sending your message",
+    "description": "The working line while the person's reply is on its way to the agent; the reply card reads only meanwhile."
   },
   "conversation.activity.compacting": {
     "defaultMessage": "Compacting",
@@ -452,8 +468,8 @@
     "description": "Under a reply sent while the agent worked: the agent reads it between steps of its running turn; it fades when the agent's next item arrives."
   },
   "conversation.reply.failed": {
-    "defaultMessage": "The reply did not reach the agent ({code}). It is back in the input.",
-    "description": "A reply failed; {code} is the protocol code."
+    "defaultMessage": "Your message did not reach the agent, so it is back here. Send it again.",
+    "description": "Under the reply card when a reply failed; its words are back in the card. No code shows."
   },
   "conversation.reply.label": {
     "defaultMessage": "Reply",
@@ -480,8 +496,8 @@
     "description": "The reply card's button while the agent works, and its accessible name: stops the agent's turn and keeps the conversation."
   },
   "conversation.stop.failed": {
-    "defaultMessage": "The agent did not stop ({code}). It keeps working.",
-    "description": "Stopping the agent's turn failed; {code} is the protocol code."
+    "defaultMessage": "The agent did not stop and may still be working. Press Stop again.",
+    "description": "Stopping the agent's turn failed."
   },
   "conversation.tool.added": {
     "defaultMessage": "+{count}",
@@ -814,26 +830,6 @@
   "keyboard.command": {
     "defaultMessage": "{modifier, select, command {⌘{key}} other {Ctrl+{key}}}",
     "description": "A shortcut with the command modifier: Command on macOS, Control elsewhere. {key} is the key."
-  },
-  "lervo.command.agent.commitment.add": {
-    "defaultMessage": "Took on a commitment",
-    "description": "What Lervo did when the agent ran `lervo agent commitment add`, as a quiet line in the conversation."
-  },
-  "lervo.command.agent.commitment.done": {
-    "defaultMessage": "Finished a commitment",
-    "description": "What Lervo did when the agent ran `lervo agent commitment done`, as a quiet line in the conversation."
-  },
-  "lervo.command.agent.commitment.hand": {
-    "defaultMessage": "Handed a commitment to another agent",
-    "description": "What Lervo did when the agent ran `lervo agent commitment hand`, as a quiet line in the conversation."
-  },
-  "lervo.command.agent.commitment.wait": {
-    "defaultMessage": "Recorded what a commitment waits on",
-    "description": "What Lervo did when the agent ran `lervo agent commitment wait`, as a quiet line in the conversation."
-  },
-  "lervo.command.agent.commitment.withdraw": {
-    "defaultMessage": "Withdrew a commitment captured by mistake",
-    "description": "What Lervo did when the agent ran `lervo agent commitment withdraw`: a commitment Lervo captured from one of its turns was not one, so the agent closed it. A quiet line in the conversation."
   },
   "lervo.command.agent.context.handoff": {
     "defaultMessage": "Handed off an agent's context",
@@ -1431,6 +1427,30 @@
     "defaultMessage": "Upgraded the repository's Lervo files",
     "description": "What Lervo did when the agent ran `lervo upgrade`, as a quiet line in the conversation."
   },
+  "lervo.command.work.ask": {
+    "defaultMessage": "Asked about its work",
+    "description": "What Lervo did when the agent ran `lervo work ask`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.assign": {
+    "defaultMessage": "Assigned work",
+    "description": "What Lervo did when the agent ran `lervo work assign`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.done": {
+    "defaultMessage": "Gave the result of its work",
+    "description": "What Lervo did when the agent ran `lervo work done`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.drop": {
+    "defaultMessage": "Dropped work",
+    "description": "What Lervo did when the agent ran `lervo work drop`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.list": {
+    "defaultMessage": "Read its work",
+    "description": "What Lervo did when the agent ran `lervo work list`, as a quiet line in the conversation."
+  },
+  "lervo.command.work.return": {
+    "defaultMessage": "Gave work back",
+    "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
+  },
   "lervo.command.workspace.cleanup": {
     "defaultMessage": "Cleaned up workspaces",
     "description": "What Lervo did when the agent ran `lervo workspace cleanup`, as a quiet line in the conversation."
@@ -1462,10 +1482,6 @@
   "lervo.command.workspace.retire_unstarted": {
     "defaultMessage": "Retired unstarted workspaces",
     "description": "What Lervo did when the agent ran `lervo workspace retire-unstarted`, as a quiet line in the conversation."
-  },
-  "lervo.command.workspace.send": {
-    "defaultMessage": "Sent work to a teammate's conversation",
-    "description": "What Lervo did when the agent ran `lervo workspace send`, as a quiet line in the conversation."
   },
   "lervo.command.workspace.start": {
     "defaultMessage": "Started a workspace",
@@ -1507,6 +1523,14 @@
     "defaultMessage": "Lervo could not read the agent's output for a moment. The agent keeps working.",
     "description": "The resident Lervo process was unreachable while decoding."
   },
+  "notice.message_not_given": {
+    "defaultMessage": "The agent did not get this message. Send it again.",
+    "description": "The first message of a conversation reached no agent: the person pressed Stop, or the core gave no answer. The message shows above this line."
+  },
+  "notice.owner_words_unsaved": {
+    "defaultMessage": "Your message went to the agent, but Lervo could not keep it to learn your rules from. If it sets a rule, say that rule again.",
+    "description": "The agent got the person's message, and the core could not keep its words for the person's rules."
+  },
   "notice.provider_turn_failed": {
     "defaultMessage": "The agent's turn ended without finishing ({subtype}).",
     "description": "Claude Code's result did not succeed."
@@ -1519,9 +1543,29 @@
     "defaultMessage": "This work started without a Product Owner, because Lervo could not hire one ({code}).",
     "description": "A Lervo notice at the top of new work when the Product Owner the start card proposed could not be hired; {code} is the protocol code."
   },
+  "notice.stop_unkept": {
+    "defaultMessage": "Lervo could not save your stop. If Lervo restarts, this agent may start again.",
+    "description": "The person pressed Stop, and neither the app nor Lervo could save it."
+  },
+  "notice.stop_unsaved": {
+    "defaultMessage": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message.",
+    "description": "The person pressed Stop while the core gave no answer. The session host keeps the stop and tells the core when it answers."
+  },
+  "notice.stopped_with_work": {
+    "defaultMessage": "You stopped the agent. Its background work ended too. Send a message to continue.",
+    "description": "The agent did not stop in two seconds, so the app ended its program with the commands it had started."
+  },
+  "notice.stopped_work_left": {
+    "defaultMessage": "The agent stopped, but its background work may still be running.",
+    "description": "The app ended the agent's program, and some of what it started still runs or may."
+  },
   "notice.turn_stopped": {
     "defaultMessage": "You stopped the agent's turn. Send a message to continue.",
     "description": "The person stopped the agent's turn; the conversation goes on."
+  },
+  "notice.turns_waiting": {
+    "defaultMessage": "Messages to this agent wait until Lervo responds.",
+    "description": "Messages to the agent wait in the session host because the core does not answer."
   },
   "notice.unknown": {
     "defaultMessage": "This version of the app cannot show this notice.",
@@ -1530,6 +1574,38 @@
   "notice.unknown.code": {
     "defaultMessage": "Code: {code}",
     "description": "The opened detail under a notice the interface does not know; code is the notice's protocol code, in the mono face."
+  },
+  "notice.work_call_unrecorded": {
+    "defaultMessage": "The agent started its work, but Lervo could not record that. If the same work starts again, press Stop.",
+    "description": "The core started an agent's turn and could not record it."
+  },
+  "notice.work_inactive.failed": {
+    "defaultMessage": "Lervo could not upgrade this repository: {reason, select, event_writer_backup_failed {its history could not be backed up first} event_writer_recovery_required {an earlier upgrade was cut off in the middle} event_writer_coordinate_invalid {the file that names its history's format is damaged} terminal_hook_reader_stale {an older Lervo is still set up there} event_writer_distributed_activation_required {another computer also reads its history} event_writer_plan_stale {something there changed while it tried} other {a check did not pass}}. Agents cannot hand work to each other here yet. Lervo tries again when it next starts.",
+    "description": "The project's event history could not be upgraded, so it has no work records; reason is the core's code for what held it back, never shown itself."
+  },
+  "notice.work_inactive.upgrading": {
+    "defaultMessage": "Agents cannot hand work to each other here yet. Lervo upgrades this repository when it next starts.",
+    "description": "The project's event history is not upgraded yet, and Lervo has not tried; it tries when the core next starts."
+  },
+  "notice.work_message_unrecorded": {
+    "defaultMessage": "Lervo could not record your message yet and tries again when it next starts. If waiting work does not continue, send another message.",
+    "description": "The owner's message reached the agent and the core could not make a work record of it."
+  },
+  "notice.work_message_unsure": {
+    "defaultMessage": "Lervo does not know if the agent got this message. Send it again if the agent has not acted on it.",
+    "description": "The app was cut off while it gave the person's message to the agent. The line shows how the message starts and opens to all of it; Lervo never sends it again by itself."
+  },
+  "notice.work_message_unsure.unread": {
+    "defaultMessage": "The whole message could not be read. Try again.",
+    "description": "The opened line of a message nobody knows the agent got, when reading its whole text failed; pressing it tries again."
+  },
+  "notice.work_stop_unsaved": {
+    "defaultMessage": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message.",
+    "description": "The core holds the stopped agent and could not save the stop. The app tells the next core again."
+  },
+  "notice.work_turn_unrecorded": {
+    "defaultMessage": "The turn ended, but Lervo could not record that, so work that waits for it may not start. If nothing starts, write to the agent.",
+    "description": "The core could not record what an agent's turn end does to the work records."
   },
   "notice.workspace_base.base_unresolved": {
     "defaultMessage": "This work started from the checked-out commit, because the repository names no default branch.",
@@ -2198,10 +2274,6 @@
   "agents.status.inBackground": {
     "defaultMessage": "In background",
     "description": "Status text for assistive technology on an agent's mark in the sidebar: its turn ended, but a command, subagent, or monitor it started still runs."
-  },
-  "lervo.command.workspace.done": {
-    "defaultMessage": "Finished this sub-conversation",
-    "description": "What Lervo did when the lead ran `lervo workspace done`, as a quiet line in the sub-conversation; Lervo then closes it."
   },
   "room.reportedTo": {
     "defaultMessage": "Reported to {agent} in <link>{title}</link>",

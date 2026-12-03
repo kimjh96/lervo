@@ -11,10 +11,11 @@ use lervo_session_protocol::{
 use crate::host::Host;
 use crate::images;
 use crate::messages;
-use crate::session::{Command, Range, Reply};
+use crate::native::FirstInput;
+use crate::session::{Command, Range, Reply, SessionHandle};
 use crate::stored_range::{self, StoredRange};
 use crate::subscriber::{Output, Subscriber};
-use lervo_session_core::ports::{Core, SentImage};
+use lervo_session_core::ports::{ConversationMode, Core, SentImage};
 use serde_json::Value;
 
 impl<C: Core> Host<C> {
@@ -36,6 +37,7 @@ impl<C: Core> Host<C> {
                 // An agent joining a conversation runs beside its lead, never as the workspace's
                 // session (Lervo ADE rooms).
                 let joins = command.command.as_str() == "room.join";
+                let starts = command.command.as_str() == "workspace.start";
                 // The owner's turn a join carries, for an agent the interface could not write to.
                 let turn = joins
                     .then(|| command.arguments.get("instruction").and_then(Value::as_str))
@@ -57,12 +59,18 @@ impl<C: Core> Host<C> {
                             reply.send(messages::application_result(&request, outcome.result));
                             if let Some(mut launch) = outcome.launch {
                                 launch.initial_images = images;
+                                // Only a command that carries what the owner wrote gives it.
+                                let first = if starts || turn.is_some() {
+                                    FirstInput::Owner
+                                } else {
+                                    FirstInput::Other
+                                };
                                 if !joins {
-                                    reply.send(host.start(&request, &launch).await);
+                                    reply.send(host.start(&request, &launch, first).await);
                                     return;
                                 }
                                 let (started, from_turn) =
-                                    host.start_joined(&request, &launch).await;
+                                    host.start_joined(&request, &launch, first).await;
                                 reply.send(started);
                                 // A session that continues did not start from the join's turn:
                                 // the core answered with one that runs, or with one to resume.
@@ -95,6 +103,24 @@ impl<C: Core> Host<C> {
                     ));
                 });
             }
+            ClientMessage::MessageCheckMessage(check) => {
+                let turns = Arc::clone(&self.room.turns);
+                tokio::spawn(async move {
+                    let id = check.message_id.to_string();
+                    let outcome = turns.message_outcome(&id).await;
+                    reply.send(messages::message_checked(&check.request_id, &id, outcome));
+                });
+            }
+            ClientMessage::MessageReadMessage(read) => {
+                let host = Arc::clone(self);
+                tokio::spawn(async move {
+                    let id = read.message_id.to_string();
+                    reply.send(match host.core.read_message(&id).await {
+                        Ok(text) => messages::message_text(&read.request_id, &id, &text),
+                        Err(failure) => messages::core_failed(&read.request_id, &failure),
+                    });
+                });
+            }
             ClientMessage::SessionOpenMessage(open) => {
                 let host = Arc::clone(self);
                 tokio::spawn(async move {
@@ -120,6 +146,7 @@ impl<C: Core> Host<C> {
                     .await;
             }
             ClientMessage::SessionSendMessage(send) => {
+                self.go_on_for_owner(&send.session_id);
                 let command = Command::Send {
                     request: send.request_id.clone(),
                     text: send.text.to_string(),
@@ -131,25 +158,27 @@ impl<C: Core> Host<C> {
                             data: image.data.to_string(),
                         })
                         .collect(),
+                    message_id: send.message_id.map(|number| number.to_string()),
                     reply: Reply::new(output),
                 };
                 self.request(&send.session_id, &send.request_id, command, &reply)
                     .await;
             }
             ClientMessage::SessionInterruptMessage(interrupt) => {
+                let (session, request) = (&interrupt.session_id, &interrupt.request_id);
+                let answer = Reply::new(output);
+                if let Some(handle) = self.native_session(session) {
+                    self.stop_for_owner(session, &handle, request, answer).await;
+                    return;
+                }
                 let command = Command::Interrupt {
-                    request: interrupt.request_id.clone(),
-                    reply: Reply::new(output),
+                    request: request.clone(),
+                    reply: answer,
                 };
-                self.request(
-                    &interrupt.session_id,
-                    &interrupt.request_id,
-                    command,
-                    &reply,
-                )
-                .await;
+                self.request(session, request, command, &reply).await;
             }
             ClientMessage::SessionAnswerMessage(answer) => {
+                self.go_on_for_owner(&answer.session_id);
                 let command = Command::Answer {
                     request: answer.request_id.clone(),
                     question: answer.question_id.to_string(),
@@ -241,13 +270,20 @@ impl<C: Core> Host<C> {
         let Some(session) = messages::identifier(session) else {
             return;
         };
+        self.go_on_for_owner(&session);
         let command = Command::Send {
             request,
             text,
             images: Vec::new(),
+            message_id: None,
             reply,
         };
         self.send(&session, command).await;
+    }
+
+    fn native_session(&self, session: &Identifier) -> Option<SessionHandle> {
+        let handle = self.registry().sessions.get(session).cloned();
+        handle.filter(|handle| handle.mode == ConversationMode::Native && handle.is_running())
     }
 
     async fn send(&self, session: &Identifier, command: Command) -> bool {

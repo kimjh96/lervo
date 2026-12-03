@@ -1,5 +1,7 @@
 import type { SentImage } from "@lervo/session-host-contract";
 
+import type { MessageNumbering } from "./reply-sending";
+
 /**
  * What the conversation view drives: a live session, or the work being started before its
  * session exists. Each kind is one strategy, so the view never branches on it.
@@ -12,7 +14,9 @@ export interface ConversationSource {
    * Sends a reply, with the images it carries; it resolves once the provider received it and
    * rejects with the failure.
    */
-  send(text: string, images?: readonly SentImage[]): Promise<void>;
+  send(text: string, images?: readonly SentImage[], numbering?: MessageNumbering): Promise<void>;
+  /** What became of the message `messageId` numbers, as after a restart. */
+  checkMessage(messageId: string): Promise<"written" | "returned" | "unknown" | "absent">;
   /**
    * Stops the running turn and keeps the session; it resolves once the provider received the
    * request, and the turn's end follows as status.
@@ -23,6 +27,8 @@ export interface ConversationSource {
    * `image_not_found` when the session host keeps no such image.
    */
   readImage(imageId: string): Promise<string>;
+  /** The whole of a message of the owner's that Lervo keeps, by its number; rejects without it. */
+  readMessage(messageId: string): Promise<string>;
   loadEarlier(): Promise<void>;
   loadLater(): Promise<void>;
   showLatest(): Promise<void>;

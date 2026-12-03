@@ -16,6 +16,7 @@ import {
   type KnowledgePublicationRepairTarget,
 } from "./knowledge-publication-repair-plan.js";
 import { recordKnowledgePublicationRepair } from "./knowledge-publication-repair-event.js";
+import { restoreOwnerRulesChangedWithoutWords } from "./owner-rule-restore.js";
 import {
   KNOWLEDGE_PUBLICATION_REPAIR_TRAILER,
   type KnowledgePublicationScope,
@@ -121,6 +122,10 @@ export async function repairKnowledgePublication(input: {
   events?: KnowledgePublicationRepairEvents;
 }): Promise<KnowledgePublicationRepairOutcome> {
   const root = input.repositoryRoot;
+  // Owner rules changed without the owner's words are put back before anything is published.
+  await restoreOwnerRulesChangedWithoutWords({ repositoryRoot: root, now: input.now() }).catch(
+    () => null,
+  );
   const inventory = await inventoryKnowledgePublication(
     root,
     input.settings,

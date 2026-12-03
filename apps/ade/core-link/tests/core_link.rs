@@ -1045,7 +1045,10 @@ async fn asks_for_questions_and_answers_them_only_through_a_process_that_adverti
         let answers =
             std::collections::BTreeMap::from([("Which color?".to_owned(), "Blue".to_owned())]);
         if !supported {
-            let refused = decoder.answer("req_1", &answers).await.unwrap_err();
+            let refused = decoder
+                .answer("req_1", &answers, "msg_0123456789abcdef01234567")
+                .await
+                .unwrap_err();
             assert_eq!(refused.code, FailureCode::QuestionNotOpen);
             assert!(decoder.take_replies().is_empty());
             continue;
@@ -1069,7 +1072,10 @@ async fn asks_for_questions_and_answers_them_only_through_a_process_that_adverti
         assert!(decoded.contains(&Decoded::Status(SessionEvent::QuestionAsked)));
         assert_eq!(decoder.take_replies(), b"allow\n");
         assert!(decoder.take_replies().is_empty());
-        let (bytes, shown) = decoder.answer("req_1", &answers).await.unwrap();
+        let (bytes, shown) = decoder
+            .answer("req_1", &answers, "msg_0123456789abcdef01234567")
+            .await
+            .unwrap();
         assert_eq!(bytes, b"Blue\n");
         assert_eq!(shown.len(), 1);
         let _ = std::fs::remove_file(&reports);

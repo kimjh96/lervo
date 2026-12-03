@@ -7,6 +7,7 @@ import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { hasRemovedOption, REMOVED_UPGRADE_APPROVAL } from "./removed-approval-options.js";
 import type { CliIo, CliServices } from "./types.js";
+import { recoverLeftActivation } from "./event-writer-lock.js";
 import { applyRepositoryUpgrade } from "./upgrade-apply.js";
 import { formatUpgradePlan, formatUpgradeReceipt } from "./upgrade-format.js";
 import {
@@ -158,6 +159,9 @@ async function runRepositoryUpgradeCommand(
       );
       return initial.status === "blocked" ? 1 : 0;
     }
+    // An activation that was cut off keeps the repository's storage closed, so it is settled first;
+    // one that cannot be is the plan's blocker.
+    await recoverLeftActivation(root).catch(() => undefined);
     // The plan is created under the exclusion, so no resident change can land between planning
     // and the last applied stage, and a busy repository cannot move it in between.
     const requestedAt = Date.now();

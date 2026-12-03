@@ -292,7 +292,7 @@ A decision that takes longer than 12 seconds, or than 45 seconds after the hook 
 
 ## Branch claims
 
-Path claims cover only uncommitted paths ([ADR-0679](../../../decisions/execution/orchestration/0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md)), so nothing claimed a branch. On 2026-12-01 Noel's session in one conversation ran `git switch --detach origin/lervo/agent-memory-design`, committed, and pushed `2b077161b` to pull request 865's branch, while Noel's session in the conversation that owned the pull request still had that branch checked out ([turns that waited](ade-rooms/turns-that-waited.md), "Finding: a second session pushed to PR 865"). A force push from the owning conversation would then have dropped the commit. The claim hook therefore claims a branch, too.
+Path claims cover only uncommitted paths ([ADR-0679](../../../decisions/execution/orchestration/0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md)), so nothing claimed a branch. On 2026-12-01 Noel's session in one conversation ran `git switch --detach origin/lervo/agent-memory-design`, committed, and pushed `2b077161b` to pull request 865's branch, while Noel's session in the conversation that owned the pull request still had that branch checked out. A force push from the owning conversation would then have dropped the commit. The claim hook therefore claims a branch, too.
 
 ### What claims a branch
 
@@ -425,6 +425,7 @@ How slice 1 reconciles:
 
   Retiring runs whatever the gate says (under "Delivery"). It first looks, read-only, for the conversation's generation 1 record by its derived ID; a conversation without one, or a repository without a coordination home, reads and changes nothing more. The cancellation binds the conversation's lead: a lease another agent holds is left to expire.
 
+- **Release when closed.** A finished conversation may close while its worktree is left ([closing](../../knowledge/work-records/closing.md)). When nothing in that worktree is uncommitted, closing narrows the lease to nothing, as a turn's end does, and records `assignment.lease.narrowed`. The assignment and the generation records stay, so a session that comes back claims again, and a retire or the sweep below finishes once the worktree is gone. A lease whose revision moved since it was read before the worktree was looked at is left alone, and the conversation stays open. A closed conversation also holds no branch (under "Branch claims"): its newest launch record says it is closed, or, once the bounded records dropped it, the cleanup report lists its worktree as left. What cannot be read counts as open.
 - **Release when the worktree vanished.** A worktree deleted outside a retire, or one whose retire ran while the gate wrongly stopped it, leaves records nothing retires. `lervo upgrade` therefore sweeps each repository it upgrades, after the workforce stage's agent origins and only while the repository is not held:
   1. A conversation with a generation record in `ready`, `active`, or `paused` is a candidate.
   2. The host proves each of its live generations' checkouts gone: the directory no longer exists, and only then is Git asked whether it still registers the worktree. A directory that exists, or a worktree Git still registers, leaves the conversation untouched.

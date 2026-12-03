@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::{
-    Decoded, DeliveredTurn, Failure, FailureCode, SentImage, StreamDecoder,
+    Core, Decoded, DeliveredTurn, Failure, FailureCode, OwnerMessage, SentImage, StreamDecoder,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_protocol::core_link::CoreLinkResponse;
@@ -14,12 +14,15 @@ use serde_json::{Value, json};
 mod answer;
 mod close;
 mod open;
+mod stop;
 
 use crate::advertised::Ask;
 use crate::link::{LinkError, Pin, Route};
+use crate::names::{DECODER_MESSAGE_ID, DECODER_PRESSED_AT};
+use crate::queued::queue;
 use crate::{
-    CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT,
-    DECODER_QUESTIONS, DECODER_SESSION, OUTPUT_CHUNK_BYTES, events, failures,
+    CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_QUESTIONS,
+    DECODER_SESSION, OUTPUT_CHUNK_BYTES, failures,
 };
 
 /// One native session's decoder in the resident process. It opens there on first use and again
@@ -50,6 +53,8 @@ pub struct LinkDecoder {
     /// What the core answered the provider with on its own, such as allowing a tool, waiting to
     /// be written.
     replies: Vec<u8>,
+    /// The bytes that stop the provider's turn, once a process gave them.
+    stop_input: Option<Vec<u8>>,
     /// The diagnostics log holds a `decoder.unrouted` for this decoder that no `decoder.rerouted`
     /// has followed.
     reported_unrouted: bool,
@@ -58,6 +63,15 @@ pub struct LinkDecoder {
     opened_before: bool,
     /// The reset the next answer reports first, and whether output may have been lost.
     reset: Option<bool>,
+}
+
+/// What a request carries: the delivery it performs, or the owner's message by its number.
+#[derive(Clone, Copy)]
+enum Carries<'a> {
+    Nothing,
+    Delivery(&'a str),
+    /// Its number, and when the owner sent it.
+    Message(&'a str, Option<u64>),
 }
 
 /// What the resident process decoded, the input it answered with, and the pin that kept it
@@ -84,6 +98,7 @@ impl LinkDecoder {
             mid_line: false,
             held: None,
             replies: Vec::new(),
+            stop_input: None,
             reported_unrouted: false,
             opened_before: false,
             reset: None,
@@ -123,14 +138,11 @@ impl LinkDecoder {
     /// and once more if that process no longer runs or knows it. Between turns and lines it opens
     /// on the current process when another one became current.
     ///
-    /// `delivery` is the delivery a `decoder.send` performs. Only a decoder that is open routed
-    /// names it, so a process that did not advertise `decoder.deliveries` never ends the link on
-    /// a field it cannot validate, and one that did shows the turn as its sender's message.
-    async fn decode(
-        &mut self,
-        request: Value,
-        delivery: Option<&str>,
-    ) -> Result<Answered, Failure> {
+    /// Only a decoder that is open routed names the delivery a `decoder.send` performs, so a
+    /// process that did not advertise `decoder.deliveries` never ends the link on a field it
+    /// cannot validate, and one that did shows the turn as its sender's message. Likewise only a
+    /// process that advertised `decoder.message_id` hears a message's number.
+    async fn decode(&mut self, request: Value, carries: Carries<'_>) -> Result<Answered, Failure> {
         for _ in 0..2 {
             if self.open
                 && !self.holding()
@@ -140,19 +152,35 @@ impl LinkDecoder {
             }
             self.ready().await?;
             let mut request = request.clone();
-            if let Some(delivery) = delivery.filter(|_| self.routed) {
-                request["deliveryId"] = Value::from(delivery);
+            match carries {
+                Carries::Delivery(delivery) if self.routed => {
+                    request["deliveryId"] = Value::from(delivery);
+                }
+                Carries::Message(message, pressed)
+                    if self.core.advertised_by(self.generation, DECODER_MESSAGE_ID) =>
+                {
+                    request["messageId"] = Value::from(message);
+                    let told = self.core.advertised_by(self.generation, DECODER_PRESSED_AT);
+                    if let Some(pressed) = pressed.filter(|_| told) {
+                        request["pressedAtMs"] = Value::from(pressed);
+                    }
+                }
+                Carries::Nothing | Carries::Delivery(_) | Carries::Message(..) => {}
             }
             let pin = self.core.link.pin(self.generation);
-            let answer = self
-                .core
-                .ask_along(
-                    request,
-                    DECODE_DEADLINE,
-                    Route::Holder(self.generation),
-                    false,
-                )
-                .await;
+            let (core, route) = (self.core.clone(), Route::Holder(self.generation));
+            let sends = request["kind"] == "decoder.send" || request["kind"] == "decoder.answer";
+            let asking =
+                async move { core.ask_along(request, DECODE_DEADLINE, route, false).await };
+            // A message for a provider is not queued between the lists of running turns and the
+            // process (`Calls::sending`).
+            let asked = if sends {
+                let _sending = self.core.link.calls().sending.read().await;
+                queue(asking).await
+            } else {
+                queue(asking).await
+            };
+            let answer = asked.answer().await;
             let response = match answer {
                 Ok((response, _)) => response,
                 // Its process ended, before the request or while it waited; the decoder's state
@@ -180,7 +208,9 @@ impl LinkDecoder {
                 }
                 CoreLinkResponse::CoreResultResponse(_)
                 | CoreLinkResponse::TranscriptPageResponse(_)
-                | CoreLinkResponse::CoreChangedMessage(_) => {
+                | CoreLinkResponse::CoreChangedMessage(_)
+                | CoreLinkResponse::CoreTurnsMessage(_)
+                | CoreLinkResponse::CoreNoticesMessage(_) => {
                     return Err(Failure::new(FailureCode::ApplicationFailed));
                 }
             }
@@ -190,20 +220,11 @@ impl LinkDecoder {
 }
 
 impl LinkDecoder {
-    /// The bytes for the user's message or for the delivered turn of `delivery`, asked of the
-    /// resident process, with what to show.
-    async fn message(&mut self, request: Value, delivery: Option<&str>) -> (Vec<u8>, Vec<Decoded>) {
-        match self.encode(request, delivery).await {
-            Ok(encoded) => encoded,
-            Err(failure) => (Vec::new(), vec![answer::unavailable(&failure)]),
-        }
-    }
-
     /// The bytes for `request` and what to show, or why there are none.
     async fn encode(
         &mut self,
         request: Value,
-        delivery: Option<&str>,
+        carries: Carries<'_>,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
         // Between turns the decoder holds no partial state, so one opened before its process
         // advertised `decoder.session` opens again, named, and this turn's usage is recorded.
@@ -220,7 +241,7 @@ impl LinkDecoder {
             }
         }
         let answer = self
-            .decode(request, delivery)
+            .decode(request, carries)
             .await
             .map(|(decoded, input, pin)| {
                 self.track(&decoded, None, pin);
@@ -239,17 +260,24 @@ impl LinkDecoder {
 impl StreamDecoder for LinkDecoder {
     async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
         let request = json!({"kind": "decoder.send", "decoderId": self.decoder_id, "text": text});
-        self.message(request, None).await
+        match self.encode(request, Carries::Nothing).await {
+            Ok(encoded) => encoded,
+            Err(failure) => (Vec::new(), vec![answer::unavailable(&failure)]),
+        }
     }
 
     /// Only a decoder that is open routed names the delivery to its process, which the decoder
     /// decides once it is open, so a decoder that opens for this turn already counts.
     async fn send_delivery(&mut self, text: &str, delivery_id: &str) -> DeliveredTurn {
         let request = json!({"kind": "decoder.send", "decoderId": self.decoder_id, "text": text});
-        match self.encode(request, Some(delivery_id)).await {
+        match self.encode(request, Carries::Delivery(delivery_id)).await {
             Ok((bytes, decoded)) if bytes.is_empty() => DeliveredTurn::Refused(decoded),
             Ok((bytes, decoded)) => DeliveredTurn::Encoded(bytes, decoded),
             Err(failure) if failures::unanswered(&failure) => {
+                // Nothing else may ask an unreachable core while this session waits for it.
+                if failures::unreachable(&failure) {
+                    self.core.start_again();
+                }
                 DeliveredTurn::Unanswered(vec![answer::unavailable(&failure)])
             }
             Err(failure) => DeliveredTurn::Refused(vec![answer::unavailable(&failure)]),
@@ -257,25 +285,28 @@ impl StreamDecoder for LinkDecoder {
     }
 
     /// Only a resident process that advertised `decoder.images` hears images.
-    async fn send_with_images(
+    async fn send_message(
         &mut self,
         text: &str,
         images: &[SentImage],
+        message: &OwnerMessage,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        if self.core.advertiser_of(DECODER_IMAGES).is_none() {
-            return Err(Failure::new(FailureCode::ImagesUnsupported));
+        let mut request =
+            json!({"kind": "decoder.send", "decoderId": self.decoder_id, "text": text});
+        if !images.is_empty() {
+            if self.core.advertiser_of(DECODER_IMAGES).is_none() {
+                return Err(Failure::new(FailureCode::ImagesUnsupported));
+            }
+            request["images"] = images
+                .iter()
+                .map(|image| json!({"mediaType": image.media_type, "data": image.data}))
+                .collect();
         }
-        let images: Vec<Value> = images
-            .iter()
-            .map(|image| json!({"mediaType": image.media_type, "data": image.data}))
-            .collect();
-        let request = json!({
-            "kind": "decoder.send",
-            "decoderId": self.decoder_id,
-            "text": text,
-            "images": images,
-        });
-        Ok(self.message(request, None).await)
+        let carries = Carries::Message(&message.id, Some(message.pressed_at_ms));
+        match self.encode(request, carries).await? {
+            (bytes, _) if bytes.is_empty() => Err(Failure::new(FailureCode::ApplicationFailed)),
+            encoded => Ok(encoded),
+        }
     }
 
     /// Asks the resident process this decoder is open on for the bytes that stop the turn, when
@@ -283,51 +314,15 @@ impl StreamDecoder for LinkDecoder {
     /// there is nothing to stop. During a turn this decoder holds its process, which knows it
     /// even when a newer one became current.
     async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        let supported = if self.open {
-            self.core.advertised_by(self.generation, DECODER_INTERRUPT)
-        } else {
-            self.core.advertiser_of(DECODER_INTERRUPT).is_some()
-        };
-        if !supported {
-            return Err(Failure::new(FailureCode::InterruptUnsupported));
-        }
-        if !self.open || !self.in_turn {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        let request = json!({"kind": "decoder.interrupt", "decoderId": self.decoder_id});
-        let pin = self.core.link.pin(self.generation);
-        let (response, _) = self
-            .core
-            .ask_along(
-                request,
-                DECODE_DEADLINE,
-                Route::Holder(self.generation),
-                false,
-            )
-            .await
-            .map_err(|error| failures::from_link(&error))?;
-        match response {
-            CoreLinkResponse::DecoderDecodedResponse(response) => {
-                let decoded: Vec<Decoded> =
-                    response.events.into_iter().map(events::decoded).collect();
-                self.track(&decoded, None, pin);
-                let bytes = match response.input {
-                    Some(input) => STANDARD
-                        .decode(input.to_string())
-                        .map_err(|_| Failure::new(FailureCode::ApplicationFailed))?,
-                    None => Vec::new(),
-                };
-                Ok((bytes, decoded))
-            }
-            CoreLinkResponse::CoreFailedResponse(response) => {
-                Err(failures::from_core(&response.code, None))
-            }
-            CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::TranscriptPageResponse(_)
-            | CoreLinkResponse::CoreChangedMessage(_) => {
-                Err(Failure::new(FailureCode::ApplicationFailed))
-            }
-        }
+        self.stop_turn().await
+    }
+
+    fn stop_input(&self) -> Option<Vec<u8>> {
+        self.stop_input.clone()
+    }
+
+    fn takes_returns(&self) -> bool {
+        Core::takes_returns(&self.core)
     }
 
     /// Asks the resident process that decoded the question for the bytes that answer it, when
@@ -336,6 +331,7 @@ impl StreamDecoder for LinkDecoder {
         &mut self,
         question: &str,
         answers: &BTreeMap<String, String>,
+        message_id: &str,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
         if !self.open || !self.core.advertised_by(self.generation, DECODER_QUESTIONS) {
             return Err(Failure::new(FailureCode::QuestionNotOpen));
@@ -346,7 +342,8 @@ impl StreamDecoder for LinkDecoder {
             "requestId": question,
             "answers": answers,
         });
-        let (decoded, input, pin) = self.decode(request, None).await?;
+        let carries = Carries::Message(message_id, None);
+        let (decoded, input, pin) = self.decode(request, carries).await?;
         self.track(&decoded, None, pin);
         let bytes = match input {
             Some(input) => STANDARD
@@ -373,7 +370,7 @@ impl StreamDecoder for LinkDecoder {
                 "decoderId": self.decoder_id,
                 "data": STANDARD.encode(chunk),
             });
-            match self.decode(request, None).await {
+            match self.decode(request, Carries::Nothing).await {
                 Ok((decoded, replies, pin)) => {
                     self.track(&decoded, Some(!chunk.ends_with(b"\n")), pin);
                     // Replies that are not Base64 are lost; the provider then asks again or

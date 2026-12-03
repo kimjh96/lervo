@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-registry";
 
 import { CommandFailure } from "./command-error-output.js";
+import { conversationClosingEffects } from "./conversation-closing.js";
 import { conversationRetirementEffects } from "./conversation-retirement-effects.js";
 import {
   hostedLaunchRecordsPath,
@@ -120,6 +121,7 @@ export function hostedWorkspaceRetireEffects(): WorkspaceRetireEffects {
       await git(root, ["branch", "-D", branch]);
     },
     conversation: conversationRetirementEffects(),
+    closing: conversationClosingEffects(),
     async removeSessionSettings(sessionIds) {
       const directory = hostedSessionSettingsDirectory();
       await Promise.all(

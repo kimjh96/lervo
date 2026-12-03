@@ -183,12 +183,6 @@ describe("Lervo's own turn in the room", () => {
           sessions: new Map([["agt_ciel", "s-ciel"]]),
         }),
       (task) => void tasks.push(task),
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
       {
         wait: async () => waiting,
         clear: async () => {

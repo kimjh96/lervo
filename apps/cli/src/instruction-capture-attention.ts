@@ -3,6 +3,8 @@ import type {
   DurableInstructionCandidateAttentionItemV1,
   InstructionCaptureBlockedAttentionItemV1,
   OperatingAttentionItemV1,
+  OwnerWordsDroppedAttentionItemV1,
+  TerminalTextsUnreadAttentionItemV1,
 } from "@lervo/application-contract";
 import {
   listDurableInstructionCandidates,
@@ -17,11 +19,16 @@ import {
   instructionHeldSentence,
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   readInstructionApplyFailures,
+  readHeldCaptures,
   readInstructionCaptureState,
+  readUnreadTerminalTexts,
   type GeneratedInstructionCapacity,
   type HeldCapture,
   type InstructionApplyFailure,
+  type UnreadTerminalTexts,
 } from "@lervo/repository-knowledge-runtime";
+
+import { readDroppedOwnerWords, type DroppedOwnerWords } from "./owner-words-held.js";
 
 /** Rebuildable capture state the attention projection and compact prompt read (ADR-0467). */
 export interface InstructionCaptureAttentionInput {
@@ -35,6 +42,10 @@ export interface InstructionCaptureAttentionInput {
   applyElsewhere?: { holderLabel: string | null };
   /** Owner turns this host may not assess because it has no background-work authority. */
   authorityBlocked?: { since: string; queuedCount: number } | null;
+  /** Texts in terminals that are read for no rule (ADR-0700). */
+  terminalTexts?: UnreadTerminalTexts | null;
+  /** The owner's words given up before the app said their agent got them (ADR-0700). */
+  droppedWords?: DroppedOwnerWords | null;
   /** This host's last apply failure per candidate; recorded only where candidates are applied. */
   applyFailures?: ReadonlyMap<string, InstructionApplyFailure>;
   /** The owner-rule folder's limit and count, read only when a candidate was refused as full. */
@@ -115,6 +126,13 @@ function candidateItem(
   };
 }
 
+/** When a held rule is about to be removed, so it never goes without a word. */
+function leaving(entry: HeldCapture): string {
+  return entry.removeAfter === undefined
+    ? ""
+    : ` It is removed on ${entry.removeAfter.slice(0, 10)} unless it is stored first.`;
+}
+
 function heldItem(entry: HeldCapture): CapturedDecisionAttentionItemV1 {
   const heldKind = entry.kind === "decision" ? "decision" : "cross_check_disagreement";
   return {
@@ -133,7 +151,9 @@ function heldItem(entry: HeldCapture): CapturedDecisionAttentionItemV1 {
     instruction:
       heldKind === "decision"
         ? `Lervo debt: this owner decision could not be grounded as a canonical rule, so the knowledge resident has not documented it yet. Clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`
-        : `Lervo debt: the independent cross-check rejected this captured rule, so it was not stored. A later owner turn that states it again is captured again; clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`,
+        : entry.kind === "owner_words_unmatched"
+          ? `Lervo debt: an agent submitted this rule, and the owner's words did not confirm it (${(entry.reasonIds ?? []).join(", ")}), so it is not in force. Read it with lervo knowledge instruction capture. If the owner states it, record it with their sentences in ownerWords; otherwise clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.${leaving(entry)}`
+          : `Lervo debt: the independent cross-check rejected this captured rule, so it was not stored. A later owner turn that states it again is captured again; clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`,
   };
 }
 
@@ -157,6 +177,38 @@ function blockedItem(blocked: {
   };
 }
 
+function droppedWordsItem({ count, since }: DroppedOwnerWords): OwnerWordsDroppedAttentionItemV1 {
+  const one = count === 1;
+  return {
+    schemaVersion: 1,
+    kind: "owner_words_dropped",
+    itemId: "owner_words_dropped",
+    state: "informational",
+    count,
+    since,
+    actionOwner: "host resident",
+    requiresUserAction: false,
+    blocking: false,
+    instruction: `${count} of your messages ${one ? "was" : "were"} not used to learn your rules, because Lervo could not tell whether the agent got ${one ? "it" : "them"}. If one of them set a rule that still holds, say it again.`,
+  };
+}
+
+function terminalTextsItem(texts: UnreadTerminalTexts): TerminalTextsUnreadAttentionItemV1 {
+  const { count, since } = texts;
+  return {
+    schemaVersion: 1,
+    kind: "terminal_texts_unread",
+    itemId: "terminal_texts_unread",
+    state: "informational",
+    count,
+    since,
+    actionOwner: "host resident",
+    requiresUserAction: false,
+    blocking: false,
+    instruction: `${count} ${count === 1 ? "text" : "texts"} given to sessions in a terminal ${count === 1 ? "was" : "were"} read for no rule, because nothing proves who wrote ${count === 1 ? "it" : "them"}. Rules come from what the owner writes in the app.`,
+  };
+}
+
 /** Maps candidates, held items, and a missing delegation to the ADR-0467 attention kinds. */
 export function instructionCaptureAttentionItems(
   input: InstructionCaptureAttentionInput,
@@ -167,6 +219,8 @@ export function instructionCaptureAttentionItems(
     ...(input.authorityBlocked === undefined || input.authorityBlocked === null
       ? []
       : [blockedItem(input.authorityBlocked)]),
+    ...(input.terminalTexts == null ? [] : [terminalTextsItem(input.terminalTexts)]),
+    ...(input.droppedWords == null ? [] : [droppedWordsItem(input.droppedWords)]),
   ];
 }
 
@@ -190,6 +244,7 @@ export function instructionCaptureCompactLines(
   const upgradeHeld = input.candidates.filter((candidate) =>
     heldForUpgrade(candidate.candidateId, input),
   ).length;
+  const leavingCount = input.held.filter((entry) => entry.removeAfter !== undefined).length;
   if (input.candidates.length > 0 || input.held.length > 0) {
     const where =
       input.applyElsewhere === undefined
@@ -207,7 +262,7 @@ export function instructionCaptureCompactLines(
       ...(input.held.length === 0
         ? []
         : [
-            `${input.held.length} held decision${input.held.length === 1 ? "" : "s"} or rejected rule${input.held.length === 1 ? "" : "s"} as Lervo debt`,
+            `${input.held.length} held decision${input.held.length === 1 ? "" : "s"} or rejected rule${input.held.length === 1 ? "" : "s"} as Lervo debt, not in force${leavingCount === 0 ? "" : ` (${leavingCount} removed within seven days unless stored)`}`,
           ]),
     ];
     lines.push(
@@ -233,13 +288,18 @@ export function instructionCaptureCompactLines(
 export async function readInstructionCaptureAttention(
   root: string,
 ): Promise<InstructionCaptureAttentionInput> {
-  const [candidates, state, applied, authority, applyFailures] = await Promise.all([
-    listDurableInstructionCandidates(root).catch(() => []),
-    readInstructionCaptureState(root).catch(() => null),
-    listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 })),
-    instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
-    readInstructionApplyFailures(root),
-  ]);
+  const now = new Date();
+  const [candidates, state, held, applied, authority, applyFailures, terminalTexts, droppedWords] =
+    await Promise.all([
+      listDurableInstructionCandidates(root).catch(() => []),
+      readInstructionCaptureState(root).catch(() => null),
+      readHeldCaptures(root).catch(() => []),
+      listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 })),
+      instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
+      readInstructionApplyFailures(root),
+      readUnreadTerminalTexts(root, now).catch(() => null),
+      readDroppedOwnerWords(root, now).catch(() => null),
+    ]);
   const full = [...applyFailures.values()].some(
     (failure) => failure.code === INSTRUCTION_FOLDER_FULL_CODE,
   );
@@ -248,12 +308,14 @@ export async function readInstructionCaptureAttention(
     : undefined;
   return {
     candidates,
-    held: state?.held ?? [],
+    held,
     applied,
     ...(authority.status === "owner_elsewhere"
       ? { applyElsewhere: { holderLabel: authority.holderLabel } }
       : {}),
     authorityBlocked: state?.authorityBlocked ?? null,
+    terminalTexts,
+    droppedWords,
     ...(applyFailures.size === 0 ? {} : { applyFailures }),
     ...(capacity === undefined ? {} : { capacity }),
   };

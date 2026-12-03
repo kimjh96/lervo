@@ -1,0 +1,149 @@
+// The owner's recent turns, kept so an agent that records an owner rule is checked against what the
+// owner said instead of against its own request. Private, Git-ignored, and short-lived, like the
+// capture queue beside it; events never carry this text.
+import { readdir, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import {
+  MAXIMUM_CAPTURED_AGENT_TURN_BYTES,
+  MAXIMUM_CAPTURED_OWNER_TURN_BYTES,
+  ownerSaid,
+  sha256,
+} from "@lervo/repository-knowledge";
+
+import {
+  boundedUtf8Tail,
+  INSTRUCTION_CAPTURE_ROOT,
+  readPrivate,
+  writePrivate,
+} from "./instruction-capture-private-file.js";
+
+const OWNER_TURN_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/owner-turns`;
+export const MAXIMUM_OWNER_TURNS = 256;
+export const OWNER_TURN_RETENTION_MILLISECONDS = 7 * 24 * 3_600_000;
+/** The time and digest name the file, so the oldest are found without reading any. */
+const NAME = /^(\d{15})-[a-f0-9]{24}\.json$/u;
+
+export interface OwnerTurn {
+  turn: string;
+  /** The number the app gave the message; absent on a turn kept before numbers were kept. */
+  messageId?: string;
+  /** The end of the agent reply the owner answered, or null. */
+  precedingAgentTurn: string | null;
+  recordedAt: string;
+}
+
+async function names(root: string): Promise<string[]> {
+  try {
+    return (await readdir(resolve(root, OWNER_TURN_ROOT))).filter((name) => NAME.test(name)).sort();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+const expired = (name: string, now: Date): boolean =>
+  now.getTime() - Number(NAME.exec(name)![1]) > OWNER_TURN_RETENTION_MILLISECONDS;
+
+/** Keeps one turn the owner wrote. The newest 256 stay, each at most seven days. */
+export async function recordOwnerTurn(
+  root: string,
+  input: {
+    turn: string;
+    precedingAgentTurn: string | null;
+    messageId?: string;
+    /** When the owner sent it, which a late report from the app does not change. */
+    saidAt?: Date;
+    /** When it is kept; the seven days run from here. */
+    now: Date;
+  },
+): Promise<void> {
+  if (input.turn.trim() === "" || Buffer.byteLength(input.turn) > MAXIMUM_CAPTURED_OWNER_TURN_BYTES)
+    return;
+  const kept = await names(root);
+  for (const [index, name] of kept.entries())
+    if (index <= kept.length - MAXIMUM_OWNER_TURNS || expired(name, input.now))
+      await rm(resolve(root, OWNER_TURN_ROOT, name), { force: true });
+  const digest = sha256(input.turn).slice("sha256:".length, "sha256:".length + 24);
+  const time = String(input.now.getTime()).padStart(15, "0");
+  await writePrivate(root, OWNER_TURN_ROOT, `${time}-${digest}.json`, {
+    schemaVersion: 1,
+    turn: input.turn,
+    ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+    precedingAgentTurn:
+      input.precedingAgentTurn === null
+        ? null
+        : boundedUtf8Tail(input.precedingAgentTurn, MAXIMUM_CAPTURED_AGENT_TURN_BYTES),
+    recordedAt: (input.saidAt ?? input.now).toISOString(),
+  });
+}
+
+function ownerTurn(value: unknown): OwnerTurn | null {
+  const record = value as Partial<OwnerTurn> | null;
+  return record !== null &&
+    typeof record === "object" &&
+    typeof record.turn === "string" &&
+    typeof record.recordedAt === "string" &&
+    (record.messageId === undefined || typeof record.messageId === "string") &&
+    (record.precedingAgentTurn === null || typeof record.precedingAgentTurn === "string")
+    ? (record as OwnerTurn)
+    : null;
+}
+
+/**
+ * The owner's turns that say every quote, as whole sentences or a whole turn, oldest first; `null`
+ * when the owner said one of them in no kept turn. The newest turn with a quote answers it.
+ */
+export async function findOwnerTurns(
+  root: string,
+  quotes: readonly string[],
+  now: Date,
+): Promise<OwnerTurn[] | null> {
+  const wanted = new Set(quotes);
+  if (wanted.size === 0) return null;
+  const found: OwnerTurn[] = [];
+  for (const name of (await names(root)).reverse()) {
+    if (expired(name, now)) break;
+    const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
+    if (turn === null) continue;
+    const here = [...wanted].filter((quote) => ownerSaid(turn.turn, quote));
+    if (here.length === 0) continue;
+    for (const quote of here) wanted.delete(quote);
+    found.unshift(turn);
+    if (wanted.size === 0) return found;
+  }
+  return null;
+}
+
+/**
+ * The kept turn whose text has this sha256 digest, as a capture's `promptDigest` names it; `null`
+ * when no kept turn has it, as when it is older than seven days.
+ */
+export async function findOwnerTurnByDigest(
+  root: string,
+  digest: string,
+  now: Date,
+): Promise<OwnerTurn | null> {
+  const short = digest.slice("sha256:".length, "sha256:".length + 24);
+  for (const name of (await names(root)).reverse()) {
+    if (expired(name, now)) break;
+    if (!name.endsWith(`-${short}.json`)) continue;
+    const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
+    if (turn !== null && sha256(turn.turn) === digest) return turn;
+  }
+  return null;
+}
+
+/** The kept turn the app gave this number; `null` when none is kept, as after seven days. */
+export async function findOwnerTurnByMessageId(
+  root: string,
+  messageId: string,
+  now: Date,
+): Promise<OwnerTurn | null> {
+  for (const name of (await names(root)).reverse()) {
+    if (expired(name, now)) break;
+    const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
+    if (turn?.messageId === messageId) return turn;
+  }
+  return null;
+}

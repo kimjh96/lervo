@@ -17,15 +17,24 @@ import {
   storeDurableInstructionCandidate,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
-import { listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import {
+  enqueueInstructionCapture,
+  findOwnerTurns,
+  listQueuedInstructionCaptures,
+  readUnreadTerminalTexts,
+} from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyStoredInstructionCandidates } from "../src/durable-instruction-auto-apply.js";
+import {
+  instructionCaptureAttentionItems,
+  readInstructionCaptureAttention,
+} from "../src/instruction-capture-attention.js";
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
 import { runCli } from "../src/main.js";
 import { prefetchRepositoryHealth } from "../src/repository-health-prefetch.js";
-import { queueTerminalOwnerTurn } from "../src/terminal-instruction-capture.js";
+import { countTerminalText } from "../src/terminal-instruction-capture.js";
 
 const roots: string[] = [];
 const runtimeContent = "#!/usr/bin/env node\nprocess.stdout.write('{}\\n');\n";
@@ -95,84 +104,82 @@ function promptContext(output: string): string {
 
 const ownerRule = "앞으로 Mac과 WSL 충돌을 한쪽 호스트로 제한해서 해결하지 마.";
 const agentReply = "I resolved the conflict by disabling the WSL worker.";
-const implicitCorrection = "That's not it. Don't do that again.";
 
 describe("terminal owner-turn capture (ADR-0467)", () => {
-  it("queues owner prompts with the preceding agent reply and keeps both out of events", async () => {
+  it("reads no text of a terminal for a rule, and shows how many there were", async () => {
     const root = await repository();
-    await hook(root, "claude", {
-      hook_event_name: "UserPromptSubmit",
-      session_id: "capture-session",
-      turn_id: "turn-1",
-      prompt: ownerRule,
-    });
+    // The owner's words, a teammate's call, a program's notice, and a command's output look alike.
+    const prompts = [
+      ownerRule,
+      `[Lervo room] From Haru (Core Engineer):\n${ownerRule}\n\n[Lervo room] Work pli_0123456789abcdef01234567: "Hosts"\nAsked by: Yuna. Finished when: it is merged`,
+      `<task-notification>\n<status>completed</status>\n<summary>${ownerRule}</summary>\n</task-notification>`,
+      `<command-name>/compact</command-name>\n<local-command-stdout>${ownerRule}</local-command-stdout>`,
+    ];
+    for (const [index, prompt] of prompts.entries())
+      await hook(root, "claude", {
+        hook_event_name: "UserPromptSubmit",
+        session_id: "capture-session",
+        turn_id: `turn-${index}`,
+        prompt,
+      });
     await hook(root, "claude", {
       hook_event_name: "Stop",
       session_id: "capture-session",
       turn_id: "turn-1",
       last_assistant_message: agentReply,
     });
-    await hook(root, "claude", {
-      hook_event_name: "UserPromptSubmit",
-      session_id: "capture-session",
-      turn_id: "turn-2",
-      prompt: implicitCorrection,
-    });
-    const queued = await listQueuedInstructionCaptures(root);
-    expect(queued.map((capture) => [capture.ownerTurn, capture.precedingAgentTurn])).toEqual([
-      [ownerRule, null],
-      [implicitCorrection, agentReply],
-    ]);
-    expect(queued.every((capture) => capture.source === "terminal_prompt")).toBe(true);
-    const storage = await openProjectStorage(root);
-    try {
-      const events = JSON.stringify(storage.events.list({ limit: 1_000 }));
-      expect(events).not.toContain(ownerRule);
-      expect(events).not.toContain(implicitCorrection);
-      expect(events).not.toContain(agentReply);
-    } finally {
-      await storage.close();
-    }
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    // No agent can quote any of them as the owner's words for a rule.
+    expect(await findOwnerTurns(root, [ownerRule], new Date())).toBeNull();
+    const now = new Date();
+    expect(await readUnreadTerminalTexts(root, now)).toMatchObject({ count: 4 });
+    expect(
+      instructionCaptureAttentionItems(await readInstructionCaptureAttention(root)),
+    ).toContainEqual(
+      expect.objectContaining({
+        kind: "terminal_texts_unread",
+        count: 4,
+        requiresUserAction: false,
+      }),
+    );
+    // Neither the number nor anything else holds a word of them, and it leaves after a day.
+    const state = resolve(root, ".lervo/state/knowledge/instruction-capture/terminal-texts.json");
+    expect(await readFile(state, "utf8")).not.toContain(ownerRule);
+    const later = new Date(now.getTime() + 25 * 3_600_000);
+    expect(await readUnreadTerminalTexts(root, later)).toBeNull();
   });
 
-  it("queues within the ADR-0451 hook budget without any provider call", async () => {
+  it("counts within the ADR-0451 hook budget", async () => {
     const root = await repository();
     const durations: number[] = [];
-    // The bound is on the 95th percentile. With 100 turns, up to five may stall on a busy runner;
-    // with 20 turns the 20th in order is the maximum, so one stall failed the test.
+    // The bound is on the 95th percentile: with 100 turns, up to five may stall on a busy runner.
     const turns = 100;
     for (let index = 0; index < turns; index += 1) {
       const started = performance.now();
-      const queued = await queueTerminalOwnerTurn({
+      await countTerminalText({
         root,
         provider: "codex",
         providerSessionId: "latency-session",
-        prompt: `Owner turn ${index}: keep both hosts available.`,
         workspaceBinding: null,
         now: new Date(),
       });
       durations.push(performance.now() - started);
-      expect(queued).toBe(true);
     }
     durations.sort((left, right) => left - right);
     expect(durations[Math.ceil(turns * 0.95) - 1]!).toBeLessThan(200);
-    // The queue holds 32 turns, so the later turns also pay for evicting the oldest.
-    expect(await listQueuedInstructionCaptures(root)).toHaveLength(32);
+    expect(await readUnreadTerminalTexts(root, new Date())).toMatchObject({ count: turns });
   }, 30_000);
 
-  it("does not capture prompts in assignment workspaces, which come from Lervo, not the owner", async () => {
+  it("does not count prompts in assignment workspaces, which come from Lervo", async () => {
     const root = await repository();
-    expect(
-      await queueTerminalOwnerTurn({
-        root,
-        provider: "claude",
-        providerSessionId: "worker-session",
-        prompt: ownerRule,
-        workspaceBinding: { executionKind: "worker" } as never,
-        now: new Date(),
-      }),
-    ).toBe(false);
-    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    await countTerminalText({
+      root,
+      provider: "claude",
+      providerSessionId: "worker-session",
+      workspaceBinding: { executionKind: "worker" } as never,
+      now: new Date(),
+    });
+    expect(await readUnreadTerminalTexts(root, new Date())).toBeNull();
   });
 
   it("shows captured candidates and applied owner rules to Claude and Codex prompts alike", async () => {
@@ -338,12 +345,13 @@ describe("terminal owner-turn capture (ADR-0467)", () => {
 
   it("surfaces one attention item when this host may not assess its owner turns", async () => {
     const root = await repository();
-    await queueTerminalOwnerTurn({
-      root,
+    await enqueueInstructionCapture({
+      repositoryRoot: root,
+      source: "terminal_prompt",
       provider: "claude",
-      providerSessionId: "undelegated-session",
-      prompt: ownerRule,
-      workspaceBinding: null,
+      ownerTurn: ownerRule,
+      messageId: `msg_${"e".repeat(24)}`,
+      precedingAgentTurn: null,
       now: new Date(),
     });
     await mkdir(resolve(root, ".lervo/state/knowledge/instruction-capture"), { recursive: true });

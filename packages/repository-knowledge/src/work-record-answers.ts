@@ -1,0 +1,114 @@
+import {
+  FRESH,
+  moveUp,
+  openWork,
+  refused,
+  refuseWork,
+  stoppedAgent,
+  WorkDraft,
+  type WorkMove,
+} from "./work-record-draft.js";
+import {
+  childrenOf,
+  inParties,
+  partiesAbove,
+  partyGone,
+  sameParty,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkRecord,
+} from "./work-record.js";
+
+/** ADR-0700: answering a question, sending work back, and taking up what waited for the owner. */
+
+/**
+ * Gives a record that waits for the owner back, in the turn the owner's message started: to the
+ * agent whose move it was when the owner stopped it, and otherwise to its worker or, with a result,
+ * its requester. The worker may take its own work up again as well.
+ */
+function ownerAnswered(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  input: { readonly by: WorkAgent; readonly turnItemId?: string | null },
+): WorkMove | null {
+  const turn = input.turnItemId == null ? undefined : ledger.records.get(input.turnItemId);
+  const ownerTurn =
+    turn?.requester.kind === "owner" &&
+    sameParty(turn.worker, input.by) &&
+    turn.state === "open" &&
+    turn.itemId !== record.itemId;
+  if (!ownerTurn) return null;
+  const draft = new WorkDraft(ledger, input.by);
+  if (record.stopped !== null && sameParty(record.stopped, input.by)) {
+    draft.change(record.itemId, "answered", { with: input.by, stopped: null }, true);
+    // The results of what was given away under it come along.
+    for (const child of childrenOf(ledger, record.itemId))
+      if (child.result !== null && child.stopped !== null && sameParty(child.stopped, input.by))
+        draft.change(child.itemId, "answered", { with: input.by, stopped: null });
+    return draft.move(record.itemId);
+  }
+  const to = record.result === null ? record.worker : record.requester;
+  if (!sameParty(to, input.by)) return null;
+  draft.change(
+    record.itemId,
+    "answered",
+    { ...FRESH, with: to, question: false, stopped: null },
+    true,
+  );
+  return draft.move(record.itemId);
+}
+
+/** Answers a question, or sends a result or stopped work back to its worker. */
+export function returnWork(
+  ledger: WorkLedger,
+  input: {
+    readonly itemId: string;
+    readonly by: WorkAgent;
+    /** The record the turn is for. */
+    readonly turnItemId?: string | null;
+    /** A commit that is new since the record was last sent back. */
+    readonly commit?: string | null;
+  },
+): WorkMove {
+  const record = openWork(ledger, input.itemId);
+  if (refused(record)) return record;
+  if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
+  if (record.with.kind === "owner") {
+    const answered = ownerAnswered(ledger, record, input);
+    if (answered !== null) return answered;
+  }
+  const fromOwner =
+    record.with.kind === "owner" &&
+    record.stopped === null &&
+    inParties(partiesAbove(ledger, record), input.by);
+  if (sameParty(record.worker, input.by) || !(fromOwner || sameParty(record.with, input.by)))
+    return refuseWork("work_not_yours", record.itemId);
+  if (partyGone(ledger, record.worker)) return refuseWork("work_worker_gone", record.itemId);
+  const draft = new WorkDraft(ledger, input.by);
+  if (record.question) {
+    draft.change(
+      record.itemId,
+      "answered",
+      { with: record.worker, question: false, again: false },
+      true,
+    );
+    return draft.move(record.itemId);
+  }
+  const commit = input.commit ?? null;
+  const isNew = record.sentBack === null || (commit !== null && commit !== record.sentBack.commit);
+  const before = isNew ? [] : record.sentBack!.by;
+  if (inParties(before, input.by)) moveUp(draft, record, record.with);
+  else
+    draft.change(
+      record.itemId,
+      "returned",
+      {
+        with: record.worker,
+        result: null,
+        again: false,
+        sentBack: { commit: commit ?? record.sentBack?.commit ?? null, by: [...before, input.by] },
+      },
+      true,
+    );
+  return draft.move(record.itemId);
+}

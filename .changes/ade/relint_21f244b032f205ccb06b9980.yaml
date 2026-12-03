@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_21f244b032f205ccb06b9980"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Stop says the agent stopped only once it did, also while your message is still being written to an agent that does not read it; such an agent is ended after two seconds and the message comes back"

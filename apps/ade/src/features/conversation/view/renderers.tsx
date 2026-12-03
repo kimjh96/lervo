@@ -18,7 +18,11 @@ import { ToolLine } from "./ToolLine";
 import { UnknownNotice } from "./UnknownNotice";
 import { MentionText, useAgentStore } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
+import { goesWhenOver } from "../model/notices-over";
 import { showsNothing } from "../model/shown-items";
+import { useNoticeOver } from "./notices-over-context";
+import { Presence } from "../../../ui/Presence";
+import { UnsureMessage } from "./UnsureMessage";
 
 type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
   item: Extract<ConversationItem, { kind: Kind }>;
@@ -132,9 +136,31 @@ const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_item_invalid: { id: "notice.conversation_item_invalid" },
   core_decoding_failed: { id: "notice.core_decoding_failed" },
   core_link_unavailable: { id: "notice.core_link_unavailable" },
+  message_not_given: { id: "notice.message_not_given" },
   provider_turn_failed: { id: "notice.provider_turn_failed" },
+  stop_unkept: { id: "notice.stop_unkept" },
+  stop_unsaved: { id: "notice.stop_unsaved" },
+  stopped_with_work: { id: "notice.stopped_with_work" },
+  stopped_work_left: { id: "notice.stopped_work_left" },
   turn_stopped: { id: "notice.turn_stopped" },
+  turns_waiting: { id: "notice.turns_waiting" },
+  work_call_unrecorded: { id: "notice.work_call_unrecorded" },
+  work_message_unrecorded: { id: "notice.work_message_unrecorded" },
+  work_turn_unrecorded: { id: "notice.work_turn_unrecorded" },
+  owner_words_unsaved: { id: "notice.owner_words_unsaved" },
+  work_stop_unsaved: { id: "notice.work_stop_unsaved" },
 };
+
+/** The sentence of a notice, or none for a code the interface does not know. */
+function noticeMessageOf(
+  item: Extract<ConversationItem, { kind: "lervo_notice" }>,
+): MessageDescriptor | undefined {
+  if (item.code === "work_inactive")
+    return item.parameters.reason === undefined
+      ? { id: "notice.work_inactive.upgrading" }
+      : { id: "notice.work_inactive.failed" };
+  return Object.hasOwn(noticeMessages, item.code) ? noticeMessages[item.code] : undefined;
+}
 
 /**
  * What a conversation's room did (Lervo ADE rooms, "The ADE"): a quiet line without a mark or a
@@ -269,7 +295,22 @@ function AnsweredLine({ item }: { item: Extract<ConversationItem, { kind: "lervo
 }
 
 function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
+  const over = useNoticeOver(item.itemId);
   if (showsNothing(item)) return null;
+  if (!goesWhenOver(item)) return <NoticeLine item={item} />;
+  // A line that is over gives its space back; one that was over before it showed never had any.
+  return (
+    <Presence enterOnMount={false}>
+      {over ? null : (
+        <div className={styles.ending}>
+          <NoticeLine item={item} />
+        </div>
+      )}
+    </Presence>
+  );
+}
+
+function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
   if (Object.hasOwn(startedMessages, item.code)) return <StartedLine item={item} />;
   if (item.code === "room_answered_elsewhere") return <AnsweredLine item={item} />;
   if (isClaimLine(item.code)) return <ClaimLine item={item} />;
@@ -281,7 +322,16 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
         <FormattedMessage {...roomMessages[item.code]} values={{ ...item.parameters }} />
       </p>
     );
-  if (!Object.hasOwn(noticeMessages, item.code))
+  if (item.code === "work_message_unsure")
+    return (
+      <UnsureMessage
+        line={item.itemId}
+        text={String(item.parameters.text ?? "")}
+        message={typeof item.parameters.message === "string" ? item.parameters.message : undefined}
+      />
+    );
+  const message = noticeMessageOf(item);
+  if (message === undefined)
     return (
       <UnknownNotice
         line={item.itemId}
@@ -294,7 +344,9 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
       <span className={styles.source}>
         <FormattedMessage id="app.name" />
       </span>
-      <FormattedMessage {...noticeMessages[item.code]} values={{ ...item.parameters }} />
+      <span className={styles.sentence}>
+        <FormattedMessage {...message} values={{ ...item.parameters }} />
+      </span>
     </p>
   );
 }

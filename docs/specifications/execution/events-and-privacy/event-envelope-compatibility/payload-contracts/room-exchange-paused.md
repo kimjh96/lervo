@@ -1,6 +1,8 @@
 # `room.exchange.paused`
 
-In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), the exchange's bounds hold agent-to-agent deliveries instead of dropping them ([the exchange's bounds](../../../product-surfaces/ade-rooms/exchange-bounds.md)). Schema 15 adds this event. Since [ADR-0697](../../../../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md) on 2026-12-02 it records that a loop was detected in a conversation: 6 consecutive deliveries that no evidence of progress followed, or a chain deeper than 24. Before then it recorded a latched pause at the exchange budget. The loop's deliveries are held, and nothing was lost. Schemas 1 through 14 reject the type.
+Nothing writes this event since [ADR-0700](../../../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md); what a store holds stays readable.
+
+In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), the exchange's bounds hold agent-to-agent deliveries instead of dropping them (the exchange's bounds). Schema 15 adds this event. Since [ADR-0697](../../../../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md) on 2026-12-02 it records that a loop was detected in a conversation: 6 consecutive deliveries that no evidence of progress followed, or a chain deeper than 24. Before then it recorded a latched pause at the exchange budget. The loop's deliveries are held, and nothing was lost. Schemas 1 through 14 reject the type.
 
 ## Fields
 

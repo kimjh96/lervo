@@ -15,9 +15,6 @@
       "@lervo/session-host-contract": ["packages/session-host-contract/src/index.ts"],
       "@lervo/adapter-claude": ["packages/adapter-claude/src/index.ts"],
       "@lervo/adapter-claude/claims": ["packages/adapter-claude/src/hosted-claims.ts"],
-      "@lervo/adapter-claude/shell-commands": [
-        "packages/adapter-claude/src/shell-command-reading.ts"
-      ],
       "@lervo/adapter-claude/knowledge": ["packages/adapter-claude/src/knowledge-reading.ts"],
       "@lervo/adapter-claude/no-capability-json": [
         "packages/adapter-claude/src/no-capability-json-invocation.ts"

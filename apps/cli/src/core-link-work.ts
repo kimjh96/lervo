@@ -1,0 +1,192 @@
+// The core link's decoders and the work records (ADR-0700): what a decoder says of a session's turn
+// goes to the work link, and the turns the records ask for ride the answer.
+import {
+  reportsBackground,
+  reportsTurnEnds,
+  type HostedBackgroundTask,
+  type HostedDecodedEvent,
+  type HostedStreamDecoder,
+} from "@lervo/adapter-contract";
+
+import { CommandFailure } from "./command-error-output.js";
+import { KEEP_WAIT_MS, within } from "./core-link-wait.js";
+import type { TurnReport, WatchTurns } from "./core-link-turn-push.js";
+import type { RoomDelivery } from "./room-delivery.js";
+import { isDeliveredTurn } from "./room-envelope.js";
+import type { LastWorked } from "./room-link.js";
+import type { CoreLinkHandlers } from "./core-link-handlers.js";
+import type { WorkLink } from "./work-link.js";
+import { WorkNotices } from "./work-notices.js";
+
+/** What a `decoder.send` names. */
+export interface SentIds {
+  readonly deliveryId?: string | undefined;
+  readonly messageId?: string | undefined;
+  /** When the owner pressed Send. */
+  readonly pressedAtMs?: number | undefined;
+}
+
+export type WorkDue = Promise<readonly RoomDelivery[]> | null;
+
+export class CoreLinkWork {
+  /** This app tells of each stop itself (`session.stopped`). */
+  private tells = false;
+
+  /** Absent, this core keeps no records and starts no turns. */
+  private readonly link: WorkLink | undefined;
+  /** What each session's conversation is still to be shown. */
+  private readonly notices = new WorkNotices();
+
+  constructor(
+    private readonly handlers: Pick<
+      CoreLinkHandlers,
+      "workLink" | "keepOwnerWords" | "settleOwnerWords"
+    >,
+    private readonly track: (task: Promise<void>) => void,
+  ) {
+    this.link = handlers.workLink?.((sessionId, code, shown) =>
+      this.notices.add(sessionId, code, shown),
+    );
+  }
+
+  /** The lines that ride the session's answer. */
+  lines(sessionId: string | undefined): HostedDecodedEvent[] {
+    return this.notices.lines(sessionId);
+  }
+
+  /** How a message went, told before the app asks for turns. */
+  readonly reported = (report: TurnReport): Promise<boolean> =>
+    this.passReport(report, () => this.link?.reported(report) ?? Promise.resolve(false));
+
+  /**
+   * The report goes on whatever becomes of the owner's words: they become a rule candidate only
+   * when their agent got them, and a failure to queue them is shown in the conversation.
+   */
+  private async passReport(
+    { deliveryId: messageId, outcome, sessionId }: TurnReport,
+    pass: () => Promise<boolean>,
+  ): Promise<boolean> {
+    const known = await pass();
+    if (messageId.startsWith("msg_") && this.handlers.settleOwnerWords !== undefined)
+      await this.handlers.settleOwnerWords({ messageId, outcome }).catch(() => {
+        if (sessionId !== null) this.notices.add(sessionId, "owner_words_unsaved", undefined);
+      });
+    return known;
+  }
+
+  /** How an app watches the turns the core starts by itself. */
+  watchTurns(): WatchTurns | undefined {
+    const { link } = this;
+    if (link === undefined) return undefined;
+    return (push, sessions, write) => {
+      // An app that does not say it reads them would drop the link on a message it does not know.
+      if (sessions.notices === true) this.notices.sendWith(write);
+      const watch = link.watch(push, sessions);
+      return {
+        ...watch,
+        reported: (report) => this.passReport(report, () => watch.reported(report)),
+      };
+    };
+  }
+
+  /**
+   * A turn is written to a session with `give`. The owner's words, which an app numbers and which an
+   * older one sends with no delivery, go only once they are kept, for their record and for the
+   * owner's rules: a core that stops before gives nothing, and the app says that they were not sent.
+   */
+  sent(
+    sessionId: string | undefined,
+    { deliveryId, messageId, pressedAtMs }: SentIds,
+    text: string,
+    give: () => void,
+  ): void {
+    const owner = deliveryId === undefined && !isDeliveredTurn(text);
+    const words = this.ownerSaid(sessionId, messageId, text, null, pressedAtMs);
+    const kept =
+      sessionId === undefined
+        ? null
+        : (this.link?.sent(sessionId, deliveryId, owner, text, messageId, pressedAtMs) ?? null);
+    if (kept === null && words === null) give();
+    else this.track(within(Promise.all([kept, words]), KEEP_WAIT_MS).then(give));
+  }
+
+  /**
+   * The owner answered a question with choices, in the turn that asked it: no record is made, and
+   * `give` follows once the words are kept.
+   */
+  answered(
+    sessionId: string | undefined,
+    messageId: string | undefined,
+    answers: Readonly<Record<string, string>>,
+    give: () => void,
+  ): void {
+    const said = Object.values(answers).join("\n");
+    const words = this.ownerSaid(sessionId, messageId, said, Object.keys(answers).join("\n"));
+    if (words === null) give();
+    else this.track(within(words, KEEP_WAIT_MS).then(give));
+  }
+
+  /** Only what the app numbered is the owner's. Settles when it is kept, or shown as not kept. */
+  private ownerSaid(
+    sessionId: string | undefined,
+    messageId: string | undefined,
+    text: string,
+    question: string | null,
+    pressedAtMs?: number,
+  ): Promise<void> | null {
+    if (sessionId === undefined || messageId === undefined) return null;
+    const words = { sessionId, messageId, text, question, pressedAtMs };
+    const kept = this.handlers.keepOwnerWords?.(words);
+    return kept?.catch(() => this.notices.add(sessionId, "owner_words_unsaved", undefined)) ?? null;
+  }
+
+  /** The whole of a message of which nobody knows whether its agent got it. */
+  async message(messageId: string): Promise<object> {
+    const text = await this.link?.message(messageId);
+    if (text == null) throw new CommandFailure("message_unknown", "The core has no such message.");
+    return { text };
+  }
+
+  /** An app that does not tell of a stop asks the provider to stop, which says the same. */
+  interrupted(sessionId: string | undefined): void {
+    if (sessionId !== undefined && !this.tells) void this.link?.stop(sessionId);
+  }
+
+  /** The owner pressed stop, answered once it is saved. */
+  async stopped(sessionId: string): Promise<object> {
+    this.tells = true;
+    if (this.link === undefined || (await this.link.stop(sessionId))) return {};
+    throw new CommandFailure("work_stop_unsaved", "The stop holds, but it could not be saved.");
+  }
+
+  exited(sessionId: string): void {
+    this.link?.exited(sessionId);
+  }
+
+  /** The turns the records ask for once this output ended a turn; null when it ended none. */
+  due(
+    sessionId: string | undefined,
+    decoder: HostedStreamDecoder,
+    events: readonly HostedDecodedEvent[],
+    background: readonly HostedBackgroundTask[] | null,
+  ): WorkDue {
+    if (this.link === undefined || sessionId === undefined) return null;
+    const ends = reportsTurnEnds(decoder) ? decoder.takeTurnEnds() : [];
+    // An app that did not ask for them leaves them with the decoder.
+    const said = background ?? (reportsBackground(decoder) ? decoder.takeBackground() : null);
+    // A watch may run for ever, so it never keeps a turn from having ended.
+    const tasks = said?.filter(({ kind }) => kind !== "monitor").length ?? null;
+    const due = this.link.output(sessionId, events, ends, tasks);
+    if (ends.length > 0 || tasks === 0) return due;
+    this.track(
+      due.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return null;
+  }
+
+  /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
+  readonly lastWorked: LastWorked = async (...of) => (await this.link?.lastWorked(...of)) ?? null;
+}

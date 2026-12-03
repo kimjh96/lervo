@@ -5,7 +5,13 @@ import {
   type PreparedImage,
   RequestFailure,
 } from "../../../ports";
-import { remember, routeFirstTurn, sentImages, withAttachedFiles } from "../../conversation/model";
+import {
+  imageMarks,
+  remember,
+  routeFirstTurn,
+  sentImages,
+  withAttachedFiles,
+} from "../../conversation/model";
 import { reloadWorkspaces, useWorkspaceStore } from "../../workspaces/model";
 import { useStartStore } from "./store";
 import { HIRE_PRODUCT_OWNER, PRODUCT_OWNER_ROLE, refreshProjectAgents } from "../../agents/model";
@@ -86,12 +92,7 @@ export async function startWork(
   // The first message draws its images from the cache, under the identity the session host uses.
   // Work without images shows its pending workspace at once, without waiting a turn.
   const identities = images.length === 0 ? [] : await remember(images);
-  const marks = images.map(({ mediaType, width, height }, index) => ({
-    mediaType,
-    width,
-    height,
-    ...(identities[index] === undefined ? {} : { imageId: identities[index] }),
-  }));
+  const marks = imageMarks(images, identities);
   useStartStore.setState({
     pending: {
       id,

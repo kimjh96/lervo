@@ -3,8 +3,9 @@
 //! again until it answers.
 
 use std::sync::{MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use lervo_session_core::ports::CoreCall;
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
@@ -46,14 +47,29 @@ impl CoreLink {
     /// was starting, and the sidebar kept that failure. Once the core answers, every list is
     /// reported as changed, and the interface loads them again.
     pub(crate) fn revive(&self) {
-        if !self.link.changes().listening() || !self.reviving().begin(Instant::now()) {
-            return;
+        if self.link.changes().listening() && self.reviving().begin(Instant::now()) {
+            self.reach(Duration::ZERO, &reviving::DELAYS);
         }
+    }
+
+    /// Reaches the core with no request to make: at the session host's start, and when the
+    /// process that starts turns ended. The first try is at once. A core that keeps ending is
+    /// started again at most once a minute, each time because it ended.
+    pub(crate) fn start_again(&self) {
+        let Some(rest) = self.reviving().begin_after(Instant::now()) else {
+            return;
+        };
+        self.reach(rest, &reviving::WAKE_DELAYS);
+    }
+
+    /// Asks the core after `rest` and then after each of `delays`, until it answers.
+    fn reach(&self, rest: Duration, delays: &'static [Duration]) {
         let core = self.clone();
         tokio::spawn(async move {
+            tokio::time::sleep(rest).await;
             let mut reached = false;
-            for delay in reviving::DELAYS {
-                tokio::time::sleep(delay).await;
+            for delay in delays {
+                tokio::time::sleep(*delay).await;
                 reached = core
                     .refresh_advertised(None, COMMAND_DEADLINE)
                     .await
@@ -67,6 +83,8 @@ impl CoreLink {
             // interface folds repeated reports into one more load.
             if reached {
                 core.link.changes().every_list();
+            } else {
+                core.link.calls().call(CoreCall::Unreachable);
             }
             core.reviving().end(reached, Instant::now());
         });

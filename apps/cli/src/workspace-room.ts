@@ -101,7 +101,7 @@ export interface RoomJoinKnowledge {
     workspaceId: string,
     agentId: string,
     sessionIds: readonly string[],
-  ) => string | null;
+  ) => Promise<string | null>;
 }
 
 /**
@@ -134,16 +134,16 @@ async function chosenRecord(
   room: RoomJoinKnowledge | undefined,
 ): Promise<{ record: HostedLaunchRecord; runs: boolean } | undefined> {
   const records = await agentSessionRecords(path, workspaceId, agentId);
-  const worked = (among: readonly HostedLaunchRecord[]) => {
+  const worked = async (among: readonly HostedLaunchRecord[]) => {
     const sessionIds = among.map((record) => record.sessionId);
-    const sessionId = room?.working(workspaceId, agentId, sessionIds) ?? null;
+    const sessionId = (await room?.working(workspaceId, agentId, sessionIds)) ?? null;
     return among.find((record) => record.sessionId === sessionId);
   };
   const listed = runningSessions(arguments_);
   const running = records.filter((record) => listed.has(record.sessionId));
-  const runs = running.length === 1 ? running[0] : (worked(running) ?? running.at(-1));
+  const runs = running.length === 1 ? running[0] : ((await worked(running)) ?? running.at(-1));
   if (runs !== undefined) return { record: runs, runs: true };
-  const last = records.length > 1 ? worked(records) : undefined;
+  const last = records.length > 1 ? await worked(records) : undefined;
   return last === undefined ? undefined : { record: last, runs: false };
 }
 
@@ -161,7 +161,7 @@ export async function joinWorkspaceRoom(
   const agentId = stringArgument(arguments_, "agentId");
   if (!AGENT_ID.test(agentId))
     throw new CommandFailure("room_request_invalid", "agentId must be an agent ID.");
-  const located = await locateWorkspaceSession(workspaceId, "resume");
+  const located = await locateWorkspaceSession(workspaceId);
   if (located.previous.conversationMode !== "native")
     throw new CommandFailure(
       "room_mode_unsupported",

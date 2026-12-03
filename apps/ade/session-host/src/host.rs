@@ -13,10 +13,18 @@ use lervo_session_transport::token::Token;
 use crate::claims::Claims;
 use crate::diagnostics::Diagnostics;
 use crate::registry::Registry;
-use crate::rooms::RoomWork;
+use crate::rooms::{Room, RoomWork};
+use crate::turns::Turns;
 use crate::watch::{self, WatchSender};
 use lervo_session_core::ports::Core;
 use tokio::sync::mpsc;
+
+/// What a host keeps in its state directory beyond one run.
+pub(crate) struct Kept {
+    pub(crate) indexes: PathBuf,
+    pub(crate) claims: Claims,
+    pub(crate) turns: Turns,
+}
 
 pub(crate) struct Host<C> {
     /// Shared, so an ended session can report its exit after the request that started it.
@@ -34,8 +42,9 @@ pub(crate) struct Host<C> {
     /// never held across a wait, so other clients' messages flow meanwhile.
     pub(crate) lifecycle: tokio::sync::Mutex<()>,
     pub(crate) next_channel: AtomicU32,
-    /// Where native sessions send the turns their mentions set off (Lervo ADE rooms).
-    pub(crate) deliveries: mpsc::UnboundedSender<RoomWork>,
+    /// Where native sessions send the turns their mentions set off (Lervo ADE rooms), and the
+    /// turns of this host.
+    pub(crate) room: Room,
     /// The other end, which `serve` hands to the delivery worker once.
     delivered: Mutex<Option<mpsc::UnboundedReceiver<RoomWork>>>,
 }
@@ -46,24 +55,26 @@ impl<C: Core> Host<C> {
         codec: MessageCodec,
         token: Token,
         identity: HostIdentity,
-        indexes: PathBuf,
         diagnostics: Diagnostics,
-        claims: Claims,
+        kept: Kept,
     ) -> Self {
-        let (deliveries, delivered) = mpsc::unbounded_channel();
+        let (work, delivered) = mpsc::unbounded_channel();
         Self {
             core: Arc::new(core),
             codec,
             token,
             identity,
-            indexes,
+            indexes: kept.indexes,
             diagnostics,
-            claims: Arc::new(claims),
+            claims: Arc::new(kept.claims),
             registry: Mutex::new(Registry::default()),
             watch: watch::spawn(),
             lifecycle: tokio::sync::Mutex::new(()),
             next_channel: AtomicU32::new(1),
-            deliveries,
+            room: Room {
+                work,
+                turns: Arc::new(kept.turns),
+            },
             delivered: Mutex::new(Some(delivered)),
         }
     }

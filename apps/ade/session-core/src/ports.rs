@@ -4,16 +4,21 @@
 //! core-link adapter implements these ports over the resident Lervo process; `Disconnected`
 //! answers every request with `application_unavailable`.
 
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
 
+pub use crate::deliveries::{
+    CallSink, ConversationNotice, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery, Running,
+    RunningTurns, StopHeard, TurnOutcome, TurnReport,
+};
 use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;
 use crate::transcript::Input;
 use serde_json::{Map, Value};
 
+mod decoder;
 mod reports;
+pub use decoder::{OwnerMessage, StreamDecoder};
 pub use reports::{CoreErrors, CoreReport, CoreReports};
 
 /// How the user sees a session.
@@ -157,113 +162,12 @@ pub enum Decoded {
     Reset { lost: bool },
 }
 
-/// `room.join`'s argument that names the sessions the session host runs. The core knows which
-/// sessions an agent has in a conversation, and only the session host knows which of them run, so
-/// with it the core continues the agent's running session instead of starting a second one
-/// beside it (Lervo ADE rooms, "The core link and the session host").
-pub const RUNNING_SESSIONS: &str = "runningSessionIds";
-
-/// A turn for another agent of the conversation (Lervo ADE rooms, "The core link and the session
-/// host"). The session host gives it to the agent's session, joining the agent first through
-/// `room.join` when it has none, and after the session's running turn.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RoomDelivery {
-    pub delivery_id: String,
-    pub workspace_id: String,
-    pub agent_id: String,
-    /// The agent's session in the conversation; none when the agent joins with this turn.
-    pub session_id: Option<String>,
-    /// The session whose turn set the delivery off, which shows a delivery that failed.
-    pub source_session_id: Option<String>,
-    pub text: String,
-}
-
 /// An image the user sent with a message: its media type and its bytes as Base64, as the
 /// protocol checked them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SentImage {
     pub media_type: String,
     pub data: String,
-}
-
-/// What a decoder answered for a delivered turn.
-#[derive(Clone, Debug)]
-pub enum DeliveredTurn {
-    /// The bytes to write, with what to show once they are written.
-    Encoded(Vec<u8>, Vec<Decoded>),
-    /// The core could not be reached or did not answer in time, so the same turn may succeed
-    /// later. What to show says why.
-    Unanswered(Vec<Decoded>),
-    /// The core answered and gave nothing to write; asking again would answer the same.
-    Refused(Vec<Decoded>),
-}
-
-/// Translates between the session host and one provider's structured stream. Provider formats
-/// stay behind this port, so the session host never branches on a provider (invariant 2).
-pub trait StreamDecoder: Send + 'static {
-    /// Encodes the user's text for the provider's standard input, with what to show for it.
-    fn send(&mut self, text: &str) -> impl Future<Output = (Vec<u8>, Vec<Decoded>)> + Send;
-
-    /// Encodes a delivered turn, so the core shows it as its sender's message rather than the
-    /// user's. A decoder whose core does not route deliveries sends it as the user's text.
-    fn send_delivery(
-        &mut self,
-        text: &str,
-        _delivery_id: &str,
-    ) -> impl Future<Output = DeliveredTurn> + Send {
-        let encoded = self.send(text);
-        async move {
-            let (bytes, decoded) = encoded.await;
-            DeliveredTurn::Encoded(bytes, decoded)
-        }
-    }
-
-    /// Decodes a chunk of standard output. Chunks split anywhere, so the decoder keeps partial
-    /// records until their end arrives.
-    fn output(&mut self, bytes: &[u8]) -> impl Future<Output = Vec<Decoded>> + Send;
-
-    /// Encodes the user's text and images for the provider's standard input, with what to show
-    /// for them. A decoder that cannot carry images fails with `ImagesUnsupported`.
-    fn send_with_images(
-        &mut self,
-        _text: &str,
-        _images: &[SentImage],
-    ) -> impl Future<Output = Result<(Vec<u8>, Vec<Decoded>), Failure>> + Send {
-        std::future::ready(Err(Failure::new(FailureCode::ImagesUnsupported)))
-    }
-
-    /// Encodes the request that stops the provider's running turn and keeps its session, with
-    /// what to show for it. The bytes are empty when no turn is running. A decoder that cannot
-    /// stop a turn fails with `InterruptUnsupported`.
-    fn interrupt(
-        &mut self,
-    ) -> impl Future<Output = Result<(Vec<u8>, Vec<Decoded>), Failure>> + Send {
-        std::future::ready(Err(Failure::new(FailureCode::InterruptUnsupported)))
-    }
-
-    /// Encodes the person's answers to the agent's question with choices (`question` is its
-    /// `choices.requestId`), each by its question's text, with what to show for them. A question
-    /// that no longer waits, or a decoder that cannot answer, fails with `QuestionNotOpen`.
-    fn answer(
-        &mut self,
-        _question: &str,
-        _answers: &BTreeMap<String, String>,
-    ) -> impl Future<Output = Result<(Vec<u8>, Vec<Decoded>), Failure>> + Send {
-        std::future::ready(Err(Failure::new(FailureCode::QuestionNotOpen)))
-    }
-
-    /// The bytes the decoder answered the provider with on its own while decoding output, such
-    /// as allowing a tool; the session writes them at once. Empty when there are none.
-    fn take_replies(&mut self) -> Vec<u8> {
-        Vec::new()
-    }
-
-    /// Ends the decoder once its session's process has ended, so the core forgets it and the
-    /// turn it followed. Answers the ID the core knew the decoder by, which the session's exit
-    /// report names, or `None` when the core never opened it.
-    fn close(&mut self) -> impl Future<Output = Option<String>> + Send {
-        async { None }
-    }
 }
 
 /// A list the interface shows that may differ from the core's last answer, because the CLI,
@@ -350,6 +254,45 @@ pub trait Core: Send + Sync + 'static {
     /// list once whenever the core starts or stops watching, since a change in between went
     /// unseen. A core that watches nothing never calls it.
     fn report_changes(&self, _sink: ChangeSink) {}
+
+    /// Takes the place to send the turns that start while no session writes, and what tells
+    /// which turns run. A core that sends none never calls either.
+    fn report_calls(&self, _sink: CallSink, _running: RunningTurns) {}
+
+    /// Reaches the core without a request to make, so work it holds starts again after a restart
+    /// even while no window is open.
+    fn wake(&self) {}
+
+    /// Reports what became of a delivered turn, or of a message of the owner's. False when the
+    /// core did not take the report, so it is made again once the core watches. The first poll
+    /// sends it or finds that no core takes it, so what is asked of the core next comes after it.
+    fn report_turn(&self, _report: &TurnReport) -> impl Future<Output = bool> + Send {
+        async { true }
+    }
+
+    /// Whether the core takes back a delivered turn that reached no provider. One that does not
+    /// would lose it.
+    fn takes_returns(&self) -> bool {
+        false
+    }
+
+    /// The whole of a message of the owner's the core keeps, by its number. A core that keeps none
+    /// fails with `ApplicationUnavailable` and the reason `command_unsupported`.
+    fn read_message(
+        &self,
+        _message_id: &str,
+    ) -> impl Future<Output = Result<String, Failure>> + Send {
+        async {
+            Err(Failure::new(FailureCode::ApplicationUnavailable).because("command_unsupported"))
+        }
+    }
+
+    /// Tells the core that the owner pressed Stop in the session, whether or not a turn runs. The
+    /// first poll sends it or finds that no core runs, so what is asked of the core next comes
+    /// after it.
+    fn owner_stopped(&self, _session_id: &str) -> impl Future<Output = StopHeard> + Send {
+        async { StopHeard::Saved }
+    }
 }
 
 /// The core is not connected.

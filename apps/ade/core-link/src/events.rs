@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use lervo_session_core::ports::{ConversationMode, Decoded, Launch, ListChange, RoomDelivery};
+use lervo_session_core::ports::{
+    ConversationMode, ConversationNotice, Decoded, Launch, ListChange, RoomDelivery,
+};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{
     Content, Input, MAX_CHOICES_BYTES, MAX_IMAGE_MARKS_BYTES, MAX_TOOL_DETAIL_BYTES, NoticeValue,
@@ -11,8 +13,9 @@ use lervo_session_core::transcript::{
 };
 use lervo_session_protocol::core_link::{
     ConversationMode as WireMode, CoreChangedMessage, CoreChangedMessageList, CoreLaunch,
-    DecodedContent, DecodedEvent, DecodedStatusEvent, ParametersValue,
-    RoomDelivery as WireDelivery, ToolActivityContentStatus, TranscriptPageResponseItemsItem,
+    CoreNoticesMessageNoticesItem as WireNotice, DecodedContent, DecodedEvent, DecodedStatusEvent,
+    Parameters, ParametersValue, RoomDelivery as WireDelivery, ToolActivityContentStatus,
+    TranscriptPageResponseItemsItem,
 };
 
 /// The list a `core.changed` names, and the project when it names one project's agents.
@@ -28,14 +31,41 @@ pub fn list_change(changed: CoreChangedMessage) -> ListChange {
 /// A turn the core asks the session host to give another agent of the conversation. The
 /// session that decoded it fills in itself as the source.
 pub fn delivery(delivery: WireDelivery) -> Decoded {
-    Decoded::Delivery(RoomDelivery {
+    Decoded::Delivery(room_delivery(delivery))
+}
+
+/// A turn to give an agent. It names no source session yet.
+pub fn room_delivery(delivery: WireDelivery) -> RoomDelivery {
+    RoomDelivery {
         delivery_id: delivery.delivery_id.to_string(),
         workspace_id: delivery.workspace_id.to_string(),
         agent_id: delivery.agent_id.to_string(),
         session_id: delivery.session_id.map(|session| session.to_string()),
         source_session_id: None,
         text: delivery.text.to_string(),
-    })
+    }
+}
+
+/// A line for a conversation.
+pub fn notice(notice: WireNotice) -> ConversationNotice {
+    ConversationNotice {
+        session: notice.session_id.to_string(),
+        code: notice.code.to_string(),
+        parameters: parameters(notice.parameters),
+        created_at_ms: notice.created_at_ms.0,
+    }
+}
+
+fn parameters(parameters: Parameters) -> BTreeMap<String, NoticeValue> {
+    let values = parameters.0.into_iter().map(|(name, value)| {
+        let value = match value {
+            ParametersValue::String(text) => NoticeValue::Text(text.to_string()),
+            ParametersValue::Integer(number) => NoticeValue::Integer(number),
+            ParametersValue::Boolean(flag) => NoticeValue::Flag(flag),
+        };
+        (name.to_string(), value)
+    });
+    values.collect()
 }
 
 pub fn decoded(event: DecodedEvent) -> Decoded {
@@ -97,19 +127,7 @@ fn content(content: DecodedContent) -> Content {
         },
         DecodedContent::LervoNoticeContent(item) => Content::LervoNotice {
             code: item.code.to_string(),
-            parameters: item
-                .parameters
-                .0
-                .into_iter()
-                .map(|(name, value)| {
-                    let value = match value {
-                        ParametersValue::String(text) => NoticeValue::Text(text.to_string()),
-                        ParametersValue::Integer(number) => NoticeValue::Integer(number),
-                        ParametersValue::Boolean(flag) => NoticeValue::Flag(flag),
-                    };
-                    (name.to_string(), value)
-                })
-                .collect::<BTreeMap<_, _>>(),
+            parameters: parameters(item.parameters),
         },
     }
 }

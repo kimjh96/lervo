@@ -10,6 +10,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { pruneExpiredAgentTurns } from "./instruction-capture-agent-turn.js";
+import { recordOwnerTurn } from "./instruction-capture-owner-turn.js";
 import {
   boundedUtf8Tail,
   INSTRUCTION_CAPTURE_ROOT,
@@ -25,7 +26,8 @@ export {
 } from "./instruction-capture-agent-turn.js";
 
 /**
- * The only place owner-turn text rests (ADR-0467): a private, Git-ignored, short-lived queue the
+ * Where an owner turn waits for assessment (ADR-0467), beside the bounded turns intake checks quotes
+ * against (`instruction-capture-owner-turn.ts`): a private, Git-ignored, short-lived queue the
  * terminal hook and the conversation runtime write and the knowledge resident drains. Records are
  * 0600 files in 0700 directories, expire after a day, and are deleted as soon as they are
  * assessed. Events never carry this text; they carry `promptDigest` only.
@@ -53,6 +55,10 @@ export interface QueuedInstructionCapture {
    * a session that runs as that agent, so its preceding turn is that agent's own.
    */
   addressedAgentId?: string;
+  /** The number the app gave the owner's words; none for a turn typed in a terminal. */
+  messageId?: string;
+  /** When the owner sent the numbered words, which may be well before `enqueuedAt`. */
+  saidAt?: string;
   enqueuedAt: string;
   expiresAt: string;
   attempts: number;
@@ -61,6 +67,17 @@ export interface QueuedInstructionCapture {
    * finish. It never expires, is never evicted, and is retried with backoff until it is stored.
    */
   retained?: true;
+  /**
+   * The retained turn is the owner's own, checked when it was queued. A retained record without it
+   * holds whatever an agent submitted before that check, so it waits unassessed.
+   */
+  ownerVerified?: true;
+  /** With `ownerVerified`: the app's numbers of the owner's messages the text came from. */
+  messageIds?: string[];
+  /** What the agent asked to store, held visibly if the owner's words alone state no rule. */
+  proposedRule?: { title: string; statement: string };
+  /** Why the rule is not stored, once it is settled and only waits for room to be held. */
+  waitsForRoom?: string;
   /** The earliest retry time of a retained record after a failed attempt. */
   nextAttemptAt?: string;
   /**
@@ -93,9 +110,22 @@ function validCapture(value: unknown): value is QueuedInstructionCapture {
     Number.isSafeInteger(item.attempts) &&
     (item.attempts ?? -1) >= 0 &&
     (item.retained === undefined || item.retained === true) &&
+    (item.ownerVerified === undefined || item.ownerVerified === true) &&
+    (item.saidAt === undefined || typeof item.saidAt === "string") &&
+    (item.messageIds === undefined ||
+      (Array.isArray(item.messageIds) &&
+        item.messageIds.every((id) => typeof id === "string" && /^msg_[a-f0-9]{24}$/u.test(id)))) &&
+    (item.proposedRule === undefined ||
+      (typeof item.proposedRule === "object" &&
+        item.proposedRule !== null &&
+        typeof item.proposedRule.title === "string" &&
+        typeof item.proposedRule.statement === "string")) &&
+    (item.waitsForRoom === undefined || typeof item.waitsForRoom === "string") &&
     (item.addressedAgentId === undefined ||
       (typeof item.addressedAgentId === "string" &&
         /^agt_[a-z0-9]{24}$/u.test(item.addressedAgentId))) &&
+    (item.messageId === undefined ||
+      (typeof item.messageId === "string" && /^msg_[a-f0-9]{24}$/u.test(item.messageId))) &&
     (item.nextAttemptAt === undefined ||
       (typeof item.nextAttemptAt === "string" &&
         Number.isFinite(Date.parse(item.nextAttemptAt)))) &&
@@ -111,7 +141,9 @@ function validCapture(value: unknown): value is QueuedInstructionCapture {
 }
 
 export type InstructionCaptureEnqueueResult =
-  | { status: "queued" | "already_queued"; captureId: string }
+  | { status: "queued"; captureId: string }
+  /** `waitsForRoom`: it was assessed, and only waits until there is room to hold it. */
+  | { status: "already_queued"; captureId: string; waitsForRoom?: true }
   | { status: "skipped"; reason: "empty_turn" | "turn_too_large" | "retained_queue_full" };
 
 /**
@@ -128,8 +160,20 @@ export async function enqueueInstructionCapture(input: {
   conversation?: { conversationEventId: string; agentId: string | null } | null;
   /** The agent whose own session the owner typed the turn into, if any. */
   addressedAgentId?: string | null;
+  messageId?: string;
+  /** With `messageId`: when the owner sent it; `now` is when it is queued. */
+  saidAt?: Date;
   /** Keep the record until it is settled (ADR-0561 explicit owner rules). */
   retained?: boolean;
+  /**
+   * With `retained`: the turn is a message the owner sent in the app, found among their kept turns.
+   * Without it a retained record waits unassessed and is shown as held.
+   */
+  ownerVerified?: boolean;
+  /** With `ownerVerified`: the app's numbers of the owner's messages `ownerTurn` holds. */
+  messageIds?: readonly string[];
+  /** With `retained`, the rule the agent asked to store. */
+  proposedRule?: { title: string; statement: string };
   now: Date;
 }): Promise<InstructionCaptureEnqueueResult> {
   if (input.ownerTurn.trim() === "") return { status: "skipped", reason: "empty_turn" };
@@ -139,6 +183,15 @@ export async function enqueueInstructionCapture(input: {
     input.precedingAgentTurn === null || input.precedingAgentTurn.trim() === ""
       ? null
       : boundedUtf8Tail(input.precedingAgentTurn, MAXIMUM_CAPTURED_AGENT_TURN_BYTES);
+  // Words the app numbered are the owner's own; an agent that records a rule quotes them.
+  if (input.messageId !== undefined && input.retained !== true)
+    await recordOwnerTurn(input.repositoryRoot, {
+      turn: input.ownerTurn,
+      precedingAgentTurn,
+      messageId: input.messageId,
+      ...(input.saidAt === undefined ? {} : { saidAt: input.saidAt }),
+      now: input.now,
+    });
   const promptDigest = sha256(input.ownerTurn);
   const conversation = input.conversation ?? null;
   const captureId = stableId("kcap", {
@@ -146,13 +199,22 @@ export async function enqueueInstructionCapture(input: {
     promptDigest,
     precedingDigest: precedingAgentTurn === null ? null : sha256(precedingAgentTurn),
     conversationEventId: conversation?.conversationEventId ?? null,
+    // A submitted rule is its own record: the same words, captured and assessed as an ordinary turn,
+    // never stand for it.
+    ...(input.retained === true ? { submitted: input.proposedRule ?? null } : {}),
     // The same words typed in the owner's terminal and in an agent's session are two turns.
     ...(input.addressedAgentId == null ? {} : { addressedAgentId: input.addressedAgentId }),
+    ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
   });
   const name = `${captureId}.json`;
   const directory = resolve(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT);
-  if (validCapture(await readPrivate(resolve(directory, name))))
-    return { status: "already_queued", captureId };
+  const same = await readPrivate(resolve(directory, name));
+  if (validCapture(same))
+    return {
+      status: "already_queued",
+      captureId,
+      ...(same.waitsForRoom === undefined ? {} : { waitsForRoom: true }),
+    };
   const all = await listQueuedInstructionCaptures(input.repositoryRoot);
   if (
     input.retained === true &&
@@ -176,10 +238,25 @@ export async function enqueueInstructionCapture(input: {
     promptDigest,
     conversation,
     ...(input.addressedAgentId == null ? {} : { addressedAgentId: input.addressedAgentId }),
+    ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+    ...(input.messageId === undefined || input.saidAt === undefined
+      ? {}
+      : { saidAt: input.saidAt.toISOString() }),
     enqueuedAt: input.now.toISOString(),
     expiresAt: new Date(input.now.getTime() + CAPTURE_RETENTION_MILLISECONDS).toISOString(),
     attempts: 0,
     ...(input.retained === true ? { retained: true as const } : {}),
+    ...(input.retained === true && input.ownerVerified === true
+      ? {
+          ownerVerified: true as const,
+          ...(input.messageIds === undefined || input.messageIds.length === 0
+            ? {}
+            : { messageIds: [...input.messageIds] }),
+        }
+      : {}),
+    ...(input.retained === true && input.proposedRule !== undefined
+      ? { proposedRule: input.proposedRule }
+      : {}),
   };
   await writePrivate(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name, record);
   return { status: "queued", captureId };

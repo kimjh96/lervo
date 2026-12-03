@@ -1,0 +1,12 @@
+{
+  "kind": "core.turns",
+  "deliveries": [
+    {
+      "deliveryId": "wrk_0000000000000000000000a1_3",
+      "workspaceId": "wsp_room",
+      "agentId": "agt_juno",
+      "sessionId": null,
+      "text": "The work you waited for has ended."
+    }
+  ]
+}

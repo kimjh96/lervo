@@ -1,0 +1,5 @@
+{
+  "kind": "message.read",
+  "requestId": "req_7",
+  "messageId": "pli_0123456789abcdef01234567"
+}

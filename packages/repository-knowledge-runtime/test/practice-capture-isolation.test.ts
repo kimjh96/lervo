@@ -36,6 +36,7 @@ describe("single capture call with isolated practice failure", () => {
       source: "terminal_prompt",
       provider: "claude",
       ownerTurn: "앞으로 사용자가 쓴 내용은 보존해.",
+      messageId: `msg_${"e".repeat(24)}`,
       precedingAgentTurn: "Implemented it.",
       now,
     });

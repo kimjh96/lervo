@@ -3,9 +3,16 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan, inspectEventWriterCoordinate } from "@lervo/project";
+import {
+  applyEventWriterActivationPlan,
+  applyInitPlan,
+  createInitPlan,
+  inspectEventWriterCoordinate,
+  planEventWriterActivation,
+} from "@lervo/project";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { collectEventReaderActivationEvidence } from "../src/event-reader-inventory.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
 
 /** Keeps upgrade applies off the developer host's real background-resident admission. */
@@ -67,7 +74,7 @@ async function repository(): Promise<string> {
 }
 
 describe("lervo upgrade event writer and host service stages", () => {
-  it("activates schema 21 with a backup and installs the host resident service in one apply", async () => {
+  it("activates schema 22 with a backup and installs the host resident service in one apply", async () => {
     const root = await repository();
     ports.inspect.mockResolvedValue(hostService);
     ports.apply.mockResolvedValue({ change: "installed", configCreated: true });
@@ -86,7 +93,7 @@ describe("lervo upgrade event writer and host service stages", () => {
       disposition: "deferred",
       reason: "terminal_integration_must_apply_first",
       currentSchemaVersion: 1,
-      targetSchemaVersion: 21,
+      targetSchemaVersion: 22,
     });
     expect(plan.stages.hostService).toMatchObject({ disposition: "safe_apply" });
     expect(plan.applicableStages).toEqual(
@@ -101,10 +108,36 @@ describe("lervo upgrade event writer and host service stages", () => {
     const receipt = JSON.parse(output.join("")) as { appliedStages: string[] };
     expect(receipt.appliedStages).toEqual(expect.arrayContaining(["event_writer", "host_service"]));
     expect((await inspectEventWriterCoordinate(root)).coordinate.selectedEventSchemaVersion).toBe(
-      21,
+      22,
     );
-    await stat(resolve(root, ".lervo/data/event-writer-backups/schema-21/backup.json"));
+    await stat(resolve(root, ".lervo/data/event-writer-backups/schema-22/backup.json"));
     expect(ports.apply.mock.calls.map((call) => call[0])).toEqual([hostService]);
+  }, 30_000);
+
+  it("finishes an activation that was cut off, without any other command", async () => {
+    const root = await repository();
+    ports.inspect.mockResolvedValue(hostService);
+    ports.apply.mockResolvedValue({ change: "installed", configCreated: true });
+    const evidence = await collectEventReaderActivationEvidence({ repositoryRoot: root });
+    const plan = await planEventWriterActivation({
+      repositoryRoot: root,
+      evidence,
+      targetEventSchemaVersion: 22,
+    });
+    await expect(
+      applyEventWriterActivationPlan({
+        plan,
+        approval: plan.planId,
+        currentEvidence: evidence,
+        failureInjector: () => "interrupt",
+      }),
+    ).rejects.toMatchObject({ code: "event_writer_recovery_required" });
+    const output: string[] = [];
+    const errors: string[] = [];
+    await runCli(["upgrade", "--apply", "--json"], io(root, output, errors), isolatedAdmission);
+    expect((await inspectEventWriterCoordinate(root)).coordinate.selectedEventSchemaVersion).toBe(
+      22,
+    );
   }, 30_000);
 
   it("reports a host service blocker without blocking the event writer", async () => {

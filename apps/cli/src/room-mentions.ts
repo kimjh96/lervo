@@ -35,39 +35,3 @@ export function mentionedAgents(
   }
   return found.sort((a, b) => a.at - b.at).map((item) => item.agentId);
 }
-
-/**
- * Who an agent's finished turn reaches: the agents it mentioned, and the agents waiting for its
- * answer. Naming an agent that asked is the answer to it, never a new question back. The turn
- * that asks no one answers everyone still waiting. A turn that asks another agent first keeps
- * the other answers owed, and tells each waiting agent once: it reaches them as progress, so no
- * agent waits without a word while the turn that asks no one is still to come. `settled` names
- * the answers the turn gave, and `told` the waiting agents it told for the first time; `heard`
- * names those an earlier turn already told. A turn that `progress` started is the agent's word on
- * what a waiting teammate told it, never its answer: it settles only the answers it names.
- */
-export function turnTargets(
-  mentioned: readonly string[],
-  owed: ReadonlySet<string>,
-  heard: ReadonlySet<string> = new Set(),
-  progress = false,
-): {
-  targets: { agentId: string; reason: "mention" | "answer" | "progress" }[];
-  settled: string[];
-  told: string[];
-} {
-  const answered = mentioned.filter((id) => owed.has(id));
-  const asked = mentioned.filter((id) => !owed.has(id));
-  const waiting = [...owed].filter((id) => !answered.includes(id));
-  const settled = asked.length > 0 || progress ? answered : [...answered, ...waiting];
-  const told = asked.length > 0 ? waiting.filter((id) => !heard.has(id)) : [];
-  return {
-    targets: [
-      ...asked.map((agentId) => ({ agentId, reason: "mention" as const })),
-      ...settled.map((agentId) => ({ agentId, reason: "answer" as const })),
-      ...told.map((agentId) => ({ agentId, reason: "progress" as const })),
-    ],
-    settled,
-    told,
-  };
-}

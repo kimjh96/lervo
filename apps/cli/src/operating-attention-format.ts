@@ -33,6 +33,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.captureSource} · ${item.title} · ${item.targetPath}`,
   captured_decision: (item) =>
     `${item.captureSource} · ${item.title} · captured ${item.capturedAt}`,
+  terminal_texts_unread: (item) => `${item.count} read for no rule · since ${item.since}`,
+  owner_words_dropped: (item) => `${item.count} given up for rules · since ${item.since}`,
   instruction_capture_blocked: (item) =>
     `${item.reasonCode} · queued ${item.queuedCount} · since ${item.since}`,
   held_effect: (item) =>
@@ -42,22 +44,6 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reasonCode} · ${item.count} unfinished · since ${item.since}`,
   git_index_lock_stale: (item) =>
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
-  commitment_gate_unchecked: (item) =>
-    `${item.reason} · ${item.count} unchecked turn end${item.count === 1 ? "" : "s"} · latest ${item.since}`,
-  room_exchange_held: (item) =>
-    `${item.workspaceId} · ${item.waiting} waiting${item.stopped === null ? "" : ` · ${item.stopped} stopped`} · since ${item.since}`,
-  commitment_wake_unrecorded: (item) =>
-    `${item.reason} · ${item.commitmentIds.length} holder${item.commitmentIds.length === 1 ? "" : "s"} not woken · since ${item.since} · latest ${item.lastAt}`,
-  commitment_delivery_failed: (item) =>
-    `${item.source} · ${item.commitmentIds.length} wake${item.commitmentIds.length === 1 ? "" : "s"} not delivered · since ${item.since} · latest ${item.lastAt}`,
-  room_routing_unreadable: (item) =>
-    `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
-  room_sends_held: (item) =>
-    `${item.reason} · ${item.waiting} waiting${item.fromWorkspaceId === null ? "" : ` · from ${item.fromWorkspaceId}`}${item.workspaceId === null ? "" : ` · to ${item.workspaceId}`}${item.agentId === null ? "" : ` · ${item.agentId}`}${item.holds === null ? "" : ` · hold ${item.holds}`} · since ${item.since}`,
-  room_sends_unreadable: (item) =>
-    `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
-  room_send_undeliverable: (item) =>
-    `${item.waiting} kept · to ${item.workspaceId} · from ${item.agentId} · since ${item.since}`,
   agent_memory_unattributed: (item) =>
     `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
   workspace_worktree_foreign: (item) =>
@@ -71,11 +57,15 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   knowledge_publication: (item) =>
     `${item.failureCode}${item.detail === null ? "" : ` · ${item.detail}`} · occurrences ${item.occurrences}${item.pullRequestUrl === null ? "" : ` · ${item.pullRequestUrl}`}`,
   conversations_cleaned: (item) =>
-    `${item.count} removed · ${item.bytesFreed} bytes freed · since ${item.since} · ${item.titles.join(", ")}`,
+    `${item.count} closed · since ${item.since} · ${item.titles.join(", ")}`,
   conversations_unrecoverable: (item) =>
-    `${item.path} · kept · ${item.reason} · ${item.bytes} bytes · since ${item.since}`,
-  conversation_cleanup_degraded: (item) =>
-    `${item.cause}${item.detail === null ? "" : ` · ${item.detail}`} · since ${item.since}`,
+    `${item.path} · ${item.closed ? "left" : "open"} · ${item.reason} · since ${item.since}`,
+  conversation_cleanup_degraded: (item) => `${item.cause} · since ${item.since}`,
+  work_for_owner: (item) =>
+    `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
+  work_records_unmoved: (item) =>
+    `${item.code}${item.waiting === null ? "" : ` · ${item.waiting} waiting`} · since ${item.since}`,
+  work_records_unavailable: (item) => `${item.path} · ${item.reason} ${item.code}`,
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };
