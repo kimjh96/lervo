@@ -237,8 +237,8 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 - [ ] Lervo's hook v2 runs the repository's `.lervo/hooks/pre-push` where `lervo.repositoryHooks` is set, and lervo's pre-push check passes its tests (Sena). Done when the pull request merges, the next batched CLI release carries hook v2 to the host, `lervo.repositoryHooks` is set there, and the interim AGENTS.md clause is gone.
 - [ ] The provider hook denies `git push --no-verify` from an agent's session and records it (Noel).
-- [ ] Lervo's effects build on `origin/main`, and new worktrees stop replaying local Lervo commits (Juno).
-- [ ] Branch protection on `main` requires the CI verification check on an up-to-date branch, release preparation refreshes the candidate only when its inputs change, and the release pull request reuses quality by content (Sena). Done when one release cycle shows no main push and no candidate refresh running the full suite for a tree that already passed.
+- [ ] Lervo keeps local `main` at `origin/main` plus its unpublished commits, new worktrees start from `origin/main`, and the owner's checkout is reset once (Juno).
+- [ ] Branch protection on `main` requires the CI verification check on an up-to-date branch, admins included, release preparation refreshes the candidate only when its inputs change, and the release pull request reuses quality by content (Sena). Done when one release cycle shows no main push and no candidate refresh running the full suite for a tree that already passed.
 
 ## Related contracts
 

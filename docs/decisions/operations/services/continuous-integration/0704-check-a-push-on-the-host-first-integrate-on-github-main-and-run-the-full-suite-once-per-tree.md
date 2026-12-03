@@ -75,8 +75,8 @@ Local `main` as the integration point was rejected: CI, release preparation, and
 
 ### 3. The full suite once per tree
 
-- **Merge only an up-to-date, verified branch.** Branch protection on `main` requires the `CI verification (lervo-ci-v1)` check and a branch that is up to date with `main`. A pull request's run tests its head merged onto the current `main` (`ci-current-merge.mjs`). Once the head contains `main`, that merge's tree is the head's tree, and it is also the tree the merge commit leaves on `main`. The main push then reuses the build, tests, and distribution checks by tree, as the release merge already does. A `main` that another merge moved can no longer bring broken tests in, as `3f30f854` did to #996 and #997. When `main` moves first, the pull request is updated and runs again. That run replaces today's full main push instead of adding one.
-- **No merge queue.** GitHub offers merge queues only to organization-owned repositories, and `kimjh96/lervo` belongs to a personal account. Moving it to an organization is the owner's choice, and this decision does not need it.
+- **Merge only an up-to-date, verified branch.** Branch protection on `main` requires the `CI verification (lervo-ci-v1)` check and a branch that is up to date with `main`, with `enforce_admins: true`. Everyone here acts as the repository admin, so an admin exception would let a failing pull request merge. A pull request's run tests its head merged onto the current `main` (`ci-current-merge.mjs`). Once the head contains `main`, that merge's tree is the head's tree, and it is also the tree the merge commit leaves on `main`. The main push then reuses the build, tests, and distribution checks by tree, as the release merge already does. A `main` that another merge moved can no longer bring broken tests in, as `3f30f854` did to #996 and #997. When `main` moves first, the pull request is updated and runs again. That run replaces today's full main push instead of adding one.
+- **No merge queue.** GitHub offers merge queues only to organization-owned repositories, and `kimjh96/lervo` belongs to a personal account.
 - **Every automated merge path is checked first.** Before the protection is turned on, step 4 confirms that the release pull request's dispatched status, the knowledge publication pull request's merge, and the release tag workflow each satisfy it. The change and its undo, deleting the protection with `gh api -X DELETE repos/kimjh96/lervo/branches/main/protection`, are reported after the fact.
 - **Prepare the release candidate again only when its inputs change.** Release preparation refreshes the candidate when the pending intent set or the source it was prepared from changes in a way the candidate does not already hold. A main push that changes neither costs no new candidate.
 - **Reuse the fast job on the release pull request.** When the candidate differs from a verified tree only in release metadata, the CLI version, and `.changes/`, it reuses quality by the tests digest (ADR-0565). It still runs the build, manifest, SBOM, release-metadata tests, and distribution checks.
@@ -101,12 +101,12 @@ Each agent watches its own pull request's checks in the background and ends its 
 
 - `apps/cli/test/knowledge-git-hooks.test.ts`, under real `git commit` and `git push`: the repository hook decides when the gate allows, is missing, or fails. It never runs when the gate holds, or without `lervo.repositoryHooks`. A non-executable one refuses with its path, and the pre-push hook receives Git's arguments and pushed refs.
 - `scripts/quality/test/pre-push-plan.test.mjs`: deletions are left out, an unreadable line is refused, each scope rule holds, and the ledger keeps the newest 200 runs.
-- `scripts/quality/test/run-prettier-base.test.mjs`: against a base, Prettier checks only changed files and a path the frozen list released, and every file when the format changed.
+- `scripts/quality/test/run-prettier-base.test.mjs`: the `--base` scope rules.
 - `scripts/quality/test/pre-push-check.test.mjs`, as Git runs it: a tag push passes, and the check refuses missing dependencies, a dirty worktree, and a branch other than the checked-out one. The record keeps the refusal's code and count, not the paths.
 
 ## Rollout
 
 1. This ADR, reviewed by Bora and accepted by the product owner, together with the hook and the check (Sena). After the release that carries hook v2, Sena sets `lervo.repositoryHooks` on the owner's Mac and removes the interim AGENTS.md clause.
 2. The provider hook denies `git push --no-verify` from an agent's session and records `git_push_verify_skipped` (Noel).
-3. One integration main: effects build on `origin/main`, and new worktrees stop replaying local commits (Juno, who wrote the local-base migration).
-4. Branch protection on `main`, candidate refresh only on changed inputs, and quality reuse on the release pull request (Sena).
+3. One integration main: Lervo keeps local `main` at `origin/main` plus its unpublished commits, new worktrees start from `origin/main`, and the owner's checkout is reset once (Juno, who wrote the local-base migration).
+4. Branch protection on `main` with `enforce_admins`, candidate refresh only on changed inputs, and quality reuse on the release pull request (Sena).
