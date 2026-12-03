@@ -22,6 +22,7 @@ import {
   type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
+import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 
 const RULE_FILE = /^rule_[a-f0-9]{24}\.md$/u;
@@ -133,6 +134,9 @@ export async function listKnowledgeRules(
     .filter((item) => item.kind === "owner_rule")
     .sort((left, right) => (left.itemId < right.itemId ? -1 : 1));
   for (const item of items) {
+    // A retired or superseded rule is out of force; its text stays in store history.
+    const profile = await readKnowledgeRuleProfile(storage, ledger, item.itemId).catch(() => null);
+    if (profile?.state === "retired" || profile?.state === "superseded") continue;
     const title = await readKnowledgeContent(storage, item.contentHash).then(
       (bytes) => knowledgeRuleTitle(new TextDecoder().decode(bytes)),
       () => null,

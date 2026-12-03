@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  sha256,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import { findOwnerTurns } from "@lervo/repository-knowledge-runtime";
@@ -34,25 +35,34 @@ function retirement(title: string): GroundedDurableInstruction {
   };
 }
 
-/** Throws unless the owner's own words, or the owner at a terminal, retire this rule. */
+/**
+ * Throws unless the owner's own words, or the owner at a terminal, retire this rule. Returns the
+ * sha256 digest of each owner message that does, as a store change names its evidence; none for
+ * a person's yes at a terminal. `ruleText` is the rule as the store holds it; without it the rule
+ * file is read.
+ */
 export async function confirmOwnerRetires(input: {
   repositoryRoot: string;
   ruleId: string;
+  ruleText?: string | null;
   ownerWords: readonly string[];
   provider: "codex" | "claude" | undefined;
   now: Date;
   confirm: TerminalConfirmation;
   crossCheck: CrossCheckDurableInstruction | undefined;
-}): Promise<void> {
+}): Promise<string[]> {
   const path = `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${input.ruleId}.md`;
-  const text = await readFile(resolve(input.repositoryRoot, path), "utf8").catch(() => null);
+  const text =
+    input.ruleText !== undefined
+      ? input.ruleText
+      : await readFile(resolve(input.repositoryRoot, path), "utf8").catch(() => null);
   // A missing rule is reported by the retirement itself.
-  if (text === null) return;
+  if (text === null) return [];
   if (input.ownerWords.length === 0) {
     const answer = await input.confirm(
       `Retire owner rule ${input.ruleId} as your own decision? Type yes to confirm: `,
     );
-    if (answer === true) return;
+    if (answer === true) return [];
     if (answer === false) throw new Error("The retirement was not confirmed. Nothing changed.");
     throw new CommandFailure(
       "owner_words_missing",
@@ -91,4 +101,5 @@ export async function confirmOwnerRetires(input: {
       "cross_check_disagreed",
       "The independent check did not agree that the owner's words retire this rule, so it stays in force. Nothing changed.",
     );
+  return turns.map((turn) => sha256(turn.turn));
 }

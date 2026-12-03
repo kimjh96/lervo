@@ -22,6 +22,7 @@ import {
 import { parseOwnerWords, resolveOwnerRuleSource } from "./durable-instruction-owner-words.js";
 import { retireDurableInstruction } from "./durable-instruction-retire.js";
 import { confirmOwnerRetires } from "./durable-instruction-retire-owner.js";
+import { retireStoredInstruction, storeHoldingRules } from "./durable-instruction-retire-store.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { terminalConfirmation } from "./terminal-confirmation.js";
 import type { CliIo, CliServices } from "./types.js";
@@ -208,56 +209,85 @@ export async function runKnowledgeDurableInstruction(
     );
     return 0;
   }
-  if (subcommand === "retire") {
-    const parsed = parseArgs({
-      args: args.slice(1),
-      strict: true,
-      allowPositionals: true,
-      options: {
-        root: { type: "string" },
-        json: { type: "boolean" },
-        provider: { type: "string" },
-        "owner-words": { type: "string", multiple: true },
-      },
-    });
-    if (parsed.positionals.length !== 1)
-      throw new Error("Instruction retire requires one rule ID.");
-    const { provider } = parsed.values;
-    if (provider !== undefined && provider !== "codex" && provider !== "claude")
-      throw new Error("Instruction retire accepts --provider codex or --provider claude.");
-    const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
-      .evidenceRoot;
-    const ruleId = parsed.positionals[0]!;
-    try {
-      await confirmOwnerRetires({
-        repositoryRoot,
-        ruleId,
-        ownerWords: parseOwnerWords(parsed.values["owner-words"]),
-        provider,
-        now: new Date(),
-        confirm: terminalConfirmation,
-        crossCheck: services?.crossCheckDurableInstruction,
-      });
-    } catch (error) {
-      // A refusal names its reason, so the agent can tell the owner why the rule stays.
-      if (!(error instanceof CommandFailure)) throw error;
-      writeCommandError(io, error, { json: parsed.values.json === true });
-      return 1;
-    }
-    const result = await retireDurableInstruction({ repositoryRoot, ruleId });
-    // The source of a retired rule is kept no longer; Git history keeps the rule itself.
-    await forgetRuleSource(repositoryRoot, ruleId);
-    io.stdout(
-      parsed.values.json
-        ? `${JSON.stringify(result, null, 2)}\n`
-        : `Retired owner rule ${result.ruleId}.\npath: ${result.path}\n${result.commit === "committed" ? `commit: ${result.commitHash}\n` : result.commit === "unknown" ? "commit: unknown (another commit landed at the same moment, or no commit had carried the rule)\n" : ""}`,
-    );
-    return 0;
-  }
+  if (subcommand === "retire") return retire(args.slice(1), io, services);
   if (subcommand === "withdraw") return withdraw(args.slice(1), io);
   throw new Error(
     "The instruction command supports intake, status, retire, withdraw, capture, and bridge.",
   );
+}
+
+/** `retire <rule-id>`: takes an owner rule out of force on the owner's words. */
+async function retire(
+  args: string[],
+  io: CliIo,
+  services: Pick<CliServices, "crossCheckDurableInstruction"> | undefined,
+): Promise<number> {
+  const parsed = parseArgs({
+    args,
+    strict: true,
+    allowPositionals: true,
+    options: {
+      root: { type: "string" },
+      json: { type: "boolean" },
+      provider: { type: "string" },
+      "owner-words": { type: "string", multiple: true },
+    },
+  });
+  if (parsed.positionals.length !== 1) throw new Error("Instruction retire requires one rule ID.");
+  const { provider } = parsed.values;
+  if (provider !== undefined && provider !== "codex" && provider !== "claude")
+    throw new Error("Instruction retire accepts --provider codex or --provider claude.");
+  const roots = await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? "."));
+  const repositoryRoot = roots.evidenceRoot;
+  const ruleId = parsed.positionals[0]!;
+  // Once the store holds the owner rules, a rule is retired there, not as a file.
+  const store = await storeHoldingRules(repositoryRoot, roots.executionRoot, ruleId);
+  let evidence: string[];
+  try {
+    if (store !== null && store.text === null)
+      throw new CommandFailure(
+        "rule_not_in_force",
+        `No owner rule ${ruleId} is in force in the knowledge store. Nothing changed.`,
+      );
+    evidence = await confirmOwnerRetires({
+      repositoryRoot,
+      ruleId,
+      ...(store === null ? {} : { ruleText: store.text }),
+      ownerWords: parseOwnerWords(parsed.values["owner-words"]),
+      provider,
+      now: new Date(),
+      confirm: terminalConfirmation,
+      crossCheck: services?.crossCheckDurableInstruction,
+    });
+  } catch (error) {
+    await store?.storage.close();
+    // A refusal names its reason, so the agent can tell the owner why the rule stays.
+    if (!(error instanceof CommandFailure)) throw error;
+    writeCommandError(io, error, { json: parsed.values.json === true });
+    return 1;
+  }
+  if (store !== null) {
+    try {
+      const retired = await retireStoredInstruction(store.storage, ruleId, evidence);
+      io.stdout(
+        parsed.values.json
+          ? `${JSON.stringify(retired, null, 2)}\n`
+          : `Retired owner rule ${ruleId} (Lervo knowledge v${retired.version}). lervo knowledge rules restore ${ruleId} brings it back.\n`,
+      );
+      return 0;
+    } finally {
+      await store.storage.close();
+    }
+  }
+  const result = await retireDurableInstruction({ repositoryRoot, ruleId });
+  // The source of a retired rule is kept no longer; Git history keeps the rule itself.
+  await forgetRuleSource(repositoryRoot, ruleId);
+  io.stdout(
+    parsed.values.json
+      ? `${JSON.stringify(result, null, 2)}\n`
+      : `Retired owner rule ${result.ruleId}.\npath: ${result.path}\n${result.commit === "committed" ? `commit: ${result.commitHash}\n` : result.commit === "unknown" ? "commit: unknown (another commit landed at the same moment, or no commit had carried the rule)\n" : ""}`,
+  );
+  return 0;
 }
 
 /**
