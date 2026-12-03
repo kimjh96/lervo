@@ -14,7 +14,7 @@ import {
 
 import {
   branchBindingRefusal,
-  localBranches,
+  branchesInUse,
   withBranchBinding,
 } from "./workstream-branch-binding-bound.js";
 import { conversationBindsWorkstream, ConversationScope } from "./workstream-conversation-scope.js";
@@ -100,7 +100,7 @@ class CheckoutFacts {
   }
 
   readonly branches = (): Promise<Set<string> | null> =>
-    (this.branchesAnswer ??= localBranches(this.root));
+    (this.branchesAnswer ??= this.defaultBranch().then((name) => branchesInUse(this.root, name)));
 }
 
 /** A selection and the binding writes it needs, decided before anything is written. */
