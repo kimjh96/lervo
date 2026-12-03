@@ -26,6 +26,8 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_same_worker: "This agent already has the work.",
   work_parent_not_yours:
     "New work goes only under a record you work on, or one under it. Leave out --parent to give it as work of its own.",
+  work_open_elsewhere:
+    "The same work is already open under another parent, so nothing was changed. Drop that record with `lervo work drop` and assign again.",
   work_own_review: "Nobody reviews its own work. Assign the review to another agent.",
   work_stopped: "The owner stopped this work, so nobody else can take it over.",
   work_stopped_gone:

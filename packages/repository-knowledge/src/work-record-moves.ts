@@ -57,6 +57,10 @@ export function assignWork(
 ): WorkMove {
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", null);
   if (partyGone(ledger, input.to)) return refuseWork("work_worker_gone", null);
+  // Work goes under a record only as a step of the caller's own work there, never because the
+  // caller's turn is for that record; otherwise it is a record of its own.
+  const parent = parentOfNewWork(ledger, input);
+  if (parent !== null && refused(parent)) return parent;
   const same = [...ledger.records.values()].find(
     (item) =>
       item.state === "open" &&
@@ -65,11 +69,12 @@ export function assignWork(
       item.title === input.title &&
       item.doneWhen === input.doneWhen,
   );
-  if (same !== undefined) return { ok: true, itemId: same.itemId, events: [] };
-  // Work goes under a record only as a step of the caller's own work there, never because the
-  // caller's turn is for that record; otherwise it is a record of its own.
-  const parent = parentOfNewWork(ledger, input);
-  if (parent !== null && refused(parent)) return parent;
+  // The same request again is the record already open. Under another parent it is not: a retry
+  // that names the parent must not pass on a record that still has the old one.
+  if (same !== undefined)
+    return same.parentId === (parent?.itemId ?? null)
+      ? { ok: true, itemId: same.itemId, events: [] }
+      : refuseWork("work_open_elsewhere", same.itemId, [same.itemId]);
   // Under work someone dropped, nothing goes on. Work an agent gives out after finishing its own
   // still goes under that record, so nobody above it is given work; its result, shown with no
   // open record, comes back to the agent by itself.

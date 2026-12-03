@@ -32,6 +32,7 @@ export type WorkRefusalCode =
   | "work_worker_gone"
   | "work_same_worker"
   | "work_parent_not_yours"
+  | "work_open_elsewhere"
   | "work_own_review"
   | "work_stopped"
   | "work_stopped_gone"

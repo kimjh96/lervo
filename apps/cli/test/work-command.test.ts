@@ -250,6 +250,8 @@ describe("lervo work (ADR-0700)", () => {
       "Write the parser",
       "--done-when",
       "Its tests pass",
+      "--parent",
+      ROOT,
     );
     expect(again).toMatchObject({ code: 0, changed: false, record: { itemId: record.itemId } });
     const nearly = await at.run(
@@ -261,6 +263,8 @@ describe("lervo work (ADR-0700)", () => {
       "Write the parser.",
       "--done-when",
       "Its tests pass",
+      "--parent",
+      ROOT,
     );
     expect(nearly.record?.itemId).not.toBe(record.itemId);
   });

@@ -92,6 +92,37 @@ describe("where new work goes (ADR-0700)", () => {
     expect(room.record(sibling).parentId).toBe(work);
   });
 
+  it("refuses a retry that names a parent while the same work is open without one", () => {
+    const { room, work } = haruWorks();
+    const request = { by: haru, to: juno, title: "a step", doneWhen: "done", after: [], now: at };
+    const alone = room.assignExact({ ...request, parentId: null });
+    expect(alone.ok).toBe(true);
+    const earlier = alone.ok ? alone.itemId : "";
+    // The retry with --parent says which record is in the way instead of passing on it.
+    expect(room.assignExact({ ...request, parentId: work })).toMatchObject({
+      ok: false,
+      code: "work_open_elsewhere",
+      itemId: earlier,
+      involves: [earlier],
+    });
+    expect(room.record(earlier).parentId).toBeNull();
+    // A parent the caller does not work on is refused before the same work is looked for.
+    expect(room.assignExact({ ...request, by: haru, parentId: room.owner(orin) })).toMatchObject({
+      code: "work_parent_not_yours",
+    });
+    // The same request with the same parent is still the record already open.
+    expect(room.assignExact({ ...request, parentId: null })).toMatchObject({
+      ok: true,
+      itemId: earlier,
+      events: [],
+    });
+    // Dropped and given again, it goes under the record, which then waits for it.
+    expect(room.drop(haru, earlier)).toMatchObject({ ok: true });
+    const step = room.assignExact({ ...request, parentId: work });
+    expect(step.ok && room.record(step.itemId).parentId).toBe(work);
+    expect(room.done(haru, work)).toMatchObject({ code: "work_waits" });
+  });
+
   it("goes under the caller's record that --after names, and stands alone otherwise", () => {
     const { room, work } = haruWorks();
     const first = room.given(haru, juno, work, "first");
