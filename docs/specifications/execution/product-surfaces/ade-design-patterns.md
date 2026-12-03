@@ -123,7 +123,7 @@ The sidebar footer holds the notices about Lervo itself: the session host, the H
 
 #### Sidebar scroll edges
 
-The sidebar's list fades its rows over 24 px at an edge that hides rows: the top edge only while rows are hidden above, and the bottom edge, at the footer's border, only while more are below. A list that fits shows no fade. The fade is a mask, so it is the same on the sidebar's glass in both themes and adds no surface (owner-chosen mockup B, 2026-12-01). It comes and goes over `change` ([ADE motion](ade-motion.md), "Scroll edges").
+The sidebar's list fades its rows over `size.scrollEdge` (24 px), the one length every scrolling list takes, at an edge that hides rows: the top edge only while rows are hidden above, and the bottom edge, at the footer's border, only while more are below. A list that fits shows no fade. The fade is a mask, so it is the same on the sidebar's glass in both themes and adds no surface (owner-chosen mockup B, 2026-12-01). It comes and goes over `change` ([ADE motion](ade-motion.md), "Scroll edges").
 
 ### An agent's Markdown
 

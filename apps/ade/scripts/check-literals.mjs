@@ -13,6 +13,13 @@ const PERCENT = /(?<![\w.-])(\d*\.?\d+)%/gu;
 const NUMERIC =
   /^(?:font-size|line-height|font-weight|letter-spacing|opacity|z-index|border-radius)$/u;
 const MASK = /^(?:mask|mask-image|-webkit-mask|-webkit-mask-image)$/u;
+// Every scrolling list fades its edge over one length (ADE design system, "Space and layout"): the
+// fade length is the scroll edge token, and each edge takes the fade length or none.
+const SCROLL_EDGE = new Map([
+  ["--scroll-edge", /^var\(--size-scroll-edge\)$/u],
+  ["--scroll-edge-top", /^(?:var\(--scroll-edge\)|0(?:px)?)$/u],
+  ["--scroll-edge-bottom", /^(?:var\(--scroll-edge\)|0(?:px)?)$/u],
+]);
 
 /** The violations in one stylesheet's text; `breakpoints` are the media query lengths allowed. */
 export function stylesheetViolations(css, file, breakpoints) {
@@ -27,6 +34,10 @@ export function stylesheetViolations(css, file, breakpoints) {
     inKeyframes.add(keyframes[1]);
   for (const match of source.matchAll(/(?:^|[;{\s])(-?-?[a-z-]+)\s*:\s*([^;{}]+)/gmu)) {
     const [, property, value] = match;
+    if (SCROLL_EDGE.has(property) && !SCROLL_EDGE.get(property).test(value.trim()))
+      violations.push(
+        `${file}: ${property} is ${value.trim()}; every scroll edge fades over size.scrollEdge`,
+      );
     if (property.startsWith("--")) continue;
     const plain = value.replaceAll(/var\([^)]*\)/gu, "").trim();
     const keyframed = [...inKeyframes].some((body) => body.includes(match[0].trim()));

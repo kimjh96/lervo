@@ -15,7 +15,9 @@
 }
 
 .edges {
-  --scroll-edge: var(--space-24);
+  /* One fade length for every scrolling list, the sidebar's and every menu's (ADE design system,
+     "Space and layout"). */
+  --scroll-edge: var(--size-scroll-edge);
 
   mask-image: linear-gradient(
     to bottom,
