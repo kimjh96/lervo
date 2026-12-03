@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_feee4af377451f054f35392e"
-"package": "@lervo/cli"
-"impact": "major"
-"summary": "Only a changed work record calls an agent, not a name in a message. `lervo workspace send` is removed: use `lervo work assign`. `lervo workspace start --started-by` needs `--done-when`. The core upgrades every repository when it starts."

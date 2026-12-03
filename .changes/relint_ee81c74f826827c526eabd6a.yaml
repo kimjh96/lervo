@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ee81c74f826827c526eabd6a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Under store authority, offer Lervo's own layout moves, instruction bootstraps, and bridge updates as document proposals that land when applied."

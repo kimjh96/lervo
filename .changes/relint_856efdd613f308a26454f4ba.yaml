@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_856efdd613f308a26454f4ba"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rooms: each message an agent receives from a teammate says when it was sent, and that a newer message from the same sender holds where they conflict."

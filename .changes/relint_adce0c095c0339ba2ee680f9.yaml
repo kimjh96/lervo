@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_adce0c095c0339ba2ee680f9"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Record which @Name mentions of an agent's turn a work record backs, and tell the ADE with a silent work_mentions line; the room asks agents to name whom they hand work to."

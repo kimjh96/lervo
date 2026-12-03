@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_088016a08dce41415fb48f22"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo knowledge rules show says who said each sentence of a rule: the owner's app message, the reply the owner answered, or an agent's checked wording, kept only on this Mac"

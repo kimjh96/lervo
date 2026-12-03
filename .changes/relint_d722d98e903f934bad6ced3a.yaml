@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d722d98e903f934bad6ced3a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo puts back an owner rule file changed without the owner's words past the commit gate, in its own commit, and tells the owner after the fact"
