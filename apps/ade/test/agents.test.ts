@@ -201,6 +201,8 @@ describe("mentions in a conversation's text", () => {
       { agentId: "agt_writer", name: "@Arin-92AE" },
       "에게",
     ]);
+    // A combining mark belongs to the letter before it, as in the core.
+    expect(mentionParts("@Arin\u0301 here", team)).toEqual(["@Arin\u0301 here"]);
   });
 });
 
