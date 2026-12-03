@@ -48,12 +48,12 @@ They do not hold everything a memory entry would need. Every `plan.item.closed` 
 1. **AI reads only the owner's messages.** No AI call reads an agent's turn for memory. The `Stop` hook stops queueing agent turns, and the agent memory capture and cross-check stages are removed. Owner-turn capture ([ADR-0467](../documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md)) remains the only AI read of conversation turns, and it reads only the owner's messages, as it does today.
 2. **Results come from work records.** Lervo writes a `result` entry with no AI call when:
    - work is sent back with `lervo work done --commit` and no verdict: the entry goes to the worker, its subject is the work's plan item, and its text is built from the work's title and finished-when condition. A result with a verdict is a review, so it writes no `result` (decision 4);
-   - a plan item closes with commit, release, or event evidence and names who closed it (decision 3): the entry goes to that agent, and its text is built from the item's title and close reason;
+   - a plan item closes with commit, release, or event evidence and names who closed it (decision 3): the entry goes to that agent, and its text is built from the item's title and close reason. A `plan.item.closed` that a work record's change writes, such as accepting a result or dropping a work ([work records](../../../specifications/execution/operating-attention/work-records.md)), writes no entry: the work's `done` already wrote the result, and the agent that accepts it did not do the work;
    - a merge or a release that ADR-0693 already observes directly lands.
 
    The evidence is the record's commit, branch, release, or event, and the evidence check of ADR-0693 runs as before. An entry's text comes only from the record's fields, never from the turn's prose. Work sent back without evidence writes nothing, because a result needs verified evidence.
 
-3. **Decisions come from records of a choice.** Lervo writes a `decision` entry with no AI call when a plan item is cancelled or superseded with a reason given by `--reason`: the entry goes to the agent that closed it, and its text is built from the item's title and the reason. A work dropped with `lervo work drop` carries Lervo's fixed reason, not a choice, so it writes nothing.
+3. **Decisions come from records of a choice.** Lervo writes a `decision` entry with no AI call when a plan item is cancelled or superseded with a reason given by `--reason`: the entry goes to the agent that closed it, and its text is built from the item's title and the reason. A work dropped with `lervo work drop` carries Lervo's fixed reason, not a choice, and like every close a work record's change writes (decision 2), it writes nothing.
 
    To name that agent, `plan.item.closed` gains one field:
    - `closedBy`: `{ kind: "agent", agentId, workspaceId }`, the session's agent as `lervo work` resolves it, or `null` when the command runs outside an agent's session or the agent cannot be resolved.
@@ -92,6 +92,7 @@ They do not hold everything a memory entry would need. Every `plan.item.closed` 
 - A `result` whose commit Lervo cannot find is refused with its reason, as before.
 - A plan item cancelled with `--reason` in an agent's session writes a `decision` for that agent, and `plan.item.closed` names it in `closedBy`. A close outside an agent's session has `closedBy: null` and writes nothing. A work drop writes nothing. An answered `lervo work ask` writes nothing.
 - A `problem` verdict writes a `feedback` entry for the worker with no message text, anchored to the commit and the message digest. An approval writes nothing, and `--approve --commit` writes no `result` for the reviewer.
+- A work closed because its requester accepted the result writes no `result` for the requester, and only the worker's `done` wrote one.
 - No entry's text contains words from the turn that are absent from the work record.
 - Over the first week, entries per working day are counted against the turns the old queue would have read, and the result is recorded in the agent memory spec.
 
