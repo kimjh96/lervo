@@ -1,11 +1,9 @@
 import {
   foldWorkLedger,
-  openReviews,
   OWNER,
   partiesAbove,
   partyKey,
   sameParty,
-  shownWithParent,
   waitingFor,
   type WorkAgent,
   type WorkCause,
@@ -15,6 +13,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
+import { openReviews, shownWithParent } from "./work-record-shown.js";
 
 /**
  * ADR-0700: how one move is put together. Every change of it is decided on the ledger as the
