@@ -76,7 +76,12 @@ describe("an owner's amendment of one clause (ADR-0707)", () => {
 
   it("shows changed titles, added and dropped clauses, and exceptions", () => {
     const amendment = ruleAmendment(
-      [{ path: PATH, text: "---\n---\n\n# Short\n\nBe short; be kind.\n" }],
+      [
+        {
+          path: PATH,
+          text: "---\n    authority: explicit_user\n---\n\n# Short\n\nBe short; be kind.\n",
+        },
+      ],
       { title: "Shorter", statement: "Be short.", exceptions: ["Errors stay long."] },
     )!;
     expect(amendment).toEqual({
@@ -99,9 +104,26 @@ describe("an owner's amendment of one clause (ADR-0707)", () => {
       ruleAmendment(
         [
           ...replaced,
-          { path: "docs/instructions/generated/rule_b.md", text: "# B\n\nwindows sit centered.\n" },
+          {
+            path: "docs/instructions/generated/rule_b.md",
+            text: "---\n    authority: explicit_user\n---\n\n# B\n\nwindows sit centered.\n",
+          },
         ],
         proposed(AMENDED_STATEMENT),
+      ),
+    ).toBeNull();
+  });
+
+  it("takes no clause of a rule an agent inferred as the owner's earlier words", () => {
+    const inferred = CRAFT_STANDARD_RULE_FILE.replace(
+      "authority: explicit_user",
+      "authority: inferred",
+    );
+    expect(ruleAmendment([{ path: PATH, text: inferred }], proposed(AMENDED_STATEMENT))).toBeNull();
+    expect(
+      ruleAmendment(
+        [{ path: PATH, text: "# B\n\nNo frontmatter.\n" }],
+        proposed("No frontmatter."),
       ),
     ).toBeNull();
   });

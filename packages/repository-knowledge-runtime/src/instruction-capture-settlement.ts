@@ -4,6 +4,7 @@ import {
   createDurableInstructionCandidate,
   createDurableInstructionPlan,
   durableInstructionCatalogDigest,
+  generatedRuleReader,
   instructionCaptureRoute,
   sha256,
   storeDurableInstructionCandidate,
@@ -162,6 +163,7 @@ async function materializeInstruction(input: {
     laterPaths: await rulePathsSaidAfter(root, saidAt),
     catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
     ruleTexts: catalogRuleTexts(catalog),
+    readRule: store?.readRule ?? generatedRuleReader(root),
     sourceRevision: catalog.sourceSnapshotId,
   });
   if (check.status === "deferred") return { deferred: check.reason };

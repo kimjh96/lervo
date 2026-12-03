@@ -85,6 +85,24 @@ function amends(
   return amended === null ? {} : { amends: amended };
 }
 
+/**
+ * ADR-0707: each replaced rule's whole text, as planning reads it, so an amendment is compared with
+ * all of it and not with the catalog's excerpt, which a long rule overflows. The excerpt stands in
+ * only when the rule can no longer be read.
+ */
+export async function wholeReplacedRuleTexts(
+  paths: readonly string[],
+  readRule: (path: string) => Promise<string | null>,
+  catalog: ReadonlyArray<{ path: string; excerpt: string }>,
+): Promise<ReplacedRuleText[]> {
+  return Promise.all(
+    replacedRuleTexts(paths, catalog).map(async (rule) => ({
+      path: rule.path,
+      text: (await readRule(rule.path)) ?? rule.text,
+    })),
+  );
+}
+
 /** The exact provider input; owner text reaches the provider only through process stdin. */
 export function durableInstructionCrossCheckRequest(input: {
   ownerText: string;

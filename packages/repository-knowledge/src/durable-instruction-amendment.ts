@@ -43,6 +43,12 @@ export function storedRuleText(content: string): RuleText | null {
   };
 }
 
+/** Whether the owner stated a stored rule (`authority: explicit_user`) rather than an agent inferring it. */
+function ownerStated(content: string): boolean {
+  const frontmatter = /^---\n([\s\S]*?)\n---\n/u.exec(content)?.[1] ?? "";
+  return /^\s+authority: explicit_user$/mu.test(frontmatter);
+}
+
 /** Whether a stored rule has this title, so a new rule with it amends that rule. */
 export function keepsRuleTitle(content: string, title: string): boolean {
   return storedRuleText(content)?.title === collapsed(title);
@@ -129,14 +135,17 @@ function amendment(path: string, earlier: RuleText, proposed: RuleText): RuleAme
 /**
  * How `proposed` amends the one replaced rule it keeps clauses of; null when it keeps none of any,
  * so it is a new statement, or when it keeps clauses of more than one, so no single earlier rule
- * backs what it keeps. A replaced rule whose text is unknown backs nothing.
+ * backs what it keeps. Only a rule the owner stated backs anything: an inferred rule's clauses were
+ * never the owner's words. A replaced rule whose text is unknown backs nothing. `text` must be the
+ * rule's whole text: a cut-off tail would show as clauses the amendment changed.
  */
 export function ruleAmendment(
   replaces: ReadonlyArray<{ path: string; text: string | null }>,
   proposed: RuleText,
 ): RuleAmendment | null {
   const amended = replaces.flatMap((rule) => {
-    const earlier = rule.text === null ? null : storedRuleText(rule.text);
+    const earlier =
+      rule.text === null || !ownerStated(rule.text) ? null : storedRuleText(rule.text);
     if (earlier === null) return [];
     const compared = amendment(rule.path, earlier, proposed);
     return compared.unchangedClauses.length === 0 ? [] : [compared];
