@@ -24,7 +24,7 @@ export interface DurableInstructionCatalogInspection {
 
 /** ADR-0702: every source is named, up to this many; past it the catalog is incomplete. */
 export const MAXIMUM_CATALOG_ENTRIES = 256;
-/** ADR-0702: sources carry their text, in path order, while the texts fit; the rest their title. */
+/** ADR-0702: sources carry their text, newest rules first, while the texts fit; the rest their title. */
 export const MAXIMUM_CATALOG_TEXT_BYTES = 64 * 1024;
 
 /** A source's title line, its first heading or else its first line, for a catalog over budget. */
@@ -45,7 +45,8 @@ function titleLine(content: string): string {
 export function inspectDurableInstructionCatalog(input: {
   policy: RepositoryKnowledgePolicy;
   scan: RepositoryKnowledgeScan;
-  ownerRules?: ReadonlyArray<{ path: string; content: string }>;
+  /** `version`: the store version a rule's text became current in; newer rules keep their text. */
+  ownerRules?: ReadonlyArray<{ path: string; content: string; version?: number }>;
 }): DurableInstructionCatalogInspection {
   const generated = `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`;
   const sources = [
@@ -65,10 +66,23 @@ export function inspectDurableInstructionCatalog(input: {
       durableInstructionCatalogEntry({ path: source.path, content: source.content }),
     );
   const fullTexts = new Map(named.map((entry) => [entry.path, entry.excerpt]));
+  // Texts go first to the repository's own instructions, then to the newest rules: a rule named
+  // only by its title is the one a new statement is likeliest to repeat, so it should be old.
+  const versions = new Map((input.ownerRules ?? []).map((rule) => [rule.path, rule.version]));
+  const priority = [...named].sort((left, right) => {
+    const a = versions.get(left.path);
+    const b = versions.get(right.path);
+    if (a === undefined || b === undefined) return a === b ? 0 : a === undefined ? -1 : 1;
+    return b - a || left.path.localeCompare(right.path);
+  });
+  const quoted = new Set<string>();
   let used = 0;
-  const entries = named.map((entry) => {
+  for (const entry of priority) {
     used += Buffer.byteLength(entry.excerpt, "utf8");
-    if (used <= MAXIMUM_CATALOG_TEXT_BYTES) return entry;
+    if (used <= MAXIMUM_CATALOG_TEXT_BYTES) quoted.add(entry.path);
+  }
+  const entries = named.map((entry) => {
+    if (quoted.has(entry.path)) return entry;
     const source = sources.find((candidate) => candidate.path === entry.path)!;
     return { ...entry, excerpt: titleLine(source.content) };
   });
