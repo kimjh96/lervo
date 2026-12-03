@@ -45,6 +45,17 @@ import {
 
 useSessionFixture();
 
+/** When set, the reason the next agent memory is not kept; otherwise memory is written as usual. */
+const memoryMiss = vi.hoisted(() => ({ reason: null as string | null }));
+vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
+  const actual = await original<typeof import("@lervo/repository-knowledge-runtime")>();
+  return {
+    ...actual,
+    recordWorkMemory: async (...args: Parameters<typeof actual.recordWorkMemory>) =>
+      memoryMiss.reason ?? actual.recordWorkMemory(...args),
+  };
+});
+
 const execute = promisify(execFile);
 const party = (agentId: string): WorkAgent => ({
   kind: "agent",
@@ -900,4 +911,35 @@ describe("lervo work (ADR-0700)", () => {
       await rm(main, { recursive: true, force: true });
     }
   });
+
+  it.each([true, false])(
+    "says that no memory was kept, in the answer with --json (%s) and on stderr as text (pli_b8a1cd3b)",
+    async (json) => {
+      const at = await setup();
+      const record = await given(at);
+      const made = await at.committed("one");
+      memoryMiss.reason = "agent_memory_evidence_missing";
+      const session = io(at.root);
+      const code = await runWorkCommand(
+        ["done", "--commit", made, ...(json ? ["--json"] : [])],
+        session.value,
+        caller(at.orin),
+      ).finally(() => (memoryMiss.reason = null));
+      const stdout = session.stdout.join("");
+      const stderr = session.stderr.join("");
+      expect(code, stdout + stderr).toBe(0);
+      if (json) {
+        expect(stderr).toBe("");
+        expect(JSON.parse(stdout)).toMatchObject({
+          record: { itemId: record.itemId },
+          memory: { kept: false, reason: "agent_memory_evidence_missing" },
+        });
+      } else {
+        expect(stderr).toBe(
+          "Lervo kept no agent memory of this change (agent_memory_evidence_missing).\n",
+        );
+        expect(stdout).toContain(`Recorded the result of ${record.itemId}`);
+      }
+    },
+  );
 });
