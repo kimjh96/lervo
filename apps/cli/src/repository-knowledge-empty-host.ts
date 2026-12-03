@@ -31,9 +31,9 @@ export function knowledgeEmptyHostSources(
 /**
  * True when the repository's policy keeps its knowledge in the store and this host's store never
  * recorded a migration for it; null when that cannot be read, so the interface shows nothing
- * rather than a guess. Most repositories still keep their knowledge, so the policy is read first
- * and the store is opened only for one that moved. A host whose store was never created is empty
- * without opening it, so listing never creates a store, and a store that exists is opened read-only:
+ * rather than a guess. A store that exists decides by its own record (pli_0cde14f6), reading the
+ * policy only when it recorded no migration; a host whose store was never created reads the policy
+ * alone, so listing never creates a store. A store that exists is opened read-only:
  * reading takes no write lock, and after the first open, which may create the `-wal` and `-shm`
  * files, it touches nothing a watch of the store follows.
  */
@@ -42,15 +42,17 @@ export async function repositoryKnowledgeEmptyHost(
   repositoryRoot: string,
   home?: string,
 ): Promise<boolean | null> {
-  const authority = await loadRepositoryKnowledgeAuthority(repositoryRoot).catch(() => null);
-  if (authority === null) return null;
-  if (authority !== "store") return false;
   const store = knowledgeStoreDirectory(projectId, home);
   const created = await access(join(store, "events.sqlite")).then(
     () => true,
     () => false,
   );
-  if (!created) return true;
+  // Without a store only the policy can say the repository moved; with one, its own record says
+  // so first, since a checkout behind its base may keep a policy from before the move.
+  if (!created) {
+    const authority = await loadRepositoryKnowledgeAuthority(repositoryRoot).catch(() => null);
+    return authority === null ? null : authority === "store";
+  }
   let storage;
   try {
     storage = await openReadOnlyKnowledgeStoreStorage(

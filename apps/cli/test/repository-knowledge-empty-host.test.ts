@@ -141,6 +141,9 @@ describe("whether a host has none of a repository's knowledge", () => {
       await writer.close();
     }
     expect(await repositoryKnowledgeEmptyHost(projectId, root, home)).toBe(false);
+    // The store's record answers without the checkout's policy, which may predate the move.
+    await writeFile(join(root, ".lervo/knowledge/policy.yaml"), "schemaVersion: [\n");
+    expect(await repositoryKnowledgeEmptyHost(projectId, root, home)).toBe(false);
   });
 
   it(
