@@ -27,8 +27,8 @@
 }
 
 /* The rows scroll inside the menu, which the window caps, and the edge that hides rows fades them
-   over 28 px; an edge with nothing beyond it stays sharp (`useScrollEdges`). The menu's border and
-   shadow never fade. */
+   over the scroll edges' one length, as the sidebar's list does; an edge with nothing beyond it
+   stays sharp (`useScrollEdges`). The menu's border and shadow never fade. */
 .rows {
   display: flex;
   flex-direction: column;
@@ -36,10 +36,6 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-.menu .rows {
-  --scroll-edge: var(--space-28);
 }
 
 /* A caption over a group of items, such as "On the team"; it scrolls with the rows. */
