@@ -53,7 +53,7 @@ const INVENTORY: readonly InventoryRow[] = [
   { root: ".lervo/deliberations/", decision: "stays" },
   { root: ".lervo/research/", decision: "stays" },
   { root: ".lervo/documents/", decision: "stays" },
-  // Tracked in flemo, shiflo, or plen on 2026-12-04 (ADR-0708).
+  // Tracked in flemo, shiflo, or plen's working branch on 2026-12-04 (ADR-0708).
   { root: ".lervo/capabilities/", decision: "stays" },
   { root: ".lervo/capabilities.lock", decision: "stays" },
   { root: ".lervo/knowledge/convergence-asset-dispositions.json", decision: "stays" },
