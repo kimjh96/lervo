@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
-import { sha256 } from "@lervo/repository-knowledge";
+import { documentFreshnessAssessmentEventId, sha256 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { appendFreshnessMaintenanceEvent } from "../src/freshness-maintenance-events.js";
@@ -43,7 +43,7 @@ const recovery = (occurredAt: string) => ({
   },
 });
 
-describe("freshness maintenance events (ADR-0705)", () => {
+describe("freshness maintenance events (ADR-0706)", () => {
   it("records a recovery that recurs with the same receipt later instead of conflicting", async () => {
     const opened = await storage();
     const events = (opened as { events: SQLiteEventStore }).events;
@@ -62,6 +62,32 @@ describe("freshness maintenance events (ADR-0705)", () => {
       "2026-12-03T19:20:02.851Z",
     ]);
     expect(new Set(recorded.map((event) => event.eventId)).size).toBe(2);
+  });
+
+  it("names an assessment by its receipt, so the assessment store finds it again", async () => {
+    const opened = await storage();
+    const events = (opened as { events: SQLiteEventStore }).events;
+    const receiptHash = sha256("an assessment receipt that binds its assessedAt");
+    appendFreshnessMaintenanceEvent({
+      storage: opened,
+      type: "document.freshness.assessment.recorded",
+      receiptHash,
+      occurredAt: "2026-12-03T19:20:02.851Z",
+      payload: {
+        findingDigest: sha256("finding"),
+        documentHash: sha256("document"),
+        evidenceContractHash: sha256("evidence contract"),
+        outcome: "verified_no_change",
+        dependencyDigest: sha256("dependency"),
+        verificationContractHash: sha256("verification contract"),
+      },
+    });
+    // readDocumentFreshnessAssessments reads the event back by this ID and drops the record
+    // without it.
+    expect(events.get(documentFreshnessAssessmentEventId(receiptHash))).toMatchObject({
+      type: "document.freshness.assessment.recorded",
+      payload: { receiptHash },
+    });
   });
 
   it("keeps an exact retry of the same record idempotent", async () => {

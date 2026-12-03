@@ -149,6 +149,10 @@ export {
   readDocumentFreshnessAssessments,
   storeDocumentFreshnessAssessment,
 } from "./document-freshness-assessment-store.js";
+export {
+  documentFreshnessAssessmentEventId,
+  documentFreshnessRecoveryEventId,
+} from "./document-freshness-event-identity.js";
 export * from "./document-freshness-policy.js";
 export {
   documentFreshnessFinding,
