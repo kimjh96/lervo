@@ -165,7 +165,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-merge.ts",
-      "contentHash": "sha256:b5e4367cc7b9dda0dfb02b49e6c38b7d078cd5569fce41b7cfe7ce75ca35e426",
+      "contentHash": "sha256:8886c9d29362de8ca1309101a2d8779f17377e89c6958c61b9930c3c4085f991",
       "responsibility": "Exact-approved document merge operation",
       "rationale": "Plan serialization, safe source inspection, merge planning, lineage updates, and apply are one atomic document-merge responsibility. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"

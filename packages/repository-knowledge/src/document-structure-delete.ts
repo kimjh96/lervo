@@ -1,11 +1,9 @@
-import { constants } from "node:fs";
-import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { loadProjectManifest } from "@lervo/project";
-import { parse, stringify } from "yaml";
+import { stringify } from "yaml";
 
-import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
+import { readConceptRegistryObject } from "./concept-registry-read.js";
 import { scanCompleteConfiguredRepositoryKnowledge } from "./compiler.js";
 import {
   applyDurableKnowledgeOperations,
@@ -66,41 +64,6 @@ export interface KnowledgeDocumentDeletionReceipt {
 }
 
 const HASH = /^sha256:[a-f0-9]{64}$/;
-
-async function readSidecar(
-  path: string,
-): Promise<{ bytes: Buffer; value: Record<string, unknown> }> {
-  let handle;
-  try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const before = await handle.stat();
-    if (!before.isFile() || before.size > KNOWLEDGE_CONCEPT_MAXIMUM_BYTES)
-      throw new Error("unsafe sidecar");
-    const bytes = await handle.readFile();
-    const after = await handle.stat();
-    if (
-      before.dev !== after.dev ||
-      before.ino !== after.ino ||
-      before.size !== after.size ||
-      before.mtimeMs !== after.mtimeMs ||
-      bytes.byteLength !== before.size
-    )
-      throw new Error("sidecar changed");
-    const value = parse(bytes.toString("utf8")) as Record<string, unknown> | null;
-    if (value === null || typeof value !== "object" || Array.isArray(value))
-      throw new Error("invalid sidecar");
-    return { bytes, value };
-  } catch (error) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The target concept sidecar cannot be read safely.",
-      undefined,
-      { cause: error },
-    );
-  } finally {
-    await handle?.close();
-  }
-}
 
 export function serializableKnowledgeDocumentDeletionPlan(
   plan: KnowledgeDocumentDeletionPlan,
@@ -172,7 +135,7 @@ export async function createKnowledgeDocumentDeletionPlan(input: {
   const registrySidecars = new Map(
     await Promise.all(
       storedConcepts.map(
-        async (item) => [item.file, await readSidecar(resolve(root, item.file))] as const,
+        async ({ file }) => [file, await readConceptRegistryObject(resolve(root, file))] as const,
       ),
     ),
   );

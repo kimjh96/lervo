@@ -1,5 +1,8 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
+import { basename } from "node:path";
+
+import { parse } from "yaml";
 
 import { sha256 } from "./integrity.js";
 import { RepositoryKnowledgeError } from "./types.js";
@@ -12,17 +15,32 @@ import { RepositoryKnowledgeError } from "./types.js";
  */
 export const KNOWLEDGE_CONCEPT_MAXIMUM_BYTES = 1024 * 1024;
 
+/** Why a concept registry file was refused, named in the conflict it raises. */
+type RefusalReason =
+  | "not a regular file"
+  | "over the 1 MiB concept bound"
+  | "changed while it was read"
+  | "not readable"
+  | "not a YAML mapping";
+
 /**
  * One concept registry file's bytes, read as a regular file that does not change while it is read.
- * Anything else is a reconciliation conflict, never a guessed read.
+ * Anything else is a reconciliation conflict that names the file and why, never a guessed read.
  */
 export async function readConceptRegistryFile(path: string): Promise<Buffer> {
   let handle;
+  let reason: RefusalReason = "not readable";
   try {
     handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const before = await handle.stat();
-    if (!before.isFile() || before.size > KNOWLEDGE_CONCEPT_MAXIMUM_BYTES)
-      throw new Error("unsafe registry file");
+    if (!before.isFile()) {
+      reason = "not a regular file";
+      throw new Error(reason);
+    }
+    if (before.size > KNOWLEDGE_CONCEPT_MAXIMUM_BYTES) {
+      reason = "over the 1 MiB concept bound";
+      throw new Error(reason);
+    }
     const bytes = await handle.readFile();
     const after = await handle.stat();
     if (
@@ -31,20 +49,46 @@ export async function readConceptRegistryFile(path: string): Promise<Buffer> {
       before.size !== after.size ||
       before.mtimeMs !== after.mtimeMs ||
       bytes.byteLength !== before.size
-    )
-      throw new Error("registry file changed");
+    ) {
+      reason = "changed while it was read";
+      throw new Error(reason);
+    }
     return bytes;
   } catch (error) {
-    throw conceptRegistryConflict(error);
+    throw conceptRegistryConflict(path, reason, error);
   } finally {
     await handle?.close();
   }
 }
 
-export function conceptRegistryConflict(cause: unknown): RepositoryKnowledgeError {
+/** One concept registry file read as a YAML mapping, with its bytes. */
+export async function readConceptRegistryObject(
+  path: string,
+): Promise<{ bytes: Buffer; value: Record<string, unknown> }> {
+  const bytes = await readConceptRegistryFile(path);
+  let value: unknown;
+  try {
+    value = parse(bytes.toString("utf8"));
+  } catch (error) {
+    throw conceptRegistryConflict(path, "not a YAML mapping", error);
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw conceptRegistryConflict(path, "not a YAML mapping", new Error("not a mapping"));
+  return { bytes, value: value as Record<string, unknown> };
+}
+
+/**
+ * The conflict a refused file raises. It names the file by its name alone, which is the concept's
+ * ID, so the message carries no path of the user's home into upgrade output.
+ */
+function conceptRegistryConflict(
+  path: string,
+  reason: RefusalReason,
+  cause: unknown,
+): RepositoryKnowledgeError {
   return new RepositoryKnowledgeError(
     "knowledge_reconciliation_conflict",
-    "The knowledge registry cannot be read safely.",
+    `The knowledge registry cannot be read safely: ${basename(path)} is ${reason}.`,
     undefined,
     { cause },
   );

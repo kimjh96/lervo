@@ -14,7 +14,7 @@ import {
 } from "./durable-apply.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { isWithinPublicationRoot } from "./repository-publication-files.js";
-import { conceptRegistryConflict, readConceptRegistryFile } from "./concept-registry-read.js";
+import { readConceptRegistryObject } from "./concept-registry-read.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { mergeRepositoryKnowledgeScanSources } from "./scanner.js";
 import {
@@ -91,21 +91,6 @@ export interface KnowledgeDocumentMergeReceipt {
 }
 
 const HASH = /^sha256:[a-f0-9]{64}$/;
-
-async function safeSidecar(
-  path: string,
-): Promise<{ bytes: Buffer; value: Record<string, unknown> }> {
-  const bytes = await readConceptRegistryFile(path);
-  let value: Record<string, unknown> | null;
-  try {
-    value = parse(bytes.toString("utf8")) as Record<string, unknown> | null;
-  } catch (error) {
-    throw conceptRegistryConflict(error);
-  }
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw conceptRegistryConflict(new Error("invalid sidecar"));
-  return { bytes, value };
-}
 
 export function serializableKnowledgeDocumentMergePlan(plan: KnowledgeDocumentMergePlan): Omit<
   KnowledgeDocumentMergePlan,
@@ -278,7 +263,7 @@ export async function createKnowledgeDocumentMergePlan(input: {
   const registrySidecars = new Map(
     await Promise.all(
       storedConcepts.map(
-        async (item) => [item.file, await safeSidecar(resolve(root, item.file))] as const,
+        async ({ file }) => [file, await readConceptRegistryObject(resolve(root, file))] as const,
       ),
     ),
   );
