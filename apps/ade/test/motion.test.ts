@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error The motion check is a plain build script without type declarations.
-import { checkMotion, motionViolations } from "../scripts/check-motion.mjs";
+import { checkMotion, glassMarkViolations, motionViolations } from "../scripts/check-motion.mjs";
 
 describe("the motion check", () => {
   it("finds no violation in the interface's stylesheets", async () => {
@@ -99,5 +99,30 @@ describe("the motion check", () => {
       "x.css: @keyframes tint animates background-color",
       "x.css: .menu[data-closing] closes a glass surface by its opacity",
     ]);
+  });
+
+  it("rejects glass drawn in a view without the mark its crossing keeps whole", () => {
+    const css = `
+      .card { border-radius: var(--radius-xl); }
+      .card[data-surface="floating"] { backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .pill { backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .label { color: var(--color-text-primary); }
+    `;
+    const read = (path: string) => (path === "/x/Card.module.css" ? css : undefined);
+    const card = `
+      import styles from "./Card.module.css";
+      export const Card = (props) => (
+        <form className={styles.card} data-glass={props.floating ? "" : undefined}>
+          <button className={styles.pill} onClick={() => { if (a > b) go(); }}>
+            <span className={styles.label}>Go</span>
+          </button>
+        </form>
+      );
+    `;
+    expect(glassMarkViolations(card, "/x/Card.tsx", read)).toEqual([
+      "/x/Card.tsx: <button> styled .pill draws glass without data-glass",
+    ]);
+    const portaled = `createPortal(${card}, document.body)`;
+    expect(glassMarkViolations(portaled, "/x/Card.tsx", read)).toEqual([]);
   });
 });
