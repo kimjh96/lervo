@@ -157,6 +157,17 @@ export type WorkLedgerEvent =
       };
     }
   | {
+      /** The names in an agent's last turn that an open record backed, each with that record. */
+      readonly type: "plan.work.backed";
+      readonly payload: {
+        readonly agentId: string;
+        readonly workspaceId: string;
+        readonly backed: readonly { readonly agentId: string; readonly itemId: string }[];
+        readonly itemId: string | null;
+        readonly providerSessionDigest: string | null;
+      };
+    }
+  | {
       /** The names in an agent's last turn that no open record backed; empty clears them. */
       readonly type: "plan.work.unbacked";
       readonly payload: {
@@ -234,6 +245,8 @@ export function foldWorkLedger(
   const messages = new Map(base.messages);
   const unbacked = new Map(base.unbacked);
   for (const event of events) {
+    // What a turn's names went with; a surface reads it, and no record changes.
+    if (event.type === "plan.work.backed") continue;
     if (event.type === "plan.work.unbacked") {
       const { agentId, workspaceId, named } = event.payload;
       const key = partyKey({ kind: "agent", agentId, workspaceId });

@@ -68,6 +68,8 @@ class Host {
   /** How often nothing can be written. */
   failing = 0;
   readonly notes: string[][] = [];
+  /** What each turn's end said of its names, by session. */
+  readonly mentions: [string, readonly { agentId: string; itemId: string }[]][] = [];
   readonly openings = new Map<string, string>();
   private next = 1;
   room = this.start();
@@ -113,6 +115,7 @@ class Host {
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
       lastMessage: async (sessionId) => `(read back) ${sessionId}`,
       note: (_root, { agentId }, itemId, text) => this.notes.push([agentId, itemId, text]),
+      mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
       newItemId: () => id(this.next++),
       sessionDigest: async (sessionId) => {
         const provider = this.providers.get(sessionId) ?? "claude";
@@ -806,7 +809,28 @@ describe("a name that no work backs (ADR-0700, decided 2026-12-02)", () => {
     await host.owner("juno");
     host.failing = 1;
     await expect(host.end("juno", "@Orin, look.")).rejects.toThrow();
+    expect(host.mentions).toEqual([]);
     await host.end("juno", "@Orin, look.");
     expect(host.ledger.unbacked.get(juno)).toEqual(["agt_orin"]);
+    expect(host.mentions).toEqual([[session("juno"), []]]);
+  });
+});
+
+describe("a name that shows a hand-over (rule_5a63f674)", () => {
+  it("lists the backed name of a turn with its record, and leaves the unbacked one out", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("juno", "orin", root);
+    await host.end("juno", "@Orin, please write the store. @Yuna, FYI.");
+    expect(host.mentions).toEqual([[session("juno"), [{ agentId: "agt_orin", itemId: work }]]]);
+    expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
+  });
+
+  it("says nothing of a turn that names no other agent", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    await host.end("juno", "Done. `@Orin` in code is only text, and @Juno is me.");
+    expect(host.mentions).toEqual([]);
   });
 });

@@ -97,6 +97,7 @@ class Host {
       contextOf: async () => context,
       opening: async () => null,
       note: () => undefined,
+      mentioned: () => undefined,
       runs: () => false,
       changedFiles: async () => false,
       lastMessage: async () => null,

@@ -1,8 +1,15 @@
 // Items the conversation records but does not show (Lervo ADE patterns, "A compaction").
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-/** Codes that show nothing: a record of the core's, and one that only takes another line back. */
-const SILENT: ReadonlySet<string> = new Set(["context_compacted", "turns_waiting_over"]);
+/**
+ * Codes that show nothing: a record of the core's, one that only takes another line back, and the
+ * backed names of the agent message before it (rule_5a63f674), which its mentions show.
+ */
+const SILENT: ReadonlySet<string> = new Set([
+  "context_compacted",
+  "turns_waiting_over",
+  "work_mentions",
+]);
 const NONE_OVER: ReadonlySet<string> = new Set();
 
 /**

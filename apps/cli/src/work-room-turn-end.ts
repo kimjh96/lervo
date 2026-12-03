@@ -1,11 +1,13 @@
 // What one turn's end writes (ADR-0700): the record the turn was for is judged, and the names its
-// last words said that no open record backs are kept for the sender's next turn, in the same write.
-// A name calls nobody; this end also clears what the sender's last end kept (decided 2026-12-02).
+// last words said are written in the same write: the ones no open record backs are kept for the
+// sender's next turn, and the backed ones are listed with their records, so a surface shows each as
+// the hand-over it goes with (rule_5a63f674). A name calls nobody; this end also clears what the
+// sender's last end kept (decided 2026-12-02).
 import {
   endWorkTurn,
   ownerStopped,
   sameParty,
-  withNamedNobody,
+  withTurnNames,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
@@ -43,7 +45,7 @@ export function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
       : ending.kind === "stopped"
         ? ownerStopped(ledger, agent)
         : nothing;
-  return withNamedNobody(judged, ledger, {
+  return withTurnNames(judged, ledger, {
     agent,
     named: text === null ? [] : mentionedAgents(text, input.team),
     itemId: turn?.itemId ?? null,

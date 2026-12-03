@@ -13,7 +13,7 @@ import {
   retireParty,
   sha256,
   type WorkAgent,
-  withNamedNobody,
+  withTurnNames,
 } from "@lervo/repository-knowledge";
 import {
   capturePlanItem,
@@ -466,7 +466,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
         moveWork(
           storage,
           (ledger) =>
-            withNamedNobody({ ok: true, itemId: "", events: [] }, ledger, {
+            withTurnNames({ ok: true, itemId: "", events: [] }, ledger, {
               agent: by,
               named,
               itemId: null,

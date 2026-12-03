@@ -549,7 +549,9 @@ describe("agents joining a conversation", () => {
       `you are ${lead.displayName}, the Developer, in this conversation with ${researcher.displayName} (Researcher)`,
     );
     expect(block).toContain("`lervo work assign --to <agent ID>");
-    expect(block).toContain("A name in text calls nobody.");
+    expect(block).toContain(
+      "When you assign, ask, or return work, name the agent with @Name in that last message, so the conversation shows the hand-over. A name in text calls nobody.",
+    );
     expect(block).toContain("joins this conversation and works in its own worktree");
     expect(block).not.toContain("cannot change files");
     const member = await roomBlock(joined.sessionId);

@@ -107,4 +107,26 @@ describe("work record events (ADR-0700)", () => {
     expect(named({ named: Array.from({ length: 17 }, (_, n) => `agt_n${n}`) })).toBe(false);
     expect(named({ text: "@Orin" })).toBe(false);
   });
+
+  it("keep of a backed name only agent and record IDs, at least one and a bounded number", () => {
+    const pair = { agentId: "agt_c3", itemId: record.itemId };
+    const backed = (fields: object) =>
+      valid("planWorkBackedEventPayload", {
+        agentId: "agt_a1",
+        workspaceId: "wsp_b2",
+        backed: [pair],
+        itemId: null,
+        providerSessionDigest: null,
+        occurredAt: at,
+        ...fields,
+      });
+    expect(backed({})).toBe(true);
+    expect(backed({ itemId: record.itemId })).toBe(true);
+    expect(backed({ backed: [] })).toBe(false);
+    expect(backed({ backed: [pair, pair] })).toBe(false);
+    expect(backed({ backed: [{ ...pair, text: "@Orin" }] })).toBe(false);
+    expect(backed({ backed: [{ agentId: "agt_c3", itemId: "the store" }] })).toBe(false);
+    const many = Array.from({ length: 17 }, (_, n) => ({ ...pair, agentId: `agt_n${n}` }));
+    expect(backed({ backed: many })).toBe(false);
+  });
 });

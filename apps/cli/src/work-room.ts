@@ -8,6 +8,7 @@ import {
   ownerWrote,
   partyKey,
   shownResults,
+  turnNames,
   type WorkAgent,
   type WorkCall,
   workOf,
@@ -264,7 +265,7 @@ export class WorkRoom {
       text !== null &&
       gaveResult(await this.ports.ledger(root), agent, turn.itemId);
     const providerSessionDigest = await this.ports.sessionDigest(sessionId);
-    await this.ports.move(root, (ledger) =>
+    const saved = await this.ports.move(root, (ledger) =>
       turnEndMove(ledger, {
         agent,
         turn,
@@ -276,6 +277,8 @@ export class WorkRoom {
       }),
     );
     over();
+    const backed = saved.ok ? turnNames(saved.events) : null;
+    if (backed !== null) this.ports.mentioned(sessionId, backed);
     if (gave) this.ports.note(root, agent, turn!.itemId, text!);
   }
 
