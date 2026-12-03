@@ -33,5 +33,5 @@ The same day, 43 processes ran with their working directory in a conversation wo
 ## Consequences
 
 - Of the 54 worktrees on 2026-12-03, with 1 to 3, 10 would go at their close, 2 hold uncommitted changes, and 42 (59.9 GiB) are still kept by ignored files. In 37 of them, only a `dist/` that a build made before 4 is left. A worktree whose conversation builds after 4 ships goes.
-- Worktrees that were left before this release stay until the owner removes them, since nothing tries a left worktree again. Trying them again on the next record change is the next increment.
+- A worktree left when its conversation closed, before this release or after, is tried again each time the resident core starts. When every worktree the conversation left would go now, the same close runs again, by the same rules. Of the 18 left on 2026-12-04, 2 would go that way. The other 16 hold a `dist/` built before decision 4, which no rule proves rebuildable, so they stay listed.
 - Decision 5 shipped in the session host with [#1025](https://github.com/kimjh96/lervo/pull/1025). Terminal (PTY) sessions are not covered.

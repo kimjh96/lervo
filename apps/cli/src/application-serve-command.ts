@@ -21,6 +21,7 @@ import { turnCheckWaitsPath } from "./turn-check-waits.js";
 import { recordHostedSessionExit } from "./hosted-session-exit.js";
 import { retireHostedWorkspace } from "./hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.js";
+import { hostLeftWorktreeRetry, retryLeftWorktrees } from "./left-worktree-retry.js";
 import { withLervoCall } from "./lervo-command-detail.js";
 import { summarizeWorkspaceTurns } from "./turn-summary-service.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
@@ -124,6 +125,21 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   const server = new CoreLinkServer(handlers, (line) => {
     process.stdout.write(`${line}\n`);
   });
+  // Once per start, what earlier closes left is closed again by the same rules (ADR-0703).
+  const close = (workspaceId: string) =>
+    retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), {
+      finished: true,
+      again: true,
+    });
+  void retryLeftWorktrees(hostLeftWorktreeRetry(close)).then(
+    ({ closedAgain, refused }) => {
+      if (closedAgain.length + refused.length > 0)
+        process.stderr.write(
+          `left_worktrees_retried closed=${closedAgain.length} refused=${refused.length}\n`,
+        );
+    },
+    () => process.stderr.write("left_worktrees_retry_failed\n"),
+  );
   const end = await server.serve(process.stdin);
   if (server.usage.dropped > 0)
     process.stderr.write(`core_link_turn_usage_dropped ${server.usage.dropped}\n`);

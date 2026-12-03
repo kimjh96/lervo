@@ -79,6 +79,12 @@ export interface WorkspaceRetireOptions {
    * and once more right before each worktree is removed (ADR-0700).
    */
   finished?: boolean;
+  /**
+   * The conversation closed already, and only worktrees it left are tried again (ADR-0703). A
+   * refusal then changes nothing of the report, so the conversation stays listed as closed and is
+   * tried again at the next start.
+   */
+  again?: boolean;
   /** How long to wait for processes to leave the worktree; tests shorten it. */
   leaveWaitMs?: number;
 }
@@ -191,7 +197,7 @@ async function closeConversation(
     const kept = { ...options, discardChanges: false };
     return await removeWorkspace(workspaceId, effects, kept, closing);
   } catch (error) {
-    await explain(effects, closing, own, error).catch(() => undefined);
+    if (options.again !== true) await explain(effects, closing, own, error).catch(() => undefined);
     throw error;
   }
 }
