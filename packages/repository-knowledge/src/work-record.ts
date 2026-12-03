@@ -132,6 +132,9 @@ export interface WorkHold {
 /** Why a wait on a worker's own pull request ended, as its event says. */
 export type WorkWaitEnd = "watch" | "timeout" | "turn";
 
+const isWaitEnd = (ended: string | null): boolean =>
+  ended === "watch" || ended === "timeout" || ended === "turn";
+
 /**
  * pli_7a000996: the worker waits on its own pull request's checks. While it holds, the end of the
  * turn that declared it is not judged by rule 2. Numbers and IDs only.
@@ -340,7 +343,8 @@ export function foldWorkLedger(
         const count = (before?.count ?? 0) + 1;
         const wait = { agent, pullRequest, since, until, revision, ended, endedAt: null, count };
         waits.set(itemId, wait);
-      } else if (before?.ended === null && before.since === since)
+      } else if (before?.since === since && !isWaitEnd(before.ended))
+        // A written end replaces one the fold inferred from its own change, as a climb that ran out.
         waits.set(itemId, { ...before, ended, endedAt: event.payload.revision });
       continue;
     }

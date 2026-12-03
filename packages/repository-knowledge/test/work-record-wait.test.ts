@@ -71,6 +71,32 @@ describe("a worker that waits on its own pull request's checks (pli_7a000996)", 
     expect(room.calls()).toEqual([`yuna:${work}`]);
   });
 
+  it("says the wait ran out when the deadline sends the record up", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    room.calls();
+    room.end(haru, work);
+    expect(room.record(work)).toMatchObject({ again: true });
+    room.calls();
+    const move = waitForChecks(room.ledger, {
+      itemId: work,
+      by: haru,
+      pullRequest: 12,
+      minutes: 30,
+      now: later(1),
+    });
+    room.apply(move);
+    room.end(haru, work, { startedAt: at });
+    room.apply(waitsRunOut(room.ledger, later(40)));
+    const record = room.record(work);
+    expect(record).toMatchObject({ with: yuna });
+    expect(room.ledger.waits.get(work)).toMatchObject({
+      ended: "timeout",
+      endedAt: record.revision,
+    });
+  });
+
   it("is ended by a later turn, which rule 2 then judges as before", () => {
     const { room, work } = waiting();
     room.end(haru, work, { startedAt: later(5) });
