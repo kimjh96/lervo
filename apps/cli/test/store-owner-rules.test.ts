@@ -1,6 +1,6 @@
 // pli_adb0cda4: in a repository whose knowledge moved to the Lervo store, the reports and hints
 // that counted the rule folder count the store's rules, and none names the removed folder.
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -94,6 +94,26 @@ describe("owner rules a moved repository's reports count (pli_adb0cda4)", () => 
     } as unknown as Parameters<typeof instructionCaptureCompactLines>[0]);
     expect(lines).toEqual([
       "Applied owner rules: the Lervo store could not be read, so none is listed here. Delivery reads the same store; `lervo knowledge rules` tries again.",
+    ]);
+  });
+
+  it("follows the store's record in a checkout whose policy and rule folder predate the move", async () => {
+    const root = await moved();
+    // As the owner's checkout far behind main: no store authority in the policy, old rule files.
+    const policy = join(root, ".lervo/knowledge/policy.yaml");
+    await writeFile(
+      policy,
+      withPolicyKnowledgeAuthority(await readFile(policy, "utf8"), "repository"),
+    );
+    const old = `rule_${"9".repeat(24)}`;
+    await mkdir(join(root, "docs/instructions/generated"), { recursive: true });
+    await writeFile(
+      join(root, `docs/instructions/generated/${old}.md`),
+      "# An old rule\n\nOnly the folder holds it.\n",
+    );
+    expect((await storeOwnerRules(root)())?.map((rule) => rule.ruleId)).toEqual([ruleId]);
+    expect((await storeAppliedRules(root))?.rules.map((rule) => rule.title)).toEqual([
+      "Keep replies short",
     ]);
   });
 
