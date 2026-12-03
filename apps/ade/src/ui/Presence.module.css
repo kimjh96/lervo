@@ -63,8 +63,10 @@
 }
 
 /* Glass arrives without fading, so its backdrop blur shows from the first frame; the content it
-   holds fades in on its own (ADE craft rules, 14). */
+   holds fades in on its own (ADE craft rules, 14). It floats and takes no space, so it scales from
+   the edge it hangs from with its whole shadow (ADE motion, principle 13). */
 .layer[data-enter][data-arrival="rise"]:not([data-leaving]) {
+  transform-origin: var(--overlay-origin, center);
   animation: global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard);
 }
 

@@ -72,12 +72,12 @@ export function Presence(props: {
    */
   enterOnMount?: boolean;
   /**
-   * How content arrives: it fades in, or, for glass such as a floating button, it rises from 0.98
-   * and keeps its glass from the first frame, since WebKit draws no backdrop blur on an element
-   * whose opacity animates (ADE craft rules, 14). An `overlay`, such as a list that floats over
-   * the conversation, takes no space: it rises from 0.98 at `--overlay-origin`, the trigger's
-   * place, as it fades in, so nothing clips it or its shadow (ADE motion, "Overlays"). Content
-   * leaves by fading either way.
+   * How content arrives: it fades in, in the flow, opening its space. A floating surface takes no
+   * space and scales from 0.98 at `--overlay-origin`, the edge it hangs from, so nothing clips it
+   * or its shadow (ADE motion, principle 13): glass such as "Jump to latest" `rise`s without
+   * fading and keeps its glass from the first frame, since WebKit draws no backdrop blur on an
+   * element whose opacity animates (ADE craft rules, 14), and an opaque `overlay`, such as a list
+   * above the working line, also fades in. Content leaves by fading either way.
    */
   arrival?: "fade" | "rise" | "overlay";
 }) {
@@ -123,11 +123,10 @@ export function Presence(props: {
   const own = useRef<HTMLElement | null>(null);
   useTurnedFades(own, layers, setLayers);
   const Element = props.as ?? "div";
-  // An overlay floats over what is around it, so its place never opens or clips a space.
+  // A floating surface lies over what is around it, so its place never opens or clips a space.
+  const floating = props.arrival === "overlay" || props.arrival === "rise";
   const space = usePlaceSpace(
-    props.arrival === "overlay"
-      ? ""
-      : layers.map((layer) => `${layer.key}${layer.leaving ? "-" : "+"}`).join(" "),
+    floating ? "" : layers.map((layer) => `${layer.key}${layer.leaving ? "-" : "+"}`).join(" "),
     Element === "span" ? "inline" : "block",
   );
   const place = useCallback(
