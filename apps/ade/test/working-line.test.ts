@@ -89,6 +89,18 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     expect(lineShapeOf([])).toBeNull();
   });
 
+  it("names the lead while work in the background shows, since several agents then work (Yuna, 2026-12-03)", () => {
+    expect(stagesOf(lineShapeOf([yuna], true))).toEqual([
+      "Yuna · Thinking + full",
+      "Yuna · Thinking + names",
+      "Yuna · Thinking + count",
+    ]);
+    // A lead the shown team does not name still reads its state alone.
+    expect(stagesOf(lineShapeOf([agent(null, "Thinking", { lead: true })], true))[0]).toBe(
+      "Thinking + full",
+    );
+  });
+
   it("names everyone while three or fewer work and fit", () => {
     expect(read(lineShapeOf(eight.slice(0, 3)))).toBe(
       "Yuna · Thinking, Juno · Retrying (2/10), Eren · Read",
