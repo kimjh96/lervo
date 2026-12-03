@@ -246,7 +246,7 @@
   --shadow-selected: none;
 }
 
-/* Increased contrast: opaque surfaces, secondary text a step darker or lighter, stronger borders. */
+/* Increased contrast: an opaque window tint, secondary text a step darker or lighter, stronger borders. */
 @media (prefers-contrast: more) {
   :root {
     --glass-tint-opacity: 1;
@@ -289,15 +289,14 @@
   }
 }
 
-/* Reduced transparency means opaque surfaces: every glass layer, the window's tint, and a modal's
-   veil become the opaque surface, and no blur remains (ADE craft rules, 4). */
+/* Reduced transparency means opaque surfaces: every glass layer and the window's tint become the
+   opaque surface and no blur remains, while a modal's veil keeps its strength over the unblurred
+   window (ADE craft rules, 4). */
 @media (prefers-reduced-transparency: reduce) {
   :root,
   :root:not([data-theme="light"]) {
     --glass-tint-color: var(--color-surface-opaque);
     --glass-tint-opacity: 1;
-    --glass-veil-dialog: 1;
-    --glass-veil-image: 1;
     --glass-overlay-blur: 0px;
     --glass-overlay-saturate: 1;
     --color-surface-floating: var(--color-surface-opaque);

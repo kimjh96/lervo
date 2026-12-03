@@ -79,8 +79,7 @@ describe("design tokens", () => {
     expect(transparency).toContain("--color-surface-floating: var(--color-surface-opaque);");
     expect(transparency).toContain("--glass-tint-color: var(--color-surface-opaque);");
     expect(transparency).toContain("--glass-overlay-blur: 0px;");
-    for (const veil of ["dialog", "image"])
-      expect(transparency).toContain(`--glass-veil-${veil}: 1;`);
+    expect(transparency).not.toContain("--glass-veil");
     const motion = block("@media (prefers-reduced-motion: reduce)");
     for (const name of ["change", "enter", "exit", "leave"])
       expect(motion).toContain(`--motion-duration-${name}: 0ms;`);

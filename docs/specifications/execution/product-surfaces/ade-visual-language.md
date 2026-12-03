@@ -30,14 +30,12 @@ The veils set how strongly `glass.tint.color` covers the blurred window behind a
 
 ## Reduced transparency
 
-When the platform asks for reduced transparency, these tokens change in both modes, and every glass layer becomes the opaque surface.
+When the platform asks for reduced transparency, these tokens change in both modes, and every glass layer becomes the opaque surface. The veils keep their strength, so the window still shows, unblurred and dimmed, behind a dialog or the image viewer.
 
 | Token                    | Value                  |
 | ------------------------ | ---------------------- |
 | `glass.tint.color`       | `color.surface.opaque` |
 | `glass.tint.opacity`     | `1`                    |
-| `glass.veil.dialog`      | `1`                    |
-| `glass.veil.image`       | `1`                    |
 | `glass.overlay.blur`     | `0px`                  |
 | `glass.overlay.saturate` | `1`                    |
 | `color.surface.floating` | `color.surface.opaque` |

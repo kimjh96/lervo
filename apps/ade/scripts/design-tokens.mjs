@@ -96,7 +96,7 @@ ${indent(declarations(tokens, "dark"))}
 ${declarations(tokens, "dark")}
 }
 
-/* Increased contrast: opaque surfaces, secondary text a step darker or lighter, stronger borders. */
+/* Increased contrast: an opaque window tint, secondary text a step darker or lighter, stronger borders. */
 @media (prefers-contrast: more) {
   :root {
 ${indent(contrastDeclarations(tokens, "light"))}
@@ -123,8 +123,9 @@ ${indent(overrideDeclarations(tokens, "dev.lervo.reducedMotion"))}
   }
 }
 
-/* Reduced transparency means opaque surfaces: every glass layer, the window's tint, and a modal's
-   veil become the opaque surface, and no blur remains (ADE craft rules, 4). */
+/* Reduced transparency means opaque surfaces: every glass layer and the window's tint become the
+   opaque surface and no blur remains, while a modal's veil keeps its strength over the unblurred
+   window (ADE craft rules, 4). */
 @media (prefers-reduced-transparency: reduce) {
   ${EVERY_MODE} {
 ${indent(overrideDeclarations(tokens, "dev.lervo.reducedTransparency"))}

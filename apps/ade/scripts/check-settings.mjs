@@ -78,7 +78,9 @@ export function transparencyViolations(css, file) {
         ...declarations(body, "background"),
         ...declarations(body, "background-color"),
       ])
-        if (!fill.includes("--color-surface-floating") && !fill.includes("--glass-tint-color"))
+        // Only the floating surface itself turns opaque; a mix of it, or any other fill, stays
+        // translucent under reduced transparency. A veil mixes the tint by a glass token.
+        if (fill !== "var(--color-surface-floating)" && !fill.includes("--glass-tint-color"))
           violations.push(`${file}: ${selectors.join(", ")} fills glass with ${fill}`);
   }
   for (const mix of source.matchAll(/var\(--glass-tint-color\)([^,]*)/gu))

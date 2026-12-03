@@ -13,17 +13,18 @@
   border-radius: var(--radius-full);
   opacity: 0;
   /* The ring's opacity fades on the fade easing, so leaving mid-breath continues from the
-     breath's current strength instead of snapping to full; its color changes as a control's. */
+     breath's current strength instead of snapping to full. A status is not a control, so its color
+     changes over `change`, at once under reduced motion. */
   transition:
     opacity var(--motion-duration-leave) var(--motion-easing-fade),
-    border-color var(--motion-duration-color) var(--motion-easing-standard);
+    border-color var(--motion-duration-change) var(--motion-easing-standard);
   content: "";
   pointer-events: none;
 }
 
 .ring[data-shown]::after {
   opacity: 1;
-  transition-duration: var(--motion-duration-enter), var(--motion-duration-color);
+  transition-duration: var(--motion-duration-enter), var(--motion-duration-change);
 }
 
 /* The tone keeps its color while the ring fades out, so it leaves in its last color. */
