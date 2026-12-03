@@ -75,6 +75,14 @@
   overflow-x: auto;
 }
 
+/* A block that scrolls takes the focus while it overflows; its ring sits inside it, where its
+   overflow would clip one outside. */
+.code:focus-visible,
+.tableFrame:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
 .table {
   border-collapse: collapse;
   font-size: var(--type-meta-size);

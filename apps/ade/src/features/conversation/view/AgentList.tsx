@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
 import { Presence } from "../../../ui/Presence";
+import { useScrollFocus } from "../../../ui/scroll-focus";
 import { StatusRing } from "../../../ui/StatusRing";
 import { AgentMark, useAgentStore } from "../../agents";
 import { runningForOf } from "../model/elapsed";
@@ -15,6 +16,8 @@ const TICK_MS = 30_000;
 export function AgentList(props: { agents: readonly LineAgent[] }) {
   const now = useNow();
   const known = useAgentStore((store) => store.agents);
+  const heading = useId();
+  const scrolls = useScrollFocus<HTMLDivElement>();
   const rows = orderedAgents(props.agents);
   const forward = rows.filter(pinned);
   const rest = rows.filter((agent) => !pinned(agent));
@@ -47,8 +50,8 @@ export function AgentList(props: { agents: readonly LineAgent[] }) {
     );
   };
   return (
-    <div className={styles.list} role="region">
-      <p className={styles.heading}>
+    <div ref={scrolls} className={styles.list} role="region" aria-labelledby={heading}>
+      <p id={heading} className={styles.heading}>
         <FormattedMessage
           id="conversation.working.listHeading"
           values={{

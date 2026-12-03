@@ -875,6 +875,10 @@
     "defaultMessage": "{names} · In background: {kinds}",
     "description": "The quiet part of the working line while work an agent left runs on after its turn, such as \"Haru In background: 1 command, 1 subagent\". It reads as a button that opens the list of that work."
   },
+  "conversation.background.listLabel": {
+    "defaultMessage": "Work left running",
+    "description": "The accessible name of the opened list of work agents left running after their turns, read by a screen reader when the list takes focus."
+  },
   "conversation.background.lineShort": {
     "defaultMessage": "{names} · In background",
     "description": "The quiet background part of a working line too narrow for the kinds of work, such as \"Haru, Iris In background\"."

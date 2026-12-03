@@ -272,7 +272,7 @@ Each component is specified by its purpose, when to use and not to use it, anato
 
 - WCAG 2.2 AA: contrast of 4.5:1 for text and 3:1 for graphics and focus indicators.
 - Every control is reachable and operable by keyboard, and focus is always visible. An overlay takes focus as it opens and, as it closes, gives it back to the control that opened it.
-- Targets are at least 24 × 24 px.
+- Targets are at least 24 × 24 px (`size.target.min`). A smaller control, such as a fold beside a row's label, widens its hit area to it without taking more space.
 - Roles, names, and live regions describe the interface to screen readers.
 - Reduced motion, reduced transparency, increased contrast, and text scaling are honored. `⌘+` and `⌘−` zoom the window, and every layout holds at 200% of the smallest window.
 

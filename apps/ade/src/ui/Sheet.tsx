@@ -3,11 +3,13 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 
+import { useFocusReturn } from "./focus-return";
 import styles from "./Sheet.module.css";
 
 /** The sheet's field, input, and button classes, for the forms it holds. */
@@ -55,6 +57,10 @@ function useClosing(dismissed: boolean, onClose: () => void, onGone: () => void)
  * A small glass window over Lervo (ADE motion, "Overlays: command palette, menus, popovers"): a
  * heading, labeled fields, and its actions, as the "New Project" window shows them. It opens and
  * closes as ADE motion's overlays do. `children` receives `close`, which Cancel calls.
+ *
+ * Focus moves into it as it opens, without waiting for its motion (ADE motion, "Overlays"): to the
+ * field a form focuses itself, or else to its first field, or else to the window. When it closes,
+ * focus returns to the control that opened it.
  */
 export function Sheet(props: {
   /** The ID of the heading that names the sheet. */
@@ -69,6 +75,15 @@ export function Sheet(props: {
 }) {
   const { leaving, close, ended } = useClosing(props.dismissed, props.onClose, props.onGone);
   const window_ = useRef<HTMLDivElement>(null);
+  useFocusReturn(window_);
+  useLayoutEffect(() => {
+    const element = window_.current;
+    if (element === null || element.contains(document.activeElement)) return;
+    const field = element.querySelector<HTMLElement>(
+      "input:not([disabled]), textarea:not([disabled]), select:not([disabled])",
+    );
+    (field ?? element).focus();
+  }, []);
   return createPortal(
     <div
       className={styles.backdrop}
@@ -84,6 +99,7 @@ export function Sheet(props: {
         role="dialog"
         aria-modal="true"
         aria-labelledby={props.labelledBy}
+        tabIndex={-1}
         className={styles.sheet}
         onAnimationEnd={ended}
       >

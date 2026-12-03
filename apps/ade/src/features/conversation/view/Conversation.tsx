@@ -112,13 +112,15 @@ function SpeakerPlace(props: { history: string | undefined; agentId: string | un
  * added or dropped above it.
  *
  * The conversation runs to the bottom of the window, and `dock`, such as the reply card, floats
- * over it on glass; the list keeps room for the dock below its last item.
+ * over it on glass; the list keeps room for the dock below its last item. `dock` learns whether
+ * the view is at the live end, so a part it hides away from the live end also leaves the focus
+ * order instead of staying reachable while unseen.
  */
 export function Conversation(props: {
   onLoadEarlier: () => void;
   onLoadLater: () => void;
   onJumpToLatest: () => void;
-  dock: ReactNode;
+  dock: (live: boolean) => ReactNode;
   /** Shows the first items at once, when the view continues one already on screen. */
   continues?: boolean | undefined;
   /**
@@ -253,7 +255,7 @@ export function Conversation(props: {
               </FloatingButton>
             )}
           </Presence>
-          {props.dock}
+          {props.dock(live)}
         </div>
       </div>
     </OpenQuestions>
