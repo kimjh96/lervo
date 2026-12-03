@@ -1,9 +1,10 @@
-// Marks each workspace package's build output as one the build makes again, with a cache directory
-// tag (bford.info/cachedir). A finished conversation's worktree goes only when everything Git
-// ignores in it is marked by the tool that made it (ADR-0700), and `dist/` is this repository's.
+// Marks a workspace package's build output as one the build makes again, with a cache directory tag
+// (bford.info/cachedir). Each package's `build` runs it last, so a build that empties `dist/` first,
+// as Vite does, still leaves it marked. A finished conversation's worktree goes only when everything
+// Git ignores in it is marked by the tool that made it (ADR-0700, ADR-0703).
 import { execFile } from "node:child_process";
 import { lstat, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -12,8 +13,8 @@ const TAG =
   "# This file is a cache directory tag created by the Lervo build.\n" +
   "# The build makes everything in this directory again.\n";
 
-async function git(root, ...arguments_) {
-  const { stdout } = await run("git", ["-C", root, ...arguments_], {
+async function git(directory, ...arguments_) {
+  const { stdout } = await run("git", ["-C", directory, ...arguments_], {
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -27,35 +28,24 @@ async function isDirectory(path) {
   );
 }
 
-/** Whether Git ignores the directory and tracks nothing in it, so it is all the build's. */
-async function buildOnly(root, path) {
-  const ignored = await git(root, "check-ignore", "--quiet", "--", `${path}/`).then(
+/** Whether Git ignores `dist/` of the package and tracks nothing in it, so it is all the build's. */
+async function buildOnly(directory) {
+  const ignored = await git(directory, "check-ignore", "--quiet", "--", "dist/").then(
     () => true,
     () => false,
   );
-  return ignored && (await git(root, "ls-files", "--", `${path}/`)) === "";
+  return ignored && (await git(directory, "ls-files", "--", "dist/")) === "";
 }
 
-/** Tags the `dist/` beside each tracked `package.json`; returns the directories it tagged. */
-export async function markBuildOutput(root) {
-  const manifests = (await git(root, "ls-files", "-z", "--", "package.json", "**/package.json"))
-    .split("\0")
-    .filter((entry) => entry !== "");
-  const tagged = [];
-  for (const manifest of manifests) {
-    const output = `${dirname(manifest) === "." ? "" : `${dirname(manifest)}/`}dist`;
-    const directory = resolve(root, output);
-    if (!(await isDirectory(directory)) || !(await buildOnly(root, output))) continue;
-    const tag = resolve(directory, "CACHEDIR.TAG");
-    if ((await readFile(tag, "utf8").catch(() => null)) === TAG) continue;
-    await writeFile(tag, TAG);
-    tagged.push(output);
-  }
-  return tagged;
+/** Tags the package's `dist/`; returns whether it wrote the tag. */
+export async function markPackageOutput(directory) {
+  const output = resolve(directory, "dist");
+  if (!(await isDirectory(output)) || !(await buildOnly(directory))) return false;
+  const tag = resolve(output, "CACHEDIR.TAG");
+  if ((await readFile(tag, "utf8").catch(() => null)) === TAG) return false;
+  await writeFile(tag, TAG);
+  return true;
 }
 
-if (process.argv[1] === import.meta.filename) {
-  const tagged = await markBuildOutput(resolve(import.meta.dirname, "../.."));
-  if (tagged.length > 0)
-    process.stdout.write(`Marked ${tagged.length} build output directories.\n`);
-}
+if (process.argv[1] === import.meta.filename)
+  await markPackageOutput(resolve(process.argv[2] ?? "."));

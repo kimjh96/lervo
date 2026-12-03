@@ -16,7 +16,7 @@
     }
   },
   "scripts": {
-    "build": "tsc --project tsconfig.json"
+    "build": "tsc --project tsconfig.json && node ../../scripts/distribution/mark-build-output.mjs ."
   },
   "dependencies": {
     "@lervo/schemas": "workspace:*",
