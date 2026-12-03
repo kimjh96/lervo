@@ -101,3 +101,57 @@ it("preserves exact BOM-prefixed source bytes in the prepared clause", async () 
   expect((await prepare(root)).context).toContain(source);
   expect((await prepare(root, ["docs/guide.md"])).report.preparedCount).toBe(0);
 });
+
+describe("applied owner rules the Lervo store holds (pli_6b330fb9)", () => {
+  const rule = (index: number) => ({
+    ruleId: `rule_${index.toString(16).padStart(24, "0")}`,
+    bytes: new TextEncoder().encode(`# Rule ${index}\nFull action ${index}.`),
+  });
+
+  it("counts the store's rules where the rule folder is gone, and names none by that folder", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-applied-store-"));
+    roots.push(root);
+    const result = await prepareAppliedInstructionContext({
+      repositoryRoot: root,
+      expectedPaths: ["src/file.ts"],
+      maximumBytes: 16000,
+      storeRules: async () => [rule(1), rule(2)],
+    });
+    expect(result.report).toMatchObject({ status: "complete", observedCount: 2, preparedCount: 2 });
+    expect(result.preparedPaths).toEqual([
+      "lervo:owner_rule/rule_000000000000000000000001.md",
+      "lervo:owner_rule/rule_000000000000000000000002.md",
+    ]);
+    expect(result.context).toContain("Full action 1.");
+    expect(result.context).not.toContain("docs/instructions/generated");
+  });
+
+  it("reports unavailable, never complete with no rule, when the store cannot say", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-applied-store-"));
+    roots.push(root);
+    const result = await prepareAppliedInstructionContext({
+      repositoryRoot: root,
+      expectedPaths: null,
+      maximumBytes: 16000,
+      storeRules: async () => {
+        throw new Error("store unreadable");
+      },
+    });
+    expect(result.report).toMatchObject({
+      status: "unavailable",
+      reasonCodes: ["instruction_source_unavailable"],
+    });
+  });
+
+  it("reads the rule folder as before while the repository holds its rules", async () => {
+    const root = await fixture();
+    await writeFile(resolve(root, path(3)), "# Rule 3\nFull action 3.");
+    const result = await prepareAppliedInstructionContext({
+      repositoryRoot: root,
+      expectedPaths: null,
+      maximumBytes: 16000,
+      storeRules: async () => null,
+    });
+    expect(result.preparedPaths).toEqual([path(3)]);
+  });
+});

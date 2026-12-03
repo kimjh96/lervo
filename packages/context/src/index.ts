@@ -23,6 +23,9 @@ export {
   MAXIMUM_GENERATED_INSTRUCTIONS,
   generatedInstructionPaths,
   readInstructionSource,
+  instructionSourceFromBytes,
+  storeOwnerRulePath,
+  STORE_OWNER_RULE_PREFIX,
   type InstructionSource,
 } from "./instruction-sources.js";
 export { resolveInstructionScope, type InstructionApplicability } from "./instruction-scope.js";

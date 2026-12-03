@@ -23,6 +23,7 @@ import {
   type ContextQualityPreparationResult,
 } from "./context-quality-preparation.js";
 import { contextPreparationHost } from "./context-preparation-host.js";
+import type { StoreOwnerRules } from "./applied-instruction-context.js";
 import { readRepositoryQualitySnapshot } from "./repository-quality-snapshot.js";
 import {
   prepareRepositoryQualityEvidence,
@@ -51,7 +52,11 @@ export interface RepositoryQualityInput {
   deadlineMs?: number;
   recordObservation?: boolean;
   recordingCoordinates?: { runId: string; sessionId: string };
+  /** Under store authority, the rules the store delivers instead of the rule folder. */
+  storeRules?: StoreOwnerRules;
 }
+
+type QualitySnapshot = Awaited<ReturnType<typeof readRepositoryQualitySnapshot>>;
 
 /** All product consumers enter the same bounded preparation; transport claims never grant authority. */
 async function prepareWithoutRecording(input: RepositoryQualityInput) {
@@ -138,11 +143,10 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
           activePort = promise;
           return promise;
         };
-        let snapshot: Awaited<ReturnType<typeof readRepositoryQualitySnapshot>>;
+        let snapshot: QualitySnapshot;
+        const snapshotOf = () => readRepositoryQualitySnapshot(root, ingress, input.storeRules);
         let prepared: Awaited<ReturnType<typeof prepareRepositoryQualityEvidence>> | undefined;
-        const bindings = (
-          current: Awaited<ReturnType<typeof readRepositoryQualitySnapshot>>,
-        ): ContextQualityBindings => ({
+        const bindings = (current: QualitySnapshot): ContextQualityBindings => ({
           projectId: ingress.projectId,
           taskRevision: ingress.taskRevision,
           taskDigest: contextQualityTaskDigest(ingress),
@@ -182,7 +186,7 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
           now: () => performance.now(),
           ports: {
             resolveBindings: async () => {
-              snapshot = await observePort(readRepositoryQualitySnapshot(root, ingress));
+              snapshot = await observePort(snapshotOf());
               return { status: "resolved", bindings: bindings(snapshot) };
             },
             prepare: async (request) => {
@@ -210,7 +214,7 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
                     )
                       throw new ContextQualityError("context_binding_stale");
                   }
-                  return bindings(await readRepositoryQualitySnapshot(root, ingress));
+                  return bindings(await snapshotOf());
                 })(),
               ),
           },

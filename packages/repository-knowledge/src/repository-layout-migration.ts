@@ -290,6 +290,7 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     generatedPaths,
     executableCandidates,
     referenceChanges: rewrites.referenceChanges,
+    rulesInStore: policy.knowledge?.authority === "store",
   });
   const registryDigest = await repositoryLayoutRegistryDigest(root, storedConcepts);
   const { virtualScan, moves, lineageOperations, moveOperations } =

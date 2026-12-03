@@ -2,6 +2,9 @@ import {
   ContextPreparationError,
   type PackedInstructionSection,
   generatedInstructionPaths,
+  instructionSourceFromBytes,
+  MAXIMUM_GENERATED_INSTRUCTIONS,
+  storeOwnerRulePath,
   normalizeRepositoryPath,
   packInstructionSources,
   readInstructionSource,
@@ -11,12 +14,43 @@ import {
 import { canonicalHash } from "@lervo/search";
 import type { InstructionPreparationReport } from "@lervo/schemas";
 
+/** One owner rule as the Lervo store holds it. */
+export interface StoreOwnerRule {
+  ruleId: string;
+  bytes: Uint8Array;
+}
+
+/**
+ * The owner rules the Lervo store delivers under store authority, or null while the repository
+ * holds them in its rule folder. It throws when it cannot tell, so nothing passes as complete with
+ * no rule (rule_71ba2fb3). The caller reads the store; this package cannot depend on its reader.
+ */
+export type StoreOwnerRules = () => Promise<readonly StoreOwnerRule[] | null>;
+
+/** The store's rules as instruction sources, named so no text points at the removed folder. */
+export function storeOwnerRuleSources(
+  rules: readonly StoreOwnerRule[],
+  expectedPaths: readonly string[] | null,
+  targets?: InstructionTargets,
+) {
+  if (rules.length > MAXIMUM_GENERATED_INSTRUCTIONS)
+    throw new ContextPreparationError(
+      "instruction_catalog_overflow",
+      "Instruction catalog exceeds its supported capacity.",
+    );
+  return rules.map((rule) =>
+    instructionSourceFromBytes(storeOwnerRulePath(rule.ruleId), rule.bytes, expectedPaths, targets),
+  );
+}
+
 /** Fresh bounded owner-rule reads; no full repository scan, model, or task-text authority inference. */
 export async function prepareAppliedInstructionContext(input: {
   repositoryRoot: string;
   expectedPaths: readonly string[] | null;
   maximumBytes: number;
   targets?: InstructionTargets;
+  /** Under store authority, the rules the store delivers; the rule folder otherwise. */
+  storeRules?: StoreOwnerRules;
 }): Promise<{
   context: string;
   report: InstructionPreparationReport;
@@ -29,6 +63,15 @@ export async function prepareAppliedInstructionContext(input: {
       : [...new Set(input.expectedPaths.map(normalizeRepositoryPath))].sort();
   const targetDigest = canonicalHash({ paths: targets, ...input.targets });
   try {
+    const stored = (await input.storeRules?.()) ?? null;
+    if (stored !== null)
+      return packInstructionSources({
+        sources: resolveInstructionPrecedence(
+          storeOwnerRuleSources(stored, targets, input.targets),
+        ),
+        targetDigest,
+        maximumBytes: input.maximumBytes,
+      });
     const paths = await generatedInstructionPaths(input.repositoryRoot);
     // Reads run together; each prompt prepares these, and one at a time they added up.
     const sources = await Promise.all(

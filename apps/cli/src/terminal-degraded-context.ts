@@ -12,6 +12,7 @@ import {
 } from "./terminal-hook-budget.js";
 import { terminalPublicationInstruction } from "./terminal-publication-instruction.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
+import { storeOwnerRules } from "./store-owner-rules.js";
 
 /** Independent local reads; no snapshot, freshness check, quality recording, or provider call. */
 export async function prepareTerminalBaseContext(
@@ -50,6 +51,7 @@ export async function prepareTerminalBaseParts(
       : withinTerminalDeadline(deadline, () =>
           prepareAppliedInstructionContext({
             repositoryRoot: root,
+            storeRules: storeOwnerRules(root, checkoutRoot),
             expectedPaths: null,
             maximumBytes: ruleBytes,
           }),

@@ -29,12 +29,20 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { readDroppedOwnerWords, type DroppedOwnerWords } from "./owner-words-held.js";
+import { storeAppliedRules } from "./store-owner-rules.js";
 
 /** Rebuildable capture state the attention projection and compact prompt read (ADR-0467). */
 export interface InstructionCaptureAttentionInput {
   candidates: readonly DurableInstructionCandidateInspection[];
   held: readonly HeldCapture[];
-  applied: { rules: readonly GeneratedDurableInstruction[]; totalCount: number };
+  applied: {
+    rules: readonly GeneratedDurableInstruction[];
+    totalCount: number;
+    /** The Lervo store holds them; the rule folder is gone (pli_b73d6776). */
+    inStore?: boolean;
+    /** The store holds them and could not be read, so none is listed; not the same as none. */
+    unreadable?: boolean;
+  };
   /**
    * Where candidates are applied when this Hub-coordinated host does not own convergence:
    * the owner's label, or null for an unnamed owner. Undefined when this host may apply.
@@ -271,17 +279,32 @@ export function instructionCaptureCompactLines(
       ),
     );
   }
+  if (includeAppliedRules && input.applied.unreadable === true)
+    lines.push(
+      "Applied owner rules: the Lervo store could not be read, so none is listed here. Delivery reads the same store; `lervo knowledge rules` tries again.",
+    );
   if (includeAppliedRules && input.applied.rules.length > 0) {
     const more = input.applied.totalCount - input.applied.rules.length;
     lines.push(
       boundedLine(
-        `Applied owner rules (follow them; full text in docs/instructions/generated/): ${input.applied.rules
+        `Applied owner rules (follow them; full text ${input.applied.inStore === true ? "with `lervo knowledge rules show <rule-id>`" : "in docs/instructions/generated/"}): ${input.applied.rules
           .map((rule) => rule.title)
           .join("; ")}${more > 0 ? `; +${more} more` : ""}.`,
       ),
     );
   }
   return lines;
+}
+
+/** The applied rules: the store's under store authority, else the rule folder's. */
+async function appliedRules(root: string) {
+  const stored = await storeAppliedRules(root);
+  if (stored !== null) return { ...stored, inStore: true };
+  // A folder that cannot be read lists none, as before; only the store's failure is said.
+  return {
+    ...(await listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 }))),
+    inStore: false,
+  };
 }
 
 /** Reads the capture surfaces; an unreadable source contributes nothing rather than failing. */
@@ -294,7 +317,12 @@ export async function readInstructionCaptureAttention(
       listDurableInstructionCandidates(root).catch(() => []),
       readInstructionCaptureState(root).catch(() => null),
       readHeldCaptures(root).catch(() => []),
-      listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 })),
+      appliedRules(root).catch(() => ({
+        rules: [],
+        totalCount: 0,
+        inStore: true,
+        unreadable: true,
+      })),
       instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
       readInstructionApplyFailures(root),
       readUnreadTerminalTexts(root, now).catch(() => null),
