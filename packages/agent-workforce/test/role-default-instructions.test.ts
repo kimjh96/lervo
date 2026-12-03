@@ -1,16 +1,41 @@
-import { describe, expect, it } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  AGENT_DEFAULTS_PATH,
   effectiveAgentInstructions,
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
-  roleDefaultTexts,
+  readAgentDefaults,
+  rolePersona,
   type AgentInstruction,
 } from "../src/index.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function repository(defaults?: unknown): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-agent-defaults-"));
+  roots.push(root);
+  if (defaults !== undefined) {
+    await mkdir(resolve(root, ".lervo"), { recursive: true });
+    await writeFile(
+      resolve(root, AGENT_DEFAULTS_PATH),
+      typeof defaults === "string" ? defaults : JSON.stringify(defaults),
+    );
+  }
+  return root;
+}
 
 const ROLE = {
   name: "Core Engineer",
   description: "Builds the Lervo core and CLI, with the full checks before every push.",
 };
+const REGISTER = { kind: "habit" as const, text: "Answer the owner in plain Korean, in 해요체." };
 const owner = (kind: AgentInstruction["kind"], text: string): AgentInstruction => ({
   instructionId: "ain_000000000000000000000000",
   kind,
@@ -19,33 +44,48 @@ const owner = (kind: AgentInstruction["kind"], text: string): AgentInstruction =
   addedAt: "2026-12-04T00:00:00.000Z",
 });
 
-describe("an agent's role default instructions (pli_052e709f)", () => {
-  it("gives a persona from the role and the owner's register, marked as the role's", () => {
-    expect(roleDefaultTexts(ROLE)).toEqual([
+describe("an agent's default instructions (pli_052e709f)", () => {
+  it("gives only the role's persona where the repository sets no defaults", async () => {
+    const root = await repository();
+    expect(await readAgentDefaults(root)).toEqual([]);
+    expect(
+      effectiveAgentInstructions(undefined, [
+        ...rolePersona(ROLE),
+        ...(await readAgentDefaults(root)),
+      ]),
+    ).toEqual([
       {
         kind: "persona",
         text: "You are the Core Engineer. Builds the Lervo core and CLI, with the full checks before every push.",
+        byDefault: true,
       },
-      { kind: "habit", text: expect.stringContaining("해요체") },
     ]);
-    expect(effectiveAgentInstructions(undefined, ROLE).map((item) => item.fromRole)).toEqual([
-      true,
-      true,
-    ]);
-    // A role without a name or description still gives the register.
-    expect(roleDefaultTexts({}).map((item) => item.kind)).toEqual(["habit"]);
+    expect(rolePersona({})).toEqual([]);
   });
 
-  it("lets the owner's instruction of a kind replace the role's, and never drops the owner's", () => {
+  it("adds the repository's defaults, and reads none from a file that is not exactly right", async () => {
+    expect(
+      await readAgentDefaults(await repository({ schemaVersion: 1, instructions: [REGISTER] })),
+    ).toEqual([REGISTER]);
+    for (const wrong of [
+      "not json",
+      { schemaVersion: 2, instructions: [REGISTER] },
+      { schemaVersion: 1, instructions: [{ kind: "mood", text: "x" }] },
+      { schemaVersion: 1, instructions: [{ kind: "habit", text: "hidden‮text" }] },
+    ])
+      expect(await readAgentDefaults(await repository(wrong))).toEqual([]);
+  });
+
+  it("lets the owner's instruction of a kind replace the default, and never drops the owner's", () => {
     const persona = owner("persona", "Juno는 차분하고 짧게 말해.");
-    expect(effectiveAgentInstructions([persona], ROLE)).toEqual([
-      { kind: "persona", text: persona.text, fromRole: false },
-      { kind: "habit", text: expect.stringContaining("해요체"), fromRole: true },
+    expect(effectiveAgentInstructions([persona], [...rolePersona(ROLE), REGISTER])).toEqual([
+      { kind: "persona", text: persona.text, byDefault: false },
+      { ...REGISTER, byDefault: true },
     ]);
     // When the owner's instructions fill the budget, no default is added.
     const full = owner("focus", "가".repeat(MAXIMUM_AGENT_INSTRUCTION_BYTES / 3));
-    expect(effectiveAgentInstructions([full], ROLE)).toEqual([
-      { kind: "focus", text: full.text, fromRole: false },
+    expect(effectiveAgentInstructions([full], [...rolePersona(ROLE), REGISTER])).toEqual([
+      { kind: "focus", text: full.text, byDefault: false },
     ]);
   });
 });

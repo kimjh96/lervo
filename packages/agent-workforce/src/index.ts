@@ -44,8 +44,11 @@ export { pruneRetiredLervoAgents, RETAINED_RETIRED_LERVO_AGENTS } from "./agent-
 export * from "./agent-mark.js";
 export * from "./agent-instructions.js";
 export {
+  AGENT_DEFAULTS_PATH,
   effectiveAgentInstructions,
-  roleDefaultTexts,
+  readAgentDefaults,
+  rolePersona,
+  type DefaultInstructionText,
   type EffectiveAgentInstruction,
   type RoleDefaultSource,
 } from "./role-default-instructions.js";

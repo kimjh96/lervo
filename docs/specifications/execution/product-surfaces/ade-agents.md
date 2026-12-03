@@ -111,14 +111,14 @@ The commands are `lervo agent instructions add --agent <id> --kind <persona|focu
 
 Each instruction keeps where its words came from: `app` with the message IDs, or `terminal`, and when the owner said them.
 
-Until the owner gives their own, a team agent follows its role's default instructions (`pli_052e709f`). There are two:
+Until the owner gives their own, a team agent follows default instructions (`pli_052e709f`):
 
-- a `persona` made from the role's name and description;
-- a `habit` of answering the owner in plain, short Korean in the 해요체 register while writing repository text in English.
+- Its role gives a `persona` made from the role's name and description. A role file is reviewed canon, but an edit to its description changes the standing persona of every agent in that role from their next session start or compaction, so review it knowing that.
+- The repository may give every team agent more defaults in `.lervo/agent-defaults.json`: `{ "schemaVersion": 1, "instructions": [{ "kind": "habit", "text": "..." }] }`, up to 8. This repository uses it for the register the owner is answered in, 해요체. A repository without the file gets only the persona, so no language is built into Lervo. A file that is not exactly that shape, or holds a text an instruction may not, gives no defaults.
 
-The owner's instruction of a kind replaces the default of that kind. A default is added only while it fits the count and byte budget after the owner's instructions, so it never displaces one of them. The defaults are derived from the role each time they are read, never stored. So every agent, including one hired earlier, follows them from its next session start or compaction, and a registry stays readable by every release. Lervo's own agents have none. `lervo agent hire` and `lervo agent instructions list` show them as role defaults, and `list` counts them in the cost. An agent holds at most 8 instructions of 1,536 UTF-8 bytes together (`agent_instruction_budget`), about 500 Korean characters.
+The owner's instruction of a kind replaces the defaults of that kind. A default is added only while it fits the count and byte budget after the owner's instructions, so it never displaces one of them. The defaults are derived each time they are read, never stored on the agent. So every agent, including one hired earlier, follows them from its next session start or compaction, and an older release still reads every agent record. Lervo's own agents have none. `lervo agent hire` and `lervo agent instructions list` show them as defaults, and `list` counts them in the cost.
 
-The agent's room block carries them under "The owner's instructions for you, in the owner's own words", and the role's defaults apart, under "Your role's default instructions, until the owner gives their own". So each of its sessions gets them at start and again after every compaction, and they stay in the context for every turn between those. A prompt's own context is too small for them. Another agent's instructions never reach a session, and a running session gets a change at its next start or compaction.
+The agent's room block carries them under "The owner's instructions for you, in the owner's own words", and the defaults apart, under "Your default instructions, from your role and this repository, until the owner gives their own". So each of its sessions gets them at start and again after every compaction, and they stay in the context for every turn between those. A prompt's own context is too small for them. Another agent's instructions never reach a session, and a running session gets a change at its next start or compaction.
 
 `list` reports what they cost: their bytes, and about one token per Korean character and one per four ASCII characters. A full budget adds about 512 tokens, plus a header of about 20, to each session start and compaction.
 

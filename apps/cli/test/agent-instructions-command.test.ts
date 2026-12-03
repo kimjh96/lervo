@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { listAgents, registerAgent } from "@lervo/agent-workforce";
+import { AGENT_DEFAULTS_PATH, listAgents, registerAgent } from "@lervo/agent-workforce";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,6 +26,7 @@ function io(root: string) {
 }
 
 const SAID = "2026-12-03T05:00:00.000Z";
+const REGISTER = { kind: "habit", text: "Answer the owner in plain Korean, in 해요체." };
 type CrossCheckCall = Parameters<InstructionPorts["crossCheck"]>[0];
 /**
  * The owner's app messages hold `owned`; nobody is at a terminal unless `terminal` says yes; the
@@ -86,6 +87,10 @@ async function project() {
 describe("lervo agent instructions (pli_713c2e93)", () => {
   it("takes the owner's quoted words as the instruction, keeps their source, and lists the cost", async () => {
     const { root, agent, revision } = await project();
+    await writeFile(
+      resolve(root, AGENT_DEFAULTS_PATH),
+      JSON.stringify({ schemaVersion: 1, instructions: [REGISTER] }),
+    );
     const words = "Juno는 차분하고 짧게 말해.";
     const run = (args: string[], owned: readonly string[] = [words]) =>
       runAgentInstructionsCommand(args, io(root).value, ports(owned));
@@ -119,10 +124,9 @@ describe("lervo agent instructions (pli_713c2e93)", () => {
         source: { via: "app", messageIds: ["msg_owner_7"], saidAt: SAID },
       }),
     ]);
-    // The owner's persona replaces the role's; the role's habit stays a default (pli_052e709f).
-    expect(report.roleDefaults).toEqual([
-      { kind: "habit", text: expect.stringContaining("해요체") },
-    ]);
+    // The owner's persona replaces the role's; the repository's habit stays a default
+    // (pli_052e709f).
+    expect(report.roleDefaults).toEqual([REGISTER]);
     // The cost each session start and compaction pays, measured from the text it carries.
     expect(report.cost).toEqual(instructionCost([{ text: words }, ...report.roleDefaults]));
     expect(report.cost.bytes).toBe(

@@ -1,4 +1,9 @@
-import { effectiveAgentInstructions, listAgents } from "@lervo/agent-workforce";
+import {
+  effectiveAgentInstructions,
+  listAgents,
+  readAgentDefaults,
+  rolePersona,
+} from "@lervo/agent-workforce";
 import { lervoAgentIds, loadConvergenceDelegation } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
@@ -62,13 +67,14 @@ export interface TeamAgent {
   /** Present when the agent's role does not resolve: it is shown, but no session starts for it. */
   readonly roleUnresolved?: true;
   /**
-   * The owner's instructions for this agent alone, in the owner's words (pli_713c2e93), then its
-   * role's default for each kind the owner gave none of, which `fromRole` marks (pli_052e709f).
+   * The owner's instructions for this agent alone, in the owner's words (pli_713c2e93), then the
+   * defaults, its role's persona and the repository's, for each kind the owner gave none of, which
+   * `byDefault` marks (pli_052e709f).
    */
   readonly instructions?: readonly {
     readonly kind: string;
     readonly text: string;
-    readonly fromRole: boolean;
+    readonly byDefault: boolean;
   }[];
 }
 
@@ -86,6 +92,7 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
     (await loadConvergenceDelegation(repositoryRoot).catch(() => null))?.delegation ?? null;
   const lervos = lervoAgentIds(agents, delegation);
   // A malformed role file names no role; the agent keeps its role ID.
+  const defaults = await readAgentDefaults(repositoryRoot);
   const { names, roles } = await roleCatalog(repositoryRoot).catch(() => ({
     names: new Map<string, string>(),
     roles: [] as { roleId: string; name: string; description: string }[],
@@ -103,10 +110,10 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
       roleName: names.get(agent.roleId) ?? agent.roleId,
       ...(agent.roleResolution === undefined ? {} : { roleUnresolved: true as const }),
       ...withInstructions(
-        effectiveAgentInstructions(
-          agent.instructions,
-          roles.find((role) => role.roleId === agent.roleId) ?? {},
-        ),
+        effectiveAgentInstructions(agent.instructions, [
+          ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
+          ...defaults,
+        ]),
       ),
     }));
 }
