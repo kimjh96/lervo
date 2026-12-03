@@ -66,7 +66,7 @@ function fakeHost() {
   };
 }
 
-const older = { hostVersion: "0.3.0", appVersion: "0.3.1", replaceable: true };
+const older = { hostVersion: "0.3.0", appVersion: "0.3.1", hostBuild: null, replaceable: true };
 const current = { ...older, hostVersion: "0.3.1" };
 
 describe("the session host update", () => {
@@ -82,7 +82,12 @@ describe("the session host update", () => {
 
   it("lets a feature through a session host that knows its request, even one older than the app", () => {
     // The owner restarted into 0.17.4 while the 0.17.3 session host kept its sessions running.
-    const restartedApp = { hostVersion: "0.17.3", appVersion: "0.17.4", replaceable: true };
+    const restartedApp = {
+      hostVersion: "0.17.3",
+      appVersion: "0.17.4",
+      hostBuild: null,
+      replaceable: true,
+    };
     expect(hostKnows(restartedApp, "images")).toBe(true);
     expect(hostKnows(restartedApp, "interrupt")).toBe(true);
     expect(hostKnows(restartedApp, "answers")).toBe(true);
@@ -96,6 +101,28 @@ describe("the session host update", () => {
     expect(updateFor(older)).toEqual({ kind: "available", reason: "host" });
     expect(updateFor({ ...older, replaceable: false })).toEqual({ kind: "none" });
     expect(updateFor({ ...older, hostVersion: "0.4.0" })).toEqual({ kind: "none" });
+  });
+
+  it("offers a restart only when the session host's own build changed, not the shared version", () => {
+    // 0.19.0 to 0.20.0 left the session host as it was; the app still offered to restart it.
+    const same = "326829a1deaa1ab9";
+    const kept = { hostVersion: `0.19.0+${same}`, appVersion: "0.20.0", hostBuild: same };
+    expect(updateFor({ ...kept, replaceable: true })).toEqual({ kind: "none" });
+    expect(
+      updateFor({ ...kept, hostVersion: "0.19.0+bb63fe341e910b5b", replaceable: true }),
+    ).toEqual({ kind: "available", reason: "host" });
+    // A session host from before builds were named is compared by version, as before.
+    expect(updateFor({ ...kept, hostVersion: "0.19.0", replaceable: true })).toEqual({
+      kind: "available",
+      reason: "host",
+    });
+    // So is any session host when the shell names no build.
+    expect(updateFor({ ...kept, hostBuild: null, replaceable: true })).toEqual({
+      kind: "available",
+      reason: "host",
+    });
+    // The build is no part of the version a feature asks for.
+    expect(hostKnows({ ...kept, replaceable: true }, "messages")).toBe(true);
   });
 
   it("offers a restart for a current session host whose resident core runs an outdated CLI", () => {

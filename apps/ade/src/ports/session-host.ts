@@ -52,8 +52,11 @@ export interface SessionHost {
 
 /** The session host a connection reached, as the shell reports it after each handshake. */
 export interface HostIdentity {
+  /** With the session host's own build as semver build metadata (`0.20.0+<build>`), when it names one. */
   readonly hostVersion: string;
   readonly appVersion: string;
+  /** The build of the session host the shell bundles, or null when the shell does not say. */
+  readonly hostBuild: string | null;
   /** Whether the shell can end this session host, so that the next connection starts its own. */
   readonly replaceable: boolean;
 }

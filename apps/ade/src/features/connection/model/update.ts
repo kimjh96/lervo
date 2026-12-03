@@ -41,14 +41,30 @@ export function hostKnows(identity: HostIdentity | null, feature: HostFeature): 
   return identity !== null && !olderVersion(identity.hostVersion, HOST_RELEASES[feature]);
 }
 
+/** The session host's own build, from its version's build metadata; null when it names none. */
+function buildOf(hostVersion: string): string | null {
+  return /\+([a-f0-9]{16})$/u.exec(hostVersion)?.[1] ?? null;
+}
+
+/**
+ * Whether the reached session host is another build than the one the application bundles. The
+ * ADE's one version changes with every release, also one that leaves the session host as it was,
+ * so the builds decide when both are known; only a session host or shell that names no build is
+ * compared by version, as before.
+ */
+export function hostChanged(identity: HostIdentity): boolean {
+  const running = buildOf(identity.hostVersion);
+  if (running !== null && identity.hostBuild !== null) return running !== identity.hostBuild;
+  return olderVersion(identity.hostVersion, identity.appVersion);
+}
+
 /**
  * The update a session host with `identity` offers, when its resident core is `coreOutdated` or
- * not. An older session host is named first: restarting it also starts a current core.
+ * not. A session host of another build is named first: restarting it also starts a current core.
  */
 export function updateFor(identity: HostIdentity, coreOutdated = false): HostUpdate {
   if (!identity.replaceable) return { kind: "none" };
-  if (olderVersion(identity.hostVersion, identity.appVersion))
-    return { kind: "available", reason: "host" };
+  if (hostChanged(identity)) return { kind: "available", reason: "host" };
   return coreOutdated ? { kind: "available", reason: "core" } : { kind: "none" };
 }
 
@@ -78,7 +94,7 @@ export function coreOutdatedIn(message: HostMessage): boolean | undefined {
 }
 
 /**
- * Offers to replace a session host older than the application, or one whose resident core runs
+ * Offers to replace a session host of another build than the application's, or one whose resident core runs
  * an outdated CLI, on each connection. Nothing is replaced without the user: the session host's
  * sessions end with it, and the interface cannot tell when it has heard every running session's
  * status. The core's state belongs to one connection, so it is forgotten when the connection
