@@ -80,7 +80,9 @@
   text-overflow: ellipsis;
 }
 
+/* The icon sits on the line's center with the marks and names, not on the text's baseline. */
 .arrow {
+  display: flex;
   color: var(--color-text-tertiary);
 }
 
