@@ -21,7 +21,7 @@ import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js"
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
-const names = ["yuna", "juno", "orin"] as const;
+const names = ["yuna", "juno", "orin", "noel"] as const;
 type Name = (typeof names)[number];
 const agent = (name: string): WorkAgent => ({
   kind: "agent",
@@ -1130,6 +1130,27 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     // The earlier turn's kept names are not this message's: no line judges it.
     expect(host.mentions).toEqual([[session("yuna"), []]]);
     expect(host.written).not.toContain("plan.work.backed");
+  });
+
+  it("forgets a replaced held end's line before the next end's names are saved (Bora, #1038)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const first = host.assign("yuna", "orin", root);
+    host.background.add(session("yuna"));
+    await host.end("yuna", "@Orin: yours. @Juno, later maybe.");
+    expect(host.mentions).toEqual([[session("yuna"), [{ agentId: "agt_orin", itemId: first }]]]);
+    // The owner writes while the watcher runs; that turn's end replaces the held one, and its names
+    // cannot be saved.
+    await host.owner("yuna");
+    host.assign("yuna", "juno", root);
+    host.assign("yuna", "noel", root);
+    host.failing = 1;
+    await expect(host.end("yuna", "@Juno and @Noel: yours now.")).rejects.toThrow();
+    host.background.clear();
+    await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    // The second message never had a line, so none is sent for it now.
+    expect(host.mentions).toHaveLength(1);
   });
 
   it("keeps a held end when its names cannot be saved", async () => {

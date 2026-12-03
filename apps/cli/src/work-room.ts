@@ -271,6 +271,8 @@ export class WorkRoom {
     if (root === undefined) return;
     const turn = await this.turnOf(root, context, sessionId);
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn };
+    // A replaced held end's line is not this end's: forgotten first, so a failed save keeps none.
+    if (part === "names") this.heldNames.delete(sessionId);
     const said = await saveTurnEnd(this.ports, at, ended, part, this.heldNames.get(sessionId));
     if (part === "names" && said !== null) this.heldNames.set(sessionId, said);
   }
