@@ -85,32 +85,13 @@ export function useMentions(input: {
       ? agent.roleName
       : intl.formatMessage({ id: "conversation.mention.joins" }, { role: agent.roleName }),
   });
-  const here = offered.filter((agent) => agent.participant);
-  const team = offered.filter((agent) => !agent.participant);
   const list = (
     <SuggestionList
       id={LIST_ID}
       label={intl.formatMessage({ id: "conversation.mention.label" })}
       open={open}
       anchor={query?.anchor ?? { left: 0, top: 0 }}
-      groups={[
-        ...(here.length === 0
-          ? []
-          : [
-              {
-                label: intl.formatMessage({ id: "conversation.mention.participants" }),
-                items: here.map(suggestion),
-              },
-            ]),
-        ...(team.length === 0
-          ? []
-          : [
-              {
-                label: intl.formatMessage({ id: "conversation.mention.team" }),
-                items: team.map(suggestion),
-              },
-            ]),
-      ]}
+      items={offered.map(suggestion)}
       active={active}
       onActive={setActive}
       onChoose={(item) => choose(item.key)}

@@ -688,30 +688,18 @@
   ],
   "conversation.mention.joins": [
     {
-      "type": 1,
-      "value": "role"
+      "type": 0,
+      "value": "Joins when mentioned · "
     },
     {
-      "type": 0,
-      "value": " · joins when mentioned"
+      "type": 1,
+      "value": "role"
     }
   ],
   "conversation.mention.label": [
     {
       "type": 0,
       "value": "Agents to mention"
-    }
-  ],
-  "conversation.mention.participants": [
-    {
-      "type": 0,
-      "value": "In this conversation"
-    }
-  ],
-  "conversation.mention.team": [
-    {
-      "type": 0,
-      "value": "Team"
     }
   ],
   "conversation.opening": [

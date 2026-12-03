@@ -10,7 +10,7 @@
   font: inherit;
   font-size: var(--type-meta-size);
   background: var(--color-surface-floating);
-  box-shadow: var(--shadow-window);
+  box-shadow: var(--shadow-menu);
   backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
   cursor: pointer;
 }
