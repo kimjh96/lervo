@@ -6,6 +6,10 @@
 
 Every ordinary change retains frozen dependency installation, quality, commit, architecture, documentation, branding, natural-language, and base-bound release-completion checks. Only a completely observed diff of Markdown under `docs/`, excluding test and fixture directories, admits the documentation-only path. Unknown paths, missing ancestry, excessive input, packaged documentation, scripts, configuration, and release metadata select full coverage. Rename detection is disabled so both changed sides are classified. Explicit dispatch and daily audit always select full coverage.
 
+## The pre-push check on the host
+
+Before a branch reaches CI, Lervo's `pre-push` hook runs the tracked `.lervo/hooks/pre-push`, which runs `scripts/quality/pre-push-check.mjs` ([ADR-0704](../decisions/operations/services/continuous-integration/0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md)). It compares each pushed branch with its merge base with the freshly fetched `main`. It then runs the checks of the "ESLint and Prettier" job, limiting ESLint and Prettier to the changed files and skipping types for a Markdown-only change. It refuses a worktree that is not exactly the pushed commit. Each run is kept in `lervo/pre-push-checks.jsonl` under the worktree's Git directory. Run by hand, `node scripts/quality/pre-push-check.mjs` checks the checked-out branch. Never push with `--no-verify`. The check runs no tests and no build, so CI still decides.
+
 ## Shared build and full verification
 
 All jobs use Node 22.13.0 on Ubuntu. Full coverage adds source typechecking and one artifact producer running `pnpm build`, manifest verification, and SBOM verification. The producer shares only workspace `dist` directories through a run-local archive retained for three days.

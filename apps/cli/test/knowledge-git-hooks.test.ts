@@ -190,3 +190,82 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     }
   }, 30_000);
 });
+
+describe("the repository's own hook after Lervo's gate", () => {
+  /** A checkout with Lervo's hooks, a stand-in `lervo` that runs `gate`, and the repository hooks given. */
+  async function withRepositoryHooks(gate: string | null, hooks: Record<string, string>) {
+    const root = await checkout();
+    await applyKnowledgeGitHooks(await inspectKnowledgeGitHooks(root));
+    for (const [name, body] of Object.entries(hooks)) {
+      await mkdir(resolve(root, ".lervo/hooks"), { recursive: true });
+      await writeFile(resolve(root, ".lervo/hooks", name), body, { mode: 0o755 });
+    }
+    const bin = await temporary("lervo-git-hooks-bin-");
+    if (gate !== null) {
+      await writeFile(resolve(bin, "lervo"), `#!/bin/sh\n${gate}\n`);
+      await chmod(resolve(bin, "lervo"), 0o755);
+    }
+    const git = (await execute("sh", ["-c", "command -v git"])).stdout.trim();
+    const env = { PATH: [bin, dirname(git), "/usr/bin", "/bin"].join(":"), HOME: root };
+    const identity = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+    const run = (args: string[]) =>
+      execute("git", ["-C", root, ...identity, ...args], { env }).then(
+        () => ({ ran: true, stderr: "" }),
+        (error: { stderr: string }) => ({ ran: false, stderr: error.stderr }),
+      );
+    const commit = async () => {
+      await writeFile(resolve(root, "file.txt"), `${Math.random()}\n`);
+      await execute("git", ["-C", root, "add", "file.txt"], { env });
+      return run(["commit", "-qm", "x"]);
+    };
+    return { root, commit, run };
+  }
+
+  it("lets the repository hook decide once the gate allows, is missing, or fails", async () => {
+    for (const gate of ["exit 0", null, "exit 2"]) {
+      const refusing = await withRepositoryHooks(gate, {
+        "pre-commit": "#!/bin/sh\necho 'repository check failed' >&2\nexit 1\n",
+      });
+      const refused = await refusing.commit();
+      expect(refused.ran, String(gate)).toBe(false);
+      expect(refused.stderr).toContain("repository check failed");
+      const passing = await withRepositoryHooks(gate, { "pre-commit": "#!/bin/sh\nexit 0\n" });
+      expect((await passing.commit()).ran, String(gate)).toBe(true);
+    }
+  }, 30_000);
+
+  it("never runs the repository hook when the gate holds the action", async () => {
+    const { root, commit } = await withRepositoryHooks("echo 'Held' >&2; exit 3", {
+      "pre-commit": '#!/bin/sh\ntouch "$(git rev-parse --show-toplevel)/ran"\n',
+    });
+    const result = await commit();
+    expect(result.ran).toBe(false);
+    expect(result.stderr).toContain("Held");
+    await expect(lstat(resolve(root, "ran"))).rejects.toThrow();
+  });
+
+  it("refuses the action with the reason when the repository hook cannot run", async () => {
+    const { root, commit } = await withRepositoryHooks("exit 0", {});
+    await mkdir(resolve(root, ".lervo/hooks"), { recursive: true });
+    await writeFile(resolve(root, ".lervo/hooks/pre-commit"), "#!/bin/sh\nexit 0\n", {
+      mode: 0o644,
+    });
+    const result = await commit();
+    expect(result.ran).toBe(false);
+    expect(result.stderr).toContain(".lervo/hooks/pre-commit is not an executable file");
+  });
+
+  it("gives the repository pre-push hook Git's arguments and pushed refs", async () => {
+    const remote = await temporary("lervo-git-hooks-remote-");
+    await execute("git", ["-C", remote, "init", "-q", "--bare"]);
+    const { root, commit, run } = await withRepositoryHooks("exit 0", {
+      "pre-push": '#!/bin/sh\n{ echo "$1 $2"; cat; } >"$(git rev-parse --git-dir)/seen"\n',
+    });
+    expect((await commit()).ran).toBe(true);
+    expect((await run(["push", "-q", remote, "main"])).ran).toBe(true);
+    const head = (await execute("git", ["-C", root, "rev-parse", "HEAD"])).stdout.trim();
+    expect(await readFile(resolve(root, ".git/seen"), "utf8")).toBe(
+      `${remote} ${remote}\nrefs/heads/main ${head} refs/heads/main ${"0".repeat(40)}\n`,
+    );
+  });
+});

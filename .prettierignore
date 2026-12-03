@@ -22,7 +22,7 @@ apps/ade/src/i18n/generated/
 # Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.
 # sha256:ad7ae3be85f6abb918605e20dab4c28ed70053b947778e25e4182e8c36ea16cd
 /.agents/skills/deploy-lervo-release/SKILL.md
-# sha256:9f23574d6ba3bafb726bb8cdcdd1fe2cfafe070fd83fd13cb5563a14c4432066
+# sha256:210858fca807265888d4b8e621930e88b6c96c1e427201f9163371838373396c
 /AGENTS.md
 # sha256:734caedbc45974ccc3dd027b13e5977d73c95905466292919c705c9cf1426622
 /CLAUDE.md
@@ -1570,8 +1570,6 @@ apps/ade/src/i18n/generated/
 /docs/execution/orchestration/execution/state-and-repository-nodes.md
 # sha256:20025dddaa4e568f0327276140b2c5d6474442fce8f496c8150f79ad615123c8
 /docs/foundation/code-convention.md
-# sha256:9619ab5e6832cc01169315b5513d5bff99b7581e2814b2c4da13ec69b07698ff
-/docs/foundation/code-quality-and-commit-ci.md
 # sha256:c9ecde307d88a4fd018f9134357bcbfc6baf6a399eb18876ae3a1bf93a744933
 /docs/foundation/commit-convention.md
 # sha256:a44cfbbbae1d5d8e342b2d921c5d7cf40810fa61cc4df9ff6bd3b617b75574ce

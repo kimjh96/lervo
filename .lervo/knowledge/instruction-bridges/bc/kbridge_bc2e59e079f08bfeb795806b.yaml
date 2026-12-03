@@ -1,6 +1,6 @@
 bridgeId: kbridge_bc2e59e079f08bfeb795806b
 canonical:
-  contentHash: sha256:50647f63abc60152673e57fcf406875576377d95d96dd290e3aec38967e00c20
+  contentHash: sha256:210858fca807265888d4b8e621930e88b6c96c1e427201f9163371838373396c
   path: AGENTS.md
 profile:
   discoveryContract: claude-code-memory-import

@@ -96,6 +96,18 @@ export function frozenFormatEntriesIn(text) {
   return entries;
 }
 
+/**
+ * A `.prettierignore` text without its frozen-list entries, so two versions that differ only in
+ * the list compare equal: shrinking the list changes the format of the paths it releases only.
+ */
+export function formatIgnoreOutsideFrozenList(text) {
+  const lines = text.split("\n");
+  const begin = lines.findIndex((line) => frozenBegins.includes(line));
+  const end = lines.indexOf(frozenEnd);
+  if (begin < 0 || end < begin) return text;
+  return [...lines.slice(0, begin), ...lines.slice(end)].join("\n");
+}
+
 /** The paths a `.prettierignore` text's frozen-list block lists, or null when it has none. */
 export function frozenFormatPathsIn(text) {
   return frozenFormatEntriesIn(text)?.map((entry) => entry.path) ?? null;

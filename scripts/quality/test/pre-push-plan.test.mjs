@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, it } from "vitest";
+
+import { PRE_PUSH_LEDGER_LIMIT, recordPrePushRun } from "../lib/pre-push-ledger.mjs";
+import { isBranchPush, parsePushedRefs, planPrePushChecks } from "../lib/pre-push-plan.mjs";
+
+const ZERO = "0".repeat(40);
+const A = "a".repeat(40);
+const B = "b".repeat(40);
+
+const plan = (changedPaths, existing = () => true) =>
+  planPrePushChecks({ base: A, head: B, changedPaths, existing });
+const ids = (checks) => checks.map((check) => check.id);
+const command = (checks, id) => checks.find((check) => check.id === id)?.command;
+
+describe("the pushed refs Git names", () => {
+  it("keeps every pushed ref and leaves deletions out", () => {
+    const refs = parsePushedRefs(
+      `refs/heads/x ${B} refs/heads/x ${A}\n(delete) ${ZERO} refs/heads/gone ${A}\nrefs/tags/v1 ${B} refs/tags/v1 ${ZERO}\n`,
+    );
+    assert.deepEqual(
+      refs.map((ref) => [ref.remoteRef, isBranchPush(ref)]),
+      [
+        ["refs/heads/x", true],
+        ["refs/tags/v1", false],
+      ],
+    );
+  });
+
+  it("refuses a line it cannot read rather than checking nothing", () => {
+    assert.throws(() => parsePushedRefs("refs/heads/x\n"), /unreadable pre-push line/u);
+  });
+});
+
+describe("the checks planned for a pushed branch", () => {
+  it("lints only the changed source files that still exist, and checks types", () => {
+    const checks = plan(
+      ["apps/cli/src/a.ts", "apps/cli/src/gone.ts", "docs/x.md"],
+      (path) => !path.endsWith("gone.ts"),
+    );
+    assert.deepEqual(command(checks, "eslint").slice(-2), ["--", "apps/cli/src/a.ts"]);
+    assert.ok(ids(checks).includes("typecheck"));
+  });
+
+  it("skips lint and types for a Markdown-only change but keeps every other check", () => {
+    assert.deepEqual(ids(plan(["docs/a.md", "README.md"])), [
+      "commit-lint",
+      "prettier",
+      "code-convention",
+      "repository-scripts",
+      "architecture",
+      "docs",
+      "brand",
+      "natural-language",
+      "release-completion",
+    ]);
+  });
+
+  it("lints the whole repository when the lint inputs change", () => {
+    for (const path of ["eslint.config.js", "eslint-suppressions.json", "package.json"])
+      assert.deepEqual(command(plan([path]), "eslint").slice(3, 4), ["."], path);
+  });
+
+  it("binds commit lint, formatting, and release completion to the branch's base", () => {
+    const checks = plan(["scripts/a.mjs"]);
+    assert.deepEqual(command(checks, "commit-lint").slice(-4), ["--from", A, "--to", B]);
+    assert.deepEqual(command(checks, "prettier").slice(-2), ["--base", A]);
+    assert.deepEqual(command(checks, "release-completion").slice(-2), ["--base", A]);
+  });
+});
+
+describe("the pre-push ledger", () => {
+  const roots = [];
+  afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true }))));
+
+  it("keeps only the newest runs", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pre-push-ledger-"));
+    roots.push(root);
+    const path = join(root, "lervo", "pre-push-checks.jsonl");
+    for (let run = 0; run < PRE_PUSH_LEDGER_LIMIT + 3; run++) await recordPrePushRun(path, { run });
+    const lines = (await readFile(path, "utf8")).trim().split("\n");
+    assert.equal(lines.length, PRE_PUSH_LEDGER_LIMIT);
+    assert.deepEqual(JSON.parse(lines[0]), { run: 3 });
+    assert.deepEqual(JSON.parse(lines.at(-1)), { run: PRE_PUSH_LEDGER_LIMIT + 2 });
+  });
+});

@@ -231,6 +231,15 @@ Owner confirmation was received before implementation. Deliver in this order:
 
 Rollback the workflow graph to the prior full verification configuration if admission or transfer cannot be trusted. Rollback never moves a release tag, publishes npm, or replays an uncertain Git effect automatically.
 
+### Pre-push check, one main, and one full suite per tree (2026-12-03)
+
+[ADR-0704](../../decisions/operations/services/continuous-integration/0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) moves the fast job's checks onto the host before a push, makes GitHub `main` the only integration point, and runs the full suite once per tree. Its steps and owners:
+
+- [ ] Lervo's hook v2 runs the repository's `.lervo/hooks/pre-push`, and lervo's pre-push check passes its tests (Sena). Done when the pull request merges and a CLI release carrying hook v2 reaches the host.
+- [ ] The provider hook denies `git push --no-verify` from an agent's session and records it (Noel).
+- [ ] Lervo's effects build on `origin/main`, and new worktrees stop replaying local Lervo commits (Juno).
+- [ ] Code quality takes `merge_group` through GitHub's merge queue, release preparation refreshes the candidate only when its inputs change, and the release pull request reuses quality by content (Sena). Done when one release cycle shows no main push and no candidate refresh running the full suite for a tree that already passed.
+
 ## Related contracts
 
 - [Code convention](../../foundation/code-convention.md) and [repository script architecture](../../architecture/repository-scripts.md).

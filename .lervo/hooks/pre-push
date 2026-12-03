@@ -1,0 +1,4 @@
+#!/bin/sh
+# The lervo repository's pre-push check (ADR-0704). Lervo's own pre-push hook runs this file after
+# its knowledge gate, with Git's arguments and the pushed refs on standard input.
+exec node "$(git rev-parse --show-toplevel)/scripts/quality/pre-push-check.mjs" "$@"
