@@ -874,7 +874,9 @@ describe("knowledge publication pull request body", () => {
     });
     // The body says the method the policy chose, not a fixed one.
     expect(body).toContain("merges this pull request as one squashed commit");
-    const items = template.split("\n").filter((line) => line.startsWith("- [ ] "));
+    // The attestations are the Checklist section's items; "ADE review" carries its own (N/A here).
+    const checklist = template.slice(template.indexOf("\n## Checklist\n"));
+    const items = checklist.split("\n").filter((line) => line.startsWith("- [ ] "));
     const rendered = body.split("\n").filter((line) => /^- \[[ x]\] /u.test(line));
     expect(rendered.map((line) => line.slice(6))).toEqual(items.map((line) => line.slice(6)));
     expect(rendered.filter((line) => line.startsWith("- [x]"))).toHaveLength(2);

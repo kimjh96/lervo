@@ -133,3 +133,4 @@ On 2026-11-30 the owner said a streaming reply clattered. Text arrived by charac
 - The working ring's breathing uses the `motion.easing.breathe` token, so no literal easing remains.
 - Reduced motion has no test across the catalog yet: `test/space.test.ts` covers moving space only. A test that no element in the catalog animates under `prefers-reduced-motion: reduce` comes with the checks' extension after the 2026-12-04 audit; until then each pull request records a capture under reduced motion ([craft rules](ade-craft.md), "Review checklist").
 - The performance harness covers each pattern in the catalog on the owner's Mac and in WSL.
+- A pull request that changes motion answers items A2 and A3 of the [ADE review checklist](ade-review-checklist.md), which list what these checks do not yet see.

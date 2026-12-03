@@ -20,6 +20,7 @@ The Lervo ADE is Lervo's reference product surface ([ADR-0673](../../decisions/e
 - [Lervo ADE visual language](product-surfaces/ade-visual-language.md): proposed glass, color, contrast, terminal, type, motion, and logo tokens for the first-party desktop surface of ADR-0613.
 - [Lervo ADE motion](product-surfaces/ade-motion.md): active motion principles, tokens, and pattern catalog of the ADE.
 - [Lervo ADE craft rules](product-surfaces/ade-craft.md): active rules for glass, controls, placement, motion, and verification that every ADE surface meets.
+- [Lervo ADE review checklist](product-surfaces/ade-review-checklist.md): active checklist that every pull request changing the ADE's interface answers with evidence.
 - [Context quality](context-quality.md): shared policy, retrieval, section preparation and outcome contracts for terminals and the ADE. Source implementation retains capability limits; real-provider quality, resource qualification and installed parity remain open.
 
 ## Product boundary
