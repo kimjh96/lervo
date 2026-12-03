@@ -1,0 +1,69 @@
+import type { ProjectStorage } from "@lervo/project-storage";
+import type {
+  KnowledgeConvergenceStatus,
+  RepositoryKnowledgeJobOutcome,
+} from "@lervo/repository-knowledge";
+
+import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
+import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
+import type { InstructionCandidateExchangeTransport } from "./instruction-candidate-exchange.js";
+import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
+import type { ConvergenceSourceObservation } from "./source-observation.js";
+
+/** What one knowledge worker cycle is composed from: the resident and detached CLI calls. */
+export interface KnowledgeWorkerCycleInput {
+  storage: ProjectStorage;
+  workerId: string;
+  provider: "codex" | "claude";
+  executable?: string;
+  signal?: AbortSignal;
+  maximumStages?: number;
+  /** Residents yield after one provider call; explicit one-shot workers retain their stage ceiling. */
+  maximumProviderCallsPerTurn?: number;
+  admissionDirectory?: string;
+  liveWorkPending?: () => Promise<boolean>;
+  /** ADR-0485: another repository waits for the host's full-cycle admission; yield between stages. */
+  shouldYield?: () => Promise<boolean>;
+  /**
+   * ADR-0574: an upgrade waits for the host's full-cycle admission. Asked before each stage of
+   * the cycle; each stage finishes its own durable writes first, and the rest stays due.
+   * ADR-0587: a convergence, freshness, or change-review provider call in flight is abandoned.
+   */
+  yieldToUpgrade?: () => Promise<boolean>;
+  /**
+   * ADR-0466 cross-host owner gate. When present, a non-owner runs only its host-local duties
+   * (ADR-0597); when absent, the legacy single-host behavior applies.
+   */
+  owner?: () => Promise<ConvergenceOwnerVerdict>;
+  /** ADR-0467 Hub adapter for exchanging owner-rule candidates; absent keeps them host-local. */
+  instructionCandidateTransport?: InstructionCandidateExchangeTransport;
+  /**
+   * ADR-0545, ADR-0561: applies every stored owner-rule candidate. It runs only on the convergence
+   * owner, after capture and the Hub exchange; absent leaves candidates stored.
+   */
+  applyOwnerStatedInstructions?: () => Promise<unknown>;
+  /** How convergence observes repository sources; absent, every observation is a full capture. */
+  sourceObservation?: ConvergenceSourceObservation;
+}
+
+/** How one knowledge worker cycle ended. */
+export type KnowledgeWorkerCycleOutcome =
+  | {
+      status: "busy";
+      reason?:
+        "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold" | "repository_not_on_base";
+    }
+  | {
+      status: "waiting_owner";
+      owner: ConvergenceOwnerVerdict;
+      convergence: KnowledgeConvergenceStatus;
+      /** Owner-turn work runs on every host; null when there was nothing to do or the lock was held. */
+      ownerTurns: OwnerTurnCaptureWorkResult | null;
+    }
+  | {
+      status: "processed";
+      outcomes: RepositoryKnowledgeJobOutcome[];
+      convergence: KnowledgeConvergenceStatus;
+      freshness?: DocumentFreshnessCycleResult;
+      ownerTurns?: OwnerTurnCaptureWorkResult;
+    };
