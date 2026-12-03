@@ -1,3 +1,4 @@
+import { keepsRuleTitle } from "./durable-instruction-amendment.js";
 import { sha256 } from "./integrity.js";
 import type { KnowledgeFileOperation } from "./types.js";
 
@@ -39,8 +40,9 @@ const ruleIdOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1,
  * A classifier's `replaces` list alone never deletes a rule: on 2026-11-30 one listed three
  * unrelated owner rules, and they were gone until someone noticed (issue #830). A rule is
  * deleted only when the new rule declares the `replace` operation and its own text names the
- * older rule's ID. Every other rule the list would delete stays, is returned in `heldPaths`, and
- * is reported as `replacement_not_declared` or `replacement_not_named`.
+ * older rule's ID, or it keeps the older rule's title, so it is an amendment of that rule
+ * (ADR-0707). Every other rule the list would delete stays, is returned in `heldPaths`, and is
+ * reported as `replacement_not_declared` or `replacement_not_named`.
  */
 export async function planDurableInstructionReplacements(input: {
   /** Reads a generated rule's current text by its path, or null when there is none. */
@@ -49,6 +51,8 @@ export async function planDurableInstructionReplacements(input: {
   scopePaths: readonly string[];
   targetPath: string;
   operation: string;
+  /** The new rule's title; a rule that keeps it is amended, which names it. */
+  title: string;
   /** The new rule's title, statement, and exceptions, where a replaced rule must be named. */
   text: string;
 }): Promise<{
@@ -78,7 +82,7 @@ export async function planDurableInstructionReplacements(input: {
     const held =
       input.operation !== "replace"
         ? "replacement_not_declared"
-        : input.text.includes(ruleIdOf(path))
+        : input.text.includes(ruleIdOf(path)) || keepsRuleTitle(content, input.title)
           ? null
           : "replacement_not_named";
     if (held !== null) {

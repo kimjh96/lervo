@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import {
   applyKnowledgeMigrationPlan,
   createKnowledgeMigrationPlan,
+  durableInstructionCrossCheckRequest,
   listDurableInstructionCandidates,
   queryRepositoryKnowledge,
   type GroundedDurableInstruction,
@@ -20,6 +21,16 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  AMENDED_STATEMENT,
+  CRAFT_STANDARD_RULE_ID,
+  CRAFT_STANDARD_STATEMENT,
+  CRAFT_STANDARD_TITLE,
+  OVERREACHING_STATEMENT,
+  OWNER_AMENDMENT_WORDS,
+  SHADOW_CLAUSE_AFTER,
+  SHADOW_CLAUSE_BEFORE,
+} from "../../../packages/repository-knowledge/test/fixtures/craft-standard-amendment.js";
 import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessable.js";
 import {
   emptyInstructionCaptureState,
@@ -923,6 +934,85 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(stderr.join("")).toContain("could not be committed; the rule is kept");
     expect(await readFile(resolve(root, path), "utf8")).toBe(before);
     expect(git("status", "--porcelain")).toBe("");
+  });
+
+  describe("an owner's amendment of one clause of a rule (ADR-0707)", () => {
+    /**
+     * Stands for the independent check. It is shown what the real request shows it: without an
+     * amendment, the whole rule must be the owner's new words, which state one change only, so it
+     * disagrees as it did on 2026-12-03; with one, it agrees only when the new words state every
+     * changed clause.
+     */
+    const check = async (input: Parameters<typeof durableInstructionCrossCheckRequest>[0]) => {
+      const request = durableInstructionCrossCheckRequest(input) as {
+        amends?: { changedClauses: { before: string[]; after: string[] }[] };
+      };
+      if (request.amends === undefined)
+        return { verdict: "disagree" as const, reasonIds: ["owner_words_unmatched"] };
+      const stated = request.amends.changedClauses.every(
+        (change) =>
+          input.ownerText === OWNER_AMENDMENT_WORDS &&
+          change.before.join("\n") === SHADOW_CLAUSE_BEFORE &&
+          change.after.join("\n") === SHADOW_CLAUSE_AFTER,
+      );
+      return stated
+        ? { verdict: "agree" as const, reasonIds: [] }
+        : { verdict: "disagree" as const, reasonIds: ["amendment_change_unstated"] };
+    };
+
+    /** rule_63422dba as the owner stated it, then today's words amending it. */
+    async function amend(statement: string) {
+      const root = await repository();
+      const craft = await intake(root, CRAFT_STANDARD_STATEMENT, {
+        ...canonicalInstruction,
+        title: CRAFT_STANDARD_TITLE,
+        statement: CRAFT_STANDARD_STATEMENT,
+      });
+      expect(craft.result).toMatchObject({ status: "applied", ruleId: CRAFT_STANDARD_RULE_ID });
+      const amended = await intake(
+        root,
+        statement,
+        {
+          ...canonicalInstruction,
+          operation: "replace",
+          // The rule keeps its title and names no rule ID, as the held amendment did.
+          title: CRAFT_STANDARD_TITLE,
+          statement,
+          conflict: "possible",
+          replaces: [craft.result!.targetPath!],
+        },
+        check as never,
+        { turns: [OWNER_AMENDMENT_WORDS], quotes: [OWNER_AMENDMENT_WORDS] },
+      );
+      return { root, craft: craft.result!, amended };
+    }
+
+    it("replaces rule_63422dba with only the window-shadow clause changed", async () => {
+      const { root, craft, amended } = await amend(AMENDED_STATEMENT);
+      expect(amended.result).toMatchObject({
+        status: "applied",
+        fidelity: "cross_checked",
+        replacedPaths: [craft.targetPath],
+        heldReplacementPaths: [],
+      });
+      await expect(access(resolve(root, craft.targetPath!))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      const stored = await readFile(resolve(root, amended.result!.targetPath!), "utf8");
+      expect(stored).toContain(`    replaces:\n      - ${CRAFT_STANDARD_RULE_ID}`);
+      expect(stored).toContain(`# ${CRAFT_STANDARD_TITLE}\n\n${AMENDED_STATEMENT}\n`);
+      expect(await heldTitles(root)).toEqual([]);
+    });
+
+    it("holds an amendment that also changes a clause the owner did not mention", async () => {
+      const { root, craft, amended } = await amend(OVERREACHING_STATEMENT);
+      expect(amended.result).toMatchObject({
+        status: "held",
+        reasonIds: expect.arrayContaining(["cross_check_disagreed"]),
+      });
+      await expect(access(resolve(root, craft.targetPath!))).resolves.toBeUndefined();
+      expect(await heldTitles(root)).toEqual([CRAFT_STANDARD_TITLE]);
+    });
   });
 
   it("replaces a conflicting older rule, and retire undoes the newer one", async () => {

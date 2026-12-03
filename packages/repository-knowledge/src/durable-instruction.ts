@@ -257,6 +257,7 @@ export async function createDurableInstructionPlan(input: {
     scopePaths: scope.paths,
     targetPath,
     operation: input.instruction.operation,
+    title,
     text: [title, statement, ...input.instruction.exceptions].join("\n"),
   });
   const replacedPaths = replacements.operations.map((operation) => operation.path);
