@@ -1,8 +1,8 @@
-# ADR-0705: Share one repository scan across a knowledge worker cycle
+# ADR-0706: Share one repository scan across a knowledge worker cycle
 
 Status: `accepted`
 Decision date: 2026-12-04
-Amends: [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (the knowledge worker cycle opens the same scope; a scope closes and empties when its run settles), [ADR-0494](../../maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md) (a freshness maintenance event's identity includes its time)
+Amends: [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (the knowledge worker cycle opens the same scope; a scope closes and empties when its run settles), [ADR-0494](../../maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md) (an evidence recovery event's identity includes its time)
 Related: [ADR-0602](../../maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md), [ADR-0595](../../maintenance/0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md)
 
 ## Context
@@ -35,16 +35,18 @@ The same harness reproduced the `event_id_conflict`. `appendFreshnessMaintenance
 
 A timer or promise created inside the scope keeps its async context after the run settles. Before this decision, that held the scope's last scans for as long as the timer or promise lived. On the `lervo` copy, the heap after a forced GC grew from about 120 MB to about 290 MB once the cycle opened a scope. `withRepositoryKnowledgeScanReuse` therefore marks its scope closed and empties it when the run settles. A continuation that outlives the run scans without keeping anything, and the heap returned to about 120 MB.
 
-### A freshness maintenance event is named by its type, receipt, and time
+### An evidence recovery event is named by its receipt and time
 
-`appendFreshnessMaintenanceEvent` derives the event ID from the type, the receipt hash, and `occurredAt`. A recovery that recurs later is a new event and no longer an `event_id_conflict`. An exact retry with the same receipt and time stays idempotent. `document.freshness.assessment.recorded` already binds its time in the receipt, so its events are unchanged in meaning.
+`appendFreshnessMaintenanceEvent` derives a `document.freshness.evidence.recovered` event's ID from the type, the receipt hash, and `occurredAt`. A recovery that recurs later is a new event and no longer an `event_id_conflict`. An exact retry with the same receipt and time stays idempotent.
+
+`document.freshness.assessment.recorded` keeps its receipt-only ID. Its receipt already binds `assessedAt`, so it cannot recur the way a recovery does, and `readDocumentFreshnessAssessments` reads each assessment back by that ID and drops a record without its event. Both IDs come from `documentFreshnessAssessmentEventId` and `documentFreshnessRecoveryEventId` in `@lervo/repository-knowledge`, which the writer and the assessment store share, so the two cannot drift apart.
 
 ## States, privacy, and failure meaning
 
 No event type, payload field, file, or column is added.
 
 - The scope holds at most 2 scans and their fingerprints in the memory of one cycle, as ADR-0582 bounds them, and releases them when the cycle ends.
-- Event IDs of new `document.freshness.evidence.recovered` and `document.freshness.assessment.recorded` events change derivation. Stored events keep their IDs; nothing reads these IDs back.
+- Only new `document.freshness.evidence.recovered` events change ID derivation. Nothing reads a recovery event back by its ID. Stored events keep their IDs, and `document.freshness.assessment.recorded` IDs do not change, so the assessment store still finds every stored and new assessment.
 - A recurring recovery adds one event each time it recurs. The recovery bound (attempt at most 16, and no retry after an exhausted cursor) still limits how often that happens.
 
 ## Consequences
@@ -61,7 +63,7 @@ In the repository's own worker fixture, the 7 cycles that bring it to currency s
 
 The rest of a cycle is not scanning. Discovery's `tool_ownership` runs 24 `git log` calls in 3 to 4 seconds, and the 6 remaining fingerprint checks cost about 2 seconds. Each cycle also reads the whole event log several times: CAS retention's roots, convergence replay in discovery and in the owner, historical obligations, and terminal skill usage. On the `argo` copy that was about 3.2 of 13.4 busy seconds. Follow-up: bound those reads by an event-store high-water mark, with a test that an event appended during the cycle is still read.
 
-This decision does not change how often cycles run. `argo` still has 1,157 historical assessments and makes one provider call per cycle, so it keeps working, now with fewer scans per call. Whether the host is near idle while it yields over 30 minutes, and whether RSS stays flat over two hours, must be measured on the installed build after the release that carries this change.
+This decision does not change how often cycles run. `argo` still has 1,157 historical assessments and makes one provider call per cycle, so it keeps working, now with fewer scans per call. Whether the host is near idle while it yields over 30 minutes, and whether RSS stays flat over two hours, must be measured on the installed build after the release that carries this change. A cycle now keeps up to 2 scans until it ends, including across a provider call that can run for minutes, where each inspection used to release its own scan. The RSS measurement therefore reports the peak during a cycle as well as the level between cycles.
 
 ## Verification
 
@@ -69,4 +71,5 @@ Each test below fails on origin/main.
 
 - `worker-cycle-scan-reuse.test.ts`: in the worker fixture, the cycle that verifies currency scans at most twice and checks the reused scan's fingerprint; on origin/main it scans 32 times. All cycles together scan at most 40 times; 137 on origin/main.
 - `scan-reuse.test.ts`: a continuation started inside a scope that runs after the scope settles scans each time instead of reusing the settled scope's scan; on origin/main it reuses it.
-- `freshness-maintenance-events.test.ts`: the same recovery receipt appended at two different times records two events; on origin/main the second append fails with `event_id_conflict`. An exact retry stays one event.
+- `freshness-maintenance-events.test.ts`: the same recovery receipt appended at two different times records two events; on origin/main the second append fails with `event_id_conflict`. An exact retry stays one event. An assessment event is found again by `documentFreshnessAssessmentEventId`, as the assessment store reads it; this case failed on the first revision of this change, which named assessments by their time too.
+- `maintenance-recovery.test.ts` (`settles no-change only after an independent schema-5 assessment`) guards the assessment store's read-back end to end; it failed on that same first revision.

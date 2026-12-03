@@ -37,7 +37,7 @@ async function cycleScans(f: Awaited<ReturnType<typeof fixture>>, turn: number) 
   }
 }
 
-describe("knowledge worker cycle scan reuse (ADR-0705)", () => {
+describe("knowledge worker cycle scan reuse (ADR-0706)", () => {
   it(
     "shares one scan among a cycle's inspections while the repository is unchanged",
     { timeout: 180_000 },
@@ -57,7 +57,7 @@ describe("knowledge worker cycle scan reuse (ADR-0705)", () => {
       }
       const settled = cycles.at(-1)!;
       expect(settled.result).toMatchObject({ status: "processed", convergence: { state: "idle" } });
-      // Before ADR-0705 the cycle that verified currency read the repository 32 times, once for
+      // Before ADR-0706 the cycle that verified currency read the repository 32 times, once for
       // each discovery, currency, layout, instruction bridge, lint, and freshness inspection.
       expect(settled.scans).toBeLessThanOrEqual(2);
       expect(settled.reuseChecks).toBeGreaterThan(0);

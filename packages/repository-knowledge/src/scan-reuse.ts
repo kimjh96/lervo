@@ -37,7 +37,7 @@ const scopes = new AsyncLocalStorage<ScanReuseScope>();
  * reuse observes the fingerprint first, so an edit made by this command or by anyone else since
  * the earlier scan is read by a fresh scan. Scans are kept only for the duration of `run`.
  *
- * ADR-0705: a timer or promise created inside `run` keeps its async context, and so this scope,
+ * ADR-0706: a timer or promise created inside `run` keeps its async context, and so this scope,
  * after `run` settles. The scope is therefore closed and emptied when `run` settles, so a
  * long-lived process never holds a finished run's scans.
  */

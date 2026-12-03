@@ -115,7 +115,7 @@ describe("repository scan reuse (ADR-0582)", () => {
       release();
       return [first, ...(await later)];
     });
-    // ADR-0705: a settled scope keeps nothing, so the continuation reads the repository each time.
+    // ADR-0706: a settled scope keeps nothing, so the continuation reads the repository each time.
     expect(result.scans).toBe(3);
     expect(result.value[1]).not.toBe(result.value[0]);
     expect(result.value[2]).not.toBe(result.value[1]);

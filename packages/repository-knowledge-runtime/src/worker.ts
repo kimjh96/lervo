@@ -84,7 +84,7 @@ async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise
 /**
  * Startup, idle timer, event wakeups and detached CLI calls compose this same owner.
  *
- * ADR-0705: a cycle's discovery, currency, layout, lint and freshness inspections each scan the
+ * ADR-0706: a cycle's discovery, currency, layout, lint and freshness inspections each scan the
  * repository. One cycle shares one scan among them while its fingerprint holds (ADR-0582), and
  * releases it when the cycle ends.
  */
