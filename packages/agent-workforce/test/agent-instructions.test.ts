@@ -1,0 +1,119 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  addAgentInstruction,
+  listAgents,
+  MAXIMUM_AGENT_INSTRUCTION_BYTES,
+  registerAgent,
+  retireAgentInstruction,
+} from "../src/index.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function project(): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-agent-instructions-"));
+  roots.push(root);
+  await applyInitPlan(
+    await createInitPlan({
+      root,
+      projectId: "prj_agent_instructions",
+      now: new Date("2026-12-03T00:00:00.000Z"),
+    }),
+  );
+  return root;
+}
+
+const SOURCE = {
+  via: "app" as const,
+  messageIds: ["msg_owner_1"],
+  saidAt: "2026-12-03T00:00:00.000Z",
+};
+
+describe("the owner's instructions for one agent (pli_713c2e93)", () => {
+  it("adds and retires them with their source, and keeps only a digest in the events", async () => {
+    const root = await project();
+    const agent = await registerAgent({ repositoryRoot: root, roleId: "developer" });
+    const events: { payload: Record<string, unknown> }[] = [];
+    const recordEvent = (event: unknown) => {
+      events.push(event as never);
+    };
+    const one = await addAgentInstruction({
+      repositoryRoot: root,
+      agentId: agent.agentId,
+      expectedRevision: agent.revision,
+      kind: "persona",
+      text: "차분하고 짧게 말해요.",
+      source: SOURCE,
+      recordEvent,
+    });
+    const two = await addAgentInstruction({
+      repositoryRoot: root,
+      agentId: agent.agentId,
+      expectedRevision: one.revision,
+      kind: "habit",
+      text: "커밋 전에 시험을 돌려요.\t(항상)",
+      source: SOURCE,
+      recordEvent,
+    });
+    expect(two.instructions?.map((item) => [item.kind, item.text, item.source])).toEqual([
+      ["persona", "차분하고 짧게 말해요.", SOURCE],
+      ["habit", "커밋 전에 시험을 돌려요.\t(항상)", SOURCE],
+    ]);
+    expect(events.map((event) => event.payload.changeKind)).toEqual([
+      "instruction_added",
+      "instruction_added",
+    ]);
+    expect(events[0]!.payload.instructionSha256).toMatch(/^[a-f0-9]{64}$/u);
+    expect(JSON.stringify(events)).not.toContain("차분하고");
+    const retired = await retireAgentInstruction({
+      repositoryRoot: root,
+      agentId: agent.agentId,
+      expectedRevision: two.revision,
+      instructionId: two.instructions![0]!.instructionId,
+      recordEvent,
+    });
+    expect(retired.instructions?.map((item) => item.kind)).toEqual(["habit"]);
+    expect(events.at(-1)!.payload).toMatchObject({
+      changeKind: "instruction_retired",
+      instructionKind: "persona",
+    });
+    expect(
+      (await listAgents(root)).find((item) => item.agentId === agent.agentId)?.instructions,
+    ).toHaveLength(1);
+  });
+
+  it("refuses hidden characters, a missing source, a stale revision, and a full budget", async () => {
+    const root = await project();
+    const agent = await registerAgent({ repositoryRoot: root, roleId: "developer" });
+    const add = (text: string, expectedRevision = agent.revision, source: unknown = SOURCE) =>
+      addAgentInstruction({
+        repositoryRoot: root,
+        agentId: agent.agentId,
+        expectedRevision,
+        kind: "focus",
+        text,
+        source: source as typeof SOURCE,
+      });
+    for (const text of ["  ", "bell\u0007", "c1\u0085", "bidi‮reversed", "mark‏"])
+      await expect(add(text)).rejects.toMatchObject({ code: "agent_invalid" });
+    await expect(add("소스 없음", agent.revision, null)).rejects.toMatchObject({
+      code: "agent_invalid",
+    });
+    await expect(add("오래된 revision", agent.revision + 1)).rejects.toMatchObject({
+      code: "agent_state_conflict",
+    });
+    // About 500 Korean characters fill the budget; one byte more is refused.
+    const full = await add("가".repeat(MAXIMUM_AGENT_INSTRUCTION_BYTES / 3));
+    await expect(add("나", full.revision)).rejects.toMatchObject({
+      code: "agent_instruction_budget",
+    });
+  });
+});

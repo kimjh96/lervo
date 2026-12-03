@@ -2158,6 +2158,24 @@
       "value": "Inspected an agent"
     }
   ],
+  "lervo.command.agent.instructions.add": [
+    {
+      "type": 0,
+      "value": "Gave an agent an instruction from the owner"
+    }
+  ],
+  "lervo.command.agent.instructions.list": [
+    {
+      "type": 0,
+      "value": "Listed an agent's instructions from the owner"
+    }
+  ],
+  "lervo.command.agent.instructions.retire": [
+    {
+      "type": 0,
+      "value": "Retired an agent's instruction from the owner"
+    }
+  ],
   "lervo.command.agent.list": [
     {
       "type": 0,

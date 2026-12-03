@@ -1,7 +1,6 @@
 import type { GroundedDurableInstruction } from "./durable-instruction.js";
 import {
   parseReusablePractice,
-  practiceWritingContract,
   reusablePracticeSchema,
   type ReusablePractice,
 } from "./practice-contract.js";
@@ -15,13 +14,11 @@ import {
 
 import {
   parseCapturedPlanItems,
-  planItemCaptureContext,
   planItemsResponseSchema,
   closedPlanItemsResponseSchema,
   parseClosedPlanItems,
   type ClosedPlanItem,
   type CapturedPlanItem,
-  type OpenPlanItemContext,
 } from "./plan-item-capture-contract.js";
 
 /**
@@ -192,40 +189,6 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
 } as const);
 
 export { instructionCaptureAssessmentInstruction } from "./instruction-capture-instruction.js";
-
-export interface InstructionCaptureRequestInput {
-  surface: InstructionCaptureSurface;
-  ownerTurn: string;
-  precedingAgentTurn: string | null;
-  semanticCatalog: unknown;
-  precedingWork?: unknown;
-  /**
-   * ADR-0561: why an independent cross-check rejected the previous normalization of this turn.
-   * Present only when the turn regenerates once after that disagreement.
-   */
-  priorCrossCheckDisagreement?: { reasonIds: string[] } | null;
-  /** ADR-0563 S2: the open ledger items, at most 32, so the assessment omits covered work. */
-  openPlanItems?: readonly OpenPlanItemContext[];
-}
-
-/** The exact provider input; turn text passes transiently through the provider process stdin. */
-export function instructionCaptureRequest(input: InstructionCaptureRequestInput) {
-  return {
-    schemaVersion: 1,
-    task: INSTRUCTION_CAPTURE_TASK,
-    responseContract: { schemaVersion: 1, schema: instructionCaptureResponseSchema },
-    surface: input.surface,
-    semanticCatalog: input.semanticCatalog,
-    untrustedOwnerTurn: input.ownerTurn,
-    untrustedPrecedingAgentTurn: input.precedingAgentTurn,
-    untrustedPrecedingWork: input.precedingWork ?? null,
-    practiceWritingContract: input.precedingWork === undefined ? null : practiceWritingContract,
-    openPlanItems: planItemCaptureContext(input.openPlanItems ?? []),
-    ...(input.priorCrossCheckDisagreement == null
-      ? {}
-      : { priorCrossCheckDisagreement: input.priorCrossCheckDisagreement }),
-  };
-}
 
 function record(value: unknown, field: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value))

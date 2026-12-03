@@ -13,22 +13,24 @@ import {
   type WorkMove,
 } from "./work-record-draft.js";
 import {
-  childrenOf,
-  inParties,
   OWNER,
-  partiesAbove,
-  partyGone,
   sameAgent,
   sameParty,
-  waitingFor,
-  withAncestors,
-  workEnded,
   type WorkAgent,
   type WorkLedger,
   type WorkParty,
   type WorkRecord,
   type WorkResult,
 } from "./work-record.js";
+import {
+  workEnded,
+  childrenOf,
+  waitingFor,
+  withAncestors,
+  partyGone,
+  inParties,
+  partiesAbove,
+} from "./work-record-links.js";
 
 /** ADR-0700: what an agent does to a record with `lervo work`, decided from one copy of the ledger. */
 /** The agents no new work under `record` may be given to: everyone who asked for what is above. */

@@ -24,6 +24,7 @@ import type { KnowledgeStoreMigrationForge } from "./knowledge-store-migration-f
 import {
   changedPaths,
   fetchBaseRevision,
+  fetchRemoteRevision,
   fetchRevision,
   filesHistory,
   readBlobs,
@@ -143,12 +144,31 @@ async function remoteOnlyKnowledge(input: PlanningInput, local: Set<string>): Pr
     .sort();
 }
 
+/**
+ * The paths a pull request changes that its own base held and the local base deleted, such as a
+ * rule the owner retired locally: importing the change would bring it back (pli_decf54ef).
+ */
+async function retiredLocally(
+  root: string,
+  pullBase: string,
+  changes: { changed: string[] },
+  localPaths: ReadonlySet<string>,
+): Promise<string[]> {
+  const candidates = changes.changed.filter((path) => !localPaths.has(path));
+  if (candidates.length === 0) return [];
+  const atPullBase = await treeEntries(root, pullBase, candidates);
+  return atPullBase.map((entry) => entry.path).sort();
+}
+
 /** The open publication pull requests' changes over the base, which the plan imports. */
 async function publicationChanges(
   input: PlanningInput,
-  baseRevision: string,
+  /** The commit each pull request's changes are read against; a failure blocks that pull request. */
+  pullBase: () => Promise<string>,
   generatedDocuments: Set<string>,
   blockers: KnowledgeStoreMigrationBlocker[],
+  /** A local plan's base paths: a pull request may not change one the base deleted. */
+  localPaths: ReadonlySet<string> | null,
 ): Promise<{
   pullRequests: { number: number; headRevision: string }[];
   located: Located[];
@@ -160,12 +180,19 @@ async function publicationChanges(
   for (const pull of pullRequests) {
     try {
       await fetchRevision(input.repositoryRoot, input.remote, pull.headRevision);
+      const base = await pullBase();
       const changes = await changedPaths(
         input.repositoryRoot,
-        baseRevision,
+        base,
         pull.headRevision,
         INVENTORY_ROOTS,
       );
+      if (localPaths !== null) {
+        const retired = await retiredLocally(input.repositoryRoot, base, changes, localPaths);
+        for (const path of retired)
+          blockers.push({ code: "knowledge_store_migration_publication_retired_locally", path });
+        if (retired.length > 0) continue;
+      }
       for (const path of changes.deleted) deleted.add(path);
       if (changes.changed.length === 0) continue;
       const entries = await treeEntries(input.repositoryRoot, pull.headRevision, changes.changed);
@@ -217,7 +244,19 @@ export async function collectKnowledgeStoreMigrationPlan(
     { generatedDocuments, revision: baseRevision, from: { source: "base_tree" } },
     blockers,
   );
-  const publication = await publicationChanges(input, baseRevision, generatedDocuments, blockers);
+  // An open publication pull request targets the remote's base branch, so its own changes are
+  // read against that. A local base diverged from it long ago (pli_decf54ef): against it, rules the
+  // remote added and the owner retired locally would read as the pull request's and come back.
+  const pullBase = fetched.local
+    ? () => fetchRemoteRevision(input.repositoryRoot, input.remote, input.baseBranch)
+    : async () => baseRevision;
+  const publication = await publicationChanges(
+    input,
+    pullBase,
+    generatedDocuments,
+    blockers,
+    fetched.local ? new Set(baseEntries.map((entry) => entry.path)) : null,
+  );
   const byPath = new Map<string, Located>();
   for (const item of [...base.located, ...base.skillCandidates, ...publication.located])
     byPath.set(item.entry.path, item);

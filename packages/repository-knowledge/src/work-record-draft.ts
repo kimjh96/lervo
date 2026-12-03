@@ -1,10 +1,8 @@
 import {
   foldWorkLedger,
   OWNER,
-  partiesAbove,
   partyKey,
   sameParty,
-  waitingFor,
   type WorkAgent,
   type WorkCause,
   type WorkChange,
@@ -13,6 +11,7 @@ import {
   type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
+import { waitingFor, partiesAbove } from "./work-record-links.js";
 import { openReviews, shownWithParent } from "./work-record-shown.js";
 
 /**

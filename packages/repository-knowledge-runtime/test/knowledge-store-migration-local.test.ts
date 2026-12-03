@@ -134,6 +134,92 @@ describe("a knowledge store migration from the checkout's own main (pli_b0304b57
     expect(git(remote, "rev-parse", "main").trim()).toBe(pushedBefore);
   });
 
+  it("reads an open publication pull request against its own base, so retired rules stay retired", async () => {
+    const setup = await fixture();
+    const { checkout, forge, context } = setup;
+    const retired = ["d", "e", "f"].map((letter) => `rule_${letter.repeat(24)}`);
+    const pathOf = (id: string) => `docs/instructions/generated/${id}.md`;
+    // The remote adds three rules after the local main diverged from it, as axli's GitHub did.
+    git(checkout, "checkout", "--quiet", "-b", "remote-side", "origin/main");
+    for (const id of retired) await write(checkout, pathOf(id), ruleText.replaceAll(ruleId, id));
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: three rules the remote adds");
+    git(checkout, "push", "--quiet", "origin", "remote-side:main");
+    // The publication pull request branches from the remote's main and changes one other file.
+    git(checkout, "checkout", "--quiet", "-b", "lervo/knowledge-outputs");
+    await write(checkout, ".lervo/knowledge/source-lineage/ab/lineage.json", '{"lineage":2}\n');
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "chore: refresh a lineage");
+    const head = git(checkout, "rev-parse", "HEAD").trim();
+    git(checkout, "push", "--quiet", "origin", "lervo/knowledge-outputs");
+    forge.pulls.push({
+      number: 2,
+      state: "open",
+      headRevision: head,
+      mergeCommit: null,
+      url: "https://example.test/pull/2",
+      head: "lervo/knowledge-outputs",
+      base: "main",
+    });
+    // The owner's own main had the three rules too and retired them, and never pushed.
+    git(checkout, "checkout", "--quiet", "main");
+    git(checkout, "branch", "--quiet", "-D", "remote-side");
+    for (const id of retired) await write(checkout, pathOf(id), ruleText.replaceAll(ruleId, id));
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: the same three rules");
+    git(checkout, "rm", "--quiet", ...retired.map(pathOf));
+    git(checkout, "commit", "--quiet", "-m", "docs: retire three rules");
+    await unpushedRule(setup);
+
+    const { plan, blockers } = await planKnowledgeStoreMigration(context, { record: false });
+    expect(blockers).toEqual([]);
+    expect(plan.baseSource).toBe("local");
+    const paths = plan.items.map((item) => item.path);
+    for (const id of retired) expect(paths).not.toContain(pathOf(id));
+    expect(paths).toEqual(expect.arrayContaining([rulePath, extraPath]));
+    // The pull request's own change still comes in, from its head.
+    expect(
+      plan.items.find((item) => item.path === ".lervo/knowledge/source-lineage/ab/lineage.json")
+        ?.from,
+    ).toMatchObject({ source: "publication_pull_request", pullRequest: 2 });
+  });
+
+  it("blocks a pull request that edits a rule the local main retired, rather than revive it", async () => {
+    const setup = await fixture();
+    const { checkout, forge, context } = setup;
+    const kept = `rule_${"d".repeat(24)}`;
+    const keptPath = `docs/instructions/generated/${kept}.md`;
+    // Both mains hold the rule; the pull request edits it, and the owner retires it locally.
+    await write(checkout, keptPath, ruleText.replaceAll(ruleId, kept));
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: a rule both mains hold");
+    git(checkout, "push", "--quiet", "origin", "main");
+    git(checkout, "checkout", "--quiet", "-b", "lervo/knowledge-outputs");
+    await write(checkout, keptPath, ruleText.replaceAll(ruleId, kept).replace("two", "three"));
+    git(checkout, "commit", "--quiet", "-am", "docs: edit the rule");
+    const head = git(checkout, "rev-parse", "HEAD").trim();
+    git(checkout, "push", "--quiet", "origin", "lervo/knowledge-outputs");
+    forge.pulls.push({
+      number: 3,
+      state: "open",
+      headRevision: head,
+      mergeCommit: null,
+      url: "https://example.test/pull/3",
+      head: "lervo/knowledge-outputs",
+      base: "main",
+    });
+    git(checkout, "checkout", "--quiet", "main");
+    git(checkout, "rm", "--quiet", keptPath);
+    git(checkout, "commit", "--quiet", "-m", "docs: retire the rule");
+
+    const { plan, blockers } = await planKnowledgeStoreMigration(context, { record: false });
+    expect(plan.baseSource).toBe("local");
+    expect(blockers).toEqual([
+      { code: "knowledge_store_migration_publication_retired_locally", path: keptPath },
+    ]);
+    expect(plan.items.map((item) => item.path)).not.toContain(keptPath);
+  });
+
   it("commits nothing when a rule came after the plan, so no rule silently stops applying", async () => {
     const setup = await fixture();
     const { checkout, context } = setup;
