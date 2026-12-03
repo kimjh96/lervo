@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c69675d55d8cc956bcfba6ef"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Count the Lervo store's owner rules in reports, query, and attention where the rule folder is gone, and name lervo knowledge rules instead of the removed folder."
