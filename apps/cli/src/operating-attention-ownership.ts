@@ -102,10 +102,9 @@ export function attributeOperatingAttention(
     case "knowledge_links_proposed":
       ({ actor, waitingSince, recommendation, inspectCommand } = knowledgeProposalStep(item));
       break;
-    // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
     case "git_hook_skipped_user_owned":
-      actor = "repository upgrade";
-      recommendation = `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`;
+    case "git_push_verify_skipped":
+      ({ actor, waitingSince, recommendation } = gitHookStep(item));
       break;
     case "git_index_lock_stale":
     case "agent_memory_unattributed":
@@ -267,6 +266,28 @@ function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_ef
         : `Retry ${item.subject} once its plan or provider changes`,
     inspectCommand:
       item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
+  };
+}
+
+/** Where a Git hook did not run: nothing waits on the owner, and the provider hook holds agents. */
+function gitHookStep(
+  item: Extract<
+    OperatingAttentionItemV1,
+    { kind: "git_hook_skipped_user_owned" | "git_push_verify_skipped" }
+  >,
+) {
+  // ADR-0704: the provider hook refused each push before it ran; only who tried is shown.
+  if (item.kind === "git_push_verify_skipped")
+    return {
+      actor: "provider hook",
+      waitingSince: item.since,
+      recommendation: "None: push again without skipping Git's hooks",
+    };
+  // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
+  return {
+    actor: "repository upgrade",
+    waitingSince: null,
+    recommendation: `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`,
   };
 }
 

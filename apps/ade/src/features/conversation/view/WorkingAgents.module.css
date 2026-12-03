@@ -105,6 +105,12 @@
   cursor: pointer;
 }
 
+/* The row clips what overflows it, so the ring sits inside the chip (ADE craft rules, 25). */
+.chip:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
 .chip[aria-expanded="true"] {
   background: var(--color-surface-selected-filled);
   color: var(--color-text-primary);
@@ -165,6 +171,12 @@
   border-radius: var(--radius-md);
   background: var(--color-surface-opaque);
   box-shadow: var(--shadow-menu);
+}
+
+/* A long list takes the focus, so the keys scroll it, with its ring inside its edge. */
+.list:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
 }
 
 .heading {

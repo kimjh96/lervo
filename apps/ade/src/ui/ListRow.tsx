@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 
 import styles from "./ListRow.module.css";
 
@@ -30,6 +30,8 @@ export function ListRow(props: {
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   onDoubleClick?: () => void;
   onContextMenu?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** Keys the row handles beyond activation, such as the arrows that fold an `expanded` row. */
+  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   const content = (
     <>
@@ -60,6 +62,7 @@ export function ListRow(props: {
       onClick={props.onClick}
       onDoubleClick={props.onDoubleClick}
       onContextMenu={props.onContextMenu}
+      onKeyDown={props.onKeyDown}
     >
       {content}
     </button>

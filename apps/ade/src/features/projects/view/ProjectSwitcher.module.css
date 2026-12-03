@@ -60,6 +60,13 @@
   background: var(--color-surface-selected);
 }
 
+/* The field draws no ring of its own; the row it edits in shows the accent edge while it has the
+   focus, inside the row, as a list row's ring sits (ADE craft rules, 2). */
+.renaming:has(.input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
 .input {
   flex: 1;
   min-width: 0;

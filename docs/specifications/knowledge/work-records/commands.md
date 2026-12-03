@@ -13,10 +13,11 @@ lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --pr
 lervo work ask [<item-id>] [--to <agent-id|owner>]
 lervo work return <item-id> [--commit <sha> [--branch <name>]]
 lervo work drop <item-id> [--aside]
-lervo work wait [<item-id>] --pr <number> [--minutes <1-60>]
 ```
 
 Each also takes `--root <path>` and `--json`.
+
+**Refusals.** Every refused command exits with 1. With `--json`, stdout holds exactly one JSON object, `{"schemaVersion": 1, "status": "failed", "error": {"code": ..., "message": ...}}`, and stderr stays empty. Its `code` is stable, and a refusal from the records may add `itemId` and `involves`. A command line the action does not take is `work_usage`: an unknown option, an option without its value, a `--title` or `--done-when` that is not one line of 1 to 240 characters, or a malformed ID. Without `--json`, the message goes to stderr, followed by the usage for `work_usage`. Every refusal leaves through one writer, so a new one gets the same shape. Before this, `work_usage` printed plain text even with `--json`, and scripts that read stdout missed the refusal (pli_2c43deb9). `lervo workspace start` and `lervo workspace open` refuse their own command lines the same way, with `launch_intent_invalid`.
 
 - **Who acts.** The agent and the conversation of the provider session the command runs in, as its hosted launch record names them. `LERVO_AGENT_ID` must name the same agent. Anything else is refused with `agent_not_caller`. Launch records that do not read are refused with `launch_records_unreadable`.
 - **The session that really ran it.** Each change's event carries the session of the nearest process above the command that Lervo launched, as terminal events name it. An environment can name another session of the same user; the event then shows which one ran. It refuses nothing. When no such process is found, the event names no session.
@@ -25,7 +26,6 @@ Each also takes `--root <path>` and `--json`.
 - **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own. New work goes under `--parent`, or under the caller's record that `--reviews` or `--after` names; otherwise it is a record of its own ([where new work goes](../work-records.md)). The turn's record never decides it.
 - **`ask`** without `--to` asks the next one above the caller.
 - **`return`** answers a question, sends a result back, or takes up what waited for the owner.
-- **`wait`** says the worker waits on its own pull request's checks, so the turn may end while a background watch runs and the record is not sent up ([waits](waits.md)). Without `<item-id>` it means the turn's record.
 
 ## Commits
 

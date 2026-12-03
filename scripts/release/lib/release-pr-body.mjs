@@ -38,6 +38,10 @@ The consumed intent and exact plan \`${planId}\` bind the version decision. This
 
 Base-bound release completion and the changed-path check passed in [generation run ${runId}](https://github.com/${repository}/actions/runs/${runId}). Full tests, quality checks, knowledge lint, and distribution verification are pending in the explicitly dispatched CI for [exact candidate ${releaseRevision}](https://github.com/${repository}/commit/${releaseRevision}/checks). Source-main CI does not establish candidate success. The verification checklist remains open until those results are observed.
 
+## ADE review
+
+N/A: release preparation changes versions and generated release notes, no file under \`apps/ade/src\` or \`apps/ade/catalog\`.
+
 ## Knowledge and documentation
 
 The generated current release note is the documentation changed here. N/A: Generated-only release aggregation changes no repository-wide knowledge lifecycle source or roadmap criteria. Source documentation and roadmap evidence remain the responsibility of the aggregated source changes.

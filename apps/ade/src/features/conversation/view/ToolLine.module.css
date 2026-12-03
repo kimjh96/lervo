@@ -178,6 +178,13 @@ button.summary:focus-visible {
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
+/* It takes the focus while it overflows, with its ring inside, where its overflow would clip one
+   outside. */
+.preview:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
 .line[data-change="added"] {
   color: var(--color-diff-added);
 }

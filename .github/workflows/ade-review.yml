@@ -1,0 +1,45 @@
+name: ADE review
+
+# A pull request that changes the ADE's interface answers the ADE review checklist in its body
+# (docs/specifications/execution/product-surfaces/ade-review-checklist.md). This checks the form of
+# the answers; the review judges the evidence. `edited` re-checks after the body changes.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    paths:
+      - "apps/ade/src/**"
+      - "apps/ade/catalog/**"
+      - "docs/specifications/execution/product-surfaces/ade-review-checklist.md"
+      - "scripts/quality/check-ade-review.mjs"
+      - "scripts/quality/lib/ade-review.mjs"
+      - ".github/workflows/ade-review.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ade-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  answers:
+    name: ADE review answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Check the answers to the ADE review checklist
+        env:
+          PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/quality/check-ade-review.mjs --base "$BASE_SHA" --head "$HEAD_SHA"

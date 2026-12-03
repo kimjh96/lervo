@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useFocusReturn } from "./focus-return";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
 import styles from "./ImageViewer.module.css";
 import { Presence } from "./Presence";
@@ -42,12 +43,10 @@ export function ImageViewer(props: {
     const timer = window.setTimeout(onClose, CLOSE_FALLBACK_MS);
     return () => window.clearTimeout(timer);
   }, [closing, onClose]);
+  const viewer = useRef<HTMLDivElement>(null);
+  useFocusReturn(viewer);
   useEffect(() => {
-    const opener = document.activeElement;
     close.current?.focus();
-    return () => {
-      if (opener instanceof HTMLElement) opener.focus();
-    };
   }, []);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -64,6 +63,7 @@ export function ImageViewer(props: {
   const several = images.length > 1;
   return createPortal(
     <div
+      ref={viewer}
       className={styles.viewer}
       role="dialog"
       aria-modal="true"

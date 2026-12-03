@@ -1,0 +1,69 @@
+// The turn ends the work room holds while what their turn started still runs (pli_5258517c): when
+// each arrived, whether that recorded its wait (pli_cd30d7e1), and what its mentions line said
+// (pli_9b55c606). Memory only: the records keep the wait, and a restart loses only the end.
+import type { BackedName, WorkLedger } from "@lervo/repository-knowledge";
+
+import type { EndedWorkTurn } from "./work-room.js";
+import type { TurnEndPart } from "./work-room-turn-end.js";
+import { judgedByDeadline } from "./work-room-waits.js";
+
+interface HeldEnd {
+  readonly ended: EndedWorkTurn;
+  readonly at: string;
+  /** Its names part recorded that the turn waits for what it started. */
+  waited: boolean;
+  /** What its line said when it arrived; none when its names were not saved. */
+  said?: readonly BackedName[];
+}
+
+/** What a part of a turn's end is saved with ({@link saveTurnEnd}). */
+export interface HeldEndInput {
+  readonly earlier?: readonly BackedName[];
+  readonly since: string | null;
+}
+
+export class HeldEnds {
+  private readonly ends = new Map<string, HeldEnd>();
+
+  /** The session's turn ended while what it started runs; it replaces an end held before. */
+  hold(sessionId: string, ended: EndedWorkTurn, at: string): void {
+    this.ends.set(sessionId, { ended, at, waited: false });
+  }
+
+  get(sessionId: string): EndedWorkTurn | undefined {
+    return this.ends.get(sessionId)?.ended;
+  }
+
+  /** Whether the session's calls wait for its held end: not once the deadline judged its wait. */
+  holdsCalls(sessionId: string, ledger: WorkLedger): boolean {
+    const held = this.ends.get(sessionId);
+    return held !== undefined && !(held.waited && judgedByDeadline(ledger, held.at));
+  }
+
+  /**
+   * What a part of the session's end is saved with. Its names part starts the wait from when it
+   * arrived; its held part is judged against that wait only when one was recorded, and corrects
+   * only a line that went out.
+   */
+  inputOf(sessionId: string, part: TurnEndPart): HeldEndInput {
+    const held = this.ends.get(sessionId);
+    if (held === undefined || part === "whole") return { since: null };
+    if (part === "names") return { since: held.at };
+    return {
+      since: held.waited ? held.at : null,
+      ...(held.said === undefined ? {} : { earlier: held.said }),
+    };
+  }
+
+  /** What the names part of the session's held end wrote. */
+  namesSaved(sessionId: string, said: readonly BackedName[] | null, waited: boolean): void {
+    const held = this.ends.get(sessionId);
+    if (held === undefined) return;
+    held.waited = waited;
+    if (said !== null) held.said = said;
+  }
+
+  drop(sessionId: string): void {
+    this.ends.delete(sessionId);
+  }
+}

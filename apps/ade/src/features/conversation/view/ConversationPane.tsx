@@ -139,11 +139,12 @@ export function ConversationPane(props: {
                   turnOpen={working}
                   queuedSince={props.queuedSince ?? null}
                   sends={sends}
-                  dock={
+                  dock={(live) => (
                     <>
                       {/* The working line keeps its row, so the conversation never moves as work starts
                 or ends. */}
-                      <div className={styles.working} data-working-line="">
+                      {/* Away from the live end it fades out and leaves the focus order. */}
+                      <div className={styles.working} data-working-line="" inert={!live}>
                         {/* The paused line takes the working line's row while no work runs, and
                           the two crossfade in place. */}
                         <Presence contentKey={shownPause === null ? "working" : "paused"}>
@@ -173,7 +174,7 @@ export function ConversationPane(props: {
                         waiting={props.waiting}
                       />
                     </>
-                  }
+                  )}
                 />
               </WholeMessages>
             </ConversationImagesProvider>

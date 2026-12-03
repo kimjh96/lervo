@@ -341,6 +341,21 @@ describe("lervo workspace start and open", () => {
     expect(failure.error.code).toBe("repository_has_no_commit");
   });
 
+  it.each([
+    [["start", "--repository", "prj_x", "--bogus"]],
+    [["start", "--repository"]],
+    [["start", "--repository", "prj_x", "--started-by", "agt_x", "--done-when", "x".repeat(241)]],
+    [["open", "--workspace", "wsp_x", "--bogus"]],
+  ])("answers the refusal of %j with --json as one JSON error (pli_2c43deb9)", async (args) => {
+    const session = io(tmpdir(), instruction);
+    expect(await runCli(["workspace", ...args, "--json"], session.io)).toBe(1);
+    expect(session.stderr.join("")).toBe("");
+    expect(JSON.parse(session.stdout.join(""))).toMatchObject({
+      status: "failed",
+      error: { code: "launch_intent_invalid", message: expect.any(String) },
+    });
+  });
+
   it("removes the worktree and branch when the workstream stage fails", async () => {
     const app = await fixture({ uncommitted: true });
     const started = io(app.root, instruction);

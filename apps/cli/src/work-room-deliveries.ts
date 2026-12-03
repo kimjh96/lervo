@@ -147,8 +147,8 @@ export class WorkDeliveries {
     private readonly ports: WorkRoomPorts,
     /** The last words of each agent's conversation, as this process heard them. */
     private readonly messages: ReadonlyMap<string, string>,
-    /** Whether a session's ended turn still waits for what it started. */
-    private readonly waits: (sessionId: string) => boolean,
+    /** Whether a session's ended turn still waits for what it started, and holds its calls back. */
+    private readonly waits: (sessionId: string, ledger: WorkLedger) => boolean,
   ) {}
 
   /**
@@ -182,7 +182,7 @@ export class WorkDeliveries {
     const { agentId, workspaceId } = call.agent;
     const opening = await this.ports.opening(workspaceId, agentId);
     const sessions = opening === null ? sessionsOf(context, agentId) : [];
-    if (sessions.some((id) => this.ports.runs(id) || this.waits(id))) return null;
+    if (sessions.some((id) => this.ports.runs(id) || this.waits(id, ledger))) return null;
     const last = await lastWorked(this.ports, ledger, sessions);
     const sessionId = last ?? sessions.at(-1) ?? null;
     const by = ledger.causedBy.get(call.itemId);

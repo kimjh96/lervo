@@ -9,7 +9,15 @@ export type KnowledgeToolCall =
   /** Writes these absolute paths. */
   | { readonly kind: "write"; readonly paths: readonly string[] }
   /** Runs a consequential action: `git commit`, `git push`, `gh pr merge`, or a Lervo claim. */
-  | { readonly kind: "action"; readonly action: "commit" | "push" | "merge" | "claim" };
+  | {
+      readonly kind: "action";
+      readonly action: "commit" | "push" | "merge" | "claim";
+      /**
+       * A `git push` that tells Git to run no hook, such as with `--no-verify` (ADR-0704). The
+       * pre-tool hook refuses it, so the push is checked on the host before it leaves.
+       */
+      readonly hooksSkipped?: true;
+    };
 
 /** How a provider session can lose what it was told earlier. */
 export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact";

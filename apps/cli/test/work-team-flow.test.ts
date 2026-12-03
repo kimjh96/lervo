@@ -128,10 +128,11 @@ async function team() {
     run: async (agentId: string, ...args: string[]) => {
       const session = io(root);
       const code = await runWorkCommand([...args, "--json"], session.value, caller(agentId));
-      const text = session.stdout.join("") + session.stderr.join("");
-      if (session.stdout.length === 0) return { code: "usage" };
-      if (code !== 0) return { code: JSON.parse(session.stdout.join("")).error.code as string };
-      const { record } = JSON.parse(text) as { record: { itemId: string } };
+      // With --json every answer, a refusal's included, is one JSON object on stdout alone.
+      expect(session.stderr).toEqual([]);
+      const answer = JSON.parse(session.stdout.join(""));
+      if (code !== 0) return { code: answer.error.code as string };
+      const { record } = answer as { record: { itemId: string } };
       return { code: "ok", itemId: record.itemId };
     },
     /** The agent's turn ends, shown what it was shown when it began. */
@@ -232,7 +233,7 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
       await at.end(at.juno, root);
       expect(await at.called()).toEqual([at.orin]);
       await at.begin(at.orin);
-      expect((await at.run(at.orin, "done", "--approve")).code).toBe("usage");
+      expect((await at.run(at.orin, "done", "--approve")).code).toBe("work_usage");
       expect((await at.run(at.orin, "done", "--approve", "--commit", second)).code).toBe("ok");
       await at.end(at.orin, again.itemId!);
       expect(await at.called()).toEqual([at.juno]);
