@@ -22,6 +22,8 @@ export const KNOWLEDGE_EFFECT_KINDS = [
   "continuation_workstream",
   "knowledge_migration",
   "terminal_integration",
+  "knowledge_store_cleanup",
+  "knowledge_store_restore",
 ] as const;
 export type KnowledgeEffectKind = (typeof KNOWLEDGE_EFFECT_KINDS)[number];
 
@@ -64,6 +66,10 @@ export function knowledgeEffectCommitSubject(effect: KnowledgeEffectKind): strin
       return "docs: refresh the generated repository knowledge";
     case "terminal_integration":
       return "chore: refresh the Lervo terminal hook launcher";
+    case "knowledge_store_cleanup":
+      return "chore: move Lervo knowledge to the Lervo store";
+    case "knowledge_store_restore":
+      return "chore: return Lervo knowledge from the Lervo store";
   }
 }
 

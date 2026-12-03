@@ -40,6 +40,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   held_effect: (item) =>
     `${item.effect} · ${item.subject} · ${item.reasonCode} · attempts ${item.attempts} · since ${item.since}`,
   knowledge_proposal_aged: (item) => `${item.count} unapplied · since ${item.since}`,
+  knowledge_links_proposed: (item) =>
+    `${item.documents.length} document(s) · plan ${item.planId} · since ${item.since}`,
   knowledge_proposal_unchecked: (item) =>
     `${item.reasonCode} · ${item.count} unfinished · since ${item.since}`,
   git_index_lock_stale: (item) =>

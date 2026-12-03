@@ -202,10 +202,14 @@ export async function applyKnowledgeStoreStep(
  * a clean move (rule_71ba2fb3): the authority stays `store`, and restore is the way back.
  */
 export function knowledgeStoreNotice(applied: KnowledgeStoreMigrationApplyResult): string {
-  const moved = `Moved this repository's Lervo knowledge to the Lervo store under plan ${applied.planId} (store v${applied.storeVersion}) after a byte-exact backup; cleanup pull request #${applied.cleanupPullRequest.number}.`;
+  const cleanup =
+    applied.cleanupPullRequest !== null
+      ? `cleanup pull request #${applied.cleanupPullRequest.number}`
+      : `cleanup commit ${applied.cleanupCommit?.slice(0, 12) ?? "none"} on the checkout's own base, nothing pushed${applied.linkProposals.length === 0 ? "" : `; links to moved files in ${applied.linkProposals.length} document(s) you own wait in a proposal`}`;
+  const moved = `Moved this repository's Lervo knowledge to the Lervo store under plan ${applied.planId} (store v${applied.storeVersion}) after a byte-exact backup; ${cleanup}.`;
   const failed = applied.verification.checks
     .filter((check) => check.result === "failed")
     .map((check) => check.checkId);
   if (failed.length === 0) return moved;
-  return `Verification FAILED (${failed.join(", ")}) after moving this repository's Lervo knowledge to the Lervo store under plan ${applied.planId} (store v${applied.storeVersion}). Do not merge cleanup pull request #${applied.cleanupPullRequest.number}; restore is the way back.`;
+  return `Verification FAILED (${failed.join(", ")}) after moving this repository's Lervo knowledge to the Lervo store under plan ${applied.planId} (store v${applied.storeVersion}). ${applied.cleanupPullRequest === null ? "No cleanup was committed" : `Do not merge cleanup pull request #${applied.cleanupPullRequest.number}`}; restore is the way back.`;
 }

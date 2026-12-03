@@ -2,6 +2,7 @@
 // documents"): proposals pending 7 days or more raise `knowledge_proposal_aged`, and a proposal
 // check that could not finish raises `knowledge_proposal_unchecked`. Both are Lervo debt.
 import type {
+  KnowledgeLinksProposedAttentionItemV1,
   KnowledgeProposalAgedAttentionItemV1,
   KnowledgeProposalUncheckedAttentionItemV1,
 } from "@lervo/application-contract";
@@ -12,6 +13,8 @@ import {
   DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   readKnowledgeStore,
+  waitingLinkProposals,
+  type WaitingLinkProposals,
 } from "@lervo/repository-knowledge-runtime";
 
 import { readProposalGateState, type UncheckedProposalGate } from "./knowledge-proposal-state.js";
@@ -21,6 +24,8 @@ const BASE_UNRESOLVED = "proposal_base_ref_unresolved";
 export interface KnowledgeProposalAttentionInput {
   aged: { count: number; since: string } | null;
   unchecked: UncheckedProposalGate | null;
+  /** pli_b0304b57: link proposals of a local migration that wait for the owner. */
+  links?: WaitingLinkProposals | null;
 }
 
 /**
@@ -45,6 +50,7 @@ export async function readKnowledgeProposalAttention(
     }),
   );
   let baseUnresolved = false;
+  let links: WaitingLinkProposals | null = null;
   const aged = await openKnowledgeStoreStorage(evidenceRoot)
     .then(
       async (storage) => {
@@ -54,6 +60,7 @@ export async function readKnowledgeProposalAttention(
           )
             return null;
           const { proposals } = await inspectDocumentProposals(storage, executionRoot);
+          links = await waitingLinkProposals(storage, proposals).catch(() => null);
           const found = agedDocumentProposals(proposals, now);
           return found.length === 0 ? null : { count: found.length, since: found[0]!.storedAt };
         } catch (error) {
@@ -77,7 +84,7 @@ export async function readKnowledgeProposalAttention(
         count: 1,
       }
     : null;
-  return { aged, unchecked: unchecked ?? observed };
+  return { aged, unchecked: unchecked ?? observed, links };
 }
 
 function uncheckedInstruction(unchecked: UncheckedProposalGate): string {
@@ -86,12 +93,32 @@ function uncheckedInstruction(unchecked: UncheckedProposalGate): string {
   return `Lervo debt: ${unchecked.count} proposal check${unchecked.count === 1 ? "" : "s"} at the commit gate or Stop could not finish (${unchecked.reason}) since ${unchecked.since}; nothing was offered or passed as checked. The next check that finishes clears this.`;
 }
 
+type ProposalItem =
+  | KnowledgeProposalAgedAttentionItemV1
+  | KnowledgeProposalUncheckedAttentionItemV1
+  | KnowledgeLinksProposedAttentionItemV1;
+
 export function knowledgeProposalAttentionItems(
   input: KnowledgeProposalAttentionInput | null | undefined,
-): (KnowledgeProposalAgedAttentionItemV1 | KnowledgeProposalUncheckedAttentionItemV1)[] {
-  const items: (
-    KnowledgeProposalAgedAttentionItemV1 | KnowledgeProposalUncheckedAttentionItemV1
-  )[] = [];
+): ProposalItem[] {
+  const items: ProposalItem[] = [];
+  const links = input?.links;
+  // One item for every document, so the owner's list does not grow with the links it names.
+  if (links != null)
+    items.push({
+      schemaVersion: 1,
+      kind: "knowledge_links_proposed",
+      itemId: "knowledge_links_proposed",
+      state: "action_required",
+      reasonCode: "knowledge_links_proposed",
+      planId: links.planId,
+      documents: links.documents,
+      since: links.since,
+      actionOwner: "user",
+      requiresUserAction: true,
+      blocking: false,
+      instruction: `Lervo moved this repository's knowledge to its store and left your own documents as they are. Links in ${links.documents.join(", ")} still point at the files it moved; one proposal per document rewrites them. Apply it with \`lervo knowledge proposal apply <id>\`, or decline it; \`lervo knowledge proposal list\` shows each.`,
+    });
   if (input?.aged != null)
     items.push({
       schemaVersion: 1,
@@ -125,6 +152,13 @@ export function knowledgeProposalAttentionItems(
 
 /** ADR-0687: stored proposals and their gate are the knowledge store's own work, never the owner's. */
 export function knowledgeProposalStep(item: { kind: string; since: string }) {
+  if (item.kind === "knowledge_links_proposed")
+    return {
+      actor: "owner",
+      waitingSince: item.since,
+      recommendation: "Apply or decline the proposal that rewrites links to moved files",
+      inspectCommand: "lervo knowledge proposal list",
+    };
   return {
     actor: "knowledge store",
     waitingSince: item.since,

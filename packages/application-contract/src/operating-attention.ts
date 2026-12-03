@@ -272,6 +272,22 @@ export interface KnowledgeProposalAgedAttentionItemV1 extends OperatingAttention
 }
 
 /**
+ * pli_b0304b57: a store migration from the checkout's own base committed its cleanup locally, and
+ * documents the owner owns still link to files it moved. Lervo changed none of them: the rewritten
+ * links wait in a proposal per document, which the owner applies or declines. One item.
+ */
+export interface KnowledgeLinksProposedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "knowledge_links_proposed";
+  state: "action_required";
+  reasonCode: "knowledge_links_proposed";
+  planId: string;
+  /** Repository paths of the owner's documents whose proposals wait. */
+  documents: string[];
+  /** When the oldest of those proposals was stored. */
+  since: string;
+}
+
+/**
  * ADR-0687: a proposal check at the commit gate or a prompt that could not finish, because the
  * launch records, the store, its writer, or Git did not answer in time. Nothing was offered and
  * nothing passed as checked; the item stays until a later check finishes. One item.
@@ -426,6 +442,7 @@ export type OperatingAttentionItemV1 =
   | GitIndexLockStaleAttentionItemV1
   | KnowledgeProposalAgedAttentionItemV1
   | KnowledgeProposalUncheckedAttentionItemV1
+  | KnowledgeLinksProposedAttentionItemV1
   | WorkRecordsUnmovedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1

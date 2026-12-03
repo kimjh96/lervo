@@ -53,6 +53,15 @@ export function formatKnowledgeStoreVerification(
   ].join("\n");
 }
 
+/** Where the cleanup is: a pull request, or for a local plan Lervo's own commit on the base. */
+function cleanupLine(result: KnowledgeStoreMigrationApplyResult): string {
+  if (result.cleanupPullRequest !== null)
+    return `  Cleanup pull request: #${result.cleanupPullRequest.number} ${result.cleanupPullRequest.url}`;
+  return result.cleanupCommit === null
+    ? "  Cleanup: not committed; a verification check failed"
+    : `  Cleanup commit: ${result.cleanupCommit.slice(0, 12)} (local; nothing pushed)`;
+}
+
 export function formatKnowledgeStoreApply(result: KnowledgeStoreMigrationApplyResult): string {
   return (
     [
@@ -63,7 +72,12 @@ export function formatKnowledgeStoreApply(result: KnowledgeStoreMigrationApplyRe
         : [
             `  Left open, their head moved since the plan: ${result.publicationPullRequestsLeftOpen.map((number) => `#${number}`).join(", ")}`,
           ]),
-      `  Cleanup pull request: #${result.cleanupPullRequest.number} ${result.cleanupPullRequest.url}`,
+      cleanupLine(result),
+      ...(result.linkProposals.length === 0
+        ? []
+        : [
+            `  Links to moved files in ${result.linkProposals.length} document(s) you own wait in a proposal: ${result.linkProposals.join(", ")} (\`lervo knowledge proposal list\`)`,
+          ]),
       "  Verification:",
       formatKnowledgeStoreVerification(result.verification),
       `  Undo: lervo knowledge store restore --plan ${result.planId}`,

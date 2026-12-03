@@ -36,6 +36,37 @@ export async function repositoryBaseBranch(root: string): Promise<string | null>
   return null;
 }
 
+/** Where Lervo reads a base branch from, and whether that is the checkout's own copy. */
+export interface BaseBranchRef {
+  readonly ref: string;
+  /** The local branch holds commits the remote's lacks: the owner works there without pushing. */
+  readonly local: boolean;
+}
+
+/**
+ * The ref Lervo reads `branch` from: the remote's copy as the last fetch saw it, unless the local
+ * branch holds commits the remote's lacks. Then the owner's own history is the base, also when the
+ * remote holds commits the local branch lacks, because what was never pushed is what the owner
+ * works on (pli_b0304b57). Null when neither exists.
+ */
+export async function baseBranchRef(
+  root: string,
+  branch: string,
+  remote = "origin",
+): Promise<BaseBranchRef | null> {
+  const local = `refs/heads/${branch}`;
+  const tracked = `refs/remotes/${remote}/${branch}`;
+  const names = async (ref: string) =>
+    (await git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])) !== null;
+  const [hasLocal, hasRemote] = await Promise.all([names(local), names(tracked)]);
+  if (!hasRemote) return hasLocal ? { ref: local, local: true } : null;
+  if (!hasLocal) return { ref: tracked, local: false };
+  const ahead = await git(root, ["rev-list", "--count", `${tracked}..${local}`]);
+  return ahead !== null && Number(ahead) > 0
+    ? { ref: local, local: true }
+    : { ref: tracked, local: false };
+}
+
 /**
  * ADR-0610: whether Lervo may write and commit its own effect in this checkout now. Only the base
  * branch qualifies, so an owner working on a feature branch or a detached HEAD never finds Lervo's

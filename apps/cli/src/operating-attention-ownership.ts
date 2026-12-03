@@ -99,6 +99,7 @@ export function attributeOperatingAttention(
       break;
     case "knowledge_proposal_aged":
     case "knowledge_proposal_unchecked":
+    case "knowledge_links_proposed":
       ({ actor, waitingSince, recommendation, inspectCommand } = knowledgeProposalStep(item));
       break;
     // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.

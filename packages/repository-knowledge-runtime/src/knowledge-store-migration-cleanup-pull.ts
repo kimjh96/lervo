@@ -39,12 +39,12 @@ export function knowledgeRestoreBranch(planId: string, cycle: number): string {
   return `lervo/knowledge-store-restore-${planId}${cycle === 0 ? "" : `-r${cycle}`}`;
 }
 
-function decode(bytes: Uint8Array | undefined): string {
+export function decode(bytes: Uint8Array | undefined): string {
   return bytes === undefined ? "" : new TextDecoder("utf8").decode(bytes);
 }
 
 /** Every path the plan moves, with the item each names, for the removal and the link rewrite. */
-function movedTargets(plan: KnowledgeStoreMigrationPlan): Map<string, KnowledgeLinkTarget> {
+export function movedTargets(plan: KnowledgeStoreMigrationPlan): Map<string, KnowledgeLinkTarget> {
   const targets = new Map<string, KnowledgeLinkTarget>();
   for (const item of plan.items) {
     const target = { itemId: item.itemId, kind: item.kind, title: item.title };
@@ -80,13 +80,23 @@ async function frozenListEntries(
   });
 }
 
+/**
+ * `revision` is the commit the changes apply to: the plan's base for a pull request, the checkout's
+ * `HEAD` for a local commit. `rewriteLinks: false` leaves every document as it is, for a commit no
+ * person reviews: links in user-owned documents then change only through a proposal (invariant 5).
+ */
 export async function knowledgeCleanupChanges(
   repositoryRoot: string,
   plan: KnowledgeStoreMigrationPlan,
+  options: { revision?: string; rewriteLinks?: boolean } = {},
 ): Promise<KnowledgeCleanupChanges & { frozenPathCount: number }> {
+  const revision = options.revision ?? plan.baseRevision;
   const targets = movedTargets(plan);
-  const documents = [...new Set(plan.inboundLinks.map((link) => link.document))];
-  const entries = await treeEntries(repositoryRoot, plan.baseRevision, [
+  const documents =
+    options.rewriteLinks === false
+      ? []
+      : [...new Set(plan.inboundLinks.map((link) => link.document))];
+  const entries = await treeEntries(repositoryRoot, revision, [
     ...new Set([...targets.keys(), POLICY, PRETTIER_IGNORE, NORMALIZATIONS, ...documents]),
   ]);
   const onBase = new Map(entries.map((entry) => [entry.path, entry]));
@@ -122,7 +132,7 @@ export async function knowledgeCleanupChanges(
     const after = rewriteKnowledgeLinks(document, before, targets);
     if (after !== before) write.set(document, after);
   }
-  const listed = await frozenListEntries(repositoryRoot, plan.baseRevision, frozen, write);
+  const listed = await frozenListEntries(repositoryRoot, revision, frozen, write);
   write.set(PRETTIER_IGNORE, withKnowledgeFrozenList(decode(read(PRETTIER_IGNORE)), listed));
   return { remove, write, frozenPathCount: listed.length };
 }

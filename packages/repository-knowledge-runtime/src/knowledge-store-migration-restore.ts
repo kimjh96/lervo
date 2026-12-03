@@ -40,7 +40,13 @@ import { backedUpFiles, restoreMissingFiles } from "./knowledge-store-migration-
 import {
   advanceKnowledgeRestorePullRequests,
   carriesAnything,
+  restoreChanges,
 } from "./knowledge-store-migration-restore-pull.js";
+import {
+  knowledgeLocalCleanupTag,
+  knowledgeLocalEffectCommit,
+  restoreKnowledgeCleanupLocally,
+} from "./knowledge-store-migration-cleanup-local.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
 
 export type KnowledgeStoreMigrationRestoreResult =
@@ -191,6 +197,23 @@ async function restoreOnce(
     ).catch(() => undefined);
     return restored(plan, checkout, publication, carry.notCarried);
   };
+  // pli_b0304b57: a local plan's cleanup is a local commit, so its restore is one too.
+  if (plan.baseSource === "local") {
+    const tag = knowledgeLocalCleanupTag(plan.planId, cycle);
+    const cleaned =
+      (await knowledgeLocalEffectCommit(context.repositoryRoot, "knowledge_store_cleanup", tag)) !==
+      null;
+    await restoreKnowledgeCleanupLocally({
+      context,
+      plan,
+      cycle,
+      extra: restoreChanges(cleaned ? await backedUpFiles(context, plan) : null, carry),
+    });
+    return finish({
+      restoredFiles: cleaned ? plan.items.map((item) => item.path).sort() : [],
+      keptFiles: [],
+    });
+  }
   const cleanupBranch = knowledgeCleanupBranch(options.planId, cycle);
   const cleanup = await context.forge.pullRequest(cleanupBranch);
   // Once a restore pull request is open or merged, its branch or the base may hold what the store

@@ -22,7 +22,12 @@ export type KnowledgeStoreMigrationErrorCode =
   | "knowledge_store_migration_other_plan_applied"
   | "knowledge_store_migration_not_applied"
   /** The store kept changing while restore compared it with the repository; nothing recorded. */
-  | "knowledge_store_migration_restore_raced";
+  | "knowledge_store_migration_restore_raced"
+  /**
+   * A local plan's cleanup or restore commit waits: the checkout is off its base, a path it writes
+   * holds the owner's uncommitted work, or a moved file changed since the plan. Run it again.
+   */
+  | "knowledge_store_migration_cleanup_held";
 
 export class KnowledgeStoreMigrationError extends Error {
   constructor(

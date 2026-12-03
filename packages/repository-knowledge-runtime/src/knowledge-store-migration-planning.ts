@@ -189,11 +189,8 @@ export async function collectKnowledgeStoreMigrationPlan(
   input: PlanningInput,
 ): Promise<KnowledgeStoreMigrationPlanning> {
   const blockers: KnowledgeStoreMigrationBlocker[] = [];
-  const baseRevision = await fetchBaseRevision(
-    input.repositoryRoot,
-    input.remote,
-    input.baseBranch,
-  );
+  const fetched = await fetchBaseRevision(input.repositoryRoot, input.remote, input.baseBranch);
+  const baseRevision = fetched.revision;
   const generatedDocuments = await generatedDocumentPaths(input.repositoryRoot);
   const baseEntries = await treeEntries(input.repositoryRoot, baseRevision, INVENTORY_ROOTS);
   const base = classify(
@@ -262,6 +259,8 @@ export async function collectKnowledgeStoreMigrationPlan(
     repositoryId: input.storage.manifest.projectId,
     baseBranch: input.baseBranch,
     baseRevision,
+    // Only a local base is named, so a plan read from the remote keeps the ID it always had.
+    ...(fetched.local ? { baseSource: "local" as const } : {}),
     items,
     history,
     inboundLinks,

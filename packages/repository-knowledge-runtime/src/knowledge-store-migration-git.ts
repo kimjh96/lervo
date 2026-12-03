@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
+import { baseBranchRef } from "./checkout-base-branch.js";
 import { revertKnowledgeCleanup } from "./knowledge-store-migration-revert.js";
 
 const execute = promisify(execFile);
@@ -59,8 +60,32 @@ export async function remoteDefaultBranch(root: string, remote: string): Promise
   }
 }
 
-/** Fetches the base branch and returns the commit it points at on `remote`. */
+/**
+ * Fetches the base branch and returns the commit Lervo reads it from: the remote's, or the local
+ * branch's when that holds commits the remote's lacks. A fetch that fails is no failure when the
+ * local branch exists, since a repository that is never pushed is read from its own history.
+ */
 export async function fetchBaseRevision(
+  root: string,
+  remote: string,
+  branch: string,
+): Promise<{ revision: string; local: boolean }> {
+  const fetched = await git(root, ["fetch", "--quiet", "--no-tags", remote, branch], "fetch").then(
+    () => null,
+    (error: unknown) => error,
+  );
+  const base = await baseBranchRef(root, branch, remote);
+  if (base === null || (fetched !== null && !base.local)) throw fetched ?? baseMissing();
+  const revision = (
+    await git(root, ["rev-parse", "--verify", `${base.ref}^{commit}`], "base")
+  ).trim();
+  return { revision, local: base.local };
+}
+
+const baseMissing = () => new KnowledgeStoreMigrationGitError("base");
+
+/** Fetches a branch of `remote`, such as a restore branch, and returns its commit there. */
+export async function fetchRemoteRevision(
   root: string,
   remote: string,
   branch: string,
