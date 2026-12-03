@@ -9,6 +9,7 @@ use std::sync::Arc;
 use lervo_session_core::ports::{Decoded, DeliveredTurn, RoomDelivery, StreamDecoder};
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_stream::StreamProcess;
+use lervo_session_stream::family::Ended;
 
 use super::{Native, Outcome, now_ms};
 use crate::rooms::{OWNER_STOPPED, RoomWork};
@@ -269,6 +270,19 @@ impl<D: StreamDecoder> Native<D> {
             TURN_STOPPED
         });
         true
+    }
+
+    /// Lists with the session what outlived the end of its provider, or may have, when the session
+    /// ended other than by a stop that ended a turn. A provider nothing could be looked at for may
+    /// have left anything.
+    pub(super) fn show_left(&mut self, ended: Option<Ended>) {
+        let left = ended.is_none_or(|ended| {
+            // Work the provider said it left running and nothing was found of may run on.
+            ended.left || (!ended.work && self.fanout.holds_background())
+        });
+        if left {
+            self.notice(STOPPED_WORK_LEFT);
+        }
     }
 
     /// Tells the delivery worker how the run's first finished turn went, so that a session

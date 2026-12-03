@@ -41,7 +41,8 @@ pub enum ServeError {
 }
 
 /// Serves until `shutdown` completes. Holds the lock, writes a new token, and binds the socket;
-/// on shutdown it removes the socket and the token. Sessions end with the session host.
+/// on shutdown it removes the socket and the token, and ends every session's provider with what it
+/// started before it returns.
 pub async fn run<C: Core>(
     layout: &Layout,
     core: C,
@@ -159,8 +160,12 @@ pub async fn run<C: Core>(
             () = &mut shutdown => break,
         }
     }
+    // Gone first, so nobody reaches a session host that is ending. The lock stays held until its
+    // sessions ended, so no other session host starts them meanwhile.
+    drop(listener);
     let _ = fs::remove_file(&layout.socket);
     let _ = fs::remove_file(&layout.token);
+    host.end_sessions().await;
     Ok(())
 }
 

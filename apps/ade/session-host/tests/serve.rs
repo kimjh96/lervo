@@ -112,6 +112,27 @@ fn force_script(session: &str) -> &'static str {
                 "{note}( {program} & echo $! >> {marker} ); LERVO_BACKGROUND=1 {program} & echo $! >> {marker}; read line; printf 'working\\n'; while read line; do :; done"
             )
         }
+        // Neither it nor its command takes SIGTERM, which what it starts inherits.
+        "ignores" => format!(
+            "trap '' TERM; {note}{command}read line; printf 'working\\n'; while read line; do :; done"
+        ),
+        // Its commands write nowhere, so its output closes as it ends: one of the agent's, and
+        // one that Lervo runs behind it. It ends when asked to, or after its turn when it quits.
+        "spares" | "quits" => {
+            let program = std::env::current_exe().unwrap();
+            let program = format!(
+                "{} --ignored --exact runs_as_a_command >/dev/null 2>&1 </dev/null",
+                program.display()
+            );
+            let then = if session.ends_with("quits") {
+                "exit 0"
+            } else {
+                "while read line; do :; done"
+            };
+            format!(
+                "{note}{program} & echo $! >> {marker}; LERVO_BACKGROUND=1 {program} & echo $! >> {marker}; read line; printf 'working\\n'; {then}"
+            )
+        }
         _ => format!("{note}{command}read line; printf 'working\\n'; while read line; do :; done"),
     };
     Box::leak(script.into_boxed_str())
@@ -3708,6 +3729,122 @@ async fn writes_the_next_message_and_not_the_one_the_owner_stopped() {
     );
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
+}
+
+/// Waits until `gone` is, for at most `seconds`, and answers how long it took.
+async fn until_gone(seconds: u64, gone: impl Fn() -> bool) -> Duration {
+    let started = std::time::Instant::now();
+    while !gone() && started.elapsed() < Duration::from_secs(seconds) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    started.elapsed()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_what_a_provider_started_when_its_session_stops() {
+    let mut other = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let (session, mut client, _calls, _directory, stop, serving) = forced("ends").await;
+    let processes = forced_processes(&session);
+    assert_eq!(processes.len(), 2);
+    assert!(processes.iter().all(|process| lives(*process)));
+    client
+        .send(json!({"kind": "session.stop", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    // Asked with SIGTERM, both end at once, long before they would be killed.
+    let took = until_gone(6, || !processes.iter().any(|process| lives(*process))).await;
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    assert!(lives(other.id()), "another agent's or the owner's process");
+    let items = conversation_of(&mut client, &session).await;
+    assert!(
+        !items.iter().any(|item| item.contains("stopped_work_left")),
+        "{items:?}"
+    );
+    other.kill().unwrap();
+    other.wait().unwrap();
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn kills_what_a_provider_started_once_its_time_to_end_is_up() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("ignores").await;
+    let processes = forced_processes(&session);
+    assert_eq!(processes.len(), 2);
+    client
+        .send(json!({"kind": "session.stop", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    let took = until_gone(12, || !processes.iter().any(|process| lives(*process))).await;
+    assert!(
+        took > Duration::from_millis(7500),
+        "{took:?}: it has eight seconds to end"
+    );
+    assert!(
+        took < Duration::from_secs(10),
+        "{took:?}: a mode switch waits ten"
+    );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lists_what_outlives_a_stopped_session_and_never_ends_it() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("spares").await;
+    let processes = forced_processes(&session);
+    assert_eq!(processes.len(), 3);
+    client
+        .send(json!({"kind": "session.stop", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    until_gone(6, || !lives(processes[0]) && !lives(processes[1])).await;
+    assert!(!lives(processes[0]) && !lives(processes[1]));
+    let items = noticed(&mut client, &session, "stopped_work_left").await;
+    assert!(
+        items.iter().any(|item| item.contains("stopped_work_left")),
+        "{items:?}"
+    );
+    assert!(
+        lives(processes[2]),
+        "what Lervo runs behind a session serves other agents too"
+    );
+    let _ = std::process::Command::new("/bin/kill")
+        .arg(processes[2].to_string())
+        .status();
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_what_a_provider_left_when_it_quit_by_itself() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("quits").await;
+    let processes = forced_processes(&session);
+    assert_eq!(processes.len(), 3);
+    // Its parent is gone, and its group still says whose it is.
+    until_gone(6, || !lives(processes[1])).await;
+    assert!(!lives(processes[1]));
+    assert!(lives(processes[2]), "Lervo's own");
+    let items = noticed(&mut client, &session, "stopped_work_left").await;
+    assert!(
+        items.iter().any(|item| item.contains("stopped_work_left")),
+        "{items:?}"
+    );
+    let _ = std::process::Command::new("/bin/kill")
+        .arg(processes[2].to_string())
+        .status();
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_every_provider_with_what_it_started_when_the_session_host_exits() {
+    let (session, _client, _calls, _directory, stop, serving) = forced("leaves").await;
+    let processes = forced_processes(&session);
+    assert_eq!(processes.len(), 2);
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+    // Nothing is left to end once the session host returned.
+    assert!(!processes.iter().any(|process| lives(*process)));
 }
 
 /// A command of an agent's, for the tests that end a provider; no test by itself.
