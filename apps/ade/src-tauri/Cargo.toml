@@ -18,6 +18,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 lervo-session-protocol = { path = "../session-protocol" }
 lervo-session-transport = { path = "../session-transport" }
+# Tells a session host that is ending, which holds its lock without a socket; the session host
+# itself takes the lock with it.
+fd-lock = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Reads the installed bundle's Info.plist (`app_update`); Tauri already depends on it.
@@ -28,6 +31,7 @@ tauri-plugin-dialog = "2"
 tokio = { version = "1", features = ["net", "sync", "time"] }
 
 [dev-dependencies]
+tempfile = "3"
 tokio = { version = "1", features = ["rt"] }
 
 [target.'cfg(unix)'.dependencies]

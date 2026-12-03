@@ -9,6 +9,8 @@ import {
   type WorkforceAssignment,
   type AgentMark,
   type AgentModel,
+  type AgentInstruction,
+  type AgentInstructionSource,
   modelEfforts,
   modelTiers,
 } from "./types.js";
@@ -157,10 +159,71 @@ export function validAgent(agent: unknown, projectId: string): agent is Workforc
     (value.origin === undefined || value.origin === "team" || value.origin === "lervo") &&
     (value.model === undefined || validAgentModel(value.model)) &&
     (value.mark === undefined || validAgentMark(value.mark)) &&
+    (value.instructions === undefined || validAgentInstructions(value.instructions)) &&
     Number.isSafeInteger(value.revision) &&
     value.revision >= 1 &&
     validTime(value.createdAt) &&
     validTime(value.updatedAt)
+  );
+}
+
+/**
+ * The most bytes an agent's instructions hold together, UTF-8: each session start and compaction of
+ * the agent sends them all, so they stay small (about 500 Korean characters).
+ */
+export const MAXIMUM_AGENT_INSTRUCTION_BYTES = 1536;
+/** The most instructions one agent keeps. */
+export const MAXIMUM_AGENT_INSTRUCTIONS = 8;
+const INSTRUCTION_ID = /^ain_[a-f0-9]{24}$/u;
+/**
+ * Control characters other than tab and line feed, C1 controls, and bidirectional formatting
+ * marks, which could make an instruction read otherwise than it is stored.
+ */
+const HIDDEN =
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
+
+/** Whether `value` is an instruction's text: non-empty, no hidden or control characters. */
+export function validAgentInstructionText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && !HIDDEN.test(value);
+}
+
+/** The UTF-8 bytes the instructions take together. */
+export function agentInstructionBytes(instructions: readonly { text: string }[]): number {
+  return instructions.reduce((sum, item) => sum + Buffer.byteLength(item.text, "utf8"), 0);
+}
+
+/** Whether `value` names where an instruction's words came from. */
+export function validAgentInstructionSource(value: unknown): value is AgentInstructionSource {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const source = value as Record<string, unknown>;
+  return (
+    Object.keys(source).length === 3 &&
+    (source.via === "app" || source.via === "terminal") &&
+    Array.isArray(source.messageIds) &&
+    source.messageIds.length <= 8 &&
+    source.messageIds.every((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/u.test(id)) &&
+    typeof source.saidAt === "string" &&
+    !Number.isNaN(Date.parse(source.saidAt))
+  );
+}
+
+/** Whether `value` is an agent's instructions, within their count and byte budget. */
+export function validAgentInstructions(value: unknown): value is AgentInstruction[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAXIMUM_AGENT_INSTRUCTIONS &&
+    value.every(
+      (item) =>
+        item !== null &&
+        typeof item === "object" &&
+        INSTRUCTION_ID.test(item.instructionId) &&
+        ["persona", "focus", "habit"].includes(item.kind) &&
+        validAgentInstructionText(item.text) &&
+        validAgentInstructionSource(item.source) &&
+        typeof item.addedAt === "string" &&
+        !Number.isNaN(Date.parse(item.addedAt)),
+    ) &&
+    agentInstructionBytes(value) <= MAXIMUM_AGENT_INSTRUCTION_BYTES
   );
 }
 

@@ -25,6 +25,8 @@ Piece 4 (Haru) adds the [work commands](../../specifications/knowledge/work-reco
 - [ ] A turn is shown only the agent's own work, and no line when there is none.
 - [ ] No turn's end is refused for a document proposal, and the next turn shows it.
 - [ ] A finished sub-conversation closes only when nothing is lost, also by a file that comes in late, and is kept with the reason otherwise.
+- [ ] In installed use, a finished sub-conversation's worktree goes when only Lervo's own files, pnpm package folders, tagged build output, or commits only its reflog reaches are in it, and those come back with it for 30 days ([ADR-0703](../../decisions/coordination/work-records/0703-let-nothing-of-lervos-keep-a-finished-worktree.md), pli_6822e48e).
+- [x] Every ending of a session ends what its provider started, and lists what still runs with its session without ending it (ADR-0703 decision 5).
 - [ ] Removing a conversation or retiring an agent hands its work on.
 - [ ] An `@Name` that no open work record backs calls nobody, and the sender's next turn says so once (decided 2026-12-02).
 - [ ] A reviewed result whose approval named the commit its merge landed, or named no commit and came before that result, closes at its requester's next normal turn end that shows it. A result that does not close says in the call which review it waits for (pli_a5c467f2).

@@ -1,0 +1,37 @@
+# ADR-0703: Let nothing of Lervo's keep a finished worktree, and end an agent's programs with its session
+
+Status: `accepted`
+Decision date: 2026-12-03
+Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) ([closing](../../../specifications/knowledge/work-records/closing.md))
+Related: [ADR-0695](../conversations/agent-organization/0695-close-finished-conversations-from-the-core.md), [turns the core starts](../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md)
+
+## Context
+
+The owner asked on 2026-11-29, 11-30, 12-01, and 12-02 that finished conversations clean up after themselves. On 2026-12-01 there were 99 worktrees under `~/.lervo/workspaces/lervo`, 171 GB in total.
+
+We measured on the owner's Mac on 2026-12-03, reading only. The trigger works: all 14 sub-conversations whose records say they are finished are closed. The 7 closed that day left all 15 of their worktrees, for `ignored_files`. The check of ADR-0700 would leave every one of the 53 worktrees present:
+
+| Reason                                    | Worktrees |
+| ----------------------------------------- | --------: |
+| `ignored_files`                           |        38 |
+| `reflog_only_commits`                     |        12 |
+| `uncommitted_changes` (conversation open) |         3 |
+
+All 38 `ignored_files` worktrees held `.lervo/state/` and `.lervo/data/`, and 37 held `.claude/settings.local.json`, which held only Lervo's claim handler in all 67 copies on the host. In 22 worktrees, a pnpm workspace package's `node_modules` counted as unmarked: pnpm marks only the root's. In 26, the build's `dist/` counted too, and in 1, `apps/ade/src-tauri/gen/`. Nothing but Lervo's own files and pnpm package directories kept 11 of them. When the sizes were measured later that day, 54 worktrees took 62.2 GiB, and the 14 then left for `reflog_only_commits` held 40.9 GiB of it: a rebase or a reset leaves commits that only the worktree's reflog reaches, and Git itself drops those after 30 days (`gc.reflogExpireUnreachable`).
+
+The same day, 43 processes ran with their working directory in a conversation worktree. A test fixture, `lervo-orphan-exit`, had run for 36 hours with launchd as its parent. The session host ends what a provider started only when the owner presses Stop. Idle rest, `session.stop`, a mode switch, and the session host's own exit signal the provider alone, and nothing lists what is left.
+
+## Decision
+
+1. **Lervo's own files leave first.** `.lervo/state/`, `.lervo/data/`, and `.claude/settings.local.json` when it holds only the claim handler never keep a worktree. Right before the worktree goes, after its record is written, they move beside the report, and the record's restore command copies them back. When the worktree stays after all, they go back. Local settings with anything of the user's still keep it.
+2. **pnpm's package directories are marked.** A package's `node_modules` counts as marked when the root's `node_modules` carries pnpm's mark and pnpm's lockfile there names the package as an importer.
+3. **The close keeps what only the reflog reaches.** A commit that no branch and no remote holds, and that the worktree's reflog reaches, is kept under a ref beside the close's own, `refs/lervo/closed/<workspace>/<worktree>-reflog-<n>`, for the same 30 days. The worktree then goes. Past 64 such commits it is still left, for `reflog_only_commits`.
+4. **This repository marks its build output.** Each package's `build` ends by tagging its ignored `dist/` with `CACHEDIR.TAG`, so a build that empties `dist/` first, as Vite does, still leaves it marked. A name still says nothing; the tag does. Worktrees built before this keep their untagged `dist/` and stay listed.
+5. **An agent's programs end with its session.** Every ending of a session, not only Stop, ends the provider together with what it started, by the rules Stop uses today: recognized by process number and start time, never Lervo's background programs, never a process that cannot be traced to the provider. What still runs, or could not be traced, is listed with its session, and never ended. A turn's end ends nothing, because a provider may keep background work across turns.
+6. **Tests end what they start.** A test that starts a process ends it in `finally`, and a fixture process ends by itself within a bound.
+
+## Consequences
+
+- Of the 54 worktrees on 2026-12-03, with 1 to 3, 10 would go at their close, 2 hold uncommitted changes, and 42 (59.9 GiB) are still kept by ignored files. In 37 of them, only a `dist/` that a build made before 4 is left. A worktree whose conversation builds after 4 ships goes.
+- Worktrees that were left before this release stay until the owner removes them, since nothing tries a left worktree again. Trying them again on the next record change is the next increment.
+- Decision 5 shipped in the session host with [#1025](https://github.com/kimjh96/lervo/pull/1025). Terminal (PTY) sessions are not covered.

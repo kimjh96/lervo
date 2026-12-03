@@ -11,7 +11,7 @@ use lervo_session_protocol::Identifier;
 use lervo_session_store::{StoreError, retention};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
-use super::{Brake, ExitReport, FirstInput, FirstTurn, Native, Outage};
+use super::{Brake, ExitReport, FirstInput, FirstTurn, Known, Native, Outage};
 use crate::index::Index;
 use crate::rebuild;
 use crate::rooms::Room;
@@ -127,6 +127,7 @@ impl<D: StreamDecoder> Prepared<D> {
             held: VecDeque::new(),
             outage: Outage::default(),
             first_turn: FirstTurn::default(),
+            known: Known::new(self.process.id()),
         };
         tokio::spawn(actor.run(self.process, commands));
         handle

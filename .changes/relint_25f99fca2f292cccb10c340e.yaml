@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_25f99fca2f292cccb10c340e"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Give each team agent the owner's own instructions (persona, focus, habit) with lervo agent instructions add|list|retire, checked against the owner's words and sent with its room at every start and compaction."

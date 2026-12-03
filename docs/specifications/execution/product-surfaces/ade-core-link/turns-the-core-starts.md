@@ -1,7 +1,7 @@
 # Turns the core starts
 
 Status: `proposed`
-As of: 2026-12-02
+As of: 2026-12-03
 
 Part of the [core link](../ade-core-link.md), for [ADR-0700](../../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md).
 
@@ -91,6 +91,17 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
 - **The whole message.** A `work_message_unsure` line carries the beginning of the message and its number as `message`. Lines with the same number show as one. Where the whole message can be read, the line opens, and the interface asks for the whole of it with `message.read`, which the session host passes to a core that advertises `message.read`; the interface sends it only to a session host from 0.19.0 on. Until the answer comes, or where it cannot, the line shows the words it carries.
 - **One event shows one line.** Of `stop_unsaved`, `work_stop_unsaved`, and `stop_unkept` about one stop, the interface shows the one that says the most. `work_message_unsure` shows once for each message until the owner writes there. `work_inactive` shows once for each conversation; with no `reason` it says that the upgrade runs, and with one that it failed.
 - **Reports** go out in order, each sent as soon as it is known and without waiting for the answer to the one before, only to the process that sends turns. One it did not take is made again once the next process sends turns.
+
+## What a provider started, when its session ends
+
+Every end of a native session ends its provider together with what the provider started, by the same rules as the owner's Stop after [two seconds](#in-the-session-host): the provider's children, theirs, and every process in a group one of them leads, each recognized by its number and start time. Before this, only Stop did; every other end signalled the provider alone, and what it started ran on under launchd.
+
+- **Which ends.** `session.stop`, a mode switch, idle rest, a provider whose output closed, and the session host's own exit. The end of a turn ends nothing, because a provider may keep work running in the background across turns.
+- **Asked first.** The session host sends SIGTERM to the provider and to each process of its family that runs, so each can run its own shutdown, such as the provider's `SessionEnd` hook. Whatever still runs 8 seconds later is killed with SIGKILL, along with what the provider started meanwhile, such as that hook. That stays below the 10 seconds a mode switch waits. A provider whose output closed by itself, or that crashed, is asked as its output closes, and what it left gets 5 seconds. The session host does this before it waits for the provider, so the provider's number, and the group it leads, are still its own.
+- **What lost its tie.** When a provider ends by itself, the system gives its children its first process as their parent. A child that leads a group of its own, such as a shell with job control, is then tied to the provider by nothing in the process table. So the session host looks at the provider's family each time a turn finishes, and a provider that ends by itself is ended with what that look found and still runs, recognized by number and start time. What it started during a turn it did not finish was never looked at; the conversation then shows `stopped_work_left`, since something may be left.
+- **The session host's exit.** On SIGTERM it removes its socket and token, stops every running session as `session.stop` does, each on its own so a full queue holds up no other, and returns once each ended. It keeps its lock until then, so no other session host starts those sessions meanwhile. A session host started in that time finds the lock held and exits, so the shell does not start one while the lock is held without a socket: it waits up to 15 seconds for the lock, then starts the next session host and gives it the usual 5 seconds to answer. A session whose actor does not get to the stop in 10 seconds, such as one waiting for a slow core, has its provider and what it started ended at once, as Stop does.
+- **What is left.** The session host never ends a program Lervo runs behind a session ([below](#programs-lervo-runs-behind-a-session)), what came from one, or a process it cannot trace to the provider. When such a process still runs, or the provider had reported background work and none was found, the conversation shows `stopped_work_left`. A session that rested until it ended shows it when it is opened again.
+- **Terminal sessions** are not covered. Their provider leads its own terminal session, and the terminal hangs up its group when the provider ends.
 
 ## Programs Lervo runs behind a session
 

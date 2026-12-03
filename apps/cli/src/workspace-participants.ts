@@ -61,6 +61,8 @@ export interface TeamAgent {
   readonly roleName: string;
   /** Present when the agent's role does not resolve: it is shown, but no session starts for it. */
   readonly roleUnresolved?: true;
+  /** The owner's instructions for this agent alone, in the owner's words (pli_713c2e93). */
+  readonly instructions?: readonly { readonly kind: string; readonly text: string }[];
 }
 
 /**
@@ -89,5 +91,8 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
       displayName: agent.displayName,
       roleName: names.get(agent.roleId) ?? agent.roleId,
       ...(agent.roleResolution === undefined ? {} : { roleUnresolved: true as const }),
+      ...(agent.instructions === undefined
+        ? {}
+        : { instructions: agent.instructions.map(({ kind, text }) => ({ kind, text })) }),
     }));
 }

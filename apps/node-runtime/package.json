@@ -15,7 +15,7 @@
     }
   },
   "scripts": {
-    "build": "tsc --project tsconfig.json && node scripts/build-bundle.mjs"
+    "build": "tsc --project tsconfig.json && node scripts/build-bundle.mjs && node ../../scripts/distribution/mark-build-output.mjs ."
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.226",

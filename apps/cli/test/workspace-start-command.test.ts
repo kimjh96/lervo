@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { registerAgent } from "@lervo/agent-workforce";
+import { addAgentInstruction, registerAgent } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { runCli } from "../src/main.js";
@@ -543,8 +543,20 @@ describe("agents joining a conversation", () => {
       ],
     });
 
+    // The owner's instructions for the lead reach its session with the room (pli_713c2e93).
+    await addAgentInstruction({
+      repositoryRoot: app.repository,
+      agentId: lead.agentId,
+      expectedRevision: lead.revision,
+      kind: "persona",
+      text: "차분하고 짧게 말해요.",
+      source: { via: "terminal", messageIds: [], saidAt: "2026-12-03T00:00:00.000Z" },
+    });
     // Each agent's session learns who it is, who else is here, and how a mention works.
     const block = await roomBlock(started.sessionId);
+    expect(block).toContain(
+      "The owner's instructions for you, in the owner's own words; follow them in every reply:\n- (persona) 차분하고 짧게 말해요.",
+    );
     expect(block).toContain(
       `you are ${lead.displayName}, the Developer, in this conversation with ${researcher.displayName} (Researcher)`,
     );
@@ -556,6 +568,8 @@ describe("agents joining a conversation", () => {
     expect(block).not.toContain("cannot change files");
     const member = await roomBlock(joined.sessionId);
     expect(member).toContain(`you are ${researcher.displayName}, the Researcher`);
+    // Another agent's instructions are never in a session's room.
+    expect(member).not.toContain("The owner's instructions for you");
     // A member writes in its own worktree and learns where each agent works.
     expect(member).not.toContain("cannot change files");
     expect(member).toContain("write only in yours");

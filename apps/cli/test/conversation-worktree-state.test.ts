@@ -54,7 +54,9 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-const REMOVE = { kind: "remove" };
+const REMOVE = { kind: "remove", carry: [], commits: [] };
+const carrying = (...carry: string[]) => ({ ...REMOVE, carry });
+const keeping = (...commits: string[]) => ({ ...REMOVE, commits });
 const leave = (reason: string) => ({ kind: "leave", reason });
 const open = (reason: string) => ({ kind: "open", reason });
 
@@ -82,6 +84,44 @@ async function packaged(worktree: string): Promise<void> {
   await put(worktree, "pkg/src/a.ts", "export {};");
   git(worktree, "add", ".");
   git(worktree, "commit", "-q", "-m", "package");
+}
+
+/** Local settings that hold only Lervo's claim handler, as a workspace start writes them. */
+const CLAIM_HANDLER = {
+  hooks: {
+    PreToolUse: [
+      {
+        matcher: "Edit|Write",
+        hooks: [
+          {
+            type: "command",
+            command: "node '/hooks/launcher.mjs' --provider claude --contract 2 --claim",
+            timeout: 60,
+          },
+        ],
+      },
+    ],
+  },
+};
+
+/**
+ * A pnpm workspace with a package, installed: pnpm marks the root's `node_modules` and keeps the
+ * lockfile it installed from there, naming each package it installed for, or none when null.
+ */
+async function workspace(name: string, importers: readonly string[] | null): Promise<string> {
+  const worktree = await conversation(name);
+  await packaged(worktree);
+  await put(worktree, "package.json", "{}");
+  await put(worktree, "pnpm-workspace.yaml", "packages:\n  - pkg\n");
+  git(worktree, "add", ".");
+  git(worktree, "commit", "-q", "-m", "workspace");
+  await put(worktree, "node_modules/.modules.yaml", "layoutVersion: 5\n");
+  if (importers !== null) {
+    const listed = importers.map((importer) => `  ${importer}:\n    dependencies: {}\n`);
+    const lock = `lockfileVersion: '9.0'\n\nimporters:\n\n${listed.join("\n")}\npackages: {}\n`;
+    await put(worktree, "node_modules/.pnpm/lock.yaml", lock);
+  }
+  return worktree;
 }
 
 describe("what happens to a finished conversation's worktree (ADR-0700)", () => {
@@ -128,7 +168,7 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
     ["a directory named node_modules with no package", "notes/node_modules/mine.md"],
     ["node_modules no installer wrote", "pkg/node_modules/mine.md"],
     ["a target nothing marked", "target/mine.md"],
-    ["Lervo's own state", ".lervo/state/cache/snapshot.json"],
+    ["something else under Lervo's directory", ".lervo/notes.md"],
     ["an environment file", ".env"],
   ])("is left for %s", async (_what, path) => {
     const worktree = await conversation("unknown");
@@ -206,24 +246,88 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
     expect(await worktreeState(worktree)).toEqual(leave("not_checked"));
   });
 
-  it("is left for a commit no branch holds, now or before", async () => {
+  it("carries Lervo's own files out first, so they never keep it", async () => {
+    const worktree = await conversation("lervo");
+    await packaged(worktree);
+    await put(worktree, ".lervo/project.yaml", "schemaVersion: 1\n");
+    await put(worktree, ".lervo/.gitignore", "data/\nstate/\n");
+    git(worktree, "add", "-f", ".lervo/project.yaml", ".lervo/.gitignore");
+    git(worktree, "commit", "-q", "-m", "project");
+    expect(await worktreeState(worktree)).toEqual(REMOVE);
+    await put(worktree, ".lervo/state/workstreams/current.json", "{}");
+    await put(worktree, ".lervo/data/events.sqlite");
+    const exclude = resolve(git(worktree, "rev-parse", "--git-common-dir"), "info/exclude");
+    await put(worktree, exclude, "/.claude/settings.local.json\n");
+    await put(worktree, ".claude/settings.local.json", JSON.stringify(CLAIM_HANDLER));
+    expect(await worktreeState(worktree)).toEqual(
+      carrying(".claude/settings.local.json", ".lervo/data", ".lervo/state"),
+    );
+  });
+
+  it("carries a Lervo directory Git ignores whole only when it holds nothing else", async () => {
+    const worktree = await conversation("ignored-lervo");
+    await packaged(worktree);
+    await put(worktree, ".lervo/state/cache/snapshot.json");
+    expect(await worktreeState(worktree)).toEqual(carrying(".lervo/state"));
+    await put(worktree, ".lervo/data/events.sqlite");
+    expect(await worktreeState(worktree)).toEqual(carrying(".lervo/data", ".lervo/state"));
+  });
+
+  it("is left for local settings that hold anything of the user's", async () => {
+    const worktree = await conversation("settings");
+    await packaged(worktree);
+    const exclude = resolve(git(worktree, "rev-parse", "--git-common-dir"), "info/exclude");
+    await put(worktree, exclude, "/.claude/settings.local.json\n");
+    const permissions = { ...CLAIM_HANDLER, permissions: { allow: ["Bash(ls)"] } };
+    await put(worktree, ".claude/settings.local.json", JSON.stringify(permissions));
+    expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+  });
+
+  it("goes with the node_modules pnpm installed for each package of its workspace", async () => {
+    const worktree = await workspace("pnpm", [".", "pkg"]);
+    await put(worktree, "pkg/node_modules/x/index.js");
+    expect(await worktreeState(worktree)).toEqual(REMOVE);
+  });
+
+  it.each([
+    ["the lockfile pnpm installed from does not name the package", [".", "other"]],
+    ["pnpm left no lockfile of what it installed", null],
+  ])("is left for a package's node_modules when %s", async (_what, importers) => {
+    const worktree = await workspace("pnpm-other", importers);
+    await put(worktree, "pkg/node_modules/x/index.js");
+    expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+  });
+
+  it("goes with each commit no branch holds, now or before, for its close to keep", async () => {
     const detached = await conversation("detached");
     git(detached, "switch", "-q", "--detach");
     commit(detached, "lost");
-    expect(await worktreeState(detached)).toEqual(leave("reflog_only_commits"));
+    const lost = git(detached, "rev-parse", "HEAD");
+    expect(await worktreeState(detached)).toEqual(keeping(lost));
     git(detached, "switch", "-q", "lervo/detached-abcdef");
-    expect(await worktreeState(detached)).toEqual(leave("reflog_only_commits"));
+    expect(await worktreeState(detached)).toEqual(keeping(lost));
     const reset = await conversation("reset");
     commit(reset, "dropped");
+    const dropped = git(reset, "rev-parse", "HEAD");
     git(reset, "reset", "-q", "--hard", "main");
-    expect(await worktreeState(reset)).toEqual(leave("reflog_only_commits"));
+    expect(await worktreeState(reset)).toEqual(keeping(dropped));
     const deleted = await conversation("deleted");
     git(deleted, "switch", "-q", "-c", "eren/scratch");
     commit(deleted, "scratch");
+    const scratch = git(deleted, "rev-parse", "HEAD");
     git(deleted, "switch", "-q", "lervo/deleted-abcdef");
     git(deleted, "branch", "-q", "-D", "eren/scratch");
-    expect(await worktreeState(deleted)).toEqual(leave("reflog_only_commits"));
+    expect(await worktreeState(deleted)).toEqual(keeping(scratch));
   });
+
+  it("is left when more commits than its close keeps are only in the reflog", async () => {
+    const worktree = await conversation("many");
+    for (let index = 0; index <= 64; index += 1) {
+      commit(worktree, `draft-${index}`);
+      git(worktree, "reset", "-q", "--hard", "main");
+    }
+    expect(await worktreeState(worktree)).toEqual(leave("reflog_only_commits"));
+  }, 60_000);
 
   it("is left for a ref only the worktree has", async () => {
     const worktree = await conversation("refs");
