@@ -37,7 +37,7 @@ async function leftOrIdle(
 }
 
 /** Branches Lervo creates for hosted workspaces; retiring never deletes any other branch. */
-const HOSTED_BRANCH = /^lervo\/[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{6}$/u;
+export const HOSTED_BRANCH = /^lervo\/[a-z0-9]+(?:-[a-z0-9]+)*-[a-f0-9]{6}$/u;
 
 /** What retiring reads and changes, so tests can run it without Git or a process table. */
 export interface WorkspaceRetireEffects {

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_141bb928cb8ac6a921939104"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A retry's wait reads as 33s, and in the opened list of working agents each agent's new state crossfades in place instead of swapping at once"
