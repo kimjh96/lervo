@@ -20,7 +20,6 @@ import { ListRow } from "../src/ui/ListRow";
 import { PaneHeader } from "../src/ui/PaneHeader";
 import { SectionHeading } from "../src/ui/SectionHeading";
 import { StatusDot } from "../src/ui/StatusDot";
-import { WorkingLabel } from "../src/ui/WorkingLabel";
 import {
   AttachmentTrayDemo,
   CardDemo,
@@ -117,11 +116,7 @@ export const entries: readonly Entry[] = [
               trailing={<Kbd>⌘N</Kbd>}
               onClick={() => undefined}
             />
-            <ListRow
-              current={false}
-              label={<WorkingLabel title="Fix the flaky test" working="Working" />}
-              onClick={() => undefined}
-            />
+            <ListRow current={false} label="Fix the flaky test" onClick={() => undefined} />
             <ListRow
               current={false}
               label="Review the release"

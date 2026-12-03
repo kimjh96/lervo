@@ -4,7 +4,6 @@ import { PresenceDemo, ViewPresenceDemo } from "./demos";
 import { StatusDot } from "../src/ui/StatusDot";
 import { StatusRing } from "../src/ui/StatusRing";
 import { Waiting } from "../src/ui/Waiting";
-import { WorkingLabel } from "../src/ui/WorkingLabel";
 import { WorkingLine } from "../src/ui/WorkingLine";
 import { Mark } from "../src/ui/Mark";
 
@@ -14,26 +13,8 @@ export const feedbackEntries: readonly Entry[] = [
     name: "Needs-you dot",
     purpose: "A row that needs the person, with a text equivalent. It stays still.",
     use: ["A conversation or project waiting for the person; nothing else shows a dot"],
-    avoid: ["Work in progress: use Working label or Status ring", "Decoration"],
+    avoid: ["Work in progress: use Status ring", "Decoration"],
     variants: [{ name: "Needs you", render: () => <StatusDot label="Needs you" /> }],
-  },
-  {
-    module: "WorkingLabel",
-    name: "Working label",
-    purpose:
-      "A list row's title while its work runs: one step quieter, with the working line's light sweeping across it in step with every other working title.",
-    use: ["A conversation row whose agent works"],
-    avoid: ["The open conversation: use Working line", "Anything that is not running work"],
-    variants: [
-      {
-        name: "Working",
-        render: () => (
-          <div style={{ width: "var(--layout-sidebar-width)" }}>
-            <WorkingLabel title="Payments retry" working="Working" />
-          </div>
-        ),
-      },
-    ],
   },
   {
     module: "StatusRing",

@@ -109,7 +109,14 @@ const checks = {
     await page.locator(CHIP).click();
     await listsBecome(page, 1);
     await resize(page, WIDE);
-    assert.equal(await page.locator(CHIP).count(), 0, "a wide line names everyone");
+    // A wide line names everyone: the chip fades out with its space instead of dropping out.
+    await page.waitForFunction(
+      (selector) => document.querySelectorAll(selector).length === 0,
+      CHIP,
+      {
+        timeout: 5000,
+      },
+    );
     await listsBecome(page, 0);
     await resize(page, NARROW);
     assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "false");
@@ -185,6 +192,40 @@ const checks = {
     assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "false");
     await page.keyboard.press("Escape");
     await listsBecome(page, 0);
+  },
+
+  "an agent that joins, or leaves and comes back, opens its place instead of jumping in": async (
+    page,
+  ) => {
+    await resize(page, WIDE);
+    await show(page, { agents: 0 });
+    // The third agent is on the line from the start, leaves, and comes back.
+    await show(page, { agents: 3 });
+    await show(page, { agents: 2 });
+    await page.waitForTimeout(400);
+    const widths = page.evaluate(
+      (row) =>
+        new Promise((done) => {
+          const seen = [];
+          const tick = () => {
+            const entries = [...document.querySelectorAll(`${row} [class*="entry"]`)].filter(
+              (entry) => !entry.closest('[aria-hidden="true"]'),
+            );
+            if (entries.length === 3) seen.push(entries[1].getBoundingClientRect().width);
+            if (seen.length < 16) requestAnimationFrame(tick);
+            else done(seen);
+          };
+          requestAnimationFrame(tick);
+        }),
+      ROW,
+    );
+    await show(page, { agents: 3 });
+    const opening = await widths;
+    assert.ok(
+      opening[0] < opening.at(-1) / 4,
+      `its place opens from nothing: ${opening.join(", ")}`,
+    );
+    assert.ok(opening.at(-1) > 0, "its place ends open");
   },
 
   "the row keeps one height at any count and width": async (page) => {

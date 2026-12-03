@@ -39,15 +39,15 @@
   background: transparent;
 }
 
-button.summary {
+.summary[role="button"] {
   cursor: pointer;
 }
 
-button.summary:hover {
+.summary[role="button"]:hover {
   background: var(--color-surface-hover);
 }
 
-button.summary:focus-visible {
+.summary[role="button"]:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
 }
@@ -142,11 +142,15 @@ button.summary:focus-visible {
   color: var(--color-status-needs-you);
 }
 
+/* The result's place sits at the line's end; the result inside it keeps one line. */
+.resultPlace {
+  flex: none;
+  margin-inline-start: auto;
+}
+
 .result {
   display: inline-flex;
-  flex: none;
   gap: var(--space-6);
-  margin-inline-start: auto;
   white-space: nowrap;
 }
 
@@ -175,7 +179,6 @@ button.summary:focus-visible {
   line-height: var(--type-meta-line-height);
   white-space: pre;
   background: var(--color-surface-code);
-  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 /* It takes the focus while it overflows, with its ring inside, where its overflow would clip one
