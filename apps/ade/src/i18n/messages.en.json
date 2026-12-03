@@ -272,8 +272,8 @@
     "description": "The working line while the provider retries a failed request to the model: the attempt, and the most attempts when the provider says, such as \"Retrying (2/10)\". {max} is \"none\" when the provider does not say."
   },
   "conversation.activity.retryingWait": {
-    "defaultMessage": "{max, select, none {Retrying ({attempt}, {seconds} s)} other {Retrying ({attempt}/{max}, {seconds} s)}}",
-    "description": "The working line while the provider waits 10 seconds or more before retrying a failed request, such as \"Retrying (4/10, 30 s)\". The wait is the provider's; it does not count down."
+    "defaultMessage": "{max, select, none {Retrying ({attempt}, {seconds}s)} other {Retrying ({attempt}/{max}, {seconds}s)}}",
+    "description": "The working line while the provider waits 10 seconds or more before retrying a failed request, such as \"Retrying (4/10, 30s)\". The wait is the provider's; it does not count down."
   },
   "conversation.activity.retryingGroup": {
     "defaultMessage": "Retrying",
