@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
+import { REPOSITORY_GIT_HOOKS_CONFIG } from "./knowledge-git-hooks.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
@@ -18,8 +19,6 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 
 const execute = promisify(execFile);
 
-/** The checkout's opt-in to its repository's own Git hooks, shared by every worktree (ADR-0704). */
-export const REPOSITORY_HOOKS_CONFIG = "lervo.repositoryHooks";
 /** How long reading the opt-in may take; one that does not answer counts as not set. */
 const OPT_IN_BUDGET_MS = 1000;
 
@@ -61,7 +60,7 @@ export async function repositoryHooksOptedIn(directory: string): Promise<boolean
   try {
     const { stdout } = await execute(
       "git",
-      ["config", "--bool", "--get", REPOSITORY_HOOKS_CONFIG],
+      ["config", "--bool", "--get", REPOSITORY_GIT_HOOKS_CONFIG],
       {
         cwd: directory,
         timeout: OPT_IN_BUDGET_MS,
