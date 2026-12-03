@@ -1,7 +1,7 @@
 # Lervo ADE design system
 
 Status: `proposed`
-As of: 2026-11-26
+As of: 2026-12-04
 
 This specification is the entry to the design system of the Lervo ADE: its design language, its foundations, and how each is used. The ADE builds on it today. The planned documentation and introduction site build on it next. The token file, `apps/ade/src/design/tokens.json`, is canonical for values. This specification is canonical for what each value means and when to use it. The [visual language](ade-visual-language.md) and the [motion principles](ade-motion.md) are its color, type, and motion chapters. The [design system plan](../../../roadmap/ade/design-system.md) orders the work that completes it.
 
@@ -13,7 +13,7 @@ Lervo makes AI-assisted repository work durable, inspectable, and portable, done
 
 Attention belongs to the work, not to the interface.
 
-- Nothing moves, glows, or changes color unless work changed. The working status is the only loop.
+- Nothing moves, glows, or changes color unless work changed. Only work in progress loops: the working status, and a wait once it shows ([motion principles](ade-motion.md), 4).
 - Two colors carry status: working and needs-you. Finished work has no color, and failure uses its own color only where it happened.
 - Surfaces stay quiet: restrained glass, surfaces told apart by fill and light rather than drawn lines, and no decoration ([craft rules](ade-craft.md)).
 
@@ -69,11 +69,11 @@ The DTCG token file is the one source. `scripts/build-tokens.mjs` resolves its a
 
 ### Tiers
 
-| Tier      | Holds                                                                       | Named like                          | Who reads it                       |
-| --------- | --------------------------------------------------------------------------- | ----------------------------------- | ---------------------------------- |
-| Primitive | Raw values: the palette, the size scale, font families                      | `palette.blue.500`, `size.34`       | Semantic and component tokens only |
-| Semantic  | Roles: what a value is for                                                  | `color.text.secondary`, `type.meta` | Components and features            |
-| Component | A value one component needs that no role describes, or one its states share | `button.primary.background.hover`   | That component only                |
+| Tier      | Holds                                                                       | Named like                              | Who reads it                       |
+| --------- | --------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------- |
+| Primitive | Raw values: the palette and the font families                               | `palette.blue.400`, `palette.mark.teal` | Semantic and component tokens only |
+| Semantic  | Roles: what a value is for                                                  | `color.text.secondary`, `type.meta`     | Components and features            |
+| Component | A value one component needs that no role describes, or one its states share | `button.primary.background.hover`       | That component only                |
 
 - A component never reads a primitive. A feature never reads another component's tokens.
 - A component token exists only when a semantic role does not describe the value. Most components need none.
@@ -88,7 +88,8 @@ The DTCG token file is the one source. `scripts/build-tokens.mjs` resolves its a
 
 ### Rules for values
 
-- Every color, size, radius, font size, weight, line height, shadow, opacity, duration, and easing in a component comes from a token. `scripts/check-literals.mjs` enforces this in every stylesheet and component, and the interface tests run it, as they run the motion check.
+- Every color, size, radius, font size, weight, line height, shadow, opacity, duration, easing, and scale in a component comes from a token.
+- `scripts/check-literals.mjs` checks part of this, and the interface tests run it, as they run the motion check. In stylesheets it rejects literal lengths in `px`, `em`, and `rem`, literal colors, and a few unitless properties; in components, only a number passed as `size`. It does not yet see `vh`, percentages outside sizing properties (such as a `border-radius` of 50%), `scale()`, the percentages of `color-mix`, durations, or numbers in script, so a review checks those by hand until it does ([craft rules](ade-craft.md), 19).
 - Allowed without a token: `0`, `1px` hairlines, `100%` and `0%`, `auto`, an opacity of `0` or `1` (hidden or shown, a state rather than a design value), `transparent`, `currentColor`, alpha-only mask colors, and the collapse breakpoint in a media query, which CSS cannot read from a custom property. Components pass sizes, such as an icon's, as token names, never as numbers.
 - A new token states its role in its `$description` and joins this specification's usage tables.
 
@@ -96,18 +97,23 @@ The DTCG token file is the one source. `scripts/build-tokens.mjs` resolves its a
 
 Each role has one purpose. The [visual language](ade-visual-language.md) lists the values and their measured contrast.
 
-| Role                    | Use it for                                                                                | Do not use it for                                |
-| ----------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `color.surface.*`       | The layers of the window, from the sidebar to floating controls, each named for its layer | Emphasis or status                               |
-| `color.text.primary`    | Content the person reads to act: messages, titles, the instruction                        | Hints and labels                                 |
-| `color.text.secondary`  | Supporting text: explanations, quiet rows, source labels                                  | Content a decision depends on                    |
-| `color.text.tertiary`   | Labels, hints, timestamps, placeholders, identifiers beside a title                       | Anything the person must read to act             |
-| `color.text.link`       | Inline actions inside text, such as "View diff"                                           | Buttons or decoration                            |
-| `color.accent`          | The primary action, focus rings, selection, and the logo's last bar                       | Decoration, headings, or a second primary action |
-| `color.status.working`  | The working line and an agent's working ring                                              | Anything not in progress                         |
-| `color.status.needsYou` | A workspace or question that waits for the person, and the question bar                   | Warnings that need no action                     |
-| `color.status.failed`   | A stage, request, or session that failed, at the place it failed                          | Destructive buttons or emphasis                  |
-| `color.diff.*`          | Added and removed lines in diffs                                                          | Success or failure                               |
+| Role                    | Use it for                                                                                                                                                   | Do not use it for                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `color.surface.*`       | The layers of the window, from the sidebar to floating controls, each named for its layer                                                                    | Emphasis or status                                                                    |
+| `color.text.primary`    | Content the person reads to act: messages, titles, the instruction                                                                                           | Hints and labels                                                                      |
+| `color.text.secondary`  | Supporting text: explanations, quiet rows, source labels                                                                                                     | Content a decision depends on                                                         |
+| `color.text.tertiary`   | Labels, hints, timestamps, placeholders, identifiers beside a title                                                                                          | Anything the person must read to act                                                  |
+| `color.text.link`       | Inline actions inside text, such as "View diff"                                                                                                              | Buttons or decoration                                                                 |
+| `color.text.highlight`  | The band of light that sweeps across a wait's or the working line's words                                                                                    | Static emphasis                                                                       |
+| `color.onAccent`        | Text and icons on the accent fill, such as the primary button's                                                                                              | Text on any other fill                                                                |
+| `color.mark.*`          | A mark's background when it has no image, chosen from its owner's ID                                                                                         | Status, categories, or charts                                                         |
+| `color.onMark`          | The first letter on a mark's background                                                                                                                      | Text on any other fill                                                                |
+| `color.border.*`        | `subtle` for a card's faint inset edge and dividers, `default` where the window's own controls draw an outline, `window` for a glass surface's edge of light | Separating surfaces that fill and light can separate ([craft rules](ade-craft.md), 2) |
+| `color.accent`          | The primary action, focus rings, selection, and the logo's last bar                                                                                          | Decoration, headings, or a second primary action                                      |
+| `color.status.working`  | The working line and an agent's working ring                                                                                                                 | Anything not in progress                                                              |
+| `color.status.needsYou` | What waits for the person: the dot, an agent's ring, the question bar, and the places [craft rules](ade-craft.md) 21 lists                                   | Warnings that need no action                                                          |
+| `color.status.failed`   | A stage, request, session, or restart that failed, at the place it failed, the sidebar footer included                                                       | Destructive buttons or emphasis                                                       |
+| `color.diff.*`          | Added and removed lines in diffs                                                                                                                             | Success or failure                                                                    |
 
 - Color never carries meaning alone. Every status has a word or an accessible name beside it.
 - Text tokens meet 4.5:1 and graphics meet 3:1 over every measured backdrop in both modes. A new color is measured before it lands.
@@ -129,52 +135,60 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 | `type.caption` | Repository labels, hints, shortcut labels, and segmented controls                              | Body text                           |
 | `type.mono`    | Code, branch names, paths, and identifiers                                                     | Prose                               |
 
-- **Weights.** 400 for text, 500 for the display question and pane titles, and 600 for `type.title` and the Lervo source label. No other weights.
+- **Weights.** Weight marks a name or a title, never emphasis inside text. Every weight is a `font.weight.*` token, and no use outside these lists:
+  - `regular`, 400: all other text.
+  - `medium`, 500: the display question, pane titles, a sheet's field labels, the switcher's project name, names inside a line (a mention, an agent's name in the working line's groups), and Markdown headings below the first level and table headers.
+  - `semibold`, 600: `type.title`, a profile's name, the first run's choice titles, the name that heads a line or a block (the speaker, the Lervo source label, a tool's name, a turn summary's heading, a work popover's names), a mark's letter, a file chip's type badge, and Markdown first-level headings.
 - **Line length.** Conversation text stays within `layout.contentMaxWidth`, about 75 characters at `type.body`.
 - **Numerals.** Counts, times, and durations use tabular numerals, so values do not shift as they change.
-- **Truncation.** Titles and labels truncate at the end with an ellipsis. Paths and identifiers truncate in the middle. Text from the person or the agent never truncates.
+- **Truncation.** Titles and labels truncate at the end with an ellipsis. Paths and identifiers truncate in the middle. Text from the person or the agent never truncates. Where a place shows such text in brief, such as the line about a message nobody can tell the agent got, it folds instead: closed, it shows the text's first two lines, the second fading out at its end without an ellipsis, and a caret opens all of it. A text the core gives only the start of, as the work records' line does ([work records](../../knowledge/work-records.md), "Messages during the move"), shows whole once the core's `message.read` reads it; without `message.read`, the start shows as the core cut it, and the interface cuts nothing more.
 - **Other scripts.** Text in other scripts falls back to the platform's fonts, as the visual language lists. Line heights hold for them.
 - **Markdown.** Agent messages and questions render Markdown (S1.6c): headings in `type.body` at `font.weight.semibold` for the first level and `font.weight.medium` below, code blocks in `type.mono` and inline code in the mono face at `type.meta` on `color.surface.code`, quotes in `color.text.secondary` behind a `border.width.strong` bar, and tables at `type.meta`. It adds no sizes of its own. Raw HTML shows as text, and links show in `color.text.link` without navigating the window. The person's own messages stay as they typed them.
 
 ## Space and layout
 
-| Step                  | Use it for                                                          |
-| --------------------- | ------------------------------------------------------------------- |
-| `space.2`–`space.6`   | Inside controls: between an icon and its label, segment padding     |
-| `space.8`–`space.16`  | Between related elements: rows, a label and its field, card padding |
-| `space.20`–`space.32` | Between groups and sections, and side margins of the content column |
-| `space.48`            | Screen margins and the start screen's breathing room                |
+| Step                  | Use it for                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| `space.2`–`space.6`   | Inside controls: between an icon and its label, segment padding; between the signs at a row's end |
+| `space.8`–`space.16`  | Between related elements: rows, a label and its field, card padding                               |
+| `space.20`–`space.36` | Between groups and sections, and side margins of the content column                               |
+| `space.48`            | Screen margins and the start screen's breathing room                                              |
 
 - **Columns.** The workspace list is `layout.sidebarWidth`; the content column is at most `layout.contentMaxWidth` and keeps `space.32` from the window's edges.
 - **Header.** Every pane header is `layout.headerHeight`, and the macOS window controls sit in the sidebar's header strip.
 - **Narrow windows.** Below the 760 px breakpoint, which a zoomed window reaches, the workspace list narrows to `layout.sidebarMinWidth` instead of hiding, so navigation never disappears.
 - **Density.** One density. List rows use `space.8` vertical padding and sit 1 px apart.
-- **Layers.** From back to front: the window, the sidebar and the content, the dock of floating controls, overlays (menus and the command palette), and notices. Each layer gets a stacking token when a second overlay arrives.
+- **Layers.** From back to front: the window; the sidebar and the content; the dock of floating controls; menus, popovers, and lists; dialogs, sheets, and the image viewer; then notices. A menu or list opened from inside a dialog stacks above that dialog. Each layer takes its place from a stacking token, never a literal `z-index`. Six overlays now render into the document's body, so the tokens are due; until they land, the order rests on which overlay mounted last.
 
 ## Shape
 
-- **Radii.** `radius.sm` for rows and chips, `radius.md` for buttons, `radius.lg` for messages and the window, `radius.xl` for input cards, and `radius.full` for dots and pills.
+- **Radii.** Alone, each kind of element takes its own corner: `radius.sm` for rows, chips, a menu's rows, and mentions, whose fill is the accent at 14%, deepening to 24% under the pointer and while open; `radius.md` for buttons, fields, menus, and popovers; `radius.lg` for messages, the window, and cards in the conversation, such as a question's choices; `radius.xl` for the largest surfaces, input cards, dialogs and sheets, and the first run's choices; `radius.full` for dots, pills, and floating buttons; and `radius.mark.*` for a project's mark.
+- **One group, one corner.** Controls that sit together in one group share the group's corner, whatever their own kind takes alone ([craft rules](ade-craft.md), 5).
 - **Concentric corners.** A rounded element inside another has the outer radius minus the padding between them, such as a segment inside its group.
 - **Lines.** Hairlines are 1 px in a border color token. Focus rings (`focus.ring.width`) and the question bar (`border.width.strong`) are 2 px.
 - **Focus rings.** A free-standing control draws its ring outside, at `focus.ring.offset`. A row, a segment, or a scrolling region draws it inside, at `focus.ring.inset`, so its container never clips it and it never overlaps a neighbor.
 
 ## Elevation and material
 
-| Layer        | Material                                       | Shadow            |
-| ------------ | ---------------------------------------------- | ----------------- |
-| Window       | The platform's material under `glass.tint`     | `shadow.window`   |
-| Sidebar      | `color.surface.sidebar` over the window        | none              |
-| Content      | `color.surface.workspace`                      | none              |
-| Floating     | `color.surface.floating` with the overlay blur | `shadow.menu`     |
-| Selected row | `color.surface.selected`                       | `shadow.selected` |
+| Layer                                | Material                                                                             | Shadow            |
+| ------------------------------------ | ------------------------------------------------------------------------------------ | ----------------- |
+| Window                               | The platform's material under `glass.tint`                                           | `shadow.window`   |
+| Sidebar                              | `color.surface.sidebar` over the window                                              | none              |
+| Content                              | `color.surface.workspace`                                                            | none              |
+| Card on the window                   | A surface token with a `color.border.subtle` inset edge                              | `shadow.raised`   |
+| Menu, popover, list, floating button | `color.surface.floating` with the overlay blur                                       | `shadow.menu`     |
+| Dialog, sheet, image viewer          | `color.surface.floating` with the overlay blur, over the blurred window and its veil | `shadow.window`   |
+| Floating input card                  | `color.surface.floating` with the overlay blur, over the conversation                | `shadow.window`   |
+| Selected row                         | `color.surface.selected`                                                             | `shadow.selected` |
 
 - A CSS `backdrop-filter` appears only on floating controls and overlays over app content.
-- Reduced transparency replaces every glass layer with `color.surface.opaque`.
-- Dark mode separates layers with borders, not shadows.
+- Reduced transparency replaces every glass layer with `color.surface.opaque` and turns off every `backdrop-filter`, a dialog's blurred backdrop included.
+- **The veil.** Behind a dialog or a sheet, the window blurs under the glass tint at 35%; behind the image viewer, at 55%, so the window recedes further behind the one image that holds the eye.
+- In dark mode, a card on the window separates by its edge alone (`shadow.raised` is `none`); floating surfaces keep their shadows in both modes, because a menu or dialog must still read as lifted over a dark window.
 
 ## Motion
 
-The [motion principles](ade-motion.md) are this chapter. In short, motion explains a change and never decorates. Only what changes moves, for at most 200 ms, with opacity and transform. Reduced motion stops it.
+The [motion principles](ade-motion.md) are this chapter. In short, motion explains a change and never decorates. Only what changes moves, for at most 200 ms, with opacity and transform, and with the space around what comes and goes. Work in progress loops while it lasts. Blur moves only behind a dialog and on a glass surface as it closes. Reduced motion stops all movement and leaves only control color changes.
 
 ## Iconography
 
@@ -211,7 +225,7 @@ The [patterns and content chapter](ade-design-patterns.md) defines the recurring
 - **Patterns:** status, failures, waiting, navigation and selection, keyboard, input, and notifications.
 - **Content:** voice and tone, the glossary the interface and the documentation share, copy rules, localization, and accessible names.
 
-Status words are "Working", "Needs you", and "Done".
+Status words are "Working" and "Needs you". Finished work shows no word ([craft rules](ade-craft.md), 21); "Done" names only a finished piece of work in a work record.
 
 ## Components
 
@@ -230,23 +244,26 @@ Each component is specified by its purpose, when to use and not to use it, anato
 | `ListRow`          | A row of a navigation list, such as a workspace                                                                                                                                    | Actions that change data, or rows that need two lines                                                                                  |
 | `FloatingButton`   | A way back to where content continues, such as "Jump to latest"                                                                                                                    | Primary actions, or anything that must stay on screen                                                                                  |
 | `IconButton`       | The one primary action of an input card, such as send                                                                                                                              | A second primary action, or an action that needs words                                                                                 |
-| `Button`           | A secondary action in a bar: a quiet icon with a name, such as removing the workspace, or a question's answers, the action outlined                                                | An input card's primary action, or the failure color for deleting                                                                      |
+| `Button`           | A secondary action in a bar: a quiet icon with a name, such as removing the workspace, or a question's answers, in the hover fill without an outline                               | An input card's primary action, or the failure color for deleting                                                                      |
 | `Select`           | A short choice inside a card's action bar; an option that cannot be chosen now stays visible, disabled, with the reason in its text                                                | A form field that needs a visible label                                                                                                |
 | `SegmentedControl` | Switching how one object is shown                                                                                                                                                  | Navigation between objects, or more than three options                                                                                 |
 | `Kbd`              | The shortcut of the action beside it                                                                                                                                               | Prose about shortcuts                                                                                                                  |
 | `InlineAlert`      | A failure where it happened, with its code                                                                                                                                         | Warnings without action, or success                                                                                                    |
 | `StatusDot`        | The needs-you sign beside a conversation or project, with an accessible name                                                                                                       | Work in progress, decoration, or finished work                                                                                         |
-| `WorkingLabel`     | A list row's title that can show work in progress: one step quieter, with the working highlight on one clock, its status read after it                                             | Sidebar conversation rows, which show their working agents' marks (craft rules, 21), or the open conversation's working line           |
+| `WorkingLabel`     | A list row's title, which truncates at its end and keeps the primary color while work runs (craft rules, 21)                                                                       | A title with a working highlight: the highlight has had no use since 2026-11-29 and leaves with its code                               |
 | `StatusRing`       | Status around marks: an agent's own mark, or the agents working in a conversation's row; blue and breathing while work runs, amber and still while it needs the person             | Projects, which carry no mark status                                                                                                   |
 | `WorkingLine`      | What the open conversation's agent is doing now, or the core creating its workspace                                                                                                | Workspaces that are not open, known progress, or a person's action                                                                     |
 | `Presence`         | Anything a view shows only sometimes: it fades in and out, and the lint rule requires it or a named motion pattern                                                                 | Whole views, or rows that leave a list                                                                                                 |
 | `ViewPresence`     | The main area's change of views, between the start screen and a workspace and between workspaces: the old view fades out as a still copy and the new view fades in halfway through | A change within one view, which uses `Presence`, or content whose leaving copy must stay interactive, because the copy takes no clicks |
 | `Waiting`          | Every other wait, where it happens: a person's action in place of its control, a view opening, or reaching the session host                                                        | An agent's work, paging, or text with an ellipsis or "Loading"                                                                         |
 | `PaneHeader`       | The main area's title bar                                                                                                                                                          | Section titles inside a pane                                                                                                           |
-| `Mark`             | A project's or an agent's identity: its image, or its first letter on a color from its ID, small in rows and large at the head of a profile                                        |
-| `PopoverMenu`      | The interface's own menu, hung from its control as glass; used where an item opens another overlay (craft rules, 15)                                                               |
-| `SectionHeading`   | A quiet heading over a list in the sidebar or a profile, with an optional add button                                                                                               |
-| `SuggestionList`   | Suggestions above the caret while typing, such as the agents an `@` can mention                                                                                                    |
+| `Mark`             | A project's or an agent's identity: its image, or its first letter on a color from its ID, small in rows and large at the head of a profile                                        | Status, which `StatusRing` and `StatusDot` carry, or a row that is not its owner's (craft rules, 20)                                   |
+| `LervoMark`        | The Lervo logo on its own: the launch view and the first run's welcome                                                                                                             | An agent or a project, which `Mark` shows, or decoration elsewhere                                                                     |
+| `PopoverMenu`      | The interface's own menu, hung from its control as glass; used where an item opens another overlay (craft rules, 15)                                                               | A menu whose items open no overlay, such as a project's context menu, which stays the system's (craft rules, 15)                       |
+| `Sheet`            | A dialog centered over the blurred window, for a creation that needs fields, such as adding a project or hiring an agent (craft rules, 11 and 12)                                  | A small edit, which stays in its row, or a choice a menu can hold                                                                      |
+| `SectionHeading`   | A quiet heading over a list in the sidebar or a profile, with an optional add button                                                                                               | A pane's or dialog's title, or a heading inside a message                                                                              |
+| `SuggestionList`   | Suggestions above the caret while typing, such as the agents an `@` can mention                                                                                                    | A menu opened from a control, which is `PopoverMenu`, or choices that stay on screen                                                   |
+| `useScrollEdges`   | A scrolling list whose rows run past an edge: it fades the rows at that edge, and only while rows hide beyond it                                                                   | A list that never scrolls, or a fade painted in a color                                                                                |
 | Icons              | Size `sm` beside captions, `md` in rows, `lg` in buttons                                                                                                                           | Emoji, or an icon-only control without a name                                                                                          |
 
 ## Accessibility
@@ -272,6 +289,7 @@ Design system step 4 checked the start screen, a conversation, and the catalog i
   - The window could not zoom, so zoom keys were enabled.
   - A zoomed window would hide the workspace list, so the list now narrows instead.
 - **Open.** On the native material, the tertiary text on a selected row over a white backdrop in dark mode was not measured on a real window. S1.6b's real-window run measures it.
+- **Found later.** On 2026-12-04 the craft audit found that in OS dark mode the dark-mode token block outranks the increased-contrast and reduced-transparency blocks, so neither setting takes effect there; this pass did not catch it. The token build's fix closes it, and from then on the pass checks both settings in both modes.
 
 ## Platforms
 
