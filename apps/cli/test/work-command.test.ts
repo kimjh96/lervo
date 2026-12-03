@@ -28,7 +28,7 @@ import { describe, expect, it } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { runPlanCommand } from "../src/plan-command.js";
-import { callerOfWork } from "../src/work-caller.js";
+import { branchRefs, callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
 import {
   caller,
@@ -357,6 +357,28 @@ describe("lervo work (ADR-0700)", () => {
         result: { commit: made, branch: "main", verdict: null },
       },
     });
+  });
+
+  it("takes a merge that is on the remote's main though local main lags behind (pli_5bec6f94)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    await at.committed("base");
+    const merged = await at.committed("merged on the remote");
+    // The remote's main holds the merge; this checkout's main is one behind it.
+    await at.git("update-ref", "refs/remotes/origin/main", merged);
+    await at.git("reset", "-q", "--hard", "HEAD~1");
+    expect(
+      await at.run(at.orin, "done", "--commit", merged, "--branch", "elsewhere"),
+    ).toMatchObject({
+      code: 1,
+      error: { code: "work_branch_without_commit" },
+    });
+    expect(await at.run(at.orin, "done", "--commit", merged, "--branch", "main")).toMatchObject({
+      code: 0,
+      record: { itemId: record.itemId, result: { commit: merged, branch: "main" } },
+    });
+    // A remote branch named in full is read as the remote's copy.
+    expect(branchRefs("origin/main")).toContain("refs/remotes/origin/main");
   });
 
   it("ties an approval to the commit the reviewer names", async () => {

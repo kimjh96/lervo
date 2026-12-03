@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a66e54dfb36b33e0f6c6fc29"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo work done --branch accepts a commit that the remote's copy of the branch holds, though local main lags behind"
