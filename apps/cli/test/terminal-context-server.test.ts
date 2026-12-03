@@ -178,6 +178,16 @@ it("declines a second prompt while one runs, and exits after a prompt that overr
   finish({ ...answer, overran: true });
   expect(JSON.parse((await first).slice(1))).toMatchObject({ ok: true });
   await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledTimes(1));
+  expect(onOverrun).toHaveBeenCalledWith("overran", "prompt");
+});
+
+it("exits after a hook that failed, naming the failure", async () => {
+  const onOverrun = vi.fn();
+  const socketPath = await serverWith(async () => {
+    throw new Error("the hook failed");
+  }, onOverrun);
+  await exchange(socketPath, JSON.stringify(request()));
+  await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledWith("failed", "prompt"));
 });
 
 it("exits when the work after a drained answer left reads running, and not otherwise", async () => {
@@ -190,7 +200,8 @@ it("exits when the work after a drained answer left reads running, and not other
     ).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(afterDrain).toHaveBeenCalledTimes(1));
     await new Promise((done) => setTimeout(done, 20));
-    expect(onOverrun).toHaveBeenCalledTimes(settled ? 0 : 1);
+    if (settled) expect(onOverrun).not.toHaveBeenCalled();
+    else expect(onOverrun.mock.calls).toEqual([["left_running", "prompt"]]);
   }
 });
 
@@ -199,6 +210,7 @@ it("gives up on a prompt that never settles", async () => {
   const socketPath = await serverWith(() => new Promise(() => undefined), onOverrun, 50);
   void exchange(socketPath, JSON.stringify(request()));
   await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledTimes(1));
+  expect(onOverrun).toHaveBeenCalledWith("run_limit", "prompt");
 });
 
 it("removes only the socket it bound, never a newer server's", async () => {
@@ -249,6 +261,7 @@ it("waits for work a prompt left running before the next one, and exits if it ne
   await exchange(socketPath, JSON.stringify(request()));
   settle(false);
   await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledTimes(1));
+  expect(onOverrun).toHaveBeenCalledWith("undrained", "prompt");
 });
 
 it("compares what each variable means, so a service's explicit defaults still match", () => {

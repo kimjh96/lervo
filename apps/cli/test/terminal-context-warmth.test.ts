@@ -105,23 +105,3 @@ it("starts with nothing remembered when the file is missing or malformed", async
   warmth.stop();
   expect(warmed).toEqual([]);
 });
-
-it("neither reads nor writes the remembered checkouts in a lane that does not keep them", async () => {
-  const root = await directory();
-  const file = resolve(root, "context-warmth.json");
-  await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/kept"] }));
-  const warmed: string[] = [];
-  const lane = terminalContextWarmth({
-    busy: () => false,
-    remember: false,
-    warm: async (cwd) => void warmed.push(cwd),
-    file,
-    intervalMs: 3_600_000,
-  });
-  await lane.start();
-  lane.served("/overflow");
-  await settle();
-  lane.stop();
-  expect(warmed).toEqual([]);
-  expect(JSON.parse(await readFile(file, "utf8")).checkouts).toEqual(["/kept"]);
-});

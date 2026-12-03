@@ -25,7 +25,8 @@ export async function prepareTerminalBaseContext(
 
 /**
  * The base lines and the owner-rule sections packed into them, within `ruleBytes`. `abandoned`
- * says a read reached the deadline: its work may still be running. Owner rules and
+ * says a read reached the deadline: its work may still be running, and `reads` resolves once every
+ * read this started has ended. `complete` says every read finished in time. Owner rules and
  * the store come from the repository at `root`; the workstream is the one `checkoutRoot`'s branch
  * continues, which a linked worktree passes. With `ruleBytes` 0 no rule is read: knowledge
  * delivery brings the rules (ADR-0687), and only a failed hook's fallback packs them here.
@@ -35,20 +36,33 @@ export async function prepareTerminalBaseParts(
   remainingBudgetDeadline: number,
   ruleBytes: number,
   checkoutRoot: string = root,
-): Promise<{ lines: string[]; rules: PackedInstructionSection[]; abandoned: boolean }> {
+): Promise<{
+  lines: string[];
+  rules: PackedInstructionSection[];
+  abandoned: boolean;
+  complete: boolean;
+  reads: Promise<void>;
+}> {
   const deadline = Math.min(
     remainingBudgetDeadline,
     performance.now() + TERMINAL_HOOK_BUDGET_MS / 6,
   );
+  const started: Promise<unknown>[] = [];
+  const read = <T>(operation: () => Promise<T>) =>
+    withinTerminalDeadline(deadline, () => {
+      const work = operation();
+      started.push(work);
+      return work;
+    });
   const [publication, instructions, workstream] = await Promise.allSettled([
-    withinTerminalDeadline(deadline, async () =>
+    read(async () =>
       terminalPublicationInstruction(
         (await loadRepositoryKnowledgePolicy(root)).publication.language,
       ),
     ),
     ruleBytes === 0
       ? Promise.resolve(null)
-      : withinTerminalDeadline(deadline, () =>
+      : read(() =>
           prepareAppliedInstructionContext({
             repositoryRoot: root,
             storeRules: storeOwnerRules(root, checkoutRoot),
@@ -56,7 +70,7 @@ export async function prepareTerminalBaseParts(
             maximumBytes: ruleBytes,
           }),
         ),
-    withinTerminalDeadline(deadline, async () => {
+    read(async () => {
       const storage = await openProjectStorage(root);
       try {
         return await verifiedCurrentWorkstream(storage, checkoutRoot);
@@ -65,12 +79,15 @@ export async function prepareTerminalBaseParts(
       }
     }),
   ]);
-  const abandoned = [publication, instructions, workstream].some(
+  const results = [publication, instructions, workstream];
+  const abandoned = results.some(
     (result) =>
       result.status === "rejected" &&
       result.reason instanceof TerminalHookFailure &&
       result.reason.code === "hook_deadline_exceeded",
   );
+  const complete = results.every((result) => result.status === "fulfilled");
+  const reads = Promise.allSettled(started).then(() => undefined);
   const lines = [TERMINAL_AGENTS_POINTER];
   let rules: PackedInstructionSection[] = [];
   if (publication.status === "fulfilled") lines.push(publication.value);
@@ -90,5 +107,5 @@ export async function prepareTerminalBaseParts(
       "If this turn changes repository-authored bytes, record the next bounded revision with `lervo workstream update --actor agent --provider <current-provider> --patch <json> --apply-now`; never ask the user to run bookkeeping.",
     );
   }
-  return { lines, rules, abandoned };
+  return { lines, rules, abandoned, complete, reads };
 }

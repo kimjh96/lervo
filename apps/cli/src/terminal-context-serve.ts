@@ -2,20 +2,23 @@
 // verified runtime the launcher would load, so a served hook and an in-process one run the same code
 // by construction.
 import { spawn } from "node:child_process";
+import { writeSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { handOffDetachedLaunches, type DetachedLaunch } from "./detached-knowledge-worker.js";
 import { TERMINAL_HOOK_BUDGET_MS } from "./terminal-hook-budget.js";
-import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
   TERMINAL_CONTEXT_SERVER_READY,
   TERMINAL_CONTEXT_SOCKET_NAME,
   type TerminalContextAnswer,
+  type TerminalContextKind,
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
-import { startTerminalContextServer } from "./terminal-context-server.js";
+import {
+  startTerminalContextServer,
+  type TerminalContextOverrunReason,
+} from "./terminal-context-server.js";
 import {
   serveTerminalContextLane,
   type TerminalContextLane,
@@ -26,66 +29,10 @@ import {
   TERMINAL_CONTEXT_LANE_COUNT,
   TERMINAL_CONTEXT_LANE_FLAG,
 } from "./terminal-context-lanes.js";
-import { applyTerminalContextSessionEnvironment } from "./terminal-context-session.js";
+import { runServedTerminalHook } from "./terminal-context-served-hook.js";
 import { terminalContextStats } from "./terminal-context-stats.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
-import type { TerminalHookDelivery } from "./terminal-hook-delivery.js";
-import {
-  createTerminalStageObservation,
-  type CreateTerminalStageObservation,
-  type TerminalStageObservationPort,
-} from "./terminal-stage-observation.js";
-
-/** How long the server waits for work a prompt left running before it restarts instead. */
-const DRAIN_MILLISECONDS = 250;
-
-/** Past this share of the budget, the hook's deadlines fired and abandoned work may still run. */
-const OVERRUN_MILLISECONDS = TERMINAL_HOOK_BUDGET_MS / 2;
-
-/**
- * The stage observation the in-process hook uses, also collecting each stage's own work. A stage
- * that fails or reaches its deadline settles its measurement, and a degraded answer goes out, while
- * sibling stages' work may still run; the server waits for that work before the next request.
- */
-function trackingStageWork(delivery: () => TerminalHookDelivery): {
-  create: CreateTerminalStageObservation;
-  /** Whether all of it settled within `milliseconds`. */
-  drain: (milliseconds: number) => Promise<boolean>;
-} {
-  const work = new Set<Promise<unknown>>();
-  return {
-    drain: async (milliseconds) => {
-      let timer: NodeJS.Timeout | undefined;
-      const timeout = new Promise<false>((done) => {
-        timer = setTimeout(() => done(false), milliseconds);
-      });
-      const settled = (async () => {
-        while (work.size > 0) await Promise.allSettled([...work]);
-        return true as const;
-      })();
-      try {
-        return await Promise.race([settled, timeout]);
-      } finally {
-        clearTimeout(timer);
-      }
-    },
-    create: (digest) => {
-      const port = createTerminalStageObservation(digest);
-      // Everything else, deadlines and settling included, comes from the hook's own observation.
-      const observed = Object.create(port) as TerminalStageObservationPort;
-      observed.delivery = delivery;
-      observed.trackWork = (pending) => {
-        work.add(pending);
-        void pending.then(
-          () => work.delete(pending),
-          () => work.delete(pending),
-        );
-      };
-      return observed;
-    },
-  };
-}
 
 async function runtimeHash(entry: string): Promise<string> {
   const manifest = JSON.parse(
@@ -97,135 +44,19 @@ async function runtimeHash(entry: string): Promise<string> {
   return manifest.contentHash;
 }
 
-export async function runServedTerminalHook(
-  request: TerminalContextRequest,
-): Promise<TerminalContextAnswer> {
-  const startedAt = performance.now() - request.elapsed;
-  // What the provider waited for, as the server's stats count it; known only after an early answer.
-  let answerMilliseconds: number | undefined;
-  const observation = trackingStageWork(() =>
-    answerMilliseconds === undefined
-      ? { channel: "context_server" }
-      : { channel: "context_server", answerMilliseconds },
-  );
-  let stdout = "";
-  let stderr = "";
-  const launches: DetachedLaunch[] = [];
-  // Both last until the hook's leftover work drained: the server serves nothing else meanwhile.
-  const restoreEnvironment = applyTerminalContextSessionEnvironment(request.session);
-  // The server's own mask keeps its socket private; the hook's files get the session's mode.
-  const ownMask = request.umask === undefined ? null : process.umask(request.umask);
-  // Only a client that sends its session starts launches; an older one ignores them, so its hook
-  // starts them here, as before. After an early answer (ADR-0636) the hook's records continue and a
-  // launch they ask for starts here too, with the session's values applied. A launch asked for
-  // after the hook finished, by work a deadline abandoned, fails as a failed launch does.
-  let phase: "running" | "recording" | "finished" = "running";
-  // A relaying client receives the records' launches on a second line; otherwise they start here.
-  const later: DetachedLaunch[] = [];
-  if (request.session !== undefined)
-    handOffDetachedLaunches((launch) => {
-      if (phase === "finished") return false;
-      if (phase === "recording") {
-        if (request.relay !== true) return null;
-        later.push(launch);
-        return true;
-      }
-      launches.push(launch);
-      return true;
-    });
-  const settle = () => {
-    handOffDetachedLaunches(null);
-    if (ownMask !== null) process.umask(ownMask);
-    restoreEnvironment();
-  };
-  let early!: (stdout: string) => void;
-  const answeredEarly = new Promise<string>((resolve) => (early = resolve));
-  const run = runTerminalHookCommand(
-    request.args,
-    {
-      cwd: request.cwd,
-      stdout: (message) => {
-        stdout += message;
-      },
-      stderr: (message) => {
-        stderr += message;
-      },
-      stdin: async () => request.input,
-      answer: (message) => {
-        answerMilliseconds = Math.min(600_000, Math.round(performance.now() - startedAt));
-        phase = "recording";
-        early(message);
-      },
-    },
-    { createTerminalStageObservation: observation.create },
-    startedAt,
-  ).finally(() => {
-    phase = "finished";
-  });
-  // A run that fails after an early answer is observed by the drain; this branch must not
-  // surface it as an unhandled rejection.
-  const finishedRun = run.then((exitCode) => ({ exitCode }));
-  finishedRun.catch(() => undefined);
-  let first: { exitCode: number } | { early: string };
-  try {
-    first = await Promise.race([
-      finishedRun,
-      answeredEarly.then((message) => ({ early: message })),
-    ]);
-  } catch (error) {
-    settle();
-    throw error;
-  }
-  const overran = () => performance.now() - startedAt > OVERRUN_MILLISECONDS;
-  // Work a failed or late stage left running gets a moment to settle. A server held busy for
-  // longer would turn later hooks away; exiting instead lets the host start a fresh one, which it
-  // does within a fraction of a second.
-  const drainStages = async () => {
-    try {
-      return await observation.drain(DRAIN_MILLISECONDS);
-    } finally {
-      settle();
-    }
-  };
-  if ("exitCode" in first)
-    return {
-      stdout,
-      stderr,
-      exitCode: first.exitCode,
-      overran: overran(),
-      launches: [...launches],
-      drain: drainStages,
-    };
-  // Answered before its records: the server stays busy until they finish, then drains.
-  return {
-    stdout: first.early,
-    stderr,
-    exitCode: 0,
-    overran: false,
-    launches: [...launches],
-    pending: true,
-    laterLaunches: () => [...later],
-    drain: async () => {
-      const finished = await run.then(
-        () => true,
-        () => false,
-      );
-      const drained = await drainStages();
-      return finished && drained && !overran();
-    },
-  };
-}
-
-/** What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. */
+/**
+ * What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. Only the
+ * server warms the checkouts it served; a lane passes no `warmth`.
+ */
 function servedTerminalContextRun(
   store: string,
-  warmth: TerminalContextWarmth,
+  warmth?: TerminalContextWarmth,
 ): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
   return async (request) => {
     // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
     if (request.kind === "tool" || request.kind === "tool_end" || request.kind === "tool_failure")
       return runServedTerminalHook(request);
-    warmth.served(request.cwd);
+    warmth?.served(request.cwd);
     const answer = await runServedTerminalHook(request);
     if (request.kind !== "prompt") return answer;
     // ADR-0645: a drained prompt records its checkout's cached-base deliveries and refreshes
@@ -243,6 +74,25 @@ function servedTerminalContextRun(
         ).settled,
     };
   };
+}
+
+/**
+ * Exits so a fresh process takes the next hook: abandoned work must not reach it. First it writes
+ * one line to the host's log naming the lane, the reason, and the hook's kind, and nothing of the
+ * session, so a replacement can be explained later (resident-context-socket.md).
+ */
+function exitAfterOverrun(
+  lane: number,
+  reason: TerminalContextOverrunReason,
+  kind: TerminalContextKind,
+): never {
+  const line = { at: new Date().toISOString(), contextServerExit: { lane, reason, kind } };
+  try {
+    writeSync(2, `${JSON.stringify(line)}\n`);
+  } catch {
+    // A log that cannot be written never keeps the process from exiting.
+  }
+  process.exit(TERMINAL_CONTEXT_OVERRUN_EXIT_CODE);
 }
 
 /**
@@ -320,9 +170,9 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
     // lanes finish the hooks they hold and exit when their channel closes. The code tells the
     // supervisor that this exit followed served work, so it restarts the server without backing off.
-    onOverrun: () => {
+    onOverrun: (reason, kind) => {
       release();
-      process.exit(TERMINAL_CONTEXT_OVERRUN_EXIT_CODE);
+      exitAfterOverrun(1, reason, kind);
     },
     runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
   });
@@ -347,36 +197,33 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   await new Promise<never>(() => undefined);
 }
 
-/** One lane of the server: it runs the hooks the server hands it, one at a time. */
-export async function serveTerminalContextLaneProcess(entry: string): Promise<void> {
+/**
+ * One lane of the server: it runs the hooks the server hands it, one at a time. A lane warms
+ * nothing: it only takes the hooks that overflow the server, which keeps the checkouts warm, and
+ * it retires after five unused minutes, so warming it every minute only cost CPU and memory.
+ */
+export async function serveTerminalContextLaneProcess(entry: string, lane: number): Promise<void> {
   if (process.send === undefined) throw new Error("A context lane needs its server's channel.");
   const store = enterStore(entry);
   let served: TerminalContextLane | null = null;
-  // Only the server remembers checkouts across restarts; a lane warms what it served.
-  const warmth = terminalContextWarmth({
-    busy: () => served?.busy() ?? false,
-    remember: false,
-  });
   let stopping = false;
   // Asked by the server, a signal, or the server's exit: finish the hook in flight, then exit.
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    warmth.stop();
     void (served?.finish() ?? Promise.resolve()).then(() => process.exit(0));
   };
   served = serveTerminalContextLane({
     channel: process as unknown as TerminalContextLaneChannel,
     runner: {
-      run: servedTerminalContextRun(store, warmth),
+      run: servedTerminalContextRun(store),
       // Exit so the server starts a fresh lane: abandoned work must not reach the next request. The
       // code tells the server that this lane did not crash, so it replaces the lane at once.
-      onOverrun: () => process.exit(TERMINAL_CONTEXT_OVERRUN_EXIT_CODE),
+      onOverrun: (reason, kind) => exitAfterOverrun(lane, reason, kind),
       runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
     },
     onFinish: stop,
   });
   onStopRequest(stop);
-  void warmth.start();
   await new Promise<never>(() => undefined);
 }
