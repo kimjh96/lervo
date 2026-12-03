@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-10-08
 Amends on acceptance: [ADR-0463](../documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [ADR-0464](../documents/0464-report-document-drift-and-historical-documents.md)
-Amended by: [ADR-0705](0705-share-one-repository-scan-across-a-knowledge-worker-cycle.md) (a freshness maintenance event's identity includes its time)
+Amended by: [ADR-0705](../repository/source-intake/0705-share-one-repository-scan-across-a-knowledge-worker-cycle.md) (a freshness maintenance event's identity includes its time)
 Related: [ADR-0493](0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md), [ADR-0495](0495-separate-fast-maintenance-status-from-expensive-verification.md)
 
 ## Context

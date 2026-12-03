@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-04
-Amends: [ADR-0582](../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (the knowledge worker cycle opens the same scope; a scope closes and empties when its run settles), [ADR-0494](0494-recover-missing-document-evidence-before-requesting-owner-input.md) (a freshness maintenance event's identity includes its time)
-Related: [ADR-0602](0602-wait-on-change-tokens-and-guard-idle-timers.md), [ADR-0595](0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md)
+Amends: [ADR-0582](../../../distribution/0582-reuse-one-repository-scan-across-an-upgrade-command.md) (the knowledge worker cycle opens the same scope; a scope closes and empties when its run settles), [ADR-0494](../../maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md) (a freshness maintenance event's identity includes its time)
+Related: [ADR-0602](../../maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md), [ADR-0595](../../maintenance/0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md)
 
 ## Context
 
@@ -11,7 +11,7 @@ On 2026-12-04 at about 04:24 KST the host knowledge worker on the owner's Mac (p
 
 The host log's cycle costs showed no fast loop. Each repository ran a full cycle on every wake, and each cycle repeated the same reads:
 
-- `argo` stayed `queued` in `assessment`. Each cycle made one provider call (about 10 seconds), then yielded as [ADR-0485](../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) requires, and its events woke the next cycle. Each cycle ran 6 repository scans.
+- `argo` stayed `queued` in `assessment`. Each cycle made one provider call (about 10 seconds), then yielded as [ADR-0485](../../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) requires, and its events woke the next cycle. Each cycle ran 6 repository scans.
 - `lervo` woke on agent activity about every 30 to 60 seconds. 102 of its cycles in the log failed with `Knowledge convergence failed in /Users/jonghyeok/Lervo/lervo: event_id_conflict`. A wake resets the failure backoff of ADR-0595, so each failure was followed by the next full cycle.
 
 We profiled copies of both repositories with an isolated home, a remote that points nowhere, Git hooks disabled, and a provider executable that fails at once. The live worker, repositories, and stores were only read.
