@@ -32,6 +32,10 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* Only an image read after its place painted fades in; one already read shows with its row. */
+.image[data-arrives] {
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
@@ -52,7 +56,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .image {
+  .image[data-arrives] {
     animation: none;
   }
 }

@@ -188,8 +188,18 @@
 
 /* An action apart from saving, such as removing, sits at the start, away from Cancel and the
    primary action. */
-.secondary[data-apart] {
+.secondary[data-apart],
+.apart {
   margin-inline-end: auto;
+}
+
+/* Fields that follow another and come and go with it, such as a new role's: they keep the column's
+   gap inside their own place. */
+.following {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding-block-start: var(--space-16);
 }
 
 .failure:empty {

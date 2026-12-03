@@ -109,7 +109,14 @@ const checks = {
     await page.locator(CHIP).click();
     await listsBecome(page, 1);
     await resize(page, WIDE);
-    assert.equal(await page.locator(CHIP).count(), 0, "a wide line names everyone");
+    // A wide line names everyone: the chip fades out with its space instead of dropping out.
+    await page.waitForFunction(
+      (selector) => document.querySelectorAll(selector).length === 0,
+      CHIP,
+      {
+        timeout: 5000,
+      },
+    );
     await listsBecome(page, 0);
     await resize(page, NARROW);
     assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "false");

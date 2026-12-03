@@ -97,31 +97,38 @@ export function HireSheet(props: {
               }}
             />
           </SheetField>
-          <SheetField label={<FormattedMessage id="agents.sheet.role" />}>
-            <RoleMenu
-              roles={roles}
-              value={roleId}
-              disabled={hiring}
-              {...(addsRoles
-                ? {
-                    extra: {
-                      value: NEW_ROLE,
-                      text: intl.formatMessage({ id: "agents.sheet.role.new" }),
-                    },
-                  }
-                : {})}
-              onChange={setRoleId}
-            />
-          </SheetField>
-          {/* motion: Overlays: command palette, menus, popovers */}
-          {creating ? (
-            <>
-              <RoleFields words={words} disabled={hiring} onChange={setWords} />
-              <SheetField label={<FormattedMessage id="agents.sheet.from" />}>
-                <RoleMenu roles={roles} value={from} disabled={hiring} onChange={setFrom} />
-              </SheetField>
-            </>
-          ) : null}
+          <div>
+            <SheetField label={<FormattedMessage id="agents.sheet.role" />}>
+              <RoleMenu
+                roles={roles}
+                value={roleId}
+                disabled={hiring}
+                {...(addsRoles
+                  ? {
+                      extra: {
+                        value: NEW_ROLE,
+                        text: intl.formatMessage({ id: "agents.sheet.role.new" }),
+                      },
+                    }
+                  : {})}
+                onChange={setRoleId}
+              />
+            </SheetField>
+            {/* A new role's fields open their space and fade in, and close it as they leave, so
+                the sheet grows and shrinks instead of jumping (ADE motion, "Coming and going").
+                They sit under the role field, in one item of the sheet's column, so a closed
+                place adds no gap. */}
+            <Presence>
+              {creating ? (
+                <div className={sheetStyles.following}>
+                  <RoleFields words={words} disabled={hiring} onChange={setWords} />
+                  <SheetField label={<FormattedMessage id="agents.sheet.from" />}>
+                    <RoleMenu roles={roles} value={from} disabled={hiring} onChange={setFrom} />
+                  </SheetField>
+                </div>
+              ) : null}
+            </Presence>
+          </div>
           <Presence className={sheetStyles.failure}>
             {/* motion: Inline errors */}
             {failure === null ? null : (
@@ -131,18 +138,18 @@ export function HireSheet(props: {
             )}
           </Presence>
           <div className={sheetStyles.actions}>
-            {/* motion: Overlays: command palette, menus, popovers */}
-            {ownRole(chosen) && !creating ? (
-              <button
-                type="button"
-                className={sheetStyles.secondary}
-                data-apart=""
-                disabled={hiring}
-                onClick={() => openRoleSheet(roleId)}
-              >
-                <FormattedMessage id="agents.sheet.role.edit" />
-              </button>
-            ) : null}
+            <Presence as="span" className={sheetStyles.apart}>
+              {ownRole(chosen) && !creating ? (
+                <button
+                  type="button"
+                  className={sheetStyles.secondary}
+                  disabled={hiring}
+                  onClick={() => openRoleSheet(roleId)}
+                >
+                  <FormattedMessage id="agents.sheet.role.edit" />
+                </button>
+              ) : null}
+            </Presence>
             <Presence as="span">
               {hiring ? (
                 <Waiting label={intl.formatMessage({ id: "agents.sheet.hire.hiring" })} />

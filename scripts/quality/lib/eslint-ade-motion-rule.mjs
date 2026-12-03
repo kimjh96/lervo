@@ -6,6 +6,18 @@
 // without a decided motion. The ADE tests check that each named pattern is a row of the catalog.
 
 const MOTION_COMMENT = /^\s*motion:\s*\S/u;
+/**
+ * `Presence`, or a component named for it that passes its children to one, such as `ViewPresence`
+ * or a view's own `LinePresence`.
+ */
+const PRESENCE = /Presence$/u;
+/**
+ * Catalog rows whose motion must be built: a fade, a crossfade, or a moving space. A comment cannot
+ * stand in for them on a conditional that shows or hides its element in one frame; the element sits
+ * in `Presence` instead. On 2026-12-04 the audit found the working line's parts named "Working
+ * status" while each came and went in one frame.
+ */
+const BUILT_ROWS = /^\s*motion:\s*(?:Working status|Coming and going|Changing in place)\s*$/u;
 
 function isEmpty(node) {
   return (
@@ -42,6 +54,15 @@ function elementName(node) {
   return name?.type === "JSXIdentifier" ? name.name : null;
 }
 
+/** Whether `node` sits inside a `Presence` of the same markup, which fades what it holds. */
+function insidePresence(node) {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (parent.type === "JSXElement" && PRESENCE.test(elementName(parent) ?? "")) return true;
+    if (parent.type.includes("Function")) return false;
+  }
+  return false;
+}
+
 /** The sibling before `node` in its parent's children, skipping whitespace. */
 function previousSibling(node) {
   const siblings = node.parent?.children ?? [];
@@ -59,6 +80,10 @@ export const declaredMotionRule = {
     type: "problem",
     docs: { description: "Require a decided motion for every element a view shows sometimes." },
     messages: {
+      unbuilt:
+        "This element comes and goes in one frame, though its comment names a motion that fades it. Wrap it in <Presence>, or name the row that governs it.",
+      remounted:
+        "This element's key remounts it, so the old one disappears and the new one appears in one frame. Crossfade it in <Presence contentKey>, or keep both while the old one fades.",
       undecided:
         "This element comes and goes without a decided motion. Wrap it in <Presence>, or name its pattern from ADE motion in a {/* motion: <pattern> */} comment just before it.",
     },
@@ -67,6 +92,18 @@ export const declaredMotionRule = {
   create(context) {
     const source = context.sourceCode;
     return {
+      // A key on an element that no list renders exists only to remount it: the old element drops
+      // out and the new one pops in, as the image viewer's image did (2026-12-04).
+      JSXAttribute(node) {
+        if (node.name.name !== "key" || node.parent.parent.type !== "JSXElement") return;
+        // The presences themselves key their layers: that is how they keep the old one.
+        if (/Presence\.tsx$/u.test(context.filename)) return;
+        const element = node.parent.parent;
+        const container = element.parent;
+        if (container?.type !== "JSXElement" && container?.type !== "JSXFragment") return;
+        if (insidePresence(element)) return;
+        context.report({ node, messageId: "remounted" });
+      },
       JSXExpressionContainer(node) {
         if (!isConditional(node.expression)) return;
         // Only a comment before the expression names its motion: one nested in a branch names that
@@ -86,13 +123,20 @@ export const declaredMotionRule = {
           return;
         }
         if (node.parent?.type !== "JSXElement" && node.parent?.type !== "JSXFragment") return;
-        if (elementName(node.parent) === "Presence" || names(node)) return;
+        if (PRESENCE.test(elementName(node.parent) ?? "") || names(node)) return;
         const previous = previousSibling(node);
         const declared =
           previous?.type === "JSXExpressionContainer" &&
           previous.expression.type === "JSXEmptyExpression" &&
           names(previous);
-        if (!declared) context.report({ node, messageId: "undecided" });
+        if (!declared) {
+          context.report({ node, messageId: "undecided" });
+          return;
+        }
+        const built = source
+          .getCommentsInside(previous)
+          .some((comment) => BUILT_ROWS.test(comment.value));
+        if (built && !insidePresence(node)) context.report({ node, messageId: "unbuilt" });
       },
     };
   },

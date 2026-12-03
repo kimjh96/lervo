@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e8e56983733a471b4e4a2317"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Nothing on the working line, a finished tool line, the image viewer, or the agent and project sheets appears or leaves in one frame any more, and cached images and summaries in history no longer fade in again"

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useDeparting } from "./departing";
 import { useFocusReturn } from "./focus-return";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
 import styles from "./ImageViewer.module.css";
@@ -31,6 +32,8 @@ export function ImageViewer(props: {
   const close = useRef<HTMLButtonElement>(null);
   const { images, index, onIndex, onClose } = props;
   const image = images[index];
+  // The image moved away from fades out where it was while the new one fades in.
+  const departed = useDeparting(image === undefined ? [] : [image], srcOf);
   const [closing, setClosing] = useState(false);
   const requestClose = () => {
     // Without motion, or once already closing, it closes at once.
@@ -82,9 +85,19 @@ export function ImageViewer(props: {
           if (closing && event.target === event.currentTarget) onClose();
         }}
       />
-      {/* Each image arrives with its own fade, so moving between images never swaps one in a
-          frame. */}
-      <img key={image.src} className={styles.image} src={image.src} alt={image.alt} />
+      {/* Moving between images crossfades in place: the old image fades out over `leave` and the
+          new one fades in halfway through it, so no frame shows both gone or one swapped in at
+          once (ADE motion, "Changing in place"). */}
+      <div className={styles.stage}>
+        {[...departed, image].map((shown) => (
+          <ShownImage
+            key={shown.src}
+            image={shown}
+            leaving={shown !== image}
+            after={shown === image && departed.length > 0}
+          />
+        ))}
+      </div>
       <button
         ref={close}
         type="button"
@@ -94,7 +107,8 @@ export function ImageViewer(props: {
       >
         <CloseIcon size="md" />
       </button>
-      {/* motion: Coming and going */}
+      {/* The images a viewer shows never change while it is open. */}
+      {/* motion: Fixed parts */}
       {several ? (
         <>
           <button
@@ -126,5 +140,25 @@ export function ImageViewer(props: {
       ) : null}
     </div>,
     document.body,
+  );
+}
+
+const srcOf = (image: ViewedImage): string => image.src;
+
+/**
+ * One image on the viewer's stage. Whether it arrived while another left is kept from its first
+ * render, so its fade keeps its start when the old image is gone.
+ */
+function ShownImage(props: { image: ViewedImage; leaving: boolean; after: boolean }) {
+  const [after] = useState(props.after);
+  return (
+    <img
+      className={styles.image}
+      data-after={after ? "" : undefined}
+      data-leaving={props.leaving ? "" : undefined}
+      aria-hidden={props.leaving ? true : undefined}
+      src={props.image.src}
+      alt={props.leaving ? "" : props.image.alt}
+    />
   );
 }

@@ -104,29 +104,44 @@ function ProjectSheet(props: {
               )
             }
           />
-          <SheetField
-            label={
-              /* motion: Overlays: command palette, menus, popovers */
-              kind === "clone" ? (
-                <FormattedMessage id="projects.sheet.clone.field" />
-              ) : (
-                <FormattedMessage id="projects.sheet.new.field" />
-              )
-            }
-          >
-            <input
-              ref={field}
-              className={sheetStyles.input}
-              value={value}
-              spellCheck={false}
-              disabled={adding !== null}
-              onChange={(event) => setValue(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) submit();
-              }}
-            />
-          </SheetField>
-          <LocationField destination={destination} disabled={adding !== null} />
+          <div>
+            <SheetField
+              label={
+                /* motion: Overlays: command palette, menus, popovers */
+                kind === "clone" ? (
+                  <FormattedMessage id="projects.sheet.clone.field" />
+                ) : (
+                  <FormattedMessage id="projects.sheet.new.field" />
+                )
+              }
+            >
+              <input
+                ref={field}
+                className={sheetStyles.input}
+                value={value}
+                spellCheck={false}
+                disabled={adding !== null}
+                onChange={(event) => setValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) submit();
+                }}
+              />
+            </SheetField>
+            {/* The location shows once it is read, opening its space, rather than as an empty
+                button that grows when the name arrives (ADE craft rules, 13). It sits under the
+                field, in one item of the sheet's column, so it adds no gap before it shows. */}
+            <Presence>
+              {location === null ? null : (
+                <div className={sheetStyles.following}>
+                  <LocationField
+                    location={location}
+                    destination={destination}
+                    disabled={adding !== null}
+                  />
+                </div>
+              )}
+            </Presence>
+          </div>
           <Presence className={sheetStyles.failure}>
             {/* motion: Inline errors */}
             {failure === null ? null : (
@@ -174,10 +189,9 @@ function ProjectSheet(props: {
  * Where the project goes: the location's folder name, with the whole path as its tooltip, on a
  * button that opens the system folder panel.
  */
-function LocationField(props: { destination: string | null; disabled: boolean }) {
+function LocationField(props: { location: string; destination: string | null; disabled: boolean }) {
   const intl = useIntl();
   const dependencies = useAddDependencies();
-  const location = useAddStore((store) => store.location);
   return (
     // A group, not a label: the location's control is a button.
     <div className={sheetStyles.label}>
@@ -195,7 +209,7 @@ function LocationField(props: { destination: string | null; disabled: boolean })
         }
       >
         <FolderIcon size="md" />
-        <span className={styles.whereName}>{location === null ? "" : folderOf(location)}</span>
+        <span className={styles.whereName}>{folderOf(props.location)}</span>
         <ChevronDownIcon size="sm" />
       </button>
     </div>

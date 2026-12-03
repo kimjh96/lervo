@@ -35,6 +35,10 @@ export function stylesheetViolations(css, file, breakpoints) {
     for (const [length, number] of plain.matchAll(LENGTH))
       if (!(Number.parseFloat(number) === 0 || length === "1px"))
         violations.push(`${file}: ${property} uses ${length}, which is not a token`);
+    // A line height token is unitless, so on its own it is no length: WebKit drops the declaration
+    // and the box has no height until its words arrive (2026-12-04, a wait's line).
+    if (SIZING.test(property) && /^var\(--type-[a-z-]+-line-height\)$/u.test(value.trim()))
+      violations.push(`${file}: ${property} uses a unitless line height as a length`);
     if (SIZING.test(property))
       for (const [percent, number] of plain.matchAll(PERCENT))
         if (Number.parseFloat(number) !== 100 && Number.parseFloat(number) !== 0)

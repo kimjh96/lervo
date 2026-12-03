@@ -40,4 +40,14 @@ describe("the design value check", () => {
     ]);
     expect(componentViolations(`<ArrowUpIcon size="lg" />`, "x.tsx")).toEqual([]);
   });
+
+  it("rejects a unitless line height used as a length", () => {
+    const css = `
+      .a { min-height: var(--type-meta-line-height); }
+      .b { min-height: calc(var(--type-meta-size) * var(--type-meta-line-height)); }
+    `;
+    expect(stylesheetViolations(css, "x.css", new Set())).toEqual([
+      "x.css: min-height uses a unitless line height as a length",
+    ]);
+  });
 });
