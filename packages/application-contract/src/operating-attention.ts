@@ -1,4 +1,7 @@
-import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
+import type {
+  AgentMemoryBehindAttentionItemV1,
+  AgentMemoryUnattributedAttentionItemV1,
+} from "./agent-memory-attention.js";
 import type {
   ConversationCleanupDegradedAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
@@ -428,6 +431,7 @@ export type OperatingAttentionItemV1 =
   | KnowledgeProposalUncheckedAttentionItemV1
   | WorkRecordsUnmovedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
+  | AgentMemoryBehindAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | CliResidentStaleAttentionItemV1

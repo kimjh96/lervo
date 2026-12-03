@@ -1,4 +1,4 @@
-import { mkdir, readdir, rename, rm } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, utimes } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { parseProposedAgentMemory, type ProposedAgentMemory } from "@lervo/repository-knowledge";
@@ -134,15 +134,20 @@ export async function listAgentMemoryTurns(
   return { turns, setAside };
 }
 
-/** Moves a record out of the queue into `directory`; false when it stays to be tried again. */
+/**
+ * Moves a record out of the queue into `directory`; false when it stays to be tried again. The
+ * record's modification time becomes the move's, so the backlog can tell when it was set aside.
+ */
 async function moveAside(root: string, name: string, directory: string): Promise<boolean> {
   try {
     await mkdir(resolve(root, directory), { recursive: true, mode: 0o700 });
     await rename(resolve(root, AGENT_MEMORY_QUEUE, name), resolve(root, directory, name));
-    return true;
   } catch {
     return false;
   }
+  const now = new Date();
+  await utimes(resolve(root, directory, name), now, now).catch(() => undefined);
+  return true;
 }
 
 /** Takes a turn no call could settle out of the queue and keeps its record. */

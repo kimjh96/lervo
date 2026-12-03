@@ -205,6 +205,20 @@ describe("attention authority at consequential effects", () => {
       captures: 2,
       deliveries: 5,
     },
+    agent_memory_behind: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "agent_memory_behind",
+      state: "informational",
+      itemId: "agent_memory_behind",
+      queued: 64,
+      oldestEnqueuedAt: healthNow.toISOString(),
+      unreadable: 0,
+      abandoned: 1,
+      since: healthNow.toISOString(),
+      ageSeconds: 90_000,
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -389,6 +403,8 @@ describe("attention authority at consequential effects", () => {
     ["work_records_unmoved", "room resident", false],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
+    // ADR-0693: capture catches up by itself; set-aside records stay for inspection.
+    ["agent_memory_behind", "agent memory", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.

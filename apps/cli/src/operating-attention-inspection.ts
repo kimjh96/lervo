@@ -7,12 +7,14 @@ import {
   loadRepositoryKnowledgePolicy,
   workstreamFreshnessPolicy,
 } from "@lervo/repository-knowledge";
+import { readAgentMemoryBacklog } from "@lervo/repository-knowledge-runtime";
 
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
+import { AGENT_MEMORY_SET_ASIDE_SHOWN_MS } from "./agent-memory-behind-attention.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
@@ -105,6 +107,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       foreignWorktrees,
       skippedGitHooks,
       agentMemoryUnattributed,
+      agentMemoryBacklog,
       conversationCleanup,
       knowledgeProposals,
       work,
@@ -137,6 +140,10 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
+      readAgentMemoryBacklog(
+        input.repositoryRoot,
+        new Date(observedAt.getTime() - AGENT_MEMORY_SET_ASIDE_SHOWN_MS),
+      ).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
@@ -195,6 +202,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       foreignWorktrees,
       skippedGitHooks,
       agentMemoryUnattributed,
+      agentMemoryBacklog,
       conversationCleanup,
       cliResidents,
       observedAt,

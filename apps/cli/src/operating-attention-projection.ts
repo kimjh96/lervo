@@ -18,7 +18,7 @@ import {
   type CanonicalizationCandidateInspection,
   type WorkstreamFreshness,
 } from "@lervo/repository-knowledge";
-import type { StaleGitIndexLock } from "@lervo/repository-knowledge-runtime";
+import type { AgentMemoryBacklog, StaleGitIndexLock } from "@lervo/repository-knowledge-runtime";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 import type { RepositoryReplicaOpenDivergence } from "@lervo/sync";
 
@@ -29,6 +29,7 @@ import {
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
+import { agentMemoryBehindAttentionItems } from "./agent-memory-behind-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import { workAttentionItems, type WorkAttention } from "./work-attention-items.js";
@@ -250,6 +251,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
+  /** ADR-0693: the capture queue and records set aside lately; null when it could not be read. */
+  agentMemoryBacklog?: AgentMemoryBacklog | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
@@ -297,6 +300,7 @@ export function createOperatingAttentionReport(
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
+        ...agentMemoryBehindAttentionItems(input.agentMemoryBacklog, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,

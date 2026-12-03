@@ -78,6 +78,9 @@ export function attributeOperatingAttention(
           : "Keep the rejected rule as debt until the owner states it again";
       inspectCommand = "lervo knowledge instruction capture";
       break;
+    case "agent_memory_behind":
+      ({ actor, waitingSince, recommendation } = agentMemoryBehindStep(item));
+      break;
     case "terminal_texts_unread":
       actor = "knowledge resident";
       waitingSince = item.since;
@@ -263,6 +266,18 @@ function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_ef
         : `Retry ${item.subject} once its plan or provider changes`,
     inspectCommand:
       item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
+  };
+}
+
+/** ADR-0693: capture catches up when agents rest; set-aside records stay for inspection. */
+function agentMemoryBehindStep(
+  item: Extract<OperatingAttentionItemV1, { kind: "agent_memory_behind" }>,
+) {
+  return {
+    actor: "agent memory",
+    waitingSince: item.since,
+    recommendation:
+      "None: capture reads the queue as background calls are admitted; inspect set-aside records under .lervo/state/knowledge/agent-memory/",
   };
 }
 

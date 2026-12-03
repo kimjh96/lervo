@@ -23,3 +23,24 @@ export interface AgentMemoryUnattributedAttentionItemV1 extends OperatingAttenti
   /** Hook answers that carried no memory. */
   deliveries: number;
 }
+
+/**
+ * Agent memory capture is behind (ADR-0693): the oldest queued turn ended more than a day ago, or
+ * records were set aside in the last seven days, ones that did not read or turns no call settled.
+ * It is Lervo debt shown with its age, not an owner task: capture catches up when agents rest,
+ * and set-aside records are kept for inspection. One item per checkout.
+ */
+export interface AgentMemoryBehindAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "agent_memory_behind";
+  state: "informational";
+  /** Turns waiting for capture. */
+  queued: number;
+  /** When the oldest queued turn ended; null when none waits. */
+  oldestEnqueuedAt: string | null;
+  /** Records set aside in the last seven days. */
+  unreadable: number;
+  abandoned: number;
+  /** The oldest queued turn's end, or else the newest set-aside record's move. */
+  since: string;
+  ageSeconds: number;
+}
