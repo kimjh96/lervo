@@ -16,37 +16,13 @@ Lervo runs on your own Mac. It has no hosted service. Agents run in Claude Code 
 
 The repository keeps what you review: code, documents, skill definitions, verification, and execution events. The knowledge store keeps what Lervo learns. Search indexes and graphs can be rebuilt from both.
 
-## Install
-
-You need macOS, Node.js 22.13 or later, Git, the [GitHub CLI](https://cli.github.com), and Claude Code or Codex, signed in.
-
-Install the CLI from the latest release:
-
-```sh
-gh release download --repo kimjh96/lervo --pattern 'lervo-cli-*.tgz'
-npm install --global ./lervo-cli-*.tgz
-lervo --version
-```
-
-Later, `lervo host upgrade --from-release <tag> --repository kimjh96/lervo` shows the plan for a newer release, and `--apply` installs it.
-
-The app is built from source for now. Building needs [pnpm](https://pnpm.io) and [rustup](https://rustup.rs), which installs the Rust version the repository names:
-
-```sh
-git clone https://github.com/kimjh96/lervo.git
-cd lervo
-pnpm install
-pnpm --filter @lervo/ade bundle --bundles app
-cp -R apps/ade/target/release/bundle/macos/Lervo.app /Applications/
-```
-
 ## First use
 
 1. Open Lervo. The first screen offers Open Folder, Clone Repository, and New Project. Lervo sets the folder up as a Lervo project when it is not one yet.
 2. Hire agents from the Agents section in the sidebar. Start with a product owner.
 3. Start a conversation with the agents you need, and say what you want done.
 
-Without the app, run `lervo init` in a repository, and `lervo agent hire --role <role> --write` to hire. In a repository that already uses Lervo, `lervo upgrade` brings it to the installed release ([upgrade](docs/roadmap/onboarding/repository-upgrade.md)). The [CLI guide](apps/cli/README.md) covers the commands.
+Everything the app does is also a `lervo` command you can run in a terminal. The [CLI guide](apps/cli/README.md) covers them.
 
 ## Contributing
 
