@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { inspectDocumentProposals } from "../src/knowledge-proposal-lifecycle.js";
-import { waitingLinkProposals } from "../src/knowledge-store-migration-cleanup-local.js";
+import { waitingLinkProposals } from "../src/knowledge-store-migration-link-proposals.js";
 import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration-restore.js";
 import {
   applyKnowledgeStoreMigration,
@@ -60,6 +60,9 @@ describe("a knowledge store migration from the checkout's own main (pli_b0304b57
     // origin's main moves on too: the local main is ahead and behind, as axli's was.
     git(checkout, "checkout", "--quiet", "-b", "elsewhere", "origin/main");
     await write(checkout, "docs/elsewhere.md", "# Pushed from another clone\n");
+    // A rule only the remote holds, as axli's retired ones: reported, not moved.
+    const remoteRule = `docs/instructions/generated/rule_${"e".repeat(24)}.md`;
+    await write(checkout, remoteRule, ruleText.replaceAll(ruleId, `rule_${"e".repeat(24)}`));
     git(checkout, "add", "-A");
     git(checkout, "commit", "--quiet", "-m", "docs: pushed from another clone");
     git(checkout, "push", "--quiet", "origin", "elsewhere:main");
@@ -69,8 +72,10 @@ describe("a knowledge store migration from the checkout's own main (pli_b0304b57
       "1\t1",
     );
     const pushedBefore = git(remote, "rev-parse", "main").trim();
-    const { plan } = await planKnowledgeStoreMigration(context, { record: false });
+    const { plan, remoteOnly } = await planKnowledgeStoreMigration(context, { record: false });
     expect(plan.baseSource).toBe("local");
+    expect(remoteOnly).toEqual([remoteRule]);
+    expect(plan.items.map((item) => item.path)).not.toContain(remoteRule);
     expect(plan.baseRevision).toBe(head(checkout));
     expect(plan.items.map((item) => item.path)).toEqual(
       expect.arrayContaining([rulePath, extraPath]),
@@ -127,6 +132,32 @@ describe("a knowledge store migration from the checkout's own main (pli_b0304b57
     );
     expect(forge.pulls).toEqual([]);
     expect(git(remote, "rev-parse", "main").trim()).toBe(pushedBefore);
+  });
+
+  it("commits nothing when a rule came after the plan, so no rule silently stops applying", async () => {
+    const setup = await fixture();
+    const { checkout, context } = setup;
+    await unpushedRule(setup);
+    // Held once after the import, as a checkout off its base holds it.
+    git(checkout, "checkout", "--quiet", "-b", "feature");
+    await expect(applyKnowledgeStoreMigration(context)).rejects.toMatchObject({
+      code: "knowledge_store_migration_cleanup_held",
+    });
+    git(checkout, "checkout", "--quiet", "main");
+    // Meanwhile a rule is committed on main; the store never got it.
+    const later = `rule_${"d".repeat(24)}`;
+    const laterPath = `docs/instructions/generated/${later}.md`;
+    await write(checkout, laterPath, ruleText.replaceAll(ruleId, later));
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: a rule after the plan");
+    const before = head(checkout);
+    await expect(applyKnowledgeStoreMigration(context)).rejects.toMatchObject({
+      code: "knowledge_store_migration_cleanup_held",
+      message: expect.stringContaining(laterPath),
+    });
+    expect(head(checkout)).toBe(before);
+    expect(await exists(join(checkout, rulePath))).toBe(true);
+    expect(await exists(join(checkout, laterPath))).toBe(true);
   });
 
   it("commits nothing off the base branch, and finishes once the checkout is back on it", async () => {

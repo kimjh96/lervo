@@ -63,6 +63,8 @@ export interface KnowledgeStoreMigrationPlanResult {
   blockers: KnowledgeStoreMigrationBlocker[];
   /** Whether `knowledge.migration.recorded` (`planned`) was recorded; never with a blocker. */
   recorded: boolean;
+  /** For a local plan: knowledge files only the remote holds, which the plan does not move. */
+  remoteOnly: string[];
 }
 
 /** Plans the move and, with `record` and no blocker, records `phase: planned`. */
@@ -70,8 +72,9 @@ export async function planKnowledgeStoreMigration(
   context: KnowledgeStoreMigrationContext,
   options: { record: boolean },
 ): Promise<KnowledgeStoreMigrationPlanResult> {
-  const { plan, blockers } = await planNow(context);
-  if (!options.record || blockers.length > 0) return { plan, blockers, recorded: false };
+  const { plan, blockers, remoteOnly } = await planNow(context);
+  if (!options.record || blockers.length > 0)
+    return { plan, blockers, recorded: false, remoteOnly };
   requireWritable(context.storage);
   const planDigest = await storeKnowledgeStoreMigrationPlan(context.storage, plan);
   recordKnowledgeStoreMigrationPhase(
@@ -80,7 +83,7 @@ export async function planKnowledgeStoreMigration(
     { phase: "planned", storeVersion: readKnowledgeStore(context.storage).version },
     clock(context),
   );
-  return { plan, blockers, recorded: true };
+  return { plan, blockers, recorded: true, remoteOnly };
 }
 
 export interface KnowledgeStoreMigrationApplyResult {

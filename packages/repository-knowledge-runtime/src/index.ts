@@ -81,7 +81,7 @@ export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowled
 export {
   waitingLinkProposals,
   type WaitingLinkProposals,
-} from "./knowledge-store-migration-cleanup-local.js";
+} from "./knowledge-store-migration-link-proposals.js";
 export {
   applyKnowledgeStoreMigration,
   knowledgeStoreMigrationStatus,

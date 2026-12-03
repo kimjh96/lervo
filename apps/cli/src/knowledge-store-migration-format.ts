@@ -17,7 +17,12 @@ export function formatKnowledgeStoreMigrationPlan(
   const fromPulls = plan.items.filter((item) => item.from.source !== "base_tree").length;
   const lines = [
     `Knowledge store plan ${plan.planId}${result.recorded ? " (recorded)" : ""}`,
-    `  Base: ${plan.baseBranch} at ${plan.baseRevision.slice(0, 12)}`,
+    `  Base: ${plan.baseBranch} at ${plan.baseRevision.slice(0, 12)}${plan.baseSource === "local" ? " (this checkout's own; nothing is pushed)" : ""}`,
+    ...(result.remoteOnly.length === 0
+      ? []
+      : [
+          `  Only on the remote, not moved: ${result.remoteOnly.length} file(s), such as ${result.remoteOnly[0]}`,
+        ]),
     `  Items: ${plan.items.length}${[...counts]
       .sort()
       .map(([kind, count]) => ` · ${kind} ${count}`)

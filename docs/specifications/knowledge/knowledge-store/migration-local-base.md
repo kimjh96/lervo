@@ -9,7 +9,7 @@ This page defines how [the knowledge store migration](migration.md) runs when th
 
 Planning fetches the base branch from the remote, then reads the local branch of that name when it holds commits the remote's copy lacks. It reads the local branch even when the remote also holds commits the local branch lacks, because the owner works on what was never pushed. If the fetch fails, planning still proceeds as long as the local branch exists. Otherwise the plan reads the remote's copy, as before.
 
-A plan read from the local branch records `baseSource: local`. A plan read from the remote has no such field, so its plan ID does not change.
+A plan read from the local branch records `baseSource: local`. A plan read from the remote has no such field, so its plan ID does not change. A local plan also lists the knowledge files only the remote's copy holds, which it does not move. In axli those were retired rules; anywhere else, the owner should look at them before applying.
 
 ## Apply without a push
 
@@ -27,6 +27,7 @@ The commit needs two conditions:
 
 - The checkout must hold the plan's base. If it does not, the commit waits.
 - Each moved file must still hold the bytes the store imported. If one changed since the plan, the commit waits and names the file.
+- The checkout must not hold knowledge that the move would take but the plan does not, such as a rule committed after the plan. This commit hands authority to the store, so such a rule would stay in the repository with no reader. The commit waits, names the file, and says to restore the plan and apply again.
 
 In both cases apply fails with `knowledge_store_migration_cleanup_held`. Running apply again finds an earlier cleanup commit by its trailers and changes nothing.
 

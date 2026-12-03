@@ -10,8 +10,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
 import {
-  canonicalJson,
-  rewriteKnowledgeLinks,
+  knowledgeStoreMigrationDecision,
   sha256,
   type KnowledgeStoreMigrationPlan,
 } from "@lervo/repository-knowledge";
@@ -21,11 +20,7 @@ import {
   applyCommittedKnowledgeEffect,
 } from "./knowledge-effect-guard.js";
 import { KNOWLEDGE_EFFECT_TRAILERS, type KnowledgeEffectKind } from "./knowledge-effect-commit.js";
-import {
-  decode,
-  knowledgeCleanupChanges,
-  movedTargets,
-} from "./knowledge-store-migration-cleanup-pull.js";
+import { decode, knowledgeCleanupChanges } from "./knowledge-store-migration-cleanup-pull.js";
 import {
   KnowledgeStoreMigrationError,
   type KnowledgeStoreMigrationContext,
@@ -35,15 +30,8 @@ import {
   treeEntries,
   type KnowledgeCleanupChanges,
 } from "./knowledge-store-migration-git.js";
-import {
-  checkoutDigest,
-  documentProposalEventId,
-  documentProposalItemId,
-  encodeDocumentProposal,
-  type DocumentProposal,
-} from "./knowledge-store-document-proposal.js";
-import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
-import { readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
+import { proposeLinkRewrites } from "./knowledge-store-migration-link-proposals.js";
+import { INVENTORY_ROOTS } from "./knowledge-store-migration-planning.js";
 
 const execute = promisify(execFile);
 
@@ -164,6 +152,13 @@ export async function commitKnowledgeCleanupLocally(
       throw held(
         `${edited.length} moved file(s) changed since plan ${plan.planId}, such as ${edited[0]}; plan the move again.`,
       );
+    // Authority goes to the store with this commit, so knowledge the store never got would stay in
+    // the repository with no reader: a rule committed after the plan would silently stop applying.
+    const unplanned = await unplannedSincePlan(root, plan, at);
+    if (unplanned.length > 0)
+      throw held(
+        `${unplanned.length} knowledge file(s) came after plan ${plan.planId}, such as ${unplanned[0]}, and the store does not hold them; nothing was committed. Restore the plan with \`lervo knowledge store restore --plan ${plan.planId}\` and apply again, so a new plan moves them.`,
+      );
   }
   const commit =
     done ??
@@ -176,6 +171,37 @@ export async function commitKnowledgeCleanupLocally(
       crossCheck: "the store imported each removed file's exact bytes under the plan",
     }));
   return { commit, linkProposals: await proposeLinkRewrites(context, plan) };
+}
+
+/** Files the move would take that `revision` added or changed after the plan's base. */
+async function unplannedSincePlan(
+  root: string,
+  plan: KnowledgeStoreMigrationPlan,
+  revision: string,
+): Promise<string[]> {
+  const output = await git(root, [
+    "diff",
+    "--name-only",
+    "-z",
+    "--no-renames",
+    "--diff-filter=AM",
+    plan.baseRevision,
+    revision,
+    "--",
+    ...INVENTORY_ROOTS,
+  ]);
+  if (output === null)
+    throw held(`Git could not compare ${revision.slice(0, 12)} with the plan's base.`);
+  const planned = new Set(plan.items.flatMap((item) => [item.path, ...item.companions]));
+  return output
+    .split("\0")
+    .filter(
+      (path) =>
+        path !== "" &&
+        !planned.has(path) &&
+        knowledgeStoreMigrationDecision(path)?.decision === "moves",
+    )
+    .sort();
 }
 
 /** Moved files whose bytes at `revision` are not the ones the store imported. */
@@ -201,85 +227,6 @@ async function editedSincePlan(
     })
     .map((item) => item.path)
     .sort();
-}
-
-/**
- * One proposal per user-owned document whose links name a moved file, with those links rewritten
- * as `lervo:<kind>/<item-id>`. The owner applies or declines it with `lervo knowledge proposal`;
- * a document already proposed so is left as it is.
- */
-async function proposeLinkRewrites(
-  context: KnowledgeStoreMigrationContext,
-  plan: KnowledgeStoreMigrationPlan,
-): Promise<string[]> {
-  const root = context.repositoryRoot;
-  const documents = [...new Set(plan.inboundLinks.map((link) => link.document))].sort();
-  if (documents.length === 0) return [];
-  const at = await head(root);
-  const entries = await treeEntries(root, at, documents);
-  const blobs = await readBlobs(
-    root,
-    entries.map((entry) => entry.blob),
-  );
-  const targets = movedTargets(plan);
-  const { storage } = context;
-  const stored = readKnowledgeStore(storage);
-  const changes: { itemId: string; kind: "document_proposal"; contentHash: string }[] = [];
-  const contents = new Map<string, Uint8Array>();
-  const events: { type: "knowledge.proposal.recorded"; payload: Record<string, unknown> }[] = [];
-  const proposed: string[] = [];
-  for (const entry of entries) {
-    const before = blobs.get(entry.blob);
-    if (before === undefined || targets.has(entry.path)) continue;
-    const after = Buffer.from(rewriteKnowledgeLinks(entry.path, decode(before), targets));
-    if (after.equals(before)) continue;
-    proposed.push(entry.path);
-    const baseHash = sha256(before);
-    const itemId = documentProposalItemId(entry.path, baseHash);
-    const proposal: DocumentProposal = {
-      schemaVersion: 1,
-      path: entry.path,
-      baseHash,
-      contentHash: sha256(after),
-      checkoutDigest: checkoutDigest(root),
-      kinds: ["canonicalization"],
-    };
-    const encoded = encodeDocumentProposal(proposal);
-    if (stored.items.get(itemId)?.contentHash === sha256(encoded)) continue;
-    await storage.artifacts.put(before);
-    await storage.artifacts.put(after);
-    contents.set(sha256(encoded), encoded);
-    changes.push({ itemId, kind: "document_proposal", contentHash: sha256(encoded) });
-    events.push({
-      type: "knowledge.proposal.recorded",
-      payload: {
-        projectId: storage.manifest.projectId,
-        proposalId: documentProposalEventId(itemId),
-        documentPathDigest: sha256(entry.path),
-        kind: "canonicalization",
-        state: "stored",
-      },
-    });
-  }
-  if (changes.length === 0) return proposed;
-  const decision = await writeKnowledge(storage, {
-    request: {
-      requestId: `kwr_${sha256(canonicalJson({ plan: plan.planId, changes })).slice(7, 31)}`,
-      origin: "lervo",
-      baseVersion: stored.version,
-      afterRequestIds: [],
-      changes,
-    },
-    contents,
-    writer: "local",
-    now: context.now?.() ?? new Date(),
-    withVersion: () => events,
-  });
-  if (decision.outcome === "rejected")
-    throw held(
-      `The proposals for links to moved files were not stored (${decision.failureCode}); run it again.`,
-    );
-  return proposed;
 }
 
 /**
@@ -339,38 +286,4 @@ export async function restoreKnowledgeCleanupLocally(input: {
     reason: `plan ${input.plan.planId} returns this repository's knowledge from the Lervo store`,
     crossCheck: `reverts Lervo's own cleanup commit ${cleanup.slice(0, 12)} byte for byte`,
   });
-}
-
-/** The owner's documents whose link proposals from an applied local plan still wait. */
-export interface WaitingLinkProposals {
-  planId: string;
-  documents: string[];
-  /** When the oldest of them was stored. */
-  since: string;
-}
-
-/**
- * Of the proposals `inspectDocumentProposals` read, those the applied local plan stored for links
- * to moved files that are still pending, as one entry for the owner's list; null when none wait.
- */
-export async function waitingLinkProposals(
-  storage: KnowledgeStoreMigrationContext["storage"],
-  proposals: readonly { path: string; pending: boolean; storedAt: string }[],
-): Promise<WaitingLinkProposals | null> {
-  const ledger = readKnowledgeStore(storage);
-  const planId = ledger.appliedPlans.get(storage.manifest.projectId);
-  const record = planId === undefined ? undefined : ledger.migrations.get(planId);
-  if (record === undefined) return null;
-  const plan = await readKnowledgeStoreMigrationPlan(storage, record);
-  if (plan.baseSource !== "local") return null;
-  const linked = new Set(plan.inboundLinks.map((link) => link.document));
-  const waiting = proposals
-    .filter((proposal) => proposal.pending && linked.has(proposal.path))
-    .sort((left, right) => left.storedAt.localeCompare(right.storedAt));
-  if (waiting.length === 0) return null;
-  return {
-    planId: plan.planId,
-    documents: [...new Set(waiting.map((proposal) => proposal.path))].sort(),
-    since: waiting[0]!.storedAt,
-  };
 }
