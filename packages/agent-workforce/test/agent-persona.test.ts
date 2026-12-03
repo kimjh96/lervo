@@ -37,7 +37,9 @@ describe("an agent's persona (pli_39b90759)", () => {
       agentId: agent.agentId,
       expectedRevision: agent.revision,
       persona: PERSONA,
-      recordEvent: (event) => events.push(event as never),
+      recordEvent: (event) => {
+        events.push(event as never);
+      },
     });
     expect(set.persona).toBe(PERSONA);
     expect((await listAgents(root)).find((item) => item.agentId === agent.agentId)?.persona).toBe(
