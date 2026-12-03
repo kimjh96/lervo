@@ -85,6 +85,8 @@ Lervo never refuses the end of a turn because work is left. The overlap check al
 
 **Late messages.** A call shows the record as it is now, above the text.
 
+**Work that changes during a turn.** A turn is never cut off for it. When somebody else drops, puts aside, closes, hands on, or stops the record a turn is for, the agent's next tool call names it, once, beside its rules; added later, as a dropped worker went on to the end of its turn. What leaves the record with the agent, such as an answer, comes as a call after the turn. Nobody is called for the line.
+
 ### Why talk cannot loop
 
 1. Text calls nobody. Agreeing, thanking, and "nothing to do" end there.
