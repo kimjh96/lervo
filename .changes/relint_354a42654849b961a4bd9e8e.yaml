@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_354a42654849b961a4bd9e8e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo agent memory with no action, or an unknown one, names every memory action and its usage, not record's alone."
