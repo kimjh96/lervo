@@ -9,6 +9,7 @@ import {
   type WorkParty,
   type WorkRecord,
   type WorkWait,
+  MAXIMUM_WAIT_MINUTES,
 } from "@lervo/repository-knowledge";
 
 const MARK = "[Lervo room]";
@@ -50,7 +51,7 @@ function result(
   return reviews.length === 0 ? line : `${line}; ${reviews.join("; ")}`;
 }
 
-/** How the worker's wait on its pull request ended, when that is what calls now (pli_7a000996). */
+/** How the wait for the worker's background work ended, when that is what calls now (pli_cd30d7e1). */
 function waitEnded(ledger: WorkLedger, record: WorkRecord): WorkWait | null {
   const wait = ledger.waits.get(record.itemId);
   return wait !== undefined && wait.endedAt === record.revision ? wait : null;
@@ -68,12 +69,13 @@ function why(
   if (record.question)
     return `${nameOf(record.worker)} asks you. Answer with \`lervo work return\`.`;
   const wait = waitEnded(ledger, record);
-  const checks = wait === null ? "" : `PR #${wait.pullRequest} checks`;
+  const minutes = `${MAXIMUM_WAIT_MINUTES} minutes`;
   if (record.worker.kind === "agent" && nameOf(record.with) !== nameOf(record.worker))
-    return `${nameOf(record.worker)} stopped without a result${wait?.ended === "timeout" ? ` after its wait for ${checks} ran out` : ""}. Send it back with what is missing, hand it to another agent, or drop it.`;
-  if (wait?.ended === "watch") return `Your watch on ${checks} ended. Read the checks and go on.`;
+    return `${nameOf(record.worker)} stopped without a result${wait?.ended === "timeout" ? `, after what its turn left running went past ${minutes}` : ""}. Send it back with what is missing, hand it to another agent, or drop it.`;
+  if (wait?.ended === "watch")
+    return "What your last turn left running has ended. Read what it says, and go on.";
   if (wait?.ended === "timeout")
-    return `Your wait for ${checks} ran out without a result. Go on, ask, or hand it over.`;
+    return `What your last turn left running did not end within ${minutes}. Go on, ask, or hand it over.`;
   if (record.again) return "Your last turn ended without a result. Go on, ask, or hand it over.";
   if (shown.length > 0)
     return "What you waited for has a result. Send back what is not right; what you leave is accepted when this turn ends.";

@@ -13,7 +13,6 @@ lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --pr
 lervo work ask [<item-id>] [--to <agent-id|owner>]
 lervo work return <item-id> [--commit <sha> [--branch <name>]]
 lervo work drop <item-id> [--aside]
-lervo work wait [<item-id>] --pr <number> [--minutes <1-60>]
 ```
 
 Each also takes `--root <path>` and `--json`.
@@ -25,7 +24,6 @@ Each also takes `--root <path>` and `--json`.
 - **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own. New work goes under `--parent`, or under the caller's record that `--reviews` or `--after` names; otherwise it is a record of its own ([where new work goes](../work-records.md)). The turn's record never decides it.
 - **`ask`** without `--to` asks the next one above the caller.
 - **`return`** answers a question, sends a result back, or takes up what waited for the owner.
-- **`wait`** says the worker waits on its own pull request's checks, so the turn may end while a background watch runs and the record is not sent up ([waits](waits.md)). Without `<item-id>` it means the turn's record.
 
 ## Commits
 

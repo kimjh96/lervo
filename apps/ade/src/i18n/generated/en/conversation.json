@@ -3438,12 +3438,6 @@
       "value": "Gave work back"
     }
   ],
-  "lervo.command.work.wait": [
-    {
-      "type": 0,
-      "value": "Waited for its pull request's checks"
-    }
-  ],
   "lervo.command.workspace.cleanup": [
     {
       "type": 0,

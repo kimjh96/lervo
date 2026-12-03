@@ -20,8 +20,8 @@ export interface OwnWork {
   readonly forOwner: readonly WorkRecord[];
   /** Work it gave to others, who have the move. */
   readonly given: readonly WorkRecord[];
-  /** By record: the pull request whose checks it waits on (pli_7a000996). Numbers only. */
-  readonly checks: Readonly<Record<string, number>>;
+  /** The records whose last turn waits for what it left running (pli_cd30d7e1). IDs only. */
+  readonly background: readonly string[];
 }
 
 function waits(ledger: WorkLedger, record: WorkRecord): boolean {
@@ -48,13 +48,11 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent): OwnWork {
       sameParty(record.worker, agent) &&
       !sameParty(record.with, agent),
   );
-  const checks: Record<string, number> = {};
-  for (const { itemId } of mine) {
-    const wait = heldWait(ledger, itemId);
-    if (wait !== null) checks[itemId] = wait.pullRequest;
-  }
+  const background = mine.flatMap(({ itemId }) =>
+    heldWait(ledger, itemId) === null ? [] : [itemId],
+  );
   return {
-    checks,
+    background,
     move: oldest(move),
     waits: oldest([...mine.filter((record) => !move.includes(record)), ...withOther]),
     forOwner: oldest(waitingForOwner),
@@ -81,10 +79,9 @@ export function moveHint(record: WorkRecord): string {
 export function waitHint(
   record: WorkRecord,
   agent: WorkAgent,
-  own: Pick<OwnWork, "checks">,
+  own: Pick<OwnWork, "background">,
 ): string {
-  const pullRequest = own.checks[record.itemId];
-  if (pullRequest !== undefined) return `waiting for PR #${pullRequest} checks`;
+  if (own.background.includes(record.itemId)) return "waits for what your last turn left running";
   if (record.with.kind === "agent" && !sameParty(record.with, agent))
     return `with ${record.with.agentId}`;
   return record.result === null ? "waits for work under it" : "its result is under review";
