@@ -33,7 +33,7 @@ export interface StoreInstructionPlanning {
    */
   inactiveRuleIds: ReadonlySet<string>;
   /** The rules in force, active or dormant, by their former paths: what capture compares with. */
-  rules: ReadonlyArray<{ path: string; content: string }>;
+  rules: ReadonlyArray<{ path: string; content: string; version: number }>;
 }
 
 /** The rule's state, or `unreadable` for a stored profile that cannot be read. */
@@ -97,6 +97,8 @@ export async function storeInstructionPlanning(
     rules: [...replaceable].map(([ruleId, content]) => ({
       path: `docs/instructions/generated/${ruleId}.md`,
       content,
+      // The version its text became current in, so the catalog quotes the newest rules first.
+      version: ledger.history.get(ruleId)?.at(-1)?.version ?? 0,
     })),
   };
 }

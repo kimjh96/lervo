@@ -1,4 +1,5 @@
 import {
+  catalogRuleTexts,
   canonicalJson,
   createDurableInstructionCandidate,
   createDurableInstructionPlan,
@@ -158,6 +159,7 @@ async function materializeInstruction(input: {
     // A rule it leaves in force beside it must not be contradicted either.
     laterPaths: await rulePathsSaidAfter(root, saidAt),
     catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
+    ruleTexts: catalogRuleTexts(catalog),
     sourceRevision: catalog.sourceSnapshotId,
   });
   if (check.status === "deferred") return { deferred: check.reason };
