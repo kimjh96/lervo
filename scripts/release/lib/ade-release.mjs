@@ -5,6 +5,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { loadReleaseIntents, ReleaseIntentError } from "./release-intent.mjs";
+import { renderChangeList } from "./release-notes.mjs";
 import { nextCliVersion as nextVersion } from "./release-preparation.mjs";
 
 export const adeReleaseNotesPath = ".changes/ade/current-release.md";
@@ -72,12 +73,6 @@ export function adeVersionMismatches(versions) {
 
 /** The ADE's release notes: the version, the Lervo CLI it needs, and each change. */
 export function renderAdeReleaseNotes(version, minimumCli, intents) {
-  const summaries = intents
-    .toSorted(
-      (left, right) =>
-        left.summary.localeCompare(right.summary) || left.intentId.localeCompare(right.intentId),
-    )
-    .map((intent) => `- ${intent.summary}`);
   return [
     `<!-- lervo-release package="@lervo/ade" version="${version}" schema="1" -->`,
     "",
@@ -85,7 +80,7 @@ export function renderAdeReleaseNotes(version, minimumCli, intents) {
     "",
     "## What's changed",
     "",
-    ...summaries,
+    ...renderChangeList(intents),
     "",
   ].join("\n");
 }
