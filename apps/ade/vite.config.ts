@@ -21,5 +21,14 @@ export default defineConfig({
   build: {
     target: "safari16",
     outDir: "dist",
+    rolldownOptions: {
+      output: {
+        // Every module the start screen loads goes into one chunk. Left to itself, Rolldown puts
+        // the modules a lazily loaded view shares with the start screen into chunks of their own,
+        // which the page then preloads one by one and gzip compresses apart (ADE performance,
+        // "Size").
+        codeSplitting: { groups: [{ name: "start", tags: ["$initial"] }] },
+      },
+    },
   },
 });

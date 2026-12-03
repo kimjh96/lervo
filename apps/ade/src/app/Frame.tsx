@@ -8,6 +8,7 @@ import {
   AgentProfile,
   listSettled,
   AgentSheets,
+  preloadAgentProfile,
   preloadAgentSheets,
   WorkingMarks,
   managesAgents,
@@ -143,6 +144,7 @@ export function Frame() {
     const timer = setTimeout(() => {
       preloadConversation();
       preloadWorkspaceHeader();
+      preloadAgentProfile();
       preloadAgentSheets();
       preloadProjectSheet();
     }, 0);
