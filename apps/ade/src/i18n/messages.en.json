@@ -863,6 +863,18 @@
     "defaultMessage": "Inspected an agent",
     "description": "What Lervo did when the agent ran `lervo agent inspect`, as a quiet line in the conversation."
   },
+  "lervo.command.agent.instructions.add": {
+    "defaultMessage": "Gave an agent an instruction from the owner",
+    "description": "What Lervo did when the agent ran `lervo agent instructions add`, as a quiet line in the conversation."
+  },
+  "lervo.command.agent.instructions.list": {
+    "defaultMessage": "Listed an agent's instructions from the owner",
+    "description": "What Lervo did when the agent ran `lervo agent instructions list`, as a quiet line in the conversation."
+  },
+  "lervo.command.agent.instructions.retire": {
+    "defaultMessage": "Retired an agent's instruction from the owner",
+    "description": "What Lervo did when the agent ran `lervo agent instructions retire`, as a quiet line in the conversation."
+  },
   "lervo.command.agent.list": {
     "defaultMessage": "Listed the agents",
     "description": "What Lervo did when the agent ran `lervo agent list`, as a quiet line in the conversation."
