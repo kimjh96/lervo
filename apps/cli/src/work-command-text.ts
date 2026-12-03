@@ -37,6 +37,8 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_verdict_needed: "A review ends with its verdict: add --approve or --problem.",
   work_take_has_no_verdict:
     "You hold this result: `lervo work done <item-id>` alone takes it. Send it back with `lervo work return <item-id>`.",
+  work_waits_spent:
+    "This work has waited as often as one record may. Go on with it, ask, or hand it over.",
 };
 
 export function refusalText(code: WorkRefusalCode, involves: readonly string[]): string {
@@ -55,7 +57,7 @@ export function workLine(record: WorkRecord, what: string): string {
 export function ownWorkText(own: OwnWork, agent: WorkAgent): string {
   const parts = [
     ["Your move:", own.move.map((record) => workLine(record, moveHint(record)))],
-    ["Waiting:", own.waits.map((record) => workLine(record, waitHint(record, agent)))],
+    ["Waiting:", own.waits.map((record) => workLine(record, waitHint(record, agent, own)))],
     ["Waiting for the owner:", own.forOwner.map((record) => workLine(record, ownerHint(record)))],
     ["Given to others:", own.given.map((record) => workLine(record, `with ${who(record.with)}`))],
   ] as const;

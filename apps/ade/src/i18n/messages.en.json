@@ -1559,6 +1559,10 @@
     "defaultMessage": "Gave work back",
     "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
   },
+  "lervo.command.work.wait": {
+    "defaultMessage": "Waited for its pull request's checks",
+    "description": "What Lervo did when the agent ran `lervo work wait`, as a quiet line in the conversation."
+  },
   "lervo.command.workspace.cleanup": {
     "defaultMessage": "Cleaned up workspaces",
     "description": "What Lervo did when the agent ran `lervo workspace cleanup`, as a quiet line in the conversation."

@@ -129,8 +129,52 @@ export interface WorkHold {
   readonly unordered?: true;
 }
 
+/** Why a wait on a worker's own pull request ended, as its event says. */
+export type WorkWaitEnd = "watch" | "timeout" | "turn";
+
+const isWaitEnd = (ended: string | null): boolean =>
+  ended === "watch" || ended === "timeout" || ended === "turn";
+
+/**
+ * pli_7a000996: the worker waits on its own pull request's checks. While it holds, the end of the
+ * turn that declared it is not judged by rule 2. Numbers and IDs only.
+ */
+export interface WorkWait {
+  readonly agent: WorkAgent;
+  readonly pullRequest: number;
+  readonly since: string;
+  /** The deadline, never more than the longest wait after `since`. */
+  readonly until: string;
+  /** The record's revision when the wait began. */
+  readonly revision: number;
+  /**
+   * Null while it holds. Besides its event's reasons, `left`: the record left the worker; `called`:
+   * a later call on the record reached the worker. Neither is written; the fold reads them.
+   */
+  readonly ended: WorkWaitEnd | "left" | "called" | null;
+  /** The revision its end's own change left, so that call can say why it came; else null. */
+  readonly endedAt: number | null;
+  /** How many waits the record has had, this one included. */
+  readonly count: number;
+}
+
 export type WorkLedgerEvent =
   | { readonly type: "plan.work.changed"; readonly payload: WorkChange }
+  | {
+      /** A wait began, with `ended` null, or ended for its reason. */
+      readonly type: "plan.work.waiting";
+      readonly payload: {
+        readonly itemId: string;
+        readonly agentId: string;
+        readonly workspaceId: string;
+        readonly pullRequest: number;
+        readonly since: string;
+        readonly until: string;
+        readonly ended: WorkWaitEnd | null;
+        /** At the start, the record's revision; at the end, the one its change left, or null. */
+        readonly revision: number | null;
+      };
+    }
   | {
       readonly type: "plan.work.called";
       readonly payload: {
@@ -215,6 +259,8 @@ export interface WorkLedger {
    * {@link MAXIMUM_REACHED}. A turn's names are backed by these only (pli_98605844).
    */
   readonly reached: ReadonlyMap<string, readonly WorkReach[]>;
+  /** By record: its last wait, held or ended (work-record-waits.ts). */
+  readonly waits: ReadonlyMap<string, WorkWait>;
 }
 
 /** A change that called an agent: the agent, the record, and when it was written. IDs only. */
@@ -240,6 +286,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   messages: new Map(),
   unbacked: new Map(),
   reached: new Map(),
+  waits: new Map(),
 });
 
 export function partyKey(party: WorkParty): string {
@@ -274,6 +321,7 @@ export function foldWorkLedger(
   const messages = new Map(base.messages);
   const unbacked = new Map(base.unbacked);
   const reached = new Map(base.reached);
+  const waits = new Map(base.waits);
   for (const event of events) {
     // What a turn's names went with; a surface reads it, and no record changes.
     if (event.type === "plan.work.backed") continue;
@@ -284,6 +332,20 @@ export function foldWorkLedger(
       else unbacked.set(key, named);
       // It ends the sender's turn: what that turn reached backs no later one.
       reached.delete(key);
+      continue;
+    }
+    if (event.type === "plan.work.waiting") {
+      const { itemId, agentId, workspaceId, pullRequest, since, until, ended } = event.payload;
+      const before = waits.get(itemId);
+      const revision = event.payload.revision ?? 0;
+      if (ended === null) {
+        const agent: WorkAgent = { kind: "agent", agentId, workspaceId };
+        const count = (before?.count ?? 0) + 1;
+        const wait = { agent, pullRequest, since, until, revision, ended, endedAt: null, count };
+        waits.set(itemId, wait);
+      } else if (before?.since === since && !isWaitEnd(before.ended))
+        // A written end replaces one the fold inferred from its own change, as a climb that ran out.
+        waits.set(itemId, { ...before, ended, endedAt: event.payload.revision });
       continue;
     }
     if (event.type === "plan.work.held") {
@@ -299,6 +361,10 @@ export function foldWorkLedger(
     if (event.type === "plan.work.called") {
       const { itemId, revision, providerSessionDigest } = event.payload;
       if (revision > (called.get(itemId) ?? 0)) called.set(itemId, revision);
+      // A later call starts a turn of its own for the record: the wait was for the one before.
+      const wait = waits.get(itemId);
+      if (wait?.ended === null && revision > wait.revision)
+        waits.set(itemId, { ...wait, ended: "called", endedAt: null });
       if (providerSessionDigest) {
         sessions.delete(providerSessionDigest);
         sessions.set(providerSessionDigest, { itemId, revision });
@@ -326,6 +392,9 @@ export function foldWorkLedger(
       continue;
     if (current !== undefined && current.state !== "open") continue;
     records.set(record.itemId, record);
+    const wait = waits.get(record.itemId);
+    if (wait?.ended === null && !withWorker(record, wait.agent))
+      waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
     causedBy.set(record.itemId, event.payload.by);
     const at = event.payload.occurredAt ?? record.createdAt;
     changedAt.set(record.itemId, at);
@@ -364,7 +433,18 @@ export function foldWorkLedger(
     messages,
     unbacked,
     reached,
+    waits,
   };
+}
+
+/** The open record is its worker's move, with no result: a wait of that worker can hold on it. */
+export function withWorker(record: WorkRecord, agent: WorkAgent): boolean {
+  return (
+    record.state === "open" &&
+    record.result === null &&
+    sameParty(record.with, agent) &&
+    sameParty(record.worker, agent)
+  );
 }
 
 /**

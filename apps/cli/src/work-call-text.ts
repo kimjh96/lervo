@@ -8,6 +8,7 @@ import {
   type WorkLedger,
   type WorkParty,
   type WorkRecord,
+  type WorkWait,
 } from "@lervo/repository-knowledge";
 
 const MARK = "[Lervo room]";
@@ -49,14 +50,30 @@ function result(
   return reviews.length === 0 ? line : `${line}; ${reviews.join("; ")}`;
 }
 
+/** How the worker's wait on its pull request ended, when that is what calls now (pli_7a000996). */
+function waitEnded(ledger: WorkLedger, record: WorkRecord): WorkWait | null {
+  const wait = ledger.waits.get(record.itemId);
+  return wait !== undefined && wait.endedAt === record.revision ? wait : null;
+}
+
 /** Why the record calls now, in one line for the agent that reads it. */
-function why(record: WorkRecord, shown: readonly WorkRecord[], nameOf: NameOf): string {
+function why(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  shown: readonly WorkRecord[],
+  nameOf: NameOf,
+): string {
   if (record.result !== null)
     return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return`.";
   if (record.question)
     return `${nameOf(record.worker)} asks you. Answer with \`lervo work return\`.`;
+  const wait = waitEnded(ledger, record);
+  const checks = wait === null ? "" : `PR #${wait.pullRequest} checks`;
   if (record.worker.kind === "agent" && nameOf(record.with) !== nameOf(record.worker))
-    return `${nameOf(record.worker)} stopped without a result. Send it back with what is missing, hand it to another agent, or drop it.`;
+    return `${nameOf(record.worker)} stopped without a result${wait?.ended === "timeout" ? ` after its wait for ${checks} ran out` : ""}. Send it back with what is missing, hand it to another agent, or drop it.`;
+  if (wait?.ended === "watch") return `Your watch on ${checks} ended. Read the checks and go on.`;
+  if (wait?.ended === "timeout")
+    return `Your wait for ${checks} ran out without a result. Go on, ask, or hand it over.`;
   if (record.again) return "Your last turn ended without a result. Go on, ask, or hand it over.";
   if (shown.length > 0)
     return "What you waited for has a result. Send back what is not right; what you leave is accepted when this turn ends.";
@@ -89,7 +106,7 @@ export function workCallText(input: {
     [
       `${MARK} Work ${record.itemId}: "${record.title}"`,
       `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,
-      why(record, shown, nameOf),
+      why(ledger, record, shown, nameOf),
     ].join("\n"),
   ];
   if (shown.length > 0)

@@ -19,9 +19,11 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
+import { endWatchedWaits } from "./work-room-waits.js";
 import {
   callOf,
   lastWorked,
+  nextRecordTime,
   readable,
   WorkDeliveries,
   type WorkRoomPorts,
@@ -246,6 +248,10 @@ export class WorkRoom {
     sessionId: string,
   ): Promise<RoomDelivery[]> {
     const ended = this.waitingEnds.get(sessionId);
+    const root = context.repositoryRoot;
+    // A later turn already runs, and its own end is judged, so the watch's end calls nobody.
+    if (this.ports.runs(sessionId) && root !== undefined)
+      await endWatchedWaits(this.ports, root, partyOf(context));
     if (ended === undefined || this.ports.runs(sessionId)) return [];
     await this.judge(context, sessionId, ended, "held");
     return this.dueNow();
@@ -373,16 +379,9 @@ export class WorkRoom {
     });
   }
 
-  /** The earliest reset time of a usage limit that holds an agent and is still to come. */
+  /** The next time records move by themselves ({@link nextRecordTime}). */
   nextReset(): Promise<string | null> {
-    return this.inOrder(async () => {
-      const resets: string[] = [];
-      for await (const [, { holds }] of readable(this.ports))
-        for (const { reason, until } of holds.values())
-          if (reason === "limited" && until !== null && until > this.ports.now())
-            resets.push(until);
-      return resets.toSorted()[0] ?? null;
-    });
+    return this.inOrder(() => nextRecordTime(this.ports));
   }
 
   /** Every call that may go out now, one for each agent's conversation. */

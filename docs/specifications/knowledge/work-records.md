@@ -1,9 +1,9 @@
 # Work records: events, removals, the move of old records, and tests
 
 Status: `planned`
-As of: 2026-12-03
+As of: 2026-12-04
 
-The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md). The commands are in [work commands](work-records/commands.md), how conversations close in [closing](work-records/closing.md), and which names a turn backs in [names](work-records/names.md).
+The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md). The commands are in [work commands](work-records/commands.md), how conversations close in [closing](work-records/closing.md), which names a turn backs in [names](work-records/names.md), and how a worker waits on its own pull request's checks without being sent up in [waits](work-records/waits.md).
 
 ## Events
 
@@ -18,6 +18,7 @@ All at the next event schema version.
 | `plan.work.adopted`     | What was read and written, by kind, and digests of the old sources                                                                                          | Nobody can tell whether the old records have moved      |
 | `plan.work.unbacked`    | `agentId`, `workspaceId` (the sender), `named` (agent IDs), `itemId` and `providerSessionDigest` (the turn, or null), `occurredAt`                          | The sender never learns that its `@Name` called nobody  |
 | `plan.work.backed`      | `agentId`, `workspaceId` (the sender), `backed` (1 to 16 of `agentId` and `itemId`), `itemId` and `providerSessionDigest` (the turn, or null), `occurredAt` | No surface can show which hand-over a `@Name` goes with |
+| `plan.work.waiting`     | `itemId`, `agentId`, `workspaceId` (the worker), `pullRequest`, `since`, `until`, `ended` (null, `watch`, `timeout`, or `turn`), `revision`, `occurredAt`   | A watched wait on a pull request is sent up by rule 2   |
 
 **Names in a turn's last words.** A `@Name` of a team agent is backed only when a work change the sender made in that turn reached that agent: a record assigned, asked of, returned, or handed to it, or a result given to it. A record that only links the two, such as the requester above the sender's work, backs nothing. The backed names go into `plan.work.backed` with their records, and the ADE shows them as hand-overs (rule_5a63f674). The rest go into `plan.work.unbacked`, and the sender's next turn says "`@Name` called nobody". A turn that ends while its command or subagent still runs has its names judged as its words go out, not when it is judged. The rule, the ledger state it reads, and its tests are in [names](work-records/names.md).
 
@@ -170,7 +171,7 @@ Turns the owner started are not among the 860. Of the owner's 44 in this project
 3. **Random commands.** 10,000 sequences, two processes writing, one killed at every write: `with` is always one side, no circle, nothing goes upward, every open record reaches an agent or the owner, and one conversation works on each.
 4. **Restart and lost notices** in every state: each call is delivered once. A turn cut off while the records could not be read is ended once they can be, before any call of that repository goes out.
 5. **No GitHub.** Every test runs with a `gh` that fails the test when started, network sockets refused, and no remote. A second test reads the imports: no module of this flow or of memory reaches the forge.
-6. **No polling.** No timer while nothing changes (ADR-0602), except the one reset time of a usage limit.
+6. **No polling.** No timer while nothing changes (ADR-0602), except the reset time of a usage limit and the deadline of a [wait](work-records/waits.md).
 7. **Moving** a copy of this Mac's stores, with a write and an owner message during each step, and a kill after each: number and content match, twice is the same, no turn starts. No release is made before this copy has moved without a failure.
 8. **Several things at once.** The owner gives several pieces of work in one message and does not speak again: all are done.
 9. **A short question** uses one turn, and the count of forgotten "done" is reported.

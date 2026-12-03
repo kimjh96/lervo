@@ -331,6 +331,7 @@ export * from "./work-record-names.js";
 export * from "./work-record-shown.js";
 export * from "./work-record-owner.js";
 export * from "./work-record-turns.js";
+export * from "./work-record-waits.js";
 export * from "./plan-item-capture-contract.js";
 export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";
