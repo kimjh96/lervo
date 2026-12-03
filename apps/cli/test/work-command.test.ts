@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -25,7 +26,7 @@ import {
   readWorkLedger,
   recordWorkCalled,
 } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { runPlanCommand } from "../src/plan-command.js";
@@ -849,5 +850,54 @@ describe("lervo work (ADR-0700)", () => {
     const said = session.stderr.join("");
     expect(said).toContain("--title is one line of 1 to 240 characters.");
     expect(said).toContain("lervo work list [--root <path>] [--json]");
+  });
+
+  it("keeps stderr empty under --json in a worktree whose main checkout keeps no store (pli_b8a1cd3b)", async () => {
+    const main = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-work-unregistered-")));
+    try {
+      await mkdir(resolve(main, ".lervo"));
+      await writeFile(resolve(main, ".lervo/project.yaml"), "name: app\n");
+      const git = (...args: string[]) =>
+        execute("git", [
+          "-C",
+          main,
+          "-c",
+          "user.name=T",
+          "-c",
+          "user.email=t@lervo.invalid",
+          ...args,
+        ]);
+      await git("init", "-q", "--initial-branch", "main");
+      await git("add", "-A");
+      await git("commit", "-q", "-m", "base");
+      // The warning is said once per worktree and process, so each run gets its own worktree.
+      const run = async (side: string, ...extra: string[]) => {
+        const worktree = `${main}-${side}`;
+        await git("worktree", "add", "-q", "-b", side, worktree);
+        const session = io(worktree);
+        // The process's own stderr counts too: the warning once went there directly.
+        const written = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        let code: number;
+        let direct: string;
+        try {
+          code = await runWorkCommand(["list", ...extra], session.value, {});
+        } finally {
+          direct = written.mock.calls.map(([chunk]) => String(chunk)).join("");
+          written.mockRestore();
+        }
+        await rm(worktree, { recursive: true, force: true });
+        return { code, stdout: session.stdout.join(""), stderr: session.stderr.join("") + direct };
+      };
+      const json = await run("json", "--json");
+      expect(json.code).toBe(1);
+      expect(json.stderr).toBe("");
+      expect(JSON.parse(json.stdout)).toMatchObject({ status: "failed" });
+      // Text callers are still told, through the command's own stderr.
+      const text = await run("text");
+      expect(text.code).toBe(1);
+      expect(text.stderr).toContain("keeps no Lervo store");
+    } finally {
+      await rm(main, { recursive: true, force: true });
+    }
   });
 });

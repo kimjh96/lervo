@@ -305,7 +305,12 @@ export async function runWorkCommand(
     const { values, positionals } = parseWorkArguments(args);
     const [action, item] = positionals;
     checkWorkArguments(action, positionals, values);
-    const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
+    // With --json, stderr stays empty; the warning about a worktree's own store is text only.
+    const roots = await resolveCommandRoots(
+      resolve(io.cwd, values.root ?? "."),
+      undefined,
+      json ? () => undefined : io.stderr,
+    );
     const caller = await callerOfWork(environment, roots);
     const storage = await openProjectStorage(roots.evidenceRoot);
     try {
