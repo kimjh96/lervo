@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5dda94dc843e974afa41fca1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The rule-change notice tells closed agent memory as memory, by its subject and why it stopped, never as an owner rule"

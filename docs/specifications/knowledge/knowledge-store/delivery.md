@@ -92,7 +92,7 @@ An unreadable state reads as a session that received nothing and has no baseline
 
 A session is compared from its acknowledgement, or else its baseline ([Acknowledgement](#acknowledgement)). When that digest differs from the current delivery-set digest, and the session is `next_tool_call`, the next pre-tool hook tells the change once, before the call's own rules:
 
-- Each rule the session received whose text changed, with the text it received and the text now. Each rule it received that no longer applies, with the text it received. A superseded or retired rule counts as no longer applying.
+- Each rule the session received whose text changed, with the text it received and the text now. Each rule it received that no longer applies, with the text it received. A superseded or retired rule counts as no longer applying. Agent memory the session received shares its delivered set but is never an owner rule: an entry that is no longer delivered, because it went to rest or left the store, is told as memory, by its subject and why it stopped, such as the record it was about or the revert that undid it, and asks no acknowledgement.
 - The paths this turn wrote, and the paths the checkout has staged, that fall in a changed rule's earlier or current scope. A rule without paths covers all of them. This is a candidate list, not a finding.
 - For a session the gate holds, how to acknowledge.
 
