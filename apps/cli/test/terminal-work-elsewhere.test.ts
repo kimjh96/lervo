@@ -13,11 +13,12 @@ import {
   ownerWrote,
   type WorkAgent,
 } from "@lervo/repository-knowledge";
-import { moveWork, recordWorkCalled } from "@lervo/repository-knowledge-runtime";
+import { moveWork, readWorkLedger, recordWorkCalled } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
+import { workChangesOf } from "../src/launch-work-changes.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { storeRepository } from "./knowledge-store-fixture.js";
 
@@ -83,10 +84,14 @@ describe("a work change reaches every session of its agent (pli_98646d07)", () =
     );
   });
 
-  async function change(checkout: string, decide: Parameters<typeof moveWork>[1]) {
+  async function change(
+    checkout: string,
+    decide: Parameters<typeof moveWork>[1],
+    now: string = tick(),
+  ) {
     const storage = await openWritable(checkout);
     try {
-      const move = moveWork(storage, decide, { now: tick() });
+      const move = moveWork(storage, decide, { now });
       if (!move.ok) throw new Error(move.code);
     } finally {
       await storage.close();
@@ -124,7 +129,7 @@ describe("a work change reaches every session of its agent (pli_98646d07)", () =
     return out.join("");
   }
 
-  async function launched(sessionId: string, agent: WorkAgent) {
+  async function launched(sessionId: string, agent: WorkAgent, workChanges?: number) {
     await recordHostedLaunch(hostedLaunchRecordsPath(), {
       schemaVersion: 1,
       workspaceId: agent.workspaceId,
@@ -138,6 +143,7 @@ describe("a work change reaches every session of its agent (pli_98646d07)", () =
       mcpConfigDigest: null,
       preparedAt: tick(),
       agentId: agent.agentId,
+      ...(workChanges === undefined ? {} : { workChanges }),
     });
   }
 
@@ -277,5 +283,29 @@ describe("a work change reaches every session of its agent (pli_98646d07)", () =
       `${JUNO_FREEZE} \\"Merge freeze on main until the release is tagged\\" (in ${MAIN}): ${yuna.agentId} dropped it; stop working on it.`,
     );
     expect(await toolCall(checkout, "juno-late")).not.toContain(JUNO_FREEZE);
+  });
+
+  // pli_e0cb9916 (Bora, #1075): a change whose writer read the clock before the launch, stored
+  // after the launch but before the session's first tool call, is told by the launch's count.
+  it("tells a change stamped before the launch and stored after it", async () => {
+    const checkout = await frozen();
+    const count = await workChangesOf(checkout);
+    const storage = await openWritable(checkout);
+    try {
+      expect(count).toBe(readWorkLedger(storage).changes);
+    } finally {
+      await storage.close();
+    }
+    await launched("juno-gap", party(JUNO, JUNO_ROLES), count!);
+    const before = "2026-12-03T17:00:00.000Z";
+    await change(
+      checkout,
+      (ledger) => dropWork(ledger, { itemId: JUNO_FREEZE, by: yuna, aside: false }),
+      before,
+    );
+    expect(await toolCall(checkout, "juno-gap")).toContain(
+      `${JUNO_FREEZE} \\"Merge freeze on main until the release is tagged\\" (in ${MAIN}): ${yuna.agentId} dropped it; stop working on it.`,
+    );
+    expect(await toolCall(checkout, "juno-gap")).not.toContain(JUNO_FREEZE);
   });
 });
