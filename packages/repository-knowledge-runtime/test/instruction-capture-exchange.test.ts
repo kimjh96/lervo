@@ -26,6 +26,11 @@ import {
   type QueuedInstructionCapture,
 } from "../src/instruction-capture-queue.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
+import {
+  MAXIMUM_CAPTURE_TOKENS_PER_DAY,
+  readInstructionCaptureState,
+  writeInstructionCaptureState,
+} from "../src/instruction-capture-state.js";
 import { fixture } from "./fixture.js";
 
 let ledger: WorkLedger = EMPTY_WORK_LEDGER;
@@ -231,6 +236,41 @@ describe("an open record whose owner keeps writing", () => {
         .flatMap((call) => [...(call.earlierOwnerTurnDigests ?? []), call.ownerTurnDigest]);
       expect(read).toEqual(twenty.map(([, ownerTurn]) => digest(ownerTurn)));
       expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    },
+  );
+});
+
+describe("a ready batch the budget holds back", () => {
+  it(
+    "renews every message of the batch, so none expires before it is read",
+    { timeout: 120_000 },
+    async () => {
+      const f = await replay();
+      ledger = recordLedger("done");
+      const now = at("05:00:00");
+      const state = await readInstructionCaptureState(f.root);
+      await writeInstructionCaptureState(
+        f.root,
+        {
+          ...state,
+          budget: {
+            day: now.toISOString().slice(0, 10),
+            hour: now.toISOString().slice(0, 13),
+            assessmentsToday: 0,
+            assessmentsThisHour: 0,
+            tokensToday: MAXIMUM_CAPTURE_TOKENS_PER_DAY,
+          },
+        },
+        now,
+      );
+      await f.cycle(now);
+      expect(await f.calls()).toEqual([]);
+      const reset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+      const queued = await listQueuedInstructionCaptures(f.root);
+      expect(queued).toHaveLength(4);
+      expect(queued.map((capture) => Date.parse(capture.expiresAt))).toEqual(
+        queued.map(() => reset + 24 * 3_600_000),
+      );
     },
   );
 });
