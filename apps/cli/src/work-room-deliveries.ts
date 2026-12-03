@@ -17,6 +17,7 @@ import {
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
+import { endWaitsRunOut } from "./work-room-waits.js";
 
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
@@ -129,10 +130,11 @@ export class WorkDeliveries {
     private readonly waits: (sessionId: string) => boolean,
   ) {}
 
-  /** Every call that may go out now, one for each agent's conversation. */
+  /** Every call that may go out now, one for each agent's conversation, once waits ran out. */
   async due(): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
-    for await (const [root, ledger] of readable(this.ports)) {
+    for await (const [root, read] of readable(this.ports)) {
+      const ledger = await endWaitsRunOut(this.ports, root, read);
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);

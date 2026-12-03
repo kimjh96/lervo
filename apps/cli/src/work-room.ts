@@ -3,6 +3,7 @@
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
 // only what a turn is for, what it was shown, and the last words of each agent.
 import {
+  nextWaitEnd,
   ownerStopped,
   ownerTookBack,
   ownerWrote,
@@ -19,6 +20,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, cutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
+import { endWatchedWaits } from "./work-room-waits.js";
 import {
   callOf,
   lastWorked,
@@ -239,6 +241,10 @@ export class WorkRoom {
     sessionId: string,
   ): Promise<RoomDelivery[]> {
     const ended = this.waitingEnds.get(sessionId);
+    const root = context.repositoryRoot;
+    // A later turn already runs, and its own end is judged, so the watch's end calls nobody.
+    if (this.ports.runs(sessionId) && root !== undefined)
+      await endWatchedWaits(this.ports, root, partyOf(context));
     if (ended === undefined || this.ports.runs(sessionId)) return [];
     await this.judge(context, sessionId, ended, "held");
     return this.dueNow();
@@ -366,15 +372,21 @@ export class WorkRoom {
     });
   }
 
-  /** The earliest reset time of a usage limit that holds an agent and is still to come. */
+  /**
+   * The next time records move by themselves: the earliest reset time of a usage limit that holds an
+   * agent and is still to come, or the deadline of a wait on a pull request's checks.
+   */
   nextReset(): Promise<string | null> {
     return this.inOrder(async () => {
-      const resets: string[] = [];
-      for await (const [, { holds }] of readable(this.ports))
-        for (const { reason, until } of holds.values())
-          if (reason === "limited" && until !== null && until > this.ports.now())
-            resets.push(until);
-      return resets.toSorted()[0] ?? null;
+      const times: string[] = [];
+      for await (const [, ledger] of readable(this.ports)) {
+        for (const { reason, until } of ledger.holds.values())
+          if (reason === "limited" && until !== null && until > this.ports.now()) times.push(until);
+        // One that passed was run out by the last look; a write that failed waits for the next.
+        const wait = nextWaitEnd(ledger);
+        if (wait !== null && wait > this.ports.now()) times.push(wait);
+      }
+      return times.toSorted()[0] ?? null;
     });
   }
 

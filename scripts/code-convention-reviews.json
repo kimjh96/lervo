@@ -220,6 +220,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/repository-knowledge/src/work-record.ts",
+      "contentHash": "sha256:e87e2a15e5b122fb7cb178a502fc57bf8c8d0a2b5e866c4b932ee90bfc47e44b",
+      "responsibility": "Work record ledger model and its fold",
+      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map change together with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits on pull request checks are decided in their own work-record modules, and persistence is in the runtime store.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/repository-knowledge/src/workstream.ts",
       "contentHash": "sha256:806bdcdbe5a54a9abedea6a913d5dd1ee1f143480107de4b89d57e350b87ba84",
       "responsibility": "Revisioned workstream snapshot lifecycle",
@@ -263,7 +270,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:8d50b8e1d8c6a385baf8465a4d609bf2f89b42c1fbd5cb26a07d8a4ffad98509",
+      "contentHash": "sha256:018e5c6b60ae16ada2ebf4cdbe25d00c46c25562aa4cc3e32c821e33799dc0ae",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, agent commitment, and work record ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"

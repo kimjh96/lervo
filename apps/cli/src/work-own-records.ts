@@ -1,6 +1,7 @@
 // The work records of one agent in one conversation, as that agent sees them (ADR-0700). Nobody
 // else's work is shown to it.
 import {
+  heldWait,
   openReviews,
   sameParty,
   waitingFor,
@@ -19,9 +20,12 @@ export interface OwnWork {
   readonly forOwner: readonly WorkRecord[];
   /** Work it gave to others, who have the move. */
   readonly given: readonly WorkRecord[];
+  /** By record: the pull request whose checks it waits on (pli_7a000996). Numbers only. */
+  readonly checks: Readonly<Record<string, number>>;
 }
 
 function waits(ledger: WorkLedger, record: WorkRecord): boolean {
+  if (heldWait(ledger, record.itemId) !== null) return true;
   if (record.urgent) return false;
   return record.result === null
     ? sameParty(record.with, record.worker) && waitingFor(ledger, record).length > 0
@@ -44,7 +48,13 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent): OwnWork {
       sameParty(record.worker, agent) &&
       !sameParty(record.with, agent),
   );
+  const checks: Record<string, number> = {};
+  for (const { itemId } of mine) {
+    const wait = heldWait(ledger, itemId);
+    if (wait !== null) checks[itemId] = wait.pullRequest;
+  }
   return {
+    checks,
     move: oldest(move),
     waits: oldest([...mine.filter((record) => !move.includes(record)), ...withOther]),
     forOwner: oldest(waitingForOwner),
@@ -68,7 +78,13 @@ export function moveHint(record: WorkRecord): string {
 }
 
 /** What a waiting record of this agent waits for. */
-export function waitHint(record: WorkRecord, agent: WorkAgent): string {
+export function waitHint(
+  record: WorkRecord,
+  agent: WorkAgent,
+  own: Pick<OwnWork, "checks">,
+): string {
+  const pullRequest = own.checks[record.itemId];
+  if (pullRequest !== undefined) return `waiting for PR #${pullRequest} checks`;
   if (record.with.kind === "agent" && !sameParty(record.with, agent))
     return `with ${record.with.agentId}`;
   return record.result === null ? "waits for work under it" : "its result is under review";

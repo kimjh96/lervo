@@ -1,4 +1,5 @@
 // What the resident core loads about a session's conversation (Lervo ADE rooms, "Routing").
+import { MAXIMUM_WAIT_MINUTES } from "@lervo/repository-knowledge";
 import {
   defaultRepositoryRegistryPath,
   resolveRegisteredRepository,
@@ -182,7 +183,7 @@ export async function roomBlock(sessionId: string): Promise<string | null> {
     "Keep working until your work is done or you are blocked. Done: `lervo work done`, with `--commit` for a commit, and your last message says what you did. Blocked: `lervo work ask` asks on the same work, and your last message is the question. `lervo work return` answers a question or sends a result back, and a send-back of a fix names the fix's commit with `--commit`; `lervo work list` shows what is yours. The conversation's lead keeps the owner informed and raises what only the owner can decide; anyone speaks to the owner directly when only the owner can answer.",
     context.readOnly === true
       ? "Your session in this conversation reads and answers; it cannot change files. When a request needs changes, say so in your answer and name who should make them. Never ask anyone for write permission here."
-      : "Commit your work in your own worktree, land finished, committed work the way this project's instructions say, and name the commits in your report. Read the other agents' worktrees when you need their work, but write only in yours.",
+      : `Commit your work in your own worktree, land finished, committed work the way this project's instructions say, and name the commits in your report. Read the other agents' worktrees when you need their work, but write only in yours. When you end a turn while a background watch waits on your own pull request's checks, run \`lervo work wait --pr <number>\` first: the work stays yours and is not sent up, and you are called when the watch ends, or after ${MAXIMUM_WAIT_MINUTES} minutes at most.`,
     worktrees.length === 0
       ? null
       : ["Where each agent of this conversation works:", ...worktrees].join("\n"),

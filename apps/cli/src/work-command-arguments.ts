@@ -1,7 +1,7 @@
 // The arguments of `lervo work` (ADR-0700): what each action takes, and the usage it answers with.
 import { parseArgs } from "node:util";
 
-import type { WorkVerdict } from "@lervo/repository-knowledge";
+import { MAXIMUM_WAIT_MINUTES, type WorkVerdict } from "@lervo/repository-knowledge";
 
 export const workUsage = [
   "  lervo work list [--root <path>] [--json]",
@@ -11,6 +11,7 @@ export const workUsage = [
   "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--root <path>] [--json]",
   "  lervo work return <item-id> [--commit <sha> [--branch <name>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
+  `  lervo work wait [<item-id>] --pr <number> [--minutes <1-${MAXIMUM_WAIT_MINUTES}>] [--root <path>] [--json]   (before ending a turn while a background watch runs on your pull request's checks)`,
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
 ].join("\n");
@@ -43,6 +44,8 @@ export function parseWorkArguments(args: string[]) {
       approve: { type: "boolean" },
       problem: { type: "boolean" },
       aside: { type: "boolean" },
+      pr: { type: "string" },
+      minutes: { type: "string" },
       root: { type: "string" },
       json: { type: "boolean" },
     },
@@ -51,7 +54,7 @@ export function parseWorkArguments(args: string[]) {
 export type WorkValues = ReturnType<typeof parseWorkArguments>["values"];
 type Option = Exclude<keyof WorkValues, "root" | "json">;
 
-export type WorkAction = "assign" | "done" | "ask" | "return" | "drop";
+export type WorkAction = "assign" | "done" | "ask" | "return" | "drop" | "wait";
 
 const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   list: [],
@@ -60,6 +63,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   ask: ["to"],
   return: ["commit", "branch"],
   drop: ["aside"],
+  wait: ["pr", "minutes"],
 };
 
 export function checkWorkArguments(
@@ -68,7 +72,9 @@ export function checkWorkArguments(
   values: WorkValues,
 ): void {
   if (action === undefined || !Object.hasOwn(OPTIONS, action))
-    throw new WorkUsageError("Specify a work action: list, assign, done, ask, return, or drop.");
+    throw new WorkUsageError(
+      "Specify a work action: list, assign, done, ask, return, drop, or wait.",
+    );
   if (positionals.length > (action === "list" ? 1 : 2))
     throw new WorkUsageError(`${action} takes ${action === "list" ? "no" : "one"} <item-id>.`);
   if (positionals[1] !== undefined && !ITEM_ID.test(positionals[1]))
@@ -89,4 +95,12 @@ export function verdictOf(values: WorkValues): WorkVerdict | null {
   if (values.approve === true && values.problem === true)
     throw new WorkUsageError("Give one of --approve and --problem.");
   return values.approve === true ? "approve" : values.problem === true ? "problem" : null;
+}
+
+/** A whole number from 1 to `maximum`, as `option` gives it. */
+export function countOf(value: string | undefined, option: string, maximum: number): number {
+  const number = value === undefined || !/^[1-9][0-9]{0,9}$/u.test(value) ? NaN : Number(value);
+  if (!(number <= maximum))
+    throw new WorkUsageError(`${option} is a whole number from 1 to ${maximum}.`);
+  return number;
 }

@@ -8,6 +8,7 @@ import {
   foldWorkLedger,
   OWNER,
   ownersWork,
+  waitForChecks,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
@@ -387,6 +388,46 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     const turns = await host.room.backgroundEnded(context("yuna"), session("yuna"));
     expect(of(turns)).toEqual(["yuna"]);
     expect(host.ledger.records.get(root)).toMatchObject({ again: true });
+  });
+
+  it("keeps a worker's watched wait on its pull request from going up, and wakes it (pli_7a000996)", async () => {
+    const host = new Host();
+    const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    const wait = (now: string) =>
+      host.apply(
+        waitForChecks(host.ledger, {
+          itemId: work,
+          by: agent("juno"),
+          pullRequest: 7,
+          minutes: 30,
+          now,
+        }),
+      );
+    expect(wait(later(1)).ok).toBe(true);
+    // The turn ends while the watch runs, and again when it ends: Juno is woken, nothing goes up.
+    host.background.add(session("juno"));
+    expect(await host.end("juno")).toEqual([]);
+    host.background.clear();
+    const woken = await host.room.backgroundEnded(context("juno"), session("juno"));
+    expect(of(woken)).toEqual(["juno"]);
+    expect(woken[0]!.text).toContain("Your watch on PR #7 checks ended.");
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
+    // A wait whose watch never ends runs out at its deadline, and rule 2 applies.
+    host.now = later(2);
+    await host.deliver(woken);
+    expect(wait(later(3)).ok).toBe(true);
+    host.now = later(3);
+    expect(await host.end("juno")).toEqual([]);
+    expect(await host.room.nextReset()).toBe(later(33));
+    host.now = later(33);
+    const ranOut = await host.room.due();
+    expect(of(ranOut)).toEqual(["juno"]);
+    expect(ranOut[0]!.text).toContain("Your wait for PR #7 checks ran out without a result.");
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: true });
   });
 
   it("takes a commit that changes files as new", async () => {

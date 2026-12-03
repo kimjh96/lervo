@@ -18,6 +18,8 @@ import {
   type WorkMove,
   type WorkParty,
   type WorkRecord,
+  MAXIMUM_WAIT_MINUTES,
+  waitForChecks,
 } from "@lervo/repository-knowledge";
 import {
   earlierResultCommits,
@@ -33,6 +35,7 @@ import { callerOfWork, type WorkCaller } from "./work-caller.js";
 import {
   AGENT_ID,
   checkWorkArguments,
+  countOf,
   ITEM_ID,
   lineOf,
   parseWorkArguments,
@@ -259,12 +262,30 @@ const drop: Action = async (context) => {
     });
 };
 
+/** The worker waits on its own pull request's checks, so its turn may end while a watch runs. */
+const wait: Action = async (context, ledger) => {
+  const itemId = itemOf(context, ledger);
+  const pullRequest = countOf(context.values.pr, "--pr", 2_147_483_647);
+  const { minutes: given } = context.values;
+  const minutes =
+    given === undefined ? MAXIMUM_WAIT_MINUTES : countOf(given, "--minutes", MAXIMUM_WAIT_MINUTES);
+  return (latest) =>
+    waitForChecks(latest, {
+      itemId,
+      by: context.caller.agent,
+      pullRequest,
+      minutes,
+      now: context.now.toISOString(),
+    });
+};
+
 const ACTIONS: Readonly<Record<WorkAction, Action>> = {
   assign,
   done,
   ask,
   return: giveBack,
   drop,
+  wait,
 };
 
 async function change(context: Context, action: WorkAction): Promise<WorkMove> {
@@ -292,6 +313,7 @@ const SAID: Readonly<Record<WorkAction, string>> = {
   ask: "Asked about",
   return: "Gave back",
   drop: "Dropped",
+  wait: "Waiting on the checks for",
 };
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */

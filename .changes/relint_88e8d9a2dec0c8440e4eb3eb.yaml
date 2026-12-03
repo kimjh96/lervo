@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_88e8d9a2dec0c8440e4eb3eb"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Add lervo work wait --pr <number>: a worker that ends its turn while a background watch runs on its own pull request's checks stays with its work, shows as waiting for PR #n checks, is woken when the watch ends, and follows rule 2 only after a deadline of at most 60 minutes."

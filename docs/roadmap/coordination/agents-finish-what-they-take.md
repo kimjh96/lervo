@@ -1,7 +1,7 @@
 # Agents finish what they take
 
 Status: `active`
-As of: 2026-12-02
+As of: 2026-12-04
 
 This roadmap delivers parts 1 and 2 of [ADR-0696](../../decisions/coordination/conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md). An agent no longer ends a turn on work it can do now, and the event it waits on becomes its next turn, so the owner and the product owner stop being the wake-up mechanism. [Agent commitments and the Stop gate](../../specifications/knowledge/knowledge-store/agent-commitments.md) and [commitment waits](../../specifications/knowledge/knowledge-store/commitment-waits.md) state the rules. Part 3, one session per task, follows as its own roadmap entry once it is planned.
 
@@ -28,3 +28,4 @@ Piece 4 (Haru) adds the [work commands](../../specifications/knowledge/work-reco
 - [ ] Removing a conversation or retiring an agent hands its work on.
 - [ ] An `@Name` that no open work record backs calls nobody, and the sender's next turn says so once (decided 2026-12-02).
 - [ ] A reviewed result whose approval named the commit its merge landed, or named no commit and came before that result, closes at its requester's next normal turn end that shows it. A result that does not close says in the call which review it waits for (pli_a5c467f2).
+- [ ] A worker that runs `lervo work wait --pr <number>` and ends its turn while a background watch waits on its own pull request's checks is not sent up. The watch's end wakes it, and rule 2 applies after the deadline ([waits](../../specifications/knowledge/work-records/waits.md), pli_7a000996).

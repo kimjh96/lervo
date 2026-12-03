@@ -36,7 +36,8 @@ export type WorkRefusalCode =
   | "work_stopped"
   | "work_stopped_gone"
   | "work_you_are_stopped"
-  | "work_verdict_needed";
+  | "work_verdict_needed"
+  | "work_waits_spent";
 
 export type WorkMove =
   | { readonly ok: true; readonly itemId: string; readonly events: readonly WorkLedgerEvent[] }
