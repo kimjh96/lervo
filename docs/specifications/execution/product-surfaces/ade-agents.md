@@ -100,12 +100,14 @@ The owner can give each team agent instructions for it alone (`pli_713c2e93`). T
 
 Each instruction is only ever the owner's own words:
 
-- An agent quotes them with `--owner-words`. They are checked against the owner's app messages of the last seven days, as intake checks an owner rule, and the quoted words become the instruction.
-- A person at an interactive terminal states one with `--text` and types yes.
+- An agent quotes them with `--owner-words` (at most 8 sentences) and `--provider <codex|claude>`. They must be in the owner's app messages of the last seven days, as intake checks an owner rule, and the quoted words become the instruction. Then an independent check, the one owner-rule intake uses, must agree that the words give this instruction to this agent. Words the owner said to another agent, or about something else, are refused.
+- A person at an interactive terminal states one with `--text` and types yes. The question names the agent and the instruction.
 
-Anything else is refused (`owner_words_missing`, `owner_words_not_found`), and the agent record does not change. Retiring one needs the owner's words or a yes as well.
+Retiring one is the owner's decision too. Quoted words must pass the same check: that they take this instruction away from this agent, judged against the instruction's text. Without quotes, a person at a terminal confirms it. So an unrelated sentence of the owner's, such as "좋아요.", retires nothing.
 
-The commands are `lervo agent instructions add --agent <id> --kind <persona|focus|habit> (--owner-words <sentence>... | --text <instruction>) --revision <n> --write`, `lervo agent instructions list --agent <id>`, and `lervo agent instructions retire --agent <id> --instruction <id> --revision <n> --write`.
+Anything else is refused, and the agent record does not change: `owner_words_missing`, `owner_words_not_found`, `owner_words_too_many`, `cross_check_disagreed`, `cross_check_unavailable`, or `agent_instruction_not_found` for an ID the agent does not hold.
+
+The commands are `lervo agent instructions add --agent <id> --kind <persona|focus|habit> (--owner-words <sentence>... --provider <codex|claude> | --text <instruction>) --revision <n> --write`, `lervo agent instructions list --agent <id>`, and `lervo agent instructions retire --agent <id> --instruction <id> [--owner-words <sentence>... --provider <codex|claude>] --revision <n> --write`.
 
 Each instruction keeps where its words came from: `app` with the message IDs, or `terminal`, and when the owner said them. An agent holds at most 8 instructions of 1,536 UTF-8 bytes together (`agent_instruction_budget`), about 500 Korean characters.
 
