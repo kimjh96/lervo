@@ -44,6 +44,12 @@ export interface WorkforceAgent {
    */
   mark?: AgentMark;
   /**
+   * How the owner wants the agent to speak and act, in the owner's own words (pli_39b90759). Each
+   * of the agent's sessions gets it with its room block, which stays in the session's context for
+   * every turn and is sent again after every compaction. Absent until the owner sets one.
+   */
+  persona?: string;
+  /**
    * Present only on an agent `listAgents` returns whose role does not resolve in the reading
    * checkout (ADR-0674). It is a read-time projection: the registry never stores it.
    */

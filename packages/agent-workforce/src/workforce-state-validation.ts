@@ -157,10 +157,24 @@ export function validAgent(agent: unknown, projectId: string): agent is Workforc
     (value.origin === undefined || value.origin === "team" || value.origin === "lervo") &&
     (value.model === undefined || validAgentModel(value.model)) &&
     (value.mark === undefined || validAgentMark(value.mark)) &&
+    (value.persona === undefined || validAgentPersona(value.persona)) &&
     Number.isSafeInteger(value.revision) &&
     value.revision >= 1 &&
     validTime(value.createdAt) &&
     validTime(value.updatedAt)
+  );
+}
+
+/** The most characters a persona holds: every session start and compaction of the agent sends it. */
+export const MAXIMUM_AGENT_PERSONA_CHARACTERS = 2000;
+
+/** Whether `value` is a persona: text of 1 to 2,000 characters, lines but no other controls. */
+export function validAgentPersona(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    [...value].length <= MAXIMUM_AGENT_PERSONA_CHARACTERS &&
+    !/[\u0000-\u0009\u000b-\u001f\u007f]/u.test(value)
   );
 }
 

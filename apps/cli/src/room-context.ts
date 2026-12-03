@@ -156,6 +156,17 @@ export function recalledNotes(
  * to hire when its role may (ADR-0662), and its own newest notes from earlier conversations. Null for a session without an agent or a
  * conversation.
  */
+/**
+ * The agent's persona, as the owner wrote it (pli_39b90759). The room block carries it at every
+ * session start and after every compaction, so it stays in the context for every turn; a prompt's
+ * own context is too small for it.
+ */
+export function personaLines(persona: string | undefined): string | null {
+  return persona === undefined
+    ? null
+    : `Your persona, in the owner's words; speak and act in it in every reply:\n${persona}`;
+}
+
 export async function roomBlock(sessionId: string): Promise<string | null> {
   const context = await loadRoomContext(sessionId);
   const self = context?.team.find((agent) => agent.agentId === context.agentId);
@@ -177,6 +188,7 @@ export async function roomBlock(sessionId: string): Promise<string | null> {
     `Lervo room: you are ${self.displayName}, the ${self.roleName}, in this conversation${
       present.length === 0 ? "" : ` with ${named(present)}`
     }.`,
+    personaLines(self.persona),
     others.length === 0 ? null : `The project's team: ${namedWithIds(others)}.`,
     "When your work needs another agent's role or what it knows, give it that work with `lervo work assign --to <agent ID> --title <text> --done-when <text>`. It gets your turn's last message with the work, and its result comes back to you as a turn. Add `--parent <item ID>` only when the work is a step of a record of yours that must wait for it; without it, the work stands on its own and never holds up the work this turn is for. When you assign, ask, or return work, name the agent with @Name in that last message, so the conversation shows the hand-over. A name in text calls nobody. An agent you give work to joins this conversation and works in its own worktree. Give work to the teammate you need directly; no role, the product owner's included, routes work.",
     "Keep working until your work is done or you are blocked. Done: `lervo work done`, with `--commit` for a commit, and your last message says what you did. Blocked: `lervo work ask` asks on the same work, and your last message is the question. `lervo work return` answers a question or sends a result back, and a send-back of a fix names the fix's commit with `--commit`; `lervo work list` shows what is yours. The conversation's lead keeps the owner informed and raises what only the owner can decide; anyone speaks to the owner directly when only the owner can answer.",

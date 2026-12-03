@@ -350,6 +350,8 @@ export const eventPayloadAllowlists = {
     "effort",
     "previousMarkSha256",
     "markSha256",
+    "previousPersonaSha256",
+    "personaSha256",
     "previousDisplayName",
     "displayName",
     "displayNameSource",

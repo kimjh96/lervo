@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { registerAgent } from "@lervo/agent-workforce";
+import { changeAgentPersona, registerAgent } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { runCli } from "../src/main.js";
@@ -543,8 +543,18 @@ describe("agents joining a conversation", () => {
       ],
     });
 
+    // The owner's persona for the lead reaches its session with the room (pli_39b90759).
+    await changeAgentPersona({
+      repositoryRoot: app.repository,
+      agentId: lead.agentId,
+      expectedRevision: lead.revision,
+      persona: "차분하고 짧게 말해요.",
+    });
     // Each agent's session learns who it is, who else is here, and how a mention works.
     const block = await roomBlock(started.sessionId);
+    expect(block).toContain(
+      "Your persona, in the owner's words; speak and act in it in every reply:\n차분하고 짧게 말해요.",
+    );
     expect(block).toContain(
       `you are ${lead.displayName}, the Developer, in this conversation with ${researcher.displayName} (Researcher)`,
     );
@@ -556,6 +566,8 @@ describe("agents joining a conversation", () => {
     expect(block).not.toContain("cannot change files");
     const member = await roomBlock(joined.sessionId);
     expect(member).toContain(`you are ${researcher.displayName}, the Researcher`);
+    // Another agent's persona is never in a session's room.
+    expect(member).not.toContain("Your persona");
     // A member writes in its own worktree and learns where each agent works.
     expect(member).not.toContain("cannot change files");
     expect(member).toContain("write only in yours");

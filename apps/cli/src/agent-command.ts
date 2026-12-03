@@ -31,6 +31,7 @@ import { commandActor } from "./organization-authority.js";
 import { clearAgentMark, setAgentMark } from "./core-link-agent-marks.js";
 import type { CliIo } from "./types.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
+import { agentPersonaUsage, runAgentPersonaCommand } from "./agent-persona-command.js";
 
 export const agentUsage = [
   "  lervo agent list [--root <path>] [--json]",
@@ -40,6 +41,7 @@ export const agentUsage = [
   "  lervo agent role --agent <agent-id> --role <role-id> --revision <n> --write [--root <path>] [--json]",
   "  lervo agent model --agent <agent-id> --tier <frontier|strong|balanced|fast> --effort <low|medium|high|xhigh|max> --revision <n> --write [--root <path>] [--json]",
   "  lervo agent mark --agent <agent-id> (--image <file> | --clear) --revision <n> --write [--root <path>] [--json]",
+  agentPersonaUsage,
   agentLivenessUsage,
   agentContextUsage,
   agentMandateUsage,
@@ -302,6 +304,7 @@ const agentActions: Readonly<Record<string, AgentAction>> = {
 export async function runAgentCommand(args: string[], io: CliIo): Promise<number> {
   if (args[0] === "mandate") return runAgentMandateCommand(args.slice(1), io);
   if (args[0] === "context") return runAgentContextCommand(args.slice(1), io);
+  if (args[0] === "persona") return runAgentPersonaCommand(args.slice(1), io);
   if (args[0] === "memory" && (args[1] === "promote" || args[1] === "retire"))
     return runAgentMemoryPromoteCommand(args.slice(1), io);
   if (args[0] === "memory")
