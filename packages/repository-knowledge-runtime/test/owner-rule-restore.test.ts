@@ -105,6 +105,15 @@ describe("owner rules changed without the owner's words (pli_516191cb part 4)", 
     expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use English.\n");
   });
 
+  // pli_b060a24e: a true rule whose source this Mac does not keep is never removed for it.
+  it("never removes a rule that has no source, run after run", async () => {
+    const r = await repository();
+    expect(await r.restore()).toMatchObject({ status: "watch_started" });
+    for (let run = 0; run < 3; run += 1) expect(await r.restore()).toEqual({ status: "unchanged" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean.\n");
+    expect(notices).toEqual([]);
+  });
+
   it("puts back a rule an agent changed, deleted, or added past the gate, and says so", async () => {
     const r = await repository();
     await r.restore();

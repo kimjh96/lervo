@@ -127,3 +127,27 @@ export function formatKnowledgeUse(use: KnowledgeUseMeasurement): string {
     );
   return `${lines.join("\n")}\n`;
 }
+
+/**
+ * Each owner rule with who said its sentences, as this Mac keeps it. Nothing is taken back for
+ * having no source: only a rule shown not to be the owner's is, and no source shows nothing.
+ */
+export function formatKnowledgeRuleAudit(
+  rules: readonly { ruleId: string; title: string; source: RuleSource | null }[],
+): string {
+  const unsourced = rules.filter((rule) => rule.source === null).length;
+  const lines = rules.map(({ ruleId, title, source }) => {
+    if (source === null)
+      return `  ${ruleId}  ${title}\n    no source on this Mac: not confirmed, in force`;
+    const count = (label: RuleSource["sentences"][number]["label"]) =>
+      source.sentences.filter((sentence) => sentence.label === label).length;
+    return `  ${ruleId}  ${title}\n    the owner's words ${count("owner_words")}, the reply the owner answered ${count("owner_saw_proposal")}, an agent's checked wording ${count("checked_wording")}, confirmed at a terminal ${count("confirmed_at_terminal")}`;
+  });
+  return [
+    `${rules.length} owner rules; ${rules.length - unsourced} with a source on this Mac, ${unsourced} without.`,
+    ...lines,
+    "Read one with `lervo knowledge rules show <rule-id>`. A rule without a source stays in force.",
+  ]
+    .join("\n")
+    .concat("\n");
+}

@@ -22,6 +22,7 @@ import { knowledgeCommandIdentity, launchedKnowledgeAgent } from "./knowledge-se
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 import {
   formatKnowledgeRule,
+  formatKnowledgeRuleAudit,
   formatKnowledgeRules,
   formatKnowledgeSkills,
   formatKnowledgeUse,
@@ -153,6 +154,25 @@ export async function runKnowledgeRules(
       );
       return 0;
     }
+    if (action === "audit" && positionals.length === 1) {
+      // Reads only: which rules this Mac keeps a source for, and by whom each sentence was said.
+      const audit = await withStorage(io, values.root, async (input) => {
+        const listing = await listKnowledgeRules(input.storage, input.executionRoot);
+        return Promise.all(
+          listing.rules.map(async (rule) => ({
+            ruleId: rule.ruleId,
+            title: rule.title,
+            source: await readRuleSource(input.evidenceRoot, rule.ruleId),
+          })),
+        );
+      });
+      io.stdout(
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, rules: audit }, null, 2)}\n`
+          : formatKnowledgeRuleAudit(audit),
+      );
+      return 0;
+    }
     if (action === "usage" && positionals.length === 1) {
       const use = await withStorage(io, values.root, async (input) =>
         measureKnowledgeStoreUse(input.storage),
@@ -179,7 +199,7 @@ export async function runKnowledgeRules(
     }
     if (action !== "show" || ruleId === undefined || positionals.length !== 2)
       throw new KnowledgeStoreUsageError(
-        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules usage\`, or \`rules restore <rule-id>\`.`,
+        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules audit\`, \`rules usage\`, or \`rules restore <rule-id>\`.`,
       );
     // Old events and epochs name a rule by the path it had before it moved to the store.
     const { resolvedId, rule, source } = await withStorage(io, values.root, async (input) => {

@@ -893,6 +893,34 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     });
   });
 
+  // pli_516191cb: approving, in the app, a proposal the owner saw makes the proposal's sentences
+  // the rule's, labelled as the reply the owner answered.
+  it("labels a rule the owner approved in the app as the proposal the owner saw", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Yes, do that.";
+    const proposal = "I suggest one more rule. Never deploy on Fridays.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("No Friday deploys", "Never deploy on Fridays."),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn, precedingAgentTurn: proposal });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
+      messages: [{ via: "app" }],
+      sentences: [{ text: "Never deploy on Fridays", label: "owner_saw_proposal", message: 0 }],
+    });
+  });
+
   // Before the app numbered the owner's words, every prompt was queued: a call, a program's notice,
   // or a command's output too. None is assessed, and none is removed before it expires.
   it.each([
