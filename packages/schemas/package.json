@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "build": "node scripts/generate-validators.mjs && tsc --project tsconfig.json"
+    "build": "node scripts/generate-validators.mjs && tsc --project tsconfig.json && node ../../scripts/distribution/mark-build-output.mjs ."
   },
   "dependencies": {
     "ajv": "^8.17.0",

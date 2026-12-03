@@ -34,6 +34,10 @@ export interface RemovedWorktree {
   head: string;
   /** The ref that keeps `head` for as long as this. */
   headRef: string;
+  /** Refs that keep the commits only the worktree's reflog reached, for as long. */
+  commitRefs?: string[];
+  /** Where Lervo's own files of the worktree were carried, at their paths in it, for as long. */
+  lervoFiles?: string;
 }
 
 /**
@@ -75,6 +79,11 @@ export function conversationCleanupReportPath(
   return resolve(dirname(defaultRepositoryRegistryPath(environment)), "conversation-cleanup.json");
 }
 
+/** Where Lervo's own files of removed worktrees are kept, one directory per worktree. */
+export function closedWorktreeFilesDirectory(environment: NodeJS.ProcessEnv = process.env): string {
+  return resolve(dirname(conversationCleanupReportPath(environment)), "closed-worktrees");
+}
+
 export function emptyReport(): ConversationCleanupReport {
   return { schemaVersion: 1, acknowledgedAt: null, removed: [], kept: [] };
 }
@@ -99,10 +108,14 @@ const strings = (value: unknown, keys: readonly string[]) =>
 const listOf = (value: unknown, holds: (item: unknown) => boolean) =>
   Array.isArray(value) && value.every(holds);
 const optionalString = (value: unknown) => value === null || typeof value === "string";
+const optionalStrings = (value: unknown) =>
+  value === undefined || listOf(value, (item) => typeof item === "string");
 
 const isWorktree = (value: unknown) =>
   strings(value, ["repositoryRoot", "path", "head", "headRef"]) &&
-  optionalString((value as RemovedWorktree).branch);
+  optionalString((value as RemovedWorktree).branch) &&
+  ["undefined", "string"].includes(typeof (value as RemovedWorktree).lervoFiles) &&
+  optionalStrings((value as RemovedWorktree).commitRefs);
 
 const isRemoved = (value: unknown) =>
   strings(value, ["workspaceId", "projectId", "title", "removedAt"]) &&
@@ -136,16 +149,20 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /**
  * The command that brings a removed worktree back, at its path: on its branch while that holds the
- * commit it had, and else on that commit.
+ * commit it had, and else on that commit. Lervo's own files carried out of it come back with it.
  */
 export function restoreCommand(worktree: RemovedWorktree): string {
   const git = `git -C ${quote(worktree.repositoryRoot)}`;
   const path = quote(worktree.path);
   const head = quote(worktree.headRef);
   const detached = `${git} worktree add --detach ${path} ${head}`;
-  if (worktree.branch === null) return detached;
+  const files =
+    worktree.lervoFiles === undefined
+      ? ""
+      : ` && cp -Rp ${quote(`${worktree.lervoFiles}/.`)} ${quote(`${worktree.path}/`)}`;
+  if (worktree.branch === null) return `${detached}${files}`;
   const branch = quote(`refs/heads/${worktree.branch}`);
-  return `${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}`;
+  return `${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}${files}`;
 }
 
 /** Rewrites the report under its file lock. One that cannot be read is never written over. */
@@ -186,9 +203,13 @@ export async function recordClosing(
     const stays = current(report, now, dropped);
     const last = stays.at(-1);
     const open = last?.workspaceId === closed.workspaceId ? last : null;
+    // A close that stopped after it carried Lervo's files out keeps where they went.
+    const { lervoFiles } = open?.worktrees.find((entry) => entry.path === worktree.path) ?? {};
     const worktrees = [
       ...(open?.worktrees.filter((entry) => entry.path !== worktree.path) ?? []),
-      worktree,
+      worktree.lervoFiles === undefined && lervoFiles !== undefined
+        ? { ...worktree, lervoFiles }
+        : worktree,
     ];
     const entry = {
       ...closed,

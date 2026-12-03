@@ -102,7 +102,11 @@ interface Closing {
 }
 
 /** Refuses to close a conversation whose worktree still holds work that goes on. */
-function assertNotOpen({ launch }: Closing, worktree: string, state: WorktreeState): void {
+function assertNotOpen(
+  { launch }: Closing,
+  worktree: string,
+  state: WorktreeState,
+): asserts state is Exclude<WorktreeState, { kind: "open" }> {
   if (state.kind !== "open") return;
   throw new CommandFailure(
     "conversation_kept",
@@ -224,7 +228,14 @@ async function removeOrLeave(
     if (NOTHING_UNCOMMITTED.has(state.reason)) await endHolds();
     return leave(state.reason);
   }
-  const recorded = await effects.closing.closing(launch, { root, title, worktree });
+  let recorded: { undo(): Promise<void> };
+  try {
+    const { carry, commits } = state;
+    recorded = await effects.closing.closing(launch, { root, title, worktree, carry, commits });
+  } catch (error) {
+    if (errorCode(error) === "lervo_files_not_carried") return leave("not_removed");
+    throw error;
+  }
   try {
     await effects.removeWorktree(root, worktree, false);
     return "removed";
