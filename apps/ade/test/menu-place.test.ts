@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { menuPlacement } from "../src/ui/menu-place";
+import { insideWindow, menuPlacement } from "../src/ui/menu-place";
 
 const view = { width: 960, height: 600 };
 const menu = { width: 300, height: 760, rowHeight: 46 };
@@ -32,5 +32,11 @@ describe("a menu's placement", () => {
       maxHeight: 528,
       above: false,
     });
+  });
+
+  it("holds a list inside the window's sides, such as the suggestions near the right edge", () => {
+    expect(insideWindow(800, 300, 960)).toBe(652);
+    expect(insideWindow(2, 300, 960)).toBe(8);
+    expect(insideWindow(100, 300, 960)).toBe(100);
   });
 });

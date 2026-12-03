@@ -2252,7 +2252,7 @@
     "description": "The caption over the hire menu's roles no agent on the team holds yet, and the new role."
   },
   "agents.hire.newRole": {
-    "defaultMessage": "New role",
+    "defaultMessage": "New Role",
     "description": "The last item of the hire menu: hires an agent for a role the project adds first."
   },
   "agents.hire.newRole.detail": {

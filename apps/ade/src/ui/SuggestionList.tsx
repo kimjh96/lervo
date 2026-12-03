@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { MENU_GAP, MENU_MARGIN } from "./menu-place";
+import { insideWindow, MENU_GAP, MENU_MARGIN } from "./menu-place";
 import styles from "./PopoverMenu.module.css";
 import { scrollEdgesClass, useScrollEdges } from "./scroll-edges";
 
@@ -62,11 +62,21 @@ export function SuggestionList(props: {
   const [last, setLast] = useState({ anchor: props.anchor, items: props.items });
   if (props.open && (last.anchor !== props.anchor || last.items !== props.items))
     setLast({ anchor: props.anchor, items: props.items });
+  // Held inside the window's sides as a menu is: measured before the frame is painted, so the list
+  // never shows past the window's right edge and then moves.
+  const list = useRef<HTMLDivElement>(null);
+  const left = props.open ? props.anchor.left : last.anchor.left;
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element === null) return;
+    element.style.left = `${insideWindow(left, element.offsetWidth, window.innerWidth)}px`;
+  });
   if (!shown) return null;
   const anchor = props.open ? props.anchor : last.anchor;
   const items = props.open ? props.items : last.items;
   return createPortal(
     <div
+      ref={list}
       id={props.id}
       role="listbox"
       aria-label={props.label}
@@ -75,7 +85,7 @@ export function SuggestionList(props: {
       data-wide=""
       data-closing={props.open ? undefined : ""}
       style={{
-        left: Math.max(MENU_MARGIN, anchor.left),
+        left: insideWindow(anchor.left, 0, window.innerWidth),
         bottom: window.innerHeight - anchor.top + MENU_GAP,
         maxHeight: Math.max(0, anchor.top - MENU_GAP - MENU_MARGIN),
       }}

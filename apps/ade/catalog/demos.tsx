@@ -268,7 +268,7 @@ const OTHER_ROLES = [
   ["Independent repository verifier", "Verifies a repository on its own"],
   ["Researcher", "Finds and sums up sources"],
   ["Writer", "Writes documents"],
-  ["New role", "A role of this project's own, with its own name and work"],
+  ["New Role", "A role of this project's own, with its own name and work"],
 ];
 
 /** The hire menu with every role, grouped, taller than the smallest window: its rows scroll. */

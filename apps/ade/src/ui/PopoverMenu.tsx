@@ -1,4 +1,12 @@
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "./focus-return";
@@ -28,6 +36,19 @@ export interface PopoverMenuHeading {
 export type PopoverMenuEntry = PopoverMenuItem | PopoverMenuHeading;
 
 const isItem = (entry: PopoverMenuEntry): entry is PopoverMenuItem => !("heading" in entry);
+
+/** The items in their groups: those before any caption, then each caption's items. */
+function groupsOf(
+  entries: readonly PopoverMenuEntry[],
+): { heading: string | null; items: PopoverMenuItem[] }[] {
+  const groups: { heading: string | null; items: PopoverMenuItem[] }[] = [];
+  for (const entry of entries) {
+    if (!isItem(entry)) groups.push({ heading: entry.heading, items: [] });
+    else if (groups.length === 0) groups.push({ heading: null, items: [entry] });
+    else groups.at(-1)?.items.push(entry);
+  }
+  return groups;
+}
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -166,8 +187,8 @@ export function PopoverMenu(props: {
       }}
     >
       <div ref={rows} className={`${styles.rows} ${scrollEdgesClass}`}>
-        {props.items.map((entry) =>
-          isItem(entry) ? (
+        {groupsOf(props.items).map((group) => {
+          const rows = group.items.map((entry) => (
             <MenuRow
               key={entry.text}
               item={entry}
@@ -180,12 +201,24 @@ export function PopoverMenu(props: {
               }}
               onChoose={() => choose(entry)}
             />
+          ));
+          // A group under a caption is one group to a screen reader, named by its caption.
+          return group.heading === null ? (
+            <Fragment key="ungrouped">{rows}</Fragment>
           ) : (
-            <span key={`heading ${entry.heading}`} className={styles.heading} role="presentation">
-              {entry.heading}
-            </span>
-          ),
-        )}
+            <div
+              key={`group ${group.heading}`}
+              role="group"
+              aria-label={group.heading}
+              className={styles.group}
+            >
+              <span className={styles.heading} aria-hidden="true">
+                {group.heading}
+              </span>
+              {rows}
+            </div>
+          );
+        })}
       </div>
     </div>,
     document.body,

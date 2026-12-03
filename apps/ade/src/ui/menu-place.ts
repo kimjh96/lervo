@@ -28,6 +28,11 @@ export interface MenuPlacement {
   readonly above: boolean;
 }
 
+/** The left edge of a surface `width` wide, moved inward so it stays `space.8` inside the window. */
+export function insideWindow(left: number, width: number, viewWidth: number): number {
+  return Math.max(MENU_MARGIN, Math.min(left, viewWidth - MENU_MARGIN - width));
+}
+
 /**
  * The placement of a menu of `size`, whose rows are `rowHeight` tall, opened from `anchor` in a
  * window of `view`.
@@ -43,7 +48,5 @@ export function menuPlacement(
   const maxHeight = Math.max(0, above ? roomAbove : roomBelow);
   const height = Math.min(size.height, maxHeight);
   const top = above ? anchor.top - MENU_GAP - height : anchor.bottom + MENU_GAP;
-  const right = view.width - MENU_MARGIN - size.width;
-  const left = Math.max(MENU_MARGIN, Math.min(anchor.left, right));
-  return { top, left, maxHeight, above };
+  return { top, left: insideWindow(anchor.left, size.width, view.width), maxHeight, above };
 }

@@ -38,6 +38,13 @@
   overscroll-behavior: contain;
 }
 
+/* A group under a caption lays out its rows as the menu does. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
 /* A caption over a group of items, such as "On the team"; it scrolls with the rows. */
 .heading {
   padding-block: var(--space-6) var(--space-4);
