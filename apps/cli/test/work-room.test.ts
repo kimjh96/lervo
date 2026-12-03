@@ -785,6 +785,16 @@ describe("a name that no work backs (ADR-0700, decided 2026-12-02)", () => {
     expect(host.ledger.unbacked.size).toBe(0);
   });
 
+  it("is not kept for the agent work was handed to, which gets the sender's words", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    host.apply(handWork(host.ledger, { itemId: work, by: agent("juno"), to: agent("orin") }));
+    await host.end("juno", "@Orin, this is yours now.");
+    expect(host.ledger.unbacked.size).toBe(0);
+  });
+
   it("is kept also from a turn this process did not see start", async () => {
     const host = new Host();
     await host.end("orin", "@Yuna, what do you think?");

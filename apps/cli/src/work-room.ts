@@ -7,7 +7,6 @@ import {
   ownerTookBack,
   ownerWrote,
   partyKey,
-  sameParty,
   shownResults,
   type WorkAgent,
   type WorkCall,
@@ -19,7 +18,7 @@ import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, cutOffTurns } from "./work-room-cut-off.js";
-import { turnEndMove } from "./work-room-turn-end.js";
+import { gaveResult, turnEndMove } from "./work-room-turn-end.js";
 import {
   callOf,
   lastWorked,
@@ -263,7 +262,7 @@ export class WorkRoom {
       turn !== null &&
       end.kind === "normal" &&
       text !== null &&
-      (await this.gaveResult(root, agent, turn));
+      gaveResult(await this.ports.ledger(root), agent, turn.itemId);
     const providerSessionDigest = await this.ports.sessionDigest(sessionId);
     await this.ports.move(root, (ledger) =>
       turnEndMove(ledger, {
@@ -278,18 +277,6 @@ export class WorkRoom {
     );
     over();
     if (gave) this.ports.note(root, agent, turn!.itemId, text!);
-  }
-
-  /** Whether the turn's agent gave the result of the work the turn was for. */
-  private async gaveResult(root: string, agent: WorkAgent, { itemId }: Turn): Promise<boolean> {
-    const { records, called } = await this.ports.ledger(root);
-    const record = records.get(itemId);
-    return (
-      record !== undefined &&
-      record.result !== null &&
-      sameParty(record.worker, agent) &&
-      record.revision > (called.get(itemId) ?? 0)
-    );
   }
 
   /** The owner pressed stop while no turn ran. */

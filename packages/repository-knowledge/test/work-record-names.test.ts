@@ -4,7 +4,7 @@ import { MAXIMUM_UNBACKED_NAMES, namedNobody, withNamedNobody } from "../src/wor
 import { refuseWork } from "../src/work-record-draft.js";
 import { dropWork } from "../src/work-record-moves.js";
 import { foldWorkLedger, partyKey } from "../src/work-record.js";
-import { agent, juno, orin, Room, yuna } from "./work-record-fixture.js";
+import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const turn = { itemId: null, providerSessionDigest: null };
 
@@ -40,6 +40,26 @@ describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
     expect(asked("agt_juno")).toEqual([]);
     room.drop(juno, work);
     expect(asked("agt_orin")).toHaveLength(1);
+  });
+
+  it("is backed whenever both are parties of one open record: handed, asked, or answered", () => {
+    const room = new Room();
+    const asked = (by: typeof juno, named: string) =>
+      namedNobody(room.ledger, { agent: by, named: [named], ...turn });
+    const root = room.owner(yuna);
+    const above = room.given(yuna, haru, root);
+    const work = room.given(haru, juno, above);
+    // Juno asks Yuna, who stands above its requester, on the same record.
+    expect(room.ask(juno, work, yuna).ok).toBe(true);
+    expect(asked(juno, "agt_yuna")).toEqual([]);
+    // Yuna's answer goes to Juno with Yuna's last words.
+    expect(room.send(yuna, work).ok).toBe(true);
+    expect(asked(yuna, "agt_juno")).toEqual([]);
+    // Juno hands the work to Orin, who gets Juno's last words with it.
+    expect(room.hand(juno, work, orin).ok).toBe(true);
+    expect(asked(juno, "agt_orin")).toEqual([]);
+    // Nobody outside the record is reached.
+    expect(asked(orin, "agt_mira")).toHaveLength(1);
   });
 
   it("is the sender's in its own conversation only", () => {
@@ -98,5 +118,16 @@ describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
     expect(
       withNamedNobody(refused, room.ledger, { agent: juno, named: ["agt_orin"], ...turn }),
     ).toBe(refused);
+  });
+
+  it("is dropped with the party when its conversation is removed or its agent retires", () => {
+    const room = new Room();
+    room.apply({
+      ok: true,
+      itemId: "",
+      events: namedNobody(room.ledger, { agent: juno, named: ["agt_orin"], ...turn }),
+    });
+    room.gone(juno, yuna);
+    expect(room.ledger.unbacked.has(partyKey(juno))).toBe(false);
   });
 });

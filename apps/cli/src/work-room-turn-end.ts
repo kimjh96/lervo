@@ -4,6 +4,7 @@
 import {
   endWorkTurn,
   ownerStopped,
+  sameParty,
   withNamedNobody,
   type WorkAgent,
   type WorkLedger,
@@ -48,4 +49,15 @@ export function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
     itemId: turn?.itemId ?? null,
     providerSessionDigest: input.providerSessionDigest,
   });
+}
+
+/** Whether the turn's agent gave the result of the work the turn was for. */
+export function gaveResult(ledger: WorkLedger, agent: WorkAgent, itemId: string): boolean {
+  const record = ledger.records.get(itemId);
+  return (
+    record !== undefined &&
+    record.result !== null &&
+    sameParty(record.worker, agent) &&
+    record.revision > (ledger.called.get(itemId) ?? 0)
+  );
 }

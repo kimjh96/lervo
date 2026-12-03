@@ -6,6 +6,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkLedgerEvent,
+  type WorkParty,
   type WorkRecord,
 } from "./work-record.js";
 
@@ -29,13 +30,22 @@ export interface NamedInTurn {
   readonly providerSessionDigest: string | null;
 }
 
-/** Whether an open record links the sender and the named agent, one asking the other. */
+/**
+ * The parties of a record: who asked for it, who works on it, whose move it is, who was asked on
+ * it, and who handed it on. A change to it calls one of them with the last words of the one who
+ * made the change, so a name of one party in another's words reaches it.
+ */
+function partiesOf(record: WorkRecord): WorkParty[] {
+  return [record.requester, record.worker, record.with, ...record.askedOf, ...record.handedBy];
+}
+
+/** Whether the sender and the named agent are both parties of one open record. */
 function backs(record: WorkRecord, sender: WorkAgent, agentId: string): boolean {
   if (record.state !== "open") return false;
-  const { requester, worker } = record;
+  const parties = partiesOf(record);
   return (
-    (sameParty(requester, sender) && worker.agentId === agentId) ||
-    (sameParty(worker, sender) && requester.kind === "agent" && requester.agentId === agentId)
+    parties.some((party) => sameParty(party, sender)) &&
+    parties.some((party) => party.kind === "agent" && party.agentId === agentId)
   );
 }
 
@@ -64,6 +74,15 @@ export function namedNobody(ledger: WorkLedger, input: NamedInTurn): WorkLedgerE
       },
     },
   ];
+}
+
+/** The agents' conversations that keep names for their next turn, so removing one drops them. */
+export function unbackedParties(ledger: WorkLedger): WorkAgent[] {
+  return [...ledger.unbacked.keys()].map((key) => {
+    // The key is `partyKey` of an agent: its ID and its conversation.
+    const [agentId, workspaceId] = key.split("\0") as [string, string];
+    return { kind: "agent", agentId, workspaceId };
+  });
 }
 
 /** Adds the names to the move a turn's end makes, judged on the records as that move leaves them. */

@@ -11,6 +11,7 @@ import {
   type WorkMove,
   type WorkParty,
   type WorkRecord,
+  unbackedParties,
 } from "@lervo/repository-knowledge";
 import {
   moveWork,
@@ -42,23 +43,23 @@ export function conversationWorkFinished(ledger: WorkLedger, workspaceId: string
   return worked;
 }
 
-/** Everyone in the conversation that a record names. */
-export function conversationParties(ledger: WorkLedger, workspaceId: string): WorkAgent[] {
+/** Every agent's side of a conversation that a record names or that keeps names that called nobody. */
+function partiesWhere(ledger: WorkLedger, keep: (party: WorkAgent) => boolean): WorkAgent[] {
   const found = new Map<string, WorkAgent>();
-  for (const record of ledger.records.values())
-    for (const party of partiesOf(record))
-      if (party?.kind === "agent" && party.workspaceId === workspaceId)
-        found.set(partyKey(party), party);
+  const named = [...ledger.records.values()].flatMap(partiesOf);
+  for (const party of [...named, ...unbackedParties(ledger)])
+    if (party?.kind === "agent" && keep(party)) found.set(partyKey(party), party);
   return [...found.values()];
 }
 
-/** Every conversation's side of one agent that a record names. */
+/** Everyone in the conversation that the records name. */
+export function conversationParties(ledger: WorkLedger, workspaceId: string): WorkAgent[] {
+  return partiesWhere(ledger, (party) => party.workspaceId === workspaceId);
+}
+
+/** Every conversation's side of one agent that the records name. */
 export function agentParties(ledger: WorkLedger, agentId: string): WorkAgent[] {
-  const found = new Map<string, WorkAgent>();
-  for (const record of ledger.records.values())
-    for (const party of partiesOf(record))
-      if (party?.kind === "agent" && party.agentId === agentId) found.set(partyKey(party), party);
-  return [...found.values()];
+  return partiesWhere(ledger, (party) => party.agentId === agentId);
 }
 
 /**
