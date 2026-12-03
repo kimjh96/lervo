@@ -8,6 +8,27 @@ export type AssignmentStatus =
   "queued" | "leased" | "blocked" | "completed" | "failed" | "cancelled";
 export type AssignmentAccessMode = "read_only" | "write";
 
+/** What an owner instruction for one agent is about (pli_713c2e93). */
+export type AgentInstructionKind = "persona" | "focus" | "habit";
+
+/** The owner's app messages an instruction was quoted from, by ID, or a person's yes at a terminal. */
+export interface AgentInstructionSource {
+  via: "app" | "terminal";
+  /** The app messages the quoted words were found in; none for a terminal. */
+  messageIds: string[];
+  /** When the owner said them. */
+  saidAt: string;
+}
+
+/** One of the owner's instructions for one agent, in the owner's own words. */
+export interface AgentInstruction {
+  instructionId: string;
+  kind: AgentInstructionKind;
+  text: string;
+  source: AgentInstructionSource;
+  addedAt: string;
+}
+
 export interface WorkforceAgent {
   schemaVersion: 1;
   agentId: string;
@@ -44,11 +65,11 @@ export interface WorkforceAgent {
    */
   mark?: AgentMark;
   /**
-   * How the owner wants the agent to speak and act, in the owner's own words (pli_39b90759). Each
-   * of the agent's sessions gets it with its room block, which stays in the session's context for
-   * every turn and is sent again after every compaction. Absent until the owner sets one.
+   * The owner's instructions for this agent alone: its persona, its focus, its habits, each in the
+   * owner's own words with where they came from (pli_713c2e93). Every session of the agent gets
+   * them with its room block at start and after every compaction. Absent until the owner gives one.
    */
-  persona?: string;
+  instructions?: AgentInstruction[];
   /**
    * Present only on an agent `listAgents` returns whose role does not resolve in the reading
    * checkout (ADR-0674). It is a read-time projection: the registry never stores it.
@@ -257,6 +278,7 @@ export class AgentWorkforceError extends Error {
   constructor(
     readonly code:
       | "agent_invalid"
+      | "agent_instruction_budget"
       | "agent_not_found"
       | "agent_role_unresolved"
       | "agent_state_conflict"

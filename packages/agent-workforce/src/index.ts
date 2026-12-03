@@ -42,7 +42,7 @@ export { createPinnedAssignment } from "./assignment-pinned-creation.js";
 export { recordAgentOrigins } from "./agent-origin.js";
 export { pruneRetiredLervoAgents, RETAINED_RETIRED_LERVO_AGENTS } from "./agent-retention.js";
 export * from "./agent-mark.js";
-export * from "./agent-persona.js";
+export * from "./agent-instructions.js";
 export * from "./agent-model.js";
 export {
   CONVERSATION_TASK_TYPE,
@@ -141,6 +141,8 @@ export { CLAIM_PATH_KEY_FILE, readOrCreateClaimPathKey } from "./claim-path-key-
 export { readRoleHolders, type RoleHolders } from "./role-holders.js";
 
 export {
-  MAXIMUM_AGENT_PERSONA_CHARACTERS,
-  validAgentPersona,
+  agentInstructionBytes,
+  MAXIMUM_AGENT_INSTRUCTION_BYTES,
+  MAXIMUM_AGENT_INSTRUCTIONS,
+  validAgentInstructionText,
 } from "./workforce-state-validation.js";
