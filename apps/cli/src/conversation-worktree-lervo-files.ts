@@ -1,8 +1,8 @@
-// Lervo's own files in a finished conversation's worktree (ADR-0700): its state and data under
-// `.lervo/`, and local settings that hold only its claim handler. They never keep a worktree: the
-// close carries them out before the worktree goes, beside what brings it back, and puts them back
-// when it does not go.
-import { cp, lstat, mkdir, readdir, readFile, rename, rm, rmdir } from "node:fs/promises";
+// Lervo's own files in a finished conversation's worktree (ADR-0700, ADR-0703 decision 1): its
+// state and data under `.lervo/`, and local settings that hold only its claim handler. They never
+// keep a worktree: the close carries them out before the worktree goes, beside what brings it back,
+// and puts them back when it does not go.
+import { cp, lstat, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { holdsOnlyClaimHandler } from "@lervo/repository-knowledge";
@@ -62,15 +62,6 @@ export class LervoFilesNotCarried extends Error {
   constructor(readonly broughtBack: boolean) {
     super("Lervo's own files could not be carried out of the worktree.");
   }
-}
-
-/** Removes `directory` and the directories in it when no file is left in any of them. */
-export async function removeIfEmpty(directory: string): Promise<void> {
-  const entries = await readdir(directory, { withFileTypes: true }).catch(() => null);
-  if (entries === null) return;
-  for (const entry of entries)
-    if (entry.isDirectory()) await removeIfEmpty(resolve(directory, entry.name));
-  await rmdir(directory).catch(() => undefined);
 }
 
 /**

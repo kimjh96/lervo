@@ -1,6 +1,6 @@
-// What becomes of a finished conversation's worktree (ADR-0700): it goes, it is left, or it keeps the
-// conversation open. Only two things are certain: what Git holds, and a directory the tool that made
-// it marked as its own. A name says nothing. It only reads, and it asks no remote.
+// What becomes of a finished conversation's worktree (ADR-0700, ADR-0703): it goes, it is left, or it
+// keeps the conversation open. Only two things are certain: what Git holds, and a directory the tool
+// that made it marked as its own. A name says nothing. It only reads, and it asks no remote.
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -73,28 +73,21 @@ async function leftBehind(worktree: string): Promise<string[] | null> {
 }
 
 /**
- * Those of `commits` that no branch and no remote reaches, up to one past the bound; null when Git
- * cannot say. A commit Git no longer has is not among them.
+ * Those of `commits` that no branch and no remote reaches; null when Git cannot say. A commit Git no
+ * longer has is not among them. One walk lists every commit only they reach, so each of them that is
+ * in it is one of those.
  */
 async function onlyInReflog(
   worktree: string,
   commits: readonly string[],
 ): Promise<string[] | null> {
-  const found: string[] = [];
-  for (const commit of new Set(commits)) {
-    const beyond = ["--not", "--branches", "--remotes"];
-    const reached = await runGit(worktree, [
-      "rev-list",
-      "--max-count=1",
-      "--ignore-missing",
-      commit,
-      ...beyond,
-    ]).catch(() => null);
-    if (reached === null) return null;
-    if (reached !== "") found.push(commit);
-    if (found.length > MAXIMUM_KEPT_COMMITS) break;
-  }
-  return found;
+  const candidates = [...new Set(commits)];
+  if (candidates.length === 0) return [];
+  const walk = ["rev-list", "--ignore-missing", ...candidates, "--not", "--branches", "--remotes"];
+  const reached = await runGit(worktree, walk).catch(() => null);
+  if (reached === null) return null;
+  const only = new Set(reached.split("\n"));
+  return candidates.filter((commit) => only.has(commit));
 }
 
 /** Every entry a NUL-separated list of Git holds. */

@@ -1,8 +1,8 @@
-// Closing a finished sub-conversation (ADR-0700): what is checked before anything is removed and
-// once more right before each worktree goes, what is recorded of it, and where the records of a
-// removed conversation go. What cannot be checked is kept.
-import { rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+// Closing a finished sub-conversation (ADR-0700, ADR-0703): what is checked before anything is
+// removed and once more right before each worktree goes, what is recorded of it, and where the
+// records of a removed conversation go. What cannot be checked is kept.
+import { rm, rmdir } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
 import { partyKey, sha256, type WorkAgent, type WorkLedger } from "@lervo/repository-knowledge";
@@ -24,11 +24,7 @@ import {
   readWork,
   retireParties,
 } from "./conversation-work.js";
-import {
-  carryLervoFiles,
-  LervoFilesNotCarried,
-  removeIfEmpty,
-} from "./conversation-worktree-lervo-files.js";
+import { carryLervoFiles, LervoFilesNotCarried } from "./conversation-worktree-lervo-files.js";
 import { worktreeState, type WorktreeState } from "./conversation-worktree-state.js";
 import {
   hostedConversationProfilesPath,
@@ -117,6 +113,15 @@ async function keepInGit(
     for (const ref of written) await runGit(root, ["update-ref", "-d", ref]).catch(() => undefined);
     throw error;
   }
+  // An earlier close of the same worktree may have kept more.
+  const listed = await runGit(root, [
+    "for-each-ref",
+    "--format=%(refname)",
+    `${headRef}-reflog-*`,
+  ]).catch(() => "");
+  for (const ref of listed.split("\n").filter((line) => line !== ""))
+    if (!commitRefs.includes(ref))
+      await runGit(root, ["update-ref", "-d", ref]).catch(() => undefined);
   return {
     repositoryRoot: root,
     path: worktree,
@@ -128,15 +133,31 @@ async function keepInGit(
   };
 }
 
+/** Lets go of the refs that kept a removed worktree's commits. */
+async function forgetRefs({ repositoryRoot, headRef, commitRefs = [] }: RemovedWorktree) {
+  for (const ref of [headRef, ...commitRefs])
+    await runGit(repositoryRoot, ["update-ref", "-d", ref]).catch(() => undefined);
+}
+
+/**
+ * Deletes Lervo's files carried out of a removed worktree, only from where a close puts them,
+ * `<files>/<workspace>/<worktree>`, whatever the report says.
+ */
+async function forgetFiles(files: string, { lervoFiles }: RemovedWorktree): Promise<void> {
+  if (lervoFiles === undefined) return;
+  const parts = relative(files, lervoFiles).split(sep);
+  if (isAbsolute(lervoFiles) === false || parts.length !== 2) return;
+  if (parts.some((part) => part === "" || part === "." || part === "..")) return;
+  await rm(lervoFiles, { recursive: true, force: true }).catch(() => undefined);
+  // The conversation's directory goes with its last worktree, and only when nothing is in it.
+  await rmdir(dirname(lervoFiles)).catch(() => undefined);
+}
+
 /** Lets go of what brought removed worktrees back: their refs, and Lervo's files of them. */
-async function forgetClosed(worktrees: readonly RemovedWorktree[]): Promise<void> {
-  for (const { repositoryRoot, headRef, commitRefs = [], lervoFiles } of worktrees) {
-    for (const ref of [headRef, ...commitRefs])
-      await runGit(repositoryRoot, ["update-ref", "-d", ref]).catch(() => undefined);
-    if (lervoFiles === undefined) continue;
-    await rm(lervoFiles, { recursive: true, force: true }).catch(() => undefined);
-    // The conversation's directory goes with its last worktree.
-    await removeIfEmpty(dirname(lervoFiles));
+async function forgetClosed(files: string, worktrees: readonly RemovedWorktree[]): Promise<void> {
+  for (const worktree of worktrees) {
+    await forgetRefs(worktree);
+    await forgetFiles(files, worktree);
   }
 }
 
@@ -213,7 +234,7 @@ export function conversationClosingEffects(
         new Date(),
       );
       if (written === "unreadable") {
-        await forgetClosed([removed]);
+        await forgetClosed(files, [removed]);
         throw new CommandFailure(
           "conversation_not_recorded",
           "Lervo cannot record what it closes, so it closes nothing.",
@@ -221,22 +242,31 @@ export function conversationClosingEffects(
         );
       }
       // A record past its days may name what this close just made, when it closes the same worktree.
-      await forgetClosed(dropped.filter((entry) => entry.headRef !== removed.headRef));
+      await forgetClosed(
+        files,
+        dropped.filter((entry) => entry.headRef !== removed.headRef),
+      );
       const forget = async () => {
         await recordNotClosed(report, workspaceId, worktree);
-        await forgetClosed([removed]);
+        await forgetClosed(files, [removed]);
       };
       const { lervoFiles } = removed;
       const carried =
         lervoFiles === undefined
           ? null
           : await carryLervoFiles(worktree, carry, lervoFiles).catch(async (error: unknown) => {
-              // A file that did not go back stays where it went, and the record that finds it.
-              if (error instanceof LervoFilesNotCarried && error.broughtBack) await forget();
+              const broughtBack = error instanceof LervoFilesNotCarried && error.broughtBack;
+              if (broughtBack) await forget();
+              else {
+                // The worktree stays, so nothing says it went. A file that did not go back stays
+                // where it went, and nothing deletes it.
+                await recordNotClosed(report, workspaceId, worktree);
+                await forgetRefs(removed);
+              }
               throw new CommandFailure(
                 "lervo_files_not_carried",
                 "Lervo could not move its own files out of the worktree, so it left the worktree.",
-                { workspaceId, path: worktree },
+                { workspaceId, path: worktree, ...(broughtBack ? {} : { kept: lervoFiles }) },
               );
             });
       return {
