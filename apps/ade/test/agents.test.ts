@@ -194,6 +194,13 @@ describe("mentions in a conversation's text", () => {
       " and mail ops@Arin.dev",
     ]);
     expect(mentionParts("no mention here", team)).toEqual(["no mention here"]);
+    // A Korean particle written onto the name ends it, as in the core (pli_43a481c4).
+    expect(mentionParts("@Arin의 결과를 @Arin-92AE에게", team)).toEqual([
+      { agentId: "agt_arin", name: "@Arin" },
+      "의 결과를 ",
+      { agentId: "agt_writer", name: "@Arin-92AE" },
+      "에게",
+    ]);
   });
 });
 

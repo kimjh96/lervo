@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_df53c63525f70bea7d0f4b16"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Recognize a mention when a Korean particle is written right after the teammate's name, so the core judges it and the ADE shows it."
