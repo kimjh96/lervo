@@ -113,3 +113,24 @@ export function verdictOf(values: WorkValues): WorkVerdict | null {
     throw new WorkUsageError("Give one of --approve and --problem.");
   return values.approve === true ? "approve" : values.problem === true ? "problem" : null;
 }
+
+/**
+ * The question for the owner that `ask` names (pli_98646d07): `--title` and `--done-when` are taken
+ * only with `--to owner`, and null means the record's own title or "The owner answers.".
+ */
+export function questionOf(values: WorkValues): {
+  readonly title: string | null;
+  readonly doneWhen: string | null;
+} {
+  const { to, title, "done-when": doneWhen } = values;
+  if (to !== undefined && to !== "owner" && !AGENT_ID.test(to))
+    throw new WorkUsageError("--to is `owner` or the ID of an agent above you.");
+  if (to !== "owner" && (title !== undefined || doneWhen !== undefined))
+    throw new WorkUsageError(
+      "--title and --done-when name a question for the owner: add --to owner.",
+    );
+  return {
+    title: title === undefined ? null : lineOf(title, "--title"),
+    doneWhen: doneWhen === undefined ? null : lineOf(doneWhen, "--done-when"),
+  };
+}

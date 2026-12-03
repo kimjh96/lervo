@@ -7,6 +7,7 @@ import type {
   WorkRefusalCode,
 } from "@lervo/repository-knowledge";
 
+import type { WorkAction } from "./work-command-arguments.js";
 import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.js";
 
 const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
@@ -63,4 +64,30 @@ export function ownWorkText(own: OwnWork, agent: WorkAgent): string {
   return shown.length === 0
     ? "You have no open work here.\n"
     : `${shown.map(([title, lines]) => [title, ...lines].join("\n")).join("\n")}\n`;
+}
+
+const SAID: Readonly<Record<WorkAction, string>> = {
+  assign: "Assigned",
+  done: "Recorded the result of",
+  ask: "Asked about",
+  return: "Gave back",
+  drop: "Dropped",
+};
+
+/** What a change said, as text: a question for the owner names how work waits for its answer. */
+export function changedText(input: {
+  readonly action: WorkAction;
+  readonly record: WorkRecord;
+  readonly changed: boolean;
+  /** A requester's `done` took the worker's result. */
+  readonly accepted: boolean;
+  /** The record is a question for the owner (pli_98646d07). */
+  readonly question: boolean;
+}): string {
+  const { action, record } = input;
+  const named = `${record.itemId} "${record.title}"`;
+  if (!input.changed) return `${named} is already open; no second one was made.\n`;
+  if (action === "ask" && input.question)
+    return `Asked the owner ${named}. Assign work that waits for the answer with --after ${record.itemId}.\n`;
+  return `${input.accepted ? "Accepted the result of" : SAID[action]} ${named}.\n`;
 }
