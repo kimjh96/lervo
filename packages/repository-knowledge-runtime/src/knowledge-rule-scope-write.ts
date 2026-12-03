@@ -30,13 +30,31 @@ export interface KnowledgeRuleScopeWrite {
   derivation: KnowledgeRuleScopeDerivation;
 }
 
+/**
+ * Whether a decision changes nothing delivery reads or the notice says: the same scope, documents,
+ * outcome, and reasons for the same text. A version for it would only ask every session to
+ * acknowledge again, so none is published (Bora's review of #1060, B2).
+ */
+function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScopeWrite): boolean {
+  const before = current.scopeDerivation;
+  return (
+    before !== undefined &&
+    before.basedOn === write.derivation.basedOn &&
+    before.outcome === write.derivation.outcome &&
+    canonicalJson(before.reasonIds) === canonicalJson(write.derivation.reasonIds) &&
+    canonicalJson(current.scope) === canonicalJson(write.scope) &&
+    canonicalJson(current.documents ?? []) === canonicalJson(write.documents)
+  );
+}
+
 /** How often a batch is decided again when another write changed the store under it. */
 const ATTEMPTS = 3;
 
 /**
  * Publishes the decisions in one version, so sessions acknowledge one change rather than one per
  * rule. A decision whose rule text changed since it was derived, or whose rule left the store, is
- * left out; it is derived again on the new text. Null when nothing was left to write.
+ * left out; it is derived again on the new text. So is one that changes nothing. Null when nothing
+ * was left to write.
  */
 export async function recordKnowledgeRuleScopes(
   storage: KnowledgeStoreStorage,
@@ -75,6 +93,7 @@ async function attemptScopes(
       throw error;
     }
     if (current.basedOn !== write.derivation.basedOn) continue;
+    if (unchanged(current, write)) continue;
     const next: StoredKnowledgeRuleProfile = {
       ...current,
       scope: write.scope,

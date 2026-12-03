@@ -19,35 +19,42 @@ The store's records agree. On 2026-12-04, store version 107, all 22 rules in for
 `scripts/evaluation/run-knowledge-delivery-replay.mjs` reads each recorded Claude Code tool call from the session transcript. It classifies the call with the Claude adapter's own reading (`claudeKnowledgeToolCalls`) and runs `selectKnowledgeDelivery` with the store's rules and the session's delivered set. A session start, `clear`, or compaction empties that set, as the hook does. The output holds counts and rule IDs only; transcripts stay on the host.
 
 - **Rules.** The 23 rules in force at store version 114, the same in every arm.
-- **Sessions.** Eren's 7 ADE sessions: 3,999 tool calls, 106 of them writes under `apps/ade/`. As a control, 4 sessions of Noel and Haru outside the ADE: 269 tool calls.
+- **Sessions.** Eren's 7 ADE sessions: 4,104 tool calls, 107 of them writes under `apps/ade/`. As a control, 4 sessions of Noel and Haru outside the ADE: 279 tool calls. Two of these sessions were still running, so the counts are those of the final run.
 - **Arms.**
   - Baseline: delivery as `main` had it at `4ed0aea21`.
   - Delivery: the new delivered form only, without frontmatter and with the reserve shrunk to the count line. All rules still have no narrower scope.
   - After: the new form, with the scopes the derivation decided.
-- **Scopes.** `--derive --provider claude` ran the resident's own derivation (`deriveKnowledgeRuleScope`) on each rule with direct provider calls, at `4ed0aea21`, and stored nothing.
+- **Scopes.** `--derive --provider claude` ran the resident's own derivation (`deriveKnowledgeRuleScope`) on each rule with direct provider calls, at `4ed0aea21`, with the instructions of the revision Bora's review asked for, and stored nothing.
 - **Held.** A write counts as covered when the rule's full text reached the session since its context last reset, or the write's own deny carried it. Context added by a `PreToolUse` hook arrives after its call, so a write is not covered by its own context.
 
 The replay checks out against the records. On session `60e011ac`, with the rule set of that time, it gave the craft rule 1 full delivery and 19 ID lines, the same counts its records show.
 
 ## What the derivation decided
 
-13 rules were derived and 10 were unsure.
+14 rules were derived and 9 were unsure.
 
-- **Scoped to the ADE: 5 rules.** The craft rule, the design-system rule, the disclosure-motion rule, the sidebar footer rule, and the "ADE uses the core fully" rule. Each covers `apps/ade/**` and the ADE specifications under `docs/specifications/execution/product-surfaces/ade-*` and `docs/foundation/ade-convention*`. The craft rule names the ADE craft, design-system, motion, and visual-language documents. The design-system rule names those and the design patterns.
-- **Repository-wide: 8 rules.** Examples: answering the owner in Korean, English pull request reviews, batching releases, mentioning each other directly, and reconciling open work before ending a turn.
-- **Unsure, kept repository-wide: 10 rules.** 9 rules for `low_confidence`: their meaning leaves open which work they govern. The pull request title rule had its documents and a quote disputed by the check (`check_disagreed`, `check_document_not_named`, `check_quote_does_not_ground`).
+- **Scoped to the ADE: 5 rules.** The craft rule, the design-system rule, the disclosure-motion rule, the sidebar footer rule, and the "ADE uses the core fully" rule. Each covers `apps/ade/**` and the ADE specifications under `docs/specifications/execution/product-surfaces/ade-*` and `docs/foundation/ade-convention*`. The craft rule names the ADE craft, design-system, and motion documents. The design-system rule names those, the visual language, and the design patterns.
+- **Repository-wide: 9 rules.** Examples: answering the owner in Korean, English pull request reviews, batching releases, mentioning each other directly, and reconciling open work before ending a turn. The pull request title rule is repository-wide and names `docs/foundation/commit-convention.md`.
+- **Unsure, kept repository-wide: 9 rules**, each for `low_confidence`. Their meaning leaves open which work they govern, as for "Lervo never silently passes a check it could not finish." Each is derived again only when its text, the instructions, or the repository map changes.
 
-Tuning took four runs, each with the same rules. The first run asked for high confidence only when the rule's own words named its paths. Owner rules never name files, so 14 rules came back unsure, every ADE rule among them. The confidence wording was changed to judge meaning. The checker then disputed `apps/ade/**` as too wide for rules about ADE surfaces. It had not been told the principle the proposer works by: cover a whole area when the governed part cannot be told apart by path, because a missed file costs more than one extra delivery. The last change lets a check that disputes only documents keep the scope without them. The derivation is a model call, so a later run can differ. An unsure rule keeps repository scope and is derived again after 7 days.
+Tuning took five runs, each with the same rules.
+
+1. The first run asked for high confidence only when the rule's own words named its paths. Owner rules never name files, so 14 rules came back unsure, every ADE rule among them. The confidence wording was changed to judge meaning.
+2. The checker then disputed `apps/ade/**` as too wide for rules about ADE surfaces. It had not been told the principle the proposer works by: cover a whole area when the governed part cannot be told apart by path, because a missed file costs more than one extra delivery.
+3. A check that disputes only documents now keeps the scope without them.
+4. After Bora's review, documents must come from the map, and actions apply only to a commit, push, merge, or claim. The pull request title rule then came back repository-wide instead of unsure.
+
+The derivation is a model call, so a later run can differ.
 
 ## Results
 
-Eren's 7 ADE sessions, 106 ADE writes:
+Eren's 7 ADE sessions, 107 ADE writes:
 
 | Arm      | ID lines, all rules | Craft rule: full / ID | Footer rule: full / ID | Craft rule held at ADE writes |
 | -------- | ------------------: | --------------------: | ---------------------: | ----------------------------: |
-| Baseline |               2,716 |              14 / 266 |               14 / 252 |                     103 / 106 |
-| Delivery |               1,302 |               14 / 84 |                14 / 42 |                     106 / 106 |
-| After    |               1,063 |               14 / 60 |                 14 / 0 |                     105 / 106 |
+| Baseline |               2,716 |              14 / 266 |               14 / 252 |                     104 / 107 |
+| Delivery |               1,302 |               14 / 84 |                14 / 42 |                     107 / 107 |
+| After    |               1,092 |               14 / 62 |                 14 / 0 |                     106 / 107 |
 
 Control, 4 sessions outside the ADE:
 
@@ -55,9 +62,9 @@ Control, 4 sessions outside the ADE:
 | -------- | ------------------: | --------------------: | ---------------------------------------: |
 | Baseline |                 572 |                2 / 53 |                                   3 / 30 |
 | Delivery |                 279 |                3 / 18 |                                   3 / 15 |
-| After    |                 154 |                 1 / 3 |                                    3 / 9 |
+| After    |                 158 |                 1 / 2 |                                    3 / 9 |
 
-- ID-only lines fall by 61% in the ADE sessions and by 73% in the control. In ADE work, the ADE rules come instead of IDs. In other work, they stay out of the way, and the rules that apply there arrive with fewer IDs around them.
+- ID-only lines fall by 60% in the ADE sessions and by 72% in the control. In ADE work, the ADE rules come instead of IDs. In other work, they stay out of the way, and the rules that apply there arrive with fewer IDs around them.
 - Each rule still comes in full once per context window, 14 times over these sessions, which is the once-per-session contract.
 - Coverage of ADE writes was already high in the replay, because a session that runs long enough eventually receives every rule. In the baseline, the rule usually arrived as the tail of a queue sorted by ID, not because the session touched the ADE. In the after arm, one write went uncovered. The five ADE rules come to about 3,600 characters together, and the 1,500-character budget needs at least three deliveries to carry them all, so a write that comes before all of them arrive can go uncovered. A deny holds a write whose scope has a rule the session has not received, but only once per scope per session.
 

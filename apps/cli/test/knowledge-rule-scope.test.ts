@@ -12,6 +12,11 @@ import {
   type KnowledgeRuleScopeAsk,
   type KnowledgeRuleScopeRepository,
 } from "@lervo/repository-knowledge-runtime";
+import {
+  EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+  KNOWLEDGE_ACTION_CHARACTERS,
+  selectKnowledgeDelivery,
+} from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runKnowledgeRules } from "../src/knowledge-store-command.js";
@@ -45,7 +50,10 @@ const korean = `${header}# Use Korean for owner-facing responses.\n\nRespond to 
 const designSystem = "docs/specifications/execution/product-surfaces/ade-design-system.md";
 
 const map: KnowledgeRuleScopeRepository = {
-  map: { areas: [{ path: "apps/ade/", name: "@lervo/ade", description: null }], documents: [] },
+  map: {
+    areas: [{ path: "apps/ade/", name: "@lervo/ade", description: null }],
+    documents: [{ path: designSystem, title: "ADE design system" }],
+  },
   trackedPaths: ["apps/ade/src/app.tsx", "apps/cli/src/bin.ts", designSystem],
   head: "0".repeat(40),
 };
@@ -72,7 +80,11 @@ function provider(calls: string[]): (rule: { ruleId: string }) => KnowledgeRuleS
     };
 }
 
-async function cycle(root: string, ask: (rule: { ruleId: string }) => KnowledgeRuleScopeAsk) {
+async function cycle(
+  root: string,
+  ask: (rule: { ruleId: string }) => KnowledgeRuleScopeAsk,
+  at: { now?: string; repository?: KnowledgeRuleScopeRepository } = {},
+) {
   const storage = await openProjectStorage(root);
   try {
     return await runKnowledgeRuleScopeCycle(
@@ -81,11 +93,11 @@ async function cycle(root: string, ask: (rule: { ruleId: string }) => KnowledgeR
         provider: "claude",
         signal: new AbortController().signal,
         liveWorkPending: async () => false,
-        now: () => new Date("2026-12-04T00:00:00.000Z"),
+        now: () => new Date(at.now ?? "2026-12-04T00:00:00.000Z"),
       },
       {
-        openStore: (at) => openKnowledgeStoreStorage(at, { home: stateDirectory }),
-        readRepository: async () => map,
+        openStore: (where) => openKnowledgeStoreStorage(where, { home: stateDirectory }),
+        readRepository: async () => at.repository ?? map,
         ask,
       },
     );
@@ -236,5 +248,80 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     const calls: string[] = [];
     expect(await cycle(root, provider(calls))).toMatchObject({ derived: 1 });
     expect(calls).toContain("aaa:derive");
+  });
+
+  it("falls back to every action when a derived scope's files are gone, then derives it again (review of #1060, B1)", async () => {
+    const root = await stored();
+    await cycle(root, provider([]));
+    const moved: KnowledgeRuleScopeRepository = {
+      ...map,
+      trackedPaths: ["apps/studio/src/app.tsx", "apps/cli/src/bin.ts", designSystem],
+      head: "1".repeat(40),
+    };
+    // The provider is not reachable this cycle; the rule still applies everywhere at once.
+    expect(
+      await cycle(root, () => async () => ({ status: "deferred" }), { repository: moved }),
+    ).toMatchObject({ unsure: 1 });
+    const fallback = await store(root, (storage) => readDeliverableKnowledgeRules(storage, root));
+    const ade = fallback.rules.find((rule) => rule.ruleId === craftId)!;
+    expect(ade.scope.paths).toEqual([]);
+    expect(
+      selectKnowledgeDelivery({
+        header: "v",
+        rules: [ade],
+        trigger: { kind: "write", paths: ["apps/studio/src/app.tsx"] },
+        actor: { role: null, phase: null },
+        session: EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      }).loadedRuleIds,
+    ).toEqual([craftId]);
+    const shown = storeCommandIo(root);
+    expect(await runKnowledgeRules(["show", craftId], shown.value)).toBe(0);
+    expect(shown.stdout.join("")).toContain("scope_paths_gone");
+    // The next cycle derives it again on the moved files.
+    const calls: string[] = [];
+    await cycle(root, provider(calls), { repository: moved });
+    expect(calls).toContain("aaa:derive");
+  });
+
+  it("derives an unsure judgment again only on new inputs, and publishes nothing unchanged (review of #1060, B2)", async () => {
+    const root = await stored();
+    const disagree: (calls: string[]) => (rule: { ruleId: string }) => KnowledgeRuleScopeAsk =
+      (calls) => (rule) => async (call) =>
+        call.stage === "check"
+          ? {
+              status: "answered",
+              value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+            }
+          : provider(calls)(rule)(call);
+    await cycle(root, disagree([]));
+    const digest = async () =>
+      store(
+        root,
+        async (storage) => (await readDeliverableKnowledgeRules(storage, root)).deliverySetDigest,
+      );
+    const before = await digest();
+    // Eight days later, on the same repository: the judgment stands and nothing is asked.
+    const calls: string[] = [];
+    expect(await cycle(root, disagree(calls), { now: "2026-12-12T00:00:00.000Z" })).toEqual({
+      status: "idle",
+    });
+    expect(calls).toEqual([]);
+    // A new document in the repository is a new input: derived again, and the same answer
+    // publishes no version, so no session is asked to acknowledge again.
+    const grown: KnowledgeRuleScopeRepository = {
+      ...map,
+      map: { ...map.map, documents: [...map.map.documents, { path: "docs/new.md", title: "New" }] },
+      trackedPaths: [...map.trackedPaths, "docs/new.md"],
+    };
+    expect(await cycle(root, disagree(calls), { repository: grown })).toMatchObject({
+      unsure: 0,
+      unchanged: 1,
+      version: null,
+    });
+    expect(calls).toContain("aaa:derive");
+    expect(await digest()).toBe(before);
+    // Its attempt is recorded, so the same inputs are not asked again.
+    expect(await cycle(root, disagree([]), { repository: grown })).toEqual({ status: "idle" });
   });
 });

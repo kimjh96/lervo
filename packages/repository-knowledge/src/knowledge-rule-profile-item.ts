@@ -1,4 +1,5 @@
 import { canonicalJson } from "./integrity.js";
+import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
 import type { KnowledgeRuleLifecycle } from "./knowledge-rule-lifecycle.js";
 import type { KnowledgeRuleProfile, KnowledgeRuleScope } from "./knowledge-rule-profile.js";
 
@@ -23,7 +24,7 @@ export interface StoredKnowledgeRuleProfile extends KnowledgeRuleLifecycle {
  * The record of one scope derivation, kept in the profile version it wrote, so the version is its
  * evidence. `derived`: the scope and documents the profile holds were derived and cross-checked.
  * `unsure`: the rule keeps the scope its text names, repository-wide when it names none, and
- * `reasonIds` say why; it is derived again after `KNOWLEDGE_RULE_UNSURE_RETRY_MS`. `withdrawn`: a
+ * `reasonIds` say why; see `knowledgeRuleScopeDue` for when it is derived again. `withdrawn`: a
  * restore took a derived scope back, and the same text is not derived again.
  */
 export interface KnowledgeRuleScopeDerivation {
@@ -35,12 +36,24 @@ export interface KnowledgeRuleScopeDerivation {
   grounds: { target: string; quote: string }[];
   /** sha256 digests of the derivation's and the cross-check's responses, or the restore's evidence. */
   evidenceRefs: string[];
+  /**
+   * The digest of what the derivation read: the rule's text, both instructions, and the repository
+   * map. An unsure judgment is derived again only once it changes.
+   */
+  inputsDigest?: string;
   by: "owner" | "lervo";
   decidedAt: string;
 }
 
-/** An unsure derivation is tried again after this long, so a passing failure does not stick. */
+/** A derivation that failed in passing is tried again after this long. */
 export const KNOWLEDGE_RULE_UNSURE_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
+/** Unsure reasons a later attempt on the same inputs can change: a call that failed in passing. */
+export const KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS: readonly string[] = [
+  "check_unavailable",
+  "response_invalid",
+];
+/** A derived scope the repository no longer has files for; the rule is derived again at once. */
+export const KNOWLEDGE_RULE_SCOPE_GONE = "scope_paths_gone";
 
 const STATES = new Set(["active", "dormant", "superseded", "retired"]);
 const WEIGHTS = new Set(["required", "normal", "reference"]);
@@ -62,6 +75,9 @@ function derivationReads(value: unknown): value is KnowledgeRuleScopeDerivation 
     strings(derivation.evidenceRefs) &&
     (derivation.by === "owner" || derivation.by === "lervo") &&
     typeof derivation.decidedAt === "string" &&
+    (derivation.inputsDigest === undefined ||
+      (typeof derivation.inputsDigest === "string" &&
+        CONTENT_HASH.test(derivation.inputsDigest))) &&
     Array.isArray(derivation.grounds) &&
     derivation.grounds.every(
       (ground) =>
@@ -139,21 +155,49 @@ export function currentKnowledgeRuleProfile(
   return { ...kept, basedOn: rule.contentHash, scope: rule.scope };
 }
 
+/** Whether a derived scope names a path or document the repository no longer tracks. */
+export function knowledgeRuleScopeStale(
+  profile: Pick<StoredKnowledgeRuleProfile, "scope" | "documents">,
+  trackedPaths: readonly string[],
+): boolean {
+  const tracked = new Set(trackedPaths);
+  return (
+    profile.scope.paths.some((glob) =>
+      trackedPaths.every((path) => knowledgeGlobMatch(glob, path) === null),
+    ) || (profile.documents ?? []).some((document) => !tracked.has(document))
+  );
+}
+
 /**
- * Whether Lervo derives the rule's scope now: its text names no scope of its own, it is in force or
- * dormant, and no derivation holds for its current text. An unsure one holds until it is retried.
+ * Why Lervo would derive the rule's scope now, or null when it would not (rule lifecycle,
+ * "Deriving scope"). Only a rule in force or dormant whose text names no scope is derived.
+ *
+ * - `derive`: no derivation holds for its current text, or its derived files are gone.
+ * - `stale`: a derived scope names files the repository no longer tracks; it is derived again,
+ *   and falls back to the scope its text names until then.
+ * - `retry_transient`: unsure because a call failed in passing; tried again after 7 days.
+ * - `retry_on_inputs`: unsure on judgment; derived again only once its inputs change.
+ *
+ * A derived scope whose files remain, and a taken-back one, are not derived again.
  */
 export function knowledgeRuleScopeDue(
   rule: KnowledgeRuleProfile,
   profile: StoredKnowledgeRuleProfile,
-  now: Date,
-): boolean {
-  if (rule.scopeStated === true) return false;
-  if (profile.state !== "active" && profile.state !== "dormant") return false;
+  trackedPaths: readonly string[],
+): "derive" | "stale" | "retry_transient" | "retry_on_inputs" | null {
+  if (rule.scopeStated === true) return null;
+  if (profile.state !== "active" && profile.state !== "dormant") return null;
   const derivation = profile.scopeDerivation;
-  if (derivation === undefined || derivation.basedOn !== rule.contentHash) return true;
-  if (derivation.outcome !== "unsure") return false;
-  return now.getTime() - Date.parse(derivation.decidedAt) >= KNOWLEDGE_RULE_UNSURE_RETRY_MS;
+  if (derivation === undefined || derivation.basedOn !== rule.contentHash) return "derive";
+  if (derivation.outcome === "withdrawn") return null;
+  if (derivation.outcome === "derived")
+    return knowledgeRuleScopeStale(profile, trackedPaths) ? "stale" : null;
+  if (derivation.reasonIds.includes(KNOWLEDGE_RULE_SCOPE_GONE)) return "derive";
+  return derivation.reasonIds.every((reason) =>
+    KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS.includes(reason),
+  )
+    ? "retry_transient"
+    : "retry_on_inputs";
 }
 
 /** A transition an owner statement made, for the event its version records. */

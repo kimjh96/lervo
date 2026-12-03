@@ -7,6 +7,7 @@ import {
   knowledgeRuleDeliveredText,
   knowledgeRuleScopeCheckInstruction,
   knowledgeRuleScopeCheckRequest,
+  knowledgeRuleScopeInputsDigest,
   knowledgeRuleScopeInstruction,
   knowledgeRuleScopeProposalFaults,
   knowledgeRuleScopeProposalUnchanged,
@@ -37,6 +38,8 @@ export interface KnowledgeRuleScopeOutcome {
   decision: KnowledgeRuleScopeDecision;
   /** sha256 digests of the responses the decision rests on. */
   evidenceRefs: string[];
+  /** What the derivation read (`knowledgeRuleScopeInputsDigest`). */
+  inputsDigest: string;
 }
 
 /**
@@ -62,16 +65,30 @@ export async function deriveKnowledgeRuleScope(input: {
   });
   if (proposed.status !== "answered") return null;
   const evidenceRefs = [sha256(canonicalJson(proposed.value))];
+  const inputsDigest = knowledgeRuleScopeInputsDigest({
+    ruleContentHash: rule.contentHash,
+    map: repository.map,
+  });
   let proposal: KnowledgeRuleScopeProposal;
   try {
     proposal = parseKnowledgeRuleScopeResponse(proposed.value);
   } catch {
-    return { decision: { outcome: "unsure", reasonIds: ["response_invalid"] }, evidenceRefs };
+    return {
+      decision: { outcome: "unsure", reasonIds: ["response_invalid"] },
+      evidenceRefs,
+      inputsDigest,
+    };
   }
-  const facts = { ruleText: subject.text, proposal, trackedPaths: repository.trackedPaths };
+  const facts = {
+    ruleText: subject.text,
+    proposal,
+    trackedPaths: repository.trackedPaths,
+    documentPaths: repository.map.documents.map((document) => document.path),
+  };
   const unchecked = () => ({
     decision: decideKnowledgeRuleScope({ ...facts, check: null }),
     evidenceRefs,
+    inputsDigest,
   });
   // A proposal its own content rules out, or one that changes nothing, needs no second call.
   if (
@@ -93,5 +110,5 @@ export async function deriveKnowledgeRuleScope(input: {
   } catch {
     return unchecked();
   }
-  return { decision: decideKnowledgeRuleScope({ ...facts, check }), evidenceRefs };
+  return { decision: decideKnowledgeRuleScope({ ...facts, check }), evidenceRefs, inputsDigest };
 }

@@ -4,6 +4,8 @@ import type {
   RuleSource,
 } from "@lervo/repository-knowledge-runtime";
 import {
+  KNOWLEDGE_RULE_SCOPE_GONE,
+  KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS,
   KNOWLEDGE_STORE_EMPTY_HOST_NOTICE,
   knowledgeRuleUnscoped,
   type KnowledgeUseCount,
@@ -38,6 +40,15 @@ export function formatKnowledgeRules(listing: KnowledgeRuleListing): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** When Lervo derives an unsure rule again (rule lifecycle, "Deriving scope"). */
+function unsureRetry(reasonIds: readonly string[]): string {
+  if (reasonIds.includes(KNOWLEDGE_RULE_SCOPE_GONE))
+    return "Its derived files are gone; Lervo derives it again.";
+  return reasonIds.every((reason) => KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS.includes(reason))
+    ? "Lervo tries again after 7 days."
+    : "Lervo derives it again when the rule or the repository changes.";
+}
+
 /**
  * Where a rule applies, the documents it names, and how Lervo decided them (rule lifecycle,
  * "Deriving scope"). An unsure derivation says why, so a rule kept repository-wide is visible.
@@ -69,7 +80,7 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
     for (const ground of derivation.grounds) lines.push(`  ${ground.target}: "${ground.quote}"`);
   } else if (derivation.outcome === "unsure")
     lines.push(
-      `Notice: the derivation was unsure (${derivation.reasonIds.join(", ")}), so the rule keeps the scope its text names. Lervo tries again after 7 days.`,
+      `Notice: the derivation was unsure (${derivation.reasonIds.join(", ")}), so the rule keeps the scope its text names. ${unsureRetry(derivation.reasonIds)}`,
     );
   else lines.push("How: a derived scope was taken back; this text is not derived again.");
   return lines.join("\n");

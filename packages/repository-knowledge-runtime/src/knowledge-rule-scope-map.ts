@@ -64,15 +64,31 @@ async function packageArea(
   }
 }
 
+/**
+ * The last map read per checkout. The resident checks every cycle whether a derived scope still
+ * has its files; while the commit stays the same, that costs one `git rev-parse`.
+ */
+const readAt = new Map<string, KnowledgeRuleScopeRepository>();
+
 /** Reads the map at the checkout's current commit; Git failing is an error, never an empty map. */
 export async function readKnowledgeRuleScopeRepository(
   root: string,
 ): Promise<KnowledgeRuleScopeRepository> {
+  const head = (
+    await run("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" })
+  ).stdout.trim();
+  const cached = readAt.get(root);
+  if (cached?.head === head) return cached;
+  const repository = await readAtHead(root, head);
+  readAt.set(root, repository);
+  return repository;
+}
+
+async function readAtHead(root: string, head: string): Promise<KnowledgeRuleScopeRepository> {
   const listed = await run("git", ["-C", root, "ls-files", "-z"], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
-  const head = (await run("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" })).stdout;
   const trackedPaths = listed.stdout.split("\0").filter((path) => path !== "");
   const topLevel = [
     ...new Set(
@@ -104,6 +120,6 @@ export async function readKnowledgeRuleScopeRepository(
       documents,
     },
     trackedPaths,
-    head: head.trim(),
+    head,
   };
 }

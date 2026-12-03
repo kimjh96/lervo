@@ -6,10 +6,11 @@ import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   initialKnowledgeRuleProfile,
   KNOWLEDGE_ACTION_CHARACTERS,
-  KNOWLEDGE_RULE_UNSURE_RETRY_MS,
   knowledgeRuleBlock,
   knowledgeRuleProfile,
   knowledgeRuleScopeDue,
+  knowledgeRuleScopeInputsDigest,
+  knowledgeRuleScopeStale,
   ownerStatedKnowledgeRuleProfile,
   parseKnowledgeRuleProfile,
   parseKnowledgeRuleScopeCheckResponse,
@@ -65,6 +66,7 @@ const decide = (
     proposal,
     check,
     trackedPaths: tracked,
+    documentPaths: ["docs/specifications/execution/product-surfaces/ade-design-system.md"],
   });
 
 describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
@@ -104,6 +106,10 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     ).toMatchObject({ reasonIds: ["path_unsafe"] });
     expect(
       unsure({ documents: [{ path: "docs/ade-design.md", quote: "the ADE design system" }] }),
+    ).toMatchObject({ reasonIds: ["document_missing"] });
+    // A tracked file the map did not offer as a document is not one (review of #1060, N1).
+    expect(
+      unsure({ documents: [{ path: "apps/cli/src/bin.ts", quote: "the ADE design system" }] }),
     ).toMatchObject({ reasonIds: ["document_missing"] });
     expect(unsure({ reach: "repository" })).toMatchObject({ reasonIds: ["response_inconsistent"] });
     expect(
@@ -170,7 +176,7 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
 
 describe("when a rule's scope is derived, and what it keeps", () => {
   const now = new Date("2026-12-04T00:00:00.000Z");
-  const derived = (outcome: "derived" | "unsure" | "withdrawn", decidedAt = now.toISOString()) =>
+  const derived = (outcome: "derived" | "unsure" | "withdrawn", reasonIds: string[] = []) =>
     ({
       ...initialKnowledgeRuleProfile(ade),
       scope: { paths: ["apps/ade/**"], roles: [], phases: [], actions: [] },
@@ -178,28 +184,57 @@ describe("when a rule's scope is derived, and what it keeps", () => {
       scopeDerivation: {
         basedOn: ade.contentHash,
         outcome,
-        reasonIds: [],
+        reasonIds,
         grounds: [],
         evidenceRefs: [],
         by: "lervo",
-        decidedAt,
+        decidedAt: now.toISOString(),
       },
     }) satisfies StoredKnowledgeRuleProfile;
 
-  it("derives a rule once per text, and an unsure one again after a week", () => {
-    expect(knowledgeRuleScopeDue(ade, initialKnowledgeRuleProfile(ade), now)).toBe(true);
-    expect(knowledgeRuleScopeDue(ade, derived("derived"), now)).toBe(false);
-    expect(knowledgeRuleScopeDue(ade, derived("withdrawn"), now)).toBe(false);
-    expect(knowledgeRuleScopeDue(ade, derived("unsure"), now)).toBe(false);
-    const later = new Date(now.getTime() + KNOWLEDGE_RULE_UNSURE_RETRY_MS);
-    expect(knowledgeRuleScopeDue(ade, derived("unsure"), later)).toBe(true);
+  it("derives a rule once per text, and says how an unsure one is retried", () => {
+    const due = (profile: StoredKnowledgeRuleProfile) =>
+      knowledgeRuleScopeDue(ade, profile, tracked);
+    expect(due(initialKnowledgeRuleProfile(ade))).toBe("derive");
+    expect(due(derived("derived"))).toBeNull();
+    expect(due(derived("withdrawn"))).toBeNull();
+    // A judgment waits for new inputs; only a call that failed in passing is tried on a timer.
+    expect(due(derived("unsure", ["check_disagreed", "check_misses_governed_work"]))).toBe(
+      "retry_on_inputs",
+    );
+    expect(due(derived("unsure", ["low_confidence"]))).toBe("retry_on_inputs");
+    expect(due(derived("unsure", ["check_unavailable"]))).toBe("retry_transient");
+    expect(due(derived("unsure", ["scope_paths_gone"]))).toBe("derive");
     // A rule that states its own scope is the owner's to scope.
     const stated = knowledgeRuleProfile(
       ade.ruleId,
       `---\npaths: [apps/cli/**]\n---\n\n# Keep the CLI small\n\nSplit it.\n`,
       "sha256:stated",
     )!;
-    expect(knowledgeRuleScopeDue(stated, initialKnowledgeRuleProfile(stated), now)).toBe(false);
+    expect(knowledgeRuleScopeDue(stated, initialKnowledgeRuleProfile(stated), tracked)).toBeNull();
+  });
+
+  it("finds a derived scope whose files are gone (Bora's review of #1060, B1)", () => {
+    const moved = ["apps/studio/src/app.tsx", "apps/cli/src/bin.ts", tracked[3]!];
+    expect(knowledgeRuleScopeDue(ade, derived("derived"), moved)).toBe("stale");
+    expect(knowledgeRuleScopeStale(derived("derived"), moved)).toBe(true);
+    // A named document that left the repository makes the scope stale too.
+    const undocumented = tracked.filter((path) => !path.endsWith("ade-design-system.md"));
+    expect(knowledgeRuleScopeStale(derived("derived"), undocumented)).toBe(true);
+    expect(knowledgeRuleScopeStale(derived("derived"), tracked)).toBe(false);
+  });
+
+  it("changes the inputs digest with the rule text or the map, and only then", () => {
+    const map = { areas: [], documents: [{ path: "docs/a.md", title: "A" }] };
+    const digest = knowledgeRuleScopeInputsDigest({ ruleContentHash: ade.contentHash, map });
+    expect(knowledgeRuleScopeInputsDigest({ ruleContentHash: ade.contentHash, map })).toBe(digest);
+    expect(
+      knowledgeRuleScopeInputsDigest({
+        ruleContentHash: ade.contentHash,
+        map: { ...map, documents: [{ path: "docs/b.md", title: "B" }] },
+      }),
+    ).not.toBe(digest);
+    expect(knowledgeRuleScopeInputsDigest({ ruleContentHash: sha256("x"), map })).not.toBe(digest);
   });
 
   it("drops a derivation when the text changes, and keeps it when the owner restates the text", () => {
@@ -208,7 +243,7 @@ describe("when a rule's scope is derived, and what it keeps", () => {
     expect(current.scope.paths).toEqual([]);
     expect(current).not.toHaveProperty("scopeDerivation");
     expect(current).not.toHaveProperty("documents");
-    expect(knowledgeRuleScopeDue(changed, current, now)).toBe(true);
+    expect(knowledgeRuleScopeDue(changed, current, tracked)).toBe("derive");
     const restated = ownerStatedKnowledgeRuleProfile(ade, derived("derived")).profile;
     expect(restated.scope.paths).toEqual(["apps/ade/**"]);
     expect(restated.scopeDerivation?.outcome).toBe("derived");

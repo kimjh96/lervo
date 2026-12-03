@@ -5,9 +5,12 @@
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
+  KNOWLEDGE_RULE_SCOPE_GONE,
+  KNOWLEDGE_RULE_UNSURE_RETRY_MS,
   knowledgeAuthority,
   knowledgeRuleProfile,
   knowledgeRuleScopeDue,
+  knowledgeRuleScopeInputsDigest,
   sha256,
   type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
@@ -16,6 +19,11 @@ import {
   runGovernedCaptureCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
+import {
+  readKnowledgeRuleScopeAttempts,
+  writeKnowledgeRuleScopeAttempts,
+  type KnowledgeRuleScopeAttempt,
+} from "./knowledge-rule-scope-attempts.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import {
   deriveKnowledgeRuleScope,
@@ -41,8 +49,11 @@ export type KnowledgeRuleScopeCycleResult =
   | { status: "unavailable" | "idle" }
   | {
       status: "completed";
+      /** Decisions this cycle published. */
       derived: number;
       unsure: number;
+      /** Decisions that changed nothing the profile held, so no version carried them. */
+      unchanged: number;
       /** Rules left for a later cycle: a call was deferred or failed, or the cycle was full. */
       waiting: number;
       version: number | null;
@@ -73,22 +84,57 @@ function governedAsk(
   };
 }
 
-/** The rules a derivation is due for, oldest-known first by rule ID so retries are stable. */
-async function dueRules(store: KnowledgeStoreStorage, now: Date): Promise<KnowledgeRuleProfile[]> {
+interface DueRule {
+  rule: KnowledgeRuleProfile;
+  why: NonNullable<ReturnType<typeof knowledgeRuleScopeDue>>;
+}
+
+const ORDER = { stale: 0, derive: 1, retry_on_inputs: 2, retry_transient: 3 } as const;
+
+/**
+ * The rules a derivation is due for: stale scopes first, then rules never derived, then retries.
+ * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment
+ * once its inputs changed. The record keeps a retry whose result changed nothing from repeating.
+ */
+async function dueRules(
+  store: KnowledgeStoreStorage,
+  repository: KnowledgeRuleScopeRepository,
+  attempts: Readonly<Record<string, KnowledgeRuleScopeAttempt>>,
+  now: Date,
+): Promise<{ due: DueRule[]; ruleIds: Set<string> }> {
   const ledger = readKnowledgeStore(store);
-  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store") return [];
-  const due: KnowledgeRuleProfile[] = [];
+  const ruleIds = new Set<string>();
+  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store") return { due: [], ruleIds };
+  const due: DueRule[] = [];
   const items = [...ledger.items.values()]
     .filter((item) => item.kind === "owner_rule")
     .sort((left, right) => (left.itemId < right.itemId ? -1 : 1));
   for (const item of items) {
+    ruleIds.add(item.itemId);
     const text = new TextDecoder().decode(await readKnowledgeContent(store, item.contentHash));
     const rule = knowledgeRuleProfile(item.itemId, text, item.contentHash);
     if (rule === null) continue;
     const profile = await readKnowledgeRuleProfile(store, ledger, item.itemId);
-    if (knowledgeRuleScopeDue(rule, profile, now)) due.push(rule);
+    const why = knowledgeRuleScopeDue(rule, profile, repository.trackedPaths);
+    if (why === null) continue;
+    const attempt =
+      attempts[rule.ruleId]?.contentHash === rule.contentHash ? attempts[rule.ruleId] : undefined;
+    const tried = [attempt?.at, profile.scopeDerivation?.decidedAt]
+      .map((at) => (at === undefined ? 0 : Date.parse(at)))
+      .reduce((latest, at) => Math.max(latest, at), 0);
+    if (why === "retry_transient" && now.getTime() - tried < KNOWLEDGE_RULE_UNSURE_RETRY_MS)
+      continue;
+    if (why === "retry_on_inputs") {
+      const current = knowledgeRuleScopeInputsDigest({
+        ruleContentHash: rule.contentHash,
+        map: repository.map,
+      });
+      if ((attempt?.inputsDigest ?? profile.scopeDerivation?.inputsDigest) === current) continue;
+    }
+    due.push({ rule, why });
   }
-  return due;
+  due.sort((left, right) => ORDER[left.why] - ORDER[right.why]);
+  return { due, ruleIds };
 }
 
 function scopeWrite(
@@ -100,6 +146,7 @@ function scopeWrite(
   const record = {
     basedOn: rule.contentHash,
     evidenceRefs: derived.evidenceRefs,
+    inputsDigest: derived.inputsDigest,
     by: "lervo" as const,
     decidedAt: now.toISOString(),
   };
@@ -119,10 +166,31 @@ function scopeWrite(
       };
 }
 
+/** A stale scope until it is derived again: the rule applies where its text says, with a notice. */
+function staleFallback(
+  rule: KnowledgeRuleProfile,
+  repository: KnowledgeRuleScopeRepository,
+  now: Date,
+): KnowledgeRuleScopeWrite {
+  return scopeWrite(
+    rule,
+    {
+      decision: { outcome: "unsure", reasonIds: [KNOWLEDGE_RULE_SCOPE_GONE] },
+      evidenceRefs: [],
+      inputsDigest: knowledgeRuleScopeInputsDigest({
+        ruleContentHash: rule.contentHash,
+        map: repository.map,
+      }),
+    },
+    now,
+  );
+}
+
 /**
- * One resident cycle of scope derivation. Its decisions are published in one store version. A
- * deferred call stops the cycle, and a failed one leaves its rule for the next, so a rule is never
- * stored as derived without its check.
+ * One resident cycle of scope derivation. Its decisions are published in one store version, and a
+ * decision that changes nothing publishes none. A deferred call stops the cycle, and a failed one
+ * leaves its rule for the next, so a rule is never stored as derived without its check. A stale
+ * scope not derived again this cycle falls back to the scope its text names.
  */
 export async function runKnowledgeRuleScopeCycle(
   context: InstructionCaptureContext,
@@ -138,11 +206,12 @@ export async function runKnowledgeRuleScopeCycle(
   try {
     if (!knowledgeStoreWritable(store)) return { status: "unavailable" };
     const now = context.now();
-    const due = await dueRules(store, now);
-    if (due.length === 0) return { status: "idle" };
     const repository = await (options.readRepository ?? readKnowledgeRuleScopeRepository)(root);
-    const writes: KnowledgeRuleScopeWrite[] = [];
-    for (const rule of due.slice(0, RULES_PER_CYCLE)) {
+    const attempts = await readKnowledgeRuleScopeAttempts(root);
+    const { due, ruleIds } = await dueRules(store, repository, attempts, now);
+    if (due.length === 0) return { status: "idle" };
+    const writes = new Map<string, KnowledgeRuleScopeWrite>();
+    for (const { rule } of due.slice(0, RULES_PER_CYCLE)) {
       const derived = await deriveKnowledgeRuleScope({
         rule,
         repository,
@@ -152,18 +221,27 @@ export async function runKnowledgeRuleScopeCycle(
         ),
       });
       if (derived === null) break;
-      writes.push(scopeWrite(rule, derived, now));
+      writes.set(rule.ruleId, scopeWrite(rule, derived, now));
+      attempts[rule.ruleId] = {
+        contentHash: rule.contentHash,
+        inputsDigest: derived.inputsDigest,
+        at: now.toISOString(),
+      };
     }
+    for (const { rule, why } of due)
+      if (why === "stale" && !writes.has(rule.ruleId))
+        writes.set(rule.ruleId, staleFallback(rule, repository, now));
     const written =
-      writes.length === 0 ? null : await recordKnowledgeRuleScopes(store, writes, now);
-    const stored = new Set(written?.ruleIds ?? []);
-    const kept = writes.filter((write) => stored.has(write.ruleId));
-    const derived = kept.filter((write) => write.derivation.outcome === "derived").length;
+      writes.size === 0 ? null : await recordKnowledgeRuleScopes(store, [...writes.values()], now);
+    await writeKnowledgeRuleScopeAttempts(root, attempts, ruleIds);
+    const stored = [...writes.values()].filter((write) => written?.ruleIds.includes(write.ruleId));
+    const derivedCount = stored.filter((write) => write.derivation.outcome === "derived").length;
     return {
       status: "completed",
-      derived,
-      unsure: kept.length - derived,
-      waiting: due.length - kept.length,
+      derived: derivedCount,
+      unsure: stored.length - derivedCount,
+      unchanged: writes.size - stored.length,
+      waiting: due.length - writes.size,
       version: written?.version ?? null,
     };
   } finally {
