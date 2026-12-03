@@ -26,10 +26,7 @@ import {
   validateNativeFileSyncArtifact,
   validateNativeFileSyncSbom,
 } from "../../shared/native-file-sync-contract.mjs";
-import {
-  createHubDistributionSbom,
-  createNodeDistributionSbom,
-} from "../lib/runtime-distribution-sbom.mjs";
+import { createNodeDistributionSbom } from "../lib/runtime-distribution-sbom.mjs";
 
 let root, source, output, binary, manifest;
 beforeEach(async () => {
@@ -152,22 +149,13 @@ it.each(["duplicate-cpu", "overlap", "truncated", "wrong-slice", "not-bundle"])(
     expect(() => validateNativeFileSyncArtifact(manifest, binary)).toThrow("binary_invalid");
   },
 );
-it.each(["Hub", "Node"])(
-  "binds native file hashes and dependency edges in the %s SBOM",
-  async (kind) => {
-    const artifact = await readNativeFileSyncArtifact(source);
-    const sbom =
-      kind === "Hub"
-        ? createHubDistributionSbom("0.1.0", manifest.contentHash, {
-            sync: artifact,
-            files: artifact.files,
-          })
-        : createNodeDistributionSbom("0.1.0", ["package@1.0.0"], manifest.contentHash, {
-            sync: artifact,
-            files: artifact.files,
-          });
-    expect(() => validateNativeFileSyncSbom(sbom, artifact)).not.toThrow();
-    sbom.dependencies[0].dependsOn.shift();
-    expect(() => validateNativeFileSyncSbom(sbom, artifact)).toThrow("sbom_invalid");
-  },
-);
+it.each(["Node"])("binds native file hashes and dependency edges in the %s SBOM", async () => {
+  const artifact = await readNativeFileSyncArtifact(source);
+  const sbom = createNodeDistributionSbom("0.1.0", ["package@1.0.0"], manifest.contentHash, {
+    sync: artifact,
+    files: artifact.files,
+  });
+  expect(() => validateNativeFileSyncSbom(sbom, artifact)).not.toThrow();
+  sbom.dependencies[0].dependsOn.shift();
+  expect(() => validateNativeFileSyncSbom(sbom, artifact)).toThrow("sbom_invalid");
+});

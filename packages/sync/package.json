@@ -14,15 +14,5 @@
   "scripts": {
     "build": "tsc --project tsconfig.json"
   },
-  "dependencies": {
-    "@lervo/event-contract": "workspace:*",
-    "@lervo/hub-sync": "workspace:*",
-    "@lervo/runtime-security": "workspace:*",
-    "@lervo/schemas": "workspace:*",
-    "@lervo/storage-contract": "workspace:*",
-    "@lervo/sync-contract": "workspace:*"
-  },
-  "devDependencies": {
-    "@lervo/event-store-sqlite": "workspace:*"
-  }
+  "dependencies": {}
 }

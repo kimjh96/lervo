@@ -221,17 +221,6 @@ import { executionEnvironmentProfileSchema } from "./execution-environment-profi
 import { resourceAccountingDescriptorSchema } from "./resource-accounting.js";
 import { workExecutionReportSchema } from "./work-execution-report.js";
 import {
-  eventSyncAcknowledgementSchema,
-  outboundEventBatchSchema,
-  projectRegistrationRequestSchema,
-  projectRegistrationResponseSchema,
-} from "./hub-sync.js";
-import {
-  hubPolicyApprovalWriteRequestSchema,
-  hubPolicyRevocationWriteRequestSchema,
-  hubPolicySnapshotWriteRequestSchema,
-} from "./hub-policy.js";
-import {
   legacyRegistryEntryArtifactSchema,
   legacyRegistryMigrationPlanSchema,
 } from "./legacy-registry-migration.js";
@@ -316,12 +305,6 @@ import {
   workstreamSnapshotRecordedEventPayloadSchema,
   workstreamSnapshotSchema,
 } from "./workstream.js";
-import {
-  workstreamReplicationPublishRequestSchema,
-  workstreamReplicationPublishResponseSchema,
-  workstreamReplicationReadResponseSchema,
-  workstreamReplicationRevisionResponseSchema,
-} from "./workstream-replication.js";
 
 export const schemaReferences = [
   documentManifestSchema,
@@ -378,13 +361,6 @@ export const schemaCatalog = {
   terminalContextBaseDeliveredEventPayload: terminalContextBaseDeliveredEventPayloadSchema,
   terminalTurnCachedBaseObservedEventPayload: terminalTurnCachedBaseObservedEventPayloadSchema,
   executionEnvironmentProfile: executionEnvironmentProfileSchema,
-  projectRegistrationRequest: projectRegistrationRequestSchema,
-  projectRegistrationResponse: projectRegistrationResponseSchema,
-  outboundEventBatch: outboundEventBatchSchema,
-  eventSyncAcknowledgement: eventSyncAcknowledgementSchema,
-  hubPolicySnapshotWriteRequest: hubPolicySnapshotWriteRequestSchema,
-  hubPolicyApprovalWriteRequest: hubPolicyApprovalWriteRequestSchema,
-  hubPolicyRevocationWriteRequest: hubPolicyRevocationWriteRequestSchema,
   remoteCommand: remoteCommandSchema,
   signedRemoteCommand: signedRemoteCommandSchema,
   remoteCommandExecutionReceipt: remoteCommandExecutionReceiptSchema,
@@ -583,10 +559,6 @@ export const schemaCatalog = {
   terminalSkillTurnAssessedEventPayload: terminalSkillTurnAssessedEventPayloadSchema,
   workstreamSnapshot: workstreamSnapshotSchema,
   workstreamSnapshotRecordedEventPayload: workstreamSnapshotRecordedEventPayloadSchema,
-  workstreamReplicationPublishRequest: workstreamReplicationPublishRequestSchema,
-  workstreamReplicationPublishResponse: workstreamReplicationPublishResponseSchema,
-  workstreamReplicationReadResponse: workstreamReplicationReadResponseSchema,
-  workstreamReplicationRevisionResponse: workstreamReplicationRevisionResponseSchema,
   documentRegistry: documentRegistrySchema,
   documentStalenessResult: documentStalenessResultSchema,
   doctorReport: doctorReportSchema,

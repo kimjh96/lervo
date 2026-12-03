@@ -30,7 +30,6 @@ import { wireResidentWakes } from "./resident-wakes.js";
 import { residentCycleTrigger } from "./resident-cycle-trigger.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
-import { RESIDENT_OWNER_HEARTBEAT_MILLISECONDS } from "./resident-ownership.js";
 import { residentOwnershipWakes } from "./resident-ownership-wakes.js";
 
 /**
@@ -66,10 +65,6 @@ export function startAutonomousKnowledgeWorker(
     {
       reconcile: () => cycle(),
       continuity: () => void continuityTurns.run(),
-      // Renewal only; a lost lease aborts the running cycle and the next cycle reports it.
-      owner: () => {
-        if (verdict?.role === "owner") observeOwnership().catch(input.onFailure);
-      },
       // During a cycle only the age bound applies; the cycle's own offer follows its changes.
       projection: () => void offerProjection({ ageOnly: trigger.running() !== null }),
       // ADR-0660: a retention-only slice; it never runs the worker or any provider stage.
@@ -79,23 +74,9 @@ export function startAutonomousKnowledgeWorker(
   );
   // The observation in flight, so a fence event its own write caused compares with its verdict.
   let observing: Promise<unknown> = Promise.resolve();
-  // ADR-0602: on a Hub that keeps a present holder's lease live, the owner renews only while a
-  // cycle runs, so its commit fence stays valid; while its Hub wait is down, or on an earlier Hub,
-  // it renews as before. A standalone owner holds no Hub lease, so it never renews. Re-armed after
-  // each observation and each cycle, so an idle owner keeps no renewal deadline.
-  const armOwnerRenewal = (cycleRunning: boolean) => {
-    const renews =
-      verdict?.role === "owner" && verdict.mode === "hub" && (cycleRunning || !wakes.hubPushing());
-    deadlines.set(
-      "owner",
-      renews
-        ? Date.now() + (input.ownerHeartbeatMilliseconds ?? RESIDENT_OWNER_HEARTBEAT_MILLISECONDS)
-        : null,
-    );
-  };
   const observeOwnership = async () => {
     if (input.ownership === undefined) return null;
-    const observation = input.ownership.observe(signal);
+    const observation = input.ownership.observe();
     observing = observation.catch(() => undefined);
     const was = verdict?.role ?? null;
     verdict = await observation;
@@ -104,7 +85,6 @@ export function startAutonomousKnowledgeWorker(
     if (verdict.role === "owner" && was !== null && was !== "owner")
       void continuityTurns.run({ force: true });
     if (verdict.role !== "owner") ownedCycle?.abort();
-    armOwnerRenewal(trigger.running() !== null);
     return verdict;
   };
   const runFull = async () => {
@@ -146,13 +126,7 @@ export function startAutonomousKnowledgeWorker(
     onDue: (at) => deadlines.set("continuity", at),
     onFailure: input.onFailure,
   });
-  // ADR-0602: a Hub change can carry peer records or definitions, so the next turn reconciles.
-  let continuityForced = false;
-  const reconcileContinuity = () => {
-    const force = continuityForced;
-    continuityForced = false;
-    return continuityTurns.run({ force });
-  };
+  const reconcileContinuity = () => continuityTurns.run();
   // One refresh at a time; the cycle's own refresh and this cadence share the same single flight.
   const projection = coalescedRefresh(input.refreshHealth, signal, input.onFailure);
   let held = false;
@@ -191,7 +165,6 @@ export function startAutonomousKnowledgeWorker(
             events: input.storage.events,
             wakeOffsetMilliseconds: wakeOffset,
             owner: observedOwner,
-            hubToken: wakes.hubToken(),
           }),
         runFull,
       }),
@@ -265,8 +238,6 @@ export function startAutonomousKnowledgeWorker(
     }
     if (!signal.aborted) deadlines.set("reconcile", at);
     if (!signal.aborted) void retention.afterCycle();
-    // The cycle has ended; a next one observes ownership again and re-arms the renewal.
-    if (!signal.aborted) armOwnerRenewal(false);
     // A continuity turn that met this cycle's own lock runs once the cycle has fully ended.
     setImmediate(() => continuityTurns.afterCycle());
   };
@@ -291,7 +262,6 @@ export function startAutonomousKnowledgeWorker(
     ...(input.subscribe === undefined ? {} : { subscribe: input.subscribe }),
     ownsQueue,
     projection: input.refreshHealth !== undefined,
-    hubChanges: input.hubChanges,
     onChange: trigger.schedule,
     // A projection input written by another process offers a refresh at once.
     onProjectionInput: () => {
@@ -322,23 +292,13 @@ export function startAutonomousKnowledgeWorker(
       observeOwnership,
       onFailure: input.onFailure,
     }),
-    // ADR-0602: a change the cycle acts on runs it at once; one only continuity reads (a peer's
-    // host record, a presence change) runs a forced continuity turn and no cycle.
-    onHubChange: (cycle) => {
-      if (cycle) {
-        continuityForced = true;
-        trigger.wakeNow();
-      } else void continuityTurns.run({ force: true });
-    },
     // ADR-0602: a host policy, owner-host or provider pause change reconciles at once.
     continuityInputs: input.continuity?.inputPaths() ?? [],
     onContinuityInput: () => void continuityTurns.run(),
   });
   health.report("idle", null);
   deadlines.set("projection", refresher.nextDueAt());
-  // ADR-0602: the first cycle folds the Hub token in when it arrives in time, so a restart does
-  // not run one full cycle without it and another with it.
-  void wakes.ready().then(() => cycle());
+  void cycle();
   return async () => {
     controller.abort();
     deadlines.stop();

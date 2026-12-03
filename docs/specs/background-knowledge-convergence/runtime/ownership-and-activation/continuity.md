@@ -2,6 +2,8 @@
 
 [ADR-0469](../../../../decisions/coordination/sync/0469-keep-background-knowledge-continuous-on-every-host.md) keeps background knowledge working on every repository and host without per-repository setup. This page defines the policy file, the reconciliation each resident runs, the commands, and the per-host rollout.
 
+Since [ADR-0694](../../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) continuity runs on one host with no Hub: it derives a `standalone` owner host, renews the delegation from the host policy, exchanges nothing, and writes `hub.status: not_configured` and no peers. Hub settings an earlier release left for the project (`nodes/<projectId>/config.json` or `secrets/hub-sync.token` in the Lervo state folder) are never read for a connection and never deleted; they produce one `hub_settings_unused` finding, an attention notice whose detail stays a closed code. The Hub parts below are history.
+
 ## Host policy
 
 `knowledge-continuity-policy.json` sits in the host user state directory, next to `repositories.json`: `$LERVO_USER_STATE_DIRECTORY`, `~/Library/Application Support/Lervo` on macOS, or `$XDG_STATE_HOME/lervo` (default `~/.local/state/lervo`) on Linux and WSL. It is owner-only and at most 16 KiB.

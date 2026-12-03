@@ -32,8 +32,6 @@ import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
   createKnowledgePublisher,
-  instructionCandidateTransport,
-  knowledgeHubChangeTransport,
 } from "./knowledge-convergence-ownership.js";
 import {
   hostResidentCandidates,
@@ -134,8 +132,6 @@ export function startHostKnowledgeResidents(input: {
       provider,
       ownership: createKnowledgeConvergenceOwnership(storage, provider),
       continuity: createKnowledgeConvergenceContinuity(storage),
-      instructionCandidateTransport,
-      hubChanges: knowledgeHubChangeTransport,
       applyOwnerStatedInstructions: () =>
         applyStoredInstructionCandidates({
           repositoryRoot: storage.paths.repositoryRoot,
@@ -153,8 +149,8 @@ export function startHostKnowledgeResidents(input: {
     const current = held.get(root);
     const attempts = (current?.attempts ?? 0) + 1;
     // ADR-0602: a blocker with a local signal (the writer coordinate, the runtime pointer, the
-    // fleet registry, all watched) waits for it; one only a remote reader can clear (a Node or
-    // Hub on an earlier release) is retried with backoff from the activation retry bound.
+    // fleet registry, all watched) waits for it; one only another reader can clear (a Node on an
+    // earlier release) is retried with backoff from the activation retry bound.
     const retryAt = activationRetryAt(detail, attempts, now().getTime());
     if (current !== undefined) {
       current.detail = detail;

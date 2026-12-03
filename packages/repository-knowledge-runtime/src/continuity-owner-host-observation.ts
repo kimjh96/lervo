@@ -15,15 +15,9 @@ export function ownerHostObservation(
         : host.config.coordination.mode;
   return {
     state,
-    // ADR-0656: a missing own credential is named as such, not as the probe's 403 or unreadable
-    // token, so the remediation can say exactly which credential to create.
-    hubFailureCode:
-      state === "hub" && derivation?.credentialAbsent === true
-        ? "hub_credential_absent"
-        : state === "standalone" || state === "hub"
-          ? (derivation?.hubFailure?.failureCode ?? null)
-          : null,
-    // ADR-0694: a standalone owner publishes as a Hub owner does.
+    // ADR-0694: no Hub coordinates are probed, so no Hub cause is recorded.
+    hubFailureCode: null,
+    // ADR-0694: a standalone owner publishes as a Hub owner did.
     publication:
       host === null
         ? "not_applicable"

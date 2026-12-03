@@ -229,24 +229,13 @@ export {
   runInstructionCaptureCycle,
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
-export {
-  ConvergenceOwnership,
-  type ConvergenceOwnerLeasePort,
-  type ConvergenceOwnerLeaseTransport,
-} from "./convergence-owner.js";
+export { ConvergenceOwnership } from "./convergence-owner.js";
 export {
   readConvergenceOwnerFence,
   readRepositoryKnowledgeJobAdmission,
   repositoryKnowledgeJobAdmission,
 } from "./convergence-owner-fence.js";
 export { readConvergenceOwnerHost, CONVERGENCE_OWNER_HOST_PATH } from "./convergence-owner-host.js";
-export {
-  watchHubKnowledgeChanges,
-  type HubKnowledgeChangeIssue,
-  type HubKnowledgeChangeWatch,
-  type KnowledgeHubChangePort,
-  type KnowledgeHubChangeTransport,
-} from "./hub-knowledge-changes.js";
 export type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 export {
   publishKnowledgeOutputs,
@@ -276,16 +265,6 @@ export {
   type KnowledgeSupersessionReconciliation,
 } from "./knowledge-supersession-ledger.js";
 export {
-  exchangeInstructionCandidates,
-  type InstructionCandidateExchangePort,
-  type InstructionCandidateExchangeResult,
-  type InstructionCandidateExchangeTransport,
-} from "./instruction-candidate-exchange.js";
-export {
-  readInstructionCandidateExchangeState,
-  recordInstructionCandidateResolution,
-} from "./instruction-candidate-exchange-state.js";
-export {
   applyDurableInstructionCandidate,
   InstructionApplyNotOnBaseError,
   InstructionApplyOwnerElsewhereError,
@@ -314,14 +293,8 @@ export type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 export {
   ConvergenceContinuity,
   type ConvergenceContinuityInput,
-  type ConvergenceHostRecordPort,
-  type ConvergenceHostRecordTransport,
 } from "./convergence-continuity.js";
-export type { ConvergenceDefinitionPort } from "./delegation-definition-exchange.js";
-export {
-  convergenceHostLabel,
-  type ConvergenceOwnerHubCandidate,
-} from "./convergence-owner-host-derivation.js";
+export { convergenceHostLabel } from "./convergence-owner-host-derivation.js";
 export {
   continuityPolicyFromDelegation,
   sealConvergenceContinuityPolicy,
@@ -341,7 +314,6 @@ export {
   type ContinuityPeerSummary,
   type ConvergenceContinuityState,
 } from "./continuity-state.js";
-export { continuityPeerSummary } from "./continuity-host-record.js";
 export {
   continuityFindings,
   continuityPeerFindings,

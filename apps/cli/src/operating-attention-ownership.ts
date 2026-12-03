@@ -11,14 +11,6 @@ import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
 
-/** The owner's notice-only recovery for each Hub credential Lervo cannot create itself. */
-const HUB_CREDENTIAL_RECOVERY: Readonly<Record<string, string>> = {
-  hub_forbidden:
-    "Grant bounded workspace.read and workspace.coordinate for the configured Hub scope",
-  hub_unauthorized: "Replace the rejected Hub token for the configured project and destination",
-  token_file_unreadable: "Restore owner-only access to the configured Hub token file",
-};
-
 /** Authority comes from structured state, never from words such as 'review' in an instruction. */
 export function attributeOperatingAttention(
   item: OperatingAttentionItemV1,
@@ -120,13 +112,17 @@ export function attributeOperatingAttention(
       ({ consequence, recommendation } = continuityAttribution(item.state, consequence));
       inspectCommand = "lervo knowledge convergence doctor --json";
       break;
-    // ADR-0561: the resident retries ownership coordination; only a credential is the owner's.
+    // ADR-0561: the resident observes ownership again every cycle. ADR-0694: only a hand-written
+    // owner file that still names the retired Hub is the owner's to change.
     case "knowledge_convergence_owner": {
-      const credential = HUB_CREDENTIAL_RECOVERY[item.failureCode ?? ""];
-      actor = "knowledge resident";
+      const retired = item.reason === "convergence_owner_hub_retired";
+      actor = retired ? "owner" : "knowledge resident";
       waitingSince = item.observedAt;
-      consequence = credential === undefined ? null : "credentials";
-      recommendation = credential ?? "Retry ownership coordination on the next cycle";
+      // The owner file lives under the host's .lervo/state, so only the owner removes it.
+      consequence = retired ? "owner_host_file" : null;
+      recommendation = retired
+        ? "Remove the hand-written owner file that names the retired Hub"
+        : "Observe ownership again on the next cycle";
       inspectCommand = "lervo knowledge convergence owner status";
       break;
     }
@@ -328,15 +324,10 @@ function ownerStep(
       };
 }
 
-/** ADR-0656: Hub coordinates this host cannot use without a credential are a credential notice. */
+/** ADR-0694: no continuity finding needs a Hub credential any more, so none is a credential notice. */
 function continuityAttribution(
-  state: string,
+  _state: string,
   consequence: string | null,
 ): { consequence: string | null; recommendation: string } {
-  return state === "credentials_missing"
-    ? {
-        consequence: "credentials",
-        recommendation: "Issue this project its own Hub credential, or keep it standalone",
-      }
-    : { consequence, recommendation: "Restore continuity within the installed policy limits" };
+  return { consequence, recommendation: "Restore continuity within the installed policy limits" };
 }

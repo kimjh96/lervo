@@ -11,7 +11,7 @@ export type WorkspaceCoordination =
   | { status: "active" }
   | {
       status: "inactive";
-      code: "coordination_inactive" | "hook_runtime_stale" | "hub_coordinated_unsupported";
+      code: "coordination_inactive" | "hook_runtime_stale";
     }
   | { status: "unavailable"; code: "coordination_unavailable"; cause: string };
 
@@ -40,8 +40,6 @@ export interface WorkspaceCoordinationPorts {
    * worker's and blocks the first prompt.
    */
   hookRuntimeCurrent(): Promise<boolean>;
-  /** Whether a Node of this host reserves the repository's paths at the Hub. */
-  hubCoordinated(repositoryRoot: string): Promise<boolean>;
   /** Creates and claims the conversation assignment and records workspace generation 1. */
   establish(request: WorkspaceCoordinationRequest): Promise<void>;
 }
@@ -51,8 +49,7 @@ export interface WorkspaceCoordinationPorts {
  * `coordination_inactive`, as a writer below schema 16 is. A workforce transition never
  * commits without its event, so a lease could not grow below schema 16. A host whose installed
  * hook runtime predates conversation workspaces is `hook_runtime_stale`: its hooks would read the
- * record as a worker's and block every prompt in the worktree. A Hub-coordinated
- * repository reserves fixed paths at the Hub before a claim: both stay `inactive`. Any failure is
+ * record as a worker's and block every prompt in the worktree. Any failure is
  * `unavailable` with the failure's code, never a failed start.
  */
 export async function coordinateConversationWorkspace(
@@ -67,8 +64,6 @@ export async function coordinateConversationWorkspace(
       return { status: "inactive", code: "coordination_inactive" };
     if (!(await ports.hookRuntimeCurrent()))
       return { status: "inactive", code: "hook_runtime_stale" };
-    if (await ports.hubCoordinated(request.repositoryRoot))
-      return { status: "inactive", code: "hub_coordinated_unsupported" };
     await ports.establish(request);
     return { status: "active" };
   } catch (error) {

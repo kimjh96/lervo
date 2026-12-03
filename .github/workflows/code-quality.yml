@@ -668,8 +668,6 @@ jobs:
         run: |
           pnpm release:attestation:check
           pnpm smoke:built-cli
-          pnpm smoke:built-hub
-          pnpm smoke:hub-distribution
           pnpm smoke:built-node
           pnpm smoke:node-distribution
           pnpm smoke:packed-cli

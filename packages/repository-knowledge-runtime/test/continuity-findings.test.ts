@@ -35,10 +35,9 @@ function input(overrides: Partial<ContinuityFindingsInput> = {}): ContinuityFind
     policy: { status: "loaded", policy },
     renewal: { kind: "current", renewAt: new Date(now + 8 * 24 * HOUR).toISOString() },
     continuationFailure: null,
-    ownerHost: { state: "hub", hubFailureCode: null, publication: "configured" },
+    ownerHost: { state: "operator", hubFailureCode: null, publication: "configured" },
     verdict: { role: "owner", failureCode: null },
     publicationStatus: "idle",
-    hubFailure: null,
     peers: [],
     ...overrides,
   };
@@ -48,7 +47,7 @@ const codes = (value: ContinuityFindingsInput) =>
   continuityFindings(value).map((finding) => `${finding.severity}:${finding.code}`);
 
 describe("continuity findings", () => {
-  it("reports nothing for a renewable, coordinated, publishing host", () => {
+  it("reports nothing for a renewable, publishing host", () => {
     expect(codes(input())).toEqual([]);
   });
 
@@ -107,17 +106,13 @@ describe("continuity findings", () => {
     ).toEqual(["lervo_debt:delegation_missing", "info:policy_absent"]);
   });
 
-  it("names Hub, lease, publication, and peer gaps with their causes", () => {
+  it("names lease, publication, and peer gaps with their causes", () => {
     const findings = continuityFindings(
       input({
-        ownerHost: {
-          state: "standalone",
-          hubFailureCode: "hub_forbidden",
-          publication: "not_applicable",
-        },
+        ownerHost: { state: "standalone", hubFailureCode: null, publication: "not_applicable" },
+        // A fence an earlier release wrote can still carry a Hub cause.
         verdict: { role: "unverifiable", failureCode: "hub_unreachable" },
         publicationStatus: "failed",
-        hubFailure: "hub_unreachable",
         peers: [
           {
             hostLabel: "wsl",
@@ -137,41 +132,42 @@ describe("continuity findings", () => {
       }),
     );
     expect(findings).toEqual([
-      { code: "owner_host_hub_unusable", severity: "attention", detail: "hub_forbidden" },
+      { code: "owner_host_standalone", severity: "info", detail: null },
       { code: "lease_unverifiable", severity: "attention", detail: "hub_unreachable" },
       { code: "publication_failed", severity: "attention", detail: "failed" },
-      // ADR-0656: the unusable owner-host coordinates already explain the failed exchange.
       { code: "peer_unreported", severity: "info", detail: "wsl" },
       { code: "peer_delegation_expiring", severity: "attention", detail: "mac" },
     ]);
   });
 
-  it("reports a failed host-record exchange while the owner-host coordinates work", () => {
+  it("names a hand-written owner file that still names the retired Hub (ADR-0694)", () => {
     expect(
       continuityFindings(
         input({
-          ownerHost: { state: "hub", hubFailureCode: null, publication: "configured" },
-          hubFailure: "hub_unreachable",
+          verdict: {
+            role: "unverifiable",
+            reason: "convergence_owner_hub_retired",
+            failureCode: null,
+          },
         }),
       ),
-    ).toContainEqual({ code: "hub_unavailable", severity: "attention", detail: "hub_unreachable" });
+    ).toEqual([
+      { code: "lease_unverifiable", severity: "attention", detail: "convergence_owner_hub_retired" },
+    ]);
   });
 
-  it("names a failed definition exchange only while host records still work (ADR-0477)", () => {
-    expect(
-      continuityFindings(input({ definitionExchangeFailure: "hub_definitions_unsupported" })),
-    ).toEqual([
-      {
-        code: "definition_exchange_unavailable",
-        severity: "attention",
-        detail: "hub_definitions_unsupported",
-      },
-    ]);
+  it("reports Hub settings an earlier release left once, without their paths (ADR-0694)", () => {
     expect(
       continuityFindings(
-        input({ hubFailure: "hub_unreachable", definitionExchangeFailure: "hub_unreachable" }),
-      ).map((finding) => finding.code),
-    ).toEqual(["hub_unavailable"]);
+        input({
+          retiredHubSettings: [
+            "/state/nodes/prj_example/config.json",
+            "/state/nodes/prj_example/secrets/hub-sync.token",
+          ],
+        }),
+      ),
+    ).toEqual([{ code: "hub_settings_unused", severity: "attention", detail: null }]);
+    expect(continuityFindings(input({ retiredHubSettings: [] }))).toEqual([]);
   });
 
   it("reports the latest failed cycle with only its code, including legacy failures", () => {

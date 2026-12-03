@@ -2,12 +2,10 @@ import { resolve } from "node:path";
 
 import { loadNodeRuntimeConfigSnapshot } from "./config.js";
 import { assertNodeStartupExecutables } from "./config-executables.js";
-import { preflightNodeRuntimeCredentials } from "./config-preflight.js";
 import { openNodeRuntime } from "./deployment.js";
 import { NodeRuntimeError } from "./errors.js";
 import { assertNodeRuntimeDependencies } from "./runtime-dependency-preflight.js";
 import type { NodeRuntimeOpenPorts } from "./open-ports.js";
-import { createManagedProviderRemoteCommandPorts } from "./managed-provider-runtime.js";
 import {
   attachNodeRuntimeSignalHandlers,
   type NodeRuntimeSignalSource,
@@ -59,20 +57,13 @@ export async function runNodeRuntimeCli(
     await assertNodeStartupExecutables(config);
     await assertNodeRuntimeDependencies();
     if (request.mode === "check") {
-      await preflightNodeRuntimeCredentials(config);
       ports.stdout("Lervo Node configuration preflight passed.\n");
       return 0;
     }
-    const managedRemoteCommands = createManagedProviderRemoteCommandPorts(config);
     const deployment = await openNodeRuntime(config, {
       ...ports,
       runtimeConfigPath: path,
       runtimeConfigDigest: snapshot.sourceDigest,
-      ...(ports.remoteCommands !== undefined
-        ? { remoteCommands: ports.remoteCommands }
-        : managedRemoteCommands === undefined
-          ? {}
-          : { remoteCommands: managedRemoteCommands }),
     });
     const signals = attachNodeRuntimeSignalHandlers(
       deployment,
@@ -82,10 +73,10 @@ export async function runNodeRuntimeCli(
     );
     try {
       await deployment.start();
-      ports.stdout("Lervo Node synchronization started.\n");
+      ports.stdout("Lervo Node started.\n");
       const result = await deployment.closed;
       if (result.status === "failed") {
-        ports.stderr(`Lervo Node synchronization stopped (${result.failureCode}).\n`);
+        ports.stderr(`Lervo Node stopped (${result.failureCode}).\n`);
         return 1;
       }
       return 0;

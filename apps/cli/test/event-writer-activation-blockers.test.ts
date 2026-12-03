@@ -5,14 +5,12 @@ import { TARGET_EVENT_SCHEMA_VERSION } from "../src/event-writer-target.js";
 
 describe("event writer activation blockers", () => {
   it("name the version the activation targets, not an earlier rollout's", () => {
-    for (const code of [
-      "event_writer_activation_blocked",
-      "reader_inventory_hub_unavailable",
-      "reader_inventory_node_health_stale",
-    ]) {
+    for (const code of ["event_writer_activation_blocked", "reader_inventory_node_health_stale"]) {
       const { message } = eventWriterBlocker({ code }, TARGET_EVENT_SCHEMA_VERSION);
       expect(message, code).toContain(`event schema ${TARGET_EVENT_SCHEMA_VERSION}`);
       expect(message, code).not.toMatch(/event schema 4\b/u);
+      // ADR-0694: no remedy names a Hub.
+      expect(message, code).not.toContain("Hub");
     }
   });
 

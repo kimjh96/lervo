@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -7,9 +7,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   CONVERGENCE_OWNER_HOST_PATH,
   readConvergenceOwnerHost,
+  type ConvergenceOwnerHostConfig,
 } from "../src/convergence-owner-host.js";
 import {
+  CONVERGENCE_OWNER_HOST_DERIVATION_PATH,
   convergenceHostLabel,
+  convergenceOwnerHostConfigHash,
   deriveConvergenceOwnerHost,
 } from "../src/convergence-owner-host-derivation.js";
 import { writeHostConfig } from "./convergence-owner-hosts.js";
@@ -45,14 +48,49 @@ function derive(
 ) {
   return deriveConvergenceOwnerHost({
     root,
-    candidates: [{ source: "node_runtime", hub }],
-    probe: async () => null,
     publication: async () => publication,
     hostLabel: "wsl",
     now: new Date("2026-10-06T00:00:00.000Z"),
     random: () => "1".repeat(32),
     ...overrides,
   });
+}
+
+/** A Hub-mode configuration an earlier release derived, with the marker it wrote beside it. */
+async function derivedHubConfig(
+  root: string,
+  marker: { source: "node_runtime" | "host_repository"; unproven?: true },
+): Promise<ConvergenceOwnerHostConfig> {
+  const config: ConvergenceOwnerHostConfig = {
+    schemaVersion: 1,
+    hostId: `hst_${"5".repeat(32)}`,
+    hostLabel: "wsl",
+    coordination: { mode: "hub", hub },
+    publication,
+  };
+  await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true, mode: 0o700 });
+  await writeFile(resolve(root, CONVERGENCE_OWNER_HOST_PATH), JSON.stringify(config), {
+    mode: 0o600,
+  });
+  await writeFile(
+    resolve(root, CONVERGENCE_OWNER_HOST_DERIVATION_PATH),
+    JSON.stringify({
+      schemaVersion: 1,
+      configHash: convergenceOwnerHostConfigHash(config),
+      source: marker.source,
+      derivedAt: "2026-10-01T00:00:00.000Z",
+      publicationProbedAt: "2026-10-05T23:00:00.000Z",
+      ...(marker.unproven === undefined ? {} : { unproven: true }),
+    }),
+    { mode: 0o600 },
+  );
+  return config;
+}
+
+async function readMarker(root: string): Promise<Record<string, unknown>> {
+  return JSON.parse(
+    await readFile(resolve(root, CONVERGENCE_OWNER_HOST_DERIVATION_PATH), "utf8"),
+  ) as Record<string, unknown>;
 }
 
 describe("owner-host derivation", () => {
@@ -72,24 +110,22 @@ describe("owner-host derivation", () => {
     );
   });
 
-  it("derives Hub mode with publication for an unconfigured checkout after a successful probe", async () => {
+  it("derives standalone with publication for an unconfigured checkout (ADR-0694)", async () => {
     const root = await checkout();
-    const result = await derive(root);
-    expect(result).toEqual({
-      derivation: { status: "derived", mode: "hub", source: "node_runtime" },
-      hubFailure: null,
+    expect(await derive(root)).toEqual({
+      derivation: { status: "derived", mode: "standalone" },
       publication: "configured",
     });
-    const host = await readConvergenceOwnerHost(root);
-    expect(host?.config).toEqual({
+    expect((await readConvergenceOwnerHost(root))?.config).toEqual({
       schemaVersion: 1,
       hostId: `hst_${"1".repeat(32)}`,
       hostLabel: "wsl",
-      coordination: { mode: "hub", hub },
+      coordination: { mode: "standalone" },
       publication,
     });
     expect((await stat(resolve(root, CONVERGENCE_OWNER_HOST_PATH))).mode & 0o777).toBe(0o600);
     expect((await derive(root)).derivation.status).toBe("unchanged");
+    expect(await readMarker(root)).toMatchObject({ source: "none" });
   });
 
   it("migrates the legacy standalone default, keeping its host identity", async () => {
@@ -103,214 +139,86 @@ describe("owner-host derivation", () => {
     expect((await readConvergenceOwnerHost(root))?.config).toMatchObject({
       hostId: `hst_${"2".repeat(32)}`,
       hostLabel: "wsl",
-      coordination: { mode: "hub" },
+      coordination: { mode: "standalone" },
     });
   });
 
-  it("never falls back to standalone ownership when the Hub refuses the project (ADR-0470)", async () => {
-    const root = await checkout();
-    const refused = await derive(root, {
-      probe: async () => ({ failureCode: "hub_forbidden", httpStatus: 403 }),
-    });
-    expect(refused).toEqual({
-      derivation: { status: "derived", mode: "hub", source: "node_runtime" },
-      hubFailure: { failureCode: "hub_forbidden", httpStatus: 403 },
-      publication: "unavailable",
-    });
-    // The unproven coordinates make the lease unverifiable, so this host stays read-only.
-    expect((await readConvergenceOwnerHost(root))?.config.coordination).toEqual({
-      mode: "hub",
-      hub,
-    });
-    // Unproven coordinates are probed again; once the Hub accepts them they are proven.
-    let probes = 0;
-    const accepted = await derive(root, {
-      probe: async () => {
-        probes += 1;
-        return null;
-      },
-    });
-    expect(probes).toBe(1);
-    expect(accepted.hubFailure).toBeNull();
-    expect(accepted.derivation).toMatchObject({ mode: "hub" });
-  });
-
-  const foreignToken = "/state/nodes/prj_other/secrets/hub-sync.token";
-  const ownToken = "/state/nodes/prj_this/secrets/hub-sync.token";
-
-  /** A configuration an earlier release derived from another project's coordinates and token. */
-  async function borrowed(root: string, unproven: boolean) {
-    await derive(root, {
-      candidates: [{ source: "host_repository", hub: { ...hub, bearerTokenFile: foreignToken } }],
-      probe: async () => (unproven ? { failureCode: "hub_forbidden", httpStatus: 403 } : null),
-    });
-  }
-
-  it("retires a configuration pinned to another project's token (ADR-0694)", async () => {
-    for (const unproven of [true, false]) {
+  it("turns a Hub configuration it wrote standalone, keeping hostId and publication (ADR-0694)", async () => {
+    for (const marker of [
+      { source: "node_runtime" as const },
+      { source: "host_repository" as const, unproven: true as const },
+    ]) {
       const root = await checkout();
-      await borrowed(root, unproven);
-      const hostId = (await readConvergenceOwnerHost(root))?.config.hostId;
-      const result = await derive(root, { project: { projectId: "prj_this" }, candidates: [] });
-      expect(result).toMatchObject({
-        derivation: { status: "derived", mode: "standalone", source: "none" },
+      const before = await derivedHubConfig(root, marker);
+      // A failed publication probe keeps the setting the Hub-mode file carried.
+      const result = await derive(root, {
+        publication: async () => null,
+        now: new Date("2026-10-06T06:00:00.000Z"),
+      });
+      expect(result).toEqual({
+        derivation: { status: "derived", mode: "standalone" },
         publication: "configured",
       });
-      expect(result).not.toHaveProperty("credentialAbsent");
-      expect((await readConvergenceOwnerHost(root))?.config).toMatchObject({
-        hostId,
+      expect((await readConvergenceOwnerHost(root))?.config).toEqual({
+        schemaVersion: 1,
+        hostId: before.hostId,
+        hostLabel: "wsl",
         coordination: { mode: "standalone" },
+        publication,
       });
+      // The old marker is rewritten: no Hub source and no `unproven` flag remain.
+      const written = await readMarker(root);
+      expect(written).toMatchObject({ source: "none" });
+      expect(written).not.toHaveProperty("unproven");
     }
   });
 
-  it("never holds a host on a Hub it has no credential for (ADR-0694)", async () => {
-    const absent = [
-      {
-        source: "host_repository" as const,
-        hub: { ...hub, bearerTokenFile: ownToken },
-        credential: "absent" as const,
-      },
-    ];
-    for (const unproven of [true, false]) {
-      const root = await checkout();
-      // Even coordinates a borrowed token once proved are another project's, so they never stay.
-      await borrowed(root, unproven);
-      let probes = 0;
-      const local = await derive(root, {
-        project: { projectId: "prj_this" },
-        candidates: absent,
-        probe: async () => {
-          probes += 1;
-          return null;
-        },
-      });
-      expect(probes).toBe(0);
-      expect(local).toMatchObject({
-        derivation: { status: "derived", mode: "standalone", source: "none" },
-        hubFailure: null,
-      });
-    }
-    // A proven Hub whose own source is gone is retired although other checkouts still use it.
-    const proven = await checkout();
-    await derive(proven);
-    expect(
-      (await derive(proven, { project: { projectId: "prj_this" }, candidates: absent })).derivation,
-    ).toMatchObject({ mode: "standalone" });
-    // The project's own credential still coordinates it through the Hub.
-    const coordinated = await checkout();
-    expect(
-      (
-        await derive(coordinated, {
-          project: { projectId: "prj_this" },
-          probe: async () => null,
-        })
-      ).derivation,
-    ).toMatchObject({ mode: "hub", source: "node_runtime" });
-  });
-
-  it("stays standalone only on a host without any Hub coordinates", async () => {
+  it("rewrites an old marker to source none even when the configuration is unchanged", async () => {
     const root = await checkout();
-    expect((await derive(root, { candidates: [] })).derivation).toEqual({
-      status: "derived",
-      mode: "standalone",
-      source: "none",
-    });
+    await derive(root);
+    const marker = await readMarker(root);
+    await writeFile(
+      resolve(root, CONVERGENCE_OWNER_HOST_DERIVATION_PATH),
+      JSON.stringify({ ...marker, source: "node_runtime", unproven: true }),
+      { mode: 0o600 },
+    );
+    expect((await derive(root)).derivation.status).toBe("unchanged");
+    const written = await readMarker(root);
+    expect(written).toMatchObject({ source: "none", configHash: marker.configHash });
+    expect(written).not.toHaveProperty("unproven");
   });
 
-  it("publishes from a standalone owner as from a proven Hub owner (ADR-0694)", async () => {
+  it("publishes from a standalone owner and probes the setting every six hours (ADR-0694)", async () => {
     const root = await checkout();
     let probes = 0;
     const probe = async () => {
       probes += 1;
       return publication;
     };
-    const standalone = await derive(root, { candidates: [], publication: probe });
-    expect(standalone).toEqual({
-      derivation: { status: "derived", mode: "standalone", source: "none" },
-      hubFailure: null,
+    expect(await derive(root, { publication: probe })).toEqual({
+      derivation: { status: "derived", mode: "standalone" },
       publication: "configured",
     });
-    expect((await readConvergenceOwnerHost(root))?.config).toMatchObject({
-      coordination: { mode: "standalone" },
-      publication,
-    });
-    // The setting is probed again on the same six-hour interval as a Hub owner's.
-    await derive(root, { candidates: [], publication: probe });
+    await derive(root, { publication: probe });
     expect(probes).toBe(1);
-    await derive(root, {
-      candidates: [],
-      publication: probe,
-      now: new Date("2026-10-06T06:00:00.000Z"),
-    });
+    await derive(root, { publication: probe, now: new Date("2026-10-06T06:00:00.000Z") });
     expect(probes).toBe(2);
     // Without an origin or an authenticated gh, the standalone owner reports it unavailable.
     const bare = await checkout();
-    expect(
-      (await derive(bare, { candidates: [], publication: async () => null })).publication,
-    ).toBe("unavailable");
+    expect((await derive(bare, { publication: async () => null })).publication).toBe(
+      "unavailable",
+    );
   });
 
-  it("gives a host held read-only on unproven coordinates no publication (ADR-0471)", async () => {
-    const root = await checkout();
-    let probes = 0;
-    const refused = await derive(root, {
-      probe: async () => ({ failureCode: "hub_unreachable", httpStatus: null }),
-      publication: async () => {
-        probes += 1;
-        return publication;
-      },
-    });
-    expect(probes).toBe(0);
-    expect(refused.publication).toBe("unavailable");
-    expect((await readConvergenceOwnerHost(root))?.config.publication).toBeUndefined();
-  });
-
-  it("keeps the Hub owner's publication setting when the Hub is retired (ADR-0694)", async () => {
-    const root = await checkout();
-    await derive(root);
-    const left = await derive(root, { candidates: [], publication: async () => null });
-    expect(left).toMatchObject({ derivation: { mode: "standalone" }, publication: "configured" });
-    expect((await readConvergenceOwnerHost(root))?.config.publication).toEqual(publication);
-  });
-
-  it("never rewrites an operator-written configuration", async () => {
+  it("never rewrites an operator-written Hub configuration (ADR-0694)", async () => {
     const root = await checkout();
     await writeHostConfig(root, { hostId: `hst_${"3".repeat(32)}`, label: "mac", mode: "hub" });
     const before = await readFile(resolve(root, CONVERGENCE_OWNER_HOST_PATH), "utf8");
-    expect((await derive(root)).derivation).toEqual({ status: "operator" });
+    expect(await derive(root)).toEqual({
+      derivation: { status: "operator" },
+      publication: "not_applicable",
+    });
     expect(await readFile(resolve(root, CONVERGENCE_OWNER_HOST_PATH), "utf8")).toBe(before);
-  });
-
-  it("follows changed coordinates of a configuration it wrote, and retires the Hub when sources vanish (ADR-0694)", async () => {
-    const root = await checkout();
-    await derive(root);
-    const moved = { ...hub, baseUrl: "https://hub2.example/" };
-    await derive(root, { candidates: [{ source: "node_runtime", hub: moved }] });
-    expect((await readConvergenceOwnerHost(root))?.config.coordination).toEqual({
-      mode: "hub",
-      hub: moved,
-    });
-    // A failed probe of a still-named Hub keeps the proven coordinates (ADR-0471).
-    expect(
-      (
-        await derive(root, {
-          candidates: [{ source: "node_runtime", hub: moved }],
-          probe: async () => ({ failureCode: "hub_unreachable", httpStatus: null }),
-        })
-      ).derivation,
-    ).toEqual({ status: "unchanged", mode: "hub", source: "node_runtime" });
-    const hostId = (await readConvergenceOwnerHost(root))?.config.hostId;
-    expect((await derive(root, { candidates: [] })).derivation).toEqual({
-      status: "derived",
-      mode: "standalone",
-      source: "none",
-    });
-    expect((await readConvergenceOwnerHost(root))?.config).toMatchObject({
-      hostId,
-      coordination: { mode: "standalone" },
-      publication,
-    });
   });
 
   it("probes publication again only after six hours", async () => {
