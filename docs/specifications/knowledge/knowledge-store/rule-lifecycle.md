@@ -1,7 +1,7 @@
 # Rule lifecycle
 
 Status: `active`
-As of: 2026-12-01
+As of: 2026-12-04
 
 This page defines how an owner rule in [the knowledge store](../knowledge-store.md) enters, is used, and is consolidated, for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md#rule-lifecycle). [Events](events.md#rule-lifecycle) records each transition, and [delivery](delivery.md) decides when a rule reaches an agent. Until the store migration applies to a repository, [durable instruction intake](../../execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md) applies there. A generated rule is deleted there only when a newer rule declares that it replaces it and names its rule ID. A listed rule the newer rule does not name stays, and the learned notice reports it as kept.
 
@@ -57,6 +57,22 @@ A rule starts as `normal`, or `required` when the owner's statement itself makes
 
 Scope names paths, roles, phases (`design`, `implementation`, `review`), and actions (`edit`, `commit`, `push`, `merge`, `claim`). Delivery selects by scope, so an action receives the rules for that action only. A rule with no narrower scope applies to every action and is delivered once per session.
 
+### Deriving scope
+
+Capture and intake ground a rule's text, not where it applies. Until 2026-12-04 every rule they stored therefore had no narrower scope. All 22 rules in force were repository-wide, so a rule about the ADE reached an agent editing the ADE as an ID line far more often than as text. In 7 of Eren's sessions, the ADE craft rule came as text 5 times and as an ID 102 times. Lervo now derives each rule's scope from its words.
+
+- **One path.** The knowledge resident derives every rule that is `active` or `dormant`, whose text names no scope of its own, and that has no derivation for its current text. A rule capture stored, one intake stored, and each rule stored before derivation existed all go through it. A captured rule is derived in the cycle that stored it. An owner's stated scope is never replaced.
+- **Inputs.** The rule's text without its frontmatter, and a map of the repository: its top-level directories, its workspace packages with their names and descriptions, and the titles of the documents under `docs/specifications/`, `docs/foundation/`, `docs/product/`, and `docs/architecture/`. No other file content is sent.
+- **Proposal.** A no-capability session with no tools proposes the reach. `repository` means the rule governs how agents work anywhere or in conversation. `narrower` means globs that cover every file whose change the rule governs, its source, tests, and specifying documents included, or the consequential actions it governs, never both. Independently, it lists up to 8 documents the rule names or tells agents to follow. Each entry carries a quote copied from the rule's text.
+- **Check.** A second, independent session judges the proposal against the same rule and map. A repository-wide proposal that names no documents changes nothing and needs no check.
+- **Decision.** The code accepts a proposal only when all of these hold: its confidence is `high`, each quote appears in the rule's text, each glob matches at least one tracked file without matching all of them, each document is a tracked file, and the check agrees. A check that disputes only the documents keeps the scope without them, since documents are independent of where a rule applies. Anything else is `unsure`.
+- **Unsure.** The rule keeps the scope its text names: repository-wide when it names none. The profile records `unsure` with its reasons, `lervo knowledge rules show` prints them as a notice, and Lervo derives the rule again after 7 days, so a passing failure does not stick. A call that the provider deferred stores nothing and waits for the next cycle.
+- **Roles and phases.** A derivation names none, because no delivery knows an agent's role or phase yet, and an unknown one never excludes a rule.
+
+The decision is a new version of the rule's `rule_profile` item: the scope, the `documents`, and a `scopeDerivation` record with the outcome, the reasons, each entry's quote, the digests of both responses, and the time. The version is the evidence; no event type is added, so readers already released read it. The rule's text and ID never change. One resident cycle derives at most 4 rules and publishes them in one version, so a session acknowledges one change per cycle, not one per rule.
+
+`lervo knowledge rules restore <rule-id> --scope` takes a derived scope back, as the owner or as Lervo on the same terms as a restore. The rule then applies where its text says, and its current text is not derived again. `lervo knowledge rules show` prints the scope, the documents, how the scope was decided with each quote, and this undo. A new text, from the owner or from a migration, drops the derivation and is derived again. The owner stating the same text again keeps it. [A replay of recorded sessions](../../../evidence/quality/owner-rule-scope-replay.md) measures the effect: ID-only lines fell by 61% in Eren's ADE sessions and by 73% in sessions outside the ADE.
+
 ## States
 
 Each state is a field of the rule item in the store. A state change is a store write, so it gets a version, and a transition always leaves an event.
@@ -81,7 +97,7 @@ When the owner rewrites a rule, the rewrite is the owner stating it again, and t
 - A changed state records `knowledge.rule.state_changed`, and a changed weight `knowledge.rule.weight_changed`, each with `by: owner` and `reason: stated`. A rule the store did not hold records `fromState: null`.
 - A rule the statement declares and names as replaced becomes `superseded` in the same version, with `reason: newer_statement`. Its text stays in the store.
 
-Text a profile was not decided on therefore changed without the owner: a migration import, formatting, or a Lervo write. That change moves only the profile's `basedOn` and the scope the text names. The state and the weight stay, a weight Lervo raised included, so a dormant rule stays dormant.
+Text a profile was not decided on therefore changed without the owner: a migration import, formatting, or a Lervo write. That change moves only the profile's `basedOn` and the scope the text names, and drops a scope derivation decided on the earlier text ([Deriving scope](#deriving-scope)). The state and the weight stay, a weight Lervo raised included, so a dormant rule stays dormant.
 
 Each evidence reference counts once. A raise to `required` names three distinct `knowledge.rule.violation_observed` events of that rule from the last 30 days, and the store checks each before the change.
 
