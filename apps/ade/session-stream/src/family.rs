@@ -88,10 +88,23 @@ pub struct Family {
 impl Family {
     /// Finds the provider `pid` with what it started now. A blocking call.
     pub fn find(pid: u32) -> Self {
+        Self::find_after(pid, None)
+    }
+
+    /// Finds the provider `pid` with what it started now, and with what `earlier` found of it that
+    /// still runs. A process that leads a group of its own loses its tie to the provider when the
+    /// provider ends, as its parent becomes the system's first process, so only an earlier look
+    /// still knows it. A blocking call.
+    pub fn find_after(pid: u32, earlier: Option<Self>) -> Self {
+        let (seen, mut members) = earlier
+            .filter(|earlier| earlier.provider == pid && !earlier.blind)
+            .map(|earlier| (earlier.seen, earlier.members))
+            .unwrap_or_default();
+        members.insert(pid);
         let mut family = Self {
             provider: pid,
-            seen: BTreeMap::new(),
-            members: BTreeSet::from([pid]),
+            seen,
+            members,
             work: false,
             left: false,
             blind: false,
@@ -113,7 +126,12 @@ impl Family {
     /// SIGTERM, so each can run its own shutdown, such as a provider's session-end hook. A
     /// blocking call.
     pub fn ask(pid: u32) -> Self {
-        let mut family = Self::find(pid);
+        Self::ask_after(pid, None)
+    }
+
+    /// As `ask`, with what `earlier` found of the provider (`find_after`).
+    pub fn ask_after(pid: u32, earlier: Option<Self>) -> Self {
+        let mut family = Self::find_after(pid, earlier);
         // The table is old by the time the family ends, so its end looks again.
         let asked = match family.first.take() {
             Some(table) => alive(&table, &family.seen),
@@ -160,14 +178,20 @@ impl Family {
 
     /// Adds what the members started since, and drops a member whose number another process took.
     fn look(&mut self, table: &Table) {
-        let seen = &self.seen;
-        self.members.retain(|member| {
-            let reused = |process: &Process| {
-                seen.get(member)
-                    .is_some_and(|started| *started != process.started)
-            };
-            !table.get(member).is_some_and(reused)
-        });
+        // The one that was seen is gone, so a process of its number is looked at as a new one.
+        let reused: Vec<u32> = self
+            .seen
+            .iter()
+            .filter(|(pid, started)| {
+                let other = |process: &Process| process.started != **started;
+                table.get(pid).is_some_and(other)
+            })
+            .map(|(pid, _)| *pid)
+            .collect();
+        for pid in reused {
+            self.seen.remove(&pid);
+            self.members.remove(&pid);
+        }
         let (found, more) = family(table, &self.members, std::process::id());
         self.left |= more;
         for member in found {
@@ -304,6 +328,31 @@ mod tests {
     fn never_finds_the_session_host_itself() {
         let (found, _) = family(&processes(), &BTreeSet::from([20]), 23);
         assert!(!found.contains(&23));
+    }
+
+    #[test]
+    fn keeps_what_an_earlier_look_found_after_the_provider_ended() {
+        let mut family = super::Family {
+            provider: 20,
+            seen: [
+                (20, "Wed Dec 2 20:01:00 2026".to_owned()),
+                (21, "Wed Dec 2 20:02:00 2026".to_owned()),
+            ]
+            .into(),
+            members: BTreeSet::from([20, 21]),
+            work: false,
+            left: false,
+            blind: false,
+            first: None,
+        };
+        // The provider is gone, and its shell, which leads a group of its own, now has the
+        // system's first process as its parent: nothing in the table ties it to the provider.
+        let table = parse(
+            "  21 1 21 S Wed Dec  2 20:02:00 2026 /bin/zsh -c pnpm test\n  22 21 21 S Wed Dec  2 20:02:01 2026 node vitest\n  40 1 40 S Wed Dec  2 20:04:00 2026 node somebody\n",
+        );
+        family.look(&table);
+        assert_eq!(family.members, BTreeSet::from([20, 21, 22]));
+        assert_eq!(super::alive(&table, &family.seen), vec![21, 22]);
     }
 
     #[test]

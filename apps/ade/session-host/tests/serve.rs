@@ -112,8 +112,17 @@ fn force_script(session: &str) -> &'static str {
                 "{note}( {program} & echo $! >> {marker} ); LERVO_BACKGROUND=1 {program} & echo $! >> {marker}; read line; printf 'working\\n'; while read line; do :; done"
             )
         }
+        // Its command leads a group of its own, as job control makes it. It finishes its turn,
+        // then quits by itself, and nothing ties the command to it any more.
+        "detaches" => {
+            let program = std::env::current_exe().unwrap();
+            format!(
+                "set -m; {note}{} --ignored --exact runs_as_a_command >/dev/null 2>&1 </dev/null & echo $! >> {marker}; read line; printf 'reply:%s\\n' \"$line\"; sleep 1; exit 0",
+                program.display()
+            )
+        }
         // Neither it nor its command takes SIGTERM, which what it starts inherits.
-        "ignores" => format!(
+        "ignores" | "lingers" => format!(
             "trap '' TERM; {note}{command}read line; printf 'working\\n'; while read line; do :; done"
         ),
         // Its commands write nowhere, so its output closes as it ends: one of the agent's, and
@@ -3790,6 +3799,31 @@ async fn kills_what_a_provider_started_once_its_time_to_end_is_up() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn holds_its_lock_without_a_socket_until_its_sessions_ended() {
+    let (session, _client, _calls, directory, stop, serving) = forced("lingers").await;
+    let processes = forced_processes(&session);
+    let layout = Layout::at(directory.path().join("host"));
+    stop.send(()).unwrap();
+    until_gone(2, || !layout.socket.exists()).await;
+    assert!(
+        !layout.socket.exists(),
+        "nobody reaches a session host that is ending"
+    );
+    // A session host started now finds the lock held and exits, so the shell waits for the lock
+    // before it starts one (`host_link::wait_while_ending`).
+    let meanwhile = run(&layout, FakeCore::default(), identity(), async {}).await;
+    assert!(matches!(meanwhile, Err(ServeError::AlreadyRunning)));
+    assert!(
+        processes.iter().any(|process| lives(*process)),
+        "still ending"
+    );
+    serving.await.unwrap().unwrap();
+    assert!(!processes.iter().any(|process| lives(*process)));
+    let next = run(&layout, FakeCore::default(), identity(), async {}).await;
+    assert!(next.is_ok(), "{next:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn lists_what_outlives_a_stopped_session_and_never_ends_it() {
     let (session, mut client, _calls, _directory, stop, serving) = forced("spares").await;
     let processes = forced_processes(&session);
@@ -3832,6 +3866,23 @@ async fn ends_what_a_provider_left_when_it_quit_by_itself() {
     let _ = std::process::Command::new("/bin/kill")
         .arg(processes[2].to_string())
         .status();
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_a_command_of_its_own_group_after_its_provider_quit() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("detaches").await;
+    let processes = forced_processes(&session);
+    assert_eq!(processes.len(), 2);
+    let gone = until_gone(8, || !lives(processes[1])).await;
+    assert!(!lives(processes[0]) && !lives(processes[1]), "{gone:?}");
+    // Its turn had finished, so what it started was known.
+    let items = conversation_of(&mut client, &session).await;
+    assert!(
+        !items.iter().any(|item| item.contains("stopped_work_left")),
+        "{items:?}"
+    );
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

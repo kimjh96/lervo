@@ -5,6 +5,7 @@
 //! goes by the brake instead.
 
 use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use lervo_session_stream::StreamProcess;
@@ -18,6 +19,43 @@ use tokio::time::Sleep;
 const STOP_GRACE: Duration = Duration::from_secs(8);
 /// How long a provider that closed its output by itself, and what it started, may take to end.
 pub(super) const EXIT_GRACE: Duration = Duration::from_secs(5);
+
+/// What the provider started, as a look found it when its last turn finished. A process that leads
+/// a group of its own loses every tie to a provider that ended by itself, and only this still
+/// knows it then.
+#[derive(Clone)]
+pub(super) struct Known {
+    provider: Option<u32>,
+    family: Arc<Mutex<Option<Family>>>,
+}
+
+impl Known {
+    pub(super) fn new(provider: Option<u32>) -> Self {
+        Self {
+            provider,
+            family: Arc::default(),
+        }
+    }
+
+    /// Looks at what the provider started now, off the async workers.
+    pub(super) fn remember(&self) {
+        let Some(provider) = self.provider else {
+            return;
+        };
+        let family = Arc::clone(&self.family);
+        tokio::task::spawn_blocking(move || {
+            let found = Family::find(provider);
+            *family.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+        });
+    }
+
+    fn take(&self) -> Option<Family> {
+        self.family
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+}
 
 /// The end of a session's provider, from when it is asked until what became of it is known.
 #[derive(Default)]
@@ -61,8 +99,15 @@ impl Ending {
 
     /// Ends what is left once the provider's output closed, before the provider is waited for:
     /// what was asked has the rest of its time, and a provider that closed its output by itself
-    /// is asked now and has `EXIT_GRACE`. `None` when nothing could be looked at.
-    pub(super) async fn finish(&mut self, process: &mut StreamProcess) -> Option<Ended> {
+    /// is asked now, with what `known` found of it, and has `EXIT_GRACE`. One that ended by itself
+    /// during a turn may have left what nothing ties to it, so something may be left. `None` when
+    /// nothing could be looked at.
+    pub(super) async fn finish(
+        &mut self,
+        process: &mut StreamProcess,
+        known: &Known,
+        mid_turn: bool,
+    ) -> Option<Ended> {
         if self.ended.is_some() {
             return self.ended;
         }
@@ -70,8 +115,15 @@ impl Ending {
             (Some(family), Some(until)) => (Some(family), until),
             _ => {
                 let pid = process.id()?;
-                let asked = tokio::task::spawn_blocking(move || Family::ask(pid)).await;
-                (asked.ok(), Instant::now() + EXIT_GRACE)
+                let earlier = known.take();
+                let asked =
+                    tokio::task::spawn_blocking(move || Family::ask_after(pid, earlier)).await;
+                let ended = end(asked.ok(), process, Instant::now() + EXIT_GRACE).await;
+                self.ended = ended.map(|ended| Ended {
+                    left: ended.left || mid_turn,
+                    ..ended
+                });
+                return self.ended;
             }
         };
         self.ended = end(family, process, until).await;

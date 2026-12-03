@@ -36,7 +36,7 @@ pub(crate) use first_input::FirstInput;
 pub(crate) use first_turn::Outcome;
 pub(crate) use prepare::{IndexPlace, StartError, prepare};
 
-use ending::{EXIT_GRACE, Ending};
+use ending::{EXIT_GRACE, Ending, Known};
 use first_turn::FirstTurn;
 use owner_message::HeldMessage;
 
@@ -81,6 +81,8 @@ struct Native<D> {
     outage: Outage,
     /// Whether the run's provider finished a turn yet, which tells a start failure.
     first_turn: FirstTurn,
+    /// What the provider started, as it was when its last turn finished.
+    known: Known,
 }
 
 impl<D: StreamDecoder> Native<D> {
@@ -202,6 +204,8 @@ impl<D: StreamDecoder> Native<D> {
                 }
             }
         }
+        // A turn the provider ran when it ended may have started what nothing ties to it any more.
+        let mid_turn = self.in_turn;
         self.apply(vec![Decoded::Conversation(Input::Finish)]);
         let forced = self.show_forced().await;
         stopped |= forced;
@@ -214,7 +218,7 @@ impl<D: StreamDecoder> Native<D> {
         self.drop_held();
         process.close_input().await;
         if !forced {
-            let ended = ending.finish(&mut process).await;
+            let ended = ending.finish(&mut process, &self.known, mid_turn).await;
             self.show_left(ended);
         }
         let exit = match tokio::time::timeout(EXIT_GRACE, process.wait()).await {
@@ -319,6 +323,8 @@ impl<D: StreamDecoder> Native<D> {
                         SessionEvent::TurnFinished => {
                             self.set_turn(false);
                             self.outage.over();
+                            // Work it keeps across turns is known before its tie may be lost.
+                            self.known.remember();
                         }
                         _ => {}
                     }

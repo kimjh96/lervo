@@ -89,16 +89,19 @@ impl<C: Core> Host<C> {
             .filter(|handle| handle.is_running())
             .cloned()
             .collect();
-        let stopping = async {
-            for handle in &running {
-                handle.send(Command::Stop).await;
-            }
-            for handle in &running {
-                handle.ended().await;
-            }
-        };
-        if tokio::time::timeout_at(deadline, stopping).await.is_ok() {
-            return;
+        // Each on its own, so one whose queue is full holds up no other session's stop.
+        let stopping: Vec<_> = running
+            .iter()
+            .cloned()
+            .map(|handle| {
+                tokio::spawn(async move {
+                    handle.send(Command::Stop).await;
+                    handle.ended().await;
+                })
+            })
+            .collect();
+        for stop in stopping {
+            let _ = tokio::time::timeout_at(deadline, stop).await;
         }
         for handle in running.iter().filter(|handle| handle.is_running()) {
             if let Some(brake) = handle.brake() {
