@@ -24,7 +24,12 @@ import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { formatLearnedNotice } from "./learned-notice-format.js";
 import { pendingTurnGovernance, readTurnGovernance } from "./turn-governance.js";
-import { readLearnedNotice, readLearnedNoticeCursor } from "./learned-notice-state.js";
+import {
+  readLearnedNotice,
+  readLearnedNoticeCursor,
+  unshownLearnedNotice,
+  type LearnedNoticeShown,
+} from "./learned-notice-state.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
@@ -262,24 +267,13 @@ export async function prepareCompactTerminalPromptContext(input: {
 /** ADR-0549: the prepared notice, unless an owner turn was already shown everything it covers. */
 async function pendingLearnedNotice(
   root: string,
-): Promise<{ throughCommit: string; noticesThrough?: string; line: string } | null> {
+): Promise<(LearnedNoticeShown & { line: string }) | null> {
   const [notice, cursor] = await Promise.all([
     readLearnedNotice(root),
     readLearnedNoticeCursor(root),
   ]);
-  if (notice?.throughCommit == null) return null;
-  // ADR-0561: a journal notice newer than the last shown one is new even without a new commit.
-  const newNotices =
-    notice.noticesThrough !== undefined &&
-    (cursor?.noticesShownThrough === undefined ||
-      Date.parse(notice.noticesThrough) > Date.parse(cursor.noticesShownThrough));
-  if (notice.throughCommit === cursor?.shownThrough && !newNotices) return null;
-  const line = formatLearnedNotice(notice);
-  return line === null
-    ? null
-    : {
-        throughCommit: notice.throughCommit,
-        ...(notice.noticesThrough === undefined ? {} : { noticesThrough: notice.noticesThrough }),
-        line,
-      };
+  if (notice === null) return null;
+  const shown = unshownLearnedNotice(notice, cursor);
+  const line = shown === null ? null : formatLearnedNotice(notice);
+  return shown === null || line === null ? null : { ...shown, line };
 }
