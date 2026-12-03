@@ -260,9 +260,12 @@ export async function prepareCompactTerminalPromptContext(input: {
 }
 
 /** ADR-0549: the prepared notice, unless an owner turn was already shown everything it covers. */
-async function pendingLearnedNotice(
-  root: string,
-): Promise<{ throughCommit: string; noticesThrough?: string; line: string } | null> {
+async function pendingLearnedNotice(root: string): Promise<{
+  throughCommit: string;
+  noticesThrough?: string;
+  storeThrough?: number;
+  line: string;
+} | null> {
   const [notice, cursor] = await Promise.all([
     readLearnedNotice(root),
     readLearnedNoticeCursor(root),
@@ -273,13 +276,24 @@ async function pendingLearnedNotice(
     notice.noticesThrough !== undefined &&
     (cursor?.noticesShownThrough === undefined ||
       Date.parse(notice.noticesThrough) > Date.parse(cursor.noticesShownThrough));
-  if (notice.throughCommit === cursor?.shownThrough && !newNotices) return null;
+  // ADR-0687: so is a store rule change newer than the last shown, and a store it could not read.
+  const newStoreRules =
+    notice.storeThrough !== undefined &&
+    (cursor?.storeShownThrough === undefined || notice.storeThrough > cursor.storeShownThrough);
+  if (
+    notice.throughCommit === cursor?.shownThrough &&
+    !newNotices &&
+    !newStoreRules &&
+    notice.storeUnread === undefined
+  )
+    return null;
   const line = formatLearnedNotice(notice);
   return line === null
     ? null
     : {
         throughCommit: notice.throughCommit,
         ...(notice.noticesThrough === undefined ? {} : { noticesThrough: notice.noticesThrough }),
+        ...(notice.storeThrough === undefined ? {} : { storeThrough: notice.storeThrough }),
         line,
       };
 }

@@ -181,6 +181,9 @@ async function refreshLearnedNotice(root: string, now: Date): Promise<void> {
     shownThrough: cursor?.shownThrough ?? null,
     // A cursor from before the journal covers every notice up to the time it was shown.
     noticesShownThrough: cursor?.noticesShownThrough ?? cursor?.shownAt ?? null,
+    ...(cursor?.storeShownThrough === undefined
+      ? {}
+      : { storeShownThrough: cursor.storeShownThrough }),
     now,
   });
   if (notice !== null) await writeLearnedNotice(root, notice);

@@ -49,7 +49,12 @@ export interface PreparedTerminalPromptContext {
   } | null;
   attention: OperatingAttentionReportV1;
   /** ADR-0549 learned notice placed in this turn, recorded as shown after the turn is prepared. */
-  learnedNotice?: { throughCommit: string; noticesThrough?: string; line: string };
+  learnedNotice?: {
+    throughCommit: string;
+    noticesThrough?: string;
+    storeThrough?: number;
+    line: string;
+  };
   /** ADR-0700 held messages placed in this turn, marked as shown after the turn is prepared. */
   oldMessages?: ShownOldMessages;
   /** ADR-0552 check line about the previous turn's unconsulted governing canon. */

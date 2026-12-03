@@ -7,6 +7,7 @@ import { readEffectNotices } from "@lervo/project";
 import { LERVO_KNOWLEDGE_COMMIT_EMAIL } from "@lervo/repository-knowledge";
 
 import { withJournalNotices } from "./learned-notice-journal.js";
+import { readLearnedStoreRules } from "./learned-notice-store.js";
 import type {
   LearnedEffectNotice,
   LearnedNotice,
@@ -168,31 +169,66 @@ function heldRuleIds(trailer: string): string[] {
 }
 
 /**
- * ADR-0549: what Lervo committed after `shownThrough`, from Git alone, so every host that pulls the
- * owner host's commits computes the same notice. A first run looks back 24 hours.
+ * ADR-0549: what Lervo committed after `shownThrough`, from Git, so every host that pulls the
+ * owner host's commits computes the same notice. A first run looks back 24 hours. Under store
+ * authority (ADR-0687) the owner rules the store stated or retired after `storeShownThrough` come
+ * first, and a commit naming the same rule does not count it again.
  */
 export async function projectLearnedNotice(input: {
   root: string;
   shownThrough: string | null;
   /** The newest journal notice already shown; null on a first run. */
   noticesShownThrough?: string | null;
+  /** The newest store version whose rule changes were already shown; absent on a first run. */
+  storeShownThrough?: number;
   now: Date;
 }): Promise<LearnedNotice | null> {
-  const commits = await projectCommitNotice(input);
+  const store = await readLearnedStoreRules({
+    root: input.root,
+    shownThrough: input.storeShownThrough ?? null,
+    now: input.now,
+  });
+  const commits = await projectCommitNotice({
+    ...input,
+    storeEntries: store.status === "read" ? store.entries : [],
+  });
   if (commits === null) return null;
+  // An unread store keeps the shown cursor, so its rules are reported once it reads again.
+  const storeThrough =
+    (store.status === "read" ? store.through : undefined) ?? input.storeShownThrough;
   return withJournalNotices(
-    commits,
+    {
+      ...commits,
+      ...(storeThrough === undefined ? {} : { storeThrough }),
+      ...(store.status === "unread" ? { storeUnread: store.reason } : {}),
+    },
     await readEffectNotices(input.root),
     input.noticesShownThrough ?? null,
     input.now,
   );
 }
 
-async function projectCommitNotice(input: {
+interface LervoCommit {
+  commit: string;
+  subject: string;
+  changes: { deleted: boolean; path: string }[];
+  ruleDeletions: string[];
+  kept: string[];
+  trailers: {
+    candidate: string;
+    reason: string;
+    crossCheck: string;
+    effect: string;
+    effectReason: string;
+    effectCrossCheck: string;
+  };
+}
+
+/** Lervo's commits after the cursor, newest first and bounded, or null when Git cannot say. */
+async function readLervoCommits(input: {
   root: string;
   shownThrough: string | null;
-  now: Date;
-}): Promise<LearnedNotice | null> {
+}): Promise<{ head: string; omittedCommits: number; commits: LervoCommit[] } | null> {
   // A cursor that is not an ancestor of HEAD (rewritten or switched history) restarts from the
   // first-run window instead of reporting another branch's commits.
   const reachable =
@@ -223,7 +259,7 @@ async function projectCommitNotice(input: {
     // rev-list lists newest first; the newest commits are itemized and the rest are counted.
     const batch = all.slice(0, MAXIMUM_COMMITS);
     omittedCommits = all.length - batch.length;
-    if (batch.length === 0) return emptyNotice(input.now, head);
+    if (batch.length === 0) return { head, omittedCommits, commits: [] };
     log = await git(
       input.root,
       [
@@ -239,7 +275,7 @@ async function projectCommitNotice(input: {
   } catch {
     return null;
   }
-  const commits = log
+  const commits: LervoCommit[] = log
     .split("\x1e")
     .filter((block) => block.trim().length > 0)
     .map((block) => {
@@ -273,9 +309,29 @@ async function projectCommitNotice(input: {
       const kept = heldRuleIds(heldReplacements);
       return { commit, subject, changes, ruleDeletions, kept, trailers };
     });
-  const seen = new Set<string>();
-  const entries: LearnedNoticeEntry[] = [];
-  const counts = { owner_rule: 0, skill: 0, canonical: 0, freshness: 0, effect: 0, updated: 0 };
+  return { head, omittedCommits, commits };
+}
+
+async function projectCommitNotice(input: {
+  root: string;
+  shownThrough: string | null;
+  now: Date;
+  /** Owner rules the store reported, newest first; a commit naming one is not counted again. */
+  storeEntries: LearnedNoticeEntry[];
+}): Promise<LearnedNotice | null> {
+  const read = await readLervoCommits(input);
+  if (read === null) return null;
+  const { head, omittedCommits, commits } = read;
+  const seen = new Set(input.storeEntries.map((entry) => entry.path));
+  const entries = input.storeEntries.slice(0, MAXIMUM_ENTRIES);
+  const counts = {
+    owner_rule: input.storeEntries.length,
+    skill: 0,
+    canonical: 0,
+    freshness: 0,
+    effect: 0,
+    updated: 0,
+  };
   // Newest first, so each path reports its latest reason.
   for (const { commit, subject, changes, ruleDeletions, kept, trailers } of commits) {
     const targets = changes.slice(0, MAXIMUM_TARGETS).map((change) => change.path);
@@ -335,15 +391,5 @@ async function projectCommitNotice(input: {
     ...(omittedCommits > 0 ? { omittedCommits } : {}),
     counts,
     entries,
-  };
-}
-
-function emptyNotice(now: Date, throughCommit: string | null): LearnedNotice {
-  return {
-    schemaVersion: 1,
-    observedAt: now.toISOString(),
-    throughCommit,
-    counts: { owner_rule: 0, skill: 0, canonical: 0, freshness: 0, effect: 0, updated: 0 },
-    entries: [],
   };
 }

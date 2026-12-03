@@ -43,12 +43,23 @@ function describe(entry: LearnedNoticeEntry): string {
 }
 
 /**
+ * ADR-0687: a store that holds the rules and could not be read is said, never left to read as
+ * nothing learned (rule_71ba2fb3).
+ */
+function unreadClause(notice: LearnedNotice): string {
+  return notice.storeUnread === undefined
+    ? ""
+    : `Lervo could not read the knowledge store (${notice.storeUnread}), so owner rules it holds are not counted here; check: lervo knowledge rules. `;
+}
+
+/**
  * ADR-0549: one information line, never a task. Owner rules, skills, and canon come before
  * background updates; whole items survive the byte cap and the rest are counted.
  */
 export function formatLearnedNotice(notice: LearnedNotice): string | null {
   const total = Object.values(notice.counts).reduce((sum, count) => sum + count, 0);
-  if (total === 0) return null;
+  const unread = unreadClause(notice);
+  if (total === 0) return unread === "" ? null : unread.trimEnd();
   const order: LearnedNoticeEntry["kind"][] = [
     "owner_rule",
     "skill",
@@ -60,7 +71,7 @@ export function formatLearnedNotice(notice: LearnedNotice): string | null {
   const entries = [...notice.entries].sort(
     (left, right) => order.indexOf(left.kind) - order.indexOf(right.kind),
   );
-  const head = "Lervo learned since it last reported (information, no action needed): ";
+  const head = `${unread}Lervo learned since it last reported (information, no action needed): `;
   const older = notice.omittedCommits
     ? `; ${notice.omittedCommits} older commits not itemized`
     : "";
@@ -68,7 +79,9 @@ export function formatLearnedNotice(notice: LearnedNotice): string | null {
   const undo = entries.some((entry) => entry.kind === "owner_rule" && entry.retired !== true)
     ? "; undo a rule: lervo knowledge instruction retire <rule-id>"
     : "";
-  const tail = `${older}${undo}; details: git log --author=knowledge@lervo.invalid.`;
+  // ADR-0687: rules the store holds made no commit; the rule list shows them.
+  const rules = notice.storeThrough === undefined ? "" : ", lervo knowledge rules";
+  const tail = `${older}${undo}; details: git log --author=knowledge@lervo.invalid${rules}.`;
   const parts: string[] = [];
   for (const entry of entries) {
     const next = singleLine(describe(entry));

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_eba0d98c5fa6089719ef4957"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Count owner rules written to the knowledge store in the learned notice, and say when the store cannot be read."
