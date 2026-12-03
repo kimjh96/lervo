@@ -38,16 +38,26 @@ export interface NamedInTurn {
   readonly itemId: string | null;
   /** sha256 of the provider session the turn ran in, when it is known. */
   readonly providerSessionDigest: string | null;
+  /**
+   * When the turn started, when it is known. A change written before it is an earlier turn's, also
+   * one from history that no turn end cleared.
+   */
+  readonly since?: string | null;
 }
 
 /**
- * The agents the sender's changes reached since its last turn ended, each with the record, while
- * the record is still open and with that agent: work handed out and then dropped, closed, or handed
- * on in the same turn calls nobody it names.
+ * The agents the sender's changes reached in this turn, each with the record of the newest change
+ * that still reaches it: the record is open and with that agent. Work handed out and then dropped,
+ * closed, or handed on in the same turn calls nobody it names, and an older record given to the
+ * same agent still backs its name.
  */
-function reachedBy(ledger: WorkLedger, sender: WorkAgent): Map<string, string> {
+function reachedBy(ledger: WorkLedger, input: NamedInTurn): Map<string, string> {
   const reaching = new Map<string, string>();
-  for (const [agentId, itemId] of ledger.reached.get(partyKey(sender)) ?? []) {
+  const since = input.since ?? null;
+  for (const { agentId, itemId, at } of [
+    ...(ledger.reached.get(partyKey(input.agent)) ?? []),
+  ].reverse()) {
+    if (reaching.has(agentId) || (since !== null && at < since)) continue;
     const record = ledger.records.get(itemId);
     if (record?.state === "open" && record.with.kind === "agent" && record.with.agentId === agentId)
       reaching.set(agentId, itemId);
@@ -65,7 +75,7 @@ function othersNamed({ agent, named }: NamedInTurn): string[] {
  * name as the hand-over it goes with. Nothing is written when no name is backed.
  */
 export function namedBacked(ledger: WorkLedger, input: NamedInTurn): WorkLedgerEvent[] {
-  const reached = reachedBy(ledger, input.agent);
+  const reached = reachedBy(ledger, input);
   const backed: BackedName[] = [];
   for (const agentId of othersNamed(input)) {
     const itemId = reached.get(agentId);
@@ -93,7 +103,7 @@ export function namedBacked(ledger: WorkLedger, input: NamedInTurn): WorkLedgerE
  */
 export function namedNobody(ledger: WorkLedger, input: NamedInTurn): WorkLedgerEvent[] {
   const { agent } = input;
-  const reached = reachedBy(ledger, agent);
+  const reached = reachedBy(ledger, input);
   const named = othersNamed(input)
     .filter((agentId) => !reached.has(agentId))
     .slice(0, MAXIMUM_UNBACKED_NAMES);

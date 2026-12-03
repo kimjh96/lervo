@@ -35,11 +35,16 @@ export interface TurnEndInput {
   readonly text: string | null;
   readonly team: readonly Pick<TeamAgent, "agentId" | "displayName">[];
   readonly providerSessionDigest: string | null;
+  /** When the turn started, when this process saw it start; earlier changes back none of its names. */
+  readonly since: string | null;
   /** The names were judged when the end arrived, while its command still ran. */
   readonly namesJudged: boolean;
 }
 
-type NamesInput = Pick<TurnEndInput, "agent" | "turn" | "text" | "team" | "providerSessionDigest">;
+type NamesInput = Pick<
+  TurnEndInput,
+  "agent" | "turn" | "text" | "team" | "providerSessionDigest" | "since"
+>;
 
 function namedIn(input: NamesInput): NamedInTurn {
   return {
@@ -47,6 +52,7 @@ function namedIn(input: NamesInput): NamedInTurn {
     named: input.text === null ? [] : mentionedAgents(input.text, input.team),
     itemId: input.turn?.itemId ?? null,
     providerSessionDigest: input.providerSessionDigest,
+    since: input.since,
   };
 }
 
@@ -103,6 +109,10 @@ export interface TurnAt {
   readonly turn: (NonNullable<TurnEndInput["turn"]> & { readonly startedMs: number }) | null;
 }
 
+/** When the turn started, when this process saw it start. */
+const sinceOf = (turn: TurnAt["turn"]): string | null =>
+  turn === null || turn.startedMs <= 0 ? null : new Date(turn.startedMs).toISOString();
+
 /** Tells the sender's conversation what its saved names went with. */
 function mention(ports: TurnEndPorts, sessionId: string, saved: WorkMove): void {
   const backed = saved.ok ? turnNames(saved.events) : null;
@@ -117,7 +127,7 @@ export async function saveTurnNames(
 ): Promise<void> {
   const providerSessionDigest = await ports.sessionDigest(sessionId);
   const saved = await ports.move(root, (ledger) =>
-    turnNamesMove(ledger, { agent, turn, text, team, providerSessionDigest }),
+    turnNamesMove(ledger, { agent, turn, text, team, providerSessionDigest, since: sinceOf(turn) }),
   );
   mention(ports, sessionId, saved);
 }
@@ -148,6 +158,7 @@ export async function saveTurnEnd(
       text,
       team,
       providerSessionDigest,
+      since: sinceOf(turn),
       namesJudged,
     }),
   );

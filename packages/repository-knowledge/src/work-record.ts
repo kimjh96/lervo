@@ -211,11 +211,21 @@ export interface WorkLedger {
    */
   readonly unbacked: ReadonlyMap<string, readonly string[]>;
   /**
-   * By party: the agents its own changes called since its last turn ended, each with the record of
-   * the newest such change, newest last. A turn's names are backed by these only (pli_98605844).
+   * By party: what its own changes called since its last turn ended, newest last, at most
+   * {@link MAXIMUM_REACHED}. A turn's names are backed by these only (pli_98605844).
    */
-  readonly reached: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  readonly reached: ReadonlyMap<string, readonly WorkReach[]>;
 }
+
+/** A change that called an agent: the agent, the record, and when it was written. IDs only. */
+export interface WorkReach {
+  readonly agentId: string;
+  readonly itemId: string;
+  readonly at: string;
+}
+
+/** A turn calls few agents; the oldest of more are dropped, which can only leave a name unbacked. */
+export const MAXIMUM_REACHED = 32;
 
 export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   records: new Map(),
@@ -317,13 +327,15 @@ export function foldWorkLedger(
     if (current !== undefined && current.state !== "open") continue;
     records.set(record.itemId, record);
     causedBy.set(record.itemId, event.payload.by);
-    changedAt.set(record.itemId, event.payload.occurredAt ?? record.createdAt);
-    const to = calledAgent(record, event.payload.by);
-    if (to !== null) {
+    const at = event.payload.occurredAt ?? record.createdAt;
+    changedAt.set(record.itemId, at);
+    const agentId = calledAgent(record, event.payload.by);
+    if (agentId !== null) {
       const key = partyKey(event.payload.by);
-      const before = new Map(reached.get(key));
-      before.delete(to);
-      reached.set(key, before.set(to, record.itemId));
+      const others = (reached.get(key) ?? []).filter(
+        (reach) => reach.agentId !== agentId || reach.itemId !== record.itemId,
+      );
+      reached.set(key, [...others, { agentId, itemId: record.itemId, at }].slice(-MAXIMUM_REACHED));
     }
     if (record.result !== null && (current?.result ?? null) === null)
       resultsGiven.set(record.itemId, (resultsGiven.get(record.itemId) ?? 0) + 1);

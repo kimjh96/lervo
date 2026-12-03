@@ -17,7 +17,9 @@ Names are judged on the records as the turn's own end leaves them, in the same w
 
 ## What the ledger keeps for this
 
-For each agent's conversation, the ledger keeps the agents its own changes reached since its last turn ended, each with the record of the newest such change (`reached`). A `plan.work.changed` event adds to it when its `by` is that conversation and the change reached an agent other than the sender's own. A `plan.work.unbacked` event of that conversation empties it, because it ends that conversation's turn. A turn end writes that event whenever the conversation has names to keep, names to clear, or agents it reached. A turn that reached nobody and named nobody writes nothing. `reached` holds agent and item IDs only. It has at most one entry per agent, and it is dropped in the same write that removes the conversation or retires the agent. A turn ended in a process that did not see it start is judged the same way, because the state comes from the events, not from a clock.
+For each agent's conversation, the ledger keeps what its own changes reached since its last turn ended (`reached`). Each entry holds the agent, the record, and when the change was written, newest last. A `plan.work.changed` event adds one when its `by` is that conversation and the change reached an agent other than the sender's own. A `plan.work.unbacked` event of that conversation empties it, because it ends that conversation's turn. A turn end writes that event whenever the conversation has names to keep, names to clear, or agents it reached. A turn that reached nobody and named nobody writes nothing. `reached` holds agent and item IDs and times only. It keeps at most 32 entries, dropping the oldest, which can only leave a name unbacked. It is dropped in the same write that removes the conversation or retires the agent.
+
+A name is backed by the newest entry for that agent that is not older than the turn's start and whose record still reaches the agent. So when a turn gave Orin two records and dropped the second, the first still backs `@Orin`. The start filter covers what no turn end cleared. History from before this rule never wrote the clearing event, and a turn cut off by an app restart ends without one. Without the filter, those old changes would back a name once in the next turn (Bora, #1023). The start is the time the room saw the turn begin. A turn ended in a process that did not see it start has no start, so all of its conversation's entries count.
 
 ## An end that waits for its command
 
@@ -47,5 +49,6 @@ A turn end whose names could not be saved is not saved at all, so it is tried ag
 - A record that only links the two backs nothing, and a change of an earlier turn backs no name of a later one.
 - A question asked of the agent, an answer returned to it, and a result given to it each back its name. A result the sender's `done` closes does not.
 - Work dropped in the same turn, a result the turn's end accepts, and a lead's `done` call nobody the turn names.
-- `reached` is dropped with its conversation.
+- `reached` is dropped with its conversation, and keeps at most 32 entries.
+- A change written before the turn started backs no name, also one from history that no turn end cleared. When two records reached the same agent and the newer one was dropped, the older one still backs the name.
 - A turn that ends while its CI watcher runs has its names judged and its `work_mentions` line sent at once. When the watcher's end starts the next turn and that turn ends with another watcher, the held names are not judged again (`work-room.test.ts`).

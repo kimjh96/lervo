@@ -9,7 +9,7 @@ import {
 } from "../src/work-record-names.js";
 import { refuseWork } from "../src/work-record-draft.js";
 import { dropWork } from "../src/work-record-moves.js";
-import { foldWorkLedger, partyKey } from "../src/work-record.js";
+import { foldWorkLedger, MAXIMUM_REACHED, partyKey } from "../src/work-record.js";
 import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const turn = { itemId: null, providerSessionDigest: null };
@@ -318,5 +318,55 @@ describe("what a turn reached (pli_98605844)", () => {
     expect(unbackedParties(room.ledger)).toEqual([juno]);
     room.gone(juno, yuna);
     expect(room.ledger.reached.has(partyKey(juno))).toBe(false);
+  });
+});
+
+describe("what a turn reached, judged on its start (Bora, #1023)", () => {
+  it("backs nothing that was written before the turn started, as history no end cleared", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    const work = room.given(juno, orin, root);
+    const named = (since: string | null) =>
+      namedBacked(room.ledger, { agent: juno, named: ["agt_orin"], ...turn, since });
+    // The work was given at the fixture's time; a turn that started later did not give it.
+    expect(named("2026-12-02T11:00:00.000Z")).toEqual([]);
+    expect(named(null)).toHaveLength(1);
+    expect(named("2026-12-02T10:00:00.000Z")).toEqual([
+      {
+        type: "plan.work.backed",
+        payload: {
+          agentId: "agt_juno",
+          workspaceId: "wsp_room",
+          backed: [{ agentId: "agt_orin", itemId: work }],
+          ...turn,
+        },
+      },
+    ]);
+  });
+
+  it("falls back to an older record that still reaches the agent", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    const first = room.given(juno, orin, root);
+    const second = room.given(juno, orin, root);
+    room.drop(juno, second);
+    expect(namedBacked(room.ledger, { agent: juno, named: ["agt_orin"], ...turn })).toEqual([
+      {
+        type: "plan.work.backed",
+        payload: {
+          agentId: "agt_juno",
+          workspaceId: "wsp_room",
+          backed: [{ agentId: "agt_orin", itemId: first }],
+          ...turn,
+        },
+      },
+    ]);
+  });
+
+  it("keeps a bounded number of changes", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    for (let n = 0; n < MAXIMUM_REACHED + 4; n += 1) room.given(juno, orin, root);
+    expect(room.ledger.reached.get(partyKey(juno))).toHaveLength(MAXIMUM_REACHED);
   });
 });

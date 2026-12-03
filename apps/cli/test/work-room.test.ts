@@ -949,6 +949,20 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     expect(host.ledger.unbacked.has("agt_juno\0wsp_room")).toBe(false);
   });
 
+  it("backs no name with work given before the turn started, as history no end cleared", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    await host.end("juno", "Done.");
+    // Work Juno gave before this release, whose turn end cleared nothing it reached.
+    host.assign("juno", "orin", root);
+    host.now = "2026-12-02T11:00:00.000Z";
+    await host.owner("juno");
+    await host.end("juno", "@Orin, how is it going?");
+    expect(host.mentions.at(-1)).toEqual([session("juno"), []]);
+    expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_orin"]);
+  });
+
   it("says nothing of a turn that names no other agent", async () => {
     const host = new Host();
     await host.owner("juno");
