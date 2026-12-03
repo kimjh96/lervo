@@ -7,6 +7,7 @@ import {
   listQueuedInstructionCaptures,
   instructionCandidateApplyAuthority,
   readInstructionCandidateExchangeState,
+  readClosedHeldCaptures,
   readHeldCaptures,
   readInstructionCaptureState,
 } from "@lervo/repository-knowledge-runtime";
@@ -46,10 +47,11 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
     );
     return dismissed ? 0 : 1;
   }
-  const [queue, state, held, authority, exchange] = await Promise.all([
+  const [queue, state, held, closed, authority, exchange] = await Promise.all([
     listQueuedInstructionCaptures(repositoryRoot),
     readInstructionCaptureState(repositoryRoot),
     readHeldCaptures(repositoryRoot),
+    readClosedHeldCaptures(repositoryRoot),
     instructionCandidateApplyAuthority(repositoryRoot),
     readInstructionCandidateExchangeState(repositoryRoot),
   ]);
@@ -75,6 +77,8 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
     budget: state.budget,
     lastCycleAt: state.lastCycleAt,
     held,
+    // ADR-0707: what a review closed, and why; no Lervo debt, kept 30 days.
+    closed,
   };
   io.stdout(
     parsed.values.json
@@ -98,6 +102,10 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
                 (entry) =>
                   `${entry.kind} ${entry.captureId} (${[entry.source, entry.capturedAt, ...(entry.reasonIds ?? []), ...(entry.removeAfter === undefined ? [] : [`removed on ${entry.removeAfter.slice(0, 10)} unless stored first`])].join(", ")})\n  ${entry.title}\n  ${entry.statement}`,
               )),
+          ...closed.map(
+            (entry) =>
+              `closed ${entry.captureId} (${entry.closed!.reasonId}, ${entry.closed!.at})\n  ${entry.title}`,
+          ),
           "",
         ].join("\n"),
   );

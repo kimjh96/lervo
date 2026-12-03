@@ -34,12 +34,14 @@ import {
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
+import { heldCaptureReviewDue, reviewHeldCaptures } from "./instruction-capture-held-review.js";
 import {
   captureBudgetAvailable,
   currentCaptureBudget,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
   readInstructionCaptureState,
   writeInstructionCaptureState,
+  type InstructionCaptureState,
 } from "./instruction-capture-state.js";
 
 const MAXIMUM_ATTEMPTS = 3;
@@ -52,6 +54,8 @@ export type InstructionCaptureCycleResult =
       assessedCount: number;
       instructionCandidateCount: number;
       decisionCount: number;
+      /** ADR-0707: held items this cycle's review closed. */
+      heldClosedCount: number;
       deferred: string | null;
     };
 
@@ -164,6 +168,50 @@ function ruleCaptureTokens(
   return (call.usage?.totalTokens ?? 0) - addedPracticeTokens - addedPlanTokens;
 }
 
+/** Counts one settled turn by its outcome. */
+function countSettled(counts: CycleCounts, outcome: string): void {
+  counts.assessedCount += 1;
+  if (outcome === "instruction_candidate") counts.instructionCandidateCount += 1;
+  else if (outcome === "held") counts.decisionCount += 1;
+  else if (outcome === "personal_preference") counts.personalPreferenceCount += 1;
+  else if (outcome === "covered") counts.coveredCount += 1;
+  else if (outcome === "ignored") counts.ignoredCount += 1;
+}
+
+/** One attention record, not silent holding, when this host may not spend on assessment. */
+function authorityBlocked(
+  state: InstructionCaptureState,
+  deferred: string | null,
+  remaining: number,
+  now: Date,
+): { since: string; queuedCount: number } | null {
+  return deferred === "knowledge_authority_unavailable" && remaining > 0
+    ? { since: state.authorityBlocked?.since ?? now.toISOString(), queuedCount: remaining }
+    : null;
+}
+
+/**
+ * ADR-0707: one review of held items when the budget has room, counted as one assessment. A review
+ * that cannot run defers the cycle as an assessment would.
+ */
+async function reviewHeldWithinBudget(
+  context: InstructionCaptureContext,
+  state: InstructionCaptureState,
+  now: Date,
+  prepared: DurableInstructionCatalogInspection | null,
+): Promise<{ deferred: string | null; closedCount: number }> {
+  if (!captureBudgetAvailable(state.budget)) return { deferred: null, closedCount: 0 };
+  const catalog =
+    prepared ?? (await inspectStoreAwareInstructionCatalog(context.storage.paths.repositoryRoot));
+  const review = await reviewHeldCaptures({ context, catalog, state, now });
+  if (review.status === "deferred") return { deferred: review.reason, closedCount: 0 };
+  if (review.status === "idle") return { deferred: null, closedCount: 0 };
+  state.budget.assessmentsThisHour += 1;
+  state.budget.assessmentsToday += 1;
+  state.budget.tokensToday += review.tokens;
+  return { deferred: null, closedCount: review.status === "reviewed" ? review.closedCount : 0 };
+}
+
 /**
  * The ADR-0467 capture stage of the knowledge resident. It drains the transient owner-turn queue
  * under the hourly, daily, and per-cycle budget, assesses each turn semantically through the
@@ -192,8 +240,9 @@ export async function runInstructionCaptureCycle(
     usageObserved: 0,
   };
   const queue = await assessableCaptures(storage, now);
-  if (queue.length === 0 && counts.expiredCount === 0) return { status: "idle" };
   const state = await readInstructionCaptureState(root);
+  const idle = queue.length === 0 && counts.expiredCount === 0;
+  if (idle && !(await heldCaptureReviewDue(root, state, now))) return { status: "idle" };
   state.budget = currentCaptureBudget(state, now);
   const assessed = new Set(state.assessed.map((entry) => entry.captureId));
   let catalog: DurableInstructionCatalogInspection | null = null;
@@ -308,27 +357,23 @@ export async function runInstructionCaptureCycle(
       // A retained owner rule is never dropped; it waits for its backoff instead.
       if (next.retained === true || next.attempts < MAXIMUM_ATTEMPTS) continue;
       counts.failedCount += 1;
-    } else {
-      counts.assessedCount += 1;
-      if (outcome === "instruction_candidate") counts.instructionCandidateCount += 1;
-      else if (outcome === "held") counts.decisionCount += 1;
-      else if (outcome === "personal_preference") counts.personalPreferenceCount += 1;
-      else if (outcome === "covered") counts.coveredCount += 1;
-      else if (outcome === "ignored") counts.ignoredCount += 1;
-    }
+    } else countSettled(counts, outcome);
     state.assessed.push({ captureId: capture.captureId, at: now.toISOString() });
     await removeSettledCapture(root, capture, outcome, now);
   }
+  // ADR-0707: held items are reviewed after the owner's words, with what the budget leaves.
+  const review =
+    deferred === null && attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE
+      ? await reviewHeldWithinBudget(context, state, now, catalog)
+      : { deferred: null, closedCount: 0 };
+  deferred ??= review.deferred;
   state.lastCycleAt = now.toISOString();
-  // One attention record, not silent holding, when this host may not spend on assessment.
-  const remaining = queue.length - counts.assessedCount - counts.failedCount;
-  state.authorityBlocked =
-    deferred === "knowledge_authority_unavailable" && remaining > 0
-      ? {
-          since: state.authorityBlocked?.since ?? now.toISOString(),
-          queuedCount: remaining,
-        }
-      : null;
+  state.authorityBlocked = authorityBlocked(
+    state,
+    deferred,
+    queue.length - counts.assessedCount - counts.failedCount,
+    now,
+  );
   await writeInstructionCaptureState(root, state, now);
   const cycleId = stableId("kccy", {
     at: now.toISOString(),
@@ -348,6 +393,7 @@ export async function runInstructionCaptureCycle(
     assessedCount: counts.assessedCount,
     instructionCandidateCount: counts.instructionCandidateCount,
     decisionCount: counts.decisionCount,
+    heldClosedCount: review.closedCount,
     deferred,
   };
 }

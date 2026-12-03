@@ -201,9 +201,11 @@ export {
 export {
   clearHeldOwnerRule,
   dismissHeldCapture,
+  heldOwnerRuleClosure,
   holdOwnerRule,
   proposedOwnerRule,
   pruneHeldOwnerRules,
+  readClosedHeldCaptures,
   readHeldCaptures,
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
