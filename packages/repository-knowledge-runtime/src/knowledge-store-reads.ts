@@ -20,6 +20,7 @@ import {
   type KnowledgeAuthority,
   type KnowledgeGateDigests,
   type KnowledgeRuleProfile,
+  type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
@@ -169,7 +170,7 @@ export async function readKnowledgeRule(
   storage: KnowledgeStoreStorage,
   executionRoot: string,
   ruleId: string,
-): Promise<{ text: string; pending: string[] } | null> {
+): Promise<{ text: string; pending: string[]; profile?: StoredKnowledgeRuleProfile } | null> {
   if (!/^rule_[a-f0-9]{24}$/u.test(ruleId)) return null;
   const ledger = readKnowledgeStore(storage);
   if (knowledgeAuthority(ledger, storage.manifest.projectId) === "repository") {
@@ -189,7 +190,13 @@ export async function readKnowledgeRule(
         ? "(retire this rule)"
         : await decode(conflict.proposedContentHash),
     );
-  return { text: await decode(item.contentHash), pending };
+  // Where the rule applies and why, as delivery reads it (rule lifecycle, "Deriving scope").
+  const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => undefined);
+  return {
+    text: await decode(item.contentHash),
+    pending,
+    ...(profile === undefined ? {} : { profile }),
+  };
 }
 
 /** The owner rules delivery chooses from, with the version and rule set every delivery names. */

@@ -5,7 +5,7 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { knowledgeRuleDeliveredText, sha256 } from "@lervo/repository-knowledge";
 import {
   agentMemoryWritable,
   knowledgeStoreWritable,
@@ -195,8 +195,13 @@ export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new 
     // dropped without a second record.
     const observed = observedTurns(storage);
     const rules = await readDeliverableKnowledgeRules(storage, executionRoot);
+    // Delivery shows a rule without its frontmatter; that text appears whole in what reached the
+    // model, as it does inside an earlier delivery that still carried the frontmatter.
     const currentRules = new Map(
-      rules.rules.map((rule) => [rule.ruleId, { contentHash: rule.contentHash, text: rule.text }]),
+      rules.rules.map((rule) => [
+        rule.ruleId,
+        { contentHash: rule.contentHash, text: knowledgeRuleDeliveredText(rule.text) },
+      ]),
     );
     const currentMemory = new Map(
       (agentMemoryWritable(storage) ? (await readAgentMemory(storage, null)).entries : []).map(

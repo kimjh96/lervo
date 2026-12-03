@@ -1,0 +1,185 @@
+// Stores scope decisions (rule lifecycle, "Deriving scope"): each becomes a new version of the
+// rule's `rule_profile` item, with the decision's record in it, so the version is its evidence and
+// `lervo knowledge rules restore <rule-id> --scope` takes it back. A rule's text never changes.
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  canonicalJson,
+  knowledgeAuthority,
+  knowledgeRuleProfile,
+  knowledgeRuleProfileItemId,
+  serializeKnowledgeRuleProfile,
+  sha256,
+  type KnowledgeRuleScope,
+  type KnowledgeRuleScopeDerivation,
+  type StoredKnowledgeRuleProfile,
+} from "@lervo/repository-knowledge";
+
+import { readKnowledgeRuleProfile, type KnowledgeRuleRestorer } from "./knowledge-rule-changes.js";
+import {
+  KnowledgeStoreError,
+  readKnowledgeContent,
+  readKnowledgeStore,
+  writeKnowledge,
+} from "./knowledge-store.js";
+
+export interface KnowledgeRuleScopeWrite {
+  ruleId: string;
+  /** The rule's scope from now on: the derived one, or what its text names. */
+  scope: KnowledgeRuleScope;
+  documents: string[];
+  derivation: KnowledgeRuleScopeDerivation;
+}
+
+/**
+ * Whether a decision changes nothing delivery reads or the notice says: the same scope, documents,
+ * outcome, and reasons for the same text. A version for it would only ask every session to
+ * acknowledge again, so none is published (Bora's review of #1060, B2).
+ */
+function unchanged(current: StoredKnowledgeRuleProfile, write: KnowledgeRuleScopeWrite): boolean {
+  const before = current.scopeDerivation;
+  return (
+    before !== undefined &&
+    before.basedOn === write.derivation.basedOn &&
+    before.outcome === write.derivation.outcome &&
+    canonicalJson(before.reasonIds) === canonicalJson(write.derivation.reasonIds) &&
+    canonicalJson(current.scope) === canonicalJson(write.scope) &&
+    canonicalJson(current.documents ?? []) === canonicalJson(write.documents)
+  );
+}
+
+/** How often a batch is decided again when another write changed the store under it. */
+const ATTEMPTS = 3;
+
+/**
+ * Publishes the decisions in one version, so sessions acknowledge one change rather than one per
+ * rule. A decision whose rule text changed since it was derived, or whose rule left the store, is
+ * left out; it is derived again on the new text. So is one that changes nothing. Null when nothing
+ * was left to write.
+ */
+export async function recordKnowledgeRuleScopes(
+  storage: KnowledgeStoreStorage,
+  writes: readonly KnowledgeRuleScopeWrite[],
+  now: Date,
+): Promise<{ version: number; ruleIds: string[] } | null> {
+  for (let attempt = 1; ; attempt += 1) {
+    const written = await attemptScopes(storage, writes, now);
+    if (written !== "base_superseded") return written;
+    if (attempt >= ATTEMPTS)
+      throw new KnowledgeStoreError(
+        "knowledge_write_raced",
+        `The store changed under each of ${ATTEMPTS} attempts; the rule scopes were not stored and are derived again.`,
+      );
+  }
+}
+
+async function attemptScopes(
+  storage: KnowledgeStoreStorage,
+  writes: readonly KnowledgeRuleScopeWrite[],
+  now: Date,
+): Promise<{ version: number; ruleIds: string[] } | null | "base_superseded"> {
+  const ledger = readKnowledgeStore(storage);
+  if (knowledgeAuthority(ledger, storage.manifest.projectId) !== "store")
+    throw new KnowledgeStoreError(
+      "knowledge_rule_change_refused",
+      "This repository still holds its owner rules, so their scope is not in the store yet.",
+    );
+  const changes: { ruleId: string; bytes: Uint8Array }[] = [];
+  for (const write of writes) {
+    let current: StoredKnowledgeRuleProfile;
+    try {
+      current = await readKnowledgeRuleProfile(storage, ledger, write.ruleId);
+    } catch (error) {
+      if (error instanceof KnowledgeStoreError && error.code === "knowledge_rule_missing") continue;
+      throw error;
+    }
+    if (current.basedOn !== write.derivation.basedOn) continue;
+    if (unchanged(current, write)) continue;
+    const next: StoredKnowledgeRuleProfile = {
+      ...current,
+      scope: write.scope,
+      documents: write.documents,
+      scopeDerivation: write.derivation,
+    };
+    const bytes = serializeKnowledgeRuleProfile(next);
+    // A retry of a batch the store already holds writes nothing again.
+    if (ledger.items.get(knowledgeRuleProfileItemId(write.ruleId))?.contentHash === sha256(bytes))
+      continue;
+    changes.push({ ruleId: write.ruleId, bytes });
+  }
+  if (changes.length === 0) return null;
+  const hashed = changes.map((change) => ({ ...change, contentHash: sha256(change.bytes) }));
+  const origins = new Set(writes.map((write) => write.derivation.by));
+  const decision = await writeKnowledge(storage, {
+    request: {
+      requestId: `kwr_${sha256(canonicalJson({ scopes: hashed.map((change) => change.contentHash), base: ledger.version })).slice(7, 31)}`,
+      origin: origins.has("owner") ? "owner" : "lervo",
+      baseVersion: ledger.version,
+      afterRequestIds: [],
+      changes: hashed.map((change) => ({
+        itemId: knowledgeRuleProfileItemId(change.ruleId),
+        kind: "rule_profile" as const,
+        contentHash: change.contentHash,
+      })),
+    },
+    contents: new Map(hashed.map((change) => [change.contentHash, change.bytes])),
+    writer: "local",
+    now,
+    whileStoreAuthority: true,
+  });
+  if (decision.outcome === "rejected" && decision.failureCode === "base_superseded")
+    return "base_superseded";
+  if (decision.outcome !== "publish" && decision.outcome !== "already_applied")
+    throw new KnowledgeStoreError(
+      "knowledge_rule_change_refused",
+      `The rule scopes were not stored (${decision.outcome}).`,
+    );
+  return { version: decision.version, ruleIds: changes.map((change) => change.ruleId) };
+}
+
+/**
+ * `lervo knowledge rules restore <rule-id> --scope`: takes a derived scope back. The rule returns
+ * to the scope its text names, repository-wide when it names none, without the documents, and
+ * its current text is not derived again. Recorded as the owner's or Lervo's as a restore is.
+ */
+export async function withdrawKnowledgeRuleScope(
+  storage: KnowledgeStoreStorage,
+  input: { ruleId: string; restorer: KnowledgeRuleRestorer; now?: Date },
+): Promise<{ version: number } | null> {
+  const now = input.now ?? new Date();
+  const ledger = readKnowledgeStore(storage);
+  const item = ledger.items.get(input.ruleId);
+  if (item === undefined || item.kind !== "owner_rule")
+    throw new KnowledgeStoreError(
+      "knowledge_rule_missing",
+      `The store has no owner rule ${input.ruleId}.`,
+    );
+  const text = new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash));
+  const rule = knowledgeRuleProfile(input.ruleId, text, item.contentHash);
+  const current = await readKnowledgeRuleProfile(storage, ledger, input.ruleId);
+  if (rule === null || current.scopeDerivation?.basedOn !== item.contentHash)
+    throw new KnowledgeStoreError(
+      "knowledge_rule_change_refused",
+      `Rule ${input.ruleId} has no derived scope to take back.`,
+    );
+  const written = await recordKnowledgeRuleScopes(
+    storage,
+    [
+      {
+        ruleId: input.ruleId,
+        scope: rule.scope,
+        documents: [],
+        derivation: {
+          basedOn: item.contentHash,
+          outcome: "withdrawn",
+          reasonIds: ["restored"],
+          grounds: [],
+          evidenceRefs: input.restorer.by === "lervo" ? [...input.restorer.evidenceRefs] : [],
+          by: input.restorer.by,
+          decidedAt: now.toISOString(),
+        },
+      },
+    ],
+    now,
+  );
+  return written === null ? null : { version: written.version };
+}
