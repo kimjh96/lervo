@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_656664fc6f469ab9d952c0e1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Close again, each time the resident core starts, a finished conversation whose worktrees were left, once every left worktree would go by the same close rules."

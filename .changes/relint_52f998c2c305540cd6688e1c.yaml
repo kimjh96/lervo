@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_52f998c2c305540cd6688e1c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Close again also carries out a package's untagged dist from before builds tagged it, when the default branch holds the worktree's commit; it stays restorable for 30 days."

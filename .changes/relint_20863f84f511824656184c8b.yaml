@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_20863f84f511824656184c8b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Owner-rule capture reads one work record's messages as one exchange, so a correction wins, and a choice for one feature makes no rule"
