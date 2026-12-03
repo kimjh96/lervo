@@ -1,0 +1,53 @@
+import { sameParty, type WorkLedger, type WorkRecord } from "./work-record.js";
+
+/**
+ * ADR-0700: what a turn for a record is shown of results, and which reviews are still open. The
+ * results a turn is shown are the ones it accepts unless it sends them back.
+ */
+
+/** Whether the requester sees this result with the record it assigned the work under. */
+export function shownWithParent(ledger: WorkLedger, record: WorkRecord): boolean {
+  const parent = record.parentId === null ? undefined : ledger.records.get(record.parentId);
+  return (
+    parent?.state === "open" &&
+    parent.result === null &&
+    sameParty(parent.worker, record.with) &&
+    sameParty(parent.with, record.with)
+  );
+}
+
+/**
+ * The results a turn for this record is shown, and accepts unless they are sent back: those of the
+ * work under it or, for a turn about a result, its reviews and the results that came with it.
+ */
+export function shownResults(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+  const { itemId, parentId, result } = record;
+  return [...ledger.records.values()].filter(
+    (item) =>
+      item.itemId !== itemId &&
+      item.state === "open" &&
+      item.result !== null &&
+      sameParty(item.with, record.with) &&
+      (item.parentId === itemId ||
+        (result !== null &&
+          (item.reviews === itemId || (parentId !== null && item.parentId === parentId)))),
+  );
+}
+
+/** Whether a review's result is shown with the result it reviews, so it calls nobody by itself. */
+export function shownWithReviewed(ledger: WorkLedger, record: WorkRecord): boolean {
+  const reviewed = record.reviews === null ? undefined : ledger.records.get(record.reviews);
+  return (
+    reviewed?.state === "open" &&
+    reviewed.result !== null &&
+    sameParty(reviewed.with, record.with) &&
+    shownResults(ledger, reviewed).includes(record)
+  );
+}
+
+/** The reviews of a record that have no verdict yet. */
+export function openReviews(ledger: WorkLedger, itemId: string): WorkRecord[] {
+  return [...ledger.records.values()].filter(
+    (item) => item.reviews === itemId && item.state === "open" && item.result === null,
+  );
+}

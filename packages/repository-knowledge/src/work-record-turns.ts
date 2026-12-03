@@ -1,6 +1,5 @@
 import {
   childrenOf,
-  openReviews,
   OWNER,
   partiesAbove,
   partyGone,
@@ -11,6 +10,7 @@ import {
   type WorkLedger,
   type WorkParty,
 } from "./work-record.js";
+import { openReviews } from "./work-record-shown.js";
 import { unapprovedBy } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
 

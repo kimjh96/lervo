@@ -1,4 +1,5 @@
-import { openReviews, partyGone, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { partyGone, type WorkLedger, type WorkRecord } from "./work-record.js";
+import { openReviews } from "./work-record-shown.js";
 
 /**
  * ADR-0700: whether what a record brings is approved. A result may always be given; it closes only

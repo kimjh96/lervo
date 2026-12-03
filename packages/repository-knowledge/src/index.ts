@@ -326,6 +326,8 @@ export * from "./work-record-circle.js";
 export * from "./work-record-draft.js";
 export * from "./work-record-lines.js";
 export * from "./work-record-moves.js";
+export * from "./work-record-names.js";
+export * from "./work-record-shown.js";
 export * from "./work-record-owner.js";
 export * from "./work-record-turns.js";
 export * from "./plan-item-capture-contract.js";

@@ -1,12 +1,12 @@
 import { returnWork } from "../src/work-record-answers.js";
 import {
   foldWorkLedger,
-  shownResults,
   EMPTY_WORK_LEDGER,
   OWNER,
   type WorkAgent,
   type WorkLedger,
 } from "../src/work-record.js";
+import { shownResults } from "../src/work-record-shown.js";
 import type { WorkMove } from "../src/work-record-draft.js";
 import { askWork, assignWork, dropWork, finishWork, handWork } from "../src/work-record-moves.js";
 import {

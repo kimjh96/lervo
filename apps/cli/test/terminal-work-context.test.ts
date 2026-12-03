@@ -13,6 +13,7 @@ import {
   retireParty,
   sha256,
   type WorkAgent,
+  withNamedNobody,
 } from "@lervo/repository-knowledge";
 import {
   capturePlanItem,
@@ -453,6 +454,42 @@ describe("the work a turn is shown (ADR-0700)", () => {
       expect(terminalWorkContextLines(broken, session(juno))).toEqual([
         "Lervo could not read your work (work_unchecked). `lervo work list` tries again.",
       ]);
+    });
+  });
+
+  it("tells the sender's next turn that a name called nobody, and nobody else's", async () => {
+    const { root, juno, orin } = await repository(22);
+    await opened(root, (storage) => {
+      const now = new Date().toISOString();
+      const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+      const said = (named: string[]) =>
+        moveWork(
+          storage,
+          (ledger) =>
+            withNamedNobody({ ok: true, itemId: "", events: [] }, ledger, {
+              agent: by,
+              named,
+              itemId: null,
+              providerSessionDigest: digest(juno),
+            }),
+          { now },
+        );
+      const names = new Map([[orin, "Orin"]]);
+      said([orin, "agt_gone"]);
+      const notice =
+        "`@Orin` and `@agt_gone` called nobody: no work links you, and a name asks nothing. Give work with `lervo work assign`, or send it on a record with `lervo work return`.";
+      expect(terminalWorkContextLines(storage, session(juno), undefined, names)).toEqual([notice]);
+      expect(terminalWorkContextLines(storage, session(orin), undefined, names)).toEqual([]);
+      // Beside the agent's own work it is said as well.
+      wrote(storage, juno, 0);
+      expect(terminalWorkContextLines(storage, session(juno), undefined, names)).toEqual([
+        `Lervo work: 1 is yours (\`lervo work list\`).\n${notice}`,
+        `- pli_${"0".repeat(24)} "The owner's message 0": yours to do`,
+      ]);
+      // The end of the turn that was told clears it.
+      said([]);
+      expect(terminalWorkContextLines(storage, session(juno), undefined, names)).toHaveLength(2);
+      expect(readWorkLedger(storage).unbacked.size).toBe(0);
     });
   });
 });

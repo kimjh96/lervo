@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+
+import { MAXIMUM_UNBACKED_NAMES, namedNobody, withNamedNobody } from "../src/work-record-names.js";
+import { refuseWork } from "../src/work-record-draft.js";
+import { dropWork } from "../src/work-record-moves.js";
+import { foldWorkLedger, partyKey } from "../src/work-record.js";
+import { agent, juno, orin, Room, yuna } from "./work-record-fixture.js";
+
+const turn = { itemId: null, providerSessionDigest: null };
+
+describe("a name in a turn's last words (ADR-0700, decided 2026-12-02)", () => {
+  it("is noted when no open record links the sender and the named agent", () => {
+    const room = new Room();
+    const events = namedNobody(room.ledger, { agent: juno, named: ["agt_orin"], ...turn });
+    expect(events).toEqual([
+      {
+        type: "plan.work.unbacked",
+        payload: {
+          agentId: "agt_juno",
+          workspaceId: "wsp_room",
+          named: ["agt_orin"],
+          ...turn,
+        },
+      },
+    ]);
+    expect(foldWorkLedger(events, room.ledger).unbacked.get(partyKey(juno))).toEqual(["agt_orin"]);
+  });
+
+  it("is backed by a record either asked of the other or asked by it, while it is open", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    const work = room.given(juno, orin, root);
+    const asked = (named: string, by = juno) =>
+      namedNobody(room.ledger, { agent: by, named: [named], ...turn });
+    // Juno asked Orin; Orin works for Juno.
+    expect(asked("agt_orin")).toEqual([]);
+    expect(asked("agt_juno", orin)).toEqual([]);
+    // Nothing links Juno and Yuna, and Juno itself is never named.
+    expect(asked("agt_yuna")).toHaveLength(1);
+    expect(asked("agt_juno")).toEqual([]);
+    room.drop(juno, work);
+    expect(asked("agt_orin")).toHaveLength(1);
+  });
+
+  it("is the sender's in its own conversation only", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    room.given(juno, orin, root);
+    const elsewhere = agent("juno", "wsp_other");
+    expect(
+      namedNobody(room.ledger, { agent: elsewhere, named: ["agt_orin"], ...turn }),
+    ).toHaveLength(1);
+  });
+
+  it("is cleared by the sender's next turn that names nobody, and keeps nothing otherwise", () => {
+    const room = new Room();
+    room.apply({
+      ok: true,
+      itemId: "",
+      events: namedNobody(room.ledger, { agent: yuna, named: ["agt_orin"], ...turn }),
+    });
+    const cleared = namedNobody(room.ledger, { agent: yuna, named: [], ...turn });
+    expect(cleared).toEqual([
+      {
+        type: "plan.work.unbacked",
+        payload: { agentId: "agt_yuna", workspaceId: "wsp_room", named: [], ...turn },
+      },
+    ]);
+    expect(foldWorkLedger(cleared, room.ledger).unbacked.has(partyKey(yuna))).toBe(false);
+    expect(namedNobody(room.ledger, { agent: juno, named: [], ...turn })).toEqual([]);
+  });
+
+  it("keeps a bounded number of names", () => {
+    const room = new Room();
+    const named = Array.from({ length: 40 }, (_, n) => `agt_n${n}`);
+    const [event] = namedNobody(room.ledger, { agent: juno, named, ...turn });
+    expect(event?.type === "plan.work.unbacked" && event.payload.named).toHaveLength(
+      MAXIMUM_UNBACKED_NAMES,
+    );
+  });
+
+  it("is judged on the records as the move it rides leaves them", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    const work = room.given(juno, orin, root);
+    const input = { agent: juno, named: ["agt_orin"], ...turn };
+    const dropped = dropWork(room.ledger, { itemId: work, by: juno, aside: false });
+    const move = withNamedNobody(dropped, room.ledger, input);
+    expect(move.ok && move.events.map(({ type }) => type).at(-1)).toBe("plan.work.unbacked");
+    // The same words while the work is open are backed.
+    const kept = withNamedNobody({ ok: true, itemId: root, events: [] }, room.ledger, input);
+    expect(kept.ok && kept.events).toEqual([]);
+  });
+
+  it("adds nothing to a refused move", () => {
+    const room = new Room();
+    const refused = refuseWork("work_unknown", null);
+    expect(
+      withNamedNobody(refused, room.ledger, { agent: juno, named: ["agt_orin"], ...turn }),
+    ).toBe(refused);
+  });
+});

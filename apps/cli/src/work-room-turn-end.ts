@@ -1,0 +1,51 @@
+// What one turn's end writes (ADR-0700): the record the turn was for is judged, and the names its
+// last words said that no open record backs are kept for the sender's next turn, in the same write.
+// A name calls nobody; this end also clears what the sender's last end kept (decided 2026-12-02).
+import {
+  endWorkTurn,
+  ownerStopped,
+  withNamedNobody,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkMove,
+  type WorkTurnEnd,
+  type WorkTurnEnding,
+} from "@lervo/repository-knowledge";
+
+import { mentionedAgents } from "./room-mentions.js";
+import type { TeamAgent } from "./workspace-participants.js";
+
+export interface TurnEndInput {
+  readonly agent: WorkAgent;
+  /** The record the turn was for and what it was shown; null when this process cannot say. */
+  readonly turn: Pick<WorkTurnEnd, "itemId" | "shown"> | null;
+  readonly ending: WorkTurnEnding;
+  readonly changedFiles: boolean;
+  /** The turn's last words; only the agents they name are kept, never the words. */
+  readonly text: string | null;
+  readonly team: readonly Pick<TeamAgent, "agentId" | "displayName">[];
+  readonly providerSessionDigest: string | null;
+}
+
+export function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
+  const { agent, turn, ending, text } = input;
+  const nothing: WorkMove = { ok: true, itemId: agent.workspaceId, events: [] };
+  const judged =
+    turn !== null
+      ? endWorkTurn(ledger, {
+          agent,
+          itemId: turn.itemId,
+          shown: turn.shown,
+          ending,
+          changedFiles: input.changedFiles,
+        })
+      : ending.kind === "stopped"
+        ? ownerStopped(ledger, agent)
+        : nothing;
+  return withNamedNobody(judged, ledger, {
+    agent,
+    named: text === null ? [] : mentionedAgents(text, input.team),
+    itemId: turn?.itemId ?? null,
+    providerSessionDigest: input.providerSessionDigest,
+  });
+}

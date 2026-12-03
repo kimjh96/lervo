@@ -1,8 +1,10 @@
 // The work every turn is shown (ADR-0700): the agent's own in this conversation, so it survives
 // compaction and new sessions, and in a turn the owner's message started also what waits for the
-// owner. Nobody else's work is shown, and no count of it.
+// owner. Nobody else's work is shown, and no count of it. After a turn whose last words named an
+// agent no work links to, the next turn says that name called nobody.
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
+  partyKey,
   sameParty,
   type WorkAgent,
   type WorkLedger,
@@ -59,6 +61,28 @@ export interface TerminalWorkSession {
   /** The agent it runs as, or null for a session that is no agent's. */
   readonly agent: Promise<SessionAgent | null>;
   readonly digest: string;
+  /** The team's display names by agent ID, read only when a name is to be said. */
+  readonly names?: () => Promise<ReadonlyMap<string, string>>;
+}
+
+const agentOf = (session: SessionAgent | null): WorkAgent | null =>
+  session === null || session.conversationId === null
+    ? null
+    : { kind: "agent", agentId: session.agentId, workspaceId: session.conversationId };
+
+/** The display names to say, when the agent's last turn named someone nobody; else none. */
+async function namesFor(
+  storage: ProjectStorage,
+  agent: WorkAgent | null,
+  names: TerminalWorkSession["names"],
+): Promise<ReadonlyMap<string, string>> {
+  try {
+    if (agent === null || names === undefined) return new Map();
+    return readWorkLedger(storage).unbacked.has(partyKey(agent)) ? await names() : new Map();
+  } catch {
+    // An unreadable ledger is said by the work itself; a name that cannot be read is its ID.
+    return new Map();
+  }
 }
 
 /** What the turn of a session is shown of its work; a turn without one is shown none. */
@@ -66,28 +90,40 @@ export async function terminalWorkOf(
   storage: ProjectStorage,
   session: TerminalWorkSession | undefined,
 ): Promise<TerminalWork> {
-  return session === undefined
-    ? NONE
-    : terminalWorkContext(storage, await session.agent, session.digest);
+  if (session === undefined) return NONE;
+  const agent = await session.agent;
+  const names = await namesFor(storage, agentOf(agent), session.names);
+  return terminalWorkContext(storage, agent, session.digest, names);
+}
+
+/** That the names of the last turn called nobody (ADR-0700, decided 2026-12-02). */
+function namedNobodyLine(
+  named: readonly string[],
+  names: ReadonlyMap<string, string>,
+): string | null {
+  if (named.length === 0) return null;
+  const said = named.map((agentId) => `\`@${names.get(agentId) ?? agentId}\``);
+  const list =
+    said.length < 3 ? said.join(" and ") : `${said.slice(0, -1).join(", ")}, and ${said.at(-1)}`;
+  return `${list} called nobody: no work links you, and a name asks nothing. Give work with \`lervo work assign\`, or send it on a record with \`lervo work return\`.`;
 }
 
 export function terminalWorkContext(
   storage: ProjectStorage,
   session: SessionAgent | null,
   sessionDigest?: string,
+  names: ReadonlyMap<string, string> = new Map(),
 ): TerminalWork {
-  if (session === null || session.conversationId === null) return NONE;
-  const agent: WorkAgent = {
-    kind: "agent",
-    agentId: session.agentId,
-    workspaceId: session.conversationId,
-  };
+  const agent = agentOf(session);
+  if (agent === null) return NONE;
   let own: OwnWork;
   let fromOwner: boolean;
+  let named: string | null;
   try {
     const ledger = readWorkLedger(storage);
     own = ownWork(ledger, agent);
     fromOwner = startedByOwner(ledger, agent, sessionDigest);
+    named = namedNobodyLine(ledger.unbacked.get(partyKey(agent)) ?? [], names);
   } catch {
     // Never a turn's failure, and never read as having no work (rule_71ba2fb3).
     return {
@@ -97,7 +133,8 @@ export function terminalWorkContext(
   }
   const mine = [...own.move, ...own.waits];
   const forOwner = fromOwner ? own.forOwner : [];
-  if (mine.length === 0 && forOwner.length === 0) return NONE;
+  if (mine.length === 0 && forOwner.length === 0)
+    return named === null ? NONE : { headline: named, lines: [] };
   const counts = [
     ...(mine.length === 0 ? [] : [count(mine.length, "is yours", "are yours")]),
     ...(forOwner.length === 0
@@ -105,7 +142,10 @@ export function terminalWorkContext(
       : [count(forOwner.length, "waits for the owner", "wait for the owner")]),
   ];
   return {
-    headline: `Lervo work: ${counts.join(", ")} (\`lervo work list\`).`,
+    headline: [
+      `Lervo work: ${counts.join(", ")} (\`lervo work list\`).`,
+      ...(named === null ? [] : [named]),
+    ].join("\n"),
     lines: [
       ...lines(mine, (record) =>
         own.move.includes(record) ? moveHint(record) : waitHint(record, agent),

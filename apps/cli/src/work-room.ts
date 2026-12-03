@@ -3,7 +3,6 @@
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
 // only what a turn is for, what it was shown, and the last words of each agent.
 import {
-  endWorkTurn,
   ownerStopped,
   ownerTookBack,
   ownerWrote,
@@ -20,6 +19,7 @@ import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, cutOffTurns } from "./work-room-cut-off.js";
+import { turnEndMove } from "./work-room-turn-end.js";
 import {
   callOf,
   lastWorked,
@@ -245,25 +245,32 @@ export class WorkRoom {
       this.waitingEnds.delete(sessionId);
       this.turns.delete(sessionId);
     };
-    if (root === undefined || turn === null) {
+    if (root === undefined) {
       if (end.kind === "stopped") await this.stoppedNow(context);
       return over();
     }
-    const changedFiles = await this.ports.changedFiles(sessionId, turn.startedMs);
     const agent = partyOf(context);
-    const noted = end.kind === "normal" && text !== null;
-    const gave = noted && (await this.gaveResult(root, agent, turn));
+    const changedFiles =
+      turn !== null && (await this.ports.changedFiles(sessionId, turn.startedMs));
+    const gave =
+      turn !== null &&
+      end.kind === "normal" &&
+      text !== null &&
+      (await this.gaveResult(root, agent, turn));
+    const providerSessionDigest = await this.ports.sessionDigest(sessionId);
     await this.ports.move(root, (ledger) =>
-      endWorkTurn(ledger, {
+      turnEndMove(ledger, {
         agent,
-        itemId: turn.itemId,
-        shown: turn.shown,
+        turn,
         ending: end,
         changedFiles,
+        text,
+        team: context.team,
+        providerSessionDigest,
       }),
     );
     over();
-    if (gave) this.ports.note(root, agent, turn.itemId, text!);
+    if (gave) this.ports.note(root, agent, turn!.itemId, text!);
   }
 
   /** Whether the turn's agent gave the result of the work the turn was for. */

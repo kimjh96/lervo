@@ -35,6 +35,7 @@ import { promptOldMessages, promptOldMessagesShown } from "./terminal-old-messag
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
+import { teamAgents } from "./workspace-participants.js";
 
 /**
  * The prompt's context and, for a session whose pre-tool hook never ran, its owner rules
@@ -79,6 +80,13 @@ async function promptContextWithKnowledge(input: {
       workSession: {
         agent: sessionAgent,
         digest: sha256(`${input.provider}\0${input.providerSessionId}`),
+        names: async () =>
+          new Map(
+            (await teamAgents(input.root)).map(({ agentId, displayName }) => [
+              agentId,
+              displayName,
+            ]),
+          ),
       },
     }),
     agent.then((agentId) =>

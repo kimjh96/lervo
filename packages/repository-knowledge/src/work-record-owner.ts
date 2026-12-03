@@ -1,5 +1,4 @@
 import {
-  openReviews,
   partyKey,
   sameParty,
   waitingFor,
@@ -7,6 +6,7 @@ import {
   type WorkLedger,
   type WorkRecord,
 } from "./work-record.js";
+import { openReviews } from "./work-record-shown.js";
 import { holdInForce, pendingWorkCalls } from "./work-record-calls.js";
 
 /**
