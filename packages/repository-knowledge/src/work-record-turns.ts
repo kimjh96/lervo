@@ -10,6 +10,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkParty,
+  shownResults,
 } from "./work-record.js";
 import { unapprovedBy } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
@@ -238,6 +239,17 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
   if (normal) accept(draft, end);
   let record = draft.ledger.records.get(end.itemId);
   if (record?.state !== "open" || !sameParty(record.with, end.agent)) return draft.move(end.itemId);
+  // A result the turn was not shown came while it ran, or the turn was for the owner's words, which
+  // show none. It is shown in a turn of its own now, also while other work under the record is open.
+  const shown = new Set(end.shown.map(({ itemId, revision }) => `${itemId}@${revision}`));
+  if (
+    shownResults(draft.ledger, record).some(
+      ({ itemId, revision }) => !shown.has(`${itemId}@${revision}`),
+    )
+  ) {
+    draft.change(record.itemId, "ready", { urgent: true }, true);
+    return draft.move(end.itemId);
+  }
   const byWorker = sameParty(record.worker, end.agent);
   const brought = end.changedFiles && byWorker;
   if (record.urgent) record = draft.change(record.itemId, "ready", { urgent: false });

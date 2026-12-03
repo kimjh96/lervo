@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_45fe002bee01f946741d1900"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep work an agent gives out after finishing its own under that record, so it never goes to anyone above; show a requester each result its turn did not show; list work of closed conversations for the owner."

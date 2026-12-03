@@ -51,6 +51,69 @@ describe("the way the team reviews, from start to end (ADR-0700)", () => {
     expect(room.calls()).toEqual([]);
   });
 
+  it("lets an agent that finished its own work in a turn give out more, which comes back to it", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    expect(room.done(yuna, root).ok).toBe(true);
+    // The same turn hands out what comes next: it is Yuna's own work, and its result calls her.
+    const next = room.given(yuna, haru, root);
+    expect(room.record(next)).toMatchObject({
+      parentId: root,
+      requester: yuna,
+      worker: haru,
+      state: "open",
+    });
+    room.end(yuna, root);
+    expect(room.calls()).toEqual([`haru:${next}`]);
+    expect(room.done(haru, next, X).ok).toBe(true);
+    room.end(haru, next, { changedFiles: true });
+    expect(room.calls()).toEqual([`yuna:${next}`]);
+  });
+
+  it("shows a result that came while its requester's turn ran, once that turn ends", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const first = room.given(yuna, haru, root);
+    const second = room.given(yuna, juno, root);
+    room.end(yuna, root);
+    room.calls();
+    // Haru's result lands while Yuna works on the owner's next words, which show no result.
+    room.owner(yuna);
+    expect(room.done(haru, first, X).ok).toBe(true);
+    room.end(haru, first, { changedFiles: true });
+    room.end(yuna, root, { shown: [] });
+    // Juno's work is still open, yet the result is shown now, and not taken as accepted unseen.
+    expect(room.record(first).state).toBe("open");
+    expect(room.calls()).toEqual([`yuna:${root}`]);
+    // A turn that shows it accepts it, and nothing calls again.
+    room.end(yuna, root);
+    expect(room.record(first).state).toBe("done");
+    expect(room.record(second).state).toBe("open");
+    expect(room.calls()).toEqual([]);
+  });
+
+  it("gives nobody above an agent work after it finished its own, so work still only goes down", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    expect(room.done(haru, work, X).ok).toBe(true);
+    expect(room.assign(haru, yuna, work)).toMatchObject({ code: "work_upward", itemId: work });
+    // What it gives out instead keeps everyone above it, however far down the work goes.
+    const next = room.given(haru, juno, work);
+    expect(room.assign(juno, yuna, next)).toMatchObject({ code: "work_upward", itemId: next });
+    expect(room.assign(juno, haru, next)).toMatchObject({ code: "work_upward", itemId: next });
+    expect(room.done(juno, next, Y).ok).toBe(true);
+    expect(room.assign(juno, yuna, next)).toMatchObject({ code: "work_upward", itemId: next });
+  });
+
+  it("still gives out nothing under work its requester dropped", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    expect(room.drop(yuna, work).ok).toBe(true);
+    expect(room.assign(haru, juno, work)).toMatchObject({ code: "work_ended", itemId: work });
+  });
+
   it("does the same when the worker asks for its own review", () => {
     const room = new Room();
     const root = room.owner(yuna);

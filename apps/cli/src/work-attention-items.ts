@@ -59,6 +59,8 @@ const INSTRUCTION: Readonly<Record<OwnerWork["reason"], string>> = {
     "The provider's usage limit is reached and it named no reset time. Write to the agent in its conversation when it can go on.",
   waiting:
     "Nobody has started it, although its agent is free. Open Lervo; it starts when the app is connected.",
+  conversation_closed:
+    "Its conversation is closed, so no agent takes it up there. Tell an agent in an open conversation to take it over, or that it is dropped.",
 };
 
 export function workAttentionItems(
@@ -132,6 +134,14 @@ export function workStep(
     };
   }
   const waits = item.reason === "waiting";
+  if (item.reason === "conversation_closed")
+    return {
+      actor: "owner",
+      consequence: "owner_decision",
+      waitingSince: item.since,
+      recommendation: "Tell an agent in an open conversation to take it over, or drop it",
+      inspectCommand: "lervo application attention --json",
+    };
   return {
     actor: waits ? "room resident" : "owner",
     consequence: waits ? null : "owner_decision",

@@ -127,7 +127,7 @@ export class WorkRoom {
     );
     if (!move.ok) return;
     const started = move.events.some(({ type }) => type === "plan.work.called");
-    if (started) await this.start(root, sessionId, move.itemId);
+    if (started) this.ownerTurn(sessionId, move.itemId);
   }
 
   /** No agent is known to have got the owner's message: its record is not called by itself. */
@@ -169,6 +169,13 @@ export class WorkRoom {
     if (call === null || root === undefined) return;
     await this.record(root, call, await this.ports.sessionDigest(sessionId));
     await this.start(root, sessionId, call.itemId);
+  }
+
+  /** The owner's words show no result, so accept none; words joining a running turn keep its own. */
+  private ownerTurn(sessionId: string, itemId: string): void {
+    const running = this.turns.get(sessionId);
+    if (running?.itemId === itemId) return;
+    this.turns.set(sessionId, { itemId, shown: [], startedMs: Date.parse(this.ports.now()) });
   }
 
   private async start(root: string, sessionId: string, itemId: string): Promise<void> {
