@@ -3,7 +3,7 @@
 Status: `planned`
 As of: 2026-12-03
 
-Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md), [ADR-0702](../../../decisions/coordination/work-records/0702-let-nothing-of-lervos-keep-a-finished-worktree.md)). It replaces the sweep of ADR-0695, which nothing called, and `lervo workspace done`.
+Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md), [ADR-0703](../../../decisions/coordination/work-records/0703-let-nothing-of-lervos-keep-a-finished-worktree.md)). It replaces the sweep of ADR-0695, which nothing called, and `lervo workspace done`.
 
 ## When a conversation is finished
 

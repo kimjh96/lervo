@@ -1,5 +1,5 @@
 // Which directories Git ignores in a finished conversation's worktree the tool that made them marked
-// as its own (ADR-0700, ADR-0702): a `node_modules` its installer marked, or pnpm's lockfile names
+// as its own (ADR-0700, ADR-0703): a `node_modules` its installer marked, or pnpm's lockfile names
 // for a package of its workspace, and a directory with a valid cache directory tag. A name says
 // nothing, and a directory with another repository inside is never one.
 import { access, open, readdir, readFile } from "node:fs/promises";

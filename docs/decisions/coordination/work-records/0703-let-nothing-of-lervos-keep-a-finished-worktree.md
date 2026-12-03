@@ -1,4 +1,4 @@
-# ADR-0702: Let nothing of Lervo's keep a finished worktree, and end an agent's programs with its session
+# ADR-0703: Let nothing of Lervo's keep a finished worktree, and end an agent's programs with its session
 
 Status: `accepted`
 Decision date: 2026-12-03
