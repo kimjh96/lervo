@@ -122,6 +122,12 @@
   cursor: pointer;
 }
 
+.roomLink:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
 .roomLink:disabled {
   color: inherit;
   cursor: default;

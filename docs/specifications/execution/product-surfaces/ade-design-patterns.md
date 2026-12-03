@@ -85,9 +85,12 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 - **Every action has a keyboard path.** Shortcuts use the platform's command modifier, and `Kbd` shows them beside the action they run.
 - **Shortcuts.** `⌘N` opens new work. Enter sends from an input card, and Shift+Enter adds a line. Escape in the reply card stops the agent's turn while it works. Input-method composition never sends or stops.
 - **Focus order** follows the visual order: the workspace list, the header, the content, then the input card.
-- **Focus on open.** The start screen focuses its instruction when it opens and on each "New work". An overlay, when one arrives, returns focus to where it was when it closes.
+- **Focus on open.** The start screen focuses its instruction when it opens and on each "New work". A dialog takes the focus as it opens, on the field its form names or else its first field. A menu keeps the focus and names its chosen item as its active descendant. An overlay returns focus to the control that opened it when it closes; a dialog that a menu opened returns it to the menu's control (`ui/focus-return.ts`).
+- **Folding.** A row that holds a folded list, such as a conversation with sub-conversations, unfolds with the right arrow and folds with the left arrow, as a macOS sidebar does; Enter opens it.
+- **Scrolling regions.** A region that scrolls apart from the page, such as a code block, a wide table, a tool's output, or an opened list, joins the focus order while it has more to show than fits, so the arrow keys scroll it (`ui/scroll-focus.ts`). WebKit never focuses one by itself. A list whose every row is a control, such as the workspace list, needs none.
+- **Hidden parts leave the focus order.** A part that fades out while it stays mounted, such as the working line away from the live end, is inert until it shows again.
 - **Full keyboard access.** macOS moves Tab between buttons only when the person turns on keyboard navigation, as in every Mac app. Text fields and selects take Tab always.
-- **Focus is always visible.** A control draws `focus.ring` around itself, and a container that holds the focused field, such as an input card or the conversation frame, draws it for the field.
+- **Focus is always visible.** A control draws `focus.ring` around itself, and a container that holds the focused field, such as an input card or the conversation frame, draws it for the field. A ring that its container would clip, in a row or a scrolling region, sits inside at `focus.ring.inset`. `apps/ade/scripts/check-focus.mjs` rejects a control without a ring, a scrolling region that cannot take the focus, and an overlay that never returns it.
 
 ### Input
 
