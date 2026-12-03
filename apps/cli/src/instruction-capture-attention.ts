@@ -40,6 +40,8 @@ export interface InstructionCaptureAttentionInput {
     totalCount: number;
     /** The Lervo store holds them; the rule folder is gone (pli_b73d6776). */
     inStore?: boolean;
+    /** The store holds them and could not be read, so none is listed; not the same as none. */
+    unreadable?: boolean;
   };
   /**
    * Where candidates are applied when this Hub-coordinated host does not own convergence:
@@ -277,6 +279,10 @@ export function instructionCaptureCompactLines(
       ),
     );
   }
+  if (includeAppliedRules && input.applied.unreadable === true)
+    lines.push(
+      "Applied owner rules: the Lervo store could not be read, so none is listed here; delivery still brings each rule, and `lervo knowledge rules` tries again.",
+    );
   if (includeAppliedRules && input.applied.rules.length > 0) {
     const more = input.applied.totalCount - input.applied.rules.length;
     lines.push(
@@ -294,7 +300,11 @@ export function instructionCaptureCompactLines(
 async function appliedRules(root: string) {
   const stored = await storeAppliedRules(root);
   if (stored !== null) return { ...stored, inStore: true };
-  return { ...(await listGeneratedDurableInstructions(root)), inStore: false };
+  // A folder that cannot be read lists none, as before; only the store's failure is said.
+  return {
+    ...(await listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 }))),
+    inStore: false,
+  };
 }
 
 /** Reads the capture surfaces; an unreadable source contributes nothing rather than failing. */
@@ -307,7 +317,12 @@ export async function readInstructionCaptureAttention(
       listDurableInstructionCandidates(root).catch(() => []),
       readInstructionCaptureState(root).catch(() => null),
       readHeldCaptures(root).catch(() => []),
-      appliedRules(root).catch(() => ({ rules: [], totalCount: 0, inStore: false })),
+      appliedRules(root).catch(() => ({
+        rules: [],
+        totalCount: 0,
+        inStore: true,
+        unreadable: true,
+      })),
       instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
       readInstructionApplyFailures(root),
       readUnreadTerminalTexts(root, now).catch(() => null),

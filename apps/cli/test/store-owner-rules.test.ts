@@ -86,6 +86,17 @@ describe("owner rules a moved repository's reports count (pli_adb0cda4)", () => 
     expect(applied).not.toContain("docs/instructions/generated");
   });
 
+  it("says the store could not be read instead of listing no rule", () => {
+    const lines = instructionCaptureCompactLines({
+      candidates: [],
+      held: [],
+      applied: { rules: [], totalCount: 0, inStore: true, unreadable: true },
+    } as unknown as Parameters<typeof instructionCaptureCompactLines>[0]);
+    expect(lines).toEqual([
+      "Applied owner rules: the Lervo store could not be read, so none is listed here; delivery still brings each rule, and `lervo knowledge rules` tries again.",
+    ]);
+  });
+
   it("reads the rule folder while the repository keeps its rules", async () => {
     const root = await storeRepository(roots);
     expect(await storeOwnerRules(root)()).toBeNull();
