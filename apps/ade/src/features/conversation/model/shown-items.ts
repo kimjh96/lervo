@@ -2,12 +2,26 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
 /**
+ * Codes that show nothing: a record of the core's, one that only takes another line back, and the
+ * backed names of the agent message before it (rule_5a63f674), which its mentions show.
+ */
+const SILENT: ReadonlySet<string> = new Set([
+  "context_compacted",
+  "turns_waiting_over",
+  "work_mentions",
+]);
+const NONE_OVER: ReadonlySet<string> = new Set();
+
+/**
  * Whether `item` shows nothing in the conversation. A compaction is the core's record, and the
  * working line says "Compacting" while it runs; as a divider it read as a message about the
- * conversation rather than part of it (owner, 2026-12-02).
+ * conversation rather than part of it (owner, 2026-12-02). `over` names the notices that say
+ * nothing any more (`noticesOver`).
  */
-export const showsNothing = (item: ConversationItem): boolean =>
-  item.kind === "lervo_notice" && item.code === "context_compacted";
+export const showsNothing = (
+  item: ConversationItem,
+  over: ReadonlySet<string> = NONE_OVER,
+): boolean => item.kind === "lervo_notice" && (SILENT.has(item.code) || over.has(item.itemId));
 
 /**
  * The kind of the nearest item before `index` that shows, which sets the room above an item: a
@@ -17,10 +31,11 @@ export const showsNothing = (item: ConversationItem): boolean =>
 export function followedKind(
   items: readonly ConversationItem[],
   index: number,
+  over: ReadonlySet<string> = NONE_OVER,
 ): ConversationItem["kind"] | undefined {
   for (let before = index - 1; before >= 0; before -= 1) {
     const item = items[before];
-    if (item !== undefined && !showsNothing(item)) return item.kind;
+    if (item !== undefined && !showsNothing(item, over)) return item.kind;
   }
   return undefined;
 }

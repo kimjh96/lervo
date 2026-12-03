@@ -44,6 +44,14 @@ export class StandInConversation implements ConversationSource {
     return Promise.reject(new RequestFailure("image_not_found"));
   }
 
+  async checkMessage(): Promise<"absent"> {
+    return "absent";
+  }
+
+  readMessage(): Promise<string> {
+    return Promise.reject(new RequestFailure("session_not_started"));
+  }
+
   async loadEarlier(): Promise<void> {}
 
   async loadLater(): Promise<void> {}

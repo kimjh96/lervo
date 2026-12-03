@@ -1,6 +1,3 @@
-import { commitmentNoticesPath, takeCommitmentNotices } from "./commitment-notices.js";
-import { residentCapturedWake } from "./captured-wake-resident.js";
-import { residentEventResume } from "./event-resume-resident.js";
 import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
 import { dropWritesToClosedPipes } from "./core-link-pipes.js";
@@ -30,20 +27,9 @@ import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
 import { restoreRetiredWorkspace } from "./workspace-restore.js";
 import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
 import { loadRoomContext } from "./room-context.js";
-import { writeConversationNote } from "./conversation-notes.js";
 import { roomAnswers } from "./room-answers.js";
-import { recordRoomEvents } from "./room-events.js";
-import {
-  dropPendingSend,
-  pendingSendsOf,
-  pendingSendsPath,
-  recordOwnerTurn,
-} from "./room-sends.js";
-import { pendingStartsOf, pendingStartsPath } from "./room-starts.js";
-import { roomRoutingFile, roomRoutingPath } from "./room-routing-store.js";
-import { residentProgressEvidence } from "./room-progress-sources.js";
-import { readHeldMessage } from "./room-held-text.js";
-import { readDeliveredTurn } from "./room-turn-transcript.js";
+import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
+import { residentWorkLink } from "./work-link-resident.js";
 
 const transcripts = new WorkspaceTranscripts();
 
@@ -85,16 +71,6 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   runAgentCommand: runCoreLinkAgentCommand,
   joinRoom: joinWorkspaceRoom,
   loadRoomContext,
-  pendingStarts: (agentId) => pendingStartsOf(pendingStartsPath(), agentId),
-  pendingSends: (agentId) => pendingSendsOf(pendingSendsPath(), agentId),
-  settleSend: (sendId) => dropPendingSend(pendingSendsPath(), sendId),
-  noteOwnerTurn: (workspaceId) => recordOwnerTurn(pendingSendsPath(), workspaceId),
-  takeCommitmentNotices: (agentId, workspaceId) =>
-    takeCommitmentNotices(commitmentNoticesPath(), agentId, workspaceId),
-  eventResume: residentEventResume(),
-  capturedWake: residentCapturedWake(residentEventResume()),
-  recordRoomEvents,
-  writeConversationNote: (note) => writeConversationNote(note),
   routeRoom: routeRoomTurn,
   roomAnswers,
   openWorkspace: (workspaceId, mode) => openWorkspace(workspaceId, mode),
@@ -133,12 +109,13 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   const handlers: CoreLinkHandlers = {
     ...coreLinkHandlers,
     annotate: (content) => withLervoCall(content, commands),
-    // Only the resident process keeps routing state: the handlers alone, as tests use them, do not.
-    roomRouting: roomRoutingFile(roomRoutingPath()),
-    readDeliveredTurn,
-    readHeldMessage,
-    progressEvidence: residentProgressEvidence,
+    keepOwnerWords,
+    settleOwnerWords,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
+    workLink: (notice) =>
+      residentWorkLink((message) => {
+        process.stderr.write(`${message}\n`);
+      }, notice),
     // Only the resident process watches: it lives as long as its session host listens.
     watchListChanges: (report) => watchListChanges(report),
   };

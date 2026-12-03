@@ -9,10 +9,13 @@ import {
   type HostedStreamDecoder,
   type HostedTurnInterrupting,
   type HostedTurnActivity,
+  type HostedTurnEnd,
+  type HostedTurnEndReporting,
   type HostedTurnUsage,
   type HostedUsageReporting,
   imageMark,
   type HostedQuestionAnswering,
+  type HostedReceiptReporting,
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 import { homedir } from "node:os";
@@ -26,7 +29,7 @@ import {
 import { ClaudeSessionSignals } from "./hosted-session-signals.js";
 import { ClaudeQuestions } from "./hosted-questions.js";
 import { compacted, imagePlaceholders, peerMessage } from "./hosted-stream-items.js";
-import { blocks, text, type Line } from "./hosted-stream-lines.js";
+import { blocks, replayedText, text, type Line } from "./hosted-stream-lines.js";
 import { CLAUDE_HOSTED_USAGE_ACCOUNTING, turnUsage } from "./hosted-usage.js";
 import { asRecord } from "./normalization-utils.js";
 
@@ -34,8 +37,20 @@ import { asRecord } from "./normalization-utils.js";
 const MAX_LINE_CHARACTERS = 16 * 1024 * 1024;
 const MAX_TOOL_NAME_CHARACTERS = 64;
 const MAX_PARAMETER_CHARACTERS = 256;
+/** Repeated messages kept until they are taken, which the core does after each output. */
+const RECEIVED_KEPT = 64;
 /** The status that returns a turn to work after the person answered its question. */
 const RESUMED: HostedDecodedEvent = { kind: "status", event: "turn_started" };
+
+/** A stream-json control request that interrupts the running turn. */
+function interruptLine(requestId: string): Uint8Array {
+  const line = JSON.stringify({
+    type: "control_request",
+    request_id: requestId,
+    request: { subtype: "interrupt" },
+  });
+  return new TextEncoder().encode(`${line}\n`);
+}
 
 /**
  * Decodes Claude Code's `stream-json` output with partial messages into conversation events.
@@ -64,12 +79,16 @@ export class ClaudeHostedStreamDecoder
     HostedImageSending,
     HostedQuestionAnswering,
     HostedBackgroundReporting,
-    HostedActivityReporting
+    HostedActivityReporting,
+    HostedTurnEndReporting,
+    HostedReceiptReporting
 {
   private readonly decoder = new TextDecoder();
   private partial = "";
   private dropping = false;
   private inTurn = false;
+  /** The messages Claude Code repeated, which shows it received them. */
+  private received: string[] = [];
   /** The index of the text block that is streaming, if any. */
   private streamingBlock: number | null = null;
   /** Whether the current assistant message streamed its text, so the full copy is a repeat. */
@@ -184,7 +203,9 @@ export class ClaudeHostedStreamDecoder
         // message another session sent shows as that session's message.
         if (line.isReplay === true) {
           const message = peerMessage(asRecord(line.origin));
-          return message === undefined ? [] : [this.item(message)];
+          if (message !== undefined) return [this.item(message)];
+          this.received = [...this.received, replayedText(line)].slice(-RECEIVED_KEPT);
+          return [];
         }
         return this.toolResults(line);
       case "result":
@@ -204,6 +225,12 @@ export class ClaudeHostedStreamDecoder
       default:
         return [];
     }
+  }
+
+  takeReceived(): readonly string[] {
+    const received = this.received;
+    this.received = [];
+    return received;
   }
 
   private startTurn(): HostedDecodedEvent[] {
@@ -314,10 +341,12 @@ export class ClaudeHostedStreamDecoder
     // just before it arrived may show as stopped.
     const reason = text(line.terminal_reason);
     const stopped = reason === undefined ? this.interrupting : reason.startsWith("aborted_");
+    const failed = line.subtype !== "success" || line.is_error === true;
     this.interrupting = false;
+    this.signals.turnEnds.ended(stopped, failed);
     if (stopped)
       events.push(this.item({ kind: "lervo_notice", code: "turn_stopped", parameters: {} }));
-    else if (line.subtype !== "success" || line.is_error === true)
+    else if (failed)
       events.push(
         this.item({
           kind: "lervo_notice",
@@ -363,12 +392,12 @@ export class ClaudeHostedStreamDecoder
     if (!this.inTurn) return { input: new Uint8Array(), events: [] };
     this.interrupting = true;
     this.interruptions += 1;
-    const line = JSON.stringify({
-      type: "control_request",
-      request_id: `lervo_interrupt_${this.interruptions}`,
-      request: { subtype: "interrupt" },
-    });
-    return { input: new TextEncoder().encode(`${line}\n`), events: [] };
+    return { input: interruptLine(`lervo_interrupt_${this.interruptions}`), events: [] };
+  }
+
+  /** Claude Code answers an interrupt with no turn running and goes on waiting. */
+  stopInput(): Uint8Array {
+    return interruptLine("lervo_stop");
   }
 
   usageAccounting(): ResourceAccountingDescriptor {
@@ -381,6 +410,10 @@ export class ClaudeHostedStreamDecoder
 
   takeActivity(): HostedTurnActivity | null {
     return this.signals.activity.take();
+  }
+
+  takeTurnEnds(): readonly HostedTurnEnd[] {
+    return this.signals.turnEnds.take();
   }
 
   takeUsage(): HostedTurnUsage[] {

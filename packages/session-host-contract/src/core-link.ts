@@ -11,32 +11,26 @@ import { applicationCommandNames } from "./application-results.js";
 import { providerIdSchema } from "./application-workspace-results.js";
 import { codeSchema, epochMillisecondsSchema, identifierSchema } from "./primitives.js";
 import { decodedContentSchema } from "./core-link-decoded.js";
-import { sentImagesSchema } from "./image.js";
 import { watchedListNames } from "./lists-changed.js";
 import { conversationModeSchema } from "./session.js";
-import { choiceAnswersSchema } from "./choices.js";
+import {
+  decoderAnswerRequestSchema,
+  decoderSendRequestSchema,
+  messageReadRequestSchema,
+  textSchema,
+} from "./core-link-owner-words.js";
 import {
   backgroundCountsSchema,
   decoderDecodedResponseSchema,
 } from "./core-link-decoder-answer.js";
-
-const requestIdSchema = { type: "integer", minimum: 1 } as const;
-const textSchema = { type: "string", maxLength: 262144 } as const;
-
-function request<
-  const Title extends string,
-  const Kind extends string,
-  const Properties extends Record<string, unknown>,
-  const Required extends readonly string[],
->(title: Title, kind: Kind, properties: Properties, required: Required) {
-  return {
-    title,
-    type: "object",
-    additionalProperties: false,
-    required: ["kind", "id", ...required],
-    properties: { kind: { type: "string", enum: [kind] }, id: requestIdSchema, ...properties },
-  } as const;
-}
+import { request, requestIdSchema } from "./core-link-request.js";
+import {
+  coreNoticesMessageSchema,
+  coreTurnsMessageSchema,
+  sessionStoppedRequestSchema,
+  turnsReportRequestSchema,
+  turnsWatchRequestSchema,
+} from "./core-link-turns.js";
 
 export const coreCommandRequestSchema = request(
   "CoreCommandRequest",
@@ -87,6 +81,12 @@ export const decoderOpenRequestSchema = request(
      * answers carry its changes. It sends it only to a core that advertised `session.activity`.
      */
     activity: { type: "boolean" },
+    /**
+     * Whether the session host wants the bytes that stop a turn with the opening's answer, so it
+     * stops the provider without waiting for the core. It sends it only to a core that advertised
+     * `decoder.stop_input`.
+     */
+    stopInput: { type: "boolean" },
   },
   ["decoderId", "provider"],
 );
@@ -99,41 +99,12 @@ export const decoderInterruptRequestSchema = request(
   ["decoderId"],
 );
 
-/**
- * Asks the decoder for the bytes of the user's message, as `input`. `images` goes only to a core
- * that advertised `decoder.images`.
- */
-export const decoderSendRequestSchema = request(
-  "DecoderSendRequest",
-  "decoder.send",
-  {
-    decoderId: identifierSchema,
-    text: textSchema,
-    images: sentImagesSchema,
-    /** The delivery this text performs, so the core shows it as its sender's (Lervo ADE rooms). */
-    deliveryId: identifierSchema,
-  },
-  ["decoderId", "text"],
-);
-
 /** Provider output as Base64, because a chunk may end inside a character. */
 export const decoderOutputRequestSchema = request(
   "DecoderOutputRequest",
   "decoder.output",
   { decoderId: identifierSchema, data: { type: "string", maxLength: 1398104 } },
   ["decoderId", "data"],
-);
-
-/**
- * Encodes the person's answers to a question with choices. A core that advertises
- * `decoder.questions` shows a provider's questions with choices and answers its other requests in
- * `decoder.output`'s `input`, so the session host may launch the provider to ask through its stream.
- */
-export const decoderAnswerRequestSchema = request(
-  "DecoderAnswerRequest",
-  "decoder.answer",
-  { decoderId: identifierSchema, requestId: identifierSchema, answers: choiceAnswersSchema },
-  ["decoderId", "requestId", "answers"],
 );
 
 export const decoderCloseRequestSchema = request(
@@ -207,6 +178,10 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.open` and `transcript.read`, and `room.running` names `room.join`'s
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
+ * `decoder.stop_input` names `decoder.open`'s `stopInput`.
+ * `decoder.message_id` names `decoder.send`'s `messageId`, `decoder.pressed_at` names its
+ * `pressedAtMs`, and `core.notices` names `turns.watch`'s `notices`: a core that knows message
+ * numbers may still end the link on these two fields, so each has its own name.
  * `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
@@ -222,10 +197,17 @@ export const advertisedCoreRequestNames = [
   "decoder.questions",
   "decoder.peer_origin",
   "changes.watch",
+  "turns.watch",
+  "session.stopped",
   "room.running",
   "room.interrupted",
   "session.background",
   "session.activity",
+  "decoder.stop_input",
+  "decoder.message_id",
+  "decoder.pressed_at",
+  "core.notices",
+  "message.read",
 ] as const;
 
 export const coreLinkRequestSchemas = [
@@ -234,11 +216,15 @@ export const coreLinkRequestSchemas = [
   transcriptReadRequestSchema,
   sessionExitedRequestSchema,
   changesWatchRequestSchema,
+  turnsWatchRequestSchema,
+  turnsReportRequestSchema,
+  sessionStoppedRequestSchema,
   decoderOpenRequestSchema,
   decoderSendRequestSchema,
   decoderInterruptRequestSchema,
   decoderOutputRequestSchema,
   decoderAnswerRequestSchema,
+  messageReadRequestSchema,
   decoderCloseRequestSchema,
 ] as const;
 
@@ -366,6 +352,8 @@ export const coreLinkResponseSchemas = [
   decoderDecodedResponseSchema,
   transcriptPageResponseSchema,
   coreChangedMessageSchema,
+  coreNoticesMessageSchema,
+  coreTurnsMessageSchema,
 ] as const;
 
 export const coreLinkResponseSchema = {

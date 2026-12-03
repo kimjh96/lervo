@@ -2,7 +2,7 @@ import type { Token, Tokens } from "marked";
 import { Fragment, type ReactNode } from "react";
 
 import styles from "./Markdown.module.css";
-import { MentionText } from "../../../agents";
+import { JudgedMentionText } from "../mention-judgment";
 
 /** The inline Markdown a place may show. What it leaves out shows as its text, without symbols. */
 export type InlineMark = "strong" | "em" | "del" | "code" | "link";
@@ -58,7 +58,7 @@ function span(token: Token, key: number, marks: ReadonlySet<InlineMark>): ReactN
     case "text": {
       const text = token as Tokens.Text;
       return text.tokens === undefined ? (
-        <MentionText key={key} text={text.text} />
+        <JudgedMentionText key={key} text={text.text} />
       ) : (
         <span key={key}>{inline(text.tokens, marks)}</span>
       );

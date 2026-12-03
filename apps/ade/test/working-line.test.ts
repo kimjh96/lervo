@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createIntl, IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
-
-import { createIntl } from "react-intl";
 
 import {
   fittedStage,
@@ -12,9 +13,11 @@ import {
   nextFit,
 } from "../src/features/conversation/model/line-fit";
 import { chipName } from "../src/features/conversation/view/messages";
+import { WorkingAgents } from "../src/features/conversation/view/WorkingAgents";
 import { everyMessage } from "./every-message";
 import {
   announcedAgents,
+  lineWorks,
   type LineAgent,
   type LineForm,
   type LineShape,
@@ -84,6 +87,18 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
   it("reads a lead at work alone as its state alone, as before", () => {
     expect(stagesOf(lineShapeOf([yuna]))).toEqual(["Thinking"]);
     expect(lineShapeOf([])).toBeNull();
+  });
+
+  it("names the lead while work in the background shows, since several agents then work (Yuna, 2026-12-03)", () => {
+    expect(stagesOf(lineShapeOf([yuna], true))).toEqual([
+      "Yuna · Thinking + full",
+      "Yuna · Thinking + names",
+      "Yuna · Thinking + count",
+    ]);
+    // A lead the shown team does not name still reads its state alone.
+    expect(stagesOf(lineShapeOf([agent(null, "Thinking", { lead: true })], true))[0]).toBe(
+      "Thinking + full",
+    );
   });
 
   it("names everyone while three or fewer work and fit", () => {
@@ -196,6 +211,17 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     expect(chipName(intl, chip(eight.slice(2)), false)).toBe("6, show every agent");
   });
 
+  it("says someone works only while an agent on the line does (Mira, #960)", () => {
+    const waitingLead = { ...yuna, needsYou: true };
+    expect(lineWorks([])).toBe(false);
+    expect(lineWorks([waitingLead])).toBe(false);
+    expect(lineWorks([waitingLead, orin])).toBe(false);
+    expect(lineWorks([waitingLead, eight[1]!])).toBe(true);
+    // A lead the team does not name yet still shows its state; another agent does not.
+    expect(lineWorks([agent(null, "Thinking", { lead: true })])).toBe(true);
+    expect(lineWorks([agent(null, "Thinking")])).toBe(false);
+  });
+
   it("reads the line aloud again only when who is on it changes, not at a retry", () => {
     const names = (agents: readonly LineAgent[]) =>
       announcedAgents(agents).map((each) => each.name);
@@ -228,6 +254,31 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     expect(read(lineShapeOf([agent(null, "Thinking", { lead: true }), eight[1]!]))).toBe(
       "Eren · Read",
     );
+  });
+
+  it("keeps 8 px on both sides of the dot before the background part", () => {
+    const css = readFileSync(
+      join(import.meta.dirname, "../src/features/conversation/view/BackgroundWork.module.css"),
+      "utf8",
+    );
+    expect(/\.separator \{([^}]*)\}/u.exec(css)?.[1]).toContain("margin-inline: var(--space-8);");
+    // A gap beside it would add to the room on one side alone.
+    expect(/\.part \{([^}]*)\}/u.exec(css)?.[1]).not.toContain("gap:");
+  });
+
+  it("draws no empty box of state counts after a chip that reads N more", () => {
+    const shape = lineShapeOf(eight)!;
+    const markup = renderToStaticMarkup(
+      createElement(
+        IntlProvider,
+        { locale: "en", messages: everyMessage },
+        createElement(WorkingAgents, { shape, agents: eight, background: null }),
+      ),
+    );
+    // Every stage is laid out to measure, so both kinds of chip are in the markup.
+    expect(markup).toContain("6 more");
+    expect(markup).toContain("2</b> Thinking");
+    expect(markup).not.toMatch(/<span class="[^"]*groups[^"]*"><\/span>/u);
   });
 
   it("times each agent from the message that started its turn", () => {

@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { runPlanCommand } from "../src/plan-command.js";
-import { terminalPlanContextLines } from "../src/terminal-plan-context.js";
 import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
@@ -68,7 +67,7 @@ async function repository(activate = true): Promise<{ root: string; head: string
 
 async function plan(root: string, ...args: string[]) {
   const output = io(root);
-  const code = await runPlanCommand([...args, "--json"], output.value);
+  const code = await runPlanCommand([...args, "--json"], output.value, {});
   return { code, value: JSON.parse(output.stdout.join("")) };
 }
 
@@ -92,7 +91,7 @@ describe("lervo plan (ADR-0563)", () => {
 
     const storage = await openProjectStorage(root);
     try {
-      // An unconfirmed candidate never reaches a turn.
+      // An unconfirmed candidate stays in the list.
       capturePlanItem(storage, {
         parentId: null,
         kind: "plan",
@@ -105,11 +104,6 @@ describe("lervo plan (ADR-0563)", () => {
           transcriptOffset: null,
         },
       });
-      expect(terminalPlanContextLines(storage)).toEqual([
-        expect.stringMatching(/^Lervo plan: 2 open items;/u),
-        `- [in_progress] Plan ledger slice 1 (${step.value.item.itemId})`,
-        `- [open] Core loop (${objective.value.item.itemId})`,
-      ]);
     } finally {
       await storage.close();
     }
@@ -131,7 +125,7 @@ describe("lervo plan (ADR-0563)", () => {
       "main",
     );
     expect(done.value.item).toMatchObject({ state: "done", closed: { evidence: [{ ref: head }] } });
-    // The list shows every open item, the unconfirmed candidate included; the turn did not.
+    // The list shows every open item, the unconfirmed candidate included.
     const listed = await plan(root, "list");
     expect(listed.value.items.map((item: { title: string }) => item.title)).toEqual([
       "Core loop",
@@ -140,17 +134,11 @@ describe("lervo plan (ADR-0563)", () => {
     expect((await plan(root, "list", "--all")).value.items).toHaveLength(3);
   });
 
-  it("refuses to write before schema 9 is active and gives a turn no plan lines", async () => {
+  it("refuses to write before schema 9 is active", async () => {
     const { root } = await repository(false);
     expect(await plan(root, "add", "--title", "Too early")).toMatchObject({
       code: 1,
       value: { error: { code: "plan_ledger_inactive" } },
     });
-    const storage = await openProjectStorage(root);
-    try {
-      expect(terminalPlanContextLines(storage)).toEqual([]);
-    } finally {
-      await storage.close();
-    }
   });
 });

@@ -103,6 +103,12 @@
   padding-block-start: var(--space-20);
 }
 
+/* A notice that goes once it is over keeps the row's room inside its line, so the room closes with
+   the line (ADE motion, "Disclosure"). */
+.row[data-ends="true"][data-kind] {
+  padding-block: 0;
+}
+
 /* An item that shows nothing, such as a compaction, keeps no room, wherever it follows. */
 .row[data-silent="true"][data-kind] {
   padding-block: 0;
@@ -150,6 +156,8 @@
    box an absolutely placed button is laid out in, so the button started right of center and moved
    back when the arrival ended (2026-11-28). */
 .dock > .jump {
+  /* It hangs from the dock, so it scales from its bottom edge (ADE motion, principle 13). */
+  --overlay-origin: bottom center;
   position: absolute;
   inset-block-end: calc(100% + var(--space-8));
   inset-inline: 0;

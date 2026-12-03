@@ -1,6 +1,6 @@
-import type { ConversationItem } from "@lervo/session-host-contract";
+import { type ConversationItem, noticeSentence } from "@lervo/session-host-contract";
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
-import { FormattedMessage, type MessageDescriptor } from "react-intl";
+import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-intl";
 
 import { attachedFiles } from "../model/files";
 import { useRoomStore } from "../model/room-store";
@@ -15,9 +15,14 @@ import type { InlineMark } from "./markdown";
 import { usePacedText } from "./paced";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
+import { UnknownNotice } from "./UnknownNotice";
 import { MentionText, useAgentStore } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
+import { goesWhenOver } from "../model/notices-over";
 import { showsNothing } from "../model/shown-items";
+import { useNoticeOver } from "./notices-over-context";
+import { Presence } from "../../../ui/Presence";
+import { UnsureMessage } from "./UnsureMessage";
 
 type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
   item: Extract<ConversationItem, { kind: Kind }>;
@@ -125,15 +130,37 @@ function Question({ item }: { item: Extract<ConversationItem, { kind: "question"
 
 /**
  * The text of each Lervo notice code the interface knows. The core's codes are an open set, so
- * an unknown code shows the generic notice with the code.
+ * an unknown code shows the sentence it carries, or `UnknownNotice`'s own.
  */
 const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_item_invalid: { id: "notice.conversation_item_invalid" },
   core_decoding_failed: { id: "notice.core_decoding_failed" },
   core_link_unavailable: { id: "notice.core_link_unavailable" },
+  message_not_given: { id: "notice.message_not_given" },
   provider_turn_failed: { id: "notice.provider_turn_failed" },
+  stop_unkept: { id: "notice.stop_unkept" },
+  stop_unsaved: { id: "notice.stop_unsaved" },
+  stopped_with_work: { id: "notice.stopped_with_work" },
+  stopped_work_left: { id: "notice.stopped_work_left" },
   turn_stopped: { id: "notice.turn_stopped" },
+  turns_waiting: { id: "notice.turns_waiting" },
+  work_call_unrecorded: { id: "notice.work_call_unrecorded" },
+  work_message_unrecorded: { id: "notice.work_message_unrecorded" },
+  work_turn_unrecorded: { id: "notice.work_turn_unrecorded" },
+  owner_words_unsaved: { id: "notice.owner_words_unsaved" },
+  work_stop_unsaved: { id: "notice.work_stop_unsaved" },
 };
+
+/** The sentence of a notice, or none for a code the interface does not know. */
+function noticeMessageOf(
+  item: Extract<ConversationItem, { kind: "lervo_notice" }>,
+): MessageDescriptor | undefined {
+  if (item.code === "work_inactive")
+    return item.parameters.reason === undefined
+      ? { id: "notice.work_inactive.upgrading" }
+      : { id: "notice.work_inactive.failed" };
+  return Object.hasOwn(noticeMessages, item.code) ? noticeMessages[item.code] : undefined;
+}
 
 /**
  * What a conversation's room did (Lervo ADE rooms, "The ADE"): a quiet line without a mark or a
@@ -158,6 +185,7 @@ const startedMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_started: { id: "room.conversationStarted" },
   conversation_started_by: { id: "room.conversationStartedBy" },
   work_sent: { id: "room.workSent" },
+  work_held: { id: "room.workHeld" },
   work_sent_from: { id: "room.workSentFrom" },
   // A report up from a sub-conversation, and the answer back down (ADR-0666).
   reported_to: { id: "room.reportedTo" },
@@ -167,7 +195,7 @@ const startedMessages: Readonly<Record<string, MessageDescriptor>> = {
 };
 
 /** The lines that carry the other conversation's title; the rest name it from the list. */
-const TITLED = new Set(["conversation_started", "work_sent"]);
+const TITLED = new Set(["conversation_started", "work_sent", "work_held"]);
 
 function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
   const workspaceId = String(item.parameters.workspace ?? "");
@@ -179,6 +207,17 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
     ? String(item.parameters.title ?? "")
     : (known?.title ?? known?.branch ?? null);
   const agent = String(item.parameters.agent ?? "");
+  // Held work names when it goes out at the earliest (ADR-0698).
+  const { notBefore } = item.parameters;
+  const held = {
+    reason: String(item.parameters.reason ?? ""),
+    time:
+      typeof notBefore === "number" ? (
+        <FormattedTime value={notBefore} hour="numeric" minute="2-digit" />
+      ) : (
+        ""
+      ),
+  };
   if (title === null && item.code !== "conversation_started_by")
     return (
       <p className={styles.roomLine}>
@@ -186,6 +225,7 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
           {...startedMessages[item.code]}
           values={{
             agent,
+            ...held,
             relation: String(item.parameters.relation ?? ""),
             title: <FormattedMessage id="room.closedConversation" />,
             link: (chunks: ReactNode) => chunks,
@@ -213,7 +253,7 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
     <p className={styles.roomLine}>
       <FormattedMessage
         {...startedMessages[item.code]}
-        values={{ agent, title, link, relation: String(item.parameters.relation ?? "") }}
+        values={{ agent, title, link, ...held, relation: String(item.parameters.relation ?? "") }}
       />
     </p>
   );
@@ -255,7 +295,22 @@ function AnsweredLine({ item }: { item: Extract<ConversationItem, { kind: "lervo
 }
 
 function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
+  const over = useNoticeOver(item.itemId);
   if (showsNothing(item)) return null;
+  if (!goesWhenOver(item)) return <NoticeLine item={item} />;
+  // A line that is over gives its space back; one that was over before it showed never had any.
+  return (
+    <Presence enterOnMount={false}>
+      {over ? null : (
+        <div className={styles.ending}>
+          <NoticeLine item={item} />
+        </div>
+      )}
+    </Presence>
+  );
+}
+
+function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
   if (Object.hasOwn(startedMessages, item.code)) return <StartedLine item={item} />;
   if (item.code === "room_answered_elsewhere") return <AnsweredLine item={item} />;
   if (isClaimLine(item.code)) return <ClaimLine item={item} />;
@@ -267,15 +322,31 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
         <FormattedMessage {...roomMessages[item.code]} values={{ ...item.parameters }} />
       </p>
     );
-  const message = Object.hasOwn(noticeMessages, item.code)
-    ? noticeMessages[item.code]
-    : { id: "notice.unknown" };
+  if (item.code === "work_message_unsure")
+    return (
+      <UnsureMessage
+        line={item.itemId}
+        text={String(item.parameters.text ?? "")}
+        message={typeof item.parameters.message === "string" ? item.parameters.message : undefined}
+      />
+    );
+  const message = noticeMessageOf(item);
+  if (message === undefined)
+    return (
+      <UnknownNotice
+        line={item.itemId}
+        code={item.code}
+        sentence={noticeSentence(item.parameters)}
+      />
+    );
   return (
     <p className={styles.notice}>
       <span className={styles.source}>
         <FormattedMessage id="app.name" />
       </span>
-      <FormattedMessage {...message} values={{ ...item.parameters, code: item.code }} />
+      <span className={styles.sentence}>
+        <FormattedMessage {...message} values={{ ...item.parameters }} />
+      </span>
     </p>
   );
 }

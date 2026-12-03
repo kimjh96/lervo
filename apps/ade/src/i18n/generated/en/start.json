@@ -553,6 +553,12 @@
       "value": "Lervo could not start"
     }
   ],
+  "connection.notice.startFailed.core": [
+    {
+      "type": 0,
+      "value": "Waiting work cannot start until Lervo starts."
+    }
+  ],
   "connection.notice.startFailed.detail": [
     {
       "type": 0,

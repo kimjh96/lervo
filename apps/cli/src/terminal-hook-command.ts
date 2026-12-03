@@ -22,7 +22,6 @@ import { stopAnswer } from "./terminal-stop-answer.js";
 import {
   answerReenteredStop,
   answerStopWithoutContext,
-  gateStop,
   reconcileStop,
 } from "./terminal-stop-decision.js";
 import {
@@ -45,7 +44,6 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
 import { answerSessionStart } from "./terminal-session-start-hook.js";
 import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
-import { answerObservationHook } from "./forge-observation-hook.js";
 
 /**
  * Claims at first write (Lervo ADE coordination). A claim that took the scheduler lock finishes
@@ -86,7 +84,10 @@ async function answerPreToolUse(
   return 0;
 }
 
-/** A tool call's hook: its claim or rules before it, and its forge events at both ends. */
+/**
+ * A tool call's hook: its claim or rules before it. The observation handler is retired (ADR-0700);
+ * a session started with CLI 0.80.0 still runs it, and gets an empty answer.
+ */
 function answerToolHook(
   handler: "claim" | "knowledge" | "observe" | null,
   input: ParsedPreToolUseInput | ParsedPostToolUseInput,
@@ -95,9 +96,11 @@ function answerToolHook(
   observation: TerminalStageObservationPort,
   startedAt: number,
 ): Promise<number> {
-  return handler === "observe" || input.event === "PostToolUse"
-    ? answerObservationHook(input, provider, io)
-    : answerPreToolUse(handler, input, provider, io, observation, startedAt);
+  if (handler !== "observe" && input.event === "PreToolUse")
+    return answerPreToolUse(handler, input, provider, io, observation, startedAt);
+  if (io.answer === undefined) io.stdout("{}\n");
+  else io.answer("{}\n");
+  return Promise.resolve(0);
 }
 
 /**
@@ -134,10 +137,9 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
     throw new Error("Unsupported terminal integration contract.");
   if (io.stdin === undefined) throw new Error("Provider hook input is unavailable.");
   const input = parseTerminalHookIngress(await io.stdin());
-  // Only the claim, knowledge, and observation handlers answer a tool call, so the launcher can
-  // defer a claim unread; each handler is its own provider hook entry. The observation handler
-  // (ADR-0696 part 2) answers both ends of a call, and it alone answers PostToolUse and
-  // PostToolUseFailure.
+  // Only the claim and knowledge handlers answer a tool call, so the launcher can defer a claim
+  // unread; each handler is its own provider hook entry. The retired observation handler
+  // (ADR-0700) is still accepted, at both ends of a call, and answers nothing.
   const flags = (["claim", "knowledge", "observe"] as const).filter(
     (flag) => parsed.values[flag] === true,
   );
@@ -197,7 +199,7 @@ async function executeTerminalHookCommand(
       return 0;
     }
     if (input.event === "Stop" && input.stopHookActive)
-      return answerReenteredStop(input, provider, io, timing, startedAt);
+      return answerReenteredStop(input, provider, io, startedAt);
     const coordinates = unmanagedTerminalCoordinates(provider, input);
     const stageContext: {
       root: string;
@@ -284,17 +286,14 @@ async function executeTerminalHookCommand(
       }
       // A conversation reconciles its claims before its workspace is inspected, and its first
       // `Stop` blocks once on a conflict (Lervo ADE coordination, "Reconciliation").
-      const reconciled = await timing.measure("lifecycle_inspection", () =>
+      const blockReason = await timing.measure("lifecycle_inspection", () =>
         reconcileStop(input, provider, io.cwd, startedAt, false),
-      );
-      const stop = await timing.measure("lifecycle_inspection", () =>
-        gateStop(input, provider, { evidenceRoot: root, executionRoot }, reconciled),
       );
       const expectation = await timing.measure("lifecycle_inspection", () =>
         preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
       );
       if (expectation === null)
-        return answerStopWithoutContext(timing, io, stop, {
+        return answerStopWithoutContext(timing, io, blockReason, {
           root,
           executionRoot,
           provider,
@@ -312,11 +311,11 @@ async function executeTerminalHookCommand(
         answer !== undefined && expectation.workspaceBinding?.executionKind !== "worker"
           ? () => {
               answered = true;
-              answer(stopAnswer(stop.blockReason, stop.systemMessage));
+              answer(stopAnswer(blockReason));
             }
           : undefined;
       return await completeTerminalHookTurn({
-        stop,
+        reconciliationBlock: blockReason,
         ...(answerAtCapture === undefined ? {} : { onRepositoryCaptured: answerAtCapture }),
         root,
         executionRoot,

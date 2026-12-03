@@ -33,6 +33,8 @@ export interface OwnerKnowledgeRuleWrite {
   text: string;
   /** Rules the statement declares and names as replaced; each becomes `superseded` by it. */
   supersedes: readonly string[];
+  /** Refuse the write once a restore returned the repository's knowledge, for intake to retry. */
+  whileStoreAuthority?: boolean;
   now?: Date;
 }
 
@@ -201,6 +203,7 @@ async function attemptOwnerKnowledgeRule(
     contents: new Map(hashed.map((change) => [change.contentHash, change.bytes])),
     writer: "local",
     ...(input.now === undefined ? {} : { now: input.now }),
+    whileStoreAuthority: input.whileStoreAuthority ?? false,
     withVersion: (version) => [
       ...(stated.state === null
         ? []

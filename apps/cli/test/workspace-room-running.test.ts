@@ -190,13 +190,13 @@ describe("room.join for an agent with several sessions in the conversation", () 
     const { workspaceId, agentId, working } = await twoSessions();
     const runningSessionIds = [IDLE, working];
     // The core has decoded neither, as after it started: the record prepared last decides.
-    const nothing = { working: () => null };
+    const nothing = { working: async () => null };
     const byRecord = await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds }, nothing);
     expect(byRecord.sessionId).toBe(IDLE);
 
     const asked: string[][] = [];
     const room = {
-      working: (_workspaceId: string, _agentId: string, sessionIds: readonly string[]) => {
+      working: async (_workspaceId: string, _agentId: string, sessionIds: readonly string[]) => {
         asked.push([...sessionIds]);
         return working;
       },
@@ -223,7 +223,7 @@ describe("room.join for an agent with several sessions in the conversation", () 
 });
 
 /** What the resident core knows of the agent's sessions: the one that worked last, or none. */
-const knows = (sessionId: string | null) => ({ working: () => sessionId });
+const knows = (sessionId: string | null) => ({ working: async () => sessionId });
 
 describe("room.join when none of the agent's sessions runs", () => {
   it("continues the session that worked last, and the newest record when the core knows none", async () => {

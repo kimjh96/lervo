@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+
+import { foldWorkLedger } from "../src/work-record.js";
+import { ownerTookBack, ownerWrote } from "../src/work-record-turns.js";
+import { at, juno, orin, Room, yuna } from "./work-record-fixture.js";
+
+const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
+
+function back(room: Room, messageId: string) {
+  return room.apply(ownerTookBack(room.ledger, messageId));
+}
+function wrote(room: Room, itemId: string, more: object = {}) {
+  return room.apply(
+    ownerWrote(room.ledger, {
+      agent: juno,
+      itemId,
+      title: "The owner's message",
+      startsTurn: true,
+      now: at,
+      ...more,
+    }),
+  );
+}
+
+describe("a message no agent got (ADR-0700)", () => {
+  it("leaves nothing of a record it alone made, also when the owner stopped meanwhile", () => {
+    for (const stops of [false, true]) {
+      const room = new Room();
+      const message = room.owner(juno);
+      if (stops) room.stop(juno);
+      back(room, message);
+      expect(room.record(message).state).toBe("cancelled");
+      expect(room.pending()).toEqual([]);
+      // The stop itself stays.
+      expect(room.ledger.holds.size).toBe(stops ? 1 : 0);
+    }
+  });
+
+  it("leaves a record it joined with the owner, and calls nobody", () => {
+    const room = new Room();
+    const root = room.owner(juno);
+    room.done(yuna, root);
+    wrote(room, room.newId());
+    const second = room.newId();
+    wrote(room, second);
+    back(room, second);
+    expect(room.record(root).state).toBe("open");
+    expect(room.pending()).toEqual([]);
+    expect(room.ledger.undelivered.get(root)).toMatchObject({
+      code: "message_returned",
+      final: true,
+    });
+  });
+
+  it("changes nothing once a later message stands for it, or its work went on", () => {
+    const room = new Room();
+    const first = room.owner(juno);
+    wrote(room, room.newId());
+    const { ledger } = room;
+    back(room, first);
+    expect(room.ledger).toEqual(ledger);
+    const other = new Room();
+    const root = other.owner(juno);
+    other.given(juno, orin, root);
+    const before = other.ledger;
+    back(other, root);
+    expect(other.ledger).toEqual(before);
+    back(other, other.newId());
+    expect(other.ledger).toEqual(before);
+  });
+});
+
+describe("a call no agent got (ADR-0700)", () => {
+  it("is not taken as given any more, and is offered once more", () => {
+    const room = new Room();
+    const work = room.given(yuna, juno, room.owner(yuna));
+    const [call] = room.pending();
+    room.deliver(call!);
+    const missed = () => {
+      room.ledger = foldWorkLedger(
+        [
+          {
+            type: "plan.work.undelivered",
+            payload: { itemId: work, revision: call!.revision, code: "session_ended" },
+          },
+        ],
+        room.ledger,
+      );
+    };
+    missed();
+    expect(room.pending()).toEqual([call]);
+    room.deliver(call!);
+    missed();
+    expect(room.pending()).toEqual([]);
+  });
+
+  it("that comes late says nothing of a later call of the same work", () => {
+    const room = new Room();
+    const work = room.given(yuna, juno, room.owner(yuna));
+    const [first] = room.pending();
+    room.deliver(first!);
+    room.end(juno, work);
+    const [again] = room.pending();
+    room.deliver(again!);
+    room.ledger = foldWorkLedger(
+      [
+        {
+          type: "plan.work.undelivered",
+          payload: { itemId: work, revision: again!.revision, code: "unknown" },
+        },
+        {
+          type: "plan.work.undelivered",
+          payload: { itemId: work, revision: first!.revision, code: "session_ended" },
+        },
+      ],
+      room.ledger,
+    );
+    expect(room.ledger.undelivered.get(work)).toMatchObject({
+      revision: again!.revision,
+      code: "unknown",
+    });
+  });
+});
+
+describe("a retired agent (ADR-0700)", () => {
+  it("stays gone when the owner writes to it, and gets no record", () => {
+    const room = new Room();
+    room.owner(juno);
+    room.gone(juno, yuna);
+    const before = room.ledger;
+    wrote(room, room.newId(), { retired: true, saidAt: later(1) });
+    expect(room.ledger).toEqual(before);
+  });
+
+  it("is not the same as a conversation that was removed and opened again", () => {
+    const room = new Room();
+    room.gone(juno, yuna);
+    const message = room.newId();
+    wrote(room, message, { saidAt: later(1) });
+    expect(room.ledger.holds.size).toBe(0);
+    expect(room.record(message).state).toBe("open");
+  });
+});

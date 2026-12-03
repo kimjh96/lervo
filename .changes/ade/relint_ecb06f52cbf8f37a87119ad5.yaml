@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ecb06f52cbf8f37a87119ad5"
-"package": "@lervo/ade"
-"impact": "minor"
-"summary": "The sidebar footer says No Lervo knowledge yet when this host has none of the current project's knowledge, with how to export and import it."

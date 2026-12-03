@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -26,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runConvergenceByWriteRoute } from "../../../packages/repository-knowledge-runtime/src/convergence-write-route.js";
 import { routeVerifiedFreshness } from "../../../packages/repository-knowledge-runtime/src/freshness-store-proposal.js";
 import {
+  documentProposalEventId,
   documentProposalItemId,
   encodeDocumentProposal,
   readDocumentProposals,
@@ -46,6 +47,7 @@ import { writeFreshnessCandidate } from "../../../packages/repository-knowledge-
 import { runDocumentFreshnessCycleByWriteRoute } from "../../../packages/repository-knowledge-runtime/src/freshness-write-route.js";
 import { knowledgeStoreViewOf } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-location.js";
 import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
+import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
 import { readKnowledgeStoreViewAttention } from "../src/knowledge-store-view-attention.js";
 import { FakeForge, git, rulePath, storeRepository, write } from "./knowledge-store-fixture.js";
 
@@ -66,6 +68,9 @@ const RECORD = ".lervo/knowledge/document-normalizations/ab/knormdoc_ab000000000
 const record = (version: string) =>
   `schemaVersion: 1\nsourcePath: docs/guide.md\noutputs:\n  - path: docs/guide.md\nversion: ${version}\n`;
 const GUIDE = "# Guide\n\nOld first line.\n\nOld second line.\n";
+const LAYOUT = ".lervo/knowledge/document-layout.yaml";
+const LAYOUT_MOVED = "docs/guides/guide.md";
+const BRIDGE = ".lervo/knowledge/instruction-bridges/claude.json";
 const now = () => new Date("2026-12-02T09:00:00.000Z");
 
 const INTEGRATION_REF = "refs/heads/lervo/knowledge-integration";
@@ -287,24 +292,74 @@ describe("convergence under store authority", () => {
     expect(await proposals(root)).toHaveLength(1);
   });
 
-  it("leaves rule and Lervo-managed files to attention, once per path and content", async () => {
+  it("leaves rule files to attention, once per path and content", async () => {
     const root = await moved();
     const location = await sync(root);
     await writeFile(join(location.viewRoot, rulePath), "# Rewritten rule\n");
-    await writeFile(join(location.viewRoot, ".lervo/knowledge/document-layout.yaml"), "x: 1\n");
-    expect(await harvestOnly(root, location)).toMatchObject({ status: "stored", skipped: 2 });
+    expect(await harvestOnly(root, location)).toMatchObject({ status: "stored", skipped: 1 });
     const first = await readKnowledgeStoreViewSkips(location);
     expect(first?.skipped.map((skip) => [skip.path, skip.reason])).toEqual([
-      [".lervo/knowledge/document-layout.yaml", "knowledge_store_view_stays_effect"],
       [rulePath, "knowledge_store_view_rule_effect"],
     ]);
     await harvestOnly(root, location);
     expect((await readKnowledgeStoreViewSkips(location))?.skipped).toEqual(first?.skipped);
     expect((await readKnowledgeStoreViewAttention(root)).map((issue) => issue.code)).toEqual([
-      "knowledge_store_view_stays_effect",
       "knowledge_store_view_rule_effect",
     ]);
     expect(await proposals(root)).toEqual([]);
+  });
+
+  it("proposes Lervo's own layout move and bridge update, which land once applied (pli_125217f2)", async () => {
+    const root = await moved();
+    const location = await sync(root);
+    // A layout move: the guide moves into a folder that does not exist yet, as its record says.
+    await mkdir(join(location.viewRoot, "docs/guides"), { recursive: true });
+    await rename(join(location.viewRoot, "docs/guide.md"), join(location.viewRoot, LAYOUT_MOVED));
+    await writeFile(join(location.viewRoot, LAYOUT), "moves:\n  - docs/guides/guide.md\n");
+    // A bridge update: the record of the bridge a provider reads by path.
+    await write(location.viewRoot, BRIDGE, '{"bridge":2}\n');
+    expect(await harvestOnly(root, location)).toMatchObject({
+      status: "stored",
+      proposals: 4,
+      skipped: 0,
+    });
+    const stored = await proposals(root);
+    expect(
+      stored.map((proposal) => [proposal.path, proposal.baseHash === null, proposal.text]),
+    ).toEqual(
+      expect.arrayContaining([
+        [LAYOUT, false, "moves:\n  - docs/guides/guide.md\n"],
+        [BRIDGE, true, '{"bridge":2}\n'],
+        ["docs/guide.md", false, null],
+        [LAYOUT_MOVED, true, GUIDE],
+      ]),
+    );
+    await withStore(root, async (store) => {
+      expect(
+        store.events
+          .list({ afterSeq: 0, limit: 500, types: ["knowledge.proposal.recorded"] })
+          .map((event) => (event.payload as { state: string }).state),
+      ).toEqual(["stored", "stored", "stored", "stored"]);
+    });
+    // Nothing reached the checkout until each proposal is applied.
+    expect(await readFile(join(root, "docs/guide.md"), "utf8")).toBe(GUIDE);
+    for (const proposal of stored) {
+      const err: string[] = [];
+      const io = {
+        cwd: root,
+        stdin: async () => "",
+        stdout: () => undefined,
+        stderr: (line: string) => err.push(line),
+      };
+      expect(
+        await runKnowledgeProposal(["apply", documentProposalEventId(proposal.itemId)], io),
+        err.join(""),
+      ).toBe(0);
+    }
+    expect(await exists(join(root, "docs/guide.md"))).toBe(false);
+    expect(await readFile(join(root, LAYOUT_MOVED), "utf8")).toBe(GUIDE);
+    expect(await readFile(join(root, LAYOUT), "utf8")).toBe("moves:\n  - docs/guides/guide.md\n");
+    expect(await readFile(join(root, BRIDGE), "utf8")).toBe('{"bridge":2}\n');
   });
 
   it("replaces this checkout's proposal when a commit moves the document's base", async () => {

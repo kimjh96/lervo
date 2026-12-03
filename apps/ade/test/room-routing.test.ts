@@ -32,12 +32,15 @@ function core(answer: { agents?: string[]; failing?: string; recovers?: boolean 
   return { commands: commands as unknown as ApplicationCommands, calls };
 }
 
-/** A session host that takes a turn only for the sessions in `running`. */
-function host(running: readonly string[]) {
+/**
+ * A session host that takes a turn only for the sessions in `running`; any other fails with
+ * `failing`, `session_not_found` unless named.
+ */
+function host(running: readonly string[], failing = "session_not_found") {
   const sent: string[] = [];
   const fake = {
     async request(message: { kind: string; sessionId: string }) {
-      if (!running.includes(message.sessionId)) throw new RequestFailure("session_not_found");
+      if (!running.includes(message.sessionId)) throw new RequestFailure(failing);
       sent.push(message.sessionId);
       return {};
     },
@@ -82,6 +85,26 @@ describe("routing the owner's turn to the agents it mentions", () => {
       input: { workspaceId: "wsp_1", agentId: "agt_arin", instruction: "@Arin look" },
     });
     expect(members.followed).toEqual([{ agentId: "agt_arin", sessionId: "ses_agt_arin" }]);
+  });
+
+  it("joins again an agent whose session ended, which takes the turn once", async () => {
+    for (const failing of ["session_ended", "session_not_found"]) {
+      const { commands, calls } = core({ agents: ["agt_arin"] });
+      const members = room({ agt_arin: "ses_ended" });
+      const session = host([], failing);
+      await expect(route({ host: session.host, commands, room: members.room })).resolves.toBe(true);
+      expect(calls.filter(({ command }) => command === "room.join")).toHaveLength(1);
+    }
+  });
+
+  it("joins no agent again when nobody can tell whether its session took the turn", async () => {
+    const { commands, calls } = core({ agents: ["agt_arin"] });
+    const members = room({ agt_arin: "ses_arin_slow" });
+    const session = host([], "application_timeout");
+    await expect(route({ host: session.host, commands, room: members.room })).rejects.toEqual(
+      new RequestFailure("application_timeout"),
+    );
+    expect(calls.filter(({ command }) => command === "room.join")).toEqual([]);
   });
 
   it("keeps the lead's turn when the lead is mentioned too, or no one is", async () => {

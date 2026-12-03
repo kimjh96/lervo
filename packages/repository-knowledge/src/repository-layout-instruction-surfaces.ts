@@ -63,6 +63,8 @@ export function planRepositoryInstructionRouteRefresh(input: {
   generatedPaths: ReadonlySet<string>;
   executableCandidates: RepositoryLayoutCandidate[];
   referenceChanges: ReadonlyMap<string, RepositoryLayoutReferenceChange>;
+  /** The policy hands the repository's knowledge to the Lervo store. */
+  rulesInStore: boolean;
 }): {
   referenceChanges: Map<string, RepositoryLayoutReferenceChange>;
   managedAgentRouteOperation: KnowledgeFileOperation | null;
@@ -91,6 +93,7 @@ export function planRepositoryInstructionRouteRefresh(input: {
   }
   if (agents === undefined) return { referenceChanges, managedAgentRouteOperation };
   const block = repositoryInstructionRouteBlock({
+    rulesInStore: input.rulesInStore,
     instructions: routed.instructions.map((item) => ({
       path: item.toPath,
       instructionPaths: item.instructionPaths ?? [],

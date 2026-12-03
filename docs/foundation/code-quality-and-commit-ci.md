@@ -57,6 +57,8 @@ Vitest's `forks` pool ends its workers with a signal. A run that is killed, or w
 
 - **A worker without its run exits.** The `test-worker-orphan-exit.mjs` setup file ends a forked worker when its IPC channel closes or another process adopts it. A worker with no IPC channel is left alone.
 - **Local runs use at most four workers.** Outside CI, `maxWorkers` is half the cores, from one to four. CI sets `CI=true` and passes its own two workers, so its runs are unchanged.
+- **Tests run as no agent.** An agent's session sets `LERVO_AGENT_ID`, `LERVO_CONVERSATION_ID`, and `LERVO_SESSION_LABEL`. The `test-user-state-isolation.mjs` setup file removes all three, because a test's own repository does not know that agent. Two tests failed only inside agents' sessions, never in CI. A test that needs an identity sets its own.
+- **Tests never use the host's real Lervo state.** An agent's session also sets `LERVO_USER_STATE_DIRECTORY` and `LERVO_USER_CAPABILITY_ROOT` to the host's real folders. The setup file therefore always points both at private folders it made itself, and never keeps a value from the environment. One folder is made per test process and kept across that process's test files. On 2026-12-03 a test run from a session registered two temporary repositories in the owner's registry. After that, every repository upgrade and follower pass failed on them (`pli_2184372e`).
 
 ## The merge a pull request run verifies
 

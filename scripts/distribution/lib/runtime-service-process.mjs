@@ -11,6 +11,14 @@ export function launchdJobRunning(output) {
   return /^\tstate = running$/mu.test(output);
 }
 
+/**
+ * The definition launchd loaded the job from: its own top-level `path` line. A label is one per
+ * user domain, so a job loaded from another home's definition is not this home's service.
+ */
+export function launchdJobDefinitionPath(output) {
+  return /^\tpath = (.+)$/mu.exec(output)?.[1] ?? null;
+}
+
 /** The job's own top-level `pid` line from `launchctl print`; nested sections indent deeper. */
 export function launchdJobProcessId(output) {
   return positiveProcessId(/^\tpid = ([0-9]+)$/mu.exec(output)?.[1]);

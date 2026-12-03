@@ -1,0 +1,79 @@
+import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+
+import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
+import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
+import { settleTurnEffects } from "./agent-memory-effects.js";
+import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
+import { riseAgentMemory } from "./agent-memory-rise.js";
+import { readAgentMemoryTurn } from "./agent-memory-turn.js";
+import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
+import { agentMemoryWritable } from "./knowledge-store-writability.js";
+import { readPlanLedger } from "./plan-ledger-store.js";
+
+/**
+ * ADR-0693 memory upkeep in the knowledge resident, as ADR-0701 amends it. No AI reads an agent's
+ * turn: entries come from work records when they change (`agent-memory-from-work`). Each queued
+ * turn is read from its own transcript only for what follows the entries that reached it and for
+ * the results its reverts undid (ADR-0693 decisions 4 and 5). Those reads make no call, so every
+ * queued turn is read in the next cycle and the queue never falls behind.
+ */
+export type AgentMemoryCycleResult =
+  | { status: "unavailable" | "idle" }
+  | {
+      status: "completed";
+      /** Turns read and taken out of the queue. */
+      read: number;
+      /** Turns whose transcript range no longer verifies, taken out without a read. */
+      unreadable: number;
+      expired: number;
+      /** Entries a check against the owner rules held back or released this cycle. */
+      heldAgainstCanon: number;
+      releasedByCanon: number;
+      rose: number;
+    };
+
+/** One resident cycle of agent memory upkeep. */
+export async function runAgentMemoryCycle(
+  context: InstructionCaptureContext,
+  options: { openStore?: (root: string) => Promise<KnowledgeStoreStorage> } = {},
+): Promise<AgentMemoryCycleResult> {
+  const root = context.storage.paths.repositoryRoot;
+  const store = await (options.openStore ?? openKnowledgeStoreStorage)(root);
+  try {
+    if (!agentMemoryWritable(store)) return { status: "unavailable" };
+    const now = context.now();
+    const { turns, expired } = await listAgentMemoryTurns(root, now);
+    const readLedger = () => readPlanLedger(context.storage);
+    const result = {
+      read: 0,
+      unreadable: 0,
+      expired,
+      heldAgainstCanon: 0,
+      releasedByCanon: 0,
+      rose: 0,
+    };
+    for (const turn of turns) {
+      const read = await readAgentMemoryTurn({ root, turn });
+      if (read === null) result.unreadable += 1;
+      else {
+        await settleTurnEffects({ store, turn, read, now });
+        result.read += 1;
+      }
+      await removeAgentMemoryTurn(root, turn.contextEventId);
+    }
+    const canon = await checkAgentMemoryAgainstCanon(context, store);
+    result.heldAgainstCanon = canon.held;
+    result.releasedByCanon = canon.released;
+    await checkAgentMemoryAnchors({ root, store, readPlanLedger: readLedger, now });
+    // ADR-0693 decision 8: team levels and growth, every 6 hours.
+    result.rose = (await riseAgentMemory(context, store).catch(() => ({ rose: 0 }))).rose;
+    const idle =
+      turns.length === 0 &&
+      expired === 0 &&
+      result.rose === 0 &&
+      result.heldAgainstCanon + result.releasedByCanon === 0;
+    return idle ? { status: "idle" } : { status: "completed", ...result };
+  } finally {
+    await store.close();
+  }
+}

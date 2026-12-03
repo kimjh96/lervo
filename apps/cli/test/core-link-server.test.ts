@@ -390,6 +390,22 @@ describe("the core-link server", () => {
     expect(written[4]).toEqual({ kind: "core.failed", id: 5, code: "decoder_not_found" });
   });
 
+  it("gives the bytes that stop a turn with the opening, only to a session host that asked", async () => {
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      { kind: "decoder.open", id: 2, decoderId: "dec_1", provider: "claude", stopInput: true },
+      { kind: "decoder.open", id: 3, decoderId: "dec_2", provider: "claude" },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("decoder.stop_input");
+    const { stopInput } = written[1] as { stopInput: string };
+    expect(JSON.parse(Buffer.from(stopInput, "base64").toString())).toMatchObject({
+      type: "control_request",
+      request: { subtype: "interrupt" },
+    });
+    expect(written[2]).toEqual({ kind: "decoder.decoded", id: 3, events: [] });
+  });
+
   it("carries what a turn does only to a session host that asked, apart from events", async () => {
     const output = (value: Record<string, unknown>) =>
       Buffer.from(`${JSON.stringify(value)}\n`).toString("base64");
@@ -815,7 +831,7 @@ describe("the core-link server", () => {
       expect(validResponse(response), JSON.stringify(response)).toBe(true);
   });
 
-  it("delivers a finished turn's mentions only for a decoder the session host routes", async () => {
+  it("delivers nothing for the names in a finished turn's text", async () => {
     const turn = Buffer.from(
       [
         {
@@ -838,31 +854,10 @@ describe("the core-link server", () => {
       },
       { kind: "decoder.send", id: 2, decoderId: "dec_room", text: "Implement retries." },
       { kind: "decoder.output", id: 3, decoderId: "dec_room", data: turn },
-      // The same session without deliveries answers as before.
-      {
-        kind: "decoder.open",
-        id: 4,
-        decoderId: "dec_plain",
-        provider: "claude",
-        sessionId: elioSession,
-      },
-      { kind: "decoder.output", id: 5, decoderId: "dec_plain", data: turn },
     ]);
-    const routed = written.find((response) => response.id === 3) as {
-      events: { content?: { kind: string; code?: string } }[];
-      deliveries?: { agentId: string; sessionId: string | null; text: string }[];
-    };
-    expect(routed.deliveries).toEqual([
-      expect.objectContaining({
-        agentId: "agt_arin",
-        sessionId: null,
-        workspaceId: started.workspaceId,
-      }),
-    ]);
-    expect(routed.deliveries?.[0]?.text).toContain("[Lervo room] From Elio (Product Owner):");
-    expect(routed.deliveries?.[0]?.text).toContain("- Owner: Implement retries.");
-    expect(routed.events.some((event) => event.content?.code === "room_joined")).toBe(true);
-    expect(written.find((response) => response.id === 5)).not.toHaveProperty("deliveries");
+    const answered = written.find((response) => response.id === 3) as { events: unknown[] };
+    expect(answered.events.length).toBeGreaterThan(0);
+    expect(answered).not.toHaveProperty("deliveries");
   });
 
   it("records a named session's turn usage after answering its decoded events", async () => {

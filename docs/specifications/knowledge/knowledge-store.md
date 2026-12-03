@@ -10,7 +10,7 @@ This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/s
 - [Events](knowledge-store/events.md): every event's fields, privacy, and failure meaning.
 - [Rule lifecycle](knowledge-store/rule-lifecycle.md): how an owner rule is sorted, weighted, measured, and consolidated, and its five states.
 - [Agent memory entries](knowledge-store/agent-memory-entries.md): an agent's memory as `agent_memory` items, their evidence, capture, delivery, and recall, and the `lervo agent memory` commands.
-- [Agent commitments and the Stop gate](knowledge-store/agent-commitments.md): the `lervo agent commitment` commands and the `Stop` gate that refuses a turn while its agent holds work it can do now (ADR-0696 part 1).
+- [Agent commitments](knowledge-store/agent-commitments.md): what is left of them until they move to [work records](work-records.md).
 - [Commitment events](knowledge-store/commitment-events.md): the five ADR-0696 events at schema 21, their fields, privacy, and failure meaning.
 - [Migration](knowledge-store/migration.md): the inventory, migration phases, authority precedence, repository checks, and rollback.
 - [Rollout](knowledge-store/rollout.md): the implementation pull requests and the documents each one updates.
@@ -59,10 +59,10 @@ Under `store` authority, canonicalization and normalization keep running, but Le
   - Every changed path goes to exactly one place: a store item, a proposal, or attention. Nothing is dropped silently.
   - A file under a moved root becomes its item: `<kind>_<digest of the path>`. An item without an alias gets a `knowledge_path` item that names its path, written in the same version. Where both name an item, the `knowledge_path` item wins.
   - A document the ownership registry does not mark `lervo_generated`, including one with managed blocks, becomes a document proposal.
+  - So do `.lervo/knowledge/document-layout.yaml`, a record under `.lervo/knowledge/instruction-bridges/`, and a file the registry marks `lervo_generated` outside every inventory root. Lervo's own layout moves, instruction bootstraps, and bridge updates write these files, and under `store` authority each change lands only once its proposal is applied with `lervo knowledge proposal apply`. A layout move is a proposal that deletes the old path and one that creates the new path; applying creates the new path's folder (`pli_125217f2`).
   - Some paths are skipped and reported as attention, once per path and content:
     - an owner rule or learned skill file (`knowledge_store_view_rule_effect`);
-    - a Lervo-managed file that stays in the repository (`knowledge_store_view_stays_effect`);
-    - a file the ownership registry marks `lervo_generated` outside every inventory root (`knowledge_store_view_generated_effect`);
+    - any other Lervo-managed file that stays in the repository, such as a role or the terminal hook launcher (`knowledge_store_view_stays_effect`);
     - a `.lervo` path the inventory does not name (`knowledge_store_view_path_unknown`);
     - an item over 64 KiB (`knowledge_store_view_item_too_large`);
     - a link (`knowledge_store_view_path_unsupported`);
@@ -78,6 +78,8 @@ A document proposal is one `document_proposal` item per document and base, `{pat
 - The commit gate and `Stop` offer a pending proposal as a three-way merge of base, staged bytes, and proposal, and record `offered`, `applied` with its commit, and `declined`. Only pending proposals age into `knowledge_proposal_aged` ([delivery](knowledge-store/delivery.md#proposals-for-repository-documents)). A proposal a commit applied by hand, whose committed bytes equal its content, is settled as `applied` and removed. A proposal is pending, and settled, on the base branch, and offered when its pull request touches the document. A pull request that applies a proposal keeps that path frozen with its new bytes' hash, or deletes its line; `lervo knowledge proposal apply` records the hash in the same change.
 
 Intake plans an owner statement against the store's rules, not the files left in the checkout until its cleanup pull request merges. A rule that is not active reads as absent there, so restating it, or returning to its earlier wording, reactivates it with its event instead of reading as already covered.
+
+A write is decided on the newest version and recorded under the store's write lock, so two processes never publish the same version number and neither write is lost.
 
 A write that changes a rule's profile is decided on the profile its author read. If another write changed that profile since, the request fails as `base_superseded`, whatever its origin, and its writer decides it again on the new profile. A state change therefore never lands without its event, and no write replaces a change it never saw.
 

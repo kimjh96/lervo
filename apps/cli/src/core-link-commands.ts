@@ -136,6 +136,7 @@ export function commandAnswer(
         run: async () =>
           handlers.retireWorkspace(workspaceIdArgument(arguments_), {
             discardChanges: arguments_.discardChanges === true,
+            finished: arguments_.finished === true,
           }),
       };
     case "workspace.restore": {

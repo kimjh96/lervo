@@ -14,7 +14,7 @@ import {
   newTerminalIdentifier,
   TERMINAL_OBSERVATION_POLICY_VERSION,
 } from "./terminal-event-coordinates.js";
-import { queueTerminalOwnerTurn } from "./terminal-instruction-capture.js";
+import { countTerminalText } from "./terminal-instruction-capture.js";
 import {
   prepareTerminalPromptContext,
   type PreparedTerminalPromptContext,
@@ -29,11 +29,13 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
-import { beginCommitmentGateTurn } from "./commitment-gate-state.js";
+import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
+import { promptOldMessages, promptOldMessagesShown } from "./terminal-old-messages.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
+import { teamAgents } from "./workspace-participants.js";
 
 /**
  * The prompt's context and, for a session whose pre-tool hook never ran, its owner rules
@@ -55,7 +57,7 @@ async function promptContextWithKnowledge(input: {
 }): Promise<PreparedTerminalPromptContext> {
   // ADR-0693: the session's agent from its launch record; a served prompt's environment is the
   // context server's. Records that do not read deliver no agent's rules or memory, and say so.
-  const agent = withinTerminalDeadline(input.deadlineMs, () =>
+  const sessionAgent = withinTerminalDeadline(input.deadlineMs, () =>
     memorySessionAgent({
       root: input.root,
       provider: input.provider,
@@ -64,11 +66,9 @@ async function promptContextWithKnowledge(input: {
       occurredAt: input.occurredAt,
       environment: input.environment,
     }),
-  ).then(
-    (found) => found?.agentId ?? null,
-    () => null,
-  );
-  const [assembled, knowledge, memory, waits] = await Promise.all([
+  ).catch(() => null);
+  const agent = sessionAgent.then((found) => found?.agentId ?? null);
+  const [assembled, knowledge, memory, oldMessages] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
       executionRoot: input.executionRoot,
@@ -77,6 +77,17 @@ async function promptContextWithKnowledge(input: {
       workspaceBinding: input.workspaceBinding,
       timing: input.timing,
       observationId: input.observationId,
+      workSession: {
+        agent: sessionAgent,
+        digest: sha256(`${input.provider}\0${input.providerSessionId}`),
+        names: async () =>
+          new Map(
+            (await teamAgents(input.root)).map(({ agentId, displayName }) => [
+              agentId,
+              displayName,
+            ]),
+          ),
+      },
     }),
     agent.then((agentId) =>
       promptKnowledge({
@@ -104,25 +115,30 @@ async function promptContextWithKnowledge(input: {
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
-    // ADR-0696: a prompt begins the turn the commitment gate counts refusals in, and carries the
-    // waits the session's last `Stop` could not check, once. Keyed by the provider session, never
-    // by an agent identity a served hook would take from the server's environment.
-    withinTerminalDeadline(input.deadlineMs, () =>
-      beginCommitmentGateTurn(input.root, input.providerSessionId),
-    )
-      .then((carry) =>
-        carry === null
-          ? null
-          : `Lervo could not check what these commitments wait on at your last turn's end:\n${carry}`,
-      )
-      .catch(() => null),
+    // ADR-0700: the messages the old room rules held for this agent, once each.
+    withinTerminalDeadline(input.deadlineMs, async () =>
+      promptOldMessages(await sessionAgent, input.environment),
+    ).catch(() => null),
   ]);
-  const extra = [knowledge, memory, waits].filter((part): part is string => part !== null);
+  // After the rest, so a prompt whose context fails never counts as having shown a proposal.
+  const proposals = await proposalContextAtPrompt({
+    evidenceRoot: input.root,
+    executionRoot: input.executionRoot,
+    provider: input.provider,
+    providerSessionId: input.providerSessionId,
+    now: new Date(input.occurredAt),
+    deadline: input.deadlineMs,
+  });
+  const extra = [knowledge, memory, oldMessages?.text ?? null, proposals.text].filter(
+    (part): part is string => part !== null,
+  );
   return extra.length === 0
     ? assembled
     : {
         ...assembled,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
+        ...(oldMessages === null ? {} : { oldMessages }),
+        proposalsShown: () => proposals.shown(),
       };
 }
 
@@ -194,6 +210,8 @@ export async function prepareAndRecordTerminalPrompt({
       ? prepared
       : { ...prepared, additionalContext: `${prepared.additionalContext}\n${bootstrapNotice}` };
   deliver?.(context.additionalContext);
+  // A served prompt is shown now; any other only once every step below has succeeded.
+  if (deliver !== undefined) await context.proposalsShown?.();
   const observationEventId = newTerminalIdentifier("evt");
   const observationStorage = await timing.measure("event_commit", () => openProjectStorage(root));
   try {
@@ -231,14 +249,13 @@ export async function prepareAndRecordTerminalPrompt({
         observationEventId,
       });
     });
-    // ADR-0467: queue the owner's turn for background semantic capture. A queue failure
-    // loses only this capture; it never blocks or delays the prompt.
+    // A text in a terminal is counted and read for no rule (ADR-0700). A count that cannot be kept
+    // never blocks or delays the prompt.
     await timing.measure("event_commit", () =>
-      queueTerminalOwnerTurn({
+      countTerminalText({
         root,
         provider,
-        providerSessionId: providerSessionId,
-        prompt: prompt,
+        providerSessionId,
         workspaceBinding,
         now: new Date(occurredAt),
       }),
@@ -259,10 +276,12 @@ export async function prepareAndRecordTerminalPrompt({
   // ADR-0548 and ADR-0549: in its own process, only a context that every step above prepared
   // successfully is the one the provider receives, so delivery is recorded last. A served prompt
   // already delivered it (ADR-0636). A failure loses only these observations.
+  if (deliver === undefined) await context.proposalsShown?.();
   await recordOwnerTurnStopAppearance(root, context, occurredAt).catch(() => undefined);
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
     await markTurnGovernanceShown(root, governance.pendingAt, occurredAt).catch(() => undefined);
+  await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(() => undefined);
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
     await writeLearnedNoticeCursor(root, learned, occurredAt).catch(() => undefined);

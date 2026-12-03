@@ -5,18 +5,16 @@ import { createAnchorChecker, type PlanLedger } from "@lervo/repository-knowledg
 
 import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
 import { scanRevertedResults } from "./agent-memory-reverts.js";
-import { closeFulfilledCommitments } from "./agent-memory-closure.js";
-import { readAgentMemory, type AgentMemoryEvidenceCheck } from "./agent-memory-store.js";
+import { readAgentMemory } from "./agent-memory-store.js";
 import { createAnchorProbes } from "./anchor-probes.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
 /**
  * The resident's anchor check for agent memory (ADR-0693): at most every 10 minutes, one check of
- * entries' pull request and tag anchors and commitments' closes serves both delivery's stale
- * marks, which read the cached answer, and commitment closure. Resident only: the hooks read the
- * cache and never reach the forge.
+ * entries' tag anchors serves delivery's stale marks, which read the cached answer. It reads only
+ * this host: a pull request is never checked (ADR-0700).
  */
-/** How often entries' anchors are checked against the forge, the plan, and tags. */
+/** How often entries' anchors are checked against the plan and the checkout's tags. */
 const ANCHOR_INTERVAL_MS = 10 * 60_000;
 const ANCHOR_STATE = ".lervo/state/knowledge/agent-memory";
 
@@ -31,31 +29,23 @@ async function anchorsDue(root: string, now: Date): Promise<boolean> {
   return true;
 }
 
-/** Checks the anchors when due, caches their states, and closes fulfilled commitments. */
+/** Checks the anchors when due, and caches their states. */
 export async function checkAgentMemoryAnchors(input: {
   root: string;
   store: KnowledgeStoreStorage;
   readPlanLedger: () => PlanLedger;
-  checkEvidence: AgentMemoryEvidenceCheck;
   now: Date;
-}): Promise<number> {
-  if (!(await anchorsDue(input.root, input.now))) return 0;
+}): Promise<void> {
+  if (!(await anchorsDue(input.root, input.now))) return;
   // ADR-0693 decision 5: results the base branch reverted go to rest, and wake when restored.
   await scanRevertedResults({ store: input.store, root: input.root, now: input.now });
   const anchors = residentAnchors((await readAgentMemory(input.store, null)).entries);
-  if (anchors.length === 0) return 0;
+  if (anchors.length === 0) return;
   const checkAnchors = createAnchorChecker({
     probes: createAnchorProbes({
       repositoryRoot: input.root,
       readPlanLedger: input.readPlanLedger,
     }),
   });
-  const states = await checkAnchors(anchors);
-  await cacheAgentMemoryAnchorStates(input.root, states, input.now);
-  return closeFulfilledCommitments({
-    storage: input.store,
-    checkAnchors: async () => states,
-    checkEvidence: input.checkEvidence,
-    now: input.now,
-  });
+  await cacheAgentMemoryAnchorStates(input.root, await checkAnchors(anchors), input.now);
 }

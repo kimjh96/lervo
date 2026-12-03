@@ -10,6 +10,22 @@ export {
   type PlanLedgerErrorCode,
 } from "./plan-ledger-store.js";
 export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
+export {
+  moveWork,
+  readWorkLedger,
+  recordWorkCalled,
+  WORK_LEDGER_EVENT_TYPES,
+  WorkLedgerRead,
+  WorkRecordsInactiveError,
+} from "./work-record-store.js";
+export {
+  moveOldRecords,
+  oldOwedAnswers,
+  readOldCommitments,
+  WorkAdoptionError,
+  type OldSource,
+} from "./work-record-adoption.js";
+export { earlierResultCommits, readWorkHistory } from "./work-record-history.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
 export {
   AGENT_MEMORY_EVENT_SCHEMA_VERSION,
@@ -63,6 +79,10 @@ export {
 } from "./knowledge-write-route.js";
 export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowledge-owner-writes.js";
 export {
+  waitingLinkProposals,
+  type WaitingLinkProposals,
+} from "./knowledge-store-migration-link-proposals.js";
+export {
   applyKnowledgeStoreMigration,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,
@@ -95,6 +115,7 @@ export {
   type KnowledgeStoreImportResult,
 } from "./knowledge-store-exchange.js";
 export {
+  inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
@@ -160,14 +181,46 @@ export {
 } from "./freshness-review.js";
 export { assertFreshnessEventsWritable } from "./freshness-events.js";
 export {
+  countUnreadTerminalText,
+  readUnreadTerminalTexts,
+  type UnreadTerminalTexts,
+} from "./instruction-capture-terminal.js";
+export {
+  clearHeldOwnerRule,
+  dismissHeldCapture,
+  holdOwnerRule,
+  proposedOwnerRule,
+  pruneHeldOwnerRules,
+  readHeldCaptures,
+  type ProposedOwnerRule,
+} from "./instruction-capture-held-rule.js";
+export {
+  findOwnerTurnByDigest,
+  findOwnerTurns,
+  recordOwnerTurn,
+  type OwnerTurn,
+} from "./instruction-capture-owner-turn.js";
+export {
+  forgetRuleSource,
+  LATER_WORDS_CONFLICT,
+  newestSaidAt,
+  readRuleSource,
+  recordRuleSource,
+  rulePathsSaidAfter,
+  rulesSaidLater,
+  type RuleSentenceLabel,
+  type RuleSource,
+  type RuleSourceTurn,
+} from "./instruction-capture-rule-source.js";
+export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,
   recordPrecedingAgentTurn,
   listQueuedInstructionCaptures,
   type InstructionCaptureEnqueueResult,
 } from "./instruction-capture-queue.js";
+export { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
 export {
-  dismissHeldCapture,
   readInstructionCaptureState,
   type HeldCapture,
   type InstructionCaptureState,
@@ -431,3 +484,8 @@ export {
   readDocumentProposalContent,
   type StoredDocumentProposal,
 } from "./knowledge-store-document-proposal.js";
+export {
+  noteLocked as noteOwnerRuleWritesLocked,
+  noteOwnerRuleWrites,
+  withOwnerRuleWatchLock,
+} from "./owner-rule-restore.js";

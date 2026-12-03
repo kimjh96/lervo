@@ -15,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   listQueuedInstructionCaptures,
+  readUnreadTerminalTexts,
   recordKnowledgeResidentHealth,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -185,7 +186,8 @@ describe("a linked worktree of a registered repository", () => {
       "No current Lervo workstream exists.\n",
     );
 
-    // A plan item captured here is the repository's, and this checkout's prompts show it.
+    // A plan item captured here is the repository's. Nobody's prompts show it (ADR-0700): this
+    // session is no agent's, so none of the work is its own.
     await cli(worktree, ["plan", "add", "--title", "Check the password length limit"]);
     const plans = JSON.parse(await cli(main, ["plan", "list", "--json"])) as {
       items: { title: string }[];
@@ -201,10 +203,19 @@ describe("a linked worktree of a registered repository", () => {
     const context = (JSON.parse(prompt) as { hookSpecificOutput: { additionalContext: string } })
       .hookSpecificOutput.additionalContext;
     expect(context).toContain("Fix the login form");
-    expect(context).toContain("Check the password length limit");
+    expect(context).not.toContain("Check the password length limit");
+    expect(context).not.toMatch(/Lervo (?:plan|work):/u);
     const prepared = await events(main, ["terminal.context.prepared"]);
     expect(prepared).toHaveLength(1);
-    expect(await listQueuedInstructionCaptures(main)).toHaveLength(1);
+    // A terminal's text is read for no rule (ADR-0700): the repository counts it, nothing more.
+    expect(await listQueuedInstructionCaptures(main)).toHaveLength(0);
+    expect((await readUnreadTerminalTexts(main, new Date()))?.count).toBe(1);
+    // The turn left the item where it was.
+    expect(
+      (JSON.parse(await cli(main, ["plan", "list", "--json"])) as typeof plans).items.map(
+        (item) => item.title,
+      ),
+    ).toEqual(["Check the password length limit"]);
 
     // The turn changes a file and checkpoints the workstream; Stop records it in the repository.
     await writeFile(resolve(worktree, "login.ts"), "export const maximum = 1024;\n");
@@ -311,7 +322,8 @@ describe("a linked worktree of a registered repository", () => {
     const capture = JSON.parse(
       await cli(worktree, ["knowledge", "instruction", "capture", "--json"]),
     ) as { queuedCount: number };
-    expect(capture.queuedCount).toBe(1);
+    expect(capture.queuedCount).toBe(0);
+    expect((await readUnreadTerminalTexts(main, new Date()))?.count).toBe(1);
     // Status exits 1 while the lifecycle needs action; its report is what counts here.
     const out: string[] = [];
     await runCli(["terminal", "status", "--json"], {

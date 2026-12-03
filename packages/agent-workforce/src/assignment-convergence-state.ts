@@ -36,11 +36,16 @@ export function validConvergenceProvenance(
   );
 }
 
+/**
+ * One stage can run several tasks of one agent on the same input, such as classifying document
+ * routes and then assessing other documents. The task type tells them apart, so it is in the ID.
+ */
 export function convergenceAssignmentId(
   projectId: string,
+  taskType: string,
   provenance: WorkforceAssignmentConvergenceProvenance,
 ): string {
-  return `asn_${createHash("sha256").update(stableJson({ projectId, provenance })).digest("hex").slice(0, 24)}`;
+  return `asn_${createHash("sha256").update(stableJson({ projectId, provenance, taskType })).digest("hex").slice(0, 24)}`;
 }
 
 export function convergenceAssignmentMatches(

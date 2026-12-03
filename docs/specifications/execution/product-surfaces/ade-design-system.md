@@ -165,7 +165,7 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 | Window       | The platform's material under `glass.tint`     | `shadow.window`   |
 | Sidebar      | `color.surface.sidebar` over the window        | none              |
 | Content      | `color.surface.workspace`                      | none              |
-| Floating     | `color.surface.floating` with the overlay blur | `shadow.window`   |
+| Floating     | `color.surface.floating` with the overlay blur | `shadow.menu`     |
 | Selected row | `color.surface.selected`                       | `shadow.selected` |
 
 - A CSS `backdrop-filter` appears only on floating controls and overlays over app content.

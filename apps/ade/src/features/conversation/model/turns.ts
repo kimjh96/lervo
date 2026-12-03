@@ -1,5 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
+import { showsNothing } from "./shown-items";
+
 /** A turn as the conversation names it: when its message was sent, and when the next one was. */
 export interface TurnWindow {
   readonly startedAtMs: number;
@@ -22,7 +24,8 @@ function asksWithChoices(item: ConversationItem | undefined): boolean {
 /**
  * Where each finished turn ends, by item index: a turn starts at a message the user sent and ends
  * at the item before the next one, or at the last item once the agent stopped working. The answer
- * to a question with choices goes on with the turn that asked it.
+ * to a question with choices goes on with the turn that asked it. A line that shows nothing, such as
+ * the core's `work_mentions` after a message, never ends a turn, so the summary stays with what shows.
  */
 export function turnEnds(
   items: readonly ConversationItem[],
@@ -35,7 +38,10 @@ export function turnEnds(
       if (!asksWithChoices(items[index - 1])) start = item;
       return;
     }
-    const next = items[index + 1];
+    if (showsNothing(item)) return;
+    let after = index + 1;
+    while (items[after] !== undefined && showsNothing(items[after]!)) after += 1;
+    const next = items[after];
     const finished =
       next === undefined ? !turnOpen : next.kind === "user_message" && !asksWithChoices(item);
     if (start === undefined || !finished) return;

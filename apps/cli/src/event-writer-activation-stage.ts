@@ -13,6 +13,7 @@ import {
   type EventWriterActivationBackup,
 } from "./event-writer-activation-backup.js";
 import { eventWriterBlocker } from "./event-writer-activation-blockers.js";
+import { recoverLeftActivation, withEventWriterLock } from "./event-writer-lock.js";
 import { collectEventReaderActivationEvidence } from "./event-reader-inventory.js";
 import { inspectTerminalIntegration } from "@lervo/repository-knowledge";
 import { hostTerminalHookReaderCurrent } from "./terminal-runtime.js";
@@ -198,6 +199,14 @@ export async function applyEventWriterStage(
   approved: EventWriterStage,
   ports: EventWriterStagePorts = defaultEventWriterStagePorts,
 ): Promise<EventWriterStageOutcome> {
+  return withEventWriterLock(repositoryRoot, () => applyWithLock(repositoryRoot, approved, ports));
+}
+
+async function applyWithLock(
+  repositoryRoot: string,
+  approved: EventWriterStage,
+  ports: EventWriterStagePorts,
+): Promise<EventWriterStageOutcome> {
   const observed = await observeEventWriterStage(repositoryRoot, ports);
   if (observed.stage.disposition === "current") return { status: "current" };
   if (
@@ -235,11 +244,18 @@ export type LocalEventWriterActivation =
  * reader inventory is this host's local runtime alone (a local-only checkout, or a Hub-enabled
  * one with no registered Node); distributed activation stays with `lervo upgrade`, which
  * re-observes the Node and Hub. Blockers are never bypassed: a held result names the first one.
+ * An activation another process left behind when it ended is finished or taken back first.
  */
 export async function activateLocalEventWriter(
   repositoryRoot: string,
   ports: EventWriterStagePorts = defaultEventWriterStagePorts,
+  wait: { readonly waitMs?: number } = {},
 ): Promise<LocalEventWriterActivation> {
+  try {
+    await recoverLeftActivation(repositoryRoot, wait);
+  } catch (error) {
+    return { status: "held", code: eventWriterBlocker(error, TARGET_EVENT_SCHEMA_VERSION).code };
+  }
   const stage = await inspectEventWriterStage(repositoryRoot, ports);
   if (stage.disposition === "current") return { status: "current" };
   if (stage.disposition !== "safe_apply")

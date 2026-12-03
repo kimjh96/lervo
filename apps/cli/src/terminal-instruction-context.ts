@@ -4,6 +4,7 @@ import {
   repositoryQualityBuild,
 } from "@lervo/repository-context";
 import { capContextBytes } from "./terminal-context-budget.js";
+import { storeOwnerRules } from "./store-owner-rules.js";
 
 /**
  * ADR-0635: the intent for a prompt with no text, such as an image-only message. The quality
@@ -27,9 +28,12 @@ export async function prepareTerminalInstructionPreamble(input: {
   sourceSnapshotId: string;
 }) {
   const context = capContextBytes(input.preamble, input.maximumBytes);
+  // Under store authority the report counts the store's rules, as delivery gives them.
+  const storeRules = storeOwnerRules(input.root);
   const quality = await prepareRepositoryQualityContext({
     recordObservation: true,
     repositoryRoot: input.root,
+    storeRules,
     origin: "terminal",
     task: {
       intent: input.prompt.trim() === "" ? PROMPT_WITHOUT_TEXT_INTENT : input.prompt,
@@ -53,6 +57,7 @@ export async function prepareTerminalInstructionPreamble(input: {
     (
       await prepareAppliedInstructionContext({
         repositoryRoot: input.root,
+        storeRules,
         expectedPaths: null,
         maximumBytes: 0,
       })

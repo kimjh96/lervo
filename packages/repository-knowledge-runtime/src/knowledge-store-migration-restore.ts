@@ -5,13 +5,9 @@
 // holds everything the store changed since apply. Only paths on the plan's base branch
 // are written: an item that lived only in a publication pull request goes back with that pull
 // request when restore reopens it. Store history is never rewritten.
-import { lstat, mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-
 import {
   knowledgeStoreMigrationAppliedVersion,
   knowledgeStoreMigrationCycle,
-  sha256,
   type KnowledgeStoreMigrationPlan,
 } from "@lervo/repository-knowledge";
 
@@ -25,31 +21,33 @@ import {
 import {
   clock,
   KnowledgeStoreMigrationError,
-  remoteOf,
   requireWritable,
   type KnowledgeStoreMigrationContext,
 } from "./knowledge-store-migration-context.js";
-import type { KnowledgeStoreMigrationPullRequest } from "./knowledge-store-migration-forge.js";
-import { fetchBaseRevision, readBlobs, treeEntries } from "./knowledge-store-migration-git.js";
+import type {
+  KnowledgeStoreMigrationForge,
+  KnowledgeStoreMigrationPullRequest,
+} from "./knowledge-store-migration-forge.js";
 import {
-  readKnowledgeStoreMigrationBackup,
   readKnowledgeStoreMigrationPlan,
-  recordKnowledgeStoreMigrationPhase,
-  type KnowledgeStoreMigrationBackupFile,
+  recordKnowledgeStoreMigrationRestored,
 } from "./knowledge-store-migration-records.js";
 import {
   knowledgeChangedSinceApply,
   type KnowledgeRestoreNotCarried,
 } from "./knowledge-store-migration-restore-carry.js";
+import { backedUpFiles, restoreMissingFiles } from "./knowledge-store-migration-restore-files.js";
 import {
   advanceKnowledgeRestorePullRequests,
   carriesAnything,
+  restoreChanges,
 } from "./knowledge-store-migration-restore-pull.js";
-import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
-
-const SYMLINK_MODE = "120000";
-
-type BackupFile = KnowledgeStoreMigrationBackupFile & { bytes: Uint8Array };
+import {
+  knowledgeLocalCleanupTag,
+  knowledgeLocalEffectCommit,
+  restoreKnowledgeCleanupLocally,
+} from "./knowledge-store-migration-cleanup-local.js";
+import { readKnowledgeStore } from "./knowledge-store.js";
 
 export type KnowledgeStoreMigrationRestoreResult =
   | {
@@ -85,104 +83,6 @@ export type KnowledgeStoreMigrationRestoreResult =
       notCarriedItems: KnowledgeRestoreNotCarried[];
     };
 
-/**
- * The paths the plan read from its base branch: base-tree items, and every companion, which
- * planning takes only from the base tree, even for an item a publication pull request added or
- * changed. Such an item's own path is not one; that pull request carries it.
- */
-function baseTreePaths(plan: KnowledgeStoreMigrationPlan): Set<string> {
-  return new Set(
-    plan.items.flatMap((item) => [
-      ...(item.from.source === "base_tree" ? [item.path] : []),
-      ...item.companions,
-    ]),
-  );
-}
-
-/**
- * The backed-up files of the plan's base branch, or on a host without the backup, such as one
- * that imported the store, the same bytes from the store's CAS and the plan's base revision.
- */
-async function backedUpFiles(
-  context: KnowledgeStoreMigrationContext,
-  plan: KnowledgeStoreMigrationPlan,
-): Promise<BackupFile[]> {
-  const onBase = baseTreePaths(plan);
-  try {
-    const backup = await readKnowledgeStoreMigrationBackup({
-      projectId: context.storage.manifest.projectId,
-      planId: plan.planId,
-    });
-    return backup.filter((file) => onBase.has(file.path));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-  const items = await Promise.all(
-    plan.items
-      .filter((item) => onBase.has(item.path))
-      .map(async (item) => ({
-        path: item.path,
-        contentHash: item.contentHash,
-        mode: "100644",
-        bytes: await readKnowledgeContent(context.storage, item.contentHash),
-      })),
-  );
-  const companions = plan.items.flatMap((item) => item.companions);
-  if (companions.length === 0) return items;
-  await fetchBaseRevision(context.repositoryRoot, remoteOf(context), plan.baseBranch);
-  const entries = await treeEntries(context.repositoryRoot, plan.baseRevision, companions);
-  const blobs = await readBlobs(
-    context.repositoryRoot,
-    entries.map((entry) => entry.blob),
-  );
-  return [
-    ...items,
-    ...entries.map((entry) => {
-      const bytes = new Uint8Array(blobs.get(entry.blob)!);
-      return { path: entry.path, contentHash: sha256(bytes), mode: entry.mode, bytes };
-    }),
-  ];
-}
-
-async function currentHash(path: string, link: boolean): Promise<string | null> {
-  try {
-    const bytes = link ? new TextEncoder().encode(await readlink(path)) : await readFile(path);
-    return sha256(new Uint8Array(bytes));
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Puts each backed-up file back where the checkout lacks it. A file the checkout holds with
- * other bytes may be someone's work in progress, so it is kept and reported, never overwritten.
- */
-async function restoreMissingFiles(repositoryRoot: string, files: readonly BackupFile[]) {
-  const restoredFiles: string[] = [];
-  const keptFiles: string[] = [];
-  for (const file of files) {
-    const target = resolve(repositoryRoot, file.path);
-    const link = file.mode === SYMLINK_MODE;
-    const current = await currentHash(target, link);
-    if (current === file.contentHash) continue;
-    if (
-      current !== null ||
-      (await lstat(target).then(
-        () => true,
-        () => false,
-      ))
-    ) {
-      keptFiles.push(file.path);
-      continue;
-    }
-    await mkdir(dirname(target), { recursive: true });
-    if (link) await symlink(new TextDecoder("utf8").decode(file.bytes), target);
-    else await writeFile(target, file.bytes);
-    restoredFiles.push(file.path);
-  }
-  return { restoredFiles, keptFiles };
-}
-
 /** The files of the publication pull requests restore could not reopen; nothing else holds them. */
 function publicationFilesOf(plan: KnowledgeStoreMigrationPlan, pullRequests: readonly number[]) {
   return plan.items
@@ -196,6 +96,36 @@ function publicationFilesOf(plan: KnowledgeStoreMigrationPlan, pullRequests: rea
 
 const RESTORE_ATTEMPTS = 3;
 
+/** What restore compared changed before it could act; it compares again. */
+type Moved = "store_moved" | "cleanup_merged";
+
+/**
+ * Closes the plan's open cleanup. One that merged meanwhile took the files off the base branch, so
+ * restore must start again and revert it.
+ */
+async function closeCleanup(
+  forge: KnowledgeStoreMigrationForge,
+  branch: string,
+  planId: string,
+): Promise<"closed" | "cleanup_merged"> {
+  const open = await forge.pullRequest(branch);
+  if (open?.state === "merged") return "cleanup_merged";
+  if (open?.state !== "open") return "closed";
+  const failure = await forge
+    .closePullRequest(
+      open.number,
+      `Lervo is restoring this repository's knowledge to the repository (plan ${planId}).`,
+    )
+    .then(
+      () => null,
+      (error: unknown) => ({ error }),
+    );
+  const now = await forge.pullRequestByNumber(open.number);
+  if (now?.state === "merged") return "cleanup_merged";
+  if (failure !== null) throw failure.error;
+  return "closed";
+}
+
 /**
  * Restores a repository to `repository` authority. Run again after the restore pull request
  * merges, it records the restore once the base branch holds everything the store changed since
@@ -208,11 +138,11 @@ export async function restoreKnowledgeStoreMigration(
 ): Promise<KnowledgeStoreMigrationRestoreResult> {
   for (let attempt = 1; ; attempt += 1) {
     const result = await restoreOnce(context, options);
-    if (result !== "store_moved") return result;
+    if (result !== "store_moved" && result !== "cleanup_merged") return result;
     if (attempt >= RESTORE_ATTEMPTS)
       throw new KnowledgeStoreMigrationError(
         "knowledge_store_migration_restore_raced",
-        `The store changed during each of ${RESTORE_ATTEMPTS} restore attempts of plan ${options.planId}; the restore was not recorded. Run it again.`,
+        `The store or the cleanup pull request changed during each of ${RESTORE_ATTEMPTS} restore attempts of plan ${options.planId}; the restore was not recorded. Run it again.`,
       );
   }
 }
@@ -220,7 +150,7 @@ export async function restoreKnowledgeStoreMigration(
 async function restoreOnce(
   context: KnowledgeStoreMigrationContext,
   options: { planId: string },
-): Promise<KnowledgeStoreMigrationRestoreResult | "store_moved"> {
+): Promise<KnowledgeStoreMigrationRestoreResult | Moved> {
   const { storage } = context;
   requireWritable(storage);
   const ledger = readKnowledgeStore(storage);
@@ -233,7 +163,12 @@ async function restoreOnce(
   const plan = await readKnowledgeStoreMigrationPlan(storage, record);
   if (ledger.appliedPlans.get(storage.manifest.projectId) !== options.planId) {
     if (record.phases.at(-1)?.phase === "restored")
-      return restored(plan, { restoredFiles: [], keptFiles: [] }, null, []);
+      return restored(
+        plan,
+        { restoredFiles: [], keptFiles: [] },
+        { reopened: [], notReopened: await closedPublicationPullRequests(context.forge, plan) },
+        [],
+      );
     throw new KnowledgeStoreMigrationError(
       "knowledge_store_migration_not_applied",
       `Plan ${options.planId} is not the plan this repository's store authority came from.`,
@@ -247,17 +182,14 @@ async function restoreOnce(
     knowledgeStoreMigrationAppliedVersion(record)!,
   );
   const finish = async (checkout: { restoredFiles: string[]; keptFiles: string[] }) => {
-    // A version written after the comparison could hold a rule no reader would see again.
-    if (readKnowledgeStore(storage).version !== ledger.version) return "store_moved" as const;
+    // Reopened before the record: an interruption between them runs this step again, while one
+    // after the record would leave the pull requests closed with no run that reopens them.
     const publication = await reopenImportedPublicationPullRequests({ plan, forge: context.forge });
     // `restoredFromVersion` names the store version the repository leaves; the store keeps every
-    // version, so a later apply starts from the same history.
-    recordKnowledgeStoreMigrationPhase(
-      storage,
-      record,
-      { phase: "restored", storeVersion: ledger.version, restoredFromVersion: ledger.version },
-      clock(context),
-    );
+    // version, so a later apply starts from the same history. A version written after the
+    // comparison could hold a rule no reader would see again, so it stops the record.
+    if (!recordKnowledgeStoreMigrationRestored(storage, record, ledger.version, clock(context)))
+      return "store_moved" as const;
     // The convergence view served store authority only. Under the worker lock no turn uses it;
     // a busy lock leaves it for the worker, which retires it on its next repository turn.
     await withRepositoryKnowledgeWorkerLock(context.repositoryRoot, () =>
@@ -265,14 +197,25 @@ async function restoreOnce(
     ).catch(() => undefined);
     return restored(plan, checkout, publication, carry.notCarried);
   };
-  const cleanup = await context.forge.pullRequest(knowledgeCleanupBranch(options.planId, cycle));
-  const closeCleanup = async () => {
-    if (cleanup?.state === "open")
-      await context.forge.closePullRequest(
-        cleanup.number,
-        `Lervo is restoring this repository's knowledge to the repository (plan ${options.planId}).`,
-      );
-  };
+  // pli_b0304b57: a local plan's cleanup is a local commit, so its restore is one too.
+  if (plan.baseSource === "local") {
+    const tag = knowledgeLocalCleanupTag(plan.planId, cycle);
+    const cleaned =
+      (await knowledgeLocalEffectCommit(context.repositoryRoot, "knowledge_store_cleanup", tag)) !==
+      null;
+    await restoreKnowledgeCleanupLocally({
+      context,
+      plan,
+      cycle,
+      extra: restoreChanges(cleaned ? await backedUpFiles(context, plan) : null, carry),
+    });
+    return finish({
+      restoredFiles: cleaned ? plan.items.map((item) => item.path).sort() : [],
+      keptFiles: [],
+    });
+  }
+  const cleanupBranch = knowledgeCleanupBranch(options.planId, cycle);
+  const cleanup = await context.forge.pullRequest(cleanupBranch);
   // Once a restore pull request is open or merged, its branch or the base may hold what the store
   // has since taken back, so only the pull requests' comparison can say the restore is done.
   const restorePull = await context.forge.pullRequest(
@@ -280,7 +223,8 @@ async function restoreOnce(
   );
   const restoreUnderway = restorePull?.state === "open" || restorePull?.state === "merged";
   if (cleanup?.state !== "merged" && !restoreUnderway && !carriesAnything(carry)) {
-    await closeCleanup();
+    if ((await closeCleanup(context.forge, cleanupBranch, plan.planId)) === "cleanup_merged")
+      return "cleanup_merged";
     return finish(
       await restoreMissingFiles(context.repositoryRoot, await backedUpFiles(context, plan)),
     );
@@ -297,8 +241,12 @@ async function restoreOnce(
     carry,
     revert: cleanup?.state === "merged" ? cleanup.mergeCommit : null,
     backedUpFiles: () => backedUpFiles(context, plan),
-    beforeFirstPush: closeCleanup,
+    // A merged cleanup is the one `revert` names; only one that merged meanwhile starts again.
+    beforeFirstPush: async () =>
+      cleanup?.state === "merged" ||
+      (await closeCleanup(context.forge, cleanupBranch, plan.planId)) === "closed",
   });
+  if (pulls === "cleanup_merged") return pulls;
   if (pulls === "base_holds_carry") return finish({ restoredFiles: [], keptFiles: [] });
   return {
     state: pulls.state,
@@ -310,18 +258,30 @@ async function restoreOnce(
   };
 }
 
+/** The imported publication pull requests that are closed unmerged now. */
+async function closedPublicationPullRequests(
+  forge: KnowledgeStoreMigrationForge,
+  plan: KnowledgeStoreMigrationPlan,
+): Promise<number[]> {
+  const closed: number[] = [];
+  for (const pull of plan.publicationPullRequests)
+    if ((await forge.pullRequestByNumber(pull.number))?.state === "closed")
+      closed.push(pull.number);
+  return closed;
+}
+
 function restored(
   plan: KnowledgeStoreMigrationPlan,
   checkout: { restoredFiles: string[]; keptFiles: string[] },
-  publication: { reopened: number[]; notReopened: number[] } | null,
+  publication: { reopened: number[]; notReopened: number[] },
   notCarriedItems: KnowledgeRestoreNotCarried[],
 ): KnowledgeStoreMigrationRestoreResult {
-  const notReopened = publication?.notReopened ?? [];
+  const { reopened, notReopened } = publication;
   return {
     state: "restored",
     planId: plan.planId,
     ...checkout,
-    reopenedPublicationPullRequests: publication?.reopened ?? [],
+    reopenedPublicationPullRequests: reopened,
     notReopenedPublicationPullRequests: notReopened,
     notReopenedPublicationFiles: publicationFilesOf(plan, notReopened),
     notCarriedItems,

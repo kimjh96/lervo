@@ -12,7 +12,7 @@ The ADE is a surface and a process host over the Lervo core. It never becomes a 
 - **Core owns every decision.** Workstreams, workspaces, context delivery, policy, verification, evidence, knowledge, and model selection stay in the existing Lervo packages. The ADE adds presentation (the UI), process hosting (the session host), and application commands that compose existing core packages.
 - **No parallel logic.** An ADE feature that needs a decision the core lacks adds it to the owning core package, with that package's tests and documentation. It never adds the decision to the UI or the session host.
 - **One host endpoint.** The UI talks to one endpoint per host, the session host. The session host forwards application commands to the host's resident Lervo application process, which runs the core in Node. This avoids starting a Node process per action. A one-shot `lervo` CLI call is the fallback when the resident process is unavailable.
-- **Core failures stay visible.** When a core command fails or reports attention, the ADE shows the core's code and parameters. It never hides the failure or substitutes its own state.
+- **Core failures stay visible.** When a core command fails or reports attention, the ADE shows the core's code and parameters. It never hides the failure or substitutes its own state. A line may say the failure in a sentence for the owner and open to "Code: {code}" with its parameters, as a failed send or stop does under the reply card. A work or stop notice (`work_*`, `stop_*`) shows no separate code, because its name is its code.
 - **Core contract tests cover ADE paths.** Each application command the ADE uses has core tests for its success and failure meanings before the ADE depends on it.
 
 ## Structure
@@ -98,7 +98,7 @@ Cloud hosting is not built now. The foundation must let a remote session host ar
 The ADE ships in English only. Every surface is still built for more languages.
 
 - **Message catalogs.** All interface text comes from ICU MessageFormat catalogs keyed by feature. `en` is the only catalog. Lint rejects string literals in JSX and in user-facing Rust messages. One source catalog compiles into a start catalog and one catalog for each lazily loaded view, as [performance](ade-convention/performance.md) describes under "Size".
-- **Codes across boundaries.** The session host and the Lervo core send stable codes with parameters, such as `workspace_start_failed` with `stage`. Only the UI turns them into text.
+- **Codes across boundaries.** The session host and the Lervo core send stable codes with parameters, such as `workspace_start_failed` with `stage`. Only the UI turns them into text. A conversation notice may also carry a sentence, which the UI shows only for a code it does not know ([protocol](../specifications/execution/product-surfaces/ade-session-host-protocol.md), "A notice's sentence").
 - **Platform formatting.** Dates, numbers, relative times, and plurals use the `Intl` APIs. Code never concatenates translated fragments.
 - **Layout.** Styles use logical properties, such as `margin-inline-start`, so a right-to-left language needs no restyling. Labels tolerate longer text.
 - **Locale choice.** The UI picks a locale from the OS, falls back to `en`, and stores the choice in settings.

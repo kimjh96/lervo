@@ -1,45 +1,43 @@
 import { describe, expect, it } from "vitest";
 
-import { envelopeText, readEnvelope } from "../src/room-envelope.js";
+import {
+  isDeliveredTurn,
+  LEGACY_PAUSED_SUMMARY,
+  lervoEnvelope,
+  readEnvelope,
+} from "../src/room-envelope.js";
 
-describe("the turn a mention delivers", () => {
-  it("names the sender, recalls recent turns within the bound, and reads back as the sender's", () => {
-    const recent = Array.from({ length: 12 }, (_, index) => ({
-      speaker: index % 2 === 0 ? "Owner" : "Ciel",
-      text: `turn ${index}\nwith a second line`,
-    }));
-    const text = envelopeText({
-      from: "Ciel",
-      role: "Developer",
-      message: "@Arin is Retry-After in seconds?",
-      recent,
-      reason: "mention",
-    });
-    expect(
-      text.startsWith("[Lervo room] From Ciel (Developer):\n@Arin is Retry-After in seconds?"),
-    ).toBe(true);
-    expect(text).toContain("- Ciel: turn 11 with a second line");
-    expect(text).not.toContain("turn 3");
-    expect(text).toContain("your answer returns to Ciel");
+const MARK = "[Lervo room]";
+
+describe("a turn Lervo writes into a session", () => {
+  it("reads back as Lervo's word, and never as the owner's", () => {
+    const text = lervoEnvelope("Coordination", "Your uncommitted work waits.\n");
+    expect(readEnvelope(text)).toEqual({ from: "Lervo", message: "Your uncommitted work waits." });
+    expect(isDeliveredTurn(text)).toBe(true);
+    expect(isDeliveredTurn(LEGACY_PAUSED_SUMMARY)).toBe(true);
+  });
+
+  it("reads turns from before work records, with where they came from", () => {
+    const text = [
+      `${MARK} From Ciel (Developer):\nUse the second option.`,
+      `${MARK} Sent 2026-12-02 02:52:55Z.`,
+      `${MARK} This work comes from your parent conversation "Planning". Do it here.`,
+      `${MARK} Sent from conversation wsp_other.`,
+    ].join("\n\n");
     expect(readEnvelope(text)).toEqual({
       from: "Ciel",
-      message: "@Arin is Retry-After in seconds?",
+      message: "Use the second option.",
+      origin: { workspaceId: "wsp_other", relation: "parent" },
+    });
+    expect(readEnvelope(`${MARK} Answer from Arin (Researcher):\nSeconds.`)).toEqual({
+      from: "Arin",
+      message: "Seconds.",
     });
   });
 
-  it("marks an answer as one, and reads nothing from the owner's own text", () => {
-    const text = envelopeText({
-      from: "Arin",
-      role: "Researcher",
-      message: "Seconds, but the sandbox omits it.",
-      recent: [],
-      reason: "answer",
-    });
-    expect(readEnvelope(text)).toEqual({
-      from: "Arin",
-      message: "Seconds, but the sandbox omits it.",
-    });
-    expect(readEnvelope("[Lervo room] From nobody\nhi")).toBeNull();
+  it("reads nothing from the owner's own text", () => {
+    expect(readEnvelope(`${MARK} From nobody\nhi`)).toBeNull();
     expect(readEnvelope("Please fix the build.")).toBeNull();
+    expect(isDeliveredTurn("Please fix the build.")).toBe(false);
   });
 });

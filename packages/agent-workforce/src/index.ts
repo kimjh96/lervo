@@ -67,6 +67,11 @@ export type {
 export { CONVERSATION_LEASE_MS } from "./conversation-lease-claim-transition.js";
 export type { ConversationLeaseNarrowing } from "./conversation-lease-narrowing.js";
 export {
+  readConversationLeases,
+  releaseConversationLeases,
+  type ConversationLeaseReading,
+} from "./conversation-lease-release.js";
+export {
   widenConversationLease,
   type WidenConversationLeaseInput,
   type WidenConversationLeaseResult,

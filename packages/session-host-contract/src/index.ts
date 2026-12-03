@@ -16,6 +16,8 @@ export * from "./lervo-commands.js";
 export * from "./lists-changed.js";
 export * from "./lervo-shell-line.js";
 export * from "./messages.js";
+export * from "./owner-message.js";
+export * from "./notice-sentence.js";
 export * from "./primitives.js";
 export * from "./protocol-document.js";
 export * from "./session.js";

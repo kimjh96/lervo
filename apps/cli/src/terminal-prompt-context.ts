@@ -5,8 +5,11 @@ import type { KnowledgeQueryHit, TerminalIntegrationProvider } from "@lervo/repo
 import type { ContextPreparationReport } from "@lervo/schemas";
 import type { SearchQueryProjectionReceipt } from "@lervo/search";
 
+import type { ShownOldMessages } from "./old-room-messages.js";
 import { prepareCompactTerminalPromptContext } from "./terminal-compact-context.js";
+import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { terminalDeclarationInstruction } from "./terminal-declaration-instruction.js";
+import type { LearnedNoticeShown } from "./learned-notice-state.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 
@@ -21,6 +24,8 @@ export interface PreparedTerminalDocument {
 }
 
 export interface PreparedTerminalPromptContext {
+  /** Records the proposals the context shows; called once it was really shown. */
+  proposalsShown?: () => Promise<void>;
   preparationQuality: ContextPreparationReport;
   quality?: ContextQualityPreparationResult;
   additionalContext: string;
@@ -45,7 +50,9 @@ export interface PreparedTerminalPromptContext {
   } | null;
   attention: OperatingAttentionReportV1;
   /** ADR-0549 learned notice placed in this turn, recorded as shown after the turn is prepared. */
-  learnedNotice?: { throughCommit: string; noticesThrough?: string; line: string };
+  learnedNotice?: LearnedNoticeShown & { line: string };
+  /** ADR-0700 held messages placed in this turn, marked as shown after the turn is prepared. */
+  oldMessages?: ShownOldMessages;
   /** ADR-0552 check line about the previous turn's unconsulted governing canon. */
   governance?: { pendingAt: string; line: string };
   grounding: {
@@ -86,6 +93,7 @@ export async function prepareTerminalPromptContext(input: {
   observationId: string;
   workspaceBinding: TerminalWorkspaceBinding | null;
   timing: TerminalStageObservationPort;
+  workSession?: TerminalWorkSession;
 }): Promise<PreparedTerminalPromptContext> {
   return prepareCompactTerminalPromptContext({
     ...input,

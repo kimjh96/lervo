@@ -10,6 +10,7 @@ import {
   type AgentWorkspace,
 } from "@lervo/agent-workforce";
 
+import { closedConversations } from "./closed-conversations.js";
 import { runGit } from "./workspace-base-git.js";
 
 /** A conversation whose worktree holds a branch, and how. */
@@ -40,11 +41,12 @@ export async function liveConversationWorktrees(
   const conversations = new Set(
     workspaces.filter(isConversationWorkspace).map((workspace) => workspace.conversationId!),
   );
+  const isClosed = await closedConversations();
   const live = new Map<string, AgentWorkspace>();
   for (const conversationId of conversations) {
     if (conversationId === claimantConversationId) continue;
     const newest = newestConversationWorkspace(workspaces, conversationId);
-    if (newest === null || RELEASED_STATES.has(newest.state)) continue;
+    if (newest === null || RELEASED_STATES.has(newest.state) || (await isClosed(newest))) continue;
     const path = newest.ownerWorkspacePath;
     if (path === undefined) continue;
     live.set(await realpath(path).catch(() => path), newest);
@@ -75,8 +77,8 @@ async function checkedOutBranches(repositoryRoot: string) {
  * The other live conversations that hold `branch` on `remote`: a worktree that has it checked out
  * under the same name, or has checked out a branch whose upstream is it. A null remote matches an
  * upstream on any remote. The claimant's own conversation, in any of its generations, holds
- * nothing against itself; the same agent leading another conversation does. Retired and removed
- * conversations hold nothing. This is the one holder check: the claim hook calls it before a push
+ * nothing against itself; the same agent leading another conversation does. Retired, removed, and
+ * closed conversations hold nothing, a closed one whose worktree was left included. This is the one holder check: the claim hook calls it before a push
  * or a detach, and a Git `pre-push` hook may call it with the refs Git hands it.
  */
 export async function findBranchHolders(input: {

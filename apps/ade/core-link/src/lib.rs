@@ -8,6 +8,7 @@
 //! the turns it holds.
 
 mod advertised;
+mod calls;
 mod changes;
 mod decoder;
 mod events;
@@ -18,9 +19,12 @@ mod lists;
 mod names;
 mod process;
 mod program;
+mod queued;
 mod reviving;
 mod session_exit;
 mod sinks;
+mod transcript;
+mod turns;
 mod watching;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,8 +32,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports,
-    Failure, FailureCode, Launch, RUNNING_SESSIONS, TranscriptPage,
+    CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
+    CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, RunningTurns, StopHeard,
+    TranscriptPage, TurnReport,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -191,7 +196,9 @@ fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
         )),
         CoreLinkResponse::DecoderDecodedResponse(_)
         | CoreLinkResponse::TranscriptPageResponse(_)
-        | CoreLinkResponse::CoreChangedMessage(_) => {
+        | CoreLinkResponse::CoreChangedMessage(_)
+        | CoreLinkResponse::CoreTurnsMessage(_)
+        | CoreLinkResponse::CoreNoticesMessage(_) => {
             Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
@@ -319,6 +326,30 @@ impl Core for CoreLink {
         self.link.changes().listen(sink);
     }
 
+    fn report_calls(&self, sink: CallSink, running: RunningTurns) {
+        self.link.calls().listen(sink, running);
+    }
+
+    fn wake(&self) {
+        self.start_again();
+    }
+
+    async fn report_turn(&self, report: &TurnReport) -> bool {
+        self.send_turn_report(report).await
+    }
+
+    async fn read_message(&self, message_id: &str) -> Result<String, Failure> {
+        self.read_owner_message(message_id).await
+    }
+
+    async fn owner_stopped(&self, session_id: &str) -> StopHeard {
+        self.tell_stop(session_id).await
+    }
+
+    fn takes_returns(&self) -> bool {
+        self.link.calls().ever_armed()
+    }
+
     fn report_to(&self, reports: CoreReports) {
         self.sinks.report_to(reports);
     }
@@ -346,29 +377,6 @@ impl Core for CoreLink {
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
-        let request = json!({
-            "kind": "transcript.read",
-            "workspaceId": workspace_id,
-            "offset": offset,
-            "limit": limit,
-        });
-        match self.ask(request, COMMAND_DEADLINE).await? {
-            CoreLinkResponse::TranscriptPageResponse(page) => Ok(TranscriptPage {
-                items: page
-                    .items
-                    .into_iter()
-                    .map(events::transcript_item)
-                    .collect(),
-                complete: page.complete,
-            }),
-            CoreLinkResponse::CoreFailedResponse(response) => {
-                Err(failures::from_core(&response.code, None))
-            }
-            CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::DecoderDecodedResponse(_)
-            | CoreLinkResponse::CoreChangedMessage(_) => {
-                Err(Failure::new(FailureCode::ApplicationFailed))
-            }
-        }
+        self.read_transcript(workspace_id, offset, limit).await
     }
 }

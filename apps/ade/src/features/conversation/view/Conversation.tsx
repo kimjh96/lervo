@@ -11,12 +11,15 @@ import { FormattedMessage } from "react-intl";
 
 import { FloatingButton } from "../../../ui/FloatingButton";
 import { Presence } from "../../../ui/Presence";
+import { goesWhenOver, noticesOver } from "../model/notices-over";
 import { openQuestions } from "../model/questions";
+import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
 import { roomView } from "../model/room";
 import { withAnswers } from "../model/room-answers";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
+import { NoticesOver } from "./notices-over-context";
 import { OpenQuestions } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { followedKind, showsNothing } from "../model/shown-items";
@@ -24,7 +27,9 @@ import { useToolLineToggles } from "./ToolLinesProvider";
 import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
 import { useShowsTurnSummaries } from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
+import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
+import { UnsentMention } from "./UnsentMention";
 import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 
 /**
@@ -42,6 +47,42 @@ function useShownItems(window: { items: readonly ConversationItem[]; hasEarlier:
   }, [window.items, window.hasEarlier]);
   const shown = useMemo(() => window.items.slice(behind), [window.items, behind]);
   return { behind, shown };
+}
+
+/**
+ * A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). What the
+ * lead answered in other conversations joins it at its times.
+ */
+function useTimeline() {
+  const lead = useConversationStore((store) => store.window);
+  const leadAgentId = useRoomStore((store) => store.leadAgentId);
+  const members = useRoomStore((store) => store.members);
+  const answers = useRoomStore((store) => store.answers);
+  return useMemo(() => {
+    const view = roomView(lead, leadAgentId, Object.values(members));
+    // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
+    // own when no agent joined.
+    const judgments = mentionJudgments(
+      view.window.items,
+      (itemId) => view.speakers.get(itemId) ?? leadAgentId,
+    );
+    return { ...view, window: withAnswers(view.window, answers), judgments };
+  }, [lead, leadAgentId, members, answers]);
+}
+
+/** A row's item, with the notices it waits on and the core's judgment of its mentions. */
+function RowItem(props: {
+  item: ConversationItem;
+  over: ReadonlySet<string>;
+  judgment: MentionJudgment | undefined;
+}) {
+  return (
+    <NoticesOver over={props.over}>
+      <MentionJudgmentProvider judgment={props.judgment ?? null} Unsent={UnsentMention}>
+        <ConversationItemView item={props.item} />
+      </MentionJudgmentProvider>
+    </NoticesOver>
+  );
 }
 
 /**
@@ -87,20 +128,14 @@ export function Conversation(props: {
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
-  // A conversation with joined agents is one timeline of their sessions (Lervo ADE rooms).
-  const lead = useConversationStore((store) => store.window);
-  const leadAgentId = useRoomStore((store) => store.leadAgentId);
-  const members = useRoomStore((store) => store.members);
-  const answers = useRoomStore((store) => store.answers);
-  const room = useMemo(() => {
-    const view = roomView(lead, leadAgentId, Object.values(members));
-    // What the lead answered in other conversations joins the timeline at its times.
-    return { ...view, window: withAnswers(view.window, answers) };
-  }, [lead, leadAgentId, members, answers]);
+  const room = useTimeline();
   const window = room.window;
+  const judgments = room.judgments;
   const { behind, shown } = useShownItems(window);
   // The questions whose choices still wait for the person (Lervo ADE sessions, "Questions").
   const openNow = useMemo(() => openQuestions(window.items, !window.hasLater), [window]);
+  // The notices that say nothing any more, such as that messages wait once the core answered.
+  const over = useMemo(() => noticesOver(window.items), [window.items]);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
@@ -172,8 +207,9 @@ export function Conversation(props: {
                   ref={virtualizer.measureElement}
                   data-index={row.index}
                   data-kind={item.kind}
-                  data-silent={showsNothing(item) ? "true" : undefined}
-                  data-follows={followedKind(window.items, row.index + behind)}
+                  data-silent={showsNothing(item, over) ? "true" : undefined}
+                  data-ends={goesWhenOver(item) ? "true" : undefined}
+                  data-follows={followedKind(window.items, row.index + behind, over)}
                   className={styles.row}
                   data-arrived={
                     arrived.has(item.itemId) || roomArrived.has(item.itemId) ? "true" : undefined
@@ -188,7 +224,7 @@ export function Conversation(props: {
                         : undefined
                     }
                   />
-                  <ConversationItemView item={item} />
+                  <RowItem item={item} over={over} judgment={judgments.get(item.itemId)} />
                   <Presence className={styles.queued} enterOnMount={false}>
                     {queued.has(item.itemId) ? <FormattedMessage id="conversation.queued" /> : null}
                   </Presence>

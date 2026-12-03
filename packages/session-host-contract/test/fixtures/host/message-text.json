@@ -1,0 +1,6 @@
+{
+  "kind": "message.text",
+  "requestId": "req_7",
+  "messageId": "msg_0123456789abcdef01234567",
+  "text": "Fix the build, then review the release notes."
+}

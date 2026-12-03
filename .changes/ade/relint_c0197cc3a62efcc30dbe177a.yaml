@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c0197cc3a62efcc30dbe177a"
-"package": "@lervo/ade"
-"impact": "minor"
-"summary": "The working line names what each agent's turn does: Thinking, Waiting, Compacting, Retrying (2/10), or Working when nothing more is known, and a compaction no longer shows a divider"

@@ -18,6 +18,15 @@ import {
   planTurnBlockedEventPayloadSchema,
 } from "./plan-ledger-event.js";
 import {
+  planWorkAdoptedEventPayloadSchema,
+  planWorkCalledEventPayloadSchema,
+  planWorkChangedEventPayloadSchema,
+  planWorkHeldEventPayloadSchema,
+  planWorkBackedEventPayloadSchema,
+  planWorkUnbackedEventPayloadSchema,
+  planWorkUndeliveredEventPayloadSchema,
+} from "./work-record-event.js";
+import {
   applicationWorkspaceStartedEventPayloadSchema,
   terminalSessionEndedEventPayloadSchema,
   terminalSessionLaunchedEventPayloadSchema,
@@ -525,6 +534,13 @@ export const schemaCatalog = {
   planSummaryGapEventPayload: planSummaryGapEventPayloadSchema,
   planTurnBlockedEventPayload: planTurnBlockedEventPayloadSchema,
   planItemMissedEventPayload: planItemMissedEventPayloadSchema,
+  planWorkChangedEventPayload: planWorkChangedEventPayloadSchema,
+  planWorkCalledEventPayload: planWorkCalledEventPayloadSchema,
+  planWorkUndeliveredEventPayload: planWorkUndeliveredEventPayloadSchema,
+  planWorkHeldEventPayload: planWorkHeldEventPayloadSchema,
+  planWorkUnbackedEventPayload: planWorkUnbackedEventPayloadSchema,
+  planWorkBackedEventPayload: planWorkBackedEventPayloadSchema,
+  planWorkAdoptedEventPayload: planWorkAdoptedEventPayloadSchema,
   applicationWorkspaceStartedEventPayload: applicationWorkspaceStartedEventPayloadSchema,
   terminalSessionLaunchPreparedEventPayload: terminalSessionLaunchPreparedEventPayloadSchema,
   terminalSessionLaunchedEventPayload: terminalSessionLaunchedEventPayloadSchema,

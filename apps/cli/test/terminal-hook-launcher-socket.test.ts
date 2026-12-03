@@ -235,7 +235,7 @@ it("hands a pending answer's connection to a relay that starts the records' laun
   const worker = resolve(f.home, "worker.mjs");
   await writeFile(
     worker,
-    'import { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], process.env.LERVO_TEST_SESSION_MARKER ?? "");\n',
+    'import { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], `${process.env.LERVO_TEST_SESSION_MARKER} ${process.env.LERVO_BACKGROUND}`);\n',
   );
   const written = resolve(f.home, "relayed.txt");
   let later!: () => void;
@@ -265,8 +265,9 @@ it("hands a pending answer's connection to a relay that starts the records' laun
     relayed = await readFile(written, "utf8").catch(() => null);
     if (relayed === null) await new Promise((done) => setTimeout(done, 20));
   }
-  // Started from the session's environment, by the relay the client left behind.
-  expect(relayed).toBe("session");
+  // Started from the session's environment, by the relay the client left behind, and marked so that
+  // an app that ends the session's provider leaves it.
+  expect(relayed).toBe("session 1");
 });
 
 it.each([

@@ -108,6 +108,16 @@ describe("rule state and weight changes (ADR-0687, rule lifecycle)", () => {
         evidenceRefs: evidence,
       }),
     ).toEqual({ outcome: "refused", refusal: "transition_invalid" });
+    // Only the owner retires a rule because the owner said so; Lervo, with evidence or not, cannot.
+    expect(
+      decideKnowledgeRuleChange(active, {
+        kind: "state",
+        toState: "retired",
+        reason: "owner_said",
+        by: "lervo",
+        evidenceRefs: evidence,
+      }),
+    ).toEqual({ outcome: "refused", refusal: "owner_words_required" });
     const retired = decideKnowledgeRuleChange(active, {
       kind: "state",
       toState: "retired",

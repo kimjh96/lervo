@@ -146,6 +146,12 @@
           "$ref": "#/$defs/ImageReadMessage"
         },
         {
+          "$ref": "#/$defs/MessageReadMessage"
+        },
+        {
+          "$ref": "#/$defs/MessageCheckMessage"
+        },
+        {
           "$ref": "#/$defs/SessionResizeMessage"
         },
         {
@@ -188,6 +194,12 @@
         },
         {
           "$ref": "#/$defs/ImageDataMessage"
+        },
+        {
+          "$ref": "#/$defs/MessageTextMessage"
+        },
+        {
+          "$ref": "#/$defs/MessageCheckedMessage"
         },
         {
           "$ref": "#/$defs/SessionResyncRequiredMessage"
@@ -436,6 +448,10 @@
           "items": {
             "$ref": "#/$defs/SentImage"
           }
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
         }
       }
     },
@@ -527,6 +543,56 @@
         "imageId": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "MessageReadMessage": {
+      "title": "MessageReadMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "requestId",
+        "messageId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "message.read"
+          ]
+        },
+        "requestId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
+        }
+      }
+    },
+    "MessageCheckMessage": {
+      "title": "MessageCheckMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "requestId",
+        "messageId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "message.check"
+          ]
+        },
+        "requestId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
         }
       }
     },
@@ -1068,6 +1134,71 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 240000
+        }
+      }
+    },
+    "MessageTextMessage": {
+      "title": "MessageTextMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "requestId",
+        "messageId",
+        "text"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "message.text"
+          ]
+        },
+        "requestId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 262144
+        }
+      }
+    },
+    "MessageCheckedMessage": {
+      "title": "MessageCheckedMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "requestId",
+        "messageId",
+        "outcome"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "message.checked"
+          ]
+        },
+        "requestId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "written",
+            "returned",
+            "unknown",
+            "absent"
+          ]
         }
       }
     },

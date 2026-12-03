@@ -18,9 +18,9 @@ vi.mock("../src/practice-provider.js", () => ({ callPracticeProvider: mocks.call
 vi.mock("../src/practice-draft.js", () => ({ draftOrReviewPractice: mocks.drafts }));
 vi.mock("../src/practice-materialization.js", () => ({ materializePractice: mocks.writes }));
 vi.mock("../src/practice-usage.js", () => ({ assessPracticeUsage: async () => {} }));
-vi.mock("../src/instruction-capture-queue.js", async (load) => ({
-  ...(await load<typeof import("../src/instruction-capture-queue.js")>()),
-  listQueuedInstructionCaptures: async () => (mocks.pending ? [{}] : []),
+vi.mock("../src/instruction-capture-assessable.js", async (load) => ({
+  ...(await load<typeof import("../src/instruction-capture-assessable.js")>()),
+  listAssessableInstructionCaptures: async () => (mocks.pending ? [{}] : []),
 }));
 vi.mock("../src/delegation.js", () => ({
   loadConvergenceDelegation: async () => ({ delegation: {} }),

@@ -5,11 +5,9 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import {
   AGENT_MEMORY_WAIT_EVENTS,
-  parseAgentMemoryRef,
   type AgentMemoryEvidence,
   type AgentMemoryRef,
   type AgentMemoryWait,
-  type AgentMemoryWaitEvent,
   type Anchor,
 } from "@lervo/repository-knowledge";
 
@@ -76,10 +74,22 @@ export async function resolveAgentMemoryRefs(
   return resolved;
 }
 
-/** The evidence a resolved reference is; a pull request's named commit is an anchor's, not evidence. */
+/** The evidence a resolved reference is. A pull request is none (ADR-0700). */
 export function agentMemoryEvidenceOf(ref: ResolvedAgentMemoryRef): AgentMemoryEvidence {
   if (ref.kind !== "pull_request") return ref;
-  return { kind: "pull_request", repository: ref.repository, number: ref.number };
+  throw new AgentMemoryError(
+    "agent_memory_invalid",
+    "A pull request is not evidence; name a commit, a tag, a file, or a done plan item.",
+  );
+}
+
+/** What closes a commitment: a plan item or a tag, never a pull request (ADR-0700). */
+export function agentMemoryCloseOf(ref: ResolvedAgentMemoryRef): Anchor {
+  if (ref.kind === "plan_item" || ref.kind === "tag") return agentMemoryAnchorOf(ref);
+  throw new AgentMemoryError(
+    "agent_memory_invalid",
+    "A commitment closes on a plan item or a tag.",
+  );
 }
 
 /** The anchor a resolved reference is; a commit is evidence only. */
@@ -88,7 +98,7 @@ export function agentMemoryAnchorOf(ref: ResolvedAgentMemoryRef): Anchor {
     case "commit":
       throw new AgentMemoryError(
         "agent_memory_invalid",
-        "A commit is evidence, not an anchor; anchor its pull request or tag.",
+        "A commit is evidence, not an anchor; anchor its plan item or tag.",
       );
     case "pull_request":
       return {
@@ -106,47 +116,31 @@ export function agentMemoryAnchorOf(ref: ResolvedAgentMemoryRef): Anchor {
 }
 
 /**
- * `<event>:<ref>` as a commitment's wait that begins at `since` (ADR-0696): `room_answered` takes
- * the awaited agent's ID, every other event the reference it happens on. Refuses what it cannot
- * read (`agent_memory_invalid`); the entry's own check then refuses a wrong anchor kind.
+ * `room_answered:<agent-id>` as a commitment's wait that begins at `since` (ADR-0700). A wait on a
+ * pull request, its checks, a review, or a tag is refused (`agent_memory_wait_retired`): Lervo does
+ * not watch GitHub to wake an agent. Anything else it cannot read is `agent_memory_invalid`.
  */
-export async function resolveAgentMemoryWait(
-  root: string,
+export function resolveAgentMemoryWait(
   text: string,
-  options: {
-    since: string;
-    conversationId: string | null;
-    repository?: () => Promise<string | null>;
-  },
-): Promise<AgentMemoryWait> {
+  options: { since: string; conversationId: string | null },
+): AgentMemoryWait {
   const colon = text.indexOf(":");
-  const event = text.slice(0, colon) as AgentMemoryWaitEvent;
-  const target = text.slice(colon + 1);
-  if (colon < 0 || !AGENT_MEMORY_WAIT_EVENTS.includes(event))
-    throw new AgentMemoryError(
-      "agent_memory_invalid",
-      `A wait is <event>:<ref>, the event one of ${AGENT_MEMORY_WAIT_EVENTS.join(", ")}.`,
-    );
+  const event = text.slice(0, colon);
   if (event === "room_answered")
     return {
       event,
       anchor: null,
-      fromAgentId: target,
+      fromAgentId: text.slice(colon + 1),
       conversationId: options.conversationId,
       since: options.since,
     };
-  const ref = parseAgentMemoryRef(target);
-  if (ref === null)
+  if ((AGENT_MEMORY_WAIT_EVENTS as readonly string[]).includes(event))
     throw new AgentMemoryError(
-      "agent_memory_invalid",
-      `"${target}" is not a reference Lervo reads.`,
+      "agent_memory_wait_retired",
+      `Lervo no longer watches ${event} to wake an agent. Wait for a teammate's answer instead: room_answered:<agent-id>.`,
     );
-  const [resolved] = await resolveAgentMemoryRefs(root, [ref], options.repository);
-  return {
-    event,
-    anchor: agentMemoryAnchorOf(resolved!),
-    fromAgentId: null,
-    conversationId: null,
-    since: options.since,
-  };
+  throw new AgentMemoryError(
+    "agent_memory_invalid",
+    "A wait is room_answered:<agent-id>, the teammate whose answer it waits on.",
+  );
 }

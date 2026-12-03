@@ -4,6 +4,7 @@ import {
   parseDurableInstructionCrossCheckResponse,
   type DurableInstructionCrossCheckVerdict,
   type GroundedDurableInstruction,
+  type ReplacedRuleText,
 } from "@lervo/repository-knowledge";
 import { noCapabilityJsonInvocationStrategy } from "@lervo/repository-knowledge-runtime";
 import { createNoCapabilityProviderJsonRunner } from "@lervo/repository-knowledge-compiler";
@@ -27,6 +28,11 @@ const CROSS_CHECK_TIMEOUT_MS = 120_000;
 export async function crossCheckDurableInstruction(input: {
   provider: "codex" | "claude";
   ownerText: string;
+  precedingAgentTurn?: string | null;
+  ownerQuotes?: readonly string[];
+  ownerTextOmitted?: boolean;
+  replaces?: readonly ReplacedRuleText[];
+  laterRules?: readonly ReplacedRuleText[];
   instruction: GroundedDurableInstruction;
   readSelection?: ReadModelSelection;
 }): Promise<DurableInstructionCrossCheckVerdict> {
@@ -41,7 +47,11 @@ export async function crossCheckDurableInstruction(input: {
     await runner.resolve(
       durableInstructionCrossCheckRequest({
         ownerText: input.ownerText,
-        precedingAgentTurn: null,
+        precedingAgentTurn: input.precedingAgentTurn ?? null,
+        ...(input.ownerQuotes === undefined ? {} : { ownerQuotes: input.ownerQuotes }),
+        ownerTextOmitted: input.ownerTextOmitted ?? false,
+        replaces: input.replaces ?? [],
+        ...(input.laterRules === undefined ? {} : { laterRules: input.laterRules }),
         instruction: input.instruction,
       }),
     ),

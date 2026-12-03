@@ -7,6 +7,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
+import { baseBranchRef } from "./checkout-base-branch.js";
+import { revertKnowledgeCleanup } from "./knowledge-store-migration-revert.js";
+
 const execute = promisify(execFile);
 const HISTORY_CONCURRENCY = 8;
 
@@ -57,8 +60,32 @@ export async function remoteDefaultBranch(root: string, remote: string): Promise
   }
 }
 
-/** Fetches the base branch and returns the commit it points at on `remote`. */
+/**
+ * Fetches the base branch and returns the commit Lervo reads it from: the remote's, or the local
+ * branch's when that holds commits the remote's lacks. A fetch that fails is no failure when the
+ * local branch exists, since a repository that is never pushed is read from its own history.
+ */
 export async function fetchBaseRevision(
+  root: string,
+  remote: string,
+  branch: string,
+): Promise<{ revision: string; local: boolean }> {
+  const fetched = await git(root, ["fetch", "--quiet", "--no-tags", remote, branch], "fetch").then(
+    () => null,
+    (error: unknown) => error,
+  );
+  const base = await baseBranchRef(root, branch, remote);
+  if (base === null || (fetched !== null && !base.local)) throw fetched ?? baseMissing();
+  const revision = (
+    await git(root, ["rev-parse", "--verify", `${base.ref}^{commit}`], "base")
+  ).trim();
+  return { revision, local: base.local };
+}
+
+const baseMissing = () => new KnowledgeStoreMigrationGitError("base");
+
+/** Fetches a branch of `remote`, such as a restore branch, and returns its commit there. */
+export async function fetchRemoteRevision(
   root: string,
   remote: string,
   branch: string,
@@ -212,9 +239,16 @@ export interface KnowledgeCleanupChanges {
   write: ReadonlyMap<string, string | { bytes: Uint8Array; mode: string }>;
 }
 
+export interface PushedCleanupBranch {
+  /** The pushed commit, or `null` when the base already held every change; nothing was pushed. */
+  commit: string | null;
+  /** Files changed since the reverted commit where it changed them; each keeps its later text. */
+  keptLaterChanges: string[];
+}
+
 /**
  * Builds the cleanup branch from the base revision in a temporary worktree, commits the changes,
- * and pushes it. The checkout the owner works in is never touched. Returns the pushed commit.
+ * and pushes it. The checkout the owner works in is never touched.
  */
 export async function pushCleanupBranch(input: {
   repositoryRoot: string;
@@ -230,7 +264,7 @@ export async function pushCleanupBranch(input: {
    * was compared with. Without it, the push replaces whatever the branch holds now.
    */
   lease?: string;
-}): Promise<string> {
+}): Promise<PushedCleanupBranch> {
   const directory = await mkdtemp(join(tmpdir(), "lervo-knowledge-cleanup-"));
   const worktree = join(directory, "worktree");
   await git(
@@ -239,22 +273,19 @@ export async function pushCleanupBranch(input: {
     "worktree",
   );
   try {
-    if (input.revert !== undefined) {
-      const parents =
-        (await git(worktree, ["rev-list", "--parents", "-n", "1", input.revert], "revert"))
-          .trim()
-          .split(" ").length - 1;
-      await git(
-        worktree,
-        ["revert", "--no-commit", ...(parents > 1 ? ["-m", "1"] : []), input.revert],
-        "revert",
-      );
-    }
+    const keptLaterChanges =
+      input.revert === undefined
+        ? []
+        : await revertKnowledgeCleanup(
+            (args) => git(worktree, args, "revert"),
+            worktree,
+            input.revert,
+          );
     const removed = [...input.changes.remove];
     for (let index = 0; index < removed.length; index += 512)
       await git(
         worktree,
-        ["rm", "--quiet", "-r", "--", ...removed.slice(index, index + 512)],
+        ["rm", "--quiet", "-r", "--ignore-unmatch", "--", ...removed.slice(index, index + 512)],
         "remove",
       );
     for (const [path, content] of input.changes.write) {
@@ -266,6 +297,9 @@ export async function pushCleanupBranch(input: {
       else await writeFile(join(worktree, path), content.bytes);
       await git(worktree, ["add", "--", path], "stage");
     }
+    // A base someone already returned by hand, such as with GitHub's Revert button.
+    if ((await git(worktree, ["diff", "--cached", "--name-only"], "commit")).trim() === "")
+      return { commit: null, keptLaterChanges };
     // The temporary worktree has no installed dependencies for repository hooks to run with; the
     // pull request's own checks run every one of them on this commit.
     await git(worktree, ["commit", "--quiet", "--no-verify", "-m", input.message], "commit");
@@ -294,7 +328,7 @@ export async function pushCleanupBranch(input: {
       ],
       "push",
     );
-    return commit;
+    return { commit, keptLaterChanges };
   } finally {
     await git(input.repositoryRoot, ["worktree", "remove", "--force", worktree], "worktree").catch(
       () => undefined,

@@ -1,0 +1,7 @@
+{
+  "kind": "decoder.open",
+  "id": 4,
+  "decoderId": "dec_1",
+  "provider": "claude",
+  "stopInput": true
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { finishedSubConversations } from "../src/features/workspaces/model/finished";
+import { endingOf, finishedSubConversations } from "../src/features/workspaces/model/finished";
 import {
   nearestListedAncestor,
   nestedRows,
@@ -101,5 +101,11 @@ describe("sub-conversations in the sidebar (ADR-0666)", () => {
       );
     expect(ids(null)).toEqual(["wsp_shape"]);
     expect(ids("wsp_shape")).toEqual([]);
+  });
+
+  it("tells one ending of its work from the next, so a kept conversation is tried again", () => {
+    const first = endingOf({ workspaceId: "wsp_a", doneAt: "2026-11-29T03:00:00Z" });
+    expect(endingOf({ workspaceId: "wsp_a", doneAt: "2026-11-29T03:00:00Z" })).toBe(first);
+    expect(endingOf({ workspaceId: "wsp_a", doneAt: "2026-11-29T04:00:00Z" })).not.toBe(first);
   });
 });

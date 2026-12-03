@@ -58,4 +58,5 @@ The owner named the core, structure, performance, cloud readiness, localization,
 - The protocol has contract tests in which Rust and TypeScript encode and decode the same fixtures.
 - Provider adapters pass the common contract suite.
 - An end-to-end smoke test starts work from an instruction on each host type.
+- `pnpm --filter @lervo/ade run test:layout` checks in a headless WebKit what only a real layout shows: the working line unfolds when the window widens, its opened list stays open while an activity changes, one list is open at a time, and its row keeps one height. The "ADE layout" job runs it on each pull request that changes the ADE. No check names a width in pixels, because fonts differ between machines.
 - The soak test and the performance harness guard against leaks and regressions.

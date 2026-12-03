@@ -6,11 +6,11 @@
 
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, Decoded, FailureCode, ListChange, StreamDecoder,
+    ConversationMode, Core, Decoded, DeliveredTurn, FailureCode, ListChange, StreamDecoder,
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
-use lervo_session_core::transcript::{Content, Input};
+use lervo_session_core::transcript::{Content, Input, NoticeValue};
 use serde_json::{Map, Value, json};
 
 fn core(program: &str) -> CoreLink {
@@ -42,6 +42,14 @@ fn arguments(instruction: &str) -> Map<String, Value> {
         unreachable!()
     };
     map
+}
+
+/// The bytes and what to show of a delivered turn the core answered for.
+fn encoded(turn: DeliveredTurn) -> (Vec<u8>, Vec<Decoded>) {
+    match turn {
+        DeliveredTurn::Encoded(bytes, shown) => (bytes, shown),
+        other => panic!("expected an encoded turn, got {other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -942,9 +950,11 @@ async fn routes_mentions_only_through_a_process_that_advertised_deliveries() {
             .launch
             .unwrap();
         let mut decoder = core.decoder(&launch);
-        let (input, _) = decoder
-            .send_delivery("[Lervo room] From Ciel (Developer):\nhi", "dlv_1")
-            .await;
+        let (input, _) = encoded(
+            decoder
+                .send_delivery("[Lervo room] From Ciel (Developer):\nhi", "dlv_1")
+                .await,
+        );
         assert!(!input.is_empty(), "{release}: the decoder did not open");
         let opened = collected(&reports, "decoder.open");
         assert_eq!(
@@ -998,9 +1008,11 @@ async fn opens_a_decoder_routed_again_on_the_process_that_replaced_a_crashed_one
         .unwrap_err();
     assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
     let mut decoder = core.decoder(&launch);
-    let (input, _) = decoder
-        .send_delivery("[Lervo room] From Ciel (Developer):\nhi", "dlv_1")
-        .await;
+    let (input, _) = encoded(
+        decoder
+            .send_delivery("[Lervo room] From Ciel (Developer):\nhi", "dlv_1")
+            .await,
+    );
     assert!(!input.is_empty(), "the decoder did not open");
     let opened = collected(&reports, "decoder.open");
     assert_eq!(opened.len(), 1, "{opened:?}");
@@ -1033,7 +1045,10 @@ async fn asks_for_questions_and_answers_them_only_through_a_process_that_adverti
         let answers =
             std::collections::BTreeMap::from([("Which color?".to_owned(), "Blue".to_owned())]);
         if !supported {
-            let refused = decoder.answer("req_1", &answers).await.unwrap_err();
+            let refused = decoder
+                .answer("req_1", &answers, "msg_0123456789abcdef01234567")
+                .await
+                .unwrap_err();
             assert_eq!(refused.code, FailureCode::QuestionNotOpen);
             assert!(decoder.take_replies().is_empty());
             continue;
@@ -1057,7 +1072,10 @@ async fn asks_for_questions_and_answers_them_only_through_a_process_that_adverti
         assert!(decoded.contains(&Decoded::Status(SessionEvent::QuestionAsked)));
         assert_eq!(decoder.take_replies(), b"allow\n");
         assert!(decoder.take_replies().is_empty());
-        let (bytes, shown) = decoder.answer("req_1", &answers).await.unwrap();
+        let (bytes, shown) = decoder
+            .answer("req_1", &answers, "msg_0123456789abcdef01234567")
+            .await
+            .unwrap();
         assert_eq!(bytes, b"Blue\n");
         assert_eq!(shown.len(), 1);
         let _ = std::fs::remove_file(&reports);
@@ -1267,4 +1285,38 @@ async fn asks_for_the_background_work_and_the_activity_only_of_a_process_that_ad
         assert_eq!(exits[0]["backgroundTasks"], expected, "{release}");
         let _ = std::fs::remove_file(&reports);
     }
+}
+
+/// A notice's sentence travels as a parameter, which every session host carries. A property beside
+/// the parameters would fail the whole response, and its notice would be lost.
+#[tokio::test]
+async fn carries_a_notice_sentence_as_a_parameter() {
+    let core = core("fake-resident.sh");
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut decoder = core.decoder(&launch);
+    let notice = |decoded: &[Decoded]| match decoded {
+        [
+            Decoded::Conversation(Input::Item {
+                content: Content::LervoNotice { code, parameters },
+                ..
+            }),
+            ..,
+        ] => (code.clone(), parameters.get("sentence").cloned()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        notice(&decoder.output(b"sentence\n").await),
+        (
+            "room_from_a_newer_core".to_owned(),
+            Some(NoticeValue::Text("3 messages wait for Sena.".to_owned()))
+        )
+    );
+    let lost = decoder.output(b"beside\n").await;
+    assert_eq!(notice(&lost), ("core_link_unavailable".to_owned(), None));
+    assert!(lost.contains(&Decoded::Reset { lost: true }), "{lost:?}");
 }

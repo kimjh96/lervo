@@ -18,7 +18,7 @@
     },
     {
       "path": "apps/cli/src/terminal-hook-launcher.mjs",
-      "contentHash": "sha256:5d0b5a0c2c8418ef7bd58e5f8d4202b60cce1e4125e34d7ade74d39fddeb7f0d",
+      "contentHash": "sha256:11829de82f8499f305eaa6ca6677937999eeadff15756ba3aa9883af2d1892b4",
       "responsibility": "Standalone terminal hook launcher: verify and load the runtime, delegate, or ask the context server",
       "rationale": "Repositories commit this file alone as .lervo/generated/terminal-hooks/runtime-v2.mjs and run it before any runtime exists, so it cannot import sibling modules; its verification, delegation, socket client for each served hook event, launch relay, the offer outcome it leaves the runtime, the cached-base answer it prints when the server cannot take a prompt (ADR-0645), and the claim it decides in process when no server takes it (ADR-0652) share the store checks and must ship as one file.",
       "disposition": "cohesive"
@@ -52,6 +52,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/adapter-claude/src/hosted-stream.ts",
+      "contentHash": "sha256:5bcc17d9f2f18d142d8829e16123df90ad334802766cdcf891059ff49d0d52fe",
+      "responsibility": "Decoding Claude Code's stream-json conversation",
+      "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, and usage live in linked modules. What it adds for receipts is the text of a repeated message, taken once.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/adapter-codex/src/codex-adapter.ts",
       "contentHash": "sha256:74b7fc0888c760ac9067c58a48ca71d633723c7aa0d6c07d2590c2289eb44a23",
       "responsibility": "Codex managed-provider adapter",
@@ -67,9 +74,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:a9787baf5e66eaf68b5bb11767da138d27d12fc5116b6ee6b0f4c8abd562ba7d",
+      "contentHash": "sha256:2c45b4651ad44ebd60d1b17741b08ea6936caa371a86a265d7f22367dc93421e",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -81,7 +88,7 @@
     },
     {
       "path": "packages/event-contract/src/redaction.ts",
-      "contentHash": "sha256:7a17040b67578e5cf288d47537ef8338c61e28041124fa59d1286b855e0957ee",
+      "contentHash": "sha256:349d762197a22455b0a06c4ebe98efb42df8640aeeee8d95897ad95095afc0df",
       "responsibility": "Canonical event payload privacy enforcement",
       "rationale": "The module owns the common event privacy boundary and its declarative allowlist and payload-schema registries. Feature payloads, such as native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, and agent commitment ones, add only declarative entries from their own modules, and coordinate checks a schema cannot state live in payload-coordinates.ts, keyed by event type. Provider output interpretation, persistence, and scheduling stay elsewhere.",
       "disposition": "cohesive"
@@ -130,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:9fe5495465780c1b6e09db9ef06108c5790d8582c841011c9074b1aa67ab5b24",
+      "contentHash": "sha256:249e827f933d121a39d48910d9b089977bb50ee6818e0aef45bf993da9a0e185",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"
@@ -144,7 +151,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:865cc5f6a8b64843bcde57869e5b6144b60290752db1734537d8c29d60a0373f",
+      "contentHash": "sha256:45a8d7eb1a6cc54744e0d76432266d8f3c6460af5daca1d16dd5d9100ed598b4",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
       "disposition": "cohesive"
@@ -235,7 +242,7 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:6ace8777c996234b0e5786e299f6b8b0582b1a4b0bbca059bb24f66d28f839a9",
+      "contentHash": "sha256:eacb69f90ed375db52e65ec5d2538240d32a7428f36959ca7eef6242807e7044",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
@@ -256,9 +263,9 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:134fa314b110c23aa601c3b47e2319d6fb376fbbabf568f60adfec00eb9c987c",
+      "contentHash": "sha256:8d50b8e1d8c6a385baf8465a4d609bf2f89b42c1fbd5cb26a07d8a4ffad98509",
       "responsibility": "Declarative schema registration catalog",
-      "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, and agent commitment ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
+      "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, agent commitment, and work record ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
     },
     {
@@ -277,7 +284,7 @@
     },
     {
       "path": "scripts/distribution/lib/runtime-service-management.mjs",
-      "contentHash": "sha256:20a6fd970be422e5e36ded27d8d84e415c2c2915a2266ea6d54cefc9fd985ea0",
+      "contentHash": "sha256:51908c6086952741698a9fe9fb441268106ff0d1ec03b983ee5b0d22c7e91bdd",
       "responsibility": "Runtime service lifecycle manager",
       "rationale": "One coordinator owns exact predecessor validation, stable manager observations within the graceful stop bound, and transactional replacement for every runtime service, including Node config transitions (ADR-0672 move rollback, and the ADR-0681 restart of an unchanged predecessor after a refusal before replacement). Transition selection, recovery, and rewrite policy stay in adapters. Argument validation extraction remains the bounded roadmap follow-up.",
       "disposition": "cohesive"

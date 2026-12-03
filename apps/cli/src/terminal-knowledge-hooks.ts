@@ -30,6 +30,8 @@ import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import { memorySessionLookup } from "./memory-session-agent.js";
+import type { SessionAgent } from "./session-agent.js";
+import { workChangeBeforeTool } from "./terminal-work-change.js";
 
 /**
  * Each provider's knowledge reading. The hook runtime imports only these light entries, never the
@@ -62,6 +64,8 @@ export function knowledgeReading(provider: string): KnowledgeDeliveryReading | n
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
+/** How long telling an agent that its work changed may add to a tool call. */
+const WORK_CHANGE_BUDGET_MS = 500;
 /**
  * Answers the pre-tool hook for one tool call: the rules its scope selects as context, a deny
  * whose reason carries them, or nothing. A call that reads, writes, and acts on nothing Lervo
@@ -75,9 +79,17 @@ export async function answerKnowledgeHook(
   environment: NodeJS.ProcessEnv = process.env,
   budgetMs: number = KNOWLEDGE_HOOK_BUDGET_MS,
 ): Promise<void> {
-  const answer = await knowledgeHookAnswer(input, provider, io.cwd, environment, now, budgetMs);
+  const { answer, shown } = await knowledgeHookAnswer(
+    input,
+    provider,
+    io.cwd,
+    environment,
+    now,
+    budgetMs,
+  );
   if (io.answer === undefined) io.stdout(answer);
   else io.answer(answer);
+  await shown();
 }
 
 async function knowledgeHookAnswer(
@@ -87,9 +99,10 @@ async function knowledgeHookAnswer(
   environment: NodeJS.ProcessEnv,
   now: Date,
   budgetMs: number,
-): Promise<string> {
+): Promise<{ answer: string; shown(): Promise<void> }> {
+  const only = (text: string) => ({ answer: text, shown: async () => undefined });
   const reading = knowledgeReading(provider);
-  if (reading === null) return "{}\n";
+  if (reading === null) return only("{}\n");
   const workingDirectory = input.workingDirectory ?? cwd;
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
   let calls: TerminalKnowledgeCall[] = [];
@@ -101,6 +114,7 @@ async function knowledgeHookAnswer(
     classified = false;
   }
   let answering = true;
+  let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
   const answer = await withinTerminalDeadline(performance.now() + budgetMs, async () => {
     const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
     // ADR-0693: the session's agent from its launch record; a served hook's environment is the
@@ -114,6 +128,7 @@ async function knowledgeHookAnswer(
       occurredAt: now.toISOString(),
       environment,
     });
+    session = { evidenceRoot, agent: lookup.status === "agent" ? lookup.agent : null };
     return deliverTerminalKnowledge({
       evidenceRoot,
       executionRoot,
@@ -141,7 +156,7 @@ async function knowledgeHookAnswer(
   answering = false;
   // The call runs unchecked: each consequential action in it is recorded as `failed_open`.
   if (answer === null) await recordUncheckedActions(workingDirectory, calls, now);
-  if (answer?.decision === "deny") return reading.denyAnswer(answer.text);
+  if (answer?.decision === "deny") return only(reading.denyAnswer(answer.text));
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.
   const proposals = await proposalContextBeforeTool({
@@ -151,10 +166,30 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const context = [answer?.decision === "context" ? answer.text : null, proposals].filter(
-    (text): text is string => text !== null && text !== "",
-  );
-  return context.length === 0 ? "{}\n" : reading.contextAnswer(context.join("\n\n"));
+  const work = await workChangeWithin(session, provider, input.providerSessionId);
+  const context = [
+    answer?.decision === "context" ? answer.text : null,
+    proposals.text,
+    work,
+  ].filter((text): text is string => text !== null && text !== "");
+  return context.length === 0
+    ? only("{}\n")
+    : {
+        answer: reading.contextAnswer(context.join("\n\n")),
+        shown: () => proposals.shown(),
+      };
+}
+
+/** ADR-0700: the line that tells the session's agent its work changed, within its own budget. */
+function workChangeWithin(
+  session: { evidenceRoot: string; agent: SessionAgent | null } | null,
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+): Promise<string | null> {
+  if (session === null) return Promise.resolve(null);
+  return withinTerminalDeadline(performance.now() + WORK_CHANGE_BUDGET_MS, () =>
+    workChangeBeforeTool({ ...session!, provider, providerSessionId }),
+  ).catch(() => null);
 }
 
 /**

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { chmod, lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
 
 import {
   createRuntimeServiceDefinition,
@@ -22,6 +22,7 @@ import {
 import { findMigratedConfigPredecessors } from "./node-executable-path-rewrites.mjs";
 import {
   launchdJobProcessId,
+  launchdJobDefinitionPath,
   launchdJobRunning,
   systemdMainProcessId,
   systemdMainProcessIdArguments,
@@ -307,6 +308,8 @@ async function serviceStatus(input, context) {
     enabled: null,
     loaded: printed?.exitCode === 0,
     active: printed?.exitCode === 0 && launchdJobRunning(printed.stdout),
+    // Where the loaded job's definition is; null when none is loaded or launchd names none.
+    loadedFrom: printed?.exitCode === 0 ? launchdJobDefinitionPath(printed.stdout) : null,
   };
 }
 
@@ -328,6 +331,35 @@ async function serviceProcessId(input, context) {
 }
 
 /** The status action: the manager's view plus the running process id, null when none runs. */
+/**
+ * A launchd label is one per user domain, whatever the home: a copy of Lervo under another home
+ * would stop, replace, or disable the service the real home runs. Nothing is changed then.
+ */
+async function refuseServiceLoadedElsewhere(input, context) {
+  if (input.manager !== "launchd") return;
+  const { loadedFrom } = await serviceStatus(input, context);
+  if (loadedFrom === undefined || loadedFrom === null) return;
+  if ((await truePath(loadedFrom)) === (await truePath(context.target))) return;
+  fail(
+    "service_owned_elsewhere",
+    `The service manager runs this service from another definition (${loadedFrom}); it is left alone.`,
+  );
+}
+
+/**
+ * A path with its links resolved, so a home reached through a link names the same file. What is
+ * not there yet is named through the nearest directory that is.
+ */
+async function truePath(path) {
+  const absolute = resolve(path);
+  const parent = dirname(absolute);
+  try {
+    return await realpath(absolute);
+  } catch {
+    return parent === absolute ? absolute : resolve(await truePath(parent), basename(absolute));
+  }
+}
+
 async function observedServiceStatus(input, context) {
   const status = await serviceStatus(input, context);
   return { ...status, processId: status.active ? await serviceProcessId(input, context) : null };
@@ -448,6 +480,7 @@ async function currentTarget(target) {
 }
 
 async function install(input, expected, context) {
+  await refuseServiceLoadedElsewhere(input, context);
   const current = await currentTarget(context.target);
   if (current !== null && !current.equals(expected)) {
     fail("service_state_conflict", "The existing service definition cannot be overwritten.");
@@ -552,10 +585,19 @@ async function compensateInstall(input, expected, context) {
   if (input.manager === "systemd") {
     return (await command(context.runCommand, "systemctl", ["--user", "daemon-reload"])) === 0;
   }
-  return true;
+  // The disable held the job down while it was booted out. The label was enabled before this
+  // install, as the install enabled it, so it is enabled again: a disabled label stays disabled
+  // across logins and refuses every later bootstrap of it.
+  return (
+    (await command(context.runCommand, "launchctl", [
+      "enable",
+      `${context.identity.domain}/${context.identity.label}`,
+    ])) === 0
+  );
 }
 
 async function remove(input, expected, context) {
+  await refuseServiceLoadedElsewhere(input, context);
   const current = await currentTarget(context.target);
   if (current === null) {
     const status = await serviceStatus(input, context);
@@ -688,6 +730,7 @@ async function restartUnchangedPredecessor(input, context, wasOperational) {
 }
 
 async function upgrade(input, expected, previous, context) {
+  await refuseServiceLoadedElsewhere(input, context);
   const current = await currentTarget(context.target);
   // A configuration-only transition or an ADR-0573 restart replaces the same definition.
   if (

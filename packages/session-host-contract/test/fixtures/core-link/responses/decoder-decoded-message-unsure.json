@@ -1,0 +1,18 @@
+{
+  "kind": "decoder.decoded",
+  "id": 5,
+  "events": [
+    {
+      "kind": "item",
+      "content": {
+        "kind": "lervo_notice",
+        "code": "work_message_unsure",
+        "parameters": {
+          "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…",
+          "message": "msg_aaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "createdAtMs": 1
+    }
+  ]
+}

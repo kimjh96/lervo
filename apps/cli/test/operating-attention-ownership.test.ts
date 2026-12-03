@@ -1,5 +1,6 @@
 import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 import { describe, expect, it } from "vitest";
+import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { attributeOperatingAttention } from "../src/operating-attention-ownership.js";
 import { healthNow } from "./repository-health-fixture.js";
 
@@ -164,6 +165,16 @@ describe("attention authority at consequential effects", () => {
       count: 2,
       since: healthNow.toISOString(),
     },
+    knowledge_links_proposed: {
+      ...base,
+      kind: "knowledge_links_proposed",
+      state: "action_required",
+      itemId: "knowledge_links_proposed",
+      reasonCode: "knowledge_links_proposed",
+      planId: "kmp_0123456789abcdef01234567",
+      documents: ["docs/rules.md"],
+      since: healthNow.toISOString(),
+    },
     knowledge_proposal_unchecked: {
       ...base,
       kind: "knowledge_proposal_unchecked",
@@ -182,58 +193,14 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
-    room_routing_unreadable: {
+    work_records_unmoved: {
       ...base,
-      kind: "room_routing_unreadable",
-      state: "action_required",
-      itemId: "room_routing_unreadable",
-      path: "/home/owner/.config/lervo/room-routing.json.unreadable",
-      ageSeconds: 3600,
-      since: healthNow.toISOString(),
-    },
-    room_exchange_held: {
-      ...base,
-      kind: "room_exchange_held",
+      kind: "work_records_unmoved",
       state: "lervo_debt",
-      itemId: "room_exchange_held_wsp_1",
-      workspaceId: "wsp_1",
-      waiting: 3,
+      itemId: "work_records_unmoved_work_move_failed",
+      code: "work_move_failed",
+      waiting: 2,
       since: healthNow.toISOString(),
-      stopped: null,
-      deciders: [],
-      noProductOwner: false,
-      resumedFromInside: [],
-    },
-    commitment_gate_unchecked: {
-      ...base,
-      kind: "commitment_gate_unchecked",
-      state: "action_required",
-      itemId: "commitment_gate_unchecked_launch_records_unreadable",
-      reason: "launch_records_unreadable",
-      since: healthNow.toISOString(),
-      ageSeconds: 600,
-      count: 2,
-    },
-    commitment_wake_unrecorded: {
-      ...base,
-      kind: "commitment_wake_unrecorded",
-      state: "action_required",
-      itemId: "commitment_wake_unrecorded_record_unwritable",
-      reason: "record_unwritable",
-      commitmentIds: [`memory_${"a".repeat(24)}`],
-      since: healthNow.toISOString(),
-      lastAt: healthNow.toISOString(),
-    },
-    commitment_delivery_failed: {
-      ...base,
-      kind: "commitment_delivery_failed",
-      state: "action_required",
-      itemId: "commitment_delivery_failed_captured_wake",
-      reason: "delivery_failed",
-      source: "captured_wake",
-      commitmentIds: [`memory_${"a".repeat(24)}`],
-      since: healthNow.toISOString(),
-      lastAt: healthNow.toISOString(),
     },
     agent_memory_unattributed: {
       ...base,
@@ -266,6 +233,44 @@ describe("attention authority at consequential effects", () => {
       hook: "pre-commit",
       path: "/home/owner/lervo/app/.git/hooks/pre-commit",
       reason: "user_owned_hook",
+    },
+    terminal_texts_unread: {
+      ...base,
+      kind: "terminal_texts_unread",
+      state: "informational",
+      itemId: "terminal_texts_unread",
+      count: 3,
+      since: healthNow.toISOString(),
+    },
+    owner_words_dropped: {
+      ...base,
+      kind: "owner_words_dropped",
+      state: "informational",
+      itemId: "owner_words_dropped",
+      count: 3,
+      since: healthNow.toISOString(),
+    },
+    work_for_owner: {
+      ...base,
+      kind: "work_for_owner",
+      state: "action_required",
+      itemId: "work_for_owner_pli_0123456789abcdef01234567",
+      workItemId: "pli_0123456789abcdef01234567",
+      title: "Fix the stop",
+      reason: "question",
+      code: null,
+      agentId: "agt_juno",
+      workspaceId: "wsp_room",
+      since: healthNow.toISOString(),
+    },
+    work_records_unavailable: {
+      ...base,
+      kind: "work_records_unavailable",
+      state: "lervo_debt",
+      itemId: "work_records_unavailable_0123456789abcdef",
+      path: "/home/owner/lervo/app",
+      reason: "inactive",
+      code: "work_inactive",
     },
     cli_resident_stale: {
       ...base,
@@ -318,7 +323,6 @@ describe("attention authority at consequential effects", () => {
       state: "informational",
       itemId: "cleaned",
       count: 2,
-      bytesFreed: 2048,
       titles: ["Fix the footer", "Rename the role"],
       since: healthNow.toISOString(),
       lastRemovedAt: healthNow.toISOString(),
@@ -331,21 +335,49 @@ describe("attention authority at consequential effects", () => {
       workspaceId: "wsp_kept",
       path: "/work/kept",
       title: "Keep the env",
+      closed: true,
       reason: "ignored_files",
-      bytes: 1024,
       since: healthNow.toISOString(),
     },
     conversation_cleanup_degraded: {
       ...base,
       kind: "conversation_cleanup_degraded",
-      state: "lervo_debt",
+      state: "action_required",
       itemId: "degraded",
-      cause: "sweep_failed",
-      detail: null,
+      cause: "report_unreadable",
       since: healthNow.toISOString(),
       lastSeenAt: healthNow.toISOString(),
     },
   } satisfies Record<OperatingAttentionItemV1["kind"], OperatingAttentionItemV1>;
+
+  it.each(Object.values(items))("describes a $kind item in the report", (item) => {
+    const report = formatOperatingAttention({
+      schemaVersion: 1,
+      kind: "operating_attention.report",
+      projectId: "prj_test",
+      workstream: null,
+      observedAt: healthNow.toISOString(),
+      reportDigest: `sha256:${"d".repeat(64)}`,
+      status: "current",
+      coverage: {
+        workstream: "missing",
+        canonicalization: "complete",
+        knowledgeLifecycle: "complete",
+      },
+      summary: {
+        totalCount: 1,
+        truncatedCount: 0,
+        blockingCount: 0,
+        userActionCount: 0,
+        staleCount: 0,
+      },
+      items: [item],
+      limitations: [],
+    });
+    const line = report.split("\n").find((each) => each.startsWith(`  ${item.kind} `));
+    expect(line).toMatch(/ · owner [^·]+ · \S/u);
+    expect(line).not.toContain("undefined");
+  });
 
   it.each([
     ["workstream_approval", "working agent", false],
@@ -363,16 +395,8 @@ describe("attention authority at consequential effects", () => {
     ["held_effect", "capability installer", false],
     // Lervo never deletes a lock in the owner's repository, so removing it is the owner's step.
     ["git_index_lock_stale", "owner", true],
-    // The file set aside is the only record of what the room lost, so only the owner removes it.
-    ["room_routing_unreadable", "owner", true],
-    // Held messages go out as the window slides; none waits on the owner.
-    ["room_exchange_held", "room router", false],
-    // The hosted launch records are the owner's host file; Lervo never rewrites them.
-    ["commitment_gate_unchecked", "owner", true],
-    // The event store and Lervo state are the owner's; the resident tries the wake again.
-    ["commitment_wake_unrecorded", "owner", true],
-    // No session of the agent took its wake; only the owner can open one.
-    ["commitment_delivery_failed", "owner", true],
+    // Each start of the core moves what has not moved yet.
+    ["work_records_unmoved", "room resident", false],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.
@@ -385,9 +409,14 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_publication", "knowledge publisher", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],
     // ADR-0695: the sweep reports after the fact; a kept conversation is a notice, not a request.
-    ["conversations_cleaned", "conversation sweep", false],
-    ["conversations_unrecoverable", "conversation sweep", false],
-    ["conversation_cleanup_degraded", "conversation sweep", false],
+    ["conversations_cleaned", "conversation cleanup", false],
+    ["conversations_unrecoverable", "conversation cleanup", false],
+    ["conversation_cleanup_degraded", "owner", true],
+    ["terminal_texts_unread", "knowledge resident", false],
+    ["owner_words_dropped", "knowledge resident", false],
+    ["work_for_owner", "owner", true],
+    // Lervo upgrades a repository itself.
+    ["work_records_unavailable", "room resident", false],
   ] as const)("classifies %s through structured effects", (kind, actor, requiresUserAction) => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,

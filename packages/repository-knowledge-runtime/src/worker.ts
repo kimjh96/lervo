@@ -51,6 +51,7 @@ const MATERIALIZATION_BUSY = Symbol("materialization_busy");
 const YIELDED_TO_UPGRADE = Symbol("yielded_to_upgrade");
 import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
+import { withLintFailureStatus } from "./stage-lint-failure.js";
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
 
 async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise<boolean> {
@@ -376,9 +377,9 @@ export async function runAutonomousKnowledgeWorker(input: {
   await recordMaintenanceObservation({
     root,
     projectId: input.storage.manifest.projectId,
-    status: await withVerificationFailureStatus(input.storage, convergence).catch(
-      () => convergence,
-    ),
+    status: await withVerificationFailureStatus(input.storage, convergence)
+      .then((status) => withLintFailureStatus(input.storage, status))
+      .catch(() => convergence),
     owner,
     source: "worker",
   });

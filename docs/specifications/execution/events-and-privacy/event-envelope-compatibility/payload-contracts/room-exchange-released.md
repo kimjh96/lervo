@@ -1,6 +1,8 @@
 # `room.exchange.released`
 
-In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), held deliveries go out as one batch for each recipient once the exchange's window slides or a stopped loop resumes ([the exchange's bounds](../../../product-surfaces/ade-rooms/exchange-bounds.md), [ADR-0697](../../../../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md)). Schema 21 adds this event, which records one batch, or a resume. Schemas 1 through 20 reject the type.
+Nothing writes this event since [ADR-0700](../../../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md); what a store holds stays readable.
+
+In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), held deliveries go out as one batch for each recipient once the exchange's window slides or a stopped loop resumes (the exchange's bounds, [ADR-0697](../../../../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md)). Schema 21 adds this event, which records one batch, or a resume. Schemas 1 through 20 reject the type.
 
 ## Fields
 

@@ -145,7 +145,10 @@ export function lineForms(rows: readonly LineAgent[]): LineForm[] {
  * background part shrinks first, from its kinds to its names to a count, and never goes (Mira's
  * stage 0); then the agents' forms follow, with the background as a count. The view shows the
  * first stage that fits the line's width. An agent the shown team does not name stays off the
- * line; when none is named, the lead's state reads alone, and nothing shows without a lead.
+ * line; when none is named, the lead's state reads alone, and nothing shows without a lead. A
+ * named lead at work alone reads its state alone too, unless work in the background shows beside
+ * it: then several agents work, so the lead is named, as "Yuna · Thinking · Haru · In background"
+ * (Yuna, 2026-12-03).
  */
 export function lineShapeOf(agents: readonly LineAgent[], background = false): LineShape | null {
   const rows = orderedAgents(agents);
@@ -162,7 +165,8 @@ export function lineShapeOf(agents: readonly LineAgent[], background = false): L
       ? lead === undefined
         ? []
         : [alone(lead)]
-      : rows.length === 1 && rows[0]?.lead === true
+      : // Work in the background counts as other agents at work, so the lead is named beside it.
+        rows.length === 1 && rows[0]?.lead === true && !background
         ? [alone(rows[0])]
         : lineForms(rows);
   // Work in the background shows alone too, while no agent is on the line.
@@ -178,6 +182,13 @@ export function lineShapeOf(agents: readonly LineAgent[], background = false): L
       ]
     : forms.map((each) => ({ form: each, background: null }));
   return { stages };
+}
+
+/** Whether an agent on the line works, which its blue dot says; waiting on the owner is no work. */
+export function lineWorks(agents: readonly LineAgent[]): boolean {
+  const rows = orderedAgents(agents);
+  const shown = rows.length > 0 ? rows : agents.filter((agent) => agent.lead);
+  return shown.some((agent) => !agent.needsYou);
 }
 
 /**

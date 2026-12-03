@@ -4,6 +4,7 @@
 pub mod budget;
 pub mod cache;
 pub mod content;
+pub mod deliveries;
 pub mod paging;
 pub mod ports;
 pub mod retention;

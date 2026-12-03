@@ -9,9 +9,7 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 
 /** The pending starts kept at once; the oldest is dropped past it. */
-export const PENDING_START_LIMIT = 16;
-/** How long a start waits for its agent's turn to end before it is dropped. */
-export const PENDING_START_MS = 60 * 60 * 1000;
+export const PENDING_START_LIMIT = 256;
 /**
  * How many conversations one agent may start in an hour: a backstop against a runaway loop, never
  * a gate on handing work out (ADR-0657).
@@ -23,11 +21,6 @@ export interface PendingStart {
   readonly workspaceId: string;
   /** The agent the first turn goes to: the conversation's lead. */
   readonly agentId: string;
-  /**
-   * The agent that started it, whose turn's end delivers it; absent for a start from before
-   * ADR-0657, which its lead made.
-   */
-  readonly startedBy?: string;
   readonly title: string;
   readonly text: string;
   readonly preparedAt: string;
@@ -45,41 +38,21 @@ function isStart(value: unknown): value is PendingStart {
     typeof start.agentId === "string" &&
     typeof start.title === "string" &&
     typeof start.text === "string" &&
-    typeof start.preparedAt === "string" &&
-    (start.startedBy === undefined || typeof start.startedBy === "string")
+    typeof start.preparedAt === "string"
   );
 }
 
-/** The kept starts younger than an hour at `now`. */
-async function readStarts(path: string, now: Date): Promise<PendingStart[]> {
+async function readStarts(path: string): Promise<PendingStart[]> {
   const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
   if (file.status !== "read") return [];
   const starts = (file.value as { starts?: unknown }).starts;
-  return (Array.isArray(starts) ? starts.filter(isStart) : []).filter(
-    (start) => now.getTime() - Date.parse(start.preparedAt) < PENDING_START_MS,
-  );
+  return Array.isArray(starts) ? starts.filter(isStart) : [];
 }
 
 /** Adds `start`, keeping the newest {@link PENDING_START_LIMIT}. */
-export async function recordPendingStart(
-  path: string,
-  start: PendingStart,
-  now = new Date(),
-): Promise<void> {
-  const starts = [...(await readStarts(path, now)), start].slice(-PENDING_START_LIMIT);
+export async function recordPendingStart(path: string, start: PendingStart): Promise<void> {
+  const starts = [...(await readStarts(path)), start].slice(-PENDING_START_LIMIT);
   await writePrivateJsonFile(path, { schemaVersion: 1, starts });
-}
-
-/** The agent that made `start`: its starter, or its lead for a start from before ADR-0657. */
-export const starterOf = (start: PendingStart): string => start.startedBy ?? start.agentId;
-
-/** The starts `agentId` made that still wait, oldest first, for its turn's end to deliver. */
-export async function pendingStartsOf(
-  path: string,
-  agentId: string,
-  now = new Date(),
-): Promise<PendingStart[]> {
-  return (await readStarts(path, now)).filter((start) => starterOf(start) === agentId);
 }
 
 /** The waiting start of `agentId` in `workspaceId`, or null when there is none. */
@@ -87,10 +60,9 @@ export async function pendingStart(
   path: string,
   workspaceId: string,
   agentId: string,
-  now = new Date(),
 ): Promise<PendingStart | null> {
   return (
-    (await readStarts(path, now)).find(
+    (await readStarts(path)).find(
       (start) => start.workspaceId === workspaceId && start.agentId === agentId,
     ) ?? null
   );
@@ -101,9 +73,8 @@ export async function dropPendingStart(
   path: string,
   workspaceId: string,
   agentId: string,
-  now = new Date(),
 ): Promise<void> {
-  const starts = await readStarts(path, now);
+  const starts = await readStarts(path);
   const kept = starts.filter(
     (start) => start.workspaceId !== workspaceId || start.agentId !== agentId,
   );

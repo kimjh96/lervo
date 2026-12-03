@@ -26,7 +26,7 @@ export const roomMentionFailureCodes = [
 
 /**
  * Schema 21 adds `held_text_unreadable`: a held message whose text no transcript gave back after a
- * restart (turns-that-waited.md, section 2). Schemas 15 through 20 keep the four codes they shipped.
+ * restart. Schemas 15 through 20 keep the four codes they shipped.
  */
 export const roomMentionFailedBeforeV21 = {
   if: {

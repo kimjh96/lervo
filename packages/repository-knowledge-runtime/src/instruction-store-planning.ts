@@ -6,9 +6,14 @@
 // that names it supersedes it; a superseded or retired rule is already out of force.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  inspectDurableInstructionCatalog,
   knowledgeRuleProfileItemId,
   parseKnowledgeRuleProfile,
+  scanConfiguredRepositoryKnowledge,
+  type DurableInstructionCatalogInspection,
   type KnowledgeStoreLedger,
+  type RepositoryKnowledgePolicy,
+  type RepositoryKnowledgeScan,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
@@ -27,6 +32,8 @@ export interface StoreInstructionPlanning {
    * profile cannot be read, which delivery does not deliver either.
    */
   inactiveRuleIds: ReadonlySet<string>;
+  /** The rules in force, active or dormant, by their former paths: what capture compares with. */
+  rules: ReadonlyArray<{ path: string; content: string }>;
 }
 
 /** The rule's state, or `unreadable` for a stored profile that cannot be read. */
@@ -87,7 +94,28 @@ export async function storeInstructionPlanning(
     readTarget: async (path) =>
       active.has(generatedRuleIdOf(path) ?? "") ? (read(path) ?? null) : null,
     inactiveRuleIds: inactive,
+    rules: [...replaceable].map(([ruleId, content]) => ({
+      path: `docs/instructions/generated/${ruleId}.md`,
+      content,
+    })),
   };
+}
+
+/**
+ * The canonical-instruction catalog capture and grounding see: the repository's instruction files,
+ * and, once the store holds the owner rules, the store's rules in force instead of the rule folder.
+ * Without them capture cannot tell that a statement replaces a stored rule, and only adds.
+ */
+export async function inspectStoreAwareInstructionCatalog(
+  repositoryRoot: string,
+  prepared?: { policy: RepositoryKnowledgePolicy; scan: RepositoryKnowledgeScan },
+): Promise<DurableInstructionCatalogInspection> {
+  const scanned = prepared ?? (await scanConfiguredRepositoryKnowledge(repositoryRoot));
+  const store = await readStoreInstructionPlanning(repositoryRoot);
+  return inspectDurableInstructionCatalog({
+    ...scanned,
+    ...(store === null ? {} : { ownerRules: store.rules }),
+  });
 }
 
 /** The same snapshot for a checkout, opening and closing its store. */

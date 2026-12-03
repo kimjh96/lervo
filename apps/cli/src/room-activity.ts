@@ -52,17 +52,6 @@ export class SessionActivity {
     if (seen !== undefined) seen.running = false;
   }
 
-  /** Whether a turn of the session runs, as far as this process decoded it. */
-  runs(sessionId: string): boolean {
-    return this.seen.get(sessionId)?.running === true;
-  }
-
-  /** How long the session has written nothing, or null when this process never saw it. */
-  silentMs(sessionId: string): number | null {
-    const seen = this.seen.get(sessionId);
-    return seen === undefined ? null : this.now() - seen.atMs;
-  }
-
   /** The session of `candidates` whose turn runs now, the one that wrote last among several. */
   running(candidates: readonly string[]): string | null {
     const working = this.working(candidates);

@@ -1,0 +1,770 @@
+import { execFile, spawn } from "node:child_process";
+import { rm, writeFile } from "node:fs/promises";
+import { basename, resolve } from "node:path";
+import { promisify } from "node:util";
+
+import {
+  openKnowledgeStoreStorage,
+  openProjectStorage,
+  type ProjectStorage,
+} from "@lervo/project-storage";
+import {
+  ownerStopped,
+  ownerWrote,
+  retireParty,
+  sha256,
+  type WorkAgent,
+  type WorkRecord,
+} from "@lervo/repository-knowledge";
+import {
+  capturePlanItem,
+  moveWork,
+  readAgentMemory,
+  readWorkLedger,
+  recordWorkCalled,
+} from "@lervo/repository-knowledge-runtime";
+import { describe, expect, it } from "vitest";
+
+import { runAgentCommand } from "../src/agent-command.js";
+import { runPlanCommand } from "../src/plan-command.js";
+import { callerOfWork } from "../src/work-caller.js";
+import { runWorkCommand } from "../src/work-command.js";
+import {
+  caller,
+  CONVERSATION,
+  io,
+  repository,
+  sessionOf,
+  useSessionFixture,
+} from "./agent-session-fixture.js";
+
+useSessionFixture();
+
+const execute = promisify(execFile);
+const party = (agentId: string): WorkAgent => ({
+  kind: "agent",
+  agentId,
+  workspaceId: CONVERSATION,
+});
+const digest = (agentId: string) => sha256(`claude\0${sessionOf(agentId)}`);
+/** The record of the owner's message, which the owner's turn is for. */
+const ROOT = `pli_${"1".repeat(24)}`;
+
+interface Answer {
+  code: number;
+  record?: WorkRecord;
+  changed?: boolean;
+  error?: { code: string; message: string; involves?: string[] };
+  text: string;
+}
+
+async function setup() {
+  const { root, juno, orin, commit } = await repository(22);
+  const store = async <T>(read: (storage: ProjectStorage) => T): Promise<T> => {
+    const storage = await openProjectStorage(root);
+    try {
+      return read(storage);
+    } finally {
+      await storage.close();
+    }
+  };
+  const run = async (agentId: string, ...args: string[]): Promise<Answer> => {
+    const session = io(root);
+    const code = await runWorkCommand([...args, "--json"], session.value, caller(agentId));
+    const text = session.stdout.join("") + session.stderr.join("");
+    const output = session.stdout.join("");
+    return { code, text, ...(output === "" ? {} : (JSON.parse(output) as object)) };
+  };
+  const git = async (...args: string[]) =>
+    (
+      await execute("git", [
+        "-C",
+        root,
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@lervo.invalid",
+        ...args,
+      ])
+    ).stdout.trim();
+  return {
+    root,
+    juno,
+    orin,
+    commit,
+    store,
+    run,
+    git,
+    /** The owner writes to the agent, which starts its turn for that record. */
+    owner: (agentId: string) =>
+      store((storage) =>
+        moveWork(
+          storage,
+          (ledger) =>
+            ownerWrote(ledger, {
+              agent: party(agentId),
+              itemId: `pli_${"1".repeat(24)}`,
+              title: "The owner's message",
+              startsTurn: true,
+              now: new Date().toISOString(),
+            }),
+          { now: new Date().toISOString(), providerSessionDigest: digest(agentId) },
+        ),
+      ),
+    /** The agent's turn for a record begins. */
+    turn: (agentId: string, record: WorkRecord) =>
+      store((storage) =>
+        recordWorkCalled(storage, record, {
+          now: new Date().toISOString(),
+          providerSessionDigest: digest(agentId),
+        }),
+      ),
+    committed: async (text: string) => {
+      await writeFile(resolve(root, "work.txt"), text);
+      await git("add", ".");
+      await git("commit", "-q", "-m", text);
+      return git("rev-parse", "HEAD");
+    },
+  };
+}
+
+type Setup = Awaited<ReturnType<typeof setup>>;
+
+/** Work of Juno's, which the owner asked for, given to Orin; Orin's turn for it runs. */
+async function given(at: Setup, ...extra: string[]): Promise<WorkRecord> {
+  await at.owner(at.juno);
+  const assigned = await at.run(
+    at.juno,
+    "assign",
+    "--to",
+    at.orin,
+    "--title",
+    "Write the parser",
+    "--done-when",
+    "Its tests pass",
+    "--parent",
+    ROOT,
+    ...extra,
+  );
+  expect(assigned.code, assigned.text).toBe(0);
+  await at.turn(at.orin, assigned.record!);
+  return assigned.record!;
+}
+
+interface Own {
+  git(...args: string[]): Promise<string>;
+  /** A commit in the worker's own worktree. */
+  commit(text: string): Promise<string>;
+  /** A commit someone else made, in the main checkout. */
+  others(text: string): Promise<string>;
+}
+
+/** A setup whose agents have a worktree to commit in, removed at the end. */
+async function inWorktree(use: (at: Setup, own: Own) => Promise<void>): Promise<void> {
+  const at = await setup();
+  const worktree = resolve(at.root, "..", `${basename(at.root)}-own`);
+  await at.git("worktree", "add", "-q", "-b", "lervo/session-fixture", worktree);
+  const git = async (...args: string[]) => {
+    const who = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+    return (await execute("git", ["-C", worktree, ...who, ...args])).stdout.trim();
+  };
+  try {
+    await use(at, {
+      git,
+      others: at.committed,
+      commit: async (text) => {
+        await writeFile(resolve(worktree, "own.txt"), text);
+        await git("add", ".");
+        await git("commit", "-q", "-m", text);
+        return git("rev-parse", "HEAD");
+      },
+    });
+  } finally {
+    await rm(worktree, { recursive: true, force: true });
+  }
+}
+
+/** Orin gives a commit, and Juno sends it back; whose move it is then. */
+function giver(at: Setup, record: WorkRecord) {
+  return async (commit: string) => {
+    const done = await at.run(at.orin, "done", record.itemId, "--commit", commit);
+    expect(done.code, done.text).toBe(0);
+    return (await at.run(at.juno, "return", record.itemId)).record!.with;
+  };
+}
+
+/** What a worker may give again that holds nothing new. */
+const NOTHING_NEW: readonly [string, (own: Own) => Promise<string>][] = [
+  ["an earlier commit", async ({ git }: Own) => git("rev-parse", "HEAD~1")],
+  [
+    "an empty commit",
+    async ({ git }: Own) => {
+      await git("commit", "-q", "--allow-empty", "-m", "empty");
+      return git("rev-parse", "HEAD");
+    },
+  ],
+  [
+    "the same files in a reworded commit",
+    async ({ git }: Own) => {
+      await git("commit", "-q", "--amend", "-m", "reworded");
+      return git("rev-parse", "HEAD");
+    },
+  ],
+  [
+    "a change taken back and made again",
+    async ({ git, commit }: Own) => {
+      await git("revert", "--no-edit", "HEAD");
+      return commit("second");
+    },
+  ],
+  ["another's commit", async ({ others }: Own) => others("theirs")],
+  ["another's older commit", async ({ git }: Own) => git("rev-parse", "main")],
+  [
+    "a merge of another's work",
+    async ({ git, others }: Own) => {
+      await others("theirs");
+      await git("merge", "-q", "--no-edit", "main");
+      return git("rev-parse", "HEAD");
+    },
+  ],
+];
+
+describe("lervo work (ADR-0700)", () => {
+  it("assigns under the record it names, and shows the same request instead of a second one", async () => {
+    const at = await setup();
+    const record = await given(at);
+    expect(record).toMatchObject({
+      title: "Write the parser",
+      doneWhen: "Its tests pass",
+      requester: party(at.juno),
+      worker: party(at.orin),
+      with: party(at.orin),
+      parentId: `pli_${"1".repeat(24)}`,
+    });
+    const again = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Write the parser",
+      "--done-when",
+      "Its tests pass",
+      "--parent",
+      ROOT,
+    );
+    expect(again).toMatchObject({ code: 0, changed: false, record: { itemId: record.itemId } });
+    const nearly = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Write the parser.",
+      "--done-when",
+      "Its tests pass",
+      "--parent",
+      ROOT,
+    );
+    expect(nearly.record?.itemId).not.toBe(record.itemId);
+  });
+
+  it("gives unrelated work in a turn as work of its own, so the turn's record still ends (case 2)", async () => {
+    const at = await setup();
+    // Orin's turn is for merging #995, which Juno gave it.
+    const merge = await given(at);
+    const hired = io(at.root);
+    await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value);
+    const haru = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+    const unrelated = async (title: string) => {
+      const given = await at.run(
+        at.orin,
+        "assign",
+        "--to",
+        haru,
+        "--title",
+        title,
+        "--done-when",
+        "d",
+      );
+      expect(given.code, given.text).toBe(0);
+      return given.record!;
+    };
+    expect(await unrelated("main breaks a session-host test")).toMatchObject({
+      parentId: null,
+      requester: party(at.orin),
+    });
+    expect((await unrelated("#998 conflicts with main")).parentId).toBeNull();
+    const done = await at.run(at.orin, "done");
+    expect(done, done.text).toMatchObject({
+      code: 0,
+      record: { itemId: merge.itemId, with: party(at.juno) },
+    });
+  });
+
+  it("refuses to assign upward, under another's record, and to an agent it does not know", async () => {
+    const at = await setup();
+    const words = ["--title", "t", "--done-when", "d"];
+    const record = await given(at);
+    const upward = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.juno,
+      ...words,
+      "--parent",
+      record.itemId,
+    );
+    expect(upward).toMatchObject({ code: 1, error: { code: "work_upward" } });
+    expect(upward.error?.message).toContain("lervo work ask");
+    const others = await at.run(at.orin, "assign", "--to", at.orin, ...words, "--parent", ROOT);
+    expect(others).toMatchObject({
+      code: 1,
+      error: { code: "work_parent_not_yours", involves: [] },
+    });
+    const malformed = await at.run(at.orin, "assign", "--to", at.juno, ...words, "--parent", "x");
+    expect(malformed.code).toBe(1);
+    expect(malformed.text).toContain("--parent, --after, and --reviews take the ID of work.");
+    const unknown = await at.run(at.juno, "assign", "--to", `agt_${"0".repeat(24)}`, ...words);
+    expect(unknown).toMatchObject({ code: 1, error: { code: "work_worker_unknown" } });
+    const elsewhere = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      "--in",
+      `wsp_${"e".repeat(24)}`,
+      ...words,
+    );
+    expect(elsewhere).toMatchObject({ code: 1, error: { code: "work_conversation_unknown" } });
+  });
+
+  it("gives a result with a real commit only, and a review only with its verdict", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const made = await at.committed("one");
+    const unknown = await at.run(at.orin, "done", "--commit", "f".repeat(40));
+    expect(unknown).toMatchObject({ code: 1, error: { code: "work_commit_unknown" } });
+    const branch = await at.run(at.orin, "done", "--commit", made, "--branch", "elsewhere");
+    expect(branch).toMatchObject({ code: 1, error: { code: "work_branch_without_commit" } });
+    const done = await at.run(at.orin, "done", "--commit", made.slice(0, 9), "--branch", "main");
+    expect(done, done.text).toMatchObject({
+      code: 0,
+      record: {
+        itemId: record.itemId,
+        with: party(at.juno),
+        result: { commit: made, branch: "main", verdict: null },
+      },
+    });
+  });
+
+  it("ties an approval to the commit the reviewer names", async () => {
+    const at = await setup();
+    await at.owner(at.juno);
+    const own = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.juno,
+      "--title",
+      "Write it",
+      "--done-when",
+      "It is written",
+    );
+    const review = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Review it",
+      "--done-when",
+      "A verdict",
+      "--reviews",
+      own.record!.itemId,
+      "--parent",
+      ROOT,
+    );
+    expect(review.code, review.text).toBe(0);
+    const made = await at.committed("reviewed");
+    await at.turn(at.juno, own.record!);
+    const early = await at.run(at.juno, "done", "--commit", made);
+    expect(early).toMatchObject({
+      code: 1,
+      error: { code: "work_not_approved", involves: [review.record!.itemId] },
+    });
+    await at.turn(at.orin, review.record!);
+    const silent = await at.run(at.orin, "done", "--commit", made);
+    expect(silent).toMatchObject({ code: 1, error: { code: "work_verdict_needed" } });
+    const both = await at.run(at.orin, "done", "--approve", "--problem");
+    expect(both.code).toBe(1);
+    expect((await at.run(at.orin, "done", "--approve", "--commit", made)).code).toBe(0);
+    const other = await at.committed("not reviewed");
+    expect(await at.run(at.juno, "done", "--commit", other)).toMatchObject({
+      error: { code: "work_not_approved" },
+    });
+    expect(await at.run(at.juno, "done", "--commit", made)).toMatchObject({
+      code: 0,
+      record: { state: "done" },
+    });
+    // ADR-0701: the worker's result is its memory; the reviewer's approval of it is none of its own.
+    const memory = await openKnowledgeStoreStorage(at.root);
+    try {
+      expect((await readAgentMemory(memory, at.juno)).entries.map(({ entry }) => entry)).toEqual([
+        expect.objectContaining({
+          kind: "result",
+          subject: `plan/${own.record!.itemId.slice(4)}`,
+          source: expect.objectContaining({ evidence: [{ kind: "commit", sha: made }] }),
+        }),
+      ]);
+      expect((await readAgentMemory(memory, at.orin)).entries).toEqual([]);
+    } finally {
+      await memory.close();
+    }
+  });
+
+  it("keeps a plan close in an agent's session as that agent's decision, and none outside one", async () => {
+    const at = await setup();
+    const add = (title: string) =>
+      at.store(
+        (storage) =>
+          capturePlanItem(storage, {
+            title,
+            parentId: null,
+            kind: "plan",
+            source: {
+              origin: "agent_command",
+              provider: null,
+              sessionDigest: null,
+              transcriptOffset: null,
+            },
+          }).itemId,
+      );
+    const kept = await add("Batch the capture queue");
+    const outside = await add("Show the backlog");
+    const plan = async (environment: NodeJS.ProcessEnv, ...args: string[]) => {
+      const session = io(at.root);
+      expect(await runPlanCommand(args, session.value, environment), session.stderr.join("")).toBe(
+        0,
+      );
+    };
+    await plan(caller(at.juno), "cancel", kept, "--reason", "ADR-0701 removes the queue");
+    await plan({}, "cancel", outside, "--reason", "Not needed");
+    // Another's work record closed through `lervo plan` is not the closer's work.
+    const work = await given(at);
+    await plan(caller(at.juno), "cancel", work.itemId, "--reason", "Taken over");
+    const memory = await openKnowledgeStoreStorage(at.root);
+    try {
+      expect((await readAgentMemory(memory, null)).entries.map(({ entry }) => entry)).toEqual([
+        expect.objectContaining({
+          agentId: at.juno,
+          kind: "decision",
+          subject: `plan/${kept.slice(4)}`,
+          text: 'Cancelled "Batch the capture queue": ADR-0701 removes the queue',
+        }),
+      ]);
+    } finally {
+      await memory.close();
+    }
+  });
+
+  it("asks whoever asked for the work, and takes the answer", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const asked = await at.run(at.orin, "ask");
+    expect(asked, asked.text).toMatchObject({
+      code: 0,
+      record: { with: party(at.juno), question: true },
+    });
+    const again = await at.run(at.orin, "ask");
+    expect(again).toMatchObject({ code: 1, error: { code: "work_not_yours" } });
+    const answered = await at.run(at.juno, "return", record.itemId);
+    expect(answered).toMatchObject({ code: 0, record: { with: party(at.orin), question: false } });
+    // Nothing new since: the second question goes one step up, to the owner.
+    const second = await at.run(at.orin, "ask");
+    expect(second).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+  });
+
+  it("asks the same agent again after a commit in the agent's own worktree, wherever it runs", async () => {
+    await inWorktree(async (at, { commit, others }) => {
+      const record = await given(at);
+      await at.run(at.orin, "ask");
+      await at.run(at.juno, "return", record.itemId);
+      // A commit made elsewhere is not the agent's own.
+      await others("elsewhere");
+      // The reflog keeps whole seconds.
+      await new Promise((done) => setTimeout(done, 1100));
+      await commit("own");
+      expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: party(at.juno) } });
+      await at.run(at.juno, "return", record.itemId);
+      expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: { kind: "owner" } } });
+    });
+  });
+
+  it("records the session a change really ran under, whatever the environment says", async () => {
+    const at = await setup();
+    await given(at);
+    // A process of Juno's session runs the command as if it were Orin's.
+    const child = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60000)",
+      sessionOf(at.juno),
+    ]);
+    try {
+      const asOrin = await callerOfWork(
+        { ...process.env, ...caller(at.orin) },
+        { evidenceRoot: at.root },
+        child.pid,
+      );
+      expect(asOrin.agent).toEqual(party(at.orin));
+      expect(await asOrin.executedBy()).toBe(digest(at.juno));
+      const now = new Date().toISOString();
+      const executedBy = await asOrin.executedBy();
+      await at.store((storage) =>
+        moveWork(storage, (ledger) => ownerStopped(ledger, party(at.juno)), { now, executedBy }),
+      );
+      const changed = await at.store((storage) =>
+        storage.events.list({ types: ["plan.work.changed"], afterSeq: 0, limit: 50 }).at(-1),
+      );
+      expect(changed?.sessionId).toBe(`ses_terminal_${digest(at.juno).slice(7, 31)}`);
+    } finally {
+      child.kill();
+    }
+  });
+
+  it("sends a result back without end only while each result is really new", async () => {
+    await inWorktree(async (at, { commit }) => {
+      const record = await given(at);
+      const give = giver(at, record);
+      expect(await give(await commit("first"))).toEqual(party(at.orin));
+      expect(await give(await commit("second"))).toEqual(party(at.orin));
+      const third = await commit("third");
+      expect(await give(third)).toEqual(party(at.orin));
+      // The same one again is not new, so it goes one step up.
+      expect(await give(third)).toEqual({ kind: "owner" });
+    });
+  });
+
+  it.each([
+    ["names the fix's commit, and stays with the worker", true],
+    ["names no commit, and goes one step up", false],
+  ])("sends a result back a second time that %s", async (_what, named) => {
+    await inWorktree(async (at, { commit }) => {
+      const record = await given(at);
+      const give = giver(at, record);
+      expect(await give(await commit("first"))).toEqual(party(at.orin));
+      // The fix is committed, but the result that follows names no commit.
+      const fix = await commit("fix");
+      const done = await at.run(at.orin, "done", record.itemId);
+      expect(done.code, done.text).toBe(0);
+      const args = named ? ["--commit", fix, "--branch", "lervo/session-fixture"] : [];
+      const second = await at.run(at.juno, "return", record.itemId, ...args);
+      expect(second, second.text).toMatchObject({
+        code: 0,
+        record: { with: named ? party(at.orin) : { kind: "owner" } },
+      });
+    });
+  });
+
+  it("checks the commit a return names, and counts only a new one", async () => {
+    await inWorktree(async (at, { commit, git }) => {
+      const record = await given(at);
+      const give = giver(at, record);
+      const first = await commit("first");
+      expect(await give(first)).toEqual(party(at.orin));
+      await commit("fix");
+      await at.run(at.orin, "done", record.itemId);
+      const unknown = await at.run(at.juno, "return", record.itemId, "--commit", "f".repeat(40));
+      expect(unknown).toMatchObject({ code: 1, error: { code: "work_commit_unknown" } });
+      const elsewhere = await at.run(
+        at.juno,
+        "return",
+        record.itemId,
+        "--commit",
+        await git("rev-parse", "HEAD"),
+        "--branch",
+        "main",
+      );
+      expect(elsewhere).toMatchObject({ code: 1, error: { code: "work_branch_without_commit" } });
+      // The earlier result's commit is nothing new, so the record goes one step up.
+      const old = await at.run(at.juno, "return", record.itemId, "--commit", first);
+      expect(old, old.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+    });
+  });
+
+  it.each(NOTHING_NEW)("does not take %s for something new", async (_what, made) => {
+    await inWorktree(async (at, own) => {
+      await own.others("before");
+      const record = await given(at);
+      const give = giver(at, record);
+      for (const text of ["first", "second"])
+        expect(await give(await own.commit(text))).toEqual(party(at.orin));
+      expect(await give(await made(own))).toEqual({ kind: "owner" });
+    });
+  });
+
+  it.each(NOTHING_NEW)(
+    "does not take %s for something new when the return names it",
+    async (_what, made) => {
+      await inWorktree(async (at, own) => {
+        await own.others("before");
+        const record = await given(at);
+        const give = giver(at, record);
+        expect(await give(await own.commit("first"))).toEqual(party(at.orin));
+        // From here the results name no commit; the one sending them back names it.
+        const named = async (commit: string) => {
+          const done = await at.run(at.orin, "done", record.itemId);
+          expect(done.code, done.text).toBe(0);
+          const back = await at.run(at.juno, "return", record.itemId, "--commit", commit);
+          expect(back.code, back.text).toBe(0);
+          return back.record!.with;
+        };
+        expect(await named(await own.commit("second"))).toEqual(party(at.orin));
+        expect(await named(await made(own))).toEqual({ kind: "owner" });
+      });
+    },
+  );
+
+  it("ends work on a commit that was there before, which is ground but nothing new", async () => {
+    await inWorktree(async (at, { others }) => {
+      const before = await others("already finished here");
+      const record = await given(at);
+      const done = await at.run(at.orin, "done", "--commit", before);
+      expect(done, done.text).toMatchObject({ code: 0, record: { result: { commit: before } } });
+      const end = await at.run(at.juno, "done", "--commit", before);
+      expect(end, end.text).toMatchObject({ code: 0, record: { state: "done" } });
+      const records = await at.store((storage) => readWorkLedger(storage).records);
+      expect(records.get(record.itemId)).toMatchObject({ state: "done" });
+    });
+  });
+
+  it("hands work over, drops it, and puts it aside", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const hired = io(at.root);
+    await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value);
+    const haru = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+    const handed = await at.run(at.juno, "assign", record.itemId, "--to", haru);
+    expect(handed, handed.text).toMatchObject({ code: 0, record: { worker: party(haru) } });
+    // Whoever asked for the work stays above it.
+    expect(await at.run(at.juno, "assign", record.itemId, "--to", at.juno)).toMatchObject({
+      error: { code: "work_upward" },
+    });
+    const titled = await at.run(
+      at.juno,
+      "assign",
+      record.itemId,
+      "--to",
+      at.orin,
+      "--title",
+      "other",
+    );
+    expect(titled.code).toBe(1);
+    const notTheirs = await at.run(at.orin, "drop", record.itemId);
+    expect(notTheirs).toMatchObject({ code: 1, error: { code: "work_not_yours" } });
+    expect(await at.run(at.juno, "drop", record.itemId, "--aside")).toMatchObject({
+      code: 0,
+      record: { state: "aside" },
+    });
+  });
+
+  it("starts nothing for a stopped agent, and says what to do when the stopped one is gone", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const now = new Date().toISOString();
+    await at.store((storage) =>
+      moveWork(storage, (ledger) => ownerStopped(ledger, party(at.orin)), { now }),
+    );
+    expect(await at.run(at.orin, "done")).toMatchObject({
+      code: 1,
+      error: { code: "work_you_are_stopped" },
+    });
+    expect(await at.run(at.juno, "assign", record.itemId, "--to", at.juno)).toMatchObject({
+      code: 1,
+      error: { code: "work_stopped" },
+    });
+    await at.store((storage) =>
+      moveWork(
+        storage,
+        (ledger) => retireParty(ledger, { party: party(at.orin), lead: party(at.juno) }),
+        { now },
+      ),
+    );
+    const gone = await at.run(at.juno, "assign", record.itemId, "--to", at.juno);
+    expect(gone).toMatchObject({ code: 1, error: { code: "work_stopped_gone" } });
+    expect(gone.error?.message).toContain("Drop it and assign it anew");
+  });
+
+  it("lists only the caller's own work", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const list = async (agentId: string) => {
+      const session = io(at.root);
+      expect(await runWorkCommand(["list"], session.value, caller(agentId))).toBe(0);
+      return session.stdout.join("");
+    };
+    expect(await list(at.orin)).toBe(
+      `Your move:\n- ${record.itemId} "Write the parser": yours to do\n`,
+    );
+    expect(await list(at.juno)).toBe(
+      [
+        "Waiting:",
+        `- pli_${"1".repeat(24)} "The owner's message": waits for work under it`,
+        "Given to others:",
+        `- ${record.itemId} "Write the parser": with ${at.orin}`,
+        "",
+      ].join("\n"),
+    );
+    await at.run(at.orin, "done");
+    expect(await list(at.juno)).toContain(
+      `- ${record.itemId} "Write the parser": a result to take or send back`,
+    );
+    expect(await list(at.orin)).toBe(
+      `Waiting:\n- ${record.itemId} "Write the parser": with ${at.juno}\n`,
+    );
+  });
+
+  it("is only for a session Lervo started for the agent, and only once the records are on", async () => {
+    const at = await setup();
+    const session = io(at.root);
+    expect(
+      await runWorkCommand(["list", "--json"], session.value, {
+        ...caller(at.orin),
+        LERVO_AGENT_ID: at.juno,
+      }),
+    ).toBe(1);
+    expect(JSON.parse(session.stdout.join(""))).toMatchObject({
+      error: { code: "agent_not_caller" },
+    });
+    const plain = io(at.root);
+    expect(
+      await runWorkCommand(["list", "--json"], plain.value, {
+        LERVO_USER_STATE_DIRECTORY: caller(at.orin).LERVO_USER_STATE_DIRECTORY,
+      }),
+    ).toBe(1);
+    const older = await repository(21);
+    const inactive = io(older.root);
+    const args = ["assign", "--to", older.orin, "--title", "t", "--done-when", "d", "--json"];
+    expect(await runWorkCommand(args, inactive.value, caller(older.juno))).toBe(1);
+    expect(JSON.parse(inactive.stdout.join(""))).toMatchObject({
+      error: { code: "work_inactive" },
+    });
+  });
+
+  it.each([
+    [["close"], "Specify a work action"],
+    [["list", `pli_${"1".repeat(24)}`], "takes no <item-id>"],
+    [["return"], "Name the work"],
+    [["return", "pli_1"], "is not the ID of work"],
+    [["drop", `pli_${"1".repeat(24)}`, "--commit", "x"], "drop takes no --commit"],
+    [["return", `pli_${"1".repeat(24)}`, "--branch", "main"], "--branch says where --commit is"],
+    [["ask", "--to", "juno"], "--to is"],
+    [["done"], "This turn is for no work"],
+  ])("refuses %j with a usage line", async (args, message) => {
+    const at = await setup();
+    const answer = await at.run(at.juno, ...(args as string[]));
+    expect(answer.code).toBe(1);
+    expect(answer.text).toContain(message);
+    expect(await at.store((storage) => readWorkLedger(storage).records.size)).toBe(0);
+  });
+});

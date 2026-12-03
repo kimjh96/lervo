@@ -12,6 +12,9 @@ export interface LearnedEffectNotice {
   undo: string;
 }
 
+/** Why the knowledge store's rules could not be read for a notice (ADR-0687). */
+export type LearnedStoreUnread = "policy_unreadable" | "store_unreadable";
+
 /** ADR-0549: one thing Lervo committed or applied, with the reason it records. */
 export interface LearnedNoticeEntry {
   kind: "owner_rule" | "skill" | "canonical" | "freshness" | "effect" | "updated";
@@ -45,6 +48,16 @@ export interface LearnedNotice {
   omittedCommits?: number;
   /** ADR-0561: the newest journal notice the notice covers; absent when it covers none. */
   noticesThrough?: string;
+  /**
+   * ADR-0687: the newest knowledge store version whose owner rule changes the notice covers, or
+   * the one already shown; absent while the repository holds its rules or none was reported yet.
+   */
+  storeThrough?: number;
+  /**
+   * ADR-0687: the store holds the rules and could not be read, so its rules are not counted.
+   * `since` is the first notice of this failure, so an owner turn is told once per failure.
+   */
+  storeUnread?: { reason: LearnedStoreUnread; since: string };
 }
 
 /** The newest Lervo commit an owner turn has already been shown. */
@@ -54,11 +67,17 @@ export interface LearnedNoticeCursor {
   shownAt: string;
   /** ADR-0561: the newest journal notice an owner turn was shown. */
   noticesShownThrough?: string;
+  /** ADR-0687: the newest knowledge store version whose rule changes an owner turn was shown. */
+  storeShownThrough?: number;
+  /** ADR-0687: the `since` of the unread store failure an owner turn was shown. */
+  storeUnreadShownSince?: string;
 }
 
 const NOTICE = "learned-notice.json";
 const CURSOR = "learned-notice-cursor.json";
 const COMMIT = /^[a-f0-9]{40,64}$/u;
+const UNREAD: readonly LearnedStoreUnread[] = ["policy_unreadable", "store_unreadable"];
+const version = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
 const KINDS = ["owner_rule", "skill", "canonical", "freshness", "effect", "updated"] as const;
 
 const strings = (value: unknown): boolean =>
@@ -83,6 +102,10 @@ function validNotice(value: unknown): value is LearnedNotice {
     KINDS.every((kind) => Number.isInteger(notice.counts?.[kind])) &&
     (notice.omittedCommits === undefined || Number.isInteger(notice.omittedCommits)) &&
     (notice.noticesThrough === undefined || Number.isFinite(Date.parse(notice.noticesThrough))) &&
+    (notice.storeThrough === undefined || version(notice.storeThrough)) &&
+    (notice.storeUnread === undefined ||
+      (UNREAD.includes(notice.storeUnread.reason) &&
+        Number.isFinite(Date.parse(notice.storeUnread.since)))) &&
     Array.isArray(notice.entries) &&
     notice.entries.length <= 16 &&
     notice.entries.every(
@@ -120,14 +143,56 @@ export async function readLearnedNoticeCursor(root: string): Promise<LearnedNoti
   return value?.schemaVersion === 1 &&
     COMMIT.test(value.shownThrough ?? "") &&
     (value.noticesShownThrough === undefined ||
-      Number.isFinite(Date.parse(value.noticesShownThrough)))
+      Number.isFinite(Date.parse(value.noticesShownThrough))) &&
+    (value.storeShownThrough === undefined || version(value.storeShownThrough)) &&
+    (value.storeUnreadShownSince === undefined ||
+      Number.isFinite(Date.parse(value.storeUnreadShownSince)))
     ? value
     : null;
 }
 
+/** What an owner turn that shows a notice moves the cursor to. */
+export interface LearnedNoticeShown {
+  throughCommit: string;
+  noticesThrough?: string;
+  storeThrough?: number;
+  storeUnreadSince?: string;
+}
+
+/**
+ * ADR-0549: what showing the prepared notice would move the cursor to, or null when an owner turn
+ * was already shown everything it covers.
+ */
+export function unshownLearnedNotice(
+  notice: LearnedNotice,
+  cursor: LearnedNoticeCursor | null,
+): LearnedNoticeShown | null {
+  if (notice.throughCommit === null) return null;
+  // ADR-0561: a journal notice newer than the last shown one is new even without a new commit.
+  const newNotices =
+    notice.noticesThrough !== undefined &&
+    (cursor?.noticesShownThrough === undefined ||
+      Date.parse(notice.noticesThrough) > Date.parse(cursor.noticesShownThrough));
+  // ADR-0687: so is a store rule change newer than the last shown, and a store failure not yet
+  // shown; a failure that persists is told once, and again only when it starts anew.
+  const newStoreRules =
+    notice.storeThrough !== undefined &&
+    (cursor?.storeShownThrough === undefined || notice.storeThrough > cursor.storeShownThrough);
+  const newUnread =
+    notice.storeUnread !== undefined && notice.storeUnread.since !== cursor?.storeUnreadShownSince;
+  if (notice.throughCommit === cursor?.shownThrough && !newNotices && !newStoreRules && !newUnread)
+    return null;
+  return {
+    throughCommit: notice.throughCommit,
+    ...(notice.noticesThrough === undefined ? {} : { noticesThrough: notice.noticesThrough }),
+    ...(notice.storeThrough === undefined ? {} : { storeThrough: notice.storeThrough }),
+    ...(notice.storeUnread === undefined ? {} : { storeUnreadSince: notice.storeUnread.since }),
+  };
+}
+
 export async function writeLearnedNoticeCursor(
   root: string,
-  shown: { throughCommit: string; noticesThrough?: string },
+  shown: LearnedNoticeShown,
   shownAt: string,
 ): Promise<void> {
   await writePrivateStateJson(root, CURSOR, {
@@ -135,5 +200,9 @@ export async function writeLearnedNoticeCursor(
     shownThrough: shown.throughCommit,
     shownAt,
     ...(shown.noticesThrough === undefined ? {} : { noticesShownThrough: shown.noticesThrough }),
+    ...(shown.storeThrough === undefined ? {} : { storeShownThrough: shown.storeThrough }),
+    ...(shown.storeUnreadSince === undefined
+      ? {}
+      : { storeUnreadShownSince: shown.storeUnreadSince }),
   });
 }

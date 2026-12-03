@@ -24,7 +24,12 @@ import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { formatLearnedNotice } from "./learned-notice-format.js";
 import { pendingTurnGovernance, readTurnGovernance } from "./turn-governance.js";
-import { readLearnedNotice, readLearnedNoticeCursor } from "./learned-notice-state.js";
+import {
+  readLearnedNotice,
+  readLearnedNoticeCursor,
+  unshownLearnedNotice,
+  type LearnedNoticeShown,
+} from "./learned-notice-state.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
@@ -34,7 +39,7 @@ import {
   repositoryKnowledgeSnapshotId,
   terminalKnowledgeSnapshotId,
 } from "./terminal-knowledge-snapshot.js";
-import { terminalPlanContextLines } from "./terminal-plan-context.js";
+import { terminalWorkOf, type TerminalWorkSession } from "./terminal-work-context.js";
 
 export {
   terminalKnowledgeSnapshotId,
@@ -47,6 +52,26 @@ const compactQueryProjector = {
   version: 1,
   buildId: searchQueryProjectorBuildId("lervo.terminal-compact-projector.v1"),
 };
+
+/**
+ * What a turn is shown when its budget allows, in the order it yields. ADR-0549: the learned notice
+ * is information, so it yields to owner rules and find pointers. ADR-0700: the agent's own work
+ * comes last. The governance check and the learned notice are short and count as shown only once
+ * delivered; the work is one `lervo work list` away.
+ */
+function optionalTurnLines(
+  pointers: Parameters<typeof formatTerminalFindPointer>[0][],
+  governance: { readonly line: string } | null,
+  learned: { readonly line: string } | null,
+  work: readonly string[],
+): string[] {
+  return [
+    ...pointers.map(formatTerminalFindPointer),
+    ...(governance === null ? [] : [governance.line]),
+    ...(learned === null ? [] : [learned.line]),
+    ...work,
+  ];
+}
 
 /**
  * Compact terminal context keeps every prompt fast and small: the continuation headline, decisions
@@ -62,6 +87,7 @@ export async function prepareCompactTerminalPromptContext(input: {
   workspaceBinding: TerminalWorkspaceBinding | null;
   timing: TerminalStageObservationPort;
   declarationInstruction: string;
+  workSession?: TerminalWorkSession;
 }): Promise<PreparedTerminalPromptContext> {
   const requestDigest = sha256(input.prompt);
   const observedAt = new Date();
@@ -115,7 +141,7 @@ export async function prepareCompactTerminalPromptContext(input: {
             queryProjection,
             currentWorkstream,
             workstreamFreshness,
-            planLines: terminalPlanContextLines(storage),
+            work: await terminalWorkOf(storage, input.workSession),
             projectId: storage.manifest.projectId,
           };
         } finally {
@@ -147,6 +173,7 @@ export async function prepareCompactTerminalPromptContext(input: {
   });
   const preamble = formatCompactTerminalPreamble({
     publicationLanguage: query.publicationLanguage,
+    workHeadline: query.work.headline,
     workspaceBinding: input.workspaceBinding,
     attention,
     declarationInstruction: input.declarationInstruction,
@@ -168,15 +195,7 @@ export async function prepareCompactTerminalPromptContext(input: {
     preamble,
     maximumBytes: 4096,
     prompt: input.prompt,
-    // ADR-0549: the learned notice is information, so it yields to owner rules and find pointers.
-    // ADR-0563: plan lines come last. The governance check and the learned notice are short and
-    // count as shown only once delivered; the plan is on every turn and one `lervo plan list` away.
-    optionalLines: [
-      ...anchors.pointers.map(formatTerminalFindPointer),
-      ...(governance === null ? [] : [governance.line]),
-      ...(learned === null ? [] : [learned.line]),
-      ...query.planLines,
-    ],
+    optionalLines: optionalTurnLines(anchors.pointers, governance, learned, query.work.lines),
     sourceSnapshotId,
   });
   // Only pointers that reached the context are selected; their bodies are never loaded here.
@@ -248,24 +267,13 @@ export async function prepareCompactTerminalPromptContext(input: {
 /** ADR-0549: the prepared notice, unless an owner turn was already shown everything it covers. */
 async function pendingLearnedNotice(
   root: string,
-): Promise<{ throughCommit: string; noticesThrough?: string; line: string } | null> {
+): Promise<(LearnedNoticeShown & { line: string }) | null> {
   const [notice, cursor] = await Promise.all([
     readLearnedNotice(root),
     readLearnedNoticeCursor(root),
   ]);
-  if (notice?.throughCommit == null) return null;
-  // ADR-0561: a journal notice newer than the last shown one is new even without a new commit.
-  const newNotices =
-    notice.noticesThrough !== undefined &&
-    (cursor?.noticesShownThrough === undefined ||
-      Date.parse(notice.noticesThrough) > Date.parse(cursor.noticesShownThrough));
-  if (notice.throughCommit === cursor?.shownThrough && !newNotices) return null;
-  const line = formatLearnedNotice(notice);
-  return line === null
-    ? null
-    : {
-        throughCommit: notice.throughCommit,
-        ...(notice.noticesThrough === undefined ? {} : { noticesThrough: notice.noticesThrough }),
-        line,
-      };
+  if (notice === null) return null;
+  const shown = unshownLearnedNotice(notice, cursor);
+  const line = shown === null ? null : formatLearnedNotice(notice);
+  return shown === null || line === null ? null : { ...shown, line };
 }

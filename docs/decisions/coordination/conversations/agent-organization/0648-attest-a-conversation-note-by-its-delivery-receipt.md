@@ -4,7 +4,7 @@ Status: `accepted`
 Decision date: 2026-11-27
 Amends: [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md) (how a `conversation_note` is attested)
 Related: [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
-Amended by: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed: the per-turn note is removed for merged memory entries)
+Amended by: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed: the per-turn note is removed for merged memory entries), [ADR-0700](../../work-records/0700-call-agents-only-when-work-changes.md) (proposed: the agent's own result attests a note)
 
 ## Context
 

@@ -26,7 +26,14 @@ const item = (
  * `ses_old` left answers its ranges, as a current session host's does. With `heldElsewhere`,
  * another session host runs the session, so `session.open` refuses it.
  */
-async function scriptedHost(options: { stored?: boolean; heldElsewhere?: boolean } = {}) {
+async function scriptedHost(
+  options: {
+    stored?: boolean;
+    heldElsewhere?: boolean;
+    /** Why each `session.send` fails, in order; the ones after them succeed. */
+    refusals?: ("session_ended" | "session_not_found" | "application_timeout")[];
+  } = {},
+) {
   let emit: (message: ShellMessage) => void = () => undefined;
   const sent: ClientMessage[] = [];
   const answer = (message: HostMessage) => queueMicrotask(() => emit(message));
@@ -71,6 +78,19 @@ async function scriptedHost(options: { stored?: boolean; heldElsewhere?: boolean
           hasEarlier: false,
           hasLater: false,
         });
+      if (message.kind === "session.send") {
+        const refused = options.refusals?.shift();
+        answer(
+          refused === undefined
+            ? { kind: "session.sent", requestId: message.requestId, sessionId: message.sessionId }
+            : {
+                kind: "request.failed",
+                requestId: message.requestId,
+                code: refused,
+                parameters: {},
+              },
+        );
+      }
       if (message.kind === "session.open" && options.heldElsewhere === true)
         answer({
           kind: "request.failed",
@@ -125,6 +145,58 @@ describe("the conversation controller", () => {
       expect(host.sent.filter((message) => message.kind === "session.open")).toHaveLength(1);
       controller.close();
     }
+  });
+
+  it("opens a session that ended and sends the reply it did not take once", async () => {
+    for (const [refusals, sends, opens] of [
+      [["session_ended"], 2, 1],
+      [["session_not_found"], 2, 1],
+      // Nobody can tell whether another failure's reply went out, so it is never sent again.
+      [["application_timeout"], 1, 0],
+      // A session that ends again gives the reply back.
+      [["session_ended", "session_ended"], 2, 1],
+    ] as const) {
+      const host = await scriptedHost({ refusals: [...refusals] });
+      const controller = new ConversationController(
+        host.client,
+        { workspaceId: "wsp_1", sessionId: "ses_new" },
+        () => undefined,
+      );
+      await controller.open();
+      const sent = controller.send("go on").then(
+        () => "sent",
+        () => "failed",
+      );
+      const taken = refusals.length < sends && sends > 1;
+      expect(await sent).toBe(taken ? "sent" : "failed");
+      const kinds = host.sent.map((message) => message.kind);
+      expect(kinds.filter((kind) => kind === "session.send")).toHaveLength(sends);
+      expect(kinds.filter((kind) => kind === "session.open")).toHaveLength(opens);
+      controller.close();
+    }
+  });
+
+  it("sends a reply's first try under the kept number, and each retry under a new kept one", async () => {
+    const host = await scriptedHost({ refusals: ["session_ended"] });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+    );
+    await controller.open();
+    const kept: string[] = [];
+    await controller.send("go on", [], {
+      first: "msg_000000000000000000000001",
+      renumbered: (messageId) => kept.push(messageId),
+    });
+    const sent = host.sent.flatMap((message) =>
+      message.kind === "session.send" ? [message.messageId] : [],
+    );
+    expect(sent[0]).toBe("msg_000000000000000000000001");
+    expect(sent[1]).toMatch(/^msg_[a-f0-9]{24}$/u);
+    expect(sent[1]).not.toBe(sent[0]);
+    expect(kept).toEqual([sent[1]]);
+    controller.close();
   });
 
   it("names a session another session host runs, and opens nothing beside it", async () => {

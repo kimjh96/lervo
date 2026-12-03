@@ -114,6 +114,13 @@
   outline: none;
 }
 
+/* Words on their way: dimmed, still selectable (Mira, "Reply card while a message is sent"). A
+   decorated field shows its words in its backdrop. */
+.field:read-only,
+.backdrop[data-read-only] {
+  color: var(--color-text-secondary);
+}
+
 /* The native placeholder stays for assistive technology; the one drawn over the field shows. */
 .field::placeholder {
   color: transparent;

@@ -1,0 +1,18 @@
+{
+  "kind": "conversation.appended",
+  "sessionId": "ses_1",
+  "sequence": 5,
+  "items": [
+    {
+      "kind": "lervo_notice",
+      "itemId": "itm_6",
+      "createdAtMs": 1,
+      "state": "complete",
+      "code": "room_from_a_newer_core",
+      "parameters": {
+        "waiting": 3,
+        "sentence": "3 messages wait for Sena."
+      }
+    }
+  ]
+}

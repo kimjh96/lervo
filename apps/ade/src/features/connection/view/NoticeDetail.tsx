@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { FormattedMessage, FormattedTime } from "react-intl";
 
-import type { Notice } from "../model/notices";
+import { CORE_FAILED_CODE, type Notice } from "../model/notices";
 import styles from "./FooterNotices.module.css";
 
 /**
@@ -16,7 +16,9 @@ export function NoticeDetail(props: { notice: Notice }) {
 function detailOf(notice: Notice) {
   switch (notice.kind) {
     case "startFailed":
-      return (
+      return notice.code === CORE_FAILED_CODE ? (
+        <FormattedMessage id="connection.notice.startFailed.core" />
+      ) : (
         <FormattedMessage
           id="connection.notice.startFailed.detail"
           values={{ code: notice.code }}

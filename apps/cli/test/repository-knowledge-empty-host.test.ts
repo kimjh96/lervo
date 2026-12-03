@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { withPolicyKnowledgeAuthority } from "@lervo/repository-knowledge";
 import { watchFiles } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -46,7 +47,7 @@ async function movedProject() {
     name: "Moved",
   })) as { projectId: string; root: string };
   const policy = join(added.root, ".lervo/knowledge/policy.yaml");
-  await writeFile(policy, `${await readFile(policy, "utf8")}knowledge:\n  authority: store\n`);
+  await writeFile(policy, withPolicyKnowledgeAuthority(await readFile(policy, "utf8"), "store"));
   return { ...added, home: state };
 }
 
@@ -60,13 +61,18 @@ async function host(authority?: "repository" | "store" | "unreadable") {
   const root = join(directory, "checkout");
   const home = join(directory, "home");
   await mkdir(join(root, ".lervo/knowledge"), { recursive: true });
-  const base = await readFile(repositoryPolicy, "utf8");
+  // The repository's own policy may already name an authority; the fixture sets its own.
+  const base = (await readFile(repositoryPolicy, "utf8")).replace(
+    /^knowledge:\n(?:[ \t]+.*\n?)*/mu,
+    "",
+  );
   if (authority === "unreadable")
     await writeFile(join(root, ".lervo/knowledge/policy.yaml"), "schemaVersion: [\n");
   else if (authority !== undefined)
     await writeFile(
       join(root, ".lervo/knowledge/policy.yaml"),
-      `${base}knowledge:\n  authority: ${authority}\n`,
+      // This repository's own policy may name an authority already, as it does once it moved.
+      withPolicyKnowledgeAuthority(base, authority),
     );
   return { root, home };
 }
@@ -134,6 +140,9 @@ describe("whether a host has none of a repository's knowledge", () => {
     } finally {
       await writer.close();
     }
+    expect(await repositoryKnowledgeEmptyHost(projectId, root, home)).toBe(false);
+    // The store's record answers without the checkout's policy, which may predate the move.
+    await writeFile(join(root, ".lervo/knowledge/policy.yaml"), "schemaVersion: [\n");
     expect(await repositoryKnowledgeEmptyHost(projectId, root, home)).toBe(false);
   });
 

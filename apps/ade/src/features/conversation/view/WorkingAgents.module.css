@@ -26,7 +26,7 @@
   margin-inline: var(--space-6);
 }
 
-/* The line's own part, apart from the background part after it; its box is its parts'. */
+/* The line's two parts, the agents and the background work; its box is its parts'. */
 .own {
   display: contents;
 }
@@ -110,14 +110,6 @@
   color: var(--color-text-primary);
 }
 
-/* The chip's marks sit side by side, a hair apart and uncut, so every letter reads (owner,
-   2026-12-02). */
-.marks {
-  display: inline-flex;
-  gap: var(--space-2);
-  align-items: center;
-}
-
 .caret {
   display: inline-grid;
   color: var(--color-text-tertiary);
@@ -160,7 +152,7 @@
   inset-block-end: calc(100% + var(--space-8));
   inset-inline-start: 0;
   width: max-content;
-  max-width: var(--layout-content-max-width);
+  max-width: 100%;
 }
 
 /* Opaque: the working line's layers fade, so a glass background would find nothing to blur. A
@@ -172,7 +164,7 @@
   border: 1px solid var(--color-border-window);
   border-radius: var(--radius-md);
   background: var(--color-surface-opaque);
-  box-shadow: var(--shadow-window);
+  box-shadow: var(--shadow-menu);
 }
 
 .heading {

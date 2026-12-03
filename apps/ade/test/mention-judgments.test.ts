@@ -1,0 +1,96 @@
+import type { ConversationItem } from "@lervo/session-host-contract";
+import { describe, expect, it } from "vitest";
+
+import { isUnsent, mentionJudgments } from "../src/features/conversation/model/mention-judgments";
+
+const user = (id: string): ConversationItem => ({
+  kind: "user_message",
+  itemId: id,
+  createdAtMs: 1,
+  state: "complete",
+  text: id,
+});
+const said = (id: string): ConversationItem => ({
+  kind: "agent_message",
+  itemId: id,
+  createdAtMs: 1,
+  state: "complete",
+  text: id,
+});
+const tool = (id: string): ConversationItem => ({
+  kind: "tool_activity",
+  itemId: id,
+  createdAtMs: 1,
+  state: "complete",
+  name: "Bash",
+  summary: "",
+});
+/** The core's work_mentions line, with each backed name as `<agent ID> <item ID>`. */
+const mentions = (id: string, backed: readonly string[]): ConversationItem => ({
+  kind: "lervo_notice",
+  itemId: id,
+  createdAtMs: 1,
+  state: "complete",
+  code: "work_mentions",
+  parameters: Object.fromEntries(backed.map((pair, index) => [`mention${index}`, pair])),
+});
+
+describe("which @Name mentions in an agent's message a work record backs (rule_5a63f674)", () => {
+  it("reads the line after the message's turn, in the message's own session", () => {
+    const judged = mentionJudgments(
+      [
+        user("u1"),
+        said("a1"),
+        tool("t1"),
+        said("a2"),
+        mentions("n1", ["agt_orin pli_1"]),
+        said("ses_b:b1"),
+        mentions("ses_b:n2", []),
+      ],
+      (itemId) => (itemId.startsWith("ses_b:") ? "agt_haru" : "agt_eren"),
+    );
+    // The line follows the turn's last agent message, not every message of the turn.
+    expect(judged.has("a1")).toBe(false);
+    expect(judged.get("a2")).toEqual({
+      sender: "agt_eren",
+      backed: new Map([["agt_orin", "pli_1"]]),
+      judged: true,
+    });
+    // A line with no names says every name in the message is unbacked.
+    expect(judged.get("ses_b:b1")).toEqual({ sender: "agt_haru", backed: new Map(), judged: true });
+  });
+
+  it("judges nothing when there is no line, or across the owner's turn", () => {
+    expect(mentionJudgments([said("a1")], () => "agt_eren").size).toBe(0);
+    expect(
+      mentionJudgments([said("a1"), user("u1"), mentions("n1", [])], () => "agt_eren").size,
+    ).toBe(0);
+  });
+
+  it("leaves the names a full line could not carry unjudged", () => {
+    const full = Array.from({ length: 16 }, (_, index) => `agt_${index} pli_${index}`);
+    const judged = mentionJudgments([said("a1"), mentions("n1", full)], () => "agt_eren");
+    expect(judged.get("a1")?.judged).toBe(false);
+    expect(judged.get("a1")?.backed.size).toBe(16);
+  });
+});
+
+describe("an agent message's mentions as pills", () => {
+  const judgment = {
+    sender: "agt_eren",
+    backed: new Map([["agt_orin", "pli_1"]]),
+    judged: true,
+  };
+
+  it("reads a name no work backs as the unsent pill, and the rest as today's pills", () => {
+    expect(isUnsent("agt_haru", judgment)).toBe(true);
+    expect(isUnsent("agt_orin", judgment)).toBe(false);
+    // The sender's own name is neither backed nor unbacked.
+    expect(isUnsent("agt_eren", judgment)).toBe(false);
+  });
+
+  it("leaves every name a pill where nothing was judged", () => {
+    expect(isUnsent("agt_haru", null)).toBe(false);
+    expect(isUnsent("agt_haru", { ...judgment, judged: false })).toBe(false);
+  });
+});

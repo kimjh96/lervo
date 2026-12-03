@@ -25,7 +25,7 @@ import type { ConversationLeaseEventRecorder } from "./conversation-lease-events
 import type { ConversationLeaseNarrowing } from "./conversation-lease-narrowing.js";
 import type { ConversationClaimMode } from "./conversation-lease-widening-plan.js";
 import type { WorkforceAssignment } from "./types.js";
-import { retryConcurrent } from "./workforce-state-io.js";
+import { waitForClaimLock } from "./workforce-state-io.js";
 import { AGENT_ID, fail, SESSION_ID } from "./workforce-state-validation.js";
 
 export interface WidenConversationLeaseInput {
@@ -149,7 +149,7 @@ export async function widenConversationLease(
       ...(input.narrowing === undefined || start !== 0 ? {} : { narrowing: input.narrowing }),
     };
     // Every input is reread under the lock, so only a busy lock is worth another attempt.
-    const outcome = await retryConcurrent(() => claimConversationChunk(chunk), ["workforce_busy"]);
+    const outcome = await waitForClaimLock(() => claimConversationChunk(chunk));
     outcomes.push(outcome);
     if (outcome.status === "deferred") break;
   }
