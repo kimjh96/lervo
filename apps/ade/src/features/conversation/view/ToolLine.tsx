@@ -9,6 +9,7 @@ import { FormattedMessage } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
+import { useScrollFocus } from "../../../ui/scroll-focus";
 import { commandSummary } from "./command-summary";
 import { LervoSentence } from "./LervoSentence";
 import { toolMessages } from "./messages";
@@ -140,8 +141,9 @@ function PreviewLines(props: {
 }) {
   const preview = props.preview ?? { format: "output", lines: [], omittedLines: 0, omittedAt: 0 };
   const omitted = preview.omittedLines > 0;
+  const scrolls = useScrollFocus<HTMLDivElement>();
   return (
-    <div className={styles.preview}>
+    <div ref={scrolls} className={styles.preview}>
       {/* motion: Disclosure: tool activity, details */}
       {props.command === undefined ? null : (
         <div className={styles.commandLine}>{props.command}</div>

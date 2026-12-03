@@ -314,7 +314,7 @@ createRoot(container).render(
           onLoadLater={nothing}
           onJumpToLatest={nothing}
           turnOpen
-          dock={null}
+          dock={() => null}
         />
       </div>
     </ToolLinesProvider>

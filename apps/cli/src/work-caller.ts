@@ -80,10 +80,28 @@ export async function callerOfWork(
       const own = sessions.find(({ agentId }) => agentId === party.agentId);
       return own === undefined || own.access === "read" ? null : worktreeOfRecord(root, own);
     },
-    branchHolds: (branch, commit) =>
-      runGit(root, ["merge-base", "--is-ancestor", commit, `refs/heads/${branch}`]).then(
-        () => true,
-        () => false,
-      ),
+    branchHolds: (branch, commit) => branchHolds(root, branch, commit),
   };
+}
+
+/**
+ * The refs a branch name can mean: the local branch, the remote's copy (`main` also means
+ * `origin/main`), or a remote branch named in full. A checkout's local `main` can lag behind or
+ * carry Lervo's own unpublished commits (ADR-0704), so a merge already on the remote counts.
+ */
+export function branchRefs(branch: string): string[] {
+  if (branch.startsWith("refs/")) return [branch];
+  return [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`, `refs/remotes/${branch}`];
+}
+
+/** Whether any ref `branch` can mean holds `commit`. */
+async function branchHolds(root: string, branch: string, commit: string): Promise<boolean> {
+  for (const ref of branchRefs(branch)) {
+    const held = await runGit(root, ["merge-base", "--is-ancestor", commit, ref]).then(
+      () => true,
+      () => false,
+    );
+    if (held) return true;
+  }
+  return false;
 }

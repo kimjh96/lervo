@@ -20,13 +20,6 @@
   backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .card[data-surface="floating"] {
-    background: var(--color-surface-opaque);
-    backdrop-filter: none;
-  }
-}
-
 .card[data-layout="stacked"] {
   flex-direction: column;
   padding-block: var(--space-14) var(--space-10);
@@ -64,9 +57,11 @@
   font-size: var(--type-note-size);
 }
 
-/* The card shows the focus of its field, which draws no ring of its own. */
+/* The card shows the focus of its field, which draws no ring of its own: the focus ring's width
+   in the accent, over the card's edge, so the card keeps its size and its shadow. */
 .card:has(.field:focus-visible) {
-  border-color: var(--color-accent);
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
 }
 
 /* The field and the placeholder drawn over it. The field scrolls up to the card's edge: on an edge

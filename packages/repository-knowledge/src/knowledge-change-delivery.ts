@@ -3,6 +3,11 @@
 // or that can no longer be read, with their earlier text, and the paths already touched in scope.
 import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
 import type { KnowledgeDeliverySessionState } from "./knowledge-delivery-selection.js";
+import {
+  isAgentMemoryItemId,
+  memoryChangeLine,
+  type KnowledgeMemoryChange,
+} from "./knowledge-memory-change.js";
 import { knowledgeRuleProfile, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
 const NAMED = "named:";
@@ -36,6 +41,8 @@ export function knowledgeRuleChanges(
   const byId = new Map(rules.map((rule) => [rule.ruleId, rule]));
   const changes: KnowledgeRuleChange[] = [];
   for (const [ruleId, received] of Object.entries(session.delivered)) {
+    // Agent memory shares the delivered set but is no owner rule; its changes are told apart.
+    if (isAgentMemoryItemId(ruleId)) continue;
     const earlierHash = received.startsWith(NAMED) ? received.slice(NAMED.length) : received;
     const current = byId.get(ruleId);
     if (unreadable.includes(ruleId))
@@ -149,6 +156,8 @@ export function composeKnowledgeChange(input: {
   characterLimit: number;
   /** Every rule whose file or profile could not be read; those not received are named by ID. */
   unreadableRuleIds?: readonly string[];
+  /** Memory the session received that is no longer delivered; told as memory, while it fits. */
+  memoryChanges?: readonly KnowledgeMemoryChange[];
 }): KnowledgeChangeDelivery {
   const touched = touchedLine(
     touchedInScope(input.changes, input.earlierTexts, input.touchedPaths),
@@ -161,6 +170,7 @@ export function composeKnowledgeChange(input: {
     closing(input.occasion, input.version),
   ];
   const shown: KnowledgeRuleChange[] = [];
+  const memoryShown: string[] = [];
   const blocks: string[] = [];
   const omitted: string[] = [];
   const join = (parts: readonly string[]) => parts.filter((part) => part !== "").join("\n\n");
@@ -179,7 +189,18 @@ export function composeKnowledgeChange(input: {
       shown.push(change);
     } else omitted.push(change.ruleId);
   }
+  for (const change of input.memoryChanges ?? []) {
+    const line = memoryChangeLine(change);
+    if (
+      join([...head, ...blocks, line, omittedLine(omitted), ...tail]).length > input.characterLimit
+    )
+      continue;
+    blocks.push(line);
+    memoryShown.push(change.itemId);
+  }
   const delivered = { ...input.delivered };
+  // Memory told as no longer delivered leaves the set; one not told yet is told next time.
+  for (const itemId of memoryShown) delete delivered[itemId];
   // An unreadable rule keeps what the session received: it still applies.
   for (const change of shown)
     if (change.kind === "removed") delete delivered[change.ruleId];

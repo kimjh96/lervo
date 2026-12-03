@@ -74,7 +74,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:2c45b4651ad44ebd60d1b17741b08ea6936caa371a86a265d7f22367dc93421e",
+      "contentHash": "sha256:9ea41cf7c9f7416b5f81a413ba6a70b91d2e8975371c9d20b7f61767698e2036",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -221,7 +221,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:650c91643202f9aaec1041ac0c10df76b4dd47fd0c3ad247bb96d7da7757e683",
+      "contentHash": "sha256:df3d3de4c772497c0137ccec54a894a11678811753930e893559325da8b4f43c",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map change together with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits on pull request checks are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"

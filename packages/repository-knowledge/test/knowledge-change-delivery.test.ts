@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   composeKnowledgeChange,
+  knowledgeMemoryChanges,
   knowledgeRuleChanges,
   knowledgeRuleProfile,
   sha256,
+  type AgentMemoryEntry,
   type KnowledgeRuleProfile,
 } from "../src/index.js";
 
@@ -166,5 +168,95 @@ describe("the change a session has not acknowledged (delivery, Next tool call af
     });
     expect(told.text).toContain("(the earlier text is not available on this host)");
     expect(told.text).not.toContain("lervo knowledge ack");
+  });
+});
+
+describe("memory the session received is told as memory (pli_9e2eeb98)", () => {
+  const memory = `memory_${"a".repeat(24)}`;
+  const closed = `memory_${"b".repeat(24)}`;
+  const reverted = `memory_${"c".repeat(24)}`;
+  const entry = (subject: string, fields: Partial<AgentMemoryEntry> = {}): AgentMemoryEntry => ({
+    schemaVersion: 1,
+    agentId: `agt_${"d".repeat(24)}`,
+    workspaceId: null,
+    subject,
+    kind: "result",
+    text: `${subject} is done.`,
+    scope: { paths: [], actions: [] },
+    source: { origin: "observed", sessionDigest: null, workDigest: null, evidence: [] },
+    anchors: [],
+    closesOn: [],
+    level: "agent",
+    recordedAt: "2026-12-03T10:00:00.000Z",
+    ...fields,
+  });
+  const withMemory = {
+    ...delivered,
+    [memory]: `sha256:${"1".repeat(64)}`,
+    [closed]: `subject:sha256:${"2".repeat(64)}`,
+    [reverted]: `sha256:${"3".repeat(64)}`,
+  };
+  const current = new Map([
+    [memory, entry("plan/kept")],
+    [
+      reverted,
+      entry("plan/parser", {
+        dormant: {
+          reason: "reverted",
+          revertCommit: "f".repeat(40),
+          revertedCommits: ["e".repeat(40)],
+          at: "2026-12-03T11:00:00.000Z",
+        },
+      }),
+    ],
+  ]);
+  const earlier = (hash: string) =>
+    hash === `sha256:${"2".repeat(64)}`
+      ? entry("plan/closed-work", {
+          anchors: [{ kind: "plan_item", itemId: `pli_${"9".repeat(24)}` }],
+        })
+      : null;
+
+  it("never counts a memory item as an owner rule that no longer applies", () => {
+    expect(
+      knowledgeRuleChanges([nowPath, kept], { delivered: withMemory }).map(
+        (change) => change.ruleId,
+      ),
+    ).toEqual([pathRule, gone]);
+  });
+
+  it("names memory that stopped by its subject and why, and drops it from the set once told", () => {
+    const changes = knowledgeMemoryChanges({ delivered: withMemory, current, earlier });
+    expect(changes).toEqual([
+      {
+        itemId: closed,
+        subject: "plan/closed-work",
+        why: `it is no longer in the store; it was about record pli_${"9".repeat(24)}`,
+      },
+      {
+        itemId: reverted,
+        subject: "plan/parser",
+        why: `a revert (${"f".repeat(9)}) undid the commit it rests on`,
+      },
+    ]);
+    const told = composeKnowledgeChange({
+      header,
+      version: 4,
+      occasion: { kind: "tool_call", heldUntilAcknowledged: true },
+      changes: knowledgeRuleChanges([nowPath, kept], { delivered: withMemory }),
+      earlierTexts,
+      touchedPaths: [],
+      delivered: withMemory,
+      characterLimit: 4000,
+      memoryChanges: changes,
+    });
+    expect(told.text).toContain(
+      `Your memory "plan/closed-work" (${closed}) is no longer delivered`,
+    );
+    expect(told.text).not.toContain(`Owner rule ${closed}`);
+    expect(told.text).not.toContain(`Owner rule ${memory}`);
+    expect(told.delivered).not.toHaveProperty(closed);
+    expect(told.delivered).not.toHaveProperty(reverted);
+    expect(told.delivered).toHaveProperty(memory);
   });
 });

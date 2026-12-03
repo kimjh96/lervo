@@ -10,8 +10,14 @@ import {
   decideKnowledgeGate,
   knowledgeGateBasis,
   knowledgeGateBasisDigest,
+  isAgentMemoryItemId,
+  knowledgeMemoryChanges,
   knowledgeRuleChanges,
+  parseAgentMemoryEntry,
+  receivedMemoryHash,
   sha256,
+  type AgentMemoryEntry,
+  type KnowledgeMemoryChange,
   type KnowledgeChangeOccasion,
   type KnowledgeGateActor,
   type KnowledgeGateDecision,
@@ -19,6 +25,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   knowledgeStoreWritable,
+  readAgentMemory,
   readKnowledgeContent,
   recordKnowledgeActionCheck,
   type DeliverableKnowledgeRules,
@@ -89,6 +96,33 @@ async function earlierTexts(
 }
 
 /**
+ * The memory items the session received that are no longer delivered. Read only when the session
+ * holds memory, so a session without any reads nothing more.
+ */
+async function memoryChanges(
+  storage: KnowledgeStoreStorage,
+  delivered: Readonly<Record<string, string>>,
+): Promise<KnowledgeMemoryChange[]> {
+  const received = Object.entries(delivered).filter(([id]) => isAgentMemoryItemId(id));
+  if (received.length === 0) return [];
+  const current = new Map<string, AgentMemoryEntry>(
+    (await readAgentMemory(storage, null)).entries.map((stored) => [stored.itemId, stored.entry]),
+  );
+  const earlier = new Map<string, AgentMemoryEntry | null>();
+  for (const [itemId, value] of received) {
+    if (current.has(itemId)) continue;
+    const hash = receivedMemoryHash(value);
+    const bytes = await readKnowledgeContent(storage, hash).catch(() => null);
+    earlier.set(hash, bytes === null ? null : parseAgentMemoryEntry(bytes));
+  }
+  return knowledgeMemoryChanges({
+    delivered,
+    current,
+    earlier: (hash) => earlier.get(hash) ?? null,
+  });
+}
+
+/**
  * The change a session has not acknowledged, told once (delivery, "Next tool call after a change"):
  * the rules it received whose text changed or that no longer apply, with their earlier text, and
  * the paths this turn wrote or the checkout staged in their scope. The session's delivered set
@@ -116,6 +150,7 @@ export async function tellKnowledgeChange(input: {
     delivered: input.session.delivered,
     characterLimit: input.characterLimit,
     unreadableRuleIds: input.rules.unreadable,
+    memoryChanges: await memoryChanges(input.storage, input.session.delivered).catch(() => []),
   });
   return {
     text: composed.text,

@@ -1,6 +1,6 @@
 import { Component, createRef, type ReactNode } from "react";
 
-import { motion } from "../design/generated/motion";
+import { leavingMs } from "./reduced-motion";
 import styles from "./ViewPresence.module.css";
 
 /** A still copy of a view that left, and the scroll offsets it had, in tree order. */
@@ -132,7 +132,7 @@ export class ViewPresence extends Component<Props, State> {
     const timer = setTimeout(() => {
       this.timers.delete(timer);
       this.setState((state) => ({ ghosts: state.ghosts.filter((item) => item !== ghost) }));
-    }, motion.leaveMs);
+    }, leavingMs());
     this.timers.add(timer);
   }
 

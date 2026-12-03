@@ -1,11 +1,12 @@
-// The waits of workers on their own pull requests' checks, as the work room keeps them (pli_7a000996):
-// a deadline that passed ends its wait and rule 2 applies, and the watch's end ends a wait whose
-// worker is already in a later turn. The records decide; this only finds the times and writes.
+// The waits of turns that ended while what they started still runs, as the work room keeps them
+// (pli_cd30d7e1): a deadline that passed ends its wait and rule 2 applies, and the end of that work
+// ends a wait whose worker is already in a later turn. The records decide; this only finds the times
+// and writes.
 import {
   heldWait,
   nextWaitEnd,
   waitsRunOut,
-  watchEndedInTurn,
+  backgroundWorkEnded,
   type WorkAgent,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
@@ -31,13 +32,27 @@ export async function endWaitsRunOut(
   return moved?.ok === true ? ports.ledger(root) : ledger;
 }
 
-/** The watch ended while a later turn of the agent runs: its waits end, and that turn is judged. */
+/**
+ * What the agent's session started has ended: its other waits here end, woken unless their record
+ * is the turn that runs now ({@link backgroundWorkEnded}).
+ */
 export async function endWatchedWaits(
   ports: WaitPorts,
   root: string,
   agent: WorkAgent,
+  running: string | null,
 ): Promise<void> {
   const ledger = await ports.ledger(root);
   const held = [...ledger.waits.keys()].some((itemId) => heldWait(ledger, itemId) !== null);
-  if (held) await ports.move(root, (latest) => watchEndedInTurn(latest, agent));
+  if (held) await ports.move(root, (latest) => backgroundWorkEnded(latest, agent, running));
+}
+
+/**
+ * Whether the deadline already judged the held end that arrived at `since`: its session's calls are
+ * no longer held back for it, though what it started still runs.
+ */
+export function judgedByDeadline(ledger: WorkLedger, since: string): boolean {
+  return [...ledger.waits.values()].some(
+    (wait) => wait.since === since && wait.ended === "timeout",
+  );
 }

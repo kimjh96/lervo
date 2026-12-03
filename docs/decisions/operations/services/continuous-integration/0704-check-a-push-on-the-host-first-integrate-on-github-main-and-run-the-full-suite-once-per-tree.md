@@ -58,7 +58,7 @@ The owner named CI/CD as the team's bottleneck on 2026-12-03. Three causes stood
 
   The record holds commit ids, ref names, check ids, codes, counts, and times. It never holds file contents, paths, or command and Git output; those are only shown. A record that cannot be written is reported, and the push outcome stands. A `failed` or `refused` push did not leave the host.
 
-- **No skipping.** Agents never push with `--no-verify` (AGENTS.md). Until a release with hook v2 reaches the host, AGENTS.md has agents run `node scripts/quality/pre-push-check.mjs` before each push. Git does not run any hook for such a push, so the hook cannot record one. The provider hook that already reads an agent's `git push` (delivery spec) will deny `--no-verify` and record the attempt. That is rollout step 2.
+- **No skipping.** Agents never push with `--no-verify` (AGENTS.md). Until a release with hook v2 reaches the host, AGENTS.md has agents run `node scripts/quality/pre-push-check.mjs` before each push. Git does not run any hook for such a push, so the hook cannot record one. Where `lervo.repositoryHooks` is `true`, the provider hook refuses it and records the attempt (delivery spec). That is rollout step 2.
 - **Lervo's own pushes** skip hooks: publication already did, and the store migration push now does, since its temporary worktree has no installed dependencies.
 
 ### 2. One integration main: GitHub `main`
@@ -96,7 +96,7 @@ Each agent watches its own pull request's checks in the background and ends its 
 ## Limits
 
 - The check does not run tests, the build, or distribution checks. It does not see a `main` that moves after its fetch.
-- Git runs no hook for `--no-verify` or on a host without hook v2. Until step 2 lands, nothing records such a push.
+- Git runs no hook for `--no-verify` or on a host without hook v2. Where no provider hook runs, nothing records such a push.
 
 ## Verification
 
@@ -108,6 +108,6 @@ Each agent watches its own pull request's checks in the background and ends its 
 ## Rollout
 
 1. This ADR, reviewed by Bora and accepted by the product owner on 2026-12-04, with the hook and the check (Sena). After the release that carries hook v2, Sena sets `lervo.repositoryHooks` on the owner's Mac and removes the interim AGENTS.md clause.
-2. The provider hook denies `git push --no-verify` from an agent's session and records `git_push_verify_skipped` (Noel).
+2. The provider hook denies `git push --no-verify` from an agent's session and records `git_push_verify_skipped` (Noel, #1048).
 3. One integration main: Lervo keeps local `main` at `origin/main` plus its unpublished commits, new worktrees start from `origin/main`, and the owner's checkout is reset once (Juno, who wrote the local-base migration).
 4. Branch protection on `main` with `enforce_admins`, the up-to-date measurement, candidate refresh only on changed inputs, and quality reuse on the release pull request (Sena).

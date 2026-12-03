@@ -79,6 +79,13 @@ The DTCG token file is the one source. `scripts/build-tokens.mjs` resolves its a
 - A component token exists only when a semantic role does not describe the value. Most components need none.
 - Modes, such as light and dark, live in the semantic tier through `dev.lervo.modes`. Primitives have one value.
 - Increased contrast lives beside them through `dev.lervo.contrast`, a dark and a light value for the few tokens that change: the glass tint becomes opaque, secondary and tertiary text move a step toward primary, and borders strengthen. The build emits them under `prefers-contrast: more`.
+- Reduced motion and reduced transparency live beside them through `dev.lervo.reducedMotion` and `dev.lervo.reducedTransparency`, one value for both modes. Under reduced motion, every duration that moves something becomes `0ms` and only `motion.duration.color` keeps its time. Under reduced transparency, the glass tint and the floating surface become `color.surface.opaque`, and the overlay blur drops to `0px`. A component therefore honors both settings by building its glass and its motion from these tokens, and never handles either setting itself.
+- Every override of an OS setting is emitted at the specificity of the dark block, after it, so it holds in both modes. On 2026-12-04 the increased contrast and reduced transparency overrides were emitted on a bare `:root`, which lost to the OS dark block, so neither had any effect in dark mode.
+- `apps/ade/scripts/check-settings.mjs` holds these settings to the tokens. In stylesheets, it rejects a component that handles reduced transparency itself, a backdrop blur that is not the overlay glass, a blurred fill that is not the floating surface, and a glass tint mixed at a literal strength. It also rejects a non-color property on `motion.duration.color`, a transition or animation over a duration that reduced motion keeps, and a loop that its own selector does not stop under reduced motion. In script, it rejects a `setTimeout` whose delay is a moving duration read straight from the tokens, and an `animate()` call in a file that never asks for reduced motion. It cannot catch:
+  - a translucent surface without a backdrop blur, which reduced transparency leaves translucent;
+  - a delay that reaches `setTimeout` through a variable, or motion that script drives with `requestAnimationFrame` or style writes;
+  - a loop stopped through an ancestor's selector, which it reports even though it is stopped;
+  - whether WebKit draws the overrides, which only a render shows; the token tests check the selectors.
 - Semantic colors alias the palette with DTCG references, such as `{palette.blue.600}`. A translucent layer, such as `color.surface.sidebar`, keeps its own value, because it is a composite over glass that no solid primitive describes. Primitives never reach the stylesheet, so a component cannot read one.
 - The semantic tier also names sizes and states that recur: `size.control.*`, `size.dot.*`, `size.ring.*`, `size.icon.*`, `opacity.disabled`, `focus.ring.*`, `border.width.strong`, `font.weight.*`, and `motion.rise`.
 
@@ -158,6 +165,7 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 - **Header.** Every pane header is `layout.headerHeight`, and the macOS window controls sit in the sidebar's header strip.
 - **Narrow windows.** Below the 760 px breakpoint, which a zoomed window reaches, the workspace list narrows to `layout.sidebarMinWidth` instead of hiding, so navigation never disappears.
 - **Overlay gaps.** A menu, a popover, or a list hangs `space.4` from its control and stays `space.8` inside the window's edges ([craft rules](ade-craft.md), 10).
+- **Scroll edges.** Every scrolling list, the sidebar's and every menu's, fades its rows over `size.scrollEdge` (24 px) at an edge that hides rows, and over no other length. The menu mockup's 28 px gave way to the sidebar's 24 px (Yuna, on the owner's design delegation, 2026-12-04). `apps/ade/scripts/check-literals.mjs` rejects any other fade length.
 - **Density.** One density. List rows use `space.8` vertical padding and sit 1 px apart.
 - **Layers.** From back to front: the window; the sidebar and the content; the dock of floating controls; menus, popovers, and lists; dialogs, sheets, and the image viewer; then notices. A menu or list opened from inside a dialog stacks above that dialog. Each layer takes its place from a stacking token, never a literal `z-index`. Six overlays now render into the document's body, so the tokens are due; until they land, the order rests on which overlay mounted last.
 
@@ -183,7 +191,7 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 | Selected row                         | `color.surface.selected`                                                             | `shadow.selected` |
 
 - A CSS `backdrop-filter` appears only on floating controls and overlays over app content.
-- Reduced transparency replaces every glass layer with `color.surface.opaque` and turns off every `backdrop-filter`, a dialog's blurred backdrop included.
+- Reduced transparency replaces every glass layer with `color.surface.opaque` and turns off every `backdrop-filter`, a dialog's blurred backdrop included; the veil keeps its strength over the unblurred window, so the person still sees where they were. The tokens do it (`dev.lervo.reducedTransparency`), and `apps/ade/scripts/check-settings.mjs` rejects glass a component builds from anything else.
 - **The veil.** Behind a dialog or a sheet, the window blurs under the glass tint at 35%; behind the image viewer, at 55%, so the window recedes further behind the one image that holds the eye.
 - **Two floating depths.** Menus, popovers, lists, and floating buttons hang just above the window and take the close `shadow.menu`. Dialogs, sheets, the image viewer, and the floating input card stand apart from it and take `shadow.window` (owner's choice, 2026-12-04; [craft rules](ade-craft.md), 1).
 - In dark mode, a card on the window separates by its edge alone (`shadow.raised` is `none`); floating surfaces keep their shadows in both modes, because a menu or dialog must still read as lifted over a dark window.
@@ -271,8 +279,8 @@ Each component is specified by its purpose, when to use and not to use it, anato
 ## Accessibility
 
 - WCAG 2.2 AA: contrast of 4.5:1 for text and 3:1 for graphics and focus indicators.
-- Every control is reachable and operable by keyboard, and focus is always visible.
-- Targets are at least 24 × 24 px.
+- Every control is reachable and operable by keyboard, and focus is always visible. An overlay takes focus as it opens and, as it closes, gives it back to the control that opened it.
+- Targets are at least 24 × 24 px (`size.target.min`). A smaller control, such as a fold beside a row's label, widens its hit area to it without taking more space.
 - Roles, names, and live regions describe the interface to screen readers.
 - Reduced motion, reduced transparency, increased contrast, and text scaling are honored. `⌘+` and `⌘−` zoom the window, and every layout holds at 200% of the smallest window.
 
@@ -304,5 +312,6 @@ Design system step 4 checked the start screen, a conversation, and the catalog i
 - A new token, component, variant, or pattern starts with its usage in this specification and joins the catalog with a demo before it ships.
 - Breaking a token's or component's contract follows a deprecation: the old name stays until no consumer reads it.
 - The design system's checks run with `pnpm ade:check`: generated outputs, the motion check, the literal-value check, and the catalog's coverage.
+- A pull request that changes the interface answers the [ADE review checklist](ade-review-checklist.md).
 - A pull request that changes `src/ui/`, the tokens, or a screen's layout reruns the accessibility pass and compares the catalog with `main` in headless WebKit, and records both results. This comparison catches regressions between builds; it does not replace the real-window check and review checklist of the [craft rules](ade-craft.md) (rule 17). The accessibility pass is axe-core, rendered contrast on the opaque material in both modes, a keyboard walk, and the smallest window at 200% zoom. CI takes these checks when one of them misses a regression that reaches `main` ([ADR-0616](../../../decisions/execution/applications/0616-keep-the-design-system-in-the-ade-until-the-site-reads-it.md)).
 - **Packaging.** The design system stays in `apps/ade` until the site's first page needs it. That pull request moves the token file and its generators into `@lervo/design-tokens` with an output the site reads. Components move only if the site renders them (ADR-0616).

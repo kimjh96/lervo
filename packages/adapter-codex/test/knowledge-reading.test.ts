@@ -20,6 +20,13 @@ describe("Codex knowledge reading (ADR-0687)", () => {
     expect(
       codexKnowledgeToolCalls("Bash", { command: ["lervo", "assignment", "claim"] }, cwd),
     ).toEqual([{ kind: "action", action: "claim" }]);
+    // ADR-0704: a push that tells Git to run no hook, written as words or as one string.
+    expect(
+      codexKnowledgeToolCalls("Bash", { command: ["git", "push", "--no-verify"] }, cwd),
+    ).toEqual([{ kind: "action", action: "push", hooksSkipped: true }]);
+    expect(
+      codexKnowledgeToolCalls("Bash", { command: "git -c core.hooksPath=x push origin HEAD" }, cwd),
+    ).toEqual([{ kind: "action", action: "push", hooksSkipped: true }]);
     // A shell read is not classified; the call brings only the rules for every action.
     expect(codexKnowledgeToolCalls("Bash", { command: "cat apps/a.ts" }, cwd)).toEqual([]);
   });

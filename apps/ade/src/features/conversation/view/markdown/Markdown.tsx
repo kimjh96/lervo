@@ -1,6 +1,7 @@
 import type { Token, Tokens } from "marked";
 import { cloneElement, isValidElement, memo, type ReactNode, useState } from "react";
 
+import { useScrollFocus } from "../../../../ui/scroll-focus";
 import { BlockSplitter } from "./blocks";
 import { inline } from "./inline";
 import styles from "./Markdown.module.css";
@@ -75,11 +76,7 @@ function block(token: Token, key: number): ReactNode {
       return <p key={key}>{inline((token as Tokens.Paragraph).tokens)}</p>;
     case "code": {
       const code = token as Tokens.Code;
-      return (
-        <pre key={key} className={styles.code} data-language={code.lang || undefined}>
-          <code>{code.text}</code>
-        </pre>
-      );
+      return <CodeBlock key={key} language={code.lang || undefined} text={code.text} />;
     }
     case "blockquote":
       return (
@@ -114,7 +111,7 @@ function block(token: Token, key: number): ReactNode {
     case "table": {
       const table = token as Tokens.Table;
       return (
-        <div key={key} className={styles.tableFrame}>
+        <TableFrame key={key}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -137,7 +134,7 @@ function block(token: Token, key: number): ReactNode {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableFrame>
       );
     }
     case "hr":
@@ -170,4 +167,24 @@ function listItem(item: Tokens.ListItem): ReactNode {
 
 function textTokens(token: Tokens.Text): Token[] {
   return token.tokens ?? [{ type: "text", raw: token.raw, text: token.text } as Tokens.Text];
+}
+
+/** A code block, which scrolls sideways and is reachable by keyboard while it overflows. */
+function CodeBlock(props: { language: string | undefined; text: string }) {
+  const scrolls = useScrollFocus<HTMLPreElement>();
+  return (
+    <pre ref={scrolls} className={styles.code} data-language={props.language}>
+      <code>{props.text}</code>
+    </pre>
+  );
+}
+
+/** A wide table's frame, which scrolls sideways and is reachable by keyboard while it overflows. */
+function TableFrame(props: { children: ReactNode }) {
+  const scrolls = useScrollFocus<HTMLDivElement>();
+  return (
+    <div ref={scrolls} className={styles.tableFrame}>
+      {props.children}
+    </div>
+  );
 }

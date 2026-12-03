@@ -1,5 +1,5 @@
 import { workspaceTitle } from "@lervo/session-host-contract";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import { FooterNotices } from "../features/connection";
 import { preloadConversation, WorkspaceConversation } from "../features/conversation";
@@ -31,9 +31,20 @@ import {
 import { useApplicationCommands, useListCache, useSessionHost } from "../ports";
 import { motion } from "../design/generated/motion";
 import { Presence } from "../ui/Presence";
+import { useScrollFocus } from "../ui/scroll-focus";
 import { moveSpace } from "../ui/space";
 import { ViewPresence } from "../ui/ViewPresence";
 import styles from "./Frame.module.css";
+
+/** A view taller than the window, which scrolls on its own and by keyboard while it overflows. */
+function ScrollingView(props: { children: ReactNode }) {
+  const scrolls = useScrollFocus<HTMLDivElement>();
+  return (
+    <div ref={scrolls} className={styles.scroll}>
+      {props.children}
+    </div>
+  );
+}
 
 function Main(props: { surface: Surface }) {
   const { surface } = props;
@@ -42,9 +53,9 @@ function Main(props: { surface: Surface }) {
       <div className={styles.view} data-background={surface.background}>
         <div className={styles.titlebar} data-tauri-drag-region />
         {/* A long profile scrolls under the title bar, which stays a drag region. */}
-        <div className={styles.scroll}>
+        <ScrollingView>
           <AgentProfile agentId={surface.agentId} />
-        </div>
+        </ScrollingView>
       </div>
     );
   if (surface.kind === "start")

@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useFocusReturn } from "./focus-return";
 import { CheckIcon } from "./icons";
 import styles from "./PopoverMenu.module.css";
 import { sizes } from "../design/generated/sizes";
@@ -18,7 +19,6 @@ export interface PopoverMenuItem {
   readonly run: () => void;
 }
 
-/** The gap between the control and its menu (`space.4`). */
 /** A menu hangs 4 px below its control (ADE craft rules, 10). */
 const MENU_GAP = sizes.space["4"];
 
@@ -30,7 +30,9 @@ const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").match
  * visible, where the system menu freezes the window for a moment after it closes. Up and Down
  * move between items, Return chooses, and Escape or a click outside closes it. As in a macOS menu,
  * no item is chosen until the pointer or a key chooses one, except that a menu a key opened starts
- * on its first item.
+ * on its first item. The menu keeps the focus and names its chosen item as its active
+ * descendant, so a screen reader reads the item the keys move to, and focus returns to the
+ * control that opened it when it closes.
  */
 export function PopoverMenu(props: {
   /** The bounds of the control that opened the menu, in window coordinates. */
@@ -48,6 +50,9 @@ export function PopoverMenu(props: {
   const [closing, setClosing] = useState(false);
   const [active, setActive] = useState(props.openedByKey === true ? 0 : -1);
   const menu = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const itemId = (index: number) => `${menuId}-${String(index)}`;
+  useFocusReturn(menu);
   const { onClose } = props;
   const close = (then?: () => void) => {
     then?.();
@@ -78,6 +83,7 @@ export function PopoverMenu(props: {
       ref={menu}
       role="menu"
       aria-label={props.label}
+      aria-activedescendant={active >= 0 ? itemId(active) : undefined}
       tabIndex={-1}
       className={styles.menu}
       data-closing={closing ? "" : undefined}
@@ -104,6 +110,7 @@ export function PopoverMenu(props: {
       {props.items.map((item, index) => (
         <button
           key={item.text}
+          id={itemId(index)}
           type="button"
           role={props.multiple === true ? "menuitemcheckbox" : "menuitem"}
           aria-checked={props.multiple === true ? item.checked === true : undefined}

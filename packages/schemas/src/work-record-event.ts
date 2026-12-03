@@ -279,9 +279,10 @@ export const planWorkBackedEventPayloadSchema = {
 } as const;
 
 /**
- * pli_7a000996: a worker waits on its own pull request's checks, so rule 2 does not read the end of
- * its turn as stopped work. The same payload with `ended` set says why the wait ended. Numbers and
- * IDs only: no pull request title, branch, or check output.
+ * pli_cd30d7e1: a worker's turn ended while commands or subagents it started still run, so rule 2
+ * does not read that end as stopped work until they end or the deadline passes. The core writes it;
+ * no agent does. The same payload with `ended` set says why the wait ended. IDs and times only: no
+ * command, output, or text.
  */
 export const planWorkWaitingEventPayloadSchema = {
   type: "object",
@@ -290,7 +291,6 @@ export const planWorkWaitingEventPayloadSchema = {
     itemId,
     agentId,
     workspaceId,
-    pullRequest: { type: "integer", minimum: 1, maximum: 2147483647 },
     since: timestampSchema,
     /** The deadline; the writer keeps it within the longest wait after `since`. */
     until: timestampSchema,
@@ -307,7 +307,6 @@ export const planWorkWaitingEventPayloadSchema = {
     "itemId",
     "agentId",
     "workspaceId",
-    "pullRequest",
     "since",
     "until",
     "ended",

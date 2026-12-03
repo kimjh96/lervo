@@ -146,7 +146,7 @@ const eventLabels = {
   "plan.work.adopted": "Older work moved into records",
   "plan.work.unbacked": "Agent named others without giving them work",
   "plan.work.backed": "Agent named others it handed work to",
-  "plan.work.waiting": "Agent waits on its own pull request's checks",
+  "plan.work.waiting": "Agent's turn waits for its own background work",
   "application.workspace.started": "ADE workspace started",
   "terminal.session.launch_prepared": "Hosted session launch prepared",
   "terminal.session.launched": "Hosted session launched",

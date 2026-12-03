@@ -467,6 +467,12 @@
       "value": " · In background"
     }
   ],
+  "conversation.background.listLabel": [
+    {
+      "type": 0,
+      "value": "Work left running"
+    }
+  ],
   "conversation.background.separator": [
     {
       "type": 0,
@@ -3430,12 +3436,6 @@
     {
       "type": 0,
       "value": "Gave work back"
-    }
-  ],
-  "lervo.command.work.wait": [
-    {
-      "type": 0,
-      "value": "Waited for its pull request's checks"
     }
   ],
   "lervo.command.workspace.cleanup": [

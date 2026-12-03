@@ -45,10 +45,13 @@ export async function crossCheckCapturedInstruction(input: {
   /** Rules the owner stated after this turn's words; the rule must not contradict them. */
   laterPaths?: readonly string[];
   catalogEntries: ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
+  /** Each named rule's text, which the catalog may carry by title only (ADR-0702). */
+  ruleTexts?: ReadonlyArray<{ path: string; excerpt: string }>;
   sourceRevision: string;
 }): Promise<CapturedInstructionCrossCheck> {
-  const replaces = replacedRuleTexts(input.replacedPaths, input.catalogEntries);
-  const laterRules = replacedRuleTexts(input.laterPaths ?? [], input.catalogEntries).filter(
+  const texts = input.ruleTexts ?? input.catalogEntries;
+  const replaces = replacedRuleTexts(input.replacedPaths, texts);
+  const laterRules = replacedRuleTexts(input.laterPaths ?? [], texts).filter(
     (rule) => rule.text !== null,
   );
   const call = await runGovernedCaptureCall({
