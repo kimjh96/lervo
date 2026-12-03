@@ -3,6 +3,7 @@ import {
   createDurableInstructionCandidate,
   createDurableInstructionPlan,
   durableInstructionCatalogDigest,
+  catalogRuleTexts,
   replacedRuleTexts,
   sha256,
   storeDurableInstructionCandidate,
@@ -293,14 +294,8 @@ export async function intakeDurableInstruction(input: {
       provider: input.provider,
       owner: input.owner,
       instruction: grounding.durableInstruction,
-      replaces: replacedRuleTexts(
-        plan.replacedPaths,
-        catalog.semanticCatalog.canonicalInstructions.entries,
-      ),
-      laterRules: await laterRuleTexts(
-        input,
-        catalog.semanticCatalog.canonicalInstructions.entries,
-      ),
+      replaces: replacedRuleTexts(plan.replacedPaths, catalogRuleTexts(catalog)),
+      laterRules: await laterRuleTexts(input, catalogRuleTexts(catalog)),
       services: input.services,
     });
     if ("reasonId" in fidelity) {

@@ -33,7 +33,7 @@ The capture catalog has a related limit (`pli_5432d42b`). It holds at most 32 in
 
 2. **A choice for one piece of work is that work's decision, not a rule.** When the owner settles how one feature, screen, document, or piece of work looks or behaves, capture classifies it as `none`. It is no owner rule. It is not a held `decision` either, because ADR-0561 stores a captured decision as a repository-wide rule. The work record it came from, and that work's spec and code, carry it. A rule or decision is what should govern future work across the repository, as ADR-0467 defines it. The independent check applies the same line: it disagrees with a proposed rule that only fixes one piece of work's choice, with reason `feature_decision_not_rule`.
 
-3. **The catalog lists every rule, and quotes as many as fit.** The capture catalog names every instruction source and owner rule by path, title, and content hash, up to 256. It includes each one's text, newest first, while the texts fit in 64 KiB. A catalog that names every source is complete even when some texts are left out. Capture can then name any rule as replaced, and planning reads a replaced rule's full text from the store (ADR-0687), not from the catalog.
+3. **The catalog lists every rule, and quotes as many as fit.** The capture catalog names every instruction source and owner rule by path, title, and content hash, up to 256. It includes each one's text, in path order, while the texts fit in 64 KiB; past that, a source is named by its title line. A catalog that names every source is complete even when some texts are left out. Capture can then name any rule as replaced, and planning reads a replaced rule's full text from the store (ADR-0687), not from the catalog.
 
 ## Consequences
 

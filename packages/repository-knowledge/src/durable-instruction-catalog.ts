@@ -15,13 +15,30 @@ export interface DurableInstructionCatalogInspection {
       entries: Array<{ path: string; contentHash: string; excerpt: string }>;
     };
   };
+  /**
+   * ADR-0702: each source's text as an entry would carry it, by path, kept outside the request, so
+   * a replaced or later rule is checked against its text even when the request names it by title.
+   */
+  fullTexts?: ReadonlyMap<string, string>;
 }
 
-const MAXIMUM_CATALOG_ENTRIES = 32;
+/** ADR-0702: every source is named, up to this many; past it the catalog is incomplete. */
+export const MAXIMUM_CATALOG_ENTRIES = 256;
+/** ADR-0702: sources carry their text, in path order, while the texts fit; the rest their title. */
+export const MAXIMUM_CATALOG_TEXT_BYTES = 64 * 1024;
+
+/** A source's title line, its first heading or else its first line, for a catalog over budget. */
+function titleLine(content: string): string {
+  const body = content.replace(/^---\n[\s\S]*?\n---\n/u, "");
+  const heading = /^#{1,6} .+$/mu.exec(body)?.[0];
+  const line = heading ?? body.split("\n").find((candidate) => candidate.trim() !== "") ?? "";
+  return [...line.trim()].slice(0, 200).join("");
+}
 
 /**
  * Projects `AGENTS.md` and `docs/instructions/**` from one scan. The catalog is complete only
- * when every instruction source fits in the bound; an incomplete catalog never yields a candidate.
+ * when every instruction source is named within the bound; an incomplete catalog never yields a
+ * candidate. A source past the text budget is named by its title line (ADR-0702).
  * `ownerRules`, once the knowledge store holds them, are the owner rules in force by their former
  * paths: they stand in for the generated rule folder, whose files no reader uses any more.
  */
@@ -42,22 +59,39 @@ export function inspectDurableInstructionCatalog(input: {
     ...(input.ownerRules ?? []),
   ].sort((left, right) => left.path.localeCompare(right.path));
   const complete = sources.length <= MAXIMUM_CATALOG_ENTRIES;
+  const named = sources
+    .slice(0, MAXIMUM_CATALOG_ENTRIES)
+    .map((source) =>
+      durableInstructionCatalogEntry({ path: source.path, content: source.content }),
+    );
+  const fullTexts = new Map(named.map((entry) => [entry.path, entry.excerpt]));
+  let used = 0;
+  const entries = named.map((entry) => {
+    used += Buffer.byteLength(entry.excerpt, "utf8");
+    if (used <= MAXIMUM_CATALOG_TEXT_BYTES) return entry;
+    const source = sources.find((candidate) => candidate.path === entry.path)!;
+    return { ...entry, excerpt: titleLine(source.content) };
+  });
   return {
     complete,
     sourceSnapshotId: input.scan.snapshotId,
     semanticCatalog: {
       schemaVersion: 1,
       retrievalLanguage: input.policy.publication.language,
-      canonicalInstructions: {
-        complete,
-        entries: sources
-          .slice(0, MAXIMUM_CATALOG_ENTRIES)
-          .map((source) =>
-            durableInstructionCatalogEntry({ path: source.path, content: source.content }),
-          ),
-      },
+      canonicalInstructions: { complete, entries },
     },
+    fullTexts,
   };
+}
+
+/** Each named source with its text, for the texts of replaced and later rules (ADR-0702). */
+export function catalogRuleTexts(
+  catalog: DurableInstructionCatalogInspection,
+): Array<{ path: string; excerpt: string }> {
+  return catalog.semanticCatalog.canonicalInstructions.entries.map((entry) => ({
+    path: entry.path,
+    excerpt: catalog.fullTexts?.get(entry.path) ?? entry.excerpt,
+  }));
 }
 
 /**
