@@ -465,7 +465,8 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     await finished(at);
     expect(await at.close()).toMatchObject({ worktree: "kept" });
     const reportPath = conversationCleanupReportPath(at.environment);
-    const retry = { reportPath, state: worktreeState, close: () => at.close() };
+    const again = () => retireHostedWorkspace(SUB, at.effects, { finished: true, again: true });
+    const retry = { reportPath, state: worktreeState, close: again };
     // Still the only copy: nothing is tried.
     expect(await retryLeftWorktrees(retry)).toEqual({ closedAgain: [], refused: [] });
     expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
@@ -476,6 +477,43 @@ describe("a sub-conversation whose work has ended (ADR-0700)", () => {
     expect(reading.status === "read" && reading.report.removed).toMatchObject([
       { workspaceId: SUB, worktrees: [{ path: at.worktree }] },
     ]);
+  });
+
+  it("stays listed as closed, and is tried again, when a close again is refused", async () => {
+    const at = await setup();
+    await writeFile(resolve(at.root, ".git/info/exclude"), ".env\n");
+    await writeFile(resolve(at.worktree, ".env"), "SECRET=1");
+    await finished(at);
+    expect(await at.close()).toMatchObject({ worktree: "kept" });
+    await rm(resolve(at.worktree, ".env"));
+    const reportPath = conversationCleanupReportPath(at.environment);
+    const options = { finished: true, again: true, leaveWaitMs: 0 };
+    const again = () => retireHostedWorkspace(SUB, at.effects, options);
+    const retry = { reportPath, state: worktreeState, close: again };
+    const listed = async () => {
+      const reading = await at.report();
+      return reading.status === "read" ? reading.report.kept : [];
+    };
+    const before = await listed();
+    // The owner has the folder open in a terminal.
+    const { inUse } = at.effects;
+    at.effects.inUse = async () => true;
+    expect(await retryLeftWorktrees(retry)).toEqual({ closedAgain: [], refused: [SUB] });
+    expect(await listed()).toEqual(before);
+    expect(before).toMatchObject([{ workspaceId: SUB, closed: true, reason: "ignored_files" }]);
+    // A file that comes in after the check keeps the worktree, and the conversation closed.
+    at.effects.inUse = async (worktree) => {
+      await writeFile(resolve(at.worktree, ".env"), "late");
+      return inUse(worktree);
+    };
+    expect(await retryLeftWorktrees(retry)).toEqual({ closedAgain: [SUB], refused: [] });
+    expect(at.git(at.root, "worktree", "list")).toContain(at.worktree);
+    expect(await listed()).toMatchObject([{ workspaceId: SUB, closed: true }]);
+    // Next start, once nothing keeps it.
+    at.effects.inUse = inUse;
+    await rm(resolve(at.worktree, ".env"));
+    expect(await retryLeftWorktrees(retry)).toEqual({ closedAgain: [SUB], refused: [] });
+    expect(at.git(at.root, "worktree", "list")).not.toContain(at.worktree);
   });
 
   it("leaves a worktree an ignored file came into after the first look", async () => {

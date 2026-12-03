@@ -125,7 +125,10 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   });
   // Once per start, what earlier closes left is closed again by the same rules (ADR-0703).
   const close = (workspaceId: string) =>
-    retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), { finished: true });
+    retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), {
+      finished: true,
+      again: true,
+    });
   void retryLeftWorktrees(hostLeftWorktreeRetry(close)).then(
     ({ closedAgain, refused }) => {
       if (closedAgain.length + refused.length > 0)

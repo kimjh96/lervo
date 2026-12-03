@@ -14,7 +14,10 @@ import { type WorktreeState, worktreeState } from "./conversation-worktree-state
 export interface LeftWorktreeRetry {
   readonly reportPath: string;
   state(worktree: string): Promise<WorktreeState>;
-  /** Closes the finished conversation, as `workspace.retire` with `finished: true` does. */
+  /**
+   * Closes the finished conversation again, as `workspace.retire` with `finished: true` and
+   * `again: true` does: a refusal leaves the report as it was.
+   */
   close(workspaceId: string): Promise<unknown>;
 }
 
