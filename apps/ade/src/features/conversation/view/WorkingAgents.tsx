@@ -1,20 +1,9 @@
-import {
-  type CSSProperties,
-  type MouseEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type MouseEvent, useCallback, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
-import { useDepartingInPlace } from "../../../ui/departing";
 import { useDismiss } from "../../../ui/dismiss";
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
-import { useItemSpace } from "../../../ui/space";
 import { MarkStack, useAgentStore } from "../../agents";
 import type { BackgroundLine } from "../model/background-line";
 import { listCloses } from "../model/line-fit";
@@ -31,6 +20,8 @@ import {
 import { AgentList } from "./AgentList";
 import { BackgroundList } from "./BackgroundList";
 import { BackgroundWork } from "./BackgroundWork";
+import { LinePresence } from "./LinePresence";
+import { Named } from "./NamedAgents";
 import { useFittedStage } from "./fitted-stage";
 import { chipName } from "./messages";
 import styles from "./WorkingAgents.module.css";
@@ -161,28 +152,6 @@ const stageKey = (stage: LineStage): string =>
 const groupsKey = (groups: readonly LineGroup[], other: number): string =>
   `${groups.map((group) => `${group.group}${group.count}`).join(",")};${other}`;
 
-/**
- * A part of the line that comes, goes, or changes while the line stays (ADE motion, "Working
- * status"): it fades with its space, and new words named by `contentKey`, such as an agent's
- * activity, crossfade with the old in place, while the chip and the entries around them stay put.
- * The fading layers hold the highlighted words whole, since WebKit paints no text that an inner
- * fading layer holds under `background-clip: text`. A part laid out only to measure shows at once.
- */
-function LinePresence(props: { measuring: boolean; contentKey?: string; children: ReactNode }) {
-  if (props.measuring) return props.children;
-  // What the line holds when its place mounts, as with a conversation opened while it works,
-  // shows at once; what changes later fades (ADE motion, principle 8).
-  return (
-    <Presence
-      as="span"
-      {...(props.contentKey === undefined ? {} : { contentKey: props.contentKey })}
-      enterOnMount={false}
-    >
-      {props.children}
-    </Presence>
-  );
-}
-
 /** Who is on the line, such as "Working: Juno, Orin · Needs you, Yuna"; nothing when no one is. */
 function Announcement(props: { agents: readonly LineAgent[] }) {
   const intl = useIntl();
@@ -294,68 +263,6 @@ function Groups(props: { groups: readonly LineGroup[]; other: number }) {
     </span>
   );
 }
-
-/**
- * The agents named on the line. One that joins opens its place and fades in, and one that leaves
- * fades out and closes its place, so the others slide instead of the line jumping (ADE motion,
- * "Coming and going"); the comma before the last name goes with it.
- */
-function Named(props: { agents: readonly LineAgent[]; measuring: boolean }) {
-  const departing = useDepartingInPlace(props.agents, agentIdOf);
-  // The entries the line first shows take their places at once; any that mounts later, including
-  // an agent that left and starts again, is an arrival.
-  const [settled, setSettled] = useState(false);
-  useEffect(() => setSettled(true), []);
-  const shown = props.measuring
-    ? props.agents.map((item) => ({ item, leaving: false }))
-    : departing;
-  const last = shown.filter((entry) => !entry.leaving).at(-1)?.item.agentId;
-  return shown.map(({ item: agent, leaving }) => (
-    <NamedEntry key={agent.agentId} arrived={settled && !props.measuring} leaving={leaving}>
-      <LinePresence measuring={props.measuring} contentKey={`${agent.needsYou}${agent.activity}`}>
-        <span className={agent.needsYou ? styles.waits : styles.works}>
-          {/* motion: Fixed parts */}
-          {agent.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
-          <FormattedMessage
-            id="conversation.working.agent"
-            values={{ name: agent.name ?? "", activity: agent.activity }}
-          />
-        </span>
-      </LinePresence>
-      <LinePresence measuring={props.measuring}>
-        {leaving || agent.agentId === last ? null : (
-          <span className={styles.comma}>
-            <FormattedMessage id="conversation.working.comma" />
-          </span>
-        )}
-      </LinePresence>
-    </NamedEntry>
-  ));
-}
-
-/**
- * One agent's place on the line, as a mark's place in a group: an arrival opens its width from
- * nothing as it fades in, and a leaving one fades out as its width closes, so the entries beside
- * it slide (ADE motion, "Coming and going" and "Space"; craft rules, 26).
- */
-function NamedEntry(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
-  // Whether it arrived is read once, when it mounts: the entries already shown stay still.
-  const [arrived] = useState(props.arrived);
-  const space = useItemSpace<HTMLSpanElement>(arrived, props.leaving, "inline");
-  return (
-    <span
-      ref={space}
-      className={styles.entry}
-      data-arrived={arrived ? "" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
-      aria-hidden={props.leaving ? true : undefined}
-    >
-      {props.children}
-    </span>
-  );
-}
-
-const agentIdOf = (agent: LineAgent): string => agent.agentId;
 
 function Chip(props: {
   chip: LineChip;
