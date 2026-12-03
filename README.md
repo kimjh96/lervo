@@ -19,8 +19,9 @@ The repository keeps what you review: code, documents, skill definitions, verifi
 ## First use
 
 1. Open Lervo. The first screen offers Open Folder, Clone Repository, and New Project. Lervo sets the folder up as a Lervo project when it is not one yet.
-2. Hire agents from the Agents section in the sidebar. Start with a product owner.
-3. Start a conversation with the agents you need, and say what you want done.
+2. A folder that Lervo sets up starts with one developer agent, hired by its onboarding.
+3. Hire more agents from the Agents section in the sidebar. A product owner is a good next hire.
+4. Start a conversation with the agents you need, and say what you want done.
 
 Projects, agents, conversations, work, and knowledge are also `lervo` commands you can run in a terminal. The [CLI guide](apps/cli/README.md) covers them.
 
