@@ -3,7 +3,7 @@
 Status: `planned`
 As of: 2026-12-04
 
-The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md). The commands are in [work commands](work-records/commands.md), how conversations close in [closing](work-records/closing.md), which names a turn backs in [names](work-records/names.md), and how a turn that ends while what it started still runs waits for that work in [waits](work-records/waits.md).
+The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md). The commands are in [work commands](work-records/commands.md), how conversations close in [closing](work-records/closing.md), which names a turn backs in [names](work-records/names.md), how a turn that ends while what it started still runs waits for that work in [waits](work-records/waits.md), and how a change reaches its agent where it works and a question for the owner becomes a record in [reach](work-records/reach.md).
 
 ## Events
 
@@ -45,7 +45,7 @@ Under a parent, nobody above it is given work (`work_upward`). When the caller a
 
 **Reading.** One projection, advanced from its last event and rebuilt when it does not match the store.
 
-**Changed during a turn.** The pre-tool hook reads the record the session's last `plan.work.called` named. When its revision is newer and its last change was by somebody else, and the record was dropped, put aside, closed, handed to another worker, stopped, or is now with another party, the hook adds one line: `Lervo work changed while you work on it:` and the record's line with what became of it. The host's `work-told.json`, beside the launch records, keeps the last change told to each session digest (at most 256 sessions), so each change is told once. The line takes at most 500 ms. A ledger or file that does not read adds no line and never fails the tool call; the change is still shown with the agent's next turn.
+**Changed during a turn.** The pre-tool hook also tells a session of a change to its agent's other records, in any conversation ([reach](work-records/reach.md)). For the turn's own record, it reads the record the session's last `plan.work.called` named. When its revision is newer and its last change was by somebody else, and the record was dropped, put aside, closed, handed to another worker, stopped, or is now with another party, the hook adds one line: `Lervo work changed while you work on it:` and the record's line with what became of it. The host's `work-told.json`, beside the launch records, keeps the last change told to each session digest (at most 256 sessions), so each change is told once. The line takes at most 500 ms. A ledger or file that does not read adds no line and never fails the tool call; the change is still shown with the agent's next turn.
 
 ## GitHub
 
