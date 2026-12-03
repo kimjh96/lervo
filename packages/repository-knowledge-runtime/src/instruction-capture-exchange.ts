@@ -1,20 +1,20 @@
 // ADR-0702: the owner's messages in one work record are one exchange. Capture assesses them
 // together, in the order the owner sent them, once the record closes or the owner has been quiet
-// in it for a while, so a correction said a minute later wins before anything is stored.
+// in it for a while, so a correction said a minute later wins before anything is stored. No
+// message is ever left out: a record whose messages pile up is assessed in batches.
 import type { WorkLedger } from "@lervo/repository-knowledge";
 
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
 
 /** How long the owner is quiet in an open record before its messages are assessed. */
 export const EXCHANGE_QUIET_MS = 10 * 60 * 1000;
-const EXCHANGE_MESSAGES = 16;
-const EXCHANGE_OWNER_BYTES = 24 * 1024;
+/** The most messages, and the most owner text, one assessment reads. */
+export const EXCHANGE_MESSAGES = 16;
+export const EXCHANGE_OWNER_BYTES = 24 * 1024;
 
 export interface CaptureExchange {
-  /** The owner's earlier messages of the exchange, oldest first; the assessed capture is the last. */
+  /** The owner's earlier messages of the batch, oldest first; the assessed capture is the last. */
   earlier: QueuedInstructionCapture[];
-  /** Older messages were left out of the assessment to keep it bounded; they settle with it. */
-  omitted: QueuedInstructionCapture[];
 }
 
 // Kept beside the capture, never in its queue record, so no queue file changes shape.
@@ -28,7 +28,7 @@ export function exchangeOf(capture: QueuedInstructionCapture): CaptureExchange |
 const saidAt = (capture: QueuedInstructionCapture) => capture.saidAt ?? capture.enqueuedAt;
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 
-/** The open or closed record an app message started or joined, by the message's number. */
+/** The record an app message started or joined, by the message's number. */
 function recordOf(ledger: WorkLedger, capture: QueuedInstructionCapture): string | null {
   // A retained request is the owner's words an agent submitted; it is assessed on its own.
   if (capture.retained === true || capture.messageId === undefined) return null;
@@ -37,9 +37,31 @@ function recordOf(ledger: WorkLedger, capture: QueuedInstructionCapture): string
 }
 
 /**
- * The queue to assess this cycle. A message that joined no record is assessed alone, as before.
- * The messages of one record wait while it is open and the owner wrote in it within the quiet
- * time; then only the last is assessed, with the earlier ones as its exchange.
+ * The oldest messages that one assessment reads: up to 16, and up to 24 KiB of the owner's text,
+ * with at least one message. `full` when the next message would not fit, so the batch is read now.
+ */
+function firstBatch(members: readonly QueuedInstructionCapture[]) {
+  const batch: QueuedInstructionCapture[] = [];
+  let used = 0;
+  for (const message of members) {
+    const size = bytes(message.ownerTurn);
+    if (
+      batch.length > 0 &&
+      (batch.length >= EXCHANGE_MESSAGES || used + size > EXCHANGE_OWNER_BYTES)
+    )
+      return { batch, full: true };
+    batch.push(message);
+    used += size;
+  }
+  return { batch, full: false };
+}
+
+/**
+ * The queue to assess this cycle, and the messages that wait. A message that joined no record is
+ * assessed alone, as before. One record's messages wait while it is open and the owner wrote in
+ * it within the quiet time, unless they already fill a batch. Then the oldest batch is read: only
+ * its last message is assessed, with the earlier ones as its exchange. A record's later batch
+ * waits for the next cycle, so it is assessed against what the earlier one made.
  */
 export function groupOwnerRecordExchanges(
   ledger: WorkLedger,
@@ -47,45 +69,33 @@ export function groupOwnerRecordExchanges(
   now: Date,
 ): { queue: QueuedInstructionCapture[]; waiting: QueuedInstructionCapture[] } {
   const groups = new Map<string, QueuedInstructionCapture[]>();
-  const alone: QueuedInstructionCapture[] = [];
+  const ready: QueuedInstructionCapture[] = [];
   for (const capture of queue) {
     const record = recordOf(ledger, capture);
-    if (record === null) alone.push(capture);
+    if (record === null) ready.push(capture);
     else groups.set(record, [...(groups.get(record) ?? []), capture]);
   }
-  const ready: QueuedInstructionCapture[] = [];
   const waiting: QueuedInstructionCapture[] = [];
   for (const [record, members] of groups) {
     members.sort((left, right) => saidAt(left).localeCompare(saidAt(right)));
-    const last = members.at(-1)!;
+    const { batch, full } = firstBatch(members);
     const open = ledger.records.get(record)?.state === "open";
-    if (open && now.getTime() - Date.parse(saidAt(last)) < EXCHANGE_QUIET_MS) {
+    const recent = now.getTime() - Date.parse(saidAt(members.at(-1)!)) < EXCHANGE_QUIET_MS;
+    if (!full && open && recent) {
       waiting.push(...members);
       continue;
     }
+    const last = batch.at(-1)!;
     ready.push(last);
-    if (members.length === 1) continue;
-    // The newest messages that fit, besides the last; older ones are left out but settle with it.
-    const earlier: QueuedInstructionCapture[] = [];
-    let used = bytes(last.ownerTurn);
-    for (const message of members.slice(0, -1).reverse()) {
-      used += bytes(message.ownerTurn);
-      if (earlier.length + 1 >= EXCHANGE_MESSAGES || used > EXCHANGE_OWNER_BYTES) break;
-      earlier.unshift(message);
-    }
-    const omitted = members.slice(0, members.length - 1 - earlier.length);
-    exchanges.set(last, { earlier, omitted });
+    if (batch.length > 1) exchanges.set(last, { earlier: batch.slice(0, -1) });
+    waiting.push(...members.slice(batch.length));
   }
-  return {
-    queue: [...alone, ...ready].sort((l, r) => saidAt(l).localeCompare(saidAt(r))),
-    waiting,
-  };
+  return { queue: ready.sort((l, r) => saidAt(l).localeCompare(saidAt(r))), waiting };
 }
 
 /** What the capture request carries of the exchange `capture` closes. */
 export function exchangeRequest(capture: QueuedInstructionCapture): {
   earlierExchange?: { ownerTurn: string; precedingAgentTurn: string | null }[];
-  earlierExchangeOmitted?: boolean;
 } {
   const exchange = exchangeOf(capture);
   if (exchange === undefined || exchange.earlier.length === 0) return {};
@@ -94,12 +104,10 @@ export function exchangeRequest(capture: QueuedInstructionCapture): {
       ownerTurn: message.ownerTurn,
       precedingAgentTurn: message.precedingAgentTurn,
     })),
-    earlierExchangeOmitted: exchange.omitted.length > 0,
   };
 }
 
-/** Every message the exchange settles besides `capture` itself. */
+/** The earlier messages of the batch `capture` closes, which settle with it. */
 export function exchangeMembers(capture: QueuedInstructionCapture): QueuedInstructionCapture[] {
-  const exchange = exchangeOf(capture);
-  return exchange === undefined ? [] : [...exchange.omitted, ...exchange.earlier];
+  return exchangeOf(capture)?.earlier ?? [];
 }

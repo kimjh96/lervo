@@ -20,17 +20,13 @@ export type CapturedInstructionCrossCheck =
   | { status: "agree" | "disagree"; reasonIds: string[]; tokens: number }
   | Extract<InstructionCaptureAssessmentCall, { status: "deferred" | "failed" }>;
 
-function exchangeOwnerText(capture: QueuedInstructionCapture): {
-  ownerText: string;
-  ownerTextOmitted?: boolean;
-} {
+function exchangeOwnerText(capture: QueuedInstructionCapture): { ownerText: string } {
   const exchange = exchangeOf(capture);
   if (exchange === undefined) return { ownerText: capture.ownerTurn };
   return {
     ownerText: [...exchange.earlier.map((message) => message.ownerTurn), capture.ownerTurn].join(
       "\n\n",
     ),
-    ...(exchange.omitted.length > 0 ? { ownerTextOmitted: true } : {}),
   };
 }
 

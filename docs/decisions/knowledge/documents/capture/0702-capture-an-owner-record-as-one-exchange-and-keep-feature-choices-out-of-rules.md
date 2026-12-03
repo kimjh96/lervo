@@ -29,7 +29,7 @@ The capture catalog has a related limit (`pli_5432d42b`). It holds at most 32 in
    - when the record closes; or
    - when the owner has written nothing more in that record for 10 minutes, so a long-lived record is not held back.
 
-   Later words in the exchange win: a sentence that takes back, limits, or reverses an earlier one decides, and the earlier one yields no rule or decision of its own. An exchange holds at most 16 messages and 24 KiB of the owner's text. Beyond that, the oldest text is left out, and the request says so with `ownerTextOmitted`, which the independent check already reads. A message that started no record, such as a request typed at the owner's own terminal, is assessed alone, as today.
+   Later words in the exchange win: a sentence that takes back, limits, or reverses an earlier one decides, and the earlier one yields no rule or decision of its own. One assessment reads at most 16 messages and 24 KiB of the owner's text. No message is left out: when a record's waiting messages reach that bound, the oldest batch is assessed then, as if the owner had gone quiet, and the rest keep waiting. A record's next batch is assessed in a later cycle, so it sees the rules the earlier batch made among the pending and stored rules, and can replace them; its later words still win. A message that started no record, such as a request typed at the owner's own terminal, is assessed alone, as today.
 
 2. **A choice for one piece of work is that work's decision, not a rule.** When the owner settles how one feature, screen, document, or piece of work looks or behaves, capture classifies it as `none`. It is no owner rule. It is not a held `decision` either, because ADR-0561 stores a captured decision as a repository-wide rule. The work record it came from, and that work's spec and code, carry it. A rule or decision is what should govern future work across the repository, as ADR-0467 defines it. The independent check applies the same line: it disagrees with a proposed rule that only fixes one piece of work's choice, with reason `feature_decision_not_rule`.
 
@@ -48,7 +48,7 @@ The capture catalog has a related limit (`pli_5432d42b`). It holds at most 32 in
 - A replay of the four messages above, as one record with the agent replies between them, makes one assessment call with all four in order. With an assessment that classifies the exchange as `none`, it stores no owner rule and holds no decision.
 - A message that started no record is still assessed alone, and right away.
 - A record whose owner wrote again within 10 minutes is not assessed until 10 minutes after the last message, or until it closes.
-- An exchange over 16 messages or 24 KiB sends `ownerTextOmitted: true` and the newest text.
+- Twenty messages in one open record, written less than 10 minutes apart, are all assessed: the oldest 16 at once, and the other 4 once the owner goes quiet. None is removed unread.
 - The independent check's instruction names `feature_decision_not_rule`, and the capture instruction classifies a single feature's choice as `none`.
 - A catalog with 64 rules is complete, names all 64, and includes texts only up to 64 KiB.
 

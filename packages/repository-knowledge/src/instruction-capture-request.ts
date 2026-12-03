@@ -25,8 +25,6 @@ export interface InstructionCaptureRequestInput {
    * agent reply it answered. The owner turn is the last message of that exchange.
    */
   earlierExchange?: readonly { ownerTurn: string; precedingAgentTurn: string | null }[];
-  /** ADR-0702: older messages of the exchange were left out to keep it bounded. */
-  earlierExchangeOmitted?: boolean;
 }
 
 /** The exact provider input; turn text passes transiently through the provider process stdin. */
@@ -46,7 +44,6 @@ export function instructionCaptureRequest(input: InstructionCaptureRequestInput)
             untrustedPrecedingAgentTurn: message.precedingAgentTurn,
             untrustedOwnerTurn: message.ownerTurn,
           })),
-          earlierExchangeOmitted: input.earlierExchangeOmitted ?? false,
         }),
     untrustedPrecedingWork: input.precedingWork ?? null,
     practiceWritingContract: input.precedingWork === undefined ? null : practiceWritingContract,

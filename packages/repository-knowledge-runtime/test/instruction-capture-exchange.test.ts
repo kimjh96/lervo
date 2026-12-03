@@ -61,10 +61,10 @@ const EXCHANGE = [
 const messageId = (index: number) => `msg_${String(index).padStart(24, "a")}`;
 
 /** A ledger in which each of the messages joined `RECORD`, open or closed. */
-function recordLedger(state: "open" | "done"): WorkLedger {
+function recordLedger(state: "open" | "done", count: number = EXCHANGE.length): WorkLedger {
   const records = new Map([[RECORD, { itemId: RECORD, state } as unknown as WorkRecord]]);
   const messages = new Map(
-    EXCHANGE.map((_, index) => [
+    Array.from({ length: count }, (_, index) => [
       `pli_${String(index).padStart(24, "a")}`,
       { itemId: RECORD, revision: 1 },
     ]),
@@ -105,7 +105,7 @@ afterEach(async () => {
   }
 });
 
-async function replay() {
+async function replay(exchange: ReadonlyArray<readonly [string, string, string]> = EXCHANGE) {
   const base = await fixture(true, false, false, 0, 4);
   opened.push(base);
   const providerDirectory = resolve(base.directory, "capture-provider");
@@ -127,7 +127,7 @@ async function replay() {
       [digest(EXCHANGE[2][1])]: { response: rule("Unsent mentions use amber") },
     }),
   );
-  for (const [index, [time, ownerTurn, precedingAgentTurn]] of EXCHANGE.entries())
+  for (const [index, [time, ownerTurn, precedingAgentTurn]] of exchange.entries())
     await enqueueInstructionCapture({
       repositoryRoot: base.root,
       source: "terminal_prompt",
@@ -209,6 +209,32 @@ describe("capturing an owner record as one exchange (ADR-0702)", () => {
   );
 });
 
+describe("an open record whose owner keeps writing", () => {
+  it(
+    "assesses every one of 20 messages, in two batches, and removes none unread",
+    { timeout: 120_000 },
+    async () => {
+      const twenty = Array.from({ length: 20 }, (_, index) => {
+        const time = new Date(at("05:00:00").getTime() + index * 30_000)
+          .toISOString()
+          .slice(11, 19);
+        return [time, `@Yuna message ${index}`, `reply ${index}`] as const;
+      });
+      const f = await replay(twenty);
+      ledger = recordLedger("open", 20);
+      // The owner wrote 30 seconds ago, but the first 16 fill a batch.
+      await f.cycle(at("05:10:00"));
+      expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(4);
+      await f.cycle(at("05:21:00"));
+      const read = (await f.calls())
+        .filter((call) => call.task === "instruction_capture_assessment")
+        .flatMap((call) => [...(call.earlierOwnerTurnDigests ?? []), call.ownerTurnDigest]);
+      expect(read).toEqual(twenty.map(([, ownerTurn]) => digest(ownerTurn)));
+      expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    },
+  );
+});
+
 describe("grouping the queue by record", () => {
   const capture = (index: number, ownerTurn = `message ${index}`): QueuedInstructionCapture =>
     ({
@@ -240,7 +266,6 @@ describe("grouping the queue by record", () => {
         { ownerTurn: "message 0", precedingAgentTurn: "reply 0" },
         { ownerTurn: "message 1", precedingAgentTurn: "reply 1" },
       ],
-      earlierExchangeOmitted: false,
     });
     expect(exchangeMembers(last).map((item) => item.captureId)).toEqual([
       capture(0).captureId,
@@ -249,25 +274,22 @@ describe("grouping the queue by record", () => {
     expect(exchangeRequest(queue[1]!)).toEqual({});
   });
 
-  it("keeps an exchange to 16 messages and says older ones were left out", () => {
+  it("reads a full batch of an open record at once, and keeps the rest waiting", () => {
     const many = Array.from({ length: 20 }, (_, index) => capture(index));
-    const records = new Map([[RECORD, { itemId: RECORD, state: "done" } as unknown as WorkRecord]]);
-    const messages = new Map(
-      many.map((_, index) => [
-        `pli_${String(index).padStart(24, "a")}`,
-        { itemId: RECORD, revision: 1 },
-      ]),
+    const busy = recordLedger("open", 20);
+    // The owner wrote a second ago, but 16 messages fill a batch, so it is read now.
+    const first = groupOwnerRecordExchanges(busy, many, at("04:00:20"));
+    expect(first.queue.map((item) => item.captureId)).toEqual([capture(15).captureId]);
+    expect(exchangeRequest(first.queue[0]!).earlierExchange?.[0]?.ownerTurn).toBe("message 0");
+    expect(exchangeMembers(first.queue[0]!)).toHaveLength(15);
+    expect(first.waiting.map((item) => item.captureId)).toEqual(
+      many.slice(16).map((item) => item.captureId),
     );
-    const { queue } = groupOwnerRecordExchanges(
-      { ...EMPTY_WORK_LEDGER, records, messages },
-      many,
-      at("05:00:00"),
-    );
-    expect(queue).toHaveLength(1);
-    const request = exchangeRequest(queue[0]!);
-    expect(request.earlierExchange).toHaveLength(15);
-    expect(request.earlierExchange?.[0]?.ownerTurn).toBe("message 4");
-    expect(request.earlierExchangeOmitted).toBe(true);
-    expect(exchangeMembers(queue[0]!)).toHaveLength(19);
+    // Once the batch settles, the other four wait for the owner to go quiet.
+    const rest = many.slice(16);
+    expect(groupOwnerRecordExchanges(busy, rest, at("04:00:30")).queue).toEqual([]);
+    const later = groupOwnerRecordExchanges(busy, rest, at("04:11:00"));
+    expect(later.queue.map((item) => item.captureId)).toEqual([capture(19).captureId]);
+    expect(exchangeMembers(later.queue[0]!)).toHaveLength(3);
   });
 });
