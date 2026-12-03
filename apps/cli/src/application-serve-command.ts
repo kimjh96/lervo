@@ -28,6 +28,7 @@ import { restoreRetiredWorkspace } from "./workspace-restore.js";
 import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
 import { loadRoomContext } from "./room-context.js";
 import { roomAnswers } from "./room-answers.js";
+import { readWork } from "./work-read.js";
 import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
 import { residentWorkLink } from "./work-link-resident.js";
 
@@ -73,6 +74,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   loadRoomContext,
   routeRoom: routeRoomTurn,
   roomAnswers,
+  readWork,
   openWorkspace: (workspaceId, mode) => openWorkspace(workspaceId, mode),
   createDecoder: createHostedStreamDecoder,
   readTranscript: (workspaceId, offset, limit) => transcripts.read(workspaceId, offset, limit),
