@@ -1,4 +1,4 @@
-import { parseArgs } from "node:util";
+import { parseArgs, type ParseArgsConfig } from "node:util";
 
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
@@ -16,101 +16,106 @@ export const workspaceStartUsage = `  lervo workspace start --repository <projec
   lervo workspace open --workspace <workspace-id> [--mode native|cli] --json`;
 
 async function runStart(args: string[], io: CliIo): Promise<number> {
-  const { values } = parseArgs({
-    args,
-    strict: true,
-    options: {
-      repository: { type: "string" },
-      provider: { type: "string" },
-      mode: { type: "string" },
-      model: { type: "string" },
-      title: { type: "string" },
-      "started-by": { type: "string" },
-      lead: { type: "string" },
-      parent: { type: "string" },
-      "done-when": { type: "string" },
-      json: { type: "boolean" },
-    },
+  const { values } = launchArguments(args, {
+    repository: { type: "string" },
+    provider: { type: "string" },
+    mode: { type: "string" },
+    model: { type: "string" },
+    title: { type: "string" },
+    "started-by": { type: "string" },
+    lead: { type: "string" },
+    parent: { type: "string" },
+    "done-when": { type: "string" },
+    json: { type: "boolean" },
   });
-  const json = values.json === true;
-  try {
-    if (values.repository === undefined)
-      throw new CommandFailure("launch_intent_invalid", "--repository is required.");
-    if (io.stdin === undefined)
-      throw new CommandFailure("launch_intent_invalid", "The instruction must arrive on stdin.");
-    const mode = parseConversationMode(values.mode);
-    const options = {
-      instruction: await io.stdin(MAX_INSTRUCTION_BYTES),
-      repository: values.repository,
-      ...(mode === undefined ? {} : { mode }),
-      ...(values.provider === undefined ? {} : { provider: values.provider }),
-      ...(values.model === undefined ? {} : { model: values.model }),
-      ...(values.title === undefined ? {} : { title: values.title }),
-    };
-    const startedBy = values["started-by"];
-    if (startedBy === undefined && values.lead !== undefined)
-      throw new CommandFailure("launch_intent_invalid", "--lead needs --started-by.");
-    if (startedBy === undefined && values.parent !== undefined)
-      throw new CommandFailure("launch_intent_invalid", "--parent needs --started-by.");
-    if (values.parent !== undefined && !ITEM_ID.test(values.parent))
-      throw new CommandFailure("launch_intent_invalid", "--parent takes the ID of work.");
-    const doneWhen = values["done-when"]?.trim() ?? "";
-    if (startedBy !== undefined && !isWorkLine(doneWhen))
-      throw new CommandFailure(
-        "launch_intent_invalid",
-        `--started-by needs --done-when: one line of 1 to ${MAXIMUM_WORK_LINE} characters.`,
-      );
-    // A conversation an agent starts, for itself or a teammate to lead, opens when its turn ends
-    // (ADR-0657, ADR-0700).
-    const result =
-      startedBy === undefined
-        ? await startWorkspaceFromInstruction(options)
-        : await startAgentConversation({
-            ...options,
-            startedBy,
-            doneWhen,
-            ...(values.lead === undefined ? {} : { lead: values.lead }),
-            ...(values.parent === undefined ? {} : { parentId: values.parent }),
-          });
-    io.stdout(
-      json
-        ? `${JSON.stringify(result, null, 2)}\n`
-        : `Workspace started.\nworkspace: ${result.workspaceId}\nbranch: ${result.branch}\nworkstream: ${result.workstreamId}\nsession: ${result.sessionId}\n`,
+  if (values.repository === undefined)
+    throw new CommandFailure("launch_intent_invalid", "--repository is required.");
+  if (io.stdin === undefined)
+    throw new CommandFailure("launch_intent_invalid", "The instruction must arrive on stdin.");
+  const mode = parseConversationMode(values.mode);
+  const options = {
+    instruction: await io.stdin(MAX_INSTRUCTION_BYTES),
+    repository: values.repository,
+    ...(mode === undefined ? {} : { mode }),
+    ...(values.provider === undefined ? {} : { provider: values.provider }),
+    ...(values.model === undefined ? {} : { model: values.model }),
+    ...(values.title === undefined ? {} : { title: values.title }),
+  };
+  const startedBy = values["started-by"];
+  if (startedBy === undefined && values.lead !== undefined)
+    throw new CommandFailure("launch_intent_invalid", "--lead needs --started-by.");
+  if (startedBy === undefined && values.parent !== undefined)
+    throw new CommandFailure("launch_intent_invalid", "--parent needs --started-by.");
+  if (values.parent !== undefined && !ITEM_ID.test(values.parent))
+    throw new CommandFailure("launch_intent_invalid", "--parent takes the ID of work.");
+  const doneWhen = values["done-when"]?.trim() ?? "";
+  if (startedBy !== undefined && !isWorkLine(doneWhen))
+    throw new CommandFailure(
+      "launch_intent_invalid",
+      `--started-by needs --done-when: one line of 1 to ${MAXIMUM_WORK_LINE} characters.`,
     );
-    return 0;
-  } catch (error) {
-    writeCommandError(io, error, { json });
-    return 1;
-  }
+  // A conversation an agent starts, for itself or a teammate to lead, opens when its turn ends
+  // (ADR-0657, ADR-0700).
+  const result =
+    startedBy === undefined
+      ? await startWorkspaceFromInstruction(options)
+      : await startAgentConversation({
+          ...options,
+          startedBy,
+          doneWhen,
+          ...(values.lead === undefined ? {} : { lead: values.lead }),
+          ...(values.parent === undefined ? {} : { parentId: values.parent }),
+        });
+  io.stdout(
+    values.json === true
+      ? `${JSON.stringify(result, null, 2)}\n`
+      : `Workspace started.\nworkspace: ${result.workspaceId}\nbranch: ${result.branch}\nworkstream: ${result.workstreamId}\nsession: ${result.sessionId}\n`,
+  );
+  return 0;
 }
 
 async function runOpen(args: string[], io: CliIo): Promise<number> {
-  const { values } = parseArgs({
-    args,
-    strict: true,
-    options: { workspace: { type: "string" }, mode: { type: "string" }, json: { type: "boolean" } },
+  const { values } = launchArguments(args, {
+    workspace: { type: "string" },
+    mode: { type: "string" },
+    json: { type: "boolean" },
   });
-  const json = values.json === true;
+  if (values.workspace === undefined)
+    throw new CommandFailure("launch_intent_invalid", "--workspace is required.");
+  const result = await openWorkspace(values.workspace, parseConversationMode(values.mode));
+  io.stdout(
+    values.json === true
+      ? `${JSON.stringify(result, null, 2)}\n`
+      : `Workspace opened.\nworkspace: ${result.workspaceId}\nsession: ${result.sessionId}\n`,
+  );
+  return 0;
+}
+
+/** The options of one launch action; an option it does not take is an invalid launch intent. */
+function launchArguments<const T extends NonNullable<ParseArgsConfig["options"]>>(
+  args: string[],
+  options: T,
+) {
   try {
-    if (values.workspace === undefined)
-      throw new CommandFailure("launch_intent_invalid", "--workspace is required.");
-    const result = await openWorkspace(values.workspace, parseConversationMode(values.mode));
-    io.stdout(
-      json
-        ? `${JSON.stringify(result, null, 2)}\n`
-        : `Workspace opened.\nworkspace: ${result.workspaceId}\nsession: ${result.sessionId}\n`,
-    );
-    return 0;
+    return parseArgs({ args, strict: true, options });
   } catch (error) {
-    writeCommandError(io, error, { json });
-    return 1;
+    // `parseArgs` throws a TypeError for an unknown option or a missing value.
+    if (error instanceof TypeError)
+      throw new CommandFailure("launch_intent_invalid", error.message, {}, { cause: error });
+    throw error;
   }
 }
 
+/** Every refusal of a launch, its arguments' included, leaves through one error writer. */
 export async function runWorkspaceLaunchCommand(
   action: "start" | "open",
   args: string[],
   io: CliIo,
 ): Promise<number> {
-  return action === "start" ? runStart(args, io) : runOpen(args, io);
+  try {
+    return await (action === "start" ? runStart(args, io) : runOpen(args, io));
+  } catch (error) {
+    writeCommandError(io, error, { json: args.includes("--json") });
+    return 1;
+  }
 }

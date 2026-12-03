@@ -3,6 +3,8 @@ import { parseArgs } from "node:util";
 
 import type { WorkVerdict } from "@lervo/repository-knowledge";
 
+import { CommandFailure } from "./command-error-output.js";
+
 export const workUsage = [
   "  lervo work list [--root <path>] [--json]",
   "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
@@ -24,8 +26,28 @@ export const MAXIMUM_WORK_LINE = 240;
 /** Whether an event holds it as a title or as when the work is finished. */
 export const isWorkLine = (text: string): boolean =>
   text !== "" && text.length <= MAXIMUM_WORK_LINE && !/[\r\n]/u.test(text);
-export class WorkUsageError extends Error {}
+/**
+ * A command line `lervo work` does not take. With `--json` it is one error envelope whose code is
+ * `work_usage`, like every other refusal; as text it is the message and the usage.
+ */
+export class WorkUsageError extends CommandFailure {
+  constructor(message: string, options?: ErrorOptions) {
+    super("work_usage", message, {}, options);
+    this.name = "WorkUsageError";
+  }
+}
+
 export function parseWorkArguments(args: string[]) {
+  try {
+    return parseOptions(args);
+  } catch (error) {
+    // `parseArgs` throws a TypeError for an unknown option or a missing value.
+    if (error instanceof TypeError) throw new WorkUsageError(error.message, { cause: error });
+    throw error;
+  }
+}
+
+function parseOptions(args: string[]) {
   return parseArgs({
     args,
     strict: true,

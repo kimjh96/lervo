@@ -795,4 +795,59 @@ describe("lervo work (ADR-0700)", () => {
     expect(answer.text).toContain(message);
     expect(await at.store((storage) => readWorkLedger(storage).records.size)).toBe(0);
   });
+
+  it("answers every refusal with --json as one JSON error on stdout (pli_2c43deb9)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    /** Runs one command and reads stdout as exactly one JSON value, with nothing on stderr. */
+    const refused = async (agentId: string, ...args: string[]) => {
+      const session = io(at.root);
+      const code = await runWorkCommand([...args, "--json"], session.value, caller(agentId));
+      expect(session.stderr.join("")).toBe("");
+      return { code, ...(JSON.parse(session.stdout.join("")) as object) };
+    };
+    const long = "x".repeat(241);
+    const cases = [
+      [at.juno, "assign", "--to", at.orin, "--title", long, "--done-when", "d"],
+      [at.juno, "assign", "--to", at.orin, "--title", "t", "--done-when", long],
+      [at.juno, "assign", "--to", at.orin, "--title", "t"],
+      [at.juno, "assign", "--to", at.orin, "--title", "t", "--done-when", "d", "--bogus"],
+      [at.juno, "assign", "--to", at.orin, "--title"],
+      [at.juno, "close"],
+    ];
+    for (const [agentId, ...args] of cases)
+      expect(await refused(agentId!, ...args), args.join(" ")).toMatchObject({
+        code: 1,
+        schemaVersion: 1,
+        status: "failed",
+        error: { code: "work_usage", message: expect.any(String) },
+      });
+    expect(
+      await refused(
+        at.juno,
+        "assign",
+        "--to",
+        `agt_${"0".repeat(24)}`,
+        "--title",
+        "t",
+        "--done-when",
+        "d",
+      ),
+    ).toMatchObject({ code: 1, error: { code: "work_worker_unknown" } });
+    expect(await refused(at.orin, "drop", record.itemId)).toMatchObject({
+      code: 1,
+      error: { code: "work_not_yours", message: expect.stringContaining("not your move") },
+    });
+  });
+
+  it("keeps a refusal without --json as text with its usage on stderr", async () => {
+    const at = await setup();
+    const session = io(at.root);
+    const args = ["assign", "--to", at.orin, "--title", "x".repeat(241), "--done-when", "d"];
+    expect(await runWorkCommand(args, session.value, caller(at.juno))).toBe(1);
+    expect(session.stdout.join("")).toBe("");
+    const said = session.stderr.join("");
+    expect(said).toContain("--title is one line of 1 to 240 characters.");
+    expect(said).toContain("lervo work list [--root <path>] [--json]");
+  });
 });
