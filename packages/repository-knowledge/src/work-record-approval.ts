@@ -64,9 +64,9 @@ function covers(
   commit: string | null,
   landed: WorkLanded,
 ): boolean {
-  if (word.commit === commit) return true;
-  // It approved what the work was then: the result that came next, never a later one.
+  // It approved the result it speaks of, never a later one, also when that one has no commit.
   if (word.commit === null) return (ledger.resultsGiven.get(record.itemId) ?? 0) === word.about;
+  if (word.commit === commit) return true;
   return commit !== null && (landed.get(commit) ?? []).includes(word.commit);
 }
 

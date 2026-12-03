@@ -121,6 +121,25 @@ describe("a requester's normal turn end closes the results it was shown", () => 
     expect(room.done(yuna, root)).toMatchObject({ code: "work_result_unapproved" });
   });
 
+  it("also when the later result has no commit either", () => {
+    // Bora's case on 6d9ace49f: Orin approved result 1 and never saw result 2.
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const review = room.review(yuna, orin, root, work);
+    room.done(juno, work, null);
+    room.calls();
+    room.done(orin, review, null, "approve");
+    room.calls();
+    room.send(yuna, work);
+    room.calls();
+    room.done(juno, work, null);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+    expect(room.done(yuna, root)).toMatchObject({ code: "work_result_unapproved" });
+  });
+
   it("and an approval that named no commit for a result without one closes it", () => {
     const room = new Room();
     const root = room.owner(yuna);
