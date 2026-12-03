@@ -1,13 +1,12 @@
 import {
   listDurableInstructionCandidates,
   parseInstructionCaptureAssessment,
-  scanConfiguredRepositoryKnowledge,
-  inspectDurableInstructionCatalog,
   stableId,
   type DurableInstructionCatalogInspection,
 } from "@lervo/repository-knowledge";
 import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
+import { inspectStoreAwareInstructionCatalog } from "./instruction-store-planning.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 import { preparePracticeCapture, completePracticeCapture } from "./practice-capture.js";
@@ -160,7 +159,7 @@ export async function runInstructionCaptureCycle(
       continue;
     }
     if (deferred !== null) break;
-    catalog ??= inspectDurableInstructionCatalog(await scanConfiguredRepositoryKnowledge(root));
+    catalog ??= await inspectStoreAwareInstructionCatalog(root);
     attempted += 1;
     const practice = await preparePracticeCapture(context, capture).catch(() => null);
     const openPlanItems = openPlanItemsForCapture(context.storage);

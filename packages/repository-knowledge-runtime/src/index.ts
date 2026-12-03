@@ -115,6 +115,7 @@ export {
   type KnowledgeStoreImportResult,
 } from "./knowledge-store-exchange.js";
 export {
+  inspectStoreAwareInstructionCatalog,
   readStoreInstructionPlanning,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";

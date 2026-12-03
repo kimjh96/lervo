@@ -432,6 +432,108 @@ describe("intake routed by knowledgeOwnerWriteRoute (ADR-0687, rollout step 4)",
   });
 });
 
+describe("capture sees the rules only the store holds (pli_4956033d)", () => {
+  it("shows a stored rule to grounding and the check, and replaces it", async () => {
+    const root = await clone();
+    await migrate(root);
+    // No rule file is left in the checkout: the store alone holds the owner rule.
+    expect(await exists(resolve(root, `docs/instructions/generated/${oldRuleId}.md`))).toBe(false);
+    const oldPath = `docs/instructions/generated/${oldRuleId}.md`;
+    const catalog = await inspectInstructionCatalog({
+      repositoryRoot: root,
+      supplementalSources: [],
+    });
+    expect(
+      catalog.semanticCatalog.canonicalInstructions.entries.map((entry) => entry.path),
+    ).toEqual(["AGENTS.md", oldPath]);
+    const request = `Resolve Mac and WSL conflicts without restricting work to one host; this replaces ${oldRuleId}.`;
+    await recordOwnerTurn(root, { turn: request, precedingAgentTurn: null, now: new Date() });
+    const seen: { grounding: string[]; replaced: string[] } = { grounding: [], replaced: [] };
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const exitCode = await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: (message) => stdout.push(message),
+        stderr: (message) => stderr.push(message),
+        stdin: async () => JSON.stringify({ schemaVersion: 1, request, ownerWords: [request] }),
+      },
+      {
+        groundProductionRequest: async (input: {
+          provider: "codex" | "claude";
+          semanticCatalog?: unknown;
+        }) => {
+          const offered = input.semanticCatalog as typeof catalog.semanticCatalog;
+          seen.grounding = offered.canonicalInstructions.entries.map((entry) => entry.path);
+          return {
+            proposal: {
+              schemaVersion: 1,
+              requestDigest: `sha256:${"a".repeat(64)}`,
+              resolver: {
+                kind: "provider_adapter",
+                providerId: input.provider,
+                resultDigest: `sha256:${"b".repeat(64)}`,
+              },
+              ambiguityReasons: [],
+              durableInstruction: {
+                ...statement,
+                operation: "replace",
+                statement: request,
+                conflict: "possible",
+                replaces: [oldPath],
+              },
+            } as never,
+            decision: {
+              schemaVersion: 1,
+              status: "ready",
+              workflowId: "knowledge.instruction.intake",
+              effectIds: ["repository.change"],
+              capabilityIds: [],
+              providerIds: [input.provider],
+              authority: "repository_write",
+              sourceClasses: ["repository_state"],
+              subjectIds: [],
+              retrievalQueries: [],
+              reasons: [],
+            } as never,
+          };
+        },
+        crossCheckDurableInstruction: async (input) => {
+          seen.replaced = (input.replaces ?? []).flatMap((rule) =>
+            rule.text === null ? [] : [rule.path],
+          );
+          return { verdict: "agree", reasonIds: [] };
+        },
+      },
+    );
+    expect(exitCode, stderr.join("")).toBe(0);
+    const result = JSON.parse(stdout.join("")) as { status: string; ruleId: string };
+    expect(result.status).toBe("applied");
+    // Grounding and the independent check both saw the stored rule's text.
+    expect(seen.grounding).toContain(oldPath);
+    expect(seen.replaced).toEqual([oldPath]);
+    await withStore(root, async (storage) => {
+      expect(
+        (await readDeliverableKnowledgeRules(storage, root)).rules
+          .filter((rule) => rule.state === "active")
+          .map((rule) => rule.ruleId),
+      ).toEqual([result.ruleId]);
+      expect(
+        storage.events
+          .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
+          .map((event) => event.payload),
+      ).toContainEqual(
+        expect.objectContaining({
+          ruleId: oldRuleId,
+          toState: "superseded",
+          supersededBy: result.ruleId,
+        }),
+      );
+    });
+  });
+});
+
 describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)", () => {
   const request = "Resolve Mac and WSL conflicts without restricting work to one host.";
 
