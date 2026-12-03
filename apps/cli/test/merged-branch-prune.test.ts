@@ -41,7 +41,7 @@ const launch = (workspaceId: string, name: string, retired: boolean) =>
 beforeEach(async () => {
   base = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-prune-")));
   root = resolve(base, "repo");
-  recordPath = resolve(base, "pruned-branches.json");
+  recordPath = resolve(base, "conversation-cleanup.json");
   git(base, "init", "-q", "-b", "main", root);
   git(root, "commit", "-q", "--allow-empty", "-m", "base");
 });
@@ -69,20 +69,23 @@ describe("pruning Lervo's branches whose work landed (ADR-0703)", () => {
       launch("wsp_5", "noel/feature", true),
     ];
     const ended = endedLervoBranches(records, new Map([["prj_prune", root]]));
-    expect([...ended.get(root)!].sort()).toEqual([
+    expect([...ended.get(root)!.branches].sort()).toEqual([
       "lervo/landed-abc123",
       "lervo/reading-abc125",
       "lervo/unmerged-abc124",
     ]);
     const pruned = await pruneMergedLervoBranches(ended, recordPath);
+    expect(ended.get(root)?.projectId).toBe("prj_prune");
     expect(pruned.map((entry) => entry.branch)).toEqual(["lervo/landed-abc123"]);
     expect(branches()).not.toContain("lervo/landed-abc123");
     for (const kept of ["lervo/unmerged-abc124", "lervo/reading-abc125", "lervo/reopened-abc126"])
       expect(branches()).toContain(kept);
     // The record brings it back.
     const written = JSON.parse(await readFile(recordPath, "utf8"));
-    expect(written.pruned).toMatchObject([{ branch: "lervo/landed-abc123", commit: landed }]);
-    execFileSync("sh", ["-c", written.pruned[0].restore]);
+    expect(written.prunedBranches).toMatchObject([
+      { branch: "lervo/landed-abc123", commit: landed, projectId: "prj_prune" },
+    ]);
+    execFileSync("sh", ["-c", written.prunedBranches[0].restore]);
     expect(git(root, "rev-parse", "lervo/landed-abc123")).toBe(landed);
   });
 
@@ -90,8 +93,39 @@ describe("pruning Lervo's branches whose work landed (ADR-0703)", () => {
     const landed = branch("lervo/landed-abc123");
     git(root, "merge", "-q", "--no-edit", landed);
     await writeFile(recordPath, "not json");
-    const ended = new Map([[root, new Set(["lervo/landed-abc123"])]]);
+    const ended = new Map([
+      [root, { projectId: "prj_prune", branches: new Set(["lervo/landed-abc123"]) }],
+    ]);
     expect(await pruneMergedLervoBranches(ended, recordPath)).toEqual([]);
     expect(branches()).toContain("lervo/landed-abc123");
+  });
+
+  it("keeps the commit of a branch the default branch holds only as patch copies", async () => {
+    // Copies count only against an upstream, as when a workspace replays knowledge commits.
+    git(base, "init", "-q", "--bare", "-b", "main", resolve(base, "origin.git"));
+    git(root, "remote", "add", "origin", resolve(base, "origin.git"));
+    git(root, "push", "-q", "-u", "origin", "main");
+    git(root, "switch", "-q", "-c", "lervo/copied-abc127", "main");
+    await writeFile(resolve(root, "copied.txt"), "copied\n");
+    git(root, "add", "copied.txt");
+    git(root, "commit", "-q", "-m", "copied");
+    const copied = git(root, "rev-parse", "HEAD");
+    git(root, "switch", "-q", "main");
+    git(root, "commit", "-q", "--allow-empty", "-m", "meanwhile on main");
+    git(root, "cherry-pick", copied);
+    // The default branch holds its change, but not its commit.
+    expect(() => git(root, "merge-base", "--is-ancestor", copied, "main")).toThrow();
+    const ended = new Map([
+      [root, { projectId: "prj_prune", branches: new Set(["lervo/copied-abc127"]) }],
+    ]);
+    const [pruned] = await pruneMergedLervoBranches(ended, recordPath);
+    expect(pruned).toMatchObject({
+      branch: "lervo/copied-abc127",
+      ref: "refs/lervo/pruned/lervo/copied-abc127",
+    });
+    git(root, "reflog", "expire", "--expire=now", "--all");
+    git(root, "gc", "-q", "--prune=now");
+    execFileSync("sh", ["-c", pruned!.restore]);
+    expect(git(root, "rev-parse", "lervo/copied-abc127")).toBe(copied);
   });
 });

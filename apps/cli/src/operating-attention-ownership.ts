@@ -227,7 +227,7 @@ function conversationCleanupStep(
       actor,
       consequence: null,
       waitingSince: item.since,
-      recommendation: `Mention the ${item.count} closed conversations in the turn report; lervo workspace sweep acknowledge marks them seen`,
+      recommendation: `Mention the ${item.count} closed conversations${item.prunedBranches === undefined ? "" : ` and ${item.prunedBranches} deleted branches`} in the turn report; lervo workspace sweep acknowledge marks them seen`,
     };
   if (item.kind === "conversations_unrecoverable")
     return {
