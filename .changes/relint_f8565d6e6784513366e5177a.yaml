@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f8565d6e6784513366e5177a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Show a knowledge write that is still running as in progress in status and health, without advising lervo knowledge materialize --recover; only an interrupted write asks for recovery."
