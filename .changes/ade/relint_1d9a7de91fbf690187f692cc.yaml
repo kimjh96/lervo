@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1d9a7de91fbf690187f692cc"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Every end of an agent's session, not only Stop, ends the programs the agent started with it, and the conversation says when something it cannot end may still run"

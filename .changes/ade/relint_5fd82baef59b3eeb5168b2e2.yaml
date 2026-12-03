@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5fd82baef59b3eeb5168b2e2"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A mention with a Korean particle written right after the teammate's name now shows as a mention pill, as the core reads it"
