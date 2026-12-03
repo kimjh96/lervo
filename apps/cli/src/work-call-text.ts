@@ -51,7 +51,8 @@ function result(
 
 /** Why the record calls now, in one line for the agent that reads it. */
 function why(record: WorkRecord, shown: readonly WorkRecord[], nameOf: NameOf): string {
-  if (record.result !== null) return "This result is yours to take or to send back.";
+  if (record.result !== null)
+    return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return`.";
   if (record.question)
     return `${nameOf(record.worker)} asks you. Answer with \`lervo work return\`.`;
   if (record.worker.kind === "agent" && nameOf(record.with) !== nameOf(record.worker))
