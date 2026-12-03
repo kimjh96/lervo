@@ -284,6 +284,13 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
     expect(await worktreeState(worktree, again)).toEqual(carrying("pkg/dist"));
     // A first close leaves it, and so does a dist beside no package or with a repository in it.
     expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+    await put(worktree, "notes/keep.md");
+    git(worktree, "add", "notes/keep.md");
+    git(worktree, "commit", "-q", "-m", "notes");
+    git(root, "merge", "-q", "--ff-only", "lervo/rebuilt-abcdef");
+    await put(worktree, "notes/dist/a.js");
+    expect(await worktreeState(worktree, again)).toEqual(leave("ignored_files"));
+    await rm(resolve(worktree, "notes/dist"), { recursive: true });
     await put(worktree, "pkg/dist/inner/.git/HEAD");
     expect(await worktreeState(worktree, again)).toEqual(leave("ignored_files"));
   });
