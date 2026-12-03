@@ -109,9 +109,16 @@ Anything else is refused, and the agent record does not change: `owner_words_mis
 
 The commands are `lervo agent instructions add --agent <id> --kind <persona|focus|habit> (--owner-words <sentence>... --provider <codex|claude> | --text <instruction>) --revision <n> --write`, `lervo agent instructions list --agent <id>`, and `lervo agent instructions retire --agent <id> --instruction <id> [--owner-words <sentence>... --provider <codex|claude>] --revision <n> --write`.
 
-Each instruction keeps where its words came from: `app` with the message IDs, or `terminal`, and when the owner said them. An agent holds at most 8 instructions of 1,536 UTF-8 bytes together (`agent_instruction_budget`), about 500 Korean characters.
+Each instruction keeps where its words came from: `app` with the message IDs, or `terminal`, and when the owner said them.
 
-The agent's room block carries them under "The owner's instructions for you, in the owner's own words". So each of its sessions gets them at start and again after every compaction, and they stay in the context for every turn between those. A prompt's own context is too small for them. Another agent's instructions never reach a session, and a running session gets a change at its next start or compaction.
+Until the owner gives their own, a team agent follows its role's default instructions (`pli_052e709f`). There are two:
+
+- a `persona` made from the role's name and description;
+- a `habit` of answering the owner in plain, short Korean in the 해요체 register while writing repository text in English.
+
+The owner's instruction of a kind replaces the default of that kind. A default is added only while it fits the count and byte budget after the owner's instructions, so it never displaces one of them. The defaults are derived from the role each time they are read, never stored. So every agent, including one hired earlier, follows them from its next session start or compaction, and a registry stays readable by every release. Lervo's own agents have none. `lervo agent hire` and `lervo agent instructions list` show them as role defaults, and `list` counts them in the cost. An agent holds at most 8 instructions of 1,536 UTF-8 bytes together (`agent_instruction_budget`), about 500 Korean characters.
+
+The agent's room block carries them under "The owner's instructions for you, in the owner's own words", and the role's defaults apart, under "Your role's default instructions, until the owner gives their own". So each of its sessions gets them at start and again after every compaction, and they stay in the context for every turn between those. A prompt's own context is too small for them. Another agent's instructions never reach a session, and a running session gets a change at its next start or compaction.
 
 `list` reports what they cost: their bytes, and about one token per Korean character and one per four ASCII characters. A full budget adds about 512 tokens, plus a header of about 20, to each session start and compaction.
 

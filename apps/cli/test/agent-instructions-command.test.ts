@@ -119,9 +119,15 @@ describe("lervo agent instructions (pli_713c2e93)", () => {
         source: { via: "app", messageIds: ["msg_owner_7"], saidAt: SAID },
       }),
     ]);
-    // The cost each session start and compaction pays, measured from the stored text.
-    expect(report.cost).toEqual(instructionCost([{ text: words }]));
-    expect(report.cost.bytes).toBe(Buffer.byteLength(words));
+    // The owner's persona replaces the role's; the role's habit stays a default (pli_052e709f).
+    expect(report.roleDefaults).toEqual([
+      { kind: "habit", text: expect.stringContaining("해요체") },
+    ]);
+    // The cost each session start and compaction pays, measured from the text it carries.
+    expect(report.cost).toEqual(instructionCost([{ text: words }, ...report.roleDefaults]));
+    expect(report.cost.bytes).toBe(
+      Buffer.byteLength(words) + Buffer.byteLength(report.roleDefaults[0].text),
+    );
     // Retiring needs the owner's words too.
     const id = report.instructions[0].instructionId;
     expect(
