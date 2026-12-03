@@ -31,13 +31,13 @@ The capture catalog has a related limit (`pli_5432d42b`). It holds at most 32 in
 
    Later words in the exchange win: a sentence that takes back, limits, or reverses an earlier one decides, and the earlier one yields no rule or decision of its own. An exchange holds at most 16 messages and 24 KiB of the owner's text. Beyond that, the oldest text is left out, and the request says so with `ownerTextOmitted`, which the independent check already reads. A message that started no record, such as a request typed at the owner's own terminal, is assessed alone, as today.
 
-2. **A choice for one piece of work is a decision for that work, not a rule.** When the owner settles how one feature, screen, document, or piece of work looks or behaves, capture classifies it as `decision` with no canonical rule. The work record it came from, and that work's spec, carry it. A repository rule is what should govern future work across the repository, as ADR-0467 defines it. The independent check applies the same line: it disagrees with a proposed rule that only fixes one piece of work's choice, with reason `feature_decision_not_rule`.
+2. **A choice for one piece of work is that work's decision, not a rule.** When the owner settles how one feature, screen, document, or piece of work looks or behaves, capture classifies it as `none`. It is no owner rule. It is not a held `decision` either, because ADR-0561 stores a captured decision as a repository-wide rule. The work record it came from, and that work's spec and code, carry it. A rule or decision is what should govern future work across the repository, as ADR-0467 defines it. The independent check applies the same line: it disagrees with a proposed rule that only fixes one piece of work's choice, with reason `feature_decision_not_rule`.
 
 3. **The catalog lists every rule, and quotes as many as fit.** The capture catalog names every instruction source and owner rule by path, title, and content hash, up to 256. It includes each one's text, newest first, while the texts fit in 64 KiB. A catalog that names every source is complete even when some texts are left out. Capture can then name any rule as replaced, and planning reads a replaced rule's full text from the store (ADR-0687), not from the catalog.
 
 ## Consequences
 
-- A correction said within minutes wins before anything is stored. The exchange above yields no warning or amber rule. Its last choice, the failed-status color, stays a decision of the mention-pill feature.
+- A correction said within minutes wins before anything is stored. The exchange above yields no warning or amber rule. Its last choice, the failed-status color, is carried by the mention-pill work, its spec, and #1009.
 - Owner rules stay few and standing. Feature choices stop reaching every session and stop needing a retirement.
 - Capture of a record's messages waits up to 10 minutes after the owner's last message in it, or until the record closes. Owner turns at a terminal are not delayed.
 - One assessment call reads up to 16 messages, instead of one call each. The ADR-0675 share therefore covers more of the owner's words.
@@ -45,11 +45,11 @@ The capture catalog has a related limit (`pli_5432d42b`). It holds at most 32 in
 
 ## Verification
 
-- A replay of the four messages above, as one record with the agent replies between them, makes one assessment call with all four in order. With an assessment that classifies the exchange as a feature decision, it stores no owner rule.
+- A replay of the four messages above, as one record with the agent replies between them, makes one assessment call with all four in order. With an assessment that classifies the exchange as `none`, it stores no owner rule and holds no decision.
 - A message that started no record is still assessed alone, and right away.
 - A record whose owner wrote again within 10 minutes is not assessed until 10 minutes after the last message, or until it closes.
 - An exchange over 16 messages or 24 KiB sends `ownerTextOmitted: true` and the newest text.
-- The independent check's instruction names `feature_decision_not_rule`, and the capture instruction classifies a single feature's choice as `decision`.
+- The independent check's instruction names `feature_decision_not_rule`, and the capture instruction classifies a single feature's choice as `none`.
 - A catalog with 64 rules is complete, names all 64, and includes texts only up to 64 KiB.
 
 ## Rollout

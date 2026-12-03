@@ -7,6 +7,12 @@ import {
 import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
 import { inspectStoreAwareInstructionCatalog } from "./instruction-store-planning.js";
+import {
+  exchangeMembers,
+  exchangeRequest,
+  groupOwnerRecordExchanges,
+} from "./instruction-capture-exchange.js";
+import { readWorkLedger } from "./work-record-store.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 import { preparePracticeCapture, completePracticeCapture } from "./practice-capture.js";
@@ -84,9 +90,17 @@ async function pendingOwnerRules(
  * The queued turns to assess: the owner's words only. A cycle skips a turn assessed before, but never
  * a submitted rule: submitting it again is on purpose.
  */
-async function assessableCaptures(root: string, now: Date): Promise<QueuedInstructionCapture[]> {
+async function assessableCaptures(
+  storage: InstructionCaptureContext["storage"],
+  now: Date,
+): Promise<QueuedInstructionCapture[]> {
+  const root = storage.paths.repositoryRoot;
   await pruneHeldOwnerRules(root, now);
-  return listAssessableInstructionCaptures(root);
+  const listed = await listAssessableInstructionCaptures(root);
+  // ADR-0702: one record's messages wait for each other; waiting never lets one expire.
+  const { queue, waiting } = groupOwnerRecordExchanges(readWorkLedger(storage), listed, now);
+  for (const capture of waiting) await renewQueuedInstructionCapture(root, capture, now);
+  return queue;
 }
 
 /**
@@ -108,6 +122,44 @@ async function removeSettledCapture(
   if (reasonId !== null && capture.retained === true)
     return holdSettledRule(root, capture, reasonId, now);
   await removeQueuedInstructionCapture(root, capture.captureId);
+  // The exchange settled as one: its earlier messages need no assessment of their own.
+  for (const member of exchangeMembers(capture))
+    await removeQueuedInstructionCapture(root, member.captureId);
+}
+
+/**
+ * The tokens of one assessment that count against the rule-capture budget. ADR-0563 S2: practice,
+ * plan context, and plan items are not owner-rule assessment work, so their bytes are kept out.
+ */
+function ruleCaptureTokens(
+  call: { value: unknown; usage: { totalTokens: number } | null },
+  practice: { data: unknown } | null,
+  openPlanItems: readonly unknown[],
+): number {
+  const addedPracticeTokens =
+    practice === null || call.usage === null
+      ? 0
+      : Math.min(
+          call.usage.totalTokens,
+          Buffer.byteLength(JSON.stringify(practice.data)) +
+            Buffer.byteLength(
+              JSON.stringify((call.value as { practice?: unknown } | null)?.practice ?? null),
+            ),
+        );
+  // ADR-0563 S2: plan context and items, like practice, are not owner-rule assessment work, so
+  // their bytes are kept out of the rule-capture budget.
+  const returned = call.value as { planItems?: unknown; closedPlanItems?: unknown } | null;
+  const listBytes = (value: unknown) =>
+    Array.isArray(value) && value.length > 0 ? Buffer.byteLength(JSON.stringify(value)) : 0;
+  const planBytes =
+    (openPlanItems.length === 0 ? 0 : Buffer.byteLength(JSON.stringify(openPlanItems))) +
+    listBytes(returned?.planItems) +
+    listBytes(returned?.closedPlanItems);
+  const addedPlanTokens =
+    call.usage === null
+      ? 0
+      : Math.min(Math.max(0, call.usage.totalTokens - addedPracticeTokens), planBytes);
+  return (call.usage?.totalTokens ?? 0) - addedPracticeTokens - addedPlanTokens;
 }
 
 /**
@@ -137,7 +189,7 @@ export async function runInstructionCaptureCycle(
     skippedForBudget: 0,
     usageObserved: 0,
   };
-  const queue = await assessableCaptures(root, now);
+  const queue = await assessableCaptures(storage, now);
   if (queue.length === 0 && counts.expiredCount === 0) return { status: "idle" };
   const state = await readInstructionCaptureState(root);
   state.budget = currentCaptureBudget(state, now);
@@ -174,6 +226,7 @@ export async function runInstructionCaptureCycle(
         surface: capture.source,
         ownerTurn: capture.ownerTurn,
         precedingAgentTurn: capture.precedingAgentTurn,
+        ...exchangeRequest(capture),
         priorCrossCheckDisagreement: capture.crossCheckDisagreement ?? null,
         openPlanItems,
         semanticCatalog: {
@@ -196,30 +249,7 @@ export async function runInstructionCaptureCycle(
     if (call.status === "assessed") {
       if (practice !== null)
         await completePracticeCapture(context, practice, call.value, call.usage).catch(() => {});
-      const addedPracticeTokens =
-        practice === null || call.usage === null
-          ? 0
-          : Math.min(
-              call.usage.totalTokens,
-              Buffer.byteLength(JSON.stringify(practice.data)) +
-                Buffer.byteLength(
-                  JSON.stringify((call.value as { practice?: unknown } | null)?.practice ?? null),
-                ),
-            );
-      // ADR-0563 S2: plan context and items, like practice, are not owner-rule assessment work, so
-      // their bytes are kept out of the rule-capture budget.
-      const returned = call.value as { planItems?: unknown; closedPlanItems?: unknown } | null;
-      const listBytes = (value: unknown) =>
-        Array.isArray(value) && value.length > 0 ? Buffer.byteLength(JSON.stringify(value)) : 0;
-      const planBytes =
-        (openPlanItems.length === 0 ? 0 : Buffer.byteLength(JSON.stringify(openPlanItems))) +
-        listBytes(returned?.planItems) +
-        listBytes(returned?.closedPlanItems);
-      const addedPlanTokens =
-        call.usage === null
-          ? 0
-          : Math.min(Math.max(0, call.usage.totalTokens - addedPracticeTokens), planBytes);
-      const tokens = (call.usage?.totalTokens ?? 0) - addedPracticeTokens - addedPlanTokens;
+      const tokens = ruleCaptureTokens(call, practice, openPlanItems);
       state.budget.tokensToday += tokens;
       counts.usageObserved += tokens;
       try {
