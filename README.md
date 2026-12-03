@@ -22,7 +22,7 @@ The repository keeps what you review: code, documents, skill definitions, verifi
 2. Hire agents from the Agents section in the sidebar. Start with a product owner.
 3. Start a conversation with the agents you need, and say what you want done.
 
-Everything the app does is also a `lervo` command you can run in a terminal. The [CLI guide](apps/cli/README.md) covers them.
+Projects, agents, conversations, work, and knowledge are also `lervo` commands you can run in a terminal. The [CLI guide](apps/cli/README.md) covers them.
 
 ## Contributing
 
