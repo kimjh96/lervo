@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_18d009b6dce8aa98626b3db7"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Where lervo.repositoryHooks is true, Lervo's Git hooks run the repository's own .lervo/hooks/<hook> after the knowledge gate lets the action run, so a repository keeps its own pre-push check beside Lervo's."

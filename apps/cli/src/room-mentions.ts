@@ -24,7 +24,7 @@ export function mentionedAgents(
   const longestFirst = [...agents].sort((a, b) => b.displayName.length - a.displayName.length);
   for (const agent of longestFirst) {
     const pattern = new RegExp(
-      `(?<![\\p{L}\\p{N}_@])@${escaped(agent.displayName)}(?![\\p{N}_-]|(?!\\p{Script=Hangul})\\p{L})`,
+      `(?<![\\p{L}\\p{N}_@])@${escaped(agent.displayName)}(?![\\p{M}\\p{N}_-]|(?!\\p{Script=Hangul})\\p{L})`,
       "giu",
     );
     for (const match of prose.matchAll(pattern)) {

@@ -15,6 +15,7 @@ Preserve every template section. Replace guidance with concrete evidence. For in
 - **Contract and architecture:** Name each touched responsibility and dependency boundary. Record structural splits or a bounded follow-up.
 - **Release impact:** Link the release intent or state the exact exemption. Tests, documentation, release-management files, and refactors outside the CLI bundle are exempt under [ADR-0221](../decisions/release/packaging/0221-reviewed-cli-release-preparation.md). CLI or bundled-private implementation changes require reviewed intent. A release pull request grants no npm publication authority.
 - **Verification:** Record exact commands and observed results. Do not claim unobserved checks.
+- **ADE review:** A pull request that changes the ADE's interface (`apps/ade/src` or `apps/ade/catalog`, tests aside) answers every item of the [ADE review checklist](../specifications/execution/product-surfaces/ade-review-checklist.md) with evidence, `N/A: <reason>`, or `Blocked: <reason>` naming the plan item that holds the check. The "ADE review" workflow fails an unanswered item, and the review judges the evidence. Other pull requests write `N/A: <reason>`.
 - **Knowledge and documentation:** Identify canonical documentation, roadmap completion criteria, migration, lint, and workstream updates, or explain why they are inapplicable.
 - **Risk and recovery:** Describe material failure modes, rollback or replay behavior, and remaining bounded risks.
 - **Checklist:** Evaluate every attestation against observed supporting evidence.

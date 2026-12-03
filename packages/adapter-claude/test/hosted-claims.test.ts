@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { claudeClaimAnswer, claudeWriteIntent } from "../src/index.js";
@@ -86,6 +90,43 @@ describe("what a Claude Code tool call writes", () => {
     expect(bash("cd packages/a && rm src/*.ts 2>/dev/null").targets).toEqual([
       { path: "/work/repo/packages/a/src", kind: "directory" },
     ]);
+  });
+
+  it("claims the files a glob in the last segment matches, not their folder (pli_6441dba0)", () => {
+    const root = mkdtempSync(resolve(tmpdir(), "lervo-glob-claims-"));
+    try {
+      mkdirSync(resolve(root, "src"));
+      for (const name of ["terminal-a.ts", "terminal-b.ts", "room.ts", ".terminal-hidden.ts"])
+        writeFileSync(resolve(root, "src", name), "");
+      const paths = (command: string) =>
+        claudeWriteIntent("Bash", { command }, root)!.targets.map(({ path, kind }) => [
+          path.slice(root.length + 1),
+          kind,
+        ]);
+      expect(paths("sed -i '' 's/a/b/' src/terminal-*.ts")).toEqual([
+        ["src/terminal-a.ts", "file"],
+        ["src/terminal-b.ts", "file"],
+      ]);
+      expect(paths("rm src/terminal-[ab].ts src/r?om.ts")).toEqual([
+        ["src/terminal-a.ts", "file"],
+        ["src/terminal-b.ts", "file"],
+        ["src/room.ts", "file"],
+      ]);
+      // A dot file only when the pattern starts with a dot, as the shell expands it.
+      expect(paths("rm src/.terminal-*.ts")).toEqual([["src/.terminal-hidden.ts", "file"]]);
+      // Nothing matches, a wildcard in a folder, or a set a pattern cannot read: the folder.
+      expect(paths("rm src/none-*.ts")).toEqual([["src", "directory"]]);
+      expect(paths("rm */terminal-a.ts")).toEqual([["", "directory"]]);
+      expect(paths("rm src/[z-a].ts")).toEqual([["src", "directory"]]);
+      // A glob over more than 2,000 files claims their folder instead.
+      mkdirSync(resolve(root, "many"));
+      for (let index = 0; index <= 2_000; index += 1)
+        writeFileSync(resolve(root, "many", `f${index}.ts`), "");
+      expect(paths("rm many/*.ts")).toEqual([["many", "directory"]]);
+      expect(paths("rm many/f1*.ts")).toHaveLength(1_111);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("leaves what it cannot resolve to the turn's end, and claims nothing for reads", () => {

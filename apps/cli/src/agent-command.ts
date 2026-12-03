@@ -26,6 +26,7 @@ import {
 } from "./agent-memory-promote-command.js";
 import { agentLivenessUsage, runAgentLivenessCommand } from "./agent-liveness-command.js";
 import { hireAgent } from "./agent-hire.js";
+import { agentRoleDefaults } from "./role-catalog.js";
 import { moveAgentToRole } from "./agent-role-move.js";
 import { commandActor } from "./organization-authority.js";
 import { clearAgentMark, setAgentMark } from "./core-link-agent-marks.js";
@@ -140,11 +141,16 @@ async function hireAction(values: AgentValues, root: string, io: CliIo): Promise
     ...(values.parent === undefined ? {} : { parentAgentId: values.parent }),
     ...withActor(),
   });
+  // The role's defaults the agent follows until the owner gives their own (pli_052e709f).
+  const defaults = agent.origin === "lervo" ? [] : await agentRoleDefaults(root, agent);
   output(
     io,
-    agent,
+    { ...agent, roleDefaultInstructions: defaults.map(({ kind, text }) => ({ kind, text })) },
     values.json,
-    `${agent.displayName} (${agent.agentId}) hired as ${agent.roleId}${agent.parentAgentId === null ? "" : ` under ${agent.parentAgentId}`}.`,
+    [
+      `${agent.displayName} (${agent.agentId}) hired as ${agent.roleId}${agent.parentAgentId === null ? "" : ` under ${agent.parentAgentId}`}.`,
+      ...defaults.map((item) => `Role default (${item.kind}): ${item.text}`),
+    ].join("\n"),
   );
 }
 

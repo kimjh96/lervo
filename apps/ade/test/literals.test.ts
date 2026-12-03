@@ -34,6 +34,16 @@ describe("the design value check", () => {
     ]);
   });
 
+  it("allows one scroll edge length, the token, and rejects a second", () => {
+    const one = `.a { --scroll-edge: var(--size-scroll-edge); } .a[x] { --scroll-edge-top: var(--scroll-edge); }`;
+    expect(stylesheetViolations(one, "x.css", new Set())).toEqual([]);
+    const two = `.m { --scroll-edge: var(--space-28); } .m[x] { --scroll-edge-bottom: var(--space-24); }`;
+    expect(stylesheetViolations(two, "x.css", new Set())).toEqual([
+      "x.css: --scroll-edge is var(--space-28); every scroll edge fades over size.scrollEdge",
+      "x.css: --scroll-edge-bottom is var(--space-24); every scroll edge fades over size.scrollEdge",
+    ]);
+  });
+
   it("rejects sizes passed to components as numbers", () => {
     expect(componentViolations(`<ArrowUpIcon size={16} />`, "x.tsx")).toEqual([
       "x.tsx: a size is passed as a number instead of a token",

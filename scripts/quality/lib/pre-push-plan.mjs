@@ -1,0 +1,90 @@
+// What the pre-push check runs (ADR-0704): the fast checks of CI's "ESLint and Prettier" job,
+// limited to what the pushed branch changed where a check can be limited. Pure: Git and processes
+// stay with the caller.
+
+const ZERO_SHA = /^0+$/u;
+
+/**
+ * Paths whose change can alter every file's lint result, so ESLint runs whole. Prettier decides its
+ * own (`run-prettier.mjs --base`).
+ */
+const LINT_INPUTS = new Set([
+  "package.json",
+  "pnpm-lock.yaml",
+  "eslint.config.js",
+  "eslint-suppressions.json",
+]);
+/** ESLint's own rule modules and every TypeScript project its typed rules read. */
+const LINT_INPUT_PATTERN =
+  /(?:^scripts\/quality\/lib\/eslint-[^/]*\.mjs$|(?:^|\/)tsconfig[^/]*\.json$)/u;
+const isLintInput = (path) => LINT_INPUTS.has(path) || LINT_INPUT_PATTERN.test(path);
+
+const LINTED = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
+const ESLINT_CACHE = ["--cache", "--cache-location", "node_modules/.cache/lervo/eslint"];
+
+/**
+ * Git's pre-push input, one `<local ref> <local sha> <remote ref> <remote sha>` line per ref. A
+ * deletion pushes no commits and is left out.
+ */
+export function parsePushedRefs(input) {
+  const refs = [];
+  for (const line of input.split("\n")) {
+    if (line.trim() === "") continue;
+    const [localRef, localSha, remoteRef, remoteSha] = line.trim().split(/\s+/u);
+    if (localRef === undefined || localSha === undefined || remoteRef === undefined)
+      throw new Error(`Git gave an unreadable pre-push line: ${line}`);
+    if (ZERO_SHA.test(localSha)) continue;
+    refs.push({ localRef, localSha, remoteRef, remoteSha: remoteSha ?? "" });
+  }
+  return refs;
+}
+
+/** A branch push is checked; a tag points at commits a branch already carried. */
+export function isBranchPush(ref) {
+  return ref.remoteRef.startsWith("refs/heads/");
+}
+
+/**
+ * The checks for one pushed branch whose change since `base` is `changedPaths`, each a command
+ * with an id. `existing` says whether a changed path is still a file in the worktree.
+ */
+export function planPrePushChecks({ base, head, changedPaths, existing }) {
+  const whole = changedPaths.some(isLintInput);
+  const linted = changedPaths.filter((path) => LINTED.test(path) && existing(path));
+  const onlyMarkdown =
+    changedPaths.length > 0 && changedPaths.every((path) => path.endsWith(".md"));
+  const checks = [
+    { id: "commit-lint", command: ["pnpm", "exec", "commitlint", "--from", base, "--to", head] },
+  ];
+  if (whole)
+    checks.push({ id: "eslint", command: ["pnpm", "exec", "eslint", ".", ...ESLINT_CACHE] });
+  else if (linted.length > 0)
+    checks.push({
+      id: "eslint",
+      command: ["pnpm", "exec", "eslint", ...ESLINT_CACHE, "--no-warn-ignored", "--", ...linted],
+    });
+  checks.push(
+    {
+      id: "prettier",
+      command: ["node", "scripts/quality/run-prettier.mjs", "--check", "--base", base],
+    },
+    { id: "code-convention", command: ["pnpm", "run", "--silent", "code-convention:check"] },
+    { id: "repository-scripts", command: ["pnpm", "run", "--silent", "repository-scripts:check"] },
+    { id: "architecture", command: ["pnpm", "run", "--silent", "architecture:check"] },
+  );
+  if (!onlyMarkdown)
+    checks.push({ id: "typecheck", command: ["pnpm", "run", "--silent", "typecheck"] });
+  checks.push(
+    { id: "docs", command: ["pnpm", "run", "--silent", "docs:check"] },
+    { id: "brand", command: ["pnpm", "run", "--silent", "brand:check"] },
+    {
+      id: "natural-language",
+      command: ["pnpm", "run", "--silent", "evaluation:natural-language:check"],
+    },
+    {
+      id: "release-completion",
+      command: ["pnpm", "run", "--silent", "release:completion:check", "--base", base],
+    },
+  );
+  return checks;
+}

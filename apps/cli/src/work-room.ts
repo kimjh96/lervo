@@ -19,6 +19,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
+import { HeldEnds } from "./work-room-held-ends.js";
 import { endWatchedWaits } from "./work-room-waits.js";
 import {
   callOf,
@@ -61,7 +62,7 @@ const partyOf = (context: RoomContext): WorkAgent => ({
 
 export class WorkRoom {
   private readonly turns = new Map<string, Turn>();
-  private readonly waitingEnds = new Map<string, EndedWorkTurn>();
+  private readonly held = new HeldEnds();
   private readonly messages = new Map<string, string>();
 
   /** Settles when everything that arrived before is done: what arrives is handled in order. */
@@ -72,8 +73,8 @@ export class WorkRoom {
 
   constructor(private readonly ports: WorkRoomPorts) {
     this.cutOffs = new CutOffTurns(ports);
-    this.deliveries = new WorkDeliveries(ports, this.messages, (sessionId) =>
-      this.waitingEnds.has(sessionId),
+    this.deliveries = new WorkDeliveries(ports, this.messages, (sessionId, ledger) =>
+      this.held.holdsCalls(sessionId, ledger),
     );
   }
 
@@ -220,9 +221,10 @@ export class WorkRoom {
     // The owner's stop holds at once; a turn whose command still runs goes on by itself. Its words
     // go out with what it called now, so its names are judged now, on the records as its end would
     // leave them: the end may be judged after a later turn began, or be replaced by that turn's end
-    // (pli_5258517c). It is held first, so a names write that fails loses no end.
+    // (pli_5258517c). It is held first, so a names write that fails loses no end. That write also
+    // records that the turn waits for what it started, so rule 2 does not send it up (pli_cd30d7e1).
     if (ended.background && ended.end.kind === "normal") {
-      this.waitingEnds.set(sessionId, ended);
+      this.held.hold(sessionId, ended, this.ports.now());
       await this.save(context, sessionId, ended, "names");
     } else await this.judge(context, sessionId, ended, "whole");
     return this.dueNow();
@@ -247,14 +249,15 @@ export class WorkRoom {
     context: RoomContext,
     sessionId: string,
   ): Promise<RoomDelivery[]> {
-    const ended = this.waitingEnds.get(sessionId);
+    const ended = this.held.get(sessionId);
     const root = context.repositoryRoot;
-    // A later turn already runs, and its own end is judged, so the watch's end calls nobody.
-    if (this.ports.runs(sessionId) && root !== undefined)
-      await endWatchedWaits(this.ports, root, partyOf(context));
-    if (ended === undefined || this.ports.runs(sessionId)) return [];
-    await this.judge(context, sessionId, ended, "held");
-    return this.dueNow();
+    const running = this.ports.runs(sessionId);
+    if (ended !== undefined && !running) await this.judge(context, sessionId, ended, "held");
+    // Every other wait of this agent here ends too: its record is woken, unless a turn for it runs
+    // now, whose own end is judged (Bora, #1057).
+    const current = running ? (this.turns.get(sessionId)?.itemId ?? null) : null;
+    if (root !== undefined) await endWatchedWaits(this.ports, root, partyOf(context), current);
+    return running ? [] : this.dueNow();
   }
 
   /** Saves the part of a turn's end that is due ({@link TurnEndPart}). */
@@ -268,7 +271,9 @@ export class WorkRoom {
     if (root === undefined) return;
     const turn = await this.turnOf(root, context, sessionId);
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn };
-    await saveTurnEnd(this.ports, at, ended, part);
+    const input = this.held.inputOf(sessionId, part);
+    const { said, waited } = await saveTurnEnd(this.ports, at, ended, part, input);
+    if (part === "names") this.held.namesSaved(sessionId, said, waited);
   }
 
   private async judge(
@@ -279,7 +284,7 @@ export class WorkRoom {
   ): Promise<void> {
     // Kept until it is saved, so an end that is tried again is the same turn's.
     const over = () => {
-      this.waitingEnds.delete(sessionId);
+      this.held.drop(sessionId);
       this.turns.delete(sessionId);
     };
     await this.save(context, sessionId, ended, part);

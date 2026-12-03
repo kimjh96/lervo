@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b3c4dc5d18cc7d568debfb6e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Share one repository scan across a knowledge worker cycle and stop freshness recovery events from failing every later cycle."

@@ -23,7 +23,11 @@ export interface FingerprintedScan {
   fingerprint: RepositoryScanFingerprint | null;
 }
 
-type ScanReuseScope = Map<string, { root: string; scan: Promise<FingerprintedScan> }>;
+interface ScanReuseScope {
+  /** False once `run` has settled; a continuation that outlives it scans without keeping. */
+  open: boolean;
+  scans: Map<string, { root: string; scan: Promise<FingerprintedScan> }>;
+}
 
 const scopes = new AsyncLocalStorage<ScanReuseScope>();
 
@@ -32,9 +36,19 @@ const scopes = new AsyncLocalStorage<ScanReuseScope>();
  * fingerprint still holds, returns that earlier scan instead of reading the repository again. Each
  * reuse observes the fingerprint first, so an edit made by this command or by anyone else since
  * the earlier scan is read by a fresh scan. Scans are kept only for the duration of `run`.
+ *
+ * ADR-0706: a timer or promise created inside `run` keeps its async context, and so this scope,
+ * after `run` settles. The scope is therefore closed and emptied when `run` settles, so a
+ * long-lived process never holds a finished run's scans.
  */
-export function withRepositoryKnowledgeScanReuse<T>(run: () => Promise<T>): Promise<T> {
-  return scopes.run(new Map(), run);
+export async function withRepositoryKnowledgeScanReuse<T>(run: () => Promise<T>): Promise<T> {
+  const scope: ScanReuseScope = { open: true, scans: new Map() };
+  try {
+    return await scopes.run(scope, run);
+  } finally {
+    scope.open = false;
+    scope.scans.clear();
+  }
 }
 
 /**
@@ -92,7 +106,8 @@ export async function reuseRepositoryKnowledgeScan(
   input: RepositoryKnowledgeScanInput,
   scanFresh: (recordFingerprint: boolean) => Promise<FingerprintedScan>,
 ): Promise<RepositoryKnowledgeScan> {
-  const scope = scopes.getStore();
+  const store = scopes.getStore();
+  const scope = store?.open === true ? store.scans : undefined;
   const key = scope === undefined ? null : reuseKey(input);
   if (scope === undefined || key === null) return (await scanFresh(false)).scan;
   const root = resolve(input.repositoryRoot);

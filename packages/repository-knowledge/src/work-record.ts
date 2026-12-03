@@ -129,19 +129,18 @@ export interface WorkHold {
   readonly unordered?: true;
 }
 
-/** Why a wait on a worker's own pull request ended, as its event says. */
+/** Why a turn's wait for its own background work ended, as its event says. */
 export type WorkWaitEnd = "watch" | "timeout" | "turn";
 
 const isWaitEnd = (ended: string | null): boolean =>
   ended === "watch" || ended === "timeout" || ended === "turn";
 
 /**
- * pli_7a000996: the worker waits on its own pull request's checks. While it holds, the end of the
- * turn that declared it is not judged by rule 2. Numbers and IDs only.
+ * pli_cd30d7e1: the worker's turn ended while commands or subagents it started still run, such as a
+ * watch on its own checks. While the wait holds, rule 2 does not judge that end. IDs and times only.
  */
 export interface WorkWait {
   readonly agent: WorkAgent;
-  readonly pullRequest: number;
   readonly since: string;
   /** The deadline, never more than the longest wait after `since`. */
   readonly until: string;
@@ -167,7 +166,6 @@ export type WorkLedgerEvent =
         readonly itemId: string;
         readonly agentId: string;
         readonly workspaceId: string;
-        readonly pullRequest: number;
         readonly since: string;
         readonly until: string;
         readonly ended: WorkWaitEnd | null;
@@ -335,13 +333,13 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.waiting") {
-      const { itemId, agentId, workspaceId, pullRequest, since, until, ended } = event.payload;
+      const { itemId, agentId, workspaceId, since, until, ended } = event.payload;
       const before = waits.get(itemId);
       const revision = event.payload.revision ?? 0;
       if (ended === null) {
         const agent: WorkAgent = { kind: "agent", agentId, workspaceId };
         const count = (before?.count ?? 0) + 1;
-        const wait = { agent, pullRequest, since, until, revision, ended, endedAt: null, count };
+        const wait = { agent, since, until, revision, ended, endedAt: null, count };
         waits.set(itemId, wait);
       } else if (before?.since === since && !isWaitEnd(before.ended))
         // A written end replaces one the fold inferred from its own change, as a climb that ran out.

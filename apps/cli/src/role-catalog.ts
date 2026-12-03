@@ -1,4 +1,11 @@
 // The roles a project can hire, with the names the ADE and conversations show.
+import {
+  effectiveAgentInstructions,
+  readAgentDefaults,
+  rolePersona,
+  type EffectiveAgentInstruction,
+  type WorkforceAgent,
+} from "@lervo/agent-workforce";
 import { listRoleContracts, listRoleTemplates } from "@lervo/roles";
 
 /**
@@ -19,4 +26,19 @@ export async function roleCatalog(root: string) {
     if (!roles.some((role) => role.roleId === template.roleId))
       roles.push({ ...template, source: "repository" });
   return { roles, names: new Map(roles.map((role) => [role.roleId, role.name])) };
+}
+
+/**
+ * The defaults an agent follows until the owner gives their own (pli_052e709f): its role's persona
+ * and the repository's default instructions, for the kinds the owner gave none of.
+ */
+export async function agentRoleDefaults(
+  root: string,
+  agent: Pick<WorkforceAgent, "roleId" | "instructions">,
+): Promise<EffectiveAgentInstruction[]> {
+  const { roles } = await roleCatalog(root).catch(() => ({ roles: [] }));
+  return effectiveAgentInstructions(agent.instructions, [
+    ...(await readAgentDefaults(root)),
+    ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
+  ]).filter((item) => item.byDefault);
 }

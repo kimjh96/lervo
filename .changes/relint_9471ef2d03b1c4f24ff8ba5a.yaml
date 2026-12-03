@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9471ef2d03b1c4f24ff8ba5a"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Remove lervo work wait and its pull-request field: a turn that ends while commands or subagents it started still run now waits by itself. It stays with its worker without going up, the end of that work wakes the worker once, and rule 2 applies after 60 minutes."

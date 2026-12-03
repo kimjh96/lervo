@@ -132,9 +132,14 @@ impl<C: Core> Host<C> {
                 });
             }
             ClientMessage::SessionAttachMessage(attach) => {
+                let subscriber = Subscriber::new(output.clone());
                 let command = Command::Attach {
                     after_sequence: attach.after_sequence,
-                    subscriber: Subscriber::new(output.clone()),
+                    subscriber: if attach.follows == Some(true) {
+                        subscriber.following()
+                    } else {
+                        subscriber
+                    },
                 };
                 self.request(&attach.session_id, &attach.request_id, command, &reply)
                     .await;

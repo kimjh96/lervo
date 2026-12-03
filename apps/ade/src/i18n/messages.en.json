@@ -875,6 +875,10 @@
     "defaultMessage": "{names} · In background: {kinds}",
     "description": "The quiet part of the working line while work an agent left runs on after its turn, such as \"Haru In background: 1 command, 1 subagent\". It reads as a button that opens the list of that work."
   },
+  "conversation.background.listLabel": {
+    "defaultMessage": "Work left running",
+    "description": "The accessible name of the opened list of work agents left running after their turns, read by a screen reader when the list takes focus."
+  },
   "conversation.background.lineShort": {
     "defaultMessage": "{names} · In background",
     "description": "The quiet background part of a working line too narrow for the kinds of work, such as \"Haru, Iris In background\"."
@@ -1559,10 +1563,6 @@
     "defaultMessage": "Gave work back",
     "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
   },
-  "lervo.command.work.wait": {
-    "defaultMessage": "Waited for its pull request's checks",
-    "description": "What Lervo did when the agent ran `lervo work wait`, as a quiet line in the conversation."
-  },
   "lervo.command.workspace.cleanup": {
     "defaultMessage": "Cleaned up workspaces",
     "description": "What Lervo did when the agent ran `lervo workspace cleanup`, as a quiet line in the conversation."
@@ -1970,10 +1970,6 @@
   "room.rejoinFailed": {
     "defaultMessage": "Lervo could not reopen an agent's session here ({code}).",
     "description": "A room line: a joined agent's session could not be resumed when the conversation opened; {code} is the protocol code."
-  },
-  "room.resumeUnavailable": {
-    "defaultMessage": "{agent} has no session here to resume. Mention {agent} to start again.",
-    "description": "A room line: when the conversation opened, a joined agent had no session left to resume here, such as after its worktree was removed; a turn that mentions it starts it again. {agent} is the agent's name."
   },
   "room.workHeld": {
     "defaultMessage": "{reason, select, loop {Work for <link>{title}</link> is held because these conversations keep answering each other. It goes out by itself, not before {time}.} other {Work for <link>{title}</link> is held because {agent} sent a lot this hour. It goes out by itself, not before {time}.}}",

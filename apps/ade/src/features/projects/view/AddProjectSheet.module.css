@@ -18,7 +18,7 @@
   font: inherit;
   font-size: var(--type-list-size);
   cursor: pointer;
-  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 /* The button keeps its input fill and takes the filled-surface tint over it, which also shows in

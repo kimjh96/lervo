@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_45c2dea03c66e7ea49118e7e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A terminal Stop no longer starts a one-shot knowledge worker of about 1 GB while the host resident serves the checkout."

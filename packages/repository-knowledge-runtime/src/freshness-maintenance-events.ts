@@ -1,7 +1,16 @@
 import type { ProjectStorage } from "@lervo/project-storage";
-import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
+import {
+  documentFreshnessAssessmentEventId,
+  documentFreshnessRecoveryEventId,
+  sha256,
+} from "@lervo/repository-knowledge";
 
-/** Version 5 producers stay off until the existing reader-evidence activation proves support. */
+/**
+ * Version 5 producers stay off until the existing reader-evidence activation proves support.
+ *
+ * The event ID comes from the identity the assessment store reads back with. ADR-0706: a recovery
+ * names its time too, since its receipt carries none and the same recovery can recur later.
+ */
 export function appendFreshnessMaintenanceEvent(input: {
   storage: Pick<ProjectStorage, "events" | "manifest" | "writableEventSchemaVersion">;
   type: "document.freshness.evidence.recovered" | "document.freshness.assessment.recorded";
@@ -10,10 +19,13 @@ export function appendFreshnessMaintenanceEvent(input: {
   payload: Record<string, unknown>;
 }): boolean {
   if ((input.storage.writableEventSchemaVersion ?? 1) < 5) return false;
-  const identity = sha256(canonicalJson([input.type, input.receiptHash])).slice(7, 39);
+  const eventId =
+    input.type === "document.freshness.evidence.recovered"
+      ? documentFreshnessRecoveryEventId(input.receiptHash, input.occurredAt)
+      : documentFreshnessAssessmentEventId(input.receiptHash);
   const scope = sha256(input.receiptHash).slice(7, 31);
   input.storage.events.append({
-    eventId: `evt_${identity}`,
+    eventId,
     projectId: input.storage.manifest.projectId,
     runId: `run_maintenance_${scope}`,
     sessionId: `ses_maintenance_${scope}`,

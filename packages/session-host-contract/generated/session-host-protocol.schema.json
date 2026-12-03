@@ -375,6 +375,9 @@
         "afterSequence": {
           "type": "integer",
           "minimum": 0
+        },
+        "follows": {
+          "type": "boolean"
         }
       }
     },

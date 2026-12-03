@@ -10,7 +10,7 @@ export type TerminalKnowledgeCall =
   | { kind: "session_start" }
   | { kind: "prompt" }
   | { kind: "read" | "write"; paths: readonly string[] }
-  | { kind: "action"; action: "commit" | "push" | "merge" | "claim" };
+  | { kind: "action"; action: "commit" | "push" | "merge" | "claim"; hooksSkipped?: true };
 
 /** The path with links resolved; one that does not exist yet resolves its nearest existing parent. */
 async function realPath(path: string): Promise<string> {

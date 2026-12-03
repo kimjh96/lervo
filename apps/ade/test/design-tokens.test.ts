@@ -50,4 +50,39 @@ describe("design tokens", () => {
     visit(semantic, []);
     expect(missing).toEqual([]);
   });
+
+  it("lets every OS setting override win over the OS dark block", async () => {
+    // The dark block is `:root:not([data-theme="light"])`; a bare `:root` override loses to it,
+    // which left increased contrast and reduced transparency without effect in dark mode.
+    const css = await read("src/design/generated/tokens.css");
+    const settings = [
+      ...css.matchAll(/@media ([^{]*prefers-(?:contrast|reduced-[a-z]+)[^{]*)\{\s*([^{]+)\{/gu),
+    ];
+    expect(settings.length).toBe(5);
+    for (const [, query, selector] of settings) {
+      const applies = selector.trim();
+      const dark = query.includes("prefers-color-scheme: dark") || applies.includes("dark");
+      const light = !dark && query.includes("prefers-contrast");
+      if (light) expect(applies, query).toBe(":root");
+      else
+        expect(applies, query).toMatch(
+          /:root:not\(\[data-theme="light"\]\)|\[data-theme="dark"\]/u,
+        );
+    }
+  });
+
+  it("makes every glass layer opaque and every moving duration instant from the tokens", async () => {
+    const css = await read("src/design/generated/tokens.css");
+    const block = (query: string) =>
+      css.slice(css.indexOf(query), css.indexOf("}\n}", css.indexOf(query)));
+    const transparency = block("@media (prefers-reduced-transparency: reduce)");
+    expect(transparency).toContain("--color-surface-floating: var(--color-surface-opaque);");
+    expect(transparency).toContain("--glass-tint-color: var(--color-surface-opaque);");
+    expect(transparency).toContain("--glass-overlay-blur: 0px;");
+    expect(transparency).not.toContain("--glass-veil");
+    const motion = block("@media (prefers-reduced-motion: reduce)");
+    for (const name of ["change", "enter", "exit", "leave"])
+      expect(motion).toContain(`--motion-duration-${name}: 0ms;`);
+    expect(motion).not.toContain("--motion-duration-color");
+  });
 });

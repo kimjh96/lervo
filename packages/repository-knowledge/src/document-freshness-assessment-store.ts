@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path";
 import { canonicalJson, sha256 } from "./integrity.js";
 import type { DocumentFreshnessAssessmentV1 } from "./document-freshness-assessment.js";
+import { documentFreshnessAssessmentEventId } from "./document-freshness-event-identity.js";
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 
 const PATH = ".lervo/state/knowledge/document-freshness-assessments.json";
@@ -67,10 +68,7 @@ export async function readDocumentFreshnessAssessments(root: string): Promise<Re
     try {
       const verified: Record[] = [];
       for (const record of records) {
-        const identity = sha256(
-          canonicalJson(["document.freshness.assessment.recorded", record.receiptHash]),
-        ).slice(7, 39);
-        const event = storage.events.get(`evt_${identity}`);
+        const event = storage.events.get(documentFreshnessAssessmentEventId(record.receiptHash));
         if (
           event?.type !== "document.freshness.assessment.recorded" ||
           event.payload.receiptHash !== record.receiptHash ||

@@ -6,6 +6,7 @@ import { parseArgs, promisify } from "node:util";
 import * as prettier from "prettier";
 
 import {
+  formatIgnoreOutsideFrozenList,
   frozenFormatListProblems,
   frozenFormatPathsIn,
   lervoLifecycleOwnedFormatPaths,
@@ -25,18 +26,25 @@ async function repositoryFiles(repositoryRoot) {
 const runGit = async (repositoryRoot, args) =>
   (await execFile("git", args, { cwd: repositoryRoot, maxBuffer: 16 * 1024 * 1024 })).stdout;
 
-/** The merge base with main in CI; HEAD locally, where the change is what is staged. */
-async function baseRevision(repositoryRoot) {
+/**
+ * The given base (the pre-push check's, ADR-0704); else the merge base with main in CI; else HEAD
+ * locally, where the change is what is staged.
+ */
+async function baseRevision(repositoryRoot, base) {
+  if (base !== undefined) return base;
   if (process.env.CI === undefined) return "HEAD";
   return (await runGit(repositoryRoot, ["merge-base", "HEAD", "origin/main"])).trim();
 }
 
-/** Changed since the merge base with main in CI; staged locally (migration.md "Prettier"). */
-async function changedPaths(repositoryRoot) {
+/**
+ * Changed since the base in CI or with `--base`; staged locally (migration.md "Prettier"). Both
+ * sides of a rename count.
+ */
+async function changedPaths(repositoryRoot, base) {
   const args =
-    process.env.CI === undefined
-      ? ["diff", "--cached", "--name-only"]
-      : ["diff", "--name-only", await baseRevision(repositoryRoot), "HEAD"];
+    process.env.CI === undefined && base === undefined
+      ? ["diff", "--cached", "--name-only", "--no-renames"]
+      : ["diff", "--name-only", "--no-renames", await baseRevision(repositoryRoot, base), "HEAD"];
   return (await runGit(repositoryRoot, args)).split("\n").filter(Boolean);
 }
 
@@ -44,8 +52,8 @@ async function changedPaths(repositoryRoot) {
  * The frozen list at that base, or null when the base has no block or no `.prettierignore`. A
  * base that cannot be read fails the check instead of reading as an empty list.
  */
-async function baseFrozenPaths(repositoryRoot) {
-  const revision = await baseRevision(repositoryRoot);
+async function baseFrozenPaths(repositoryRoot, base) {
+  const revision = await baseRevision(repositoryRoot, base);
   const listed = await runGit(repositoryRoot, [
     "ls-tree",
     "--name-only",
@@ -57,12 +65,32 @@ async function baseFrozenPaths(repositoryRoot) {
   return frozenFormatPathsIn(await runGit(repositoryRoot, ["show", `${revision}:.prettierignore`]));
 }
 
-async function formatTargets(repositoryRoot) {
+/** A change to one of these can change how every file formats. */
+const FORMAT_INPUTS = new Set([".prettierrc.json", "package.json", "pnpm-lock.yaml"]);
+
+/**
+ * The paths to format after a change since `base`: null for every file, when the format itself
+ * changed; otherwise the changed paths and any path the frozen list stopped listing.
+ */
+async function formatScope(repositoryRoot, base, changed) {
+  if (changed.some((path) => FORMAT_INPUTS.has(path))) return null;
+  const only = new Set(changed);
+  if (!only.has(".prettierignore")) return only;
+  const before = await runGit(repositoryRoot, ["show", `${base}:.prettierignore`]);
+  const after = await readFile(resolve(repositoryRoot, ".prettierignore"), "utf8");
+  if (formatIgnoreOutsideFrozenList(before) !== formatIgnoreOutsideFrozenList(after)) return null;
+  const kept = new Set(frozenFormatPathsIn(after) ?? []);
+  for (const path of frozenFormatPathsIn(before) ?? []) if (!kept.has(path)) only.add(path);
+  return only;
+}
+
+/** Every owned file, or with `only`, the owned files among those paths. */
+async function formatTargets(repositoryRoot, only) {
   const lifecycleOwned = await lervoLifecycleOwnedFormatPaths(repositoryRoot);
   const ignorePath = resolve(repositoryRoot, ".prettierignore");
   const targets = [];
   for (const path of await repositoryFiles(repositoryRoot)) {
-    if (lifecycleOwned.has(path)) continue;
+    if (lifecycleOwned.has(path) || (only !== null && !only.has(path))) continue;
     const absolute = resolve(repositoryRoot, path);
     const status = await lstat(absolute).catch(() => null);
     if (!status?.isFile()) continue;
@@ -76,16 +104,21 @@ try {
   const parsed = parseArgs({
     args: process.argv.slice(2),
     strict: true,
-    options: { check: { type: "boolean" }, write: { type: "boolean" } },
+    options: { check: { type: "boolean" }, write: { type: "boolean" }, base: { type: "string" } },
   });
   if (parsed.values.check === parsed.values.write)
     throw new Error("Choose exactly one of --check or --write.");
   const repositoryRoot = resolve(".");
+  const { base } = parsed.values;
+  // With a base, only the files changed since it are formatted, unless the format itself changed.
+  const changedSinceBase = base === undefined ? null : await changedPaths(repositoryRoot, base);
+  const only =
+    changedSinceBase === null ? null : await formatScope(repositoryRoot, base, changedSinceBase);
   if (parsed.values.check) {
     const problems = await frozenFormatListProblems(
       repositoryRoot,
-      () => changedPaths(repositoryRoot),
-      () => baseFrozenPaths(repositoryRoot),
+      () => changedSinceBase ?? changedPaths(repositoryRoot, base),
+      () => baseFrozenPaths(repositoryRoot, base),
     );
     if (problems.length > 0) {
       process.stderr.write(
@@ -95,7 +128,7 @@ try {
     }
   }
   const changed = [];
-  for (const target of await formatTargets(repositoryRoot)) {
+  for (const target of await formatTargets(repositoryRoot, only)) {
     const source = await readFile(target.absolute, "utf8");
     const options = (await prettier.resolveConfig(target.absolute)) ?? {};
     const formatted = await prettier.format(source, { ...options, filepath: target.absolute });

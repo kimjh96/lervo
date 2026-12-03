@@ -467,6 +467,12 @@
       "value": " · In background"
     }
   ],
+  "conversation.background.listLabel": [
+    {
+      "type": 0,
+      "value": "Work left running"
+    }
+  ],
   "conversation.background.separator": [
     {
       "type": 0,
@@ -3432,12 +3438,6 @@
       "value": "Gave work back"
     }
   ],
-  "lervo.command.work.wait": [
-    {
-      "type": 0,
-      "value": "Waited for its pull request's checks"
-    }
-  ],
   "lervo.command.workspace.cleanup": [
     {
       "type": 0,
@@ -4753,24 +4753,6 @@
           "value": "title"
         }
       ]
-    }
-  ],
-  "room.resumeUnavailable": [
-    {
-      "type": 1,
-      "value": "agent"
-    },
-    {
-      "type": 0,
-      "value": " has no session here to resume. Mention "
-    },
-    {
-      "type": 1,
-      "value": "agent"
-    },
-    {
-      "type": 0,
-      "value": " to start again."
     }
   ],
   "room.startFailed": [

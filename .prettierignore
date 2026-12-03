@@ -22,7 +22,7 @@ apps/ade/src/i18n/generated/
 # Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.
 # sha256:ad7ae3be85f6abb918605e20dab4c28ed70053b947778e25e4182e8c36ea16cd
 /.agents/skills/deploy-lervo-release/SKILL.md
-# sha256:9f23574d6ba3bafb726bb8cdcdd1fe2cfafe070fd83fd13cb5563a14c4432066
+# sha256:5bd5ddb1e65b897278887e9bf09369bb0f578f1f64272efc39fcd6eb15133134
 /AGENTS.md
 # sha256:734caedbc45974ccc3dd027b13e5977d73c95905466292919c705c9cf1426622
 /CLAUDE.md
@@ -580,8 +580,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md
 # sha256:48d8b1c7086e62612e8f9363e4585345e217082997c8ad396ab9d6f9e3cfb52f
 /docs/decisions/knowledge/maintenance/0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md
-# sha256:be81f2910e5b1140ae46c5f3452535f876d8cab2125cc2199646d1f79cbba60e
-/docs/decisions/knowledge/maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md
 # sha256:133b62cd28130dd2e30405c755d4708c47bb8ba9dbb802df6140cd73494f2bb1
 /docs/decisions/knowledge/maintenance/0495-separate-fast-maintenance-status-from-expensive-verification.md
 # sha256:8c1a7b6769560cd6de750cdf2c6850df6935cdb05d5bc29137f3bcbb9fab6fd7
@@ -1568,8 +1566,6 @@ apps/ade/src/i18n/generated/
 /docs/execution/orchestration/execution/state-and-repository-nodes.md
 # sha256:20025dddaa4e568f0327276140b2c5d6474442fce8f496c8150f79ad615123c8
 /docs/foundation/code-convention.md
-# sha256:9619ab5e6832cc01169315b5513d5bff99b7581e2814b2c4da13ec69b07698ff
-/docs/foundation/code-quality-and-commit-ci.md
 # sha256:c9ecde307d88a4fd018f9134357bcbfc6baf6a399eb18876ae3a1bf93a744933
 /docs/foundation/commit-convention.md
 # sha256:a44cfbbbae1d5d8e342b2d921c5d7cf40810fa61cc4df9ff6bd3b617b75574ce
@@ -1590,8 +1586,6 @@ apps/ade/src/i18n/generated/
 /docs/foundation/event-writer-rollout/rollback.md
 # sha256:abbd1ba429a37494e124aed7d8cfa59ed502d7bf783cb927e2ee5a7165f6ceb5
 /docs/foundation/event-writer-rollout/safety.md
-# sha256:489aff00b6d9dd4887910a6a9ce6499c7d60627c1e8fc5e48d4f5a5ea6b527c3
-/docs/foundation/pull-request-contract.md
 # sha256:93e4842a3b03d99cad37066b0f1a335537f90c9780c3dbdd6ffa7715c2ed2795
 /docs/instructions/evidence-bound-improvement-observations.md
 # sha256:9d6fc5aeda6c700ec20729b84c67b5a478b90e29cddad41d5c56d33c3445e3cd
@@ -2614,8 +2608,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/outcome-supervision/implementation/workspace-preparation.md
 # sha256:c896ee8a0c861e51df01ed05dc82bc72cae06535daba1c7c6fccbb166e83fc66
 /docs/specifications/execution/outcome-supervision/ownership.md
-# sha256:f549c1fadf854c696bcb4e9179de01f5f7627964ab7260ba9fdee5aad06669fa
-/docs/specifications/execution/product-surfaces.md
 # sha256:dc210116f38376695603a9bb29a5cacc734f428a7902c924de45babcb4867c66
 /docs/specifications/execution/product-surfaces/architecture-and-ownership.md
 # sha256:0651a146db868641c9b10830d6635c728ac4943328cb178bac7113b72d82cfd0
@@ -2746,8 +2738,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/knowledge/document-freshness/candidates.md
 # sha256:9003ac81aeacdb753143596ced50a8c07ff2a05a27cc2adb519b4928efde3791
 /docs/specifications/knowledge/document-freshness/operations.md
-# sha256:5100c4220a9d380b5a0324cb8a82f28da98383b1ae681b9184145c47aa1ee63c
-/docs/specifications/knowledge/document-freshness/pipeline.md
 # sha256:b4f6d5ff0d379cf3fb7f31781fb6d31f9acf0db11ff8e07ccc50ea59c6843fe0
 /docs/specifications/knowledge/instruction-capture.md
 # sha256:025deaaab7c0a011b1c4b17e07c113bf0caa37ae34d8eee2d8b94afc65b06530

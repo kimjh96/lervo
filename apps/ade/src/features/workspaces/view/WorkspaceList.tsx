@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { commandModifier } from "../../../platform/keyboard";
-import { ChevronDownIcon, PlusIcon, PinIcon } from "../../../ui/icons";
+import { PlusIcon, PinIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Kbd } from "../../../ui/Kbd";
 import { ListRow } from "../../../ui/ListRow";
@@ -19,11 +19,12 @@ import { useApplicationCommands, useListCache, useMenus } from "../../../ports";
 import { changesConversations, renameConversation } from "../model/changes";
 import { groupByRepository, workspaceStatus } from "../model/decisions";
 import { nestedRows, type NestedRow, revealedRows } from "../model/nesting";
-import { motion } from "../../../design/generated/motion";
+import { enteringMs } from "../../../ui/reduced-motion";
 import { useWorkspaceStore } from "../model/store";
 import type { Workspace } from "../model/types";
 import { showConversationMenu } from "./conversation-menu";
 import { statusMessages } from "./messages";
+import { Fold, useFoldKeys } from "./Fold";
 import { TitleField } from "./TitleField";
 import styles from "./WorkspaceList.module.css";
 
@@ -101,7 +102,7 @@ function WorkspaceRow(props: {
   const { workspace } = props;
   const status = useWorkspaceStore((store) => workspaceStatus(workspace, store.statuses));
   const folded = useWorkspaceStore((store) => store.folded.has(workspace.workspaceId));
-  const toggleFolded = useWorkspaceStore((store) => store.toggleFolded);
+  const foldKeys = useFoldKeys(workspace.workspaceId, folded);
   // A folded parent shows what needs the person among its sub-conversations, and keeps showing who
   // works in it and under it, so folding never makes it look idle (owner, 2026-12-02).
   const subNeedsYou = useWorkspaceStore(
@@ -140,7 +141,12 @@ function WorkspaceRow(props: {
         showConversationMenu({ intl, menus, commands, lists, changes }, workspace);
       }}
       quiet={props.sub && !current}
-      {...(props.subs.length > 0 ? { expanded: !folded } : {})}
+      {...(props.subs.length > 0
+        ? {
+            expanded: !folded,
+            onKeyDown: foldKeys,
+          }
+        : {})}
       // The working agents' marks show the work; the title stays as readable as any other.
       label={<WorkingLabel title={title} working={null} />}
       trailing={
@@ -163,20 +169,7 @@ function WorkspaceRow(props: {
           </Presence>
           <Presence as="span">
             {props.subs.length === 0 ? null : (
-              <span
-                className={styles.fold}
-                data-folded={folded ? "" : undefined}
-                aria-hidden="true"
-                onClick={(event) => {
-                  // The fold is the row's own; the rest of the row opens the conversation.
-                  event.stopPropagation();
-                  toggleFolded(workspace.workspaceId);
-                }}
-              >
-                {/* The chevron turns, as a tool line's caret does, rather than swapping icons in
-                    one frame (owner, 2026-11-29). */}
-                <ChevronDownIcon size="sm" />
-              </span>
+              <Fold workspaceId={workspace.workspaceId} folded={folded} />
             )}
           </Presence>
         </span>
@@ -236,7 +229,7 @@ function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): R
   }
   useEffect(() => {
     if (revealed.size === 0) return;
-    const timer = setTimeout(() => setRevealed(new Set()), motion.enterMs);
+    const timer = setTimeout(() => setRevealed(new Set()), enteringMs());
     return () => clearTimeout(timer);
   }, [revealed]);
   return current;

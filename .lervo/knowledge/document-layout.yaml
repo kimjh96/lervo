@@ -161,6 +161,10 @@ routes:
     path: operations/services/repository-nodes
     priority: 62
     description: "Repository Node fleet operations: registered Node coordinates, configuration transitions, and moves to another checkout of the same project."
+  - id: operations.services.continuous-integration
+    path: operations/services/continuous-integration
+    priority: 62
+    description: "How a change is verified on its way to main: the host's pre-push check, the one integration branch, and which states run the full suite."
   - id: operations.services
     path: operations/services
     priority: 61

@@ -25,7 +25,11 @@
 .veil {
   position: absolute;
   inset: 0;
-  background-color: color-mix(in srgb, var(--glass-tint-color) 35%, transparent);
+  background-color: color-mix(
+    in srgb,
+    var(--glass-tint-color) calc(var(--glass-veil-dialog) * 100%),
+    transparent
+  );
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
@@ -58,6 +62,12 @@
   box-shadow: var(--shadow-window);
   backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
   animation: sheet-rise var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+/* A sheet without a field takes the focus itself as it opens; the window is not a control, so it
+   draws no ring, and Tab moves on to its actions. */
+.sheet:focus {
+  outline: none;
 }
 
 .content {
@@ -119,9 +129,10 @@
   box-shadow: inset 0 0 0 1px var(--color-border-subtle);
 }
 
+/* The focus ring sits inside the field, at the ring's width, in place of its faint edge. */
 .input:focus {
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--color-accent);
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
 }
 
 .actions {
@@ -139,8 +150,8 @@
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition:
-    background-color var(--motion-duration-change) var(--motion-easing-standard),
-    opacity var(--motion-duration-change) var(--motion-easing-standard);
+    background-color var(--motion-duration-color) var(--motion-easing-standard),
+    opacity var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .primary {
@@ -209,13 +220,6 @@
   to {
     opacity: 0;
     transform: scale(0.98);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .sheet {
-    background: var(--color-surface-opaque);
-    backdrop-filter: none;
   }
 }
 

@@ -1,4 +1,7 @@
-import { CONVERSATION_WRITE_PATH_LIMIT } from "./assignment-path-bounds.js";
+import {
+  CONVERSATION_WRITE_PATH_LIMIT,
+  MAXIMUM_WIDENED_ASSIGNMENT_BYTES,
+} from "./assignment-path-bounds.js";
 import {
   AssignmentPathHolders,
   judgeAssignmentPathConflicts,
@@ -64,12 +67,14 @@ export function planConversationLeaseWidening(input: {
         : []
       : uncovered.filter((path) => !refused.has(path));
   if (claimable.length === 0) return { entries: null, claimedPaths: [], refusals };
-  const entries = coalesceLeaseEntries({
-    entries: [...input.assignment.expectedPaths, ...claimable],
-    limit: CONVERSATION_WRITE_PATH_LIMIT,
-    isHeld: (path) => holders.overlaps(path),
-    responsibilityPaths: input.responsibilityPaths,
-  });
+  const entries = fittedLeaseEntries(
+    input.assignment,
+    [...input.assignment.expectedPaths, ...claimable],
+    {
+      isHeld: (path) => holders.overlaps(path),
+      responsibilityPaths: input.responsibilityPaths,
+    },
+  );
   if (entries === null)
     return {
       entries: null,
@@ -77,6 +82,43 @@ export function planConversationLeaseWidening(input: {
       refusals: [...refusals, ...pathLimitRefusals(claimable)],
     };
   return { entries, claimedPaths: claimable, refusals };
+}
+
+/** Bytes one entry adds to the record: its JSON string at the array's indent, a comma, a newline. */
+const entryBytes = (path: string) => Buffer.byteLength(JSON.stringify(path)) + 6;
+
+/**
+ * The lease's entries within both its bounds: 10,000 entries, and the bytes a widened record may
+ * take. Long paths reach the byte bound first, so past it the entries coalesce further, to the
+ * count the bytes hold, instead of the claim being refused (pli_6441dba0). Null when no candidate
+ * coalesces far enough.
+ */
+function fittedLeaseEntries(
+  assignment: WorkforceAssignment,
+  paths: readonly string[],
+  scope: { isHeld: (path: string) => boolean; responsibilityPaths: readonly string[] },
+): string[] | null {
+  // The record without its paths, with room for the fields a widening changes.
+  const budget =
+    MAXIMUM_WIDENED_ASSIGNMENT_BYTES -
+    Buffer.byteLength(JSON.stringify({ ...assignment, expectedPaths: [] }, null, 2)) -
+    256;
+  const bytes = (entries: readonly string[]) =>
+    entries.reduce((sum, path) => sum + entryBytes(path), 0);
+  let entries = coalesceLeaseEntries({
+    entries: paths,
+    limit: CONVERSATION_WRITE_PATH_LIMIT,
+    ...scope,
+  });
+  while (entries !== null && bytes(entries) > budget) {
+    const limit = Math.min(
+      entries.length - 1,
+      Math.floor((entries.length * budget) / bytes(entries)),
+    );
+    if (limit < 1) return null;
+    entries = coalesceLeaseEntries({ entries, limit, ...scope });
+  }
+  return entries;
 }
 
 export function pathLimitRefusals(paths: readonly string[]): AssignmentPathRefusal[] {

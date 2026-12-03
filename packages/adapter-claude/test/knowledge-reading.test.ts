@@ -42,6 +42,10 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     expect(claudeKnowledgeToolCalls("Bash", { command: "git push origin HEAD" }, cwd)).toEqual([
       { kind: "action", action: "push" },
     ]);
+    // ADR-0704: a push that tells Git to run no hook.
+    expect(
+      claudeKnowledgeToolCalls("Bash", { command: "git push --no-verify origin HEAD" }, cwd),
+    ).toEqual([{ kind: "action", action: "push", hooksSkipped: true }]);
     expect(claudeKnowledgeToolCalls("Bash", { command: "gh pr merge 12 --squash" }, cwd)).toEqual([
       { kind: "action", action: "merge" },
     ]);

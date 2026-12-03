@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_043987c2737da9f67dc9d6a5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The ADE core no longer keeps each new conversation's repository snapshot cache in memory after writing it to disk."

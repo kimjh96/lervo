@@ -38,8 +38,7 @@ export type WorkRefusalCode =
   | "work_you_are_stopped"
   | "work_verdict_needed"
   /** The requester takes a result with `done` alone; a verdict or commit would be ignored. */
-  | "work_take_has_no_verdict"
-  | "work_waits_spent";
+  | "work_take_has_no_verdict";
 
 export type WorkMove =
   | { readonly ok: true; readonly itemId: string; readonly events: readonly WorkLedgerEvent[] }

@@ -154,6 +154,8 @@ Measured on the Mac on 2026-11-25 (load average 7 to 9), in one long-lived proce
 
 A long-lived process therefore saves the Node startup (about 0.25 seconds), the stat cache input and output (about 0.1 seconds), and repeated module loading. The stat walk itself remains. The 200 millisecond target needs a snapshot the host keeps current from repository watch events without walking every file, and slice 2 must settle how a request knows that no change is still pending in the watch.
 
+To skip the stat cache input, a process keeps in memory up to eight stat caches it wrote itself. The context server reuses them on every prompt. The ADE core keeps none (`pli_b2a16e3b`): it only warms each new conversation's cache on disk for that conversation's sessions and never reads one back. Each cache is several MB once parsed, and eight of them stayed for the life of the core.
+
 ## Slice 1 results
 
 Measured on the Mac on 2026-11-25 (load average 5 to 11) against a local clone of this repository with a copy of its event store and state, six prompts each:
