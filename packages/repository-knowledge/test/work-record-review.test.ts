@@ -269,9 +269,10 @@ describe("what goes up comes back to the worker, and ends", () => {
     expect(room.record(work).with).toEqual(yuna);
   });
 
-  it("gives no new work outside a turn for a record", () => {
+  it("gives work outside a turn for a record as a record of its own", () => {
     const room = new Room();
     room.owner(yuna);
-    expect(room.assign(juno, yuna, null)).toMatchObject({ code: "work_no_turn" });
+    const given = room.assign(juno, yuna, null);
+    expect(given.ok && room.record(given.itemId)).toMatchObject({ parentId: null, worker: yuna });
   });
 });

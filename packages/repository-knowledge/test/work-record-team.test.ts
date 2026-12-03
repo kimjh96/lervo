@@ -43,7 +43,10 @@ describe("the team's work, from start to end", () => {
     room.done(bora, three, Y, "approve");
     room.end(bora, three);
     expect(room.calls()).toEqual([`yuna:${root}`]);
-    expect(room.done(yuna, root)).toMatchObject({ code: "work_not_approved", involves: [work] });
+    expect(room.done(yuna, root)).toMatchObject({
+      code: "work_result_unapproved",
+      involves: [work],
+    });
     const four = room.review(yuna, orin, root, work);
     room.end(yuna, root);
     expect(room.calls()).toEqual([`orin:${four}`]);

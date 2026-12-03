@@ -53,7 +53,7 @@ describe("two owners never hold one record (ADR-0700)", () => {
     const request = {
       by: yuna,
       to: juno,
-      turnItemId: root,
+      parentId: root,
       after: [],
       now: "2026-12-02T10:00:01Z",
     };

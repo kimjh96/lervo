@@ -113,7 +113,14 @@ describe("the work a turn is shown (ADR-0700)", () => {
       const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
       const itemId = `pli_${"a".repeat(24)}`;
       const turnItemId = `pli_${"0".repeat(24)}`;
-      const work = { itemId, by, to: by, turnItemId, title: "Choose a name", doneWhen: "chosen" };
+      const work = {
+        itemId,
+        by,
+        to: by,
+        parentId: turnItemId,
+        title: "Choose a name",
+        doneWhen: "chosen",
+      };
       moveWork(storage, (ledger) => assignWork(ledger, { ...work, after: [], now }), { now });
       moveWork(storage, (ledger) => askWork(ledger, { itemId, by, to: OWNER }), { now });
       const waiting = [
@@ -153,7 +160,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
         itemId,
         by,
         to: receiver,
-        turnItemId,
+        parentId: turnItemId,
         title,
         doneWhen: title,
         after: [],
@@ -220,7 +227,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
           itemId: given,
           by: gone,
           to: by,
-          turnItemId,
+          parentId: turnItemId,
           title: "Write it",
           doneWhen: "written",
           after: [],
@@ -245,7 +252,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
           itemId: waiting,
           by,
           to: by,
-          turnItemId: given,
+          parentId: given,
           title: "Choose",
           doneWhen: "chosen",
           after: [],
@@ -277,7 +284,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
           itemId: given,
           by: gone,
           to: by,
-          turnItemId,
+          parentId: turnItemId,
           title: "Write",
         }),
       );
@@ -287,7 +294,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
           itemId: waiting,
           by,
           to: by,
-          turnItemId: given,
+          parentId: given,
           title: "Choose",
         }),
       );
@@ -375,7 +382,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
             itemId: `pli_${"a".repeat(24)}`,
             by,
             to: { ...by, agentId: orin },
-            turnItemId,
+            parentId: turnItemId,
             title: "Write it",
             doneWhen: "written",
             after: [],

@@ -47,6 +47,8 @@ const party = (agentId: string): WorkAgent => ({
   workspaceId: CONVERSATION,
 });
 const digest = (agentId: string) => sha256(`claude\0${sessionOf(agentId)}`);
+/** The record of the owner's message, which the owner's turn is for. */
+const ROOT = `pli_${"1".repeat(24)}`;
 
 interface Answer {
   code: number;
@@ -140,6 +142,8 @@ async function given(at: Setup, ...extra: string[]): Promise<WorkRecord> {
     "Write the parser",
     "--done-when",
     "Its tests pass",
+    "--parent",
+    ROOT,
     ...extra,
   );
   expect(assigned.code, assigned.text).toBe(0);
@@ -226,7 +230,7 @@ const NOTHING_NEW: readonly [string, (own: Own) => Promise<string>][] = [
 ];
 
 describe("lervo work (ADR-0700)", () => {
-  it("assigns in the turn for a record, and shows the same request instead of a second one", async () => {
+  it("assigns under the record it names, and shows the same request instead of a second one", async () => {
     const at = await setup();
     const record = await given(at);
     expect(record).toMatchObject({
@@ -246,6 +250,8 @@ describe("lervo work (ADR-0700)", () => {
       "Write the parser",
       "--done-when",
       "Its tests pass",
+      "--parent",
+      ROOT,
     );
     expect(again).toMatchObject({ code: 0, changed: false, record: { itemId: record.itemId } });
     const nearly = await at.run(
@@ -257,19 +263,68 @@ describe("lervo work (ADR-0700)", () => {
       "Write the parser.",
       "--done-when",
       "Its tests pass",
+      "--parent",
+      ROOT,
     );
     expect(nearly.record?.itemId).not.toBe(record.itemId);
   });
 
-  it("refuses to assign upward, without a turn for a record, and to an agent it does not know", async () => {
+  it("gives unrelated work in a turn as work of its own, so the turn's record still ends (case 2)", async () => {
+    const at = await setup();
+    // Orin's turn is for merging #995, which Juno gave it.
+    const merge = await given(at);
+    const hired = io(at.root);
+    await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value);
+    const haru = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+    const unrelated = async (title: string) => {
+      const given = await at.run(
+        at.orin,
+        "assign",
+        "--to",
+        haru,
+        "--title",
+        title,
+        "--done-when",
+        "d",
+      );
+      expect(given.code, given.text).toBe(0);
+      return given.record!;
+    };
+    expect(await unrelated("main breaks a session-host test")).toMatchObject({
+      parentId: null,
+      requester: party(at.orin),
+    });
+    expect((await unrelated("#998 conflicts with main")).parentId).toBeNull();
+    const done = await at.run(at.orin, "done");
+    expect(done, done.text).toMatchObject({
+      code: 0,
+      record: { itemId: merge.itemId, with: party(at.juno) },
+    });
+  });
+
+  it("refuses to assign upward, under another's record, and to an agent it does not know", async () => {
     const at = await setup();
     const words = ["--title", "t", "--done-when", "d"];
-    const noTurn = await at.run(at.orin, "assign", "--to", at.juno, ...words);
-    expect(noTurn).toMatchObject({ code: 1, error: { code: "work_no_turn" } });
-    await given(at);
-    const upward = await at.run(at.orin, "assign", "--to", at.juno, ...words);
+    const record = await given(at);
+    const upward = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.juno,
+      ...words,
+      "--parent",
+      record.itemId,
+    );
     expect(upward).toMatchObject({ code: 1, error: { code: "work_upward" } });
     expect(upward.error?.message).toContain("lervo work ask");
+    const others = await at.run(at.orin, "assign", "--to", at.orin, ...words, "--parent", ROOT);
+    expect(others).toMatchObject({
+      code: 1,
+      error: { code: "work_parent_not_yours", involves: [] },
+    });
+    const malformed = await at.run(at.orin, "assign", "--to", at.juno, ...words, "--parent", "x");
+    expect(malformed.code).toBe(1);
+    expect(malformed.text).toContain("--parent, --after, and --reviews take the ID of work.");
     const unknown = await at.run(at.juno, "assign", "--to", `agt_${"0".repeat(24)}`, ...words);
     expect(unknown).toMatchObject({ code: 1, error: { code: "work_worker_unknown" } });
     const elsewhere = await at.run(
@@ -327,6 +382,8 @@ describe("lervo work (ADR-0700)", () => {
       "A verdict",
       "--reviews",
       own.record!.itemId,
+      "--parent",
+      ROOT,
     );
     expect(review.code, review.text).toBe(0);
     const made = await at.committed("reviewed");
