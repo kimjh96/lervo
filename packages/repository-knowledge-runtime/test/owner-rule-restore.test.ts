@@ -386,7 +386,10 @@ describe("owner rules in the knowledge store", () => {
     await r.restore();
     await mkdir(resolve(r.root, ".lervo/knowledge"), { recursive: true });
     // This repository's own policy, with the store's authority the migration writes.
-    const policy = await readFile(resolve(process.cwd(), ".lervo/knowledge/policy.yaml"), "utf8");
+    // It may already name an authority, so its own block gives way to the store's.
+    const policy = (
+      await readFile(resolve(process.cwd(), ".lervo/knowledge/policy.yaml"), "utf8")
+    ).replace(/^knowledge:\n(?:[ \t]+.*\n?)*/mu, "");
     await writeFile(
       resolve(r.root, ".lervo/knowledge/policy.yaml"),
       withPolicyKnowledgeAuthority(policy, "store"),
