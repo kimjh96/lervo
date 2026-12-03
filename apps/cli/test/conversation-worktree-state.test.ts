@@ -273,6 +273,28 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
     expect(await worktreeState(worktree)).toEqual(carrying(".lervo/data", ".lervo/state"));
   });
 
+  it("carries out a package's untagged dist in a close again, once the default branch holds it", async () => {
+    const worktree = await conversation("rebuilt");
+    await packaged(worktree);
+    await put(worktree, "pkg/dist/a.js");
+    const again = { buildOutput: true };
+    // Its commit is only on the conversation's branch: the dist may be the only build of it.
+    expect(await worktreeState(worktree, again)).toEqual(leave("ignored_files"));
+    git(root, "merge", "-q", "--ff-only", "lervo/rebuilt-abcdef");
+    expect(await worktreeState(worktree, again)).toEqual(carrying("pkg/dist"));
+    // A first close leaves it, and so does a dist beside no package or with a repository in it.
+    expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+    await put(worktree, "notes/keep.md");
+    git(worktree, "add", "notes/keep.md");
+    git(worktree, "commit", "-q", "-m", "notes");
+    git(root, "merge", "-q", "--ff-only", "lervo/rebuilt-abcdef");
+    await put(worktree, "notes/dist/a.js");
+    expect(await worktreeState(worktree, again)).toEqual(leave("ignored_files"));
+    await rm(resolve(worktree, "notes/dist"), { recursive: true });
+    await put(worktree, "pkg/dist/inner/.git/HEAD");
+    expect(await worktreeState(worktree, again)).toEqual(leave("ignored_files"));
+  });
+
   it("is left for local settings that hold anything of the user's", async () => {
     const worktree = await conversation("settings");
     await packaged(worktree);

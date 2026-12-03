@@ -13,6 +13,7 @@ import { type WorktreeState, worktreeState } from "./conversation-worktree-state
 
 export interface LeftWorktreeRetry {
   readonly reportPath: string;
+  /** The worktree check of a close again, which also carries out old build output. */
   state(worktree: string): Promise<WorktreeState>;
   /**
    * Closes the finished conversation again, as `workspace.retire` with `finished: true` and
@@ -67,5 +68,9 @@ export function hostLeftWorktreeRetry(
   close: LeftWorktreeRetry["close"],
   environment: NodeJS.ProcessEnv = process.env,
 ): LeftWorktreeRetry {
-  return { reportPath: conversationCleanupReportPath(environment), state: worktreeState, close };
+  return {
+    reportPath: conversationCleanupReportPath(environment),
+    state: (worktree) => worktreeState(worktree, { buildOutput: true }),
+    close,
+  };
 }
