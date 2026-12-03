@@ -1,24 +1,11 @@
 import { execFile } from "node:child_process";
 
-import {
-  findAnchors,
-  sanitizePracticeText,
-  type AgentMemoryTurnEvidence,
-  type PlanLedger,
-} from "@lervo/repository-knowledge";
-
 import type { QueuedAgentMemoryTurn } from "./agent-memory-queue.js";
-import { boundedUtf8Tail } from "./instruction-capture-private-file.js";
 import { extractPracticeSteps } from "./practice-transcript.js";
 import { readVerifiedTerminalTranscript } from "./terminal-skill-transcript.js";
 
-/** What one agent turn said and showed, read from its own verified transcript range. */
+/** What Lervo reads of one agent turn from its own verified transcript range, without an AI. */
 export interface AgentMemoryTurnRead {
-  prompt: string;
-  reply: string;
-  evidence: AgentMemoryTurnEvidence;
-  /** Plan items the turn named and that closed `done` within its span. */
-  closedPlanItems: { itemId: string; title: string }[];
   /**
    * The turn's verification steps (ADR-0693 decision 4): every one passed, any failed, none ran,
    * or some ran without an outcome that says.
@@ -32,32 +19,7 @@ export interface AgentMemoryTurnRead {
   reverts: { revert: string; reverted: string }[];
 }
 
-const TEXT_LIMIT_BYTES = 16 * 1024;
 const COMMIT_LIMIT = 32;
-
-function object(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
-}
-
-/** The turn's first prompt: a user message's text, never a tool result. */
-function promptText(entries: readonly Record<string, unknown>[]): string {
-  for (const entry of entries) {
-    const payload = object(entry.payload);
-    const message = object(entry.message);
-    const user = entry.type === "user" || payload.role === "user";
-    if (!user) continue;
-    const content = message.content ?? payload.content;
-    if (typeof content === "string" && content.trim() !== "") return content;
-    if (!Array.isArray(content)) continue;
-    const text = content
-      .map(object)
-      .filter((block) => block.type === "text" || block.type === "input_text")
-      .map((block) => String(block.text ?? ""))
-      .join("\n");
-    if (text.trim() !== "") return text;
-  }
-  return "";
-}
 
 function git(root: string, args: string[]): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolveRun) => {
@@ -137,32 +99,14 @@ function checksOf(
   return checks.every((step) => step.outcome === "passed") ? "passed" : "unknown";
 }
 
-/** Plan items the turn named that closed `done` between its prompt and its `Stop`. */
-function closedInTurn(
-  ledger: PlanLedger,
-  named: ReadonlySet<string>,
-  turn: QueuedAgentMemoryTurn,
-): AgentMemoryTurnRead["closedPlanItems"] {
-  const started = Date.parse(turn.startedAt);
-  const ended = Date.parse(turn.enqueuedAt);
-  return [...ledger.items.values()]
-    .filter((item) => {
-      if (item.state !== "done" || item.closed === null) return false;
-      const closedAt = Date.parse(item.closed.closedAt);
-      return named.has(item.itemId) && closedAt >= started && closedAt <= ended;
-    })
-    .map((item) => ({ itemId: item.itemId, title: item.title }));
-}
-
 /**
  * Reads `turn` from its transcript; null when the range cannot be verified, so nothing is guessed
- * from a transcript that moved. Text is sanitized and bounded before any provider sees it.
+ * from a transcript that moved. Only its checks and its reverts are read: no AI reads the turn
+ * (ADR-0701), so its words are not kept.
  */
 export async function readAgentMemoryTurn(input: {
   root: string;
   turn: QueuedAgentMemoryTurn;
-  repository: string | null;
-  planLedger: PlanLedger;
 }): Promise<AgentMemoryTurnRead | null> {
   const { turn } = input;
   const transcript = await readVerifiedTerminalTranscript({
@@ -178,32 +122,6 @@ export async function readAgentMemoryTurn(input: {
   });
   if (transcript.status !== "observed") return null;
   const extracted = extractPracticeSteps(transcript.entries, input.root);
-  const reply = extracted.reply;
   const history = await turnCommits(input.root, turn);
-  const prompt = boundedUtf8Tail(
-    sanitizePracticeText(promptText(transcript.entries)),
-    TEXT_LIMIT_BYTES,
-  );
-  const anchors = findAnchors(`${prompt}\n\n${reply}`, input.repository ?? "");
-  // A plan item the turn named by a prefix counts only when the prefix names exactly one item.
-  const ids = [...input.planLedger.items.keys()];
-  const named = new Set(
-    anchors.flatMap((anchor) => {
-      if (anchor.kind !== "plan_item") return [];
-      const matches = ids.filter((id) => id.startsWith(anchor.itemId));
-      return matches.length === 1 ? matches : [];
-    }),
-  );
-  return {
-    prompt,
-    reply,
-    closedPlanItems: closedInTurn(input.planLedger, named, turn),
-    checks: checksOf(extracted.steps),
-    reverts: history.reverts,
-    evidence: {
-      commits: history.commits.map((sha) => `commit:${sha}`),
-      planItems: [...named].map((itemId) => `plan:${itemId}`),
-      tags: anchors.flatMap((anchor) => (anchor.kind === "tag" ? [`tag:${anchor.name}`] : [])),
-    },
-  };
+  return { checks: checksOf(extracted.steps), reverts: history.reverts };
 }

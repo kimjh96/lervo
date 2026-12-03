@@ -34,6 +34,7 @@ import { readKnowledgeStore } from "./knowledge-store.js";
 import { knowledgeStoreIdentityKey } from "./knowledge-store-identity.js";
 import { DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH } from "./knowledge-publication-readiness.js";
 import { knowledgeStoreMigrationGate } from "./knowledge-store-migration-gate.js";
+import { commitKnowledgeCleanupLocally } from "./knowledge-store-migration-cleanup-local.js";
 
 import {
   clock,
@@ -62,6 +63,8 @@ export interface KnowledgeStoreMigrationPlanResult {
   blockers: KnowledgeStoreMigrationBlocker[];
   /** Whether `knowledge.migration.recorded` (`planned`) was recorded; never with a blocker. */
   recorded: boolean;
+  /** For a local plan: knowledge files only the remote holds, which the plan does not move. */
+  remoteOnly: string[];
 }
 
 /** Plans the move and, with `record` and no blocker, records `phase: planned`. */
@@ -69,8 +72,9 @@ export async function planKnowledgeStoreMigration(
   context: KnowledgeStoreMigrationContext,
   options: { record: boolean },
 ): Promise<KnowledgeStoreMigrationPlanResult> {
-  const { plan, blockers } = await planNow(context);
-  if (!options.record || blockers.length > 0) return { plan, blockers, recorded: false };
+  const { plan, blockers, remoteOnly } = await planNow(context);
+  if (!options.record || blockers.length > 0)
+    return { plan, blockers, recorded: false, remoteOnly };
   requireWritable(context.storage);
   const planDigest = await storeKnowledgeStoreMigrationPlan(context.storage, plan);
   recordKnowledgeStoreMigrationPhase(
@@ -79,7 +83,7 @@ export async function planKnowledgeStoreMigration(
     { phase: "planned", storeVersion: readKnowledgeStore(context.storage).version },
     clock(context),
   );
-  return { plan, blockers, recorded: true };
+  return { plan, blockers, recorded: true, remoteOnly };
 }
 
 export interface KnowledgeStoreMigrationApplyResult {
@@ -90,7 +94,12 @@ export interface KnowledgeStoreMigrationApplyResult {
   closedPublicationPullRequests: number[];
   /** Imported publication pull requests whose head moved since the plan; never closed. */
   publicationPullRequestsLeftOpen: number[];
-  cleanupPullRequest: KnowledgeStoreMigrationPullRequest;
+  /** Null for a local plan, whose cleanup is `cleanupCommit` instead. */
+  cleanupPullRequest: KnowledgeStoreMigrationPullRequest | null;
+  /** A local plan's cleanup commit on the checkout's base branch. */
+  cleanupCommit: string | null;
+  /** User-owned documents whose links to moved files wait in a proposal for the owner. */
+  linkProposals: string[];
   verification: KnowledgeStoreMigrationVerifyResult;
 }
 
@@ -196,11 +205,33 @@ export async function applyKnowledgeStoreMigration(
     forge: context.forge,
     open: await context.forge.openPullRequests(DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH),
   });
+  const cycle = knowledgeStoreMigrationCycle(
+    readKnowledgeStore(storage).migrations.get(plan.planId),
+  );
+  // pli_b0304b57: a plan read from the checkout's own base, which its remote lacks, pushes nothing.
+  // Its cleanup deletes files at once, unlike a pull request nobody merged yet, so it is verified
+  // first and a failed check commits nothing.
+  if (plan.baseSource === "local") {
+    const verification = await verifyKnowledgeStoreMigration(context, { planId: plan.planId });
+    const failed = verification.checks.some((check) => check.result === "failed");
+    const local = failed ? null : await commitKnowledgeCleanupLocally(context, plan, cycle);
+    return {
+      planId: plan.planId,
+      storeVersion: readKnowledgeStore(storage).version,
+      imported,
+      closedPublicationPullRequests: publication.closed,
+      publicationPullRequestsLeftOpen: publication.leftOpen,
+      cleanupPullRequest: null,
+      cleanupCommit: local?.commit ?? null,
+      linkProposals: local?.linkProposals ?? [],
+      verification,
+    };
+  }
   const cleanupPullRequest = await openKnowledgeCleanupPullRequest({
     repositoryRoot: context.repositoryRoot,
     remote: remoteOf(context),
     plan,
-    cycle: knowledgeStoreMigrationCycle(readKnowledgeStore(storage).migrations.get(plan.planId)),
+    cycle,
     forge: context.forge,
   });
   const verification = await verifyKnowledgeStoreMigration(context, { planId: plan.planId });
@@ -211,6 +242,8 @@ export async function applyKnowledgeStoreMigration(
     closedPublicationPullRequests: publication.closed,
     publicationPullRequestsLeftOpen: publication.leftOpen,
     cleanupPullRequest,
+    cleanupCommit: null,
+    linkProposals: [],
     verification,
   };
 }

@@ -53,6 +53,11 @@ export interface KnowledgeStoreMigrationPlanBody {
   baseBranch: string;
   /** The base branch commit the plan read. */
   baseRevision: string;
+  /**
+   * `local`: the checkout's own branch held commits its remote lacked, so the plan read it, and
+   * apply commits the cleanup there instead of pushing a pull request (pli_b0304b57).
+   */
+  baseSource?: "local";
   items: KnowledgeStoreMigrationItem[];
   history: { itemId: string; commits: KnowledgeStoreMigrationCommit[] }[];
   inboundLinks: KnowledgeStoreMigrationInboundLink[];

@@ -165,6 +165,16 @@ describe("attention authority at consequential effects", () => {
       count: 2,
       since: healthNow.toISOString(),
     },
+    knowledge_links_proposed: {
+      ...base,
+      kind: "knowledge_links_proposed",
+      state: "action_required",
+      itemId: "knowledge_links_proposed",
+      reasonCode: "knowledge_links_proposed",
+      planId: "kmp_0123456789abcdef01234567",
+      documents: ["docs/rules.md"],
+      since: healthNow.toISOString(),
+    },
     knowledge_proposal_unchecked: {
       ...base,
       kind: "knowledge_proposal_unchecked",

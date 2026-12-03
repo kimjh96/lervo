@@ -34,7 +34,7 @@ import { DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH } from "./knowledge-publication-re
 import { readPracticeState } from "./practice-store.js";
 
 const MAXIMUM_ITEM_BYTES = 64 * 1024;
-const INVENTORY_ROOTS = [
+export const INVENTORY_ROOTS = [
   ".lervo",
   "docs/instructions/generated",
   "docs/knowledge",
@@ -48,6 +48,11 @@ export interface KnowledgeStoreMigrationPlanning {
   blockers: KnowledgeStoreMigrationBlocker[];
   /** Each planned item's bytes by content hash; apply imports these. */
   contents: Map<string, Uint8Array>;
+  /**
+   * For a plan read from the checkout's own branch: knowledge files only the remote's copy holds,
+   * which the plan does not move. Retired rules show up here; anything else is worth a look.
+   */
+  remoteOnly: string[];
 }
 
 interface PlanningInput {
@@ -124,6 +129,20 @@ function classify(
   return { located, skillCandidates };
 }
 
+/** Files the move would take that the remote's base holds and the checkout's own base lacks. */
+async function remoteOnlyKnowledge(input: PlanningInput, local: Set<string>): Promise<string[]> {
+  const remoteRef = `refs/remotes/${input.remote}/${input.baseBranch}`;
+  const entries = await treeEntries(input.repositoryRoot, remoteRef, INVENTORY_ROOTS).catch(
+    () => [],
+  );
+  return entries
+    .map((entry) => entry.path)
+    .filter(
+      (path) => !local.has(path) && knowledgeStoreMigrationDecision(path)?.decision === "moves",
+    )
+    .sort();
+}
+
 /** The open publication pull requests' changes over the base, which the plan imports. */
 async function publicationChanges(
   input: PlanningInput,
@@ -189,11 +208,8 @@ export async function collectKnowledgeStoreMigrationPlan(
   input: PlanningInput,
 ): Promise<KnowledgeStoreMigrationPlanning> {
   const blockers: KnowledgeStoreMigrationBlocker[] = [];
-  const baseRevision = await fetchBaseRevision(
-    input.repositoryRoot,
-    input.remote,
-    input.baseBranch,
-  );
+  const fetched = await fetchBaseRevision(input.repositoryRoot, input.remote, input.baseBranch);
+  const baseRevision = fetched.revision;
   const generatedDocuments = await generatedDocumentPaths(input.repositoryRoot);
   const baseEntries = await treeEntries(input.repositoryRoot, baseRevision, INVENTORY_ROOTS);
   const base = classify(
@@ -262,13 +278,18 @@ export async function collectKnowledgeStoreMigrationPlan(
     repositoryId: input.storage.manifest.projectId,
     baseBranch: input.baseBranch,
     baseRevision,
+    // Only a local base is named, so a plan read from the remote keeps the ID it always had.
+    ...(fetched.local ? { baseSource: "local" as const } : {}),
     items,
     history,
     inboundLinks,
     publicationPullRequests: publication.pullRequests,
     pendingCandidateIds,
   });
-  return { plan, blockers, contents };
+  const remoteOnly = fetched.local
+    ? await remoteOnlyKnowledge(input, new Set(baseEntries.map((entry) => entry.path)))
+    : [];
+  return { plan, blockers, contents, remoteOnly };
 }
 
 /** Each moved file's commits on the revision it moves from, with the author as an HMAC only. */

@@ -1,0 +1,198 @@
+// pli_b0304b57: a checkout whose own main holds commits its remote lacks, as axli's held 64 owner
+// rules while GitHub held 46. The plan reads that main, and the cleanup and the restore are local
+// commits; nothing is pushed and no pull request is opened.
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { inspectDocumentProposals } from "../src/knowledge-proposal-lifecycle.js";
+import { waitingLinkProposals } from "../src/knowledge-store-migration-link-proposals.js";
+import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration-restore.js";
+import {
+  applyKnowledgeStoreMigration,
+  planKnowledgeStoreMigration,
+} from "../src/knowledge-store-migration.js";
+import { readKnowledgeStore } from "../src/knowledge-store.js";
+import {
+  extra,
+  extraPath,
+  fixture,
+  git,
+  removeKnowledgeStoreMigrationFixtures,
+  ruleId,
+  rulePath,
+  ruleText,
+  write,
+  type Fixture,
+} from "./knowledge-store-migration-fixture.js";
+
+afterEach(removeKnowledgeStoreMigrationFixtures);
+
+const POLICY = ".lervo/knowledge/policy.yaml";
+const exists = (path: string) =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
+const head = (root: string) => git(root, "rev-parse", "HEAD").trim();
+const remoteBranches = (remote: string) => git(remote, "branch", "--list", "--format=%(refname)");
+
+/** The owner states one more rule on main and never pushes it. */
+async function unpushedRule({ checkout }: Fixture): Promise<void> {
+  await write(checkout, extraPath, ruleText.replaceAll(ruleId, extra));
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "--quiet", "-m", "docs: a rule only this checkout has");
+}
+
+describe("a knowledge store migration from the checkout's own main (pli_b0304b57)", () => {
+  it("reads origin's main as before when the local main holds nothing origin lacks", async () => {
+    const { context } = await fixture();
+    const { plan } = await planKnowledgeStoreMigration(context, { record: false });
+    expect(plan.baseSource).toBeUndefined();
+    expect(plan.items.map((item) => item.path)).not.toContain(extraPath);
+  });
+
+  it("moves every rule of the local main and cleans up with a local commit, pushing nothing", async () => {
+    const setup = await fixture();
+    const { checkout, remote, forge, context, storage } = setup;
+    await unpushedRule(setup);
+    // origin's main moves on too: the local main is ahead and behind, as axli's was.
+    git(checkout, "checkout", "--quiet", "-b", "elsewhere", "origin/main");
+    await write(checkout, "docs/elsewhere.md", "# Pushed from another clone\n");
+    // A rule only the remote holds, as axli's retired ones: reported, not moved.
+    const remoteRule = `docs/instructions/generated/rule_${"e".repeat(24)}.md`;
+    await write(checkout, remoteRule, ruleText.replaceAll(ruleId, `rule_${"e".repeat(24)}`));
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: pushed from another clone");
+    git(checkout, "push", "--quiet", "origin", "elsewhere:main");
+    git(checkout, "checkout", "--quiet", "main");
+    git(checkout, "branch", "--quiet", "-D", "elsewhere");
+    expect(git(checkout, "rev-list", "--left-right", "--count", "origin/main...main").trim()).toBe(
+      "1\t1",
+    );
+    const pushedBefore = git(remote, "rev-parse", "main").trim();
+    const { plan, remoteOnly } = await planKnowledgeStoreMigration(context, { record: false });
+    expect(plan.baseSource).toBe("local");
+    expect(remoteOnly).toEqual([remoteRule]);
+    expect(plan.items.map((item) => item.path)).not.toContain(remoteRule);
+    expect(plan.baseRevision).toBe(head(checkout));
+    expect(plan.items.map((item) => item.path)).toEqual(
+      expect.arrayContaining([rulePath, extraPath]),
+    );
+    const policyBefore = await readFile(join(checkout, POLICY), "utf8").catch(() => null);
+    const guide = await readFile(join(checkout, "docs/guide.md"), "utf8");
+
+    const applied = await applyKnowledgeStoreMigration(context);
+    expect(applied.cleanupPullRequest).toBeNull();
+    expect(applied.cleanupCommit).toBe(head(checkout));
+    expect(forge.pulls).toEqual([]);
+    expect(git(remote, "rev-parse", "main").trim()).toBe(pushedBefore);
+    expect(remoteBranches(remote)).not.toContain("knowledge-store-cleanup");
+    expect(await exists(join(checkout, rulePath))).toBe(false);
+    expect(await exists(join(checkout, extraPath))).toBe(false);
+    expect(await readFile(join(checkout, POLICY), "utf8")).toContain("store");
+    expect(git(checkout, "log", "-1", "--format=%s%n%b")).toContain(
+      `Lervo-Effect-Plan: ${applied.planId}`,
+    );
+    // The owner's own document keeps its bytes; its rewritten links wait in one proposal.
+    expect(await readFile(join(checkout, "docs/guide.md"), "utf8")).toBe(guide);
+    expect(applied.linkProposals).toEqual(["docs/guide.md"]);
+    const proposals = [...readKnowledgeStore(storage).items.values()].filter(
+      (item) => item.kind === "document_proposal",
+    );
+    expect(proposals).toHaveLength(1);
+    expect(git(checkout, "status", "--porcelain", "--", "docs", ".prettierignore")).toBe("");
+    // The proposal is judged against this main, which origin's lacks, and waits for the owner.
+    const inspected = await inspectDocumentProposals(storage, checkout);
+    expect(inspected.baseRef).toBe("refs/heads/main");
+    expect(inspected.proposals.map((proposal) => [proposal.path, proposal.pending])).toEqual([
+      ["docs/guide.md", true],
+    ]);
+    expect(await waitingLinkProposals(storage, inspected.proposals)).toEqual({
+      planId: applied.planId,
+      documents: ["docs/guide.md"],
+      since: expect.any(String),
+    });
+
+    // Applied again, it finds its commit and changes nothing.
+    const again = await applyKnowledgeStoreMigration(context);
+    expect(again.cleanupCommit).toBe(applied.cleanupCommit);
+    expect(head(checkout)).toBe(applied.cleanupCommit);
+
+    const restored = await restoreKnowledgeStoreMigration(context, { planId: applied.planId });
+    expect(restored.state).toBe("restored");
+    expect(await readFile(join(checkout, rulePath), "utf8")).toBe(ruleText);
+    expect(await readFile(join(checkout, extraPath), "utf8")).toBe(
+      ruleText.replaceAll(ruleId, extra),
+    );
+    expect(await readFile(join(checkout, POLICY), "utf8").catch(() => null)).toBe(policyBefore);
+    expect(git(checkout, "log", "-1", "--format=%s")).toContain(
+      "return Lervo knowledge from the Lervo store",
+    );
+    expect(forge.pulls).toEqual([]);
+    expect(git(remote, "rev-parse", "main").trim()).toBe(pushedBefore);
+  });
+
+  it("commits nothing when a rule came after the plan, so no rule silently stops applying", async () => {
+    const setup = await fixture();
+    const { checkout, context } = setup;
+    await unpushedRule(setup);
+    // Held once after the import, as a checkout off its base holds it.
+    git(checkout, "checkout", "--quiet", "-b", "feature");
+    await expect(applyKnowledgeStoreMigration(context)).rejects.toMatchObject({
+      code: "knowledge_store_migration_cleanup_held",
+    });
+    git(checkout, "checkout", "--quiet", "main");
+    // Meanwhile a rule is committed on main; the store never got it.
+    const later = `rule_${"d".repeat(24)}`;
+    const laterPath = `docs/instructions/generated/${later}.md`;
+    await write(checkout, laterPath, ruleText.replaceAll(ruleId, later));
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: a rule after the plan");
+    const before = head(checkout);
+    await expect(applyKnowledgeStoreMigration(context)).rejects.toMatchObject({
+      code: "knowledge_store_migration_cleanup_held",
+      message: expect.stringContaining(laterPath),
+    });
+    expect(head(checkout)).toBe(before);
+    expect(await exists(join(checkout, rulePath))).toBe(true);
+    expect(await exists(join(checkout, laterPath))).toBe(true);
+  });
+
+  it("commits nothing when a rule was retired after the plan, so it never applies again", async () => {
+    const setup = await fixture();
+    const { checkout, context } = setup;
+    await unpushedRule(setup);
+    git(checkout, "checkout", "--quiet", "-b", "feature");
+    await expect(applyKnowledgeStoreMigration(context)).rejects.toMatchObject({
+      code: "knowledge_store_migration_cleanup_held",
+    });
+    git(checkout, "checkout", "--quiet", "main");
+    // The owner retires a planned rule meanwhile, which removes its file.
+    git(checkout, "rm", "--quiet", extraPath);
+    git(checkout, "commit", "--quiet", "-m", "docs: retire a rule after the plan");
+    const before = head(checkout);
+    await expect(applyKnowledgeStoreMigration(context)).rejects.toMatchObject({
+      code: "knowledge_store_migration_cleanup_held",
+      message: expect.stringContaining(`${extraPath} (deleted)`),
+    });
+    expect(head(checkout)).toBe(before);
+    expect(await exists(join(checkout, rulePath))).toBe(true);
+  });
+
+  it("commits nothing off the base branch, and finishes once the checkout is back on it", async () => {
+    const setup = await fixture();
+    const { checkout, context } = setup;
+    await unpushedRule(setup);
+    git(checkout, "checkout", "--quiet", "-b", "feature");
+    await expect(applyKnowledgeStoreMigration(context)).rejects.toMatchObject({
+      code: "knowledge_store_migration_cleanup_held",
+    });
+    expect(await exists(join(checkout, rulePath))).toBe(true);
+    git(checkout, "checkout", "--quiet", "main");
+    const applied = await applyKnowledgeStoreMigration(context);
+    expect(applied.cleanupCommit).toBe(head(checkout));
+    expect(await exists(join(checkout, rulePath))).toBe(false);
+  });
+});
