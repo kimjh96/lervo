@@ -60,7 +60,11 @@ async function host(authority?: "repository" | "store" | "unreadable") {
   const root = join(directory, "checkout");
   const home = join(directory, "home");
   await mkdir(join(root, ".lervo/knowledge"), { recursive: true });
-  const base = await readFile(repositoryPolicy, "utf8");
+  // The repository's own policy may already name an authority; the fixture sets its own.
+  const base = (await readFile(repositoryPolicy, "utf8")).replace(
+    /^knowledge:\n(?:[ \t]+.*\n?)*/mu,
+    "",
+  );
   if (authority === "unreadable")
     await writeFile(join(root, ".lervo/knowledge/policy.yaml"), "schemaVersion: [\n");
   else if (authority !== undefined)
