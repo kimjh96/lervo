@@ -93,7 +93,7 @@ describe("owner rules a moved repository's reports count (pli_adb0cda4)", () => 
       applied: { rules: [], totalCount: 0, inStore: true, unreadable: true },
     } as unknown as Parameters<typeof instructionCaptureCompactLines>[0]);
     expect(lines).toEqual([
-      "Applied owner rules: the Lervo store could not be read, so none is listed here; delivery still brings each rule, and `lervo knowledge rules` tries again.",
+      "Applied owner rules: the Lervo store could not be read, so none is listed here. Delivery reads the same store; `lervo knowledge rules` tries again.",
     ]);
   });
 

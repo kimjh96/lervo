@@ -281,7 +281,7 @@ export function instructionCaptureCompactLines(
   }
   if (includeAppliedRules && input.applied.unreadable === true)
     lines.push(
-      "Applied owner rules: the Lervo store could not be read, so none is listed here; delivery still brings each rule, and `lervo knowledge rules` tries again.",
+      "Applied owner rules: the Lervo store could not be read, so none is listed here. Delivery reads the same store; `lervo knowledge rules` tries again.",
     );
   if (includeAppliedRules && input.applied.rules.length > 0) {
     const more = input.applied.totalCount - input.applied.rules.length;
