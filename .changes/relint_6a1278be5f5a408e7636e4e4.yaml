@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6a1278be5f5a408e7636e4e4"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Migrate a repository's knowledge from its own unpushed main: plan from it, clean up and restore with local commits, and offer the owner's link fixes as one proposal item."
