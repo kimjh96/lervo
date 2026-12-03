@@ -29,10 +29,20 @@ export function readWorkHistory(
   }
 }
 
-/** The commits of the results given before the record's present one, oldest first. */
+/**
+ * The commits given before the record's present result, oldest first: those of earlier results, and
+ * those named when a result was sent back, so a fix named only then is not new a second time.
+ */
 export function earlierResultCommits(history: readonly WorkHistoryEntry[]): string[] {
-  return history
-    .filter(({ cause }) => cause === "done")
-    .slice(0, -1)
-    .flatMap(({ record }) => (record.result?.commit == null ? [] : [record.result.commit]));
+  const present = history.findLastIndex(({ cause }) => cause === "done");
+  const given = history.flatMap(({ cause, record }, index) => {
+    const commit =
+      cause === "done" && index !== present
+        ? record.result?.commit
+        : cause === "returned"
+          ? record.sentBack?.commit
+          : null;
+    return commit == null ? [] : [commit];
+  });
+  return [...new Set(given)];
 }

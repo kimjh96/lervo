@@ -189,6 +189,42 @@ function giver(at: Setup, record: WorkRecord) {
   };
 }
 
+/** What a worker may give again that holds nothing new. */
+const NOTHING_NEW: readonly [string, (own: Own) => Promise<string>][] = [
+  ["an earlier commit", async ({ git }: Own) => git("rev-parse", "HEAD~1")],
+  [
+    "an empty commit",
+    async ({ git }: Own) => {
+      await git("commit", "-q", "--allow-empty", "-m", "empty");
+      return git("rev-parse", "HEAD");
+    },
+  ],
+  [
+    "the same files in a reworded commit",
+    async ({ git }: Own) => {
+      await git("commit", "-q", "--amend", "-m", "reworded");
+      return git("rev-parse", "HEAD");
+    },
+  ],
+  [
+    "a change taken back and made again",
+    async ({ git, commit }: Own) => {
+      await git("revert", "--no-edit", "HEAD");
+      return commit("second");
+    },
+  ],
+  ["another's commit", async ({ others }: Own) => others("theirs")],
+  ["another's older commit", async ({ git }: Own) => git("rev-parse", "main")],
+  [
+    "a merge of another's work",
+    async ({ git, others }: Own) => {
+      await others("theirs");
+      await git("merge", "-q", "--no-edit", "main");
+      return git("rev-parse", "HEAD");
+    },
+  ],
+];
+
 describe("lervo work (ADR-0700)", () => {
   it("assigns in the turn for a record, and shows the same request instead of a second one", async () => {
     const at = await setup();
@@ -453,31 +489,53 @@ describe("lervo work (ADR-0700)", () => {
   });
 
   it.each([
-    ["an earlier commit", async ({ git }: Own) => git("rev-parse", "HEAD~1")],
-    [
-      "an empty commit",
-      async ({ git }: Own) => {
-        await git("commit", "-q", "--allow-empty", "-m", "empty");
-        return git("rev-parse", "HEAD");
-      },
-    ],
-    [
-      "the same files in a reworded commit",
-      async ({ git }: Own) => {
-        await git("commit", "-q", "--amend", "-m", "reworded");
-        return git("rev-parse", "HEAD");
-      },
-    ],
-    [
-      "a change taken back and made again",
-      async ({ git, commit }: Own) => {
-        await git("revert", "--no-edit", "HEAD");
-        return commit("second");
-      },
-    ],
-    ["another's commit", async ({ others }: Own) => others("theirs")],
-    ["another's older commit", async ({ git }: Own) => git("rev-parse", "main")],
-  ])("does not take %s for something new", async (_what, made) => {
+    ["names the fix's commit, and stays with the worker", true],
+    ["names no commit, and goes one step up", false],
+  ])("sends a result back a second time that %s", async (_what, named) => {
+    await inWorktree(async (at, { commit }) => {
+      const record = await given(at);
+      const give = giver(at, record);
+      expect(await give(await commit("first"))).toEqual(party(at.orin));
+      // The fix is committed, but the result that follows names no commit.
+      const fix = await commit("fix");
+      const done = await at.run(at.orin, "done", record.itemId);
+      expect(done.code, done.text).toBe(0);
+      const args = named ? ["--commit", fix, "--branch", "lervo/session-fixture"] : [];
+      const second = await at.run(at.juno, "return", record.itemId, ...args);
+      expect(second, second.text).toMatchObject({
+        code: 0,
+        record: { with: named ? party(at.orin) : { kind: "owner" } },
+      });
+    });
+  });
+
+  it("checks the commit a return names, and counts only a new one", async () => {
+    await inWorktree(async (at, { commit, git }) => {
+      const record = await given(at);
+      const give = giver(at, record);
+      const first = await commit("first");
+      expect(await give(first)).toEqual(party(at.orin));
+      await commit("fix");
+      await at.run(at.orin, "done", record.itemId);
+      const unknown = await at.run(at.juno, "return", record.itemId, "--commit", "f".repeat(40));
+      expect(unknown).toMatchObject({ code: 1, error: { code: "work_commit_unknown" } });
+      const elsewhere = await at.run(
+        at.juno,
+        "return",
+        record.itemId,
+        "--commit",
+        await git("rev-parse", "HEAD"),
+        "--branch",
+        "main",
+      );
+      expect(elsewhere).toMatchObject({ code: 1, error: { code: "work_branch_without_commit" } });
+      // The earlier result's commit is nothing new, so the record goes one step up.
+      const old = await at.run(at.juno, "return", record.itemId, "--commit", first);
+      expect(old, old.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+    });
+  });
+
+  it.each(NOTHING_NEW)("does not take %s for something new", async (_what, made) => {
     await inWorktree(async (at, own) => {
       await own.others("before");
       const record = await given(at);
@@ -487,6 +545,28 @@ describe("lervo work (ADR-0700)", () => {
       expect(await give(await made(own))).toEqual({ kind: "owner" });
     });
   });
+
+  it.each(NOTHING_NEW)(
+    "does not take %s for something new when the return names it",
+    async (_what, made) => {
+      await inWorktree(async (at, own) => {
+        await own.others("before");
+        const record = await given(at);
+        const give = giver(at, record);
+        expect(await give(await own.commit("first"))).toEqual(party(at.orin));
+        // From here the results name no commit; the one sending them back names it.
+        const named = async (commit: string) => {
+          const done = await at.run(at.orin, "done", record.itemId);
+          expect(done.code, done.text).toBe(0);
+          const back = await at.run(at.juno, "return", record.itemId, "--commit", commit);
+          expect(back.code, back.text).toBe(0);
+          return back.record!.with;
+        };
+        expect(await named(await own.commit("second"))).toEqual(party(at.orin));
+        expect(await named(await made(own))).toEqual({ kind: "owner" });
+      });
+    },
+  );
 
   it("ends work on a commit that was there before, which is ground but nothing new", async () => {
     await inWorktree(async (at, { others }) => {
@@ -620,6 +700,7 @@ describe("lervo work (ADR-0700)", () => {
     [["return"], "Name the work"],
     [["return", "pli_1"], "is not the ID of work"],
     [["drop", `pli_${"1".repeat(24)}`, "--commit", "x"], "drop takes no --commit"],
+    [["return", `pli_${"1".repeat(24)}`, "--branch", "main"], "--branch says where --commit is"],
     [["ask", "--to", "juno"], "--to is"],
     [["done"], "This turn is for no work"],
   ])("refuses %j with a usage line", async (args, message) => {
