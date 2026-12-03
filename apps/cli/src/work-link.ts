@@ -324,12 +324,21 @@ export class WorkLink {
     this.push = push;
     this.numbered ||= sessions.messageIds === true;
     void this.inOrder(async () => {
-      await this.messages.lookAtLeft([...sessions.running, ...sessions.unknown]);
-      for (const sessionId of sessions.running) this.of(sessionId).began();
-      // The app may not have listed a turn whose answer from here is still on its way.
-      const known = [...this.sessions].flatMap(([id, { running }]) => (running ? [id] : []));
-      const running = [...new Set([...sessions.running, ...known])];
-      this.give(await this.room.cutOff({ running, unknown: sessions.unknown }));
+      // What cannot be read now, as while a core that replaced another upgrades the records,
+      // never keeps the records unwatched: the app took this ask for done and asks no more, so
+      // nothing would call an agent again until the core starts over (pli_16b57b59). What is due
+      // then goes out with the next change of the records.
+      try {
+        await this.messages.lookAtLeft([...sessions.running, ...sessions.unknown]);
+        for (const sessionId of sessions.running) this.of(sessionId).began();
+        // The app may not have listed a turn whose answer from here is still on its way.
+        const known = [...this.sessions].flatMap(([id, { running }]) => (running ? [id] : []));
+        const running = [...new Set([...sessions.running, ...known])];
+        this.give(await this.room.cutOff({ running, unknown: sessions.unknown }));
+      } catch {
+        // Reported where the records failed to read.
+      }
+      if (this.push !== push) return;
       this.stopWatch = await this.ports.watchRecords(() => void this.look());
       await this.arm();
     }).catch(() => undefined);

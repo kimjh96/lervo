@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6216ebb56286f8b10d7732b7"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A core that cannot read the work records as the app asks for its turns still watches them, so calls go out again once the records can be read, instead of waiting until the core starts over"
