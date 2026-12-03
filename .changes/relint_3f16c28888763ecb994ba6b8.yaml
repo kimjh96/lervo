@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3f16c28888763ecb994ba6b8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge instruction retire retires a rule the knowledge store holds, and the rule list leaves out retired rules"
