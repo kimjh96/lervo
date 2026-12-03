@@ -19,7 +19,7 @@ On 2026-11-28 the real-repository canary on the Mac lervo checkout ran with 42.7
 2. B's `Stop` was served but took 8.1 seconds. Its reconciliation was abandoned, the turn ended unblocked, and no changes file, claim log entry, or event recorded anything.
 3. Run in process afterwards, the same claim was refused and the same `Stop` blocked with the conflict.
 
-The owner's rule ([rule_71ba2fb394f82b0827829cd2](../../../../instructions/generated/rule_71ba2fb394f82b0827829cd2.md)) is that Lervo never silently passes a check it could not finish.
+The owner's rule (rule_71ba2fb394f82b0827829cd2 (`lervo:owner_rule/rule_71ba2fb394f82b0827829cd2`, "Lervo never silently passes a check it could not finish")) is that Lervo never silently passes a check it could not finish.
 
 ## Decision
 

@@ -41,7 +41,7 @@ The core's slices (the workforce, the workspace records, sealing, integration, a
 
 ## What exists and what this adds
 
-The owner's rule for the ADE is to build on the core's mechanisms and to give a reason for each new one ([rule](../../../instructions/generated/rule_5793ebf6ffa6982e41f8f85b.md)).
+The owner's rule for the ADE is to build on the core's mechanisms and to give a reason for each new one (rule (`lervo:owner_rule/rule_5793ebf6ffa6982e41f8f85b`, "Lervo ADE must use the Lervo core fully")).
 
 | Need                   | What exists                                                                                                                                                                                                                           | What S2h adds, and why                                                                                                                                                    |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

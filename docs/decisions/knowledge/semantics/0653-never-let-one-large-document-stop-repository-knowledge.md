@@ -15,7 +15,7 @@ On 2026-11-28, `lervo migrate knowledge` could not finish on `axli-lab`:
   - Normalization preflight blocked with `source_bytes_exceeded` (8,350,263 > 1,048,576). The workset selects every pending document, and the 192 pending documents exceed one run's ceiling, so no run could ever start.
   - Normalization skipped four documents of 292 KB to 944 KB with no notice. A single provider pass cannot rewrite them. Seven documents over the 1 MiB `maxFileBytes` were never read; the scanner only counts them as `unsupported`.
 
-In each case, one large document stopped work on every other document, or a document was passed over silently. The owner's rule [rule_71ba2fb394f82b0827829cd2](../../../instructions/generated/rule_71ba2fb394f82b0827829cd2.md) is that Lervo never passes a check it could not finish without saying so.
+In each case, one large document stopped work on every other document, or a document was passed over silently. The owner's rule rule_71ba2fb394f82b0827829cd2 (`lervo:owner_rule/rule_71ba2fb394f82b0827829cd2`, "Lervo never silently passes a check it could not finish") is that Lervo never passes a check it could not finish without saying so.
 
 ## Decision
 

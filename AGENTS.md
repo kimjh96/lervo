@@ -28,7 +28,7 @@ ESLint owns automatable code quality; Prettier owns formatting. For source or co
 1. Local execution works without a Hub.
 2. Keep provider behavior behind adapters; core execution and evidence contracts must not depend on Codex or Claude.
 3. Keep `selected`, `loaded`, `injected`, and `used` distinct; claim only what telemetry proves.
-4. Markdown, repository state, skill definitions, verification results, and execution events are canonical. Graphs, search indexes, and embeddings are rebuildable projections.
+4. Reviewed repository documents, repository state, skill definitions kept in the repository, verification definitions and results, and execution events are canonical in the repository. Lervo knowledge (owner rules, learned skills, the knowledge catalog, normalization and canonicalization results, claims, relations, and citations) is canonical in the Lervo store, where one writer versions it. Graphs, search indexes, and embeddings are rebuildable projections.
 5. Separate Lervo-managed and user-owned blocks; never automatically overwrite user-owned content.
 6. Mark unobservable direct provider work as `unmanaged`.
 7. Keep entrypoints short; move independent concerns into linked files.
@@ -42,7 +42,7 @@ ESLint owns automatable code quality; Prettier owns formatting. For source or co
 - Define each new event or state's name, required fields, privacy handling, and failure meaning.
 - Run common contract tests for provider adapters.
 - Run relevant tests and document lifecycle checks before finishing implementation.
-- For repository-wide knowledge lifecycle changes, run `lervo migrate knowledge`, then `lervo knowledge lint`.
+- For repository-wide knowledge lifecycle changes, run `lervo knowledge lint`; it checks repository policy, layout, and links in store mode. `lervo migrate knowledge` no longer writes repository knowledge files.
 
 ## Environment lookup
 
@@ -63,5 +63,5 @@ If a fresh clone has no local or Hub-imported current workstream, recover the ne
 - Translate explicit natural-language requests to hire, assign, inspect, resolve, hand off, or retire repository agents into `lervo agent`, `lervo assignment`, and workstream operations yourself; when authority or scope is ambiguous, record one bounded pending decision instead of guessing or asking for a bookkeeping command.
 - Resolve roles with `lervo role list|show|validate`; treat the six built-ins as templates, author a lazy `.lervo/roles/<role-id>.json` source when a requested repository role does not exist, and never bypass version, hash, capability, verification, or ancestry validation.
 - Register every subagent with its parent and apply the same durable identity, scoped lease, path-conflict, evidence, verification, and finalization contracts used for root agents.
-- Never record owner rules, corrections, or decisions in provider-private memory. Lervo captures them from the conversation and applies owner-stated rules automatically; to record one explicitly, use `lervo knowledge instruction intake`. Follow every applied rule under `docs/instructions/generated/`.
+- Never record owner rules, corrections, or decisions in provider-private memory. Lervo captures them from the conversation and applies owner-stated rules automatically; to record one explicitly, use `lervo knowledge instruction intake`, which writes to the Lervo store. Follow every owner rule Lervo delivers; read the current set with `lervo knowledge rules`.
 <!-- lervo:end block=repository_instruction_routes -->
