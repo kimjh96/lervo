@@ -419,6 +419,22 @@
     "defaultMessage": "Joins when mentioned · {role}",
     "description": "Under a team agent outside the conversation in the @ suggestions; {role} is its role's name. The marker comes first, so the menu's truncation never cuts it."
   },
+  "conversation.mention.notSent": {
+    "defaultMessage": "Not sent",
+    "description": "The first line of the popover of an agent's @Name mention that no work record backs, so it called nobody."
+  },
+  "conversation.mention.notSentLabel": {
+    "defaultMessage": "{to}, not sent",
+    "description": "The accessible name of an agent's @Name mention that called nobody; {to} is the named agent."
+  },
+  "conversation.mention.notSentWhy": {
+    "defaultMessage": "{from} gave {to} no work with this message, so {to} was not called.",
+    "description": "Why a mention was not sent, under 'Not sent'; {from} wrote the message and {to} is the named agent."
+  },
+  "conversation.mention.someAgent": {
+    "defaultMessage": "An agent",
+    "description": "Stands in for an agent's name in a mention's popover when the team list does not name it."
+  },
   "conversation.mention.label": {
     "defaultMessage": "Agents to mention",
     "description": "The accessible name of the suggestions the reply card's @ offers."

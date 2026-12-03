@@ -702,6 +702,54 @@
       "value": "Agents to mention"
     }
   ],
+  "conversation.mention.notSent": [
+    {
+      "type": 0,
+      "value": "Not sent"
+    }
+  ],
+  "conversation.mention.notSentLabel": [
+    {
+      "type": 1,
+      "value": "to"
+    },
+    {
+      "type": 0,
+      "value": ", not sent"
+    }
+  ],
+  "conversation.mention.notSentWhy": [
+    {
+      "type": 1,
+      "value": "from"
+    },
+    {
+      "type": 0,
+      "value": " gave "
+    },
+    {
+      "type": 1,
+      "value": "to"
+    },
+    {
+      "type": 0,
+      "value": " no work with this message, so "
+    },
+    {
+      "type": 1,
+      "value": "to"
+    },
+    {
+      "type": 0,
+      "value": " was not called."
+    }
+  ],
+  "conversation.mention.someAgent": [
+    {
+      "type": 0,
+      "value": "An agent"
+    }
+  ],
   "conversation.opening": [
     {
       "type": 0,
