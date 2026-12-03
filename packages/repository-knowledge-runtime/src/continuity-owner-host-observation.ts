@@ -23,12 +23,5 @@ export function ownerHostObservation(
         : state === "standalone" || state === "hub"
           ? (derivation?.hubFailure?.failureCode ?? null)
           : null,
-    // ADR-0694: a standalone owner publishes as a Hub owner does.
-    publication:
-      host === null
-        ? "not_applicable"
-        : host.config.publication === undefined
-          ? "unavailable"
-          : "configured",
   };
 }

@@ -157,7 +157,6 @@ function fleet(
         policyPath,
         hubCandidates: async () => [{ source: "node_runtime" as const, hub }],
         transport: async () => records.port(),
-        publication: async () => null,
         hostLabel: host.label,
         now: () => clock.now,
       }),

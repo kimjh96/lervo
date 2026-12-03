@@ -24,7 +24,6 @@ import {
   createKnowledgeConvergenceOwnership,
   instructionCandidateTransport,
   knowledgeHubChangeTransport,
-  createKnowledgePublisher,
 } from "./knowledge-convergence-ownership.js";
 
 /**
@@ -78,7 +77,6 @@ export function startRepositoryKnowledgeLoop(input: {
           repositoryRoot: input.repositoryRoot,
           now: () => new Date(),
         }),
-      publish: createKnowledgePublisher(input.repositoryRoot),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       subscribe: (notify) => watchLocalEventChanges(input.store, notify),
       onFailure: input.onFailure,

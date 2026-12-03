@@ -35,14 +35,6 @@ const hub = {
   destinationId: "hub:primary",
   hubIdentityHash: `sha256:${"a".repeat(64)}`,
 };
-const publication = {
-  remote: "origin",
-  baseBranch: "main",
-  branch: "lervo/knowledge-outputs",
-  merge: "when_checks_pass" as const,
-  allowedRoots: ["docs/", ".lervo/knowledge/"],
-};
-
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 type Host = Pick<Fixture, "storage" | "root">;
 const cleanups: (() => Promise<void>)[] = [];
@@ -135,7 +127,6 @@ function continuity(host: Host, policyPath: string, hosts: FakeHub, label: strin
     policyPath,
     hubCandidates: async () => [{ source: "node_runtime" as const, hub }],
     transport: async () => hosts.port(),
-    publication: async () => publication,
     hostLabel: label,
   });
 }

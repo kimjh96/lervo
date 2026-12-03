@@ -62,8 +62,6 @@ import {
   type ConvergenceDefinitionPort,
   type DefinitionExchangeObservation,
 } from "./delegation-definition-exchange.js";
-import type { KnowledgePublicationSettings } from "./knowledge-publication-settings.js";
-import { readKnowledgePublicationState } from "./knowledge-publication-state.js";
 import { inspectKnowledgeResidentHealth } from "./resident-health.js";
 
 export {
@@ -94,8 +92,6 @@ export interface ConvergenceContinuityInput {
   /** Hub coordinates this host already uses for sync, most specific first. */
   hubCandidates: () => Promise<ConvergenceOwnerHubCandidate[]>;
   transport?: ConvergenceHostRecordTransport;
-  /** Publication settings the host's own `gh` session can serve, or null. */
-  publication: () => Promise<KnowledgePublicationSettings | null>;
   hostLabel: string;
   now?: () => number;
   providerAdmission?: () => Promise<ProviderCliAdmissionProjection | null>;
@@ -200,7 +196,6 @@ export class ConvergenceContinuity {
       root: this.root,
       candidates,
       probe: (hub) => probeOwnerHub(this.input.transport, hub, identity, signal),
-      publication: this.input.publication,
       hostLabel: this.input.hostLabel,
       now: startedAt,
       project: await reconciledProject(this.root, this.input.storage.manifest),
@@ -227,13 +222,12 @@ export class ConvergenceContinuity {
         definitionPort === null ? null : hubDefinitionSource(definitionPort, exchange, signal),
       now: startedAt,
     });
-    const [current, fence, publication, health] = await Promise.all([
+    const [current, fence, health] = await Promise.all([
       loadConvergenceDelegation(this.root).then(
         (loaded) => loaded?.delegation ?? null,
         () => null,
       ),
       readConvergenceOwnerFence(this.root),
-      readKnowledgePublicationState(this.root).catch(() => null),
       inspectKnowledgeResidentHealth(this.root).catch(() => null),
     ]);
     if (definitionPort !== null && host !== null)
@@ -282,7 +276,6 @@ export class ConvergenceContinuity {
         continuationFailure: continuity.failureCode,
         ownerHost: ownerHostState,
         verdict,
-        publicationStatus: publication?.status ?? null,
         hubFailure,
         definitionExchangeFailure: exchange.failureCode,
         peers: peerSummaries,
@@ -298,8 +291,6 @@ export class ConvergenceContinuity {
             continuity,
             delegation: current,
             verdict: fence?.verdict ?? null,
-            publicationConfigured: host.config.publication !== undefined,
-            publicationStatus: publication?.status ?? null,
             health,
             findings,
             providerAdmission,

@@ -42,8 +42,6 @@ export type ContinuityFindingCode =
   | "owner_host_invalid"
   | "lease_unverifiable"
   | "lease_contended"
-  | "publication_unavailable"
-  | "publication_failed"
   | "hub_unavailable"
   | "definition_exchange_unavailable"
   | "peer_delegation_missing"
@@ -86,7 +84,6 @@ export interface ContinuityOwnerHostObservation {
   state: "hub" | "standalone" | "operator" | "invalid";
   /** Why candidate Hub coordinates were not used; null when none failed. */
   hubFailureCode: string | null;
-  publication: "configured" | "unavailable" | "not_applicable";
 }
 
 /** What a peer host last published, reduced to the facts findings need. */
@@ -119,7 +116,6 @@ export interface ContinuityFindingsInput {
   ownerHost: ContinuityOwnerHostObservation | null;
   /** The latest ADR-0466 verdict role and Hub cause from the fence. */
   verdict: { role: string; failureCode: string | null } | null;
-  publicationStatus: string | null;
   hubFailure: string | null;
   /** ADR-0477: why exchanging delegation-bound definitions failed, if it did. */
   definitionExchangeFailure?: string | null;
@@ -202,8 +198,6 @@ function hostFindings(input: ContinuityFindingsInput): ContinuityFinding[] {
         ? { code: "owner_host_standalone", severity: "info", detail: null }
         : { code: "owner_host_hub_unusable", severity: "attention", detail: host.hubFailureCode },
     );
-  if (host?.publication === "unavailable")
-    findings.push({ code: "publication_unavailable", severity: "info", detail: null });
   if (input.verdict?.role === "unverifiable")
     findings.push({
       code: "lease_unverifiable",
@@ -212,12 +206,6 @@ function hostFindings(input: ContinuityFindingsInput): ContinuityFinding[] {
     });
   if (input.verdict?.role === "contended")
     findings.push({ code: "lease_contended", severity: "attention", detail: null });
-  if (input.publicationStatus === "failed" || input.publicationStatus === "superseded")
-    findings.push({
-      code: "publication_failed",
-      severity: "attention",
-      detail: input.publicationStatus,
-    });
   // ADR-0656: unusable owner-host coordinates already explain why the host-record exchange
   // through the same Hub failed, so one cause is reported once.
   const unusable = findings.some((finding) => finding.code === "owner_host_hub_unusable");

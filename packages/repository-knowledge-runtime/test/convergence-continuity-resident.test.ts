@@ -93,7 +93,6 @@ it(
         policyPath,
         hubCandidates: async () => [{ source: "node_runtime", hub }],
         transport: async () => hostPort,
-        publication: async () => null,
         hostLabel: label,
       });
     const ownership = (storage: typeof mac.storage) =>

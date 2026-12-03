@@ -31,8 +31,6 @@ export function continuityHostRecord(input: {
   /** The delegation file after continuation; its scope is what peers may seed from. */
   delegation: ConvergenceDelegation | null;
   verdict: ConvergenceOwnerVerdict | null;
-  publicationConfigured: boolean;
-  publicationStatus: string | null;
   health: KnowledgeResidentHealth | null;
   findings: readonly ContinuityFinding[];
   providerAdmission?: ProviderCliAdmissionProjection | null;
@@ -82,10 +80,8 @@ export function continuityHostRecord(input: {
           }
         : { policy: policy.status, horizonAt: null },
     owner: role === null || reason === null ? null : { role, reason },
-    publication: {
-      configured: input.publicationConfigured,
-      status: code(input.publicationStatus),
-    },
+    // ADR-0708: nothing publishes knowledge; the Hub record keeps the field until the Hub goes.
+    publication: { configured: false, status: null },
     resident:
       input.health === null || input.health.state === null
         ? null

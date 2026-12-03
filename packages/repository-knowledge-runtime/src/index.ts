@@ -261,25 +261,7 @@ export {
   type KnowledgeHubChangeTransport,
 } from "./hub-knowledge-changes.js";
 export type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
-export {
-  publishKnowledgeOutputs,
-  type KnowledgePublicationOutcome,
-} from "./knowledge-publication.js";
-export { createGitHubKnowledgePublicationForge } from "./knowledge-publication-github.js";
-export type { KnowledgePublicationForge } from "./knowledge-publication-forge.js";
-export { readKnowledgePublicationState } from "./knowledge-publication-state.js";
-export {
-  unpublishedKnowledgeCommits,
-  type KnowledgePublicationBase,
-} from "./knowledge-publication-unpublished.js";
 export { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
-export {
-  acknowledgeKnowledgePublicationAttention,
-  readKnowledgePublicationAcknowledged,
-  type KnowledgePublicationAcknowledged,
-} from "./knowledge-publication-tracking.js";
-export { knowledgePublicationWaitExhausted } from "./knowledge-publication-wait.js";
-export type { KnowledgePublicationRepairEvents } from "./knowledge-publication-repair.js";
 export { reconcileKnowledgeSupersession } from "./knowledge-supersession.js";
 export {
   parseKnowledgeSupersessionEntries,
@@ -364,7 +346,6 @@ export {
   type ContinuityFindingSeverity,
 } from "./continuity-findings.js";
 export { convergenceDelegationScopeHash } from "./delegation-scope.js";
-export { probeKnowledgePublicationSettings } from "./knowledge-publication-readiness.js";
 export {
   inspectConvergenceContinuity,
   type ConvergenceContinuityInspection,

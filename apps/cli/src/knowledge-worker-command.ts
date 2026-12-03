@@ -11,7 +11,6 @@ import {
 import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
-  createKnowledgePublisher,
   instructionCandidateTransport,
   knowledgeHubChangeTransport,
 } from "./knowledge-convergence-ownership.js";
@@ -123,7 +122,6 @@ export async function runKnowledgeWorkerCommand(
             repositoryRoot: storage.paths.repositoryRoot,
             now: () => new Date(),
           }),
-        publish: createKnowledgePublisher(storage.paths.repositoryRoot),
         ...(options.refreshHealth === undefined
           ? {}
           : { refreshHealth: () => options.refreshHealth!(storage.paths.repositoryRoot) }),

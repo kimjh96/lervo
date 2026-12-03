@@ -6,13 +6,8 @@ import {
   ConvergenceOwnership,
   convergenceHostLabel,
   defaultConvergenceContinuityPolicyPath,
-  probeKnowledgePublicationSettings,
-  createGitHubKnowledgePublicationForge,
-  publishKnowledgeOutputs,
   type InstructionCandidateExchangeTransport,
   type KnowledgeHubChangeTransport,
-  type KnowledgePublicationOutcome,
-  type KnowledgePublicationRepairEvents,
 } from "@lervo/repository-knowledge-runtime";
 import {
   createHubKnowledgeChangeClient,
@@ -36,24 +31,6 @@ export function createKnowledgeConvergenceOwnership(
   });
 }
 
-/**
- * Publishes the owner's settled knowledge commits through the host's authenticated `gh`. The
- * resident's event store receives `knowledge.publication.repaired` (ADR-0473).
- */
-export function createKnowledgePublisher(
-  repositoryRoot: string,
-): (context?: {
-  events: KnowledgePublicationRepairEvents;
-}) => Promise<KnowledgePublicationOutcome> {
-  const forge = createGitHubKnowledgePublicationForge({ repositoryRoot });
-  return (context) =>
-    publishKnowledgeOutputs({
-      repositoryRoot,
-      forge,
-      ...(context === undefined ? {} : { events: context.events }),
-    });
-}
-
 /** ADR-0467: exchanges owner-rule candidates through the same Hub as the owner lease. */
 export const instructionCandidateTransport: InstructionCandidateExchangeTransport = (target) =>
   createHubKnowledgeInstructionCandidateClient(target);
@@ -75,8 +52,6 @@ export function createKnowledgeConvergenceContinuity(
     policyPath: defaultConvergenceContinuityPolicyPath(),
     hubCandidates: async () => (hub === null ? [] : [{ source: "node_runtime", hub }]),
     transport: (target) => createHubKnowledgeConvergenceHostClient(target),
-    publication: () =>
-      probeKnowledgePublicationSettings({ repositoryRoot: storage.paths.repositoryRoot }),
     hostLabel: convergenceHostLabel({
       platform: process.platform,
       release: release(),

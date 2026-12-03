@@ -205,17 +205,6 @@ export function startAutonomousKnowledgeWorker(
     if (cycle.outcome.kind === "completed") input.onCycle?.(cycle.outcome.result, cost);
     else if (cycle.outcome.kind === "failed" && !signal.aborted)
       input.onFailure(cycle.outcome.error);
-    // Publication follows the cycle so commits made by it go out at once; only an owner publishes.
-    const publication =
-      input.publish !== undefined &&
-      verdict?.role === "owner" &&
-      !signal.aborted &&
-      !(await repositoryHeld())
-        ? await input.publish({ events: input.storage }).catch((error: unknown) => {
-            input.onFailure(error);
-            return null;
-          })
-        : null;
     await health.settled();
     await refreshProjection();
     const now = Date.now();
@@ -223,8 +212,6 @@ export function startAutonomousKnowledgeWorker(
       now,
       cycle,
       unverifiable: observedOwner?.role === "unverifiable",
-      publicationRetryAfterMs:
-        publication?.status === "published" ? publication.retryAfterMs : null,
       baseMilliseconds: base,
       ceilingMilliseconds: ceiling,
     });

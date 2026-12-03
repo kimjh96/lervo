@@ -12,11 +12,6 @@ import {
   type ConvergenceOwnerHostConfig,
   type ConvergenceOwnerHubCoordinates,
 } from "./convergence-owner-host.js";
-import {
-  migrateDerivedKnowledgePublicationSettings,
-  withOperatorPublicationChecks,
-  type KnowledgePublicationSettings,
-} from "./knowledge-publication-settings.js";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
 
 /**
@@ -27,8 +22,6 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.
  */
 export const CONVERGENCE_OWNER_HOST_DERIVATION_PATH =
   ".lervo/state/knowledge/convergence-owner-host-derivation.json";
-
-const PUBLICATION_PROBE_INTERVAL_MS = 6 * 60 * 60_000;
 
 export type ConvergenceOwnerHubSource = "node_runtime" | "host_repository";
 
@@ -47,7 +40,6 @@ interface DerivationMarker {
   configHash: string;
   source: ConvergenceOwnerHubSource | "none";
   derivedAt: string;
-  publicationProbedAt: string | null;
   /** ADR-0470: the written Hub coordinates failed their probe; re-probe them every round. */
   unproven?: true;
 }
@@ -66,7 +58,6 @@ export interface ConvergenceOwnerHostDerivationResult {
   hubFailure: KnowledgeConvergenceOwnerFailure | null;
   /** The written coordinates name this project's own token, which does not exist yet. */
   credentialAbsent?: true;
-  publication: "configured" | "unavailable" | "not_applicable";
 }
 
 /**
@@ -123,7 +114,6 @@ async function readMarker(root: string): Promise<DerivationMarker | null> {
   return value?.schemaVersion === 1 &&
     typeof value.configHash === "string" &&
     typeof value.derivedAt === "string" &&
-    (value.publicationProbedAt === null || typeof value.publicationProbedAt === "string") &&
     ["node_runtime", "host_repository", "none"].includes(String(value.source))
     ? (value as DerivationMarker)
     : null;
@@ -132,15 +122,14 @@ async function readMarker(root: string): Promise<DerivationMarker | null> {
 /**
  * Derives and writes this checkout's owner-host configuration when Lervo owns it. Hub mode is
  * chosen only after a probe proves the candidate coordinates are usable for this project, so a
- * working standalone host never degrades into `unverifiable`. Publication is enabled for a host
- * that owns the repository, proven Hub or standalone (ADR-0694), and only when the host's own `gh`
- * session can serve it; a host held read-only on unproven coordinates gains none (ADR-0471).
+ * working standalone host never degrades into `unverifiable`. ADR-0708: knowledge publication is
+ * retired, so a derived configuration carries no `publication` setting; one written earlier is
+ * dropped the next time Lervo writes the configuration.
  */
 export async function deriveConvergenceOwnerHost(input: {
   root: string;
   candidates: readonly ConvergenceOwnerHubCandidate[];
   probe: (hub: ConvergenceOwnerHubCoordinates) => Promise<KnowledgeConvergenceOwnerFailure | null>;
-  publication: () => Promise<KnowledgePublicationSettings | null>;
   hostLabel: string;
   now: Date;
   random?: () => string;
@@ -154,11 +143,11 @@ export async function deriveConvergenceOwnerHost(input: {
   try {
     current = (await readConvergenceOwnerHost(input.root))?.config ?? null;
   } catch {
-    return { derivation: { status: "invalid" }, hubFailure: null, publication: "not_applicable" };
+    return { derivation: { status: "invalid" }, hubFailure: null };
   }
   const marker = await readMarker(input.root);
   if (convergenceOwnerHostOrigin(current, marker) === "operator")
-    return { derivation: { status: "operator" }, hubFailure: null, publication: "not_applicable" };
+    return { derivation: { status: "operator" }, hubFailure: null };
 
   let chosen: ConvergenceOwnerHubCandidate | null = null;
   let hubFailure: KnowledgeConvergenceOwnerFailure | null = null;
@@ -191,7 +180,7 @@ export async function deriveConvergenceOwnerHost(input: {
   const unproven = chosen === null ? (candidates[0] ?? null) : null;
   // A proven Hub configuration whose candidates all fail their probe stays as written (ADR-0471).
   // ADR-0694: once no source names a Hub this host may use, the Hub is retired here and the host
-  // becomes standalone, keeping its identity and publication setting.
+  // becomes standalone, keeping its identity.
   if (
     chosen === null &&
     currentHub !== null &&
@@ -205,34 +194,12 @@ export async function deriveConvergenceOwnerHost(input: {
       ...((await ownTokenAbsent(currentHub, input.project?.projectId))
         ? { credentialAbsent: true as const }
         : {}),
-      publication: current?.publication === undefined ? "unavailable" : "configured",
     };
 
   // ADR-0470: Hub coordinates that exist but are refused or unreachable never fall back to
   // standalone, whose verdict owns unconditionally: another host may hold the Hub lease. The
   // most specific own candidate is written unproven, so the lease reports `unverifiable` and this
   // host stays read-only until coordination works. Standalone is only for hosts without any.
-  // ADR-0473: a derived publication setting is probed again on the same interval, so a remote
-  // whose default branch changed, or a base derived from a stale local ref, is corrected. A failed
-  // probe keeps the current setting, and fixed default roots become the delegation scope.
-  // ADR-0694: a standalone host owns the repository too, so it publishes like a proven Hub host.
-  const owns = chosen !== null || unproven === null;
-  const probeDue =
-    owns &&
-    (marker?.publicationProbedAt === null ||
-      marker?.publicationProbedAt === undefined ||
-      input.now.getTime() - Date.parse(marker.publicationProbedAt) >=
-        PUBLICATION_PROBE_INTERVAL_MS);
-  const probed = probeDue ? await input.publication() : null;
-  const kept =
-    current?.publication === undefined
-      ? undefined
-      : migrateDerivedKnowledgePublicationSettings(current.publication);
-  const derived = owns ? (probed ?? kept) : undefined;
-  const publication =
-    derived === undefined
-      ? undefined
-      : withOperatorPublicationChecks(derived, current?.publication);
   const desired = parseConvergenceOwnerHostConfig({
     schemaVersion: 1,
     hostId: current?.hostId ?? `hst_${(input.random ?? (() => randomBytes(16).toString("hex")))()}`,
@@ -241,7 +208,6 @@ export async function deriveConvergenceOwnerHost(input: {
       (chosen ?? unproven) === null
         ? { mode: "standalone" }
         : { mode: "hub", hub: (chosen ?? unproven)!.hub },
-    ...(publication === undefined ? {} : { publication }),
   });
   const source = (chosen ?? unproven)?.source ?? "none";
   const unchanged =
@@ -250,15 +216,12 @@ export async function deriveConvergenceOwnerHost(input: {
   if (!unchanged)
     await writePrivateJsonFile(resolve(input.root, CONVERGENCE_OWNER_HOST_PATH), desired);
   const isUnproven = chosen === null && unproven !== null;
-  if (!unchanged || probeDue || marker === null || (marker.unproven === true) !== isUnproven)
+  if (!unchanged || marker === null || (marker.unproven === true) !== isUnproven)
     await writePrivateJsonFile(resolve(input.root, CONVERGENCE_OWNER_HOST_DERIVATION_PATH), {
       schemaVersion: 1,
       configHash: convergenceOwnerHostConfigHash(desired),
       source,
       derivedAt: unchanged && marker !== null ? marker.derivedAt : input.now.toISOString(),
-      publicationProbedAt: probeDue
-        ? input.now.toISOString()
-        : (marker?.publicationProbedAt ?? null),
       ...(isUnproven ? { unproven: true as const } : {}),
     } satisfies DerivationMarker);
   return {
@@ -271,7 +234,6 @@ export async function deriveConvergenceOwnerHost(input: {
     ...(unproven !== null && (await ownTokenAbsent(unproven.hub, input.project?.projectId))
       ? { credentialAbsent: true as const }
       : {}),
-    publication: desired.publication === undefined ? "unavailable" : "configured",
   };
 }
 

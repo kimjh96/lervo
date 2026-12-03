@@ -133,7 +133,6 @@ it("collects every debt source into one line with count, oldest age, and top rea
           observedAt: "2026-10-31T12:00:00.000Z",
         },
       } as never,
-      publication: null,
     },
     observedAt: healthNow,
   });
@@ -189,7 +188,6 @@ it("reports a missing credential as a notice beside the debt, never as an approv
           observedAt: healthNow.toISOString(),
         },
       } as never,
-      publication: null,
     },
     observedAt: healthNow,
   });

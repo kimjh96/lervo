@@ -45,13 +45,6 @@ const hub = {
   destinationId: "hub:primary",
   hubIdentityHash: `sha256:${"a".repeat(64)}`,
 };
-const publication = {
-  remote: "origin",
-  baseBranch: "main",
-  branch: "lervo/knowledge-outputs",
-  merge: "when_checks_pass" as const,
-  allowedRoots: ["docs/", ".lervo/knowledge/"],
-};
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const cleanups: (() => Promise<void>)[] = [];
@@ -108,7 +101,6 @@ function continuity(input: {
       input.candidates ??
       (input.hosts === undefined ? [] : [{ source: "node_runtime" as const, hub }]),
     ...(input.hosts === undefined ? {} : { transport: async () => input.hosts!.port() }),
-    publication: async () => publication,
     hostLabel: input.label ?? "mac",
     ...(input.now === undefined ? {} : { now: input.now }),
   });
@@ -356,7 +348,7 @@ describe("two hosts of one repository", () => {
       hosts,
       label: "mac",
     }).reconcile();
-    expect(macState).toMatchObject({ ownerHost: { state: "hub", publication: "configured" } });
+    expect(macState).toMatchObject({ ownerHost: { state: "hub" } });
     expect(hosts.records.size).toBe(1);
 
     const wsl = await peerHost({ sourceRoot: mac.root, directory: mac.directory });
@@ -587,7 +579,7 @@ describe("default onboarding of a new repository", () => {
     ]);
   });
 
-  it("reaches an active delegation, Hub coordination, publication, and a lease on its first cycle", async () => {
+  it("reaches an active delegation, Hub coordination, and a lease on its first cycle", async () => {
     const f = await tracked(false);
     // `lervo init` registers the developer agent; the repository has its own default suite.
     const { registerAgent } = await import("@lervo/agent-workforce");
@@ -618,7 +610,7 @@ describe("default onboarding of a new repository", () => {
     expect(state).toMatchObject({
       delegation: { state: "active" },
       lastContinuation: { action: "seeded", source: "policy_template" },
-      ownerHost: { state: "hub", publication: "configured" },
+      ownerHost: { state: "hub" },
       hub: { status: "ok" },
     });
     const delegation = (await loadConvergenceDelegation(f.root))!.delegation;
@@ -626,7 +618,8 @@ describe("default onboarding of a new repository", () => {
     expect(delegation.verification.map((suite) => suite.suiteId)).toEqual([
       "repository.default.v1",
     ]);
-    expect((await readConvergenceOwnerHost(f.root))?.config.publication).toEqual(publication);
+    // ADR-0708: knowledge publication is retired, so a derived configuration carries none.
+    expect((await readConvergenceOwnerHost(f.root))?.config.publication).toBeUndefined();
 
     const lease = new FakeConvergenceOwnerHub(Date.now);
     const verdict = await new ConvergenceOwnership({

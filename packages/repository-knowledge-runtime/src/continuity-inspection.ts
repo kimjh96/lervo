@@ -19,7 +19,6 @@ import { standalonePeerHosts } from "./convergence-owner-history.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { decideDelegationRenewal } from "./delegation-continuity-decision.js";
-import { readKnowledgePublicationState } from "./knowledge-publication-state.js";
 import { inspectKnowledgeResidentHealth, type KnowledgeResidentHealth } from "./resident-health.js";
 import { observeResidentHost, type ResidentHostObservation } from "./resident-host-observation.js";
 import { readResidentCycleState, type ResidentCycleFailure } from "./resident-cycle-state.js";
@@ -29,7 +28,6 @@ export interface ConvergenceContinuityInspection {
   policy: ConvergenceContinuityPolicyReading;
   state: ConvergenceContinuityState | null;
   verdict: ConvergenceOwnerVerdict | null;
-  publicationStatus: string | null;
   resident: KnowledgeResidentHealth | null;
   lastFailure: ResidentCycleFailure | null;
   findings: ContinuityFinding[];
@@ -72,10 +70,9 @@ export async function inspectConvergenceContinuity(input: {
   } catch {
     delegation = { state: "invalid" };
   }
-  const [state, fence, publication, resident, residentHost, residentCycle] = await Promise.all([
+  const [state, fence, resident, residentHost, residentCycle] = await Promise.all([
     readConvergenceContinuityState(root),
     readConvergenceOwnerFence(root),
-    readKnowledgePublicationState(root).catch(() => null),
     inspectKnowledgeResidentHealth(root, new Date(now)).catch(() => null),
     input.residentHost !== undefined
       ? Promise.resolve(input.residentHost)
@@ -101,7 +98,6 @@ export async function inspectConvergenceContinuity(input: {
         fence === null
           ? null
           : { role: fence.verdict.role, failureCode: fence.verdict.failureCode ?? null },
-      publicationStatus: publication?.status ?? null,
       hubFailure: state?.hub.failureCode ?? null,
       peers: state?.peers ?? [],
     }),
@@ -125,7 +121,6 @@ export async function inspectConvergenceContinuity(input: {
     policy,
     state,
     verdict: fence?.verdict ?? null,
-    publicationStatus: publication?.status ?? null,
     resident,
     lastFailure: residentCycle?.lastFailure ?? null,
     findings,

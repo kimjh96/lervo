@@ -21,14 +21,13 @@ it("names a missing own Hub credential, never the refused probe of a borrowed to
       derivation: { status: "derived", mode: "hub", source: "host_repository" },
       hubFailure: { failureCode: "token_file_unreadable", httpStatus: null },
       credentialAbsent: true,
-      publication: "unavailable",
     },
     host as Parameters<typeof ownerHostObservation>[1],
   );
   expect(observation.hubFailureCode).toBe("hub_credential_absent");
 });
 
-it("reports a standalone owner's publication as configured or unavailable (ADR-0694)", () => {
+it("reports no publication for a host record that still carries the retired setting (ADR-0708)", () => {
   const derivation = {
     derivation: {
       status: "derived" as const,
@@ -36,15 +35,12 @@ it("reports a standalone owner's publication as configured or unavailable (ADR-0
       source: "none" as const,
     },
     hubFailure: null,
-    publication: "configured" as const,
   };
-  const host = (publication?: object) =>
-    ({
-      config: { coordination: { mode: "standalone" }, ...(publication ? { publication } : {}) },
-    }) as Parameters<typeof ownerHostObservation>[1];
-  expect(ownerHostObservation(derivation, host({ remote: "origin" })).publication).toBe(
-    "configured",
-  );
-  expect(ownerHostObservation(derivation, host()).publication).toBe("unavailable");
-  expect(ownerHostObservation(null, null).publication).toBe("not_applicable");
+  const host = {
+    config: { coordination: { mode: "standalone" }, publication: { remote: "origin" } },
+  } as unknown as Parameters<typeof ownerHostObservation>[1];
+  expect(ownerHostObservation(derivation, host)).toEqual({
+    state: "standalone",
+    hubFailureCode: null,
+  });
 });

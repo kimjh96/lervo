@@ -35,9 +35,8 @@ function input(overrides: Partial<ContinuityFindingsInput> = {}): ContinuityFind
     policy: { status: "loaded", policy },
     renewal: { kind: "current", renewAt: new Date(now + 8 * 24 * HOUR).toISOString() },
     continuationFailure: null,
-    ownerHost: { state: "hub", hubFailureCode: null, publication: "configured" },
+    ownerHost: { state: "hub", hubFailureCode: null },
     verdict: { role: "owner", failureCode: null },
-    publicationStatus: "idle",
     hubFailure: null,
     peers: [],
     ...overrides,
@@ -107,16 +106,14 @@ describe("continuity findings", () => {
     ).toEqual(["lervo_debt:delegation_missing", "info:policy_absent"]);
   });
 
-  it("names Hub, lease, publication, and peer gaps with their causes", () => {
+  it("names Hub, lease, and peer gaps with their causes", () => {
     const findings = continuityFindings(
       input({
         ownerHost: {
           state: "standalone",
           hubFailureCode: "hub_forbidden",
-          publication: "not_applicable",
         },
         verdict: { role: "unverifiable", failureCode: "hub_unreachable" },
-        publicationStatus: "failed",
         hubFailure: "hub_unreachable",
         peers: [
           {
@@ -139,7 +136,6 @@ describe("continuity findings", () => {
     expect(findings).toEqual([
       { code: "owner_host_hub_unusable", severity: "attention", detail: "hub_forbidden" },
       { code: "lease_unverifiable", severity: "attention", detail: "hub_unreachable" },
-      { code: "publication_failed", severity: "attention", detail: "failed" },
       // ADR-0656: the unusable owner-host coordinates already explain the failed exchange.
       { code: "peer_unreported", severity: "info", detail: "wsl" },
       { code: "peer_delegation_expiring", severity: "attention", detail: "mac" },
@@ -150,7 +146,7 @@ describe("continuity findings", () => {
     expect(
       continuityFindings(
         input({
-          ownerHost: { state: "hub", hubFailureCode: null, publication: "configured" },
+          ownerHost: { state: "hub", hubFailureCode: null },
           hubFailure: "hub_unreachable",
         }),
       ),

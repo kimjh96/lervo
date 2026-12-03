@@ -3,8 +3,6 @@
 // because Lervo's knowledge commits land there and nothing pulls it. New work therefore starts
 // from the fetched upstream tip and carries along the knowledge commits the resident has not
 // published yet, counted as the resident counts them. The owner's branch never moves.
-import { unpublishedKnowledgeCommits } from "@lervo/repository-knowledge-runtime";
-
 import { runGit } from "./workspace-base-git.js";
 
 /** How long a fetch may take before the workspace starts from the local tip instead. */
@@ -216,6 +214,8 @@ export function gitWorkspaceBase(root: string): WorkspaceBaseGit {
         { timeout: FETCH_TIMEOUT_MS },
       );
     },
-    unpublished: (upstream, ref) => unpublishedKnowledgeCommits(root, upstream, ref),
+    // ADR-0708: publication is retired, so no Lervo commit waits to be carried (#1053 removes the
+    // replay itself).
+    unpublished: async () => [],
   };
 }

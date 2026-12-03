@@ -31,7 +31,6 @@ import {
 import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
-  createKnowledgePublisher,
   instructionCandidateTransport,
   knowledgeHubChangeTransport,
 } from "./knowledge-convergence-ownership.js";
@@ -141,7 +140,6 @@ export function startHostKnowledgeResidents(input: {
           repositoryRoot: storage.paths.repositoryRoot,
           now: () => new Date(),
         }),
-      publish: createKnowledgePublisher(storage.paths.repositoryRoot),
       refreshHealth: () => prefetchResidentProjections(root),
       onCycle: (result, cost) => input.onCycle?.(root, result, cost),
       onFailure: (error) => input.onFailure(root, error),

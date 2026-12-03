@@ -241,8 +241,6 @@ describe("continuity attention", () => {
     "owner_host_invalid",
     "lease_unverifiable",
     "lease_contended",
-    "publication_unavailable",
-    "publication_failed",
     "hub_unavailable",
     "peer_delegation_missing",
     "peer_delegation_expiring",

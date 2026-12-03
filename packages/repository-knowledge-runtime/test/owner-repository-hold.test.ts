@@ -7,7 +7,6 @@ import { afterEach, expect, it } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import { ConvergenceOwnership } from "../src/convergence-owner.js";
-import type { KnowledgePublicationOutcome } from "../src/knowledge-publication.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { FakeConvergenceOwnerHub, writeHostConfig } from "./convergence-owner-hosts.js";
@@ -68,7 +67,7 @@ it("publishes nothing and reconciles no continuity while the owner holds the rep
   });
   // This host owns convergence, so only the hold keeps publication from running.
   expect(await ownership.observe()).toMatchObject({ role: "owner" });
-  const calls = { publish: 0, continuity: 0 };
+  const calls = { continuity: 0 };
   const cycles: unknown[] = [];
   const stop = startAutonomousKnowledgeWorker({
     storage: f.storage,
@@ -82,11 +81,7 @@ it("publishes nothing and reconciles no continuity while the owner holds the rep
     intervalMilliseconds: 100,
     reconcileCeilingMilliseconds: 1_000,
     ownership,
-    // Publication can drop, repair, push, merge, and reset; continuity renews the delegation.
-    publish: async () => {
-      calls.publish += 1;
-      return null as unknown as KnowledgePublicationOutcome;
-    },
+    // Continuity renews the delegation; a held repository runs none of it.
     continuity: {
       inputPaths: () => [],
       turn: async () => {
@@ -102,7 +97,7 @@ it("publishes nothing and reconciles no continuity while the owner holds the rep
     expect(cycles[0]).toEqual({ status: "busy", reason: "repository_owner_hold" });
     // Several continuity ticks and reconcile delays pass with the hold in place.
     await new Promise((done) => setTimeout(done, 1_500));
-    expect(calls).toEqual({ publish: 0, continuity: 0 });
+    expect(calls).toEqual({ continuity: 0 });
   } finally {
     await stop();
   }

@@ -313,8 +313,8 @@ describe("attention authority at consequential effects", () => {
       ...base,
       kind: "knowledge_publication",
       state: "lervo_debt",
-      itemId: "publication",
-      failureCode: "knowledge_publication_checks_failed",
+      itemId: "knowledge_publication_knowledge_supersession_held",
+      failureCode: "knowledge_supersession_held",
       detail: null,
       pullRequestUrl: null,
       occurrences: 1,
@@ -421,7 +421,7 @@ describe("attention authority at consequential effects", () => {
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     ["knowledge_convergence_owner", "knowledge resident", false],
-    ["knowledge_publication", "knowledge publisher", false],
+    ["knowledge_publication", "knowledge resident", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],
     // ADR-0695: the sweep reports after the fact; a kept conversation is a notice, not a request.
     ["conversations_cleaned", "conversation cleanup", false],
@@ -528,13 +528,13 @@ describe("attention authority at consequential effects", () => {
         healthNow,
       ),
     ).toMatchObject({ requiresUserAction: false, attribution: { consequence: null } });
-    // A gh authentication failure needs the owner's login; other publication failures do not.
+    // ADR-0708: only held supersession uses this kind now; nothing in it needs a gh login.
     expect(
       attributeOperatingAttention(
         { ...items.knowledge_publication, detail: "gh pr exit 1 auth" },
         healthNow,
       ),
-    ).toMatchObject({ requiresUserAction: true, attribution: { consequence: "credentials" } });
+    ).toMatchObject({ requiresUserAction: false, attribution: { consequence: null } });
     expect(
       attributeOperatingAttention(items.knowledge_publication, healthNow).requiresUserAction,
     ).toBe(false);

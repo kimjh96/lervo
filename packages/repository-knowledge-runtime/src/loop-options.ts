@@ -5,8 +5,6 @@ import type { ConvergenceContinuity } from "./convergence-continuity.js";
 import type { ConvergenceOwnership } from "./convergence-owner.js";
 import type { KnowledgeHubChangeTransport } from "./hub-knowledge-changes.js";
 import type { InstructionCandidateExchangeTransport } from "./instruction-candidate-exchange.js";
-import type { KnowledgePublicationOutcome } from "./knowledge-publication.js";
-import type { KnowledgePublicationRepairEvents } from "./knowledge-publication-repair.js";
 import type { runAutonomousKnowledgeWorker } from "./worker.js";
 
 export type AutonomousKnowledgeWorkerResult = Awaited<
@@ -41,13 +39,6 @@ export interface AutonomousKnowledgeWorkerInput {
   /** ADR-0466 cross-host owner; absent keeps the legacy single-host resident. */
   ownership?: ConvergenceOwnership;
   ownerHeartbeatMilliseconds?: number;
-  /**
-   * Publishes the owner's settled commits after each cycle; absent disables publication. The
-   * resident's event store receives `knowledge.publication.repaired` (ADR-0473).
-   */
-  publish?: (context: {
-    events: KnowledgePublicationRepairEvents;
-  }) => Promise<KnowledgePublicationOutcome>;
   /** ADR-0467 Hub adapter for owner-rule candidates; absent keeps them host-local. */
   instructionCandidateTransport?: InstructionCandidateExchangeTransport;
   /** ADR-0545 owner-stated rule application on the convergence owner; absent keeps candidates. */
