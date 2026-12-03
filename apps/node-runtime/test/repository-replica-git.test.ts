@@ -32,10 +32,21 @@ async function git(root: string, ...args: string[]): Promise<string> {
   ).stdout.trim();
 }
 
+/**
+ * Git runs automatic maintenance after a commit or fetch, detached on recent versions, and it can
+ * still be writing `.git/objects/pack` while `afterEach` removes the directory (`ENOTEMPTY`, run
+ * 47176314982). The fixtures turn it off.
+ */
+async function withoutBackgroundMaintenance(root: string): Promise<void> {
+  await git(root, "config", "maintenance.auto", "false");
+  await git(root, "config", "gc.auto", "0");
+}
+
 async function repository(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "lervo-replica-test-"));
   roots.push(root);
   await git(root, "init", "-b", "main");
+  await withoutBackgroundMaintenance(root);
   await writeFile(join(root, "tracked.ts"), "export const original = true;\n");
   await writeFile(join(root, "deleted.ts"), "export const removed = true;\n");
   await git(root, "add", ".");
@@ -48,11 +59,16 @@ async function clone(source: string): Promise<string> {
   await rm(root, { recursive: true, force: true });
   roots.push(root);
   await execute("git", ["clone", "--quiet", source, root]);
+  await withoutBackgroundMaintenance(root);
   return root;
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(
+    roots
+      .splice(0)
+      .map((root) => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })),
+  );
 });
 
 describe("Git repository replica", () => {
