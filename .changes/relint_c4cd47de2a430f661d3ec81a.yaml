@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c4cd47de2a430f661d3ec81a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let the agent that asked for work take its result at once with lervo work done, under the same review approvals as the end of its turn."

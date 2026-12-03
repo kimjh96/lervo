@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8a64ce3b04d77ecc3d746c03"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Free a full workstream branch binding file from merged branches no worktree uses, and prune Lervo's own merged branches of ended conversations at core start, each restorable for 30 days."

@@ -22,6 +22,7 @@ import { recordHostedSessionExit } from "./hosted-session-exit.js";
 import { retireHostedWorkspace } from "./hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.js";
 import { hostLeftWorktreeRetry, retryLeftWorktrees } from "./left-worktree-retry.js";
+import { pruneHostMergedBranches } from "./merged-branch-prune.js";
 import { withLervoCall } from "./lervo-command-detail.js";
 import { summarizeWorkspaceTurns } from "./turn-summary-service.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
@@ -131,15 +132,25 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
       finished: true,
       again: true,
     });
-  void retryLeftWorktrees(hostLeftWorktreeRetry(close)).then(
-    ({ closedAgain, refused }) => {
-      if (closedAgain.length + refused.length > 0)
-        process.stderr.write(
-          `left_worktrees_retried closed=${closedAgain.length} refused=${refused.length}\n`,
-        );
-    },
-    () => process.stderr.write("left_worktrees_retry_failed\n"),
-  );
+  // Then Lervo's branches whose work landed go, with what brings each back.
+  const cleanup = retryLeftWorktrees(hostLeftWorktreeRetry(close))
+    .then(
+      ({ closedAgain, refused }) => {
+        if (closedAgain.length + refused.length > 0)
+          process.stderr.write(
+            `left_worktrees_retried closed=${closedAgain.length} refused=${refused.length}\n`,
+          );
+      },
+      () => process.stderr.write("left_worktrees_retry_failed\n"),
+    )
+    .then(() => pruneHostMergedBranches())
+    .then(
+      (pruned) => {
+        if (pruned.length > 0) process.stderr.write(`merged_branches_pruned ${pruned.length}\n`);
+      },
+      () => process.stderr.write("merged_branches_prune_failed\n"),
+    );
+  void cleanup;
   const end = await server.serve(process.stdin);
   if (server.usage.dropped > 0)
     process.stderr.write(`core_link_turn_usage_dropped ${server.usage.dropped}\n`);
