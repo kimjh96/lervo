@@ -11,10 +11,6 @@ import {
 export type KnowledgeStoreViewSkipReason =
   /** An owner rule or learned skill: only its own writer changes it, never harvest. */
   | "knowledge_store_view_rule_effect"
-  /** A Lervo-managed file that stays in the repository; no commit gate would ever apply it. */
-  | "knowledge_store_view_stays_effect"
-  /** A file the ownership registry marks Lervo-generated outside every inventory root. */
-  | "knowledge_store_view_generated_effect"
   /** A `.lervo/` path the inventory does not name. */
   | "knowledge_store_view_path_unknown"
   /** An item over the store's 64 KiB bound. */
@@ -37,9 +33,10 @@ const RULE_AND_SKILL_ROOTS = [
 
 /**
  * The disposition of one changed path, total over every path: a store item, a proposal, or a skip
- * that attention reports; nothing is dropped without one of these. `ownership` is the registry's mode for the path, or `null`
- * when the registry does not name it; a document it does not mark Lervo-owned is a person's, and
- * a change to it is a proposal, managed blocks included.
+ * that attention reports; nothing is dropped without one of these. `ownership` is the registry's
+ * mode for the path, or `null` when the registry does not name it. A file under a moved root is
+ * its item, except a person's document there; every other file outside the rule and skill roots
+ * is a proposal, the Lervo-managed and generated ones included.
  */
 export function knowledgeStoreViewDisposition(
   path: string,
@@ -57,12 +54,12 @@ export function knowledgeStoreViewDisposition(
   if (decision?.decision === "moves") return item(decision.kind);
   if (decision?.decision === "moves_where_generated")
     return ownership === "lervo_generated" ? item(decision.kind) : { to: "proposal" };
-  if (decision?.decision === "stays")
-    return { to: "skip", reason: "knowledge_store_view_stays_effect" };
   if (decision?.decision === "unlisted")
     return { to: "skip", reason: "knowledge_store_view_path_unknown" };
-  if (ownership === "lervo_generated")
-    return { to: "skip", reason: "knowledge_store_view_generated_effect" };
+  // A Lervo-managed file that stays in the repository, such as the layout record or a bridge, and
+  // a generated file outside every root: Lervo's own layout moves, bootstraps, and bridge updates
+  // write these, and under store authority each lands only once its proposal is applied
+  // (pli_125217f2).
   return { to: "proposal" };
 }
 

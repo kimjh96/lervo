@@ -40,15 +40,14 @@ describe("convergence harvest classification", () => {
       }
   });
 
-  it("keeps owner and Lervo-owned bytes out of proposals", () => {
+  it("keeps owner rules and skills out of proposals, and proposes everything else outside moved roots", () => {
     expect(knowledgeStoreViewDisposition("docs/guide.md", null)).toEqual({ to: "proposal" });
     expect(knowledgeStoreViewDisposition("docs/guide.md", "managed_blocks")).toEqual({
       to: "proposal",
     });
-    // A Lervo-generated file outside every inventory root fits neither rule: attention.
+    // Lervo's own effects outside every moved root land only through a proposal (pli_125217f2).
     expect(knowledgeStoreViewDisposition("docs/generated.md", "lervo_generated")).toEqual({
-      to: "skip",
-      reason: "knowledge_store_view_generated_effect",
+      to: "proposal",
     });
     expect(
       knowledgeStoreViewDisposition(
@@ -57,9 +56,11 @@ describe("convergence harvest classification", () => {
       ),
     ).toEqual({ to: "skip", reason: "knowledge_store_view_rule_effect" });
     expect(knowledgeStoreViewDisposition(".lervo/knowledge/document-layout.yaml", null)).toEqual({
-      to: "skip",
-      reason: "knowledge_store_view_stays_effect",
+      to: "proposal",
     });
+    expect(
+      knowledgeStoreViewDisposition(".lervo/knowledge/instruction-bridges/b.json", null),
+    ).toEqual({ to: "proposal" });
     expect(knowledgeStoreViewDisposition(".lervo/knowledge/bundles/x.json", null)).toEqual({
       to: "skip",
       reason: "knowledge_store_view_path_unknown",
