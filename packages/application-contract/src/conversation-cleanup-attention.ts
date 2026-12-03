@@ -18,6 +18,11 @@ export interface ConversationsCleanedAttentionItemV1 extends OperatingAttentionI
   /** The oldest unacknowledged removal. */
   since: string;
   lastRemovedAt: string;
+  /**
+   * Lervo's own branches it deleted since, once their work landed (ADR-0703), each restorable for
+   * 30 days; absent when none was.
+   */
+  prunedBranches?: number;
 }
 
 /**

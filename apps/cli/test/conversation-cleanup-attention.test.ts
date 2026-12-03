@@ -16,7 +16,44 @@ function removed(workspaceId: string, projectId: string, removedAt: string): Rem
   };
 }
 
+const pruned = (branch: string, projectId: string, prunedAt: string) => ({
+  repositoryRoot: "/repo",
+  projectId,
+  branch,
+  commit: "a".repeat(40),
+  ref: `refs/lervo/pruned/${branch}`,
+  prunedAt,
+  restore: `git -C /repo branch ${branch} ${"a".repeat(40)}`,
+});
+
 describe("conversationCleanupAttentionItems", () => {
+  it("tells the owner how many of Lervo's own branches it deleted, also with no conversation closed", () => {
+    const report = {
+      ...emptyReport(),
+      acknowledgedAt: "2026-12-01T10:00:00Z",
+      prunedBranches: [
+        pruned("lervo/seen-abc123", "prj_1", "2026-12-01T09:00:00Z"),
+        pruned("lervo/landed-abc124", "prj_1", "2026-12-01T10:30:00Z"),
+        pruned("lervo/other-abc125", "prj_2", "2026-12-01T10:30:00Z"),
+      ],
+    };
+    const [item] = conversationCleanupAttentionItems(
+      { status: "read", report },
+      "prj_1",
+      observedAt,
+    );
+    expect(item).toMatchObject({
+      kind: "conversations_cleaned",
+      count: 0,
+      prunedBranches: 1,
+      since: "2026-12-01T10:30:00Z",
+      lastRemovedAt: "2026-12-01T10:30:00Z",
+      requiresUserAction: false,
+    });
+    expect(item!.instruction).toContain("deleted 1 branch of its own");
+    expect(item!.instruction).not.toContain("closed");
+  });
+
   it("shows this project's removals the owner has not acknowledged, as one item", () => {
     const report = {
       ...emptyReport(),

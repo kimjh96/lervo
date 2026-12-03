@@ -60,12 +60,27 @@ export interface KeptEntry extends Closed {
   since: string;
 }
 
+/** A branch Lervo made that it deleted once its work landed, with what brings it back (ADR-0703). */
+export interface PrunedBranch {
+  repositoryRoot: string;
+  projectId: string;
+  branch: string;
+  commit: string;
+  /** The ref that keeps `commit` for as long as this. */
+  ref: string;
+  prunedAt: string;
+  /** The command that brings the branch back. */
+  restore: string;
+}
+
 export interface ConversationCleanupReport {
   schemaVersion: 1;
   /** Removals before this the owner has seen. */
   acknowledgedAt: string | null;
   removed: RemovedEntry[];
   kept: KeptEntry[];
+  /** Lervo's branches it deleted, for 30 days; absent before any was. */
+  prunedBranches?: PrunedBranch[];
 }
 
 export type ReportReading =
@@ -127,13 +142,17 @@ const isKept = (value: unknown) =>
   typeof (value as KeptEntry).closed === "boolean" &&
   KEPT_REASONS.has((value as KeptEntry).reason);
 
+const isPrunedBranch = (value: unknown) =>
+  strings(value, ["repositoryRoot", "projectId", "branch", "commit", "ref", "prunedAt", "restore"]);
+
 /** The report, or null when any part of it is not what this version writes. */
 export function parseReport(value: unknown): ConversationCleanupReport | null {
   return isObject(value) &&
     value.schemaVersion === 1 &&
     optionalString(value.acknowledgedAt) &&
     listOf(value.removed, isRemoved) &&
-    listOf(value.kept, isKept)
+    listOf(value.kept, isKept) &&
+    (value.prunedBranches === undefined || listOf(value.prunedBranches, isPrunedBranch))
     ? (value as unknown as ConversationCleanupReport)
     : null;
 }
@@ -296,4 +315,41 @@ export async function acknowledgeConversationCleanup(
     acknowledgedAt: now.toISOString(),
   }));
   return written === "written" ? "acknowledged" : "unreadable";
+}
+
+/**
+ * Adds a branch about to be deleted; `dropped` gets those past their 30 days, whose refs go with
+ * them.
+ */
+export async function recordPrunedBranch(
+  path: string,
+  entry: PrunedBranch,
+  now: Date,
+): Promise<{ written: "written" | "unreadable"; dropped: PrunedBranch[] }> {
+  const dropped: PrunedBranch[] = [];
+  const cutoff = now.getTime() - REMOVED_RETENTION_MS;
+  const written = await update(path, (report) => {
+    const before = report.prunedBranches ?? [];
+    const stays = before.filter((item) => Date.parse(item.prunedAt) >= cutoff);
+    const kept = [...stays, entry].slice(-MAXIMUM_REMOVED);
+    dropped.push(...before.filter((item) => !kept.includes(item)));
+    return { ...report, prunedBranches: kept };
+  });
+  return { written, dropped };
+}
+
+/** Takes a branch back off the record, because it was not deleted. */
+export function forgetPrunedBranch(
+  path: string,
+  { repositoryRoot, branch, prunedAt }: PrunedBranch,
+): Promise<"written" | "unreadable"> {
+  return update(path, (report) => ({
+    ...report,
+    prunedBranches: (report.prunedBranches ?? []).filter(
+      (item) =>
+        item.repositoryRoot !== repositoryRoot ||
+        item.branch !== branch ||
+        item.prunedAt !== prunedAt,
+    ),
+  }));
 }
