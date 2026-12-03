@@ -1,14 +1,30 @@
 // Retiring an owner rule the knowledge store holds (rule lifecycle, `retired`). Once the store
 // holds the owner rules there is no rule file to delete: the rule's state becomes `retired`, its
 // text stays in store history, and `lervo knowledge rules restore` brings it back.
-import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeAuthority, loadRepositoryKnowledgeAuthority } from "@lervo/repository-knowledge";
+import { access } from "node:fs/promises";
+import { join } from "node:path";
+
+import { loadProjectManifest } from "@lervo/project";
+import {
+  knowledgeStoreDirectory,
+  openKnowledgeStoreStorage,
+  type KnowledgeStoreStorage,
+} from "@lervo/project-storage";
+import { knowledgeAuthority } from "@lervo/repository-knowledge";
 import {
   changeKnowledgeRule,
   readKnowledgeRule,
   readKnowledgeRuleProfile,
   readKnowledgeStore,
 } from "@lervo/repository-knowledge-runtime";
+
+async function storeCreated(evidenceRoot: string): Promise<boolean> {
+  const { projectId } = await loadProjectManifest(evidenceRoot);
+  return access(join(knowledgeStoreDirectory(projectId), "events.sqlite")).then(
+    () => true,
+    () => false,
+  );
+}
 
 export interface RetiredStoredInstruction {
   schemaVersion: 1;
@@ -27,8 +43,10 @@ export async function storeHoldingRules(
   executionRoot: string,
   ruleId: string,
 ): Promise<{ storage: KnowledgeStoreStorage; text: string | null } | null> {
-  // The policy says so first, so a repository that keeps its rules never opens a store.
-  if ((await loadRepositoryKnowledgeAuthority(evidenceRoot)) !== "store") return null;
+  // The store's own record decides, as delivery does: a checkout behind its base may still have a
+  // policy from before the move. A store this host never created is not opened, so a repository
+  // that keeps its rules never gets one.
+  if (!(await storeCreated(evidenceRoot))) return null;
   const storage = await openKnowledgeStoreStorage(evidenceRoot);
   try {
     const ledger = readKnowledgeStore(storage);
