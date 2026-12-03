@@ -25,6 +25,8 @@ All at the next event schema version.
 
 **Reading.** One projection, advanced from its last event and rebuilt when it does not match the store.
 
+**Changed during a turn.** The pre-tool hook reads the record the session's last `plan.work.called` named. When its revision is newer and its last change was by somebody else, and the record was dropped, put aside, closed, handed to another worker, stopped, or is now with another party, the hook adds one line: `Lervo work changed while you work on it:` and the record's line with what became of it. The host's `work-told.json`, beside the launch records, keeps the last change told to each session digest (at most 256 sessions), so each change is told once. The line takes at most 500 ms. A ledger or file that does not read adds no line and never fails the tool call; the change is still shown with the agent's next turn.
+
 ## GitHub
 
 What goes away (Haru's inventory of main, 2026-12-02):
