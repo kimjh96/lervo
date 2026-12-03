@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c8d652547378f274ae866e25"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Two sessions changing different files in one folder no longer block each other: a shell glob claims the files it matches, and a conversation holds up to 10,000 files before claims widen to folders."

@@ -1,7 +1,12 @@
 import { listAgents } from "./agent-registry.js";
 import { assertAgentRoleResolved } from "./agent-role-resolution.js";
 import { assignmentAccessMode } from "./assignment-access-mode.js";
-import { isConversationTaskType } from "./assignment-path-bounds.js";
+import {
+  isConversationTaskType,
+  MAXIMUM_WIDENED_ASSIGNMENT_BYTES,
+} from "./assignment-path-bounds.js";
+
+export { MAXIMUM_WIDENED_ASSIGNMENT_BYTES } from "./assignment-path-bounds.js";
 import type { AssignmentPathRefusal, ChangedPathHolder } from "./assignment-path-conflict.js";
 import {
   conversationLeaseCurrent,
@@ -37,12 +42,6 @@ export const CONVERSATION_LEASE_MS = 10 * 60_000;
 
 /** A claim of held paths renews the lease once less than this remains. */
 export const CONVERSATION_RENEWAL_THRESHOLD_MS = 5 * 60_000;
-
-/**
- * A widened record leaves room below the 2 MiB state bound, so later completion, handoff, and
- * recovery writes of the same assignment still fit.
- */
-export const MAXIMUM_WIDENED_ASSIGNMENT_BYTES = 1.5 * 1024 * 1024;
 
 export interface ConversationClaimChunk {
   repositoryRoot: string;
