@@ -22,8 +22,10 @@ const sentences: Readonly<Record<NoticeKind, { id: string }>> = {
   restarted: { id: "connection.notice.restarted" },
 };
 
+type Tone = "attention" | "accent" | "waiting" | "quiet";
+
 /** The dot's tone: amber when blocked or stale, accent when there is something to do. */
-const tones: Readonly<Record<NoticeKind, "attention" | "accent" | "waiting" | "quiet">> = {
+const tones: Readonly<Record<NoticeKind, Tone>> = {
   startFailed: "attention",
   hubUnreachable: "attention",
   restartFailed: "attention",
@@ -34,6 +36,15 @@ const tones: Readonly<Record<NoticeKind, "attention" | "accent" | "waiting" | "q
   connecting: "waiting",
   restarted: "quiet",
 };
+
+/**
+ * The notice's tone. An update whose Restart stops turns that run now is amber, so the owner
+ * picks the moment; it turns back to accent when the last of them ends (pli_b5033c07).
+ */
+function toneOf(notice: Notice): Tone {
+  if (notice.kind === "updated" && notice.stops !== null && notice.stops > 0) return "attention";
+  return tones[notice.kind];
+}
 
 /** The one action a kind offers, if any; a line without one opens with its caret instead. */
 function actionOf(notice: Notice): { id: string } | null {
@@ -64,7 +75,7 @@ export function NoticeLine(props: {
   const line = useResizeSpace<HTMLDivElement>();
   const content = (
     <>
-      <span className={styles.dot} data-tone={tones[notice.kind]} />
+      <span className={styles.dot} data-tone={toneOf(notice)} />
       <span className={styles.text}>
         <FormattedMessage {...sentences[notice.kind]} />
       </span>

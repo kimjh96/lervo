@@ -20,8 +20,9 @@ const quiet: NoticeSources = {
   appUpdate: { kind: "none" },
   knowledgeEmpty: false,
   coreUnreachable: false,
+  turns: 0,
 };
-const { knowledgeEmpty: _, ...connected } = quiet;
+const { knowledgeEmpty: _, turns: __, ...connected } = quiet;
 
 const kinds = (sources: Partial<NoticeSources>) =>
   footerNotices({ ...quiet, ...sources }).map((notice) => notice.kind);
@@ -118,7 +119,7 @@ describe("the sidebar footer's notices", () => {
   it("ranks a Hub that stopped answering under a session host that cannot start", () => {
     const hub: Notice = { kind: "hubUnreachable", since: 0 };
     const start: Notice = { kind: "startFailed", code: "session_host_unavailable" };
-    const update: Notice = { kind: "updated", stopsTurns: false };
+    const update: Notice = { kind: "updated", stops: null };
     expect(footerLine([start, hub, update])).toMatchObject({ top: start, more: 2 });
     expect(footerLine([hub, update])).toMatchObject({ top: hub, more: 1 });
   });
@@ -158,20 +159,17 @@ describe("the sidebar footer's notices", () => {
     expect(line).toMatchObject({ top: { kind: "updated" }, more: 0 });
   });
 
-  it("says a session host restart stops working agents' turns, and an app-only one does not", () => {
-    expect(
-      footerNotices({ ...quiet, appUpdate: { kind: "available", version: "0.18.0" } }),
-    ).toEqual([{ kind: "updated", stopsTurns: false }]);
+  it("counts the turns a session host restart stops now, and none for an app-only one", () => {
+    const app = { appUpdate: { kind: "available", version: "0.18.0" } } as const;
+    expect(footerNotices({ ...quiet, ...app, turns: 2 })).toEqual([
+      { kind: "updated", stops: null },
+    ]);
     expect(footerNotices({ ...quiet, update: { kind: "available", reason: "core" } })).toEqual([
-      { kind: "updated", stopsTurns: true },
+      { kind: "updated", stops: 0 },
     ]);
     expect(
-      footerNotices({
-        ...quiet,
-        update: { kind: "available", reason: "host" },
-        appUpdate: { kind: "available", version: "0.18.0" },
-      }),
-    ).toEqual([{ kind: "updated", stopsTurns: true }]);
+      footerNotices({ ...quiet, ...app, update: { kind: "available", reason: "host" }, turns: 2 }),
+    ).toEqual([{ kind: "updated", stops: 2 }]);
   });
 });
 

@@ -235,9 +235,13 @@
     "defaultMessage": "Working agents keep working.",
     "description": "The opened detail under \"Lervo updated\" when only the application restarts; the session host and its agents keep running."
   },
-  "connection.notice.updated.stopsTurns": {
-    "defaultMessage": "Working agents' turns stop; conversations continue.",
-    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host, which ends its sessions."
+  "connection.notice.updated.nothingStops": {
+    "defaultMessage": "No agent is working now, so nothing stops. Conversations continue.",
+    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host, which ends its sessions, and no turn runs now."
+  },
+  "connection.notice.updated.turnsStop": {
+    "defaultMessage": "{count, plural, one {# working agent's turn stops.} other {# working agents' turns stop.}} Conversations continue.",
+    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host and turns run now; count is how many turns, in every conversation, it stops. The dot is amber then."
   },
   "conversation.activity.starting": {
     "defaultMessage": "Creating the workspace",

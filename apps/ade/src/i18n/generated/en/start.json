@@ -413,10 +413,46 @@
       "value": "Working agents keep working."
     }
   ],
-  "connection.notice.updated.stopsTurns": [
+  "connection.notice.updated.nothingStops": [
     {
       "type": 0,
-      "value": "Working agents' turns stop; conversations continue."
+      "value": "No agent is working now, so nothing stops. Conversations continue."
+    }
+  ],
+  "connection.notice.updated.turnsStop": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " working agent's turn stops."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " working agents' turns stop."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": " Conversations continue."
     }
   ],
   "conversation.files.detail": [

@@ -17,8 +17,11 @@ export type Notice =
   /** No producer yet: the ADE has no Hub connection state. The slot keeps its place and copy. */
   | { readonly kind: "hubUnreachable"; readonly since: number }
   | { readonly kind: "restartFailed"; readonly code: string }
-  /** One line for every pending update; `stopsTurns` when the session host restarts too. */
-  | { readonly kind: "updated"; readonly stopsTurns: boolean }
+  /**
+   * One line for every pending update. `stops` is how many turns Restart stops now when the
+   * session host restarts too, and null when only the application does.
+   */
+  | { readonly kind: "updated"; readonly stops: number | null }
   /** The current project keeps its Lervo knowledge in the store, and this host has none of it. */
   | { readonly kind: "knowledgeEmpty" }
   | { readonly kind: "restarting" }
@@ -50,6 +53,8 @@ export interface NoticeSources {
   readonly knowledgeEmpty: boolean;
   /** The session host tried its core and could not reach it. */
   readonly coreUnreachable: boolean;
+  /** How many turns run now in every conversation: a session host restart stops them. */
+  readonly turns: number;
 }
 
 /**
@@ -58,7 +63,7 @@ export interface NoticeSources {
  * connection's, so only one wait is listed.
  */
 export function footerNotices(sources: NoticeSources): readonly Notice[] {
-  const { state, update, appUpdate, knowledgeEmpty, coreUnreachable } = sources;
+  const { state, update, appUpdate, knowledgeEmpty, coreUnreachable, turns } = sources;
   const notices: Notice[] = [];
   if (state === "unavailable") notices.push({ kind: "startFailed", code: START_FAILED_CODE });
   else if (coreUnreachable) notices.push({ kind: "startFailed", code: CORE_FAILED_CODE });
@@ -70,7 +75,7 @@ export function footerNotices(sources: NoticeSources): readonly Notice[] {
   // A failed session host restart is still pending: Restart tries it again with the application.
   const hostPending = update.kind === "available" || update.kind === "failed";
   if (!relaunching && (appPending || update.kind === "available"))
-    notices.push({ kind: "updated", stopsTurns: hostPending });
+    notices.push({ kind: "updated", stops: hostPending ? turns : null });
   if (knowledgeEmpty) notices.push({ kind: "knowledgeEmpty" });
   if (update.kind === "restarting") notices.push({ kind: "restarting" });
   else if (state === "reconnecting" || state === "connecting") notices.push({ kind: state });

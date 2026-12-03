@@ -70,6 +70,19 @@ export function workspaceStatus(
   return shown;
 }
 
+/**
+ * How many sessions run a turn now, in every conversation, as their last statuses say: the turns
+ * a restart of the session host would stop. One that waits for the owner's answer is in a turn too.
+ */
+export function turnsRunning(
+  statuses: Readonly<Record<string, SessionStatus | undefined>>,
+): number {
+  let count = 0;
+  for (const status of Object.values(statuses))
+    if (status === "starting" || status === "working" || status === "needs_user") count += 1;
+  return count;
+}
+
 /** Whether the session host runs the session, as its last status says; no status counts as not. */
 export function isRunning(status: SessionStatus | undefined): boolean {
   return status !== undefined && status !== "ended";

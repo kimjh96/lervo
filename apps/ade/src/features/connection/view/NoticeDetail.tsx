@@ -41,10 +41,15 @@ function detailOf(notice: Notice) {
         />
       );
     case "updated":
-      return notice.stopsTurns ? (
-        <FormattedMessage id="connection.notice.updated.stopsTurns" />
+      if (notice.stops === null)
+        return <FormattedMessage id="connection.notice.updated.keepsWorking" />;
+      return notice.stops === 0 ? (
+        <FormattedMessage id="connection.notice.updated.nothingStops" />
       ) : (
-        <FormattedMessage id="connection.notice.updated.keepsWorking" />
+        <FormattedMessage
+          id="connection.notice.updated.turnsStop"
+          values={{ count: notice.stops }}
+        />
       );
     case "knowledgeEmpty":
       return (
