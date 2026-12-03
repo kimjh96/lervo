@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_661be7b2499f6a2c7b232c64"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation list that starts the move to a newly installed Lervo waits at most 2 seconds for it, instead of up to 2 minutes when the new Lervo never answers"
