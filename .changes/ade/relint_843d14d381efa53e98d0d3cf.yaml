@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_843d14d381efa53e98d0d3cf"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "Pressing a backed @Name in an agent's message opens the work it went with: who gave it to whom, what it was, its finishing condition, and how it stands now"

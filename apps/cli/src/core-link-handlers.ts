@@ -16,7 +16,7 @@ import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceOpenResult } from "./workspace-launch-service.js";
 import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-delivery.js";
-import type { RoomAnswersResult } from "@lervo/session-host-contract";
+import type { RoomAnswersResult, WorkReadResult } from "@lervo/session-host-contract";
 
 import type { ListChange, ListChangeWatch } from "./core-link-list-changes.js";
 import type { TurnCheckRetryPorts } from "./turn-check-retry.js";
@@ -73,6 +73,8 @@ export interface CoreLinkHandlers {
   routeRoom?(arguments_: Record<string, unknown>): Promise<{ agents: string[] }>;
   /** What a conversation's lead answered in other conversations (Lervo ADE rooms). */
   roomAnswers?(arguments_: Record<string, unknown>): Promise<RoomAnswersResult>;
+  /** The work a backed `@Name` went with (`work.read`). */
+  readWork?(arguments_: Record<string, unknown>): Promise<WorkReadResult>;
   /** What the core recorded about turns of a workspace's hosted session. */
   summarizeTurns?(arguments_: Record<string, unknown>): Promise<object>;
   /**

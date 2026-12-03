@@ -65,6 +65,16 @@ export function ArrowUpIcon(props: IconProps) {
   );
 }
 
+/** From one to the other, such as who gave work to whom. */
+export function ArrowRightIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 12h14" />
+      <path d="M13 6l6 6-6 6" />
+    </Icon>
+  );
+}
+
 /** A cross: removing what was added, such as an image waiting to be sent. */
 export function CloseIcon(props: IconProps) {
   return (
