@@ -19,7 +19,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
-import { endWatchedWaits } from "./work-room-waits.js";
+import { endWatchedWaits, judgedByDeadline } from "./work-room-waits.js";
 import {
   callOf,
   lastWorked,
@@ -61,7 +61,8 @@ const partyOf = (context: RoomContext): WorkAgent => ({
 
 export class WorkRoom {
   private readonly turns = new Map<string, Turn>();
-  private readonly waitingEnds = new Map<string, EndedWorkTurn>();
+  /** Each held end, with when it arrived and whether that recorded its wait (pli_cd30d7e1). */
+  private readonly waitingEnds = new Map<string, EndedWorkTurn & { at: string; waited?: true }>();
   private readonly messages = new Map<string, string>();
 
   /** Settles when everything that arrived before is done: what arrives is handled in order. */
@@ -72,9 +73,10 @@ export class WorkRoom {
 
   constructor(private readonly ports: WorkRoomPorts) {
     this.cutOffs = new CutOffTurns(ports);
-    this.deliveries = new WorkDeliveries(ports, this.messages, (sessionId) =>
-      this.waitingEnds.has(sessionId),
-    );
+    this.deliveries = new WorkDeliveries(ports, this.messages, (sessionId, ledger) => {
+      const held = this.waitingEnds.get(sessionId);
+      return held !== undefined && !(held.waited === true && judgedByDeadline(ledger, held.at));
+    });
   }
 
   /** Runs `work` before anything that arrives from now on, which then waits for it in order. */
@@ -220,9 +222,10 @@ export class WorkRoom {
     // The owner's stop holds at once; a turn whose command still runs goes on by itself. Its words
     // go out with what it called now, so its names are judged now, on the records as its end would
     // leave them: the end may be judged after a later turn began, or be replaced by that turn's end
-    // (pli_5258517c). It is held first, so a names write that fails loses no end.
+    // (pli_5258517c). It is held first, so a names write that fails loses no end. That write also
+    // records that the turn waits for what it started, so rule 2 does not send it up (pli_cd30d7e1).
     if (ended.background && ended.end.kind === "normal") {
-      this.waitingEnds.set(sessionId, ended);
+      this.waitingEnds.set(sessionId, { ...ended, at: this.ports.now() });
       await this.save(context, sessionId, ended, "names");
     } else await this.judge(context, sessionId, ended, "whole");
     return this.dueNow();
@@ -268,7 +271,10 @@ export class WorkRoom {
     if (root === undefined) return;
     const turn = await this.turnOf(root, context, sessionId);
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn };
-    await saveTurnEnd(this.ports, at, ended, part);
+    const held = this.waitingEnds.get(sessionId);
+    const since = part === "names" || held?.waited === true ? (held?.at ?? null) : null;
+    const waited = await saveTurnEnd(this.ports, at, ended, part, part === "whole" ? null : since);
+    if (part === "names" && waited && held !== undefined) held.waited = true;
   }
 
   private async judge(

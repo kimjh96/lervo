@@ -7,8 +7,8 @@ import {
   finishWork,
   foldWorkLedger,
   OWNER,
+  MAXIMUM_WAITS,
   ownersWork,
-  waitForChecks,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
@@ -379,7 +379,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     expect(turns[0]!.text).toContain(`(read back) ${session("yuna")}`);
   });
 
-  it("does not judge a turn while its command or subagent still runs", async () => {
+  it("does not judge a turn while its command or subagent still runs, and wakes it after", async () => {
     const host = new Host();
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
@@ -389,47 +389,66 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     host.background.clear();
     const turns = await host.room.backgroundEnded(context("yuna"), session("yuna"));
     expect(of(turns)).toEqual(["yuna"]);
-    expect(host.ledger.records.get(root)).toMatchObject({ again: true });
+    // The wake is not a step of rule 2 (pli_cd30d7e1).
+    expect(host.ledger.records.get(root)).toMatchObject({ again: false });
   });
 
-  it("keeps a worker's watched wait on its pull request from going up, and wakes it (pli_7a000996)", async () => {
+  it("keeps a worker that waits for its own watch from going up, with nothing to declare (Haru, 2026-12-03)", async () => {
     const host = new Host();
     const later = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
     const work = host.assign("yuna", "juno", root);
     await host.deliver(await host.end("yuna"));
-    const wait = (now: string) =>
-      host.apply(
-        waitForChecks(host.ledger, {
-          itemId: work,
-          by: agent("juno"),
-          pullRequest: 7,
-          minutes: 30,
-          now,
-        }),
-      );
-    expect(wait(later(1)).ok).toBe(true);
-    // The turn ends while the watch runs, and again when it ends: Juno is woken, nothing goes up.
+    // Juno pushes, starts a watch on its checks, and ends the turn; the watch ends with no turn running.
     host.background.add(session("juno"));
-    expect(await host.end("juno")).toEqual([]);
+    expect(await host.end("juno", "Waiting on CI.")).toEqual([]);
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
     host.background.clear();
     const woken = await host.room.backgroundEnded(context("juno"), session("juno"));
     expect(of(woken)).toEqual(["juno"]);
-    expect(woken[0]!.text).toContain("Your watch on PR #7 checks ended.");
-    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
-    // A wait whose watch never ends runs out at its deadline, and rule 2 applies.
-    host.now = later(2);
+    expect(woken[0]!.text).toContain("What your last turn left running has ended.");
+    // The checks still run, so Juno watches again: woken again, and still nothing goes up.
     await host.deliver(woken);
-    expect(wait(later(3)).ok).toBe(true);
-    host.now = later(3);
-    expect(await host.end("juno")).toEqual([]);
-    expect(await host.room.nextReset()).toBe(later(33));
-    host.now = later(33);
+    host.background.add(session("juno"));
+    expect(await host.end("juno", "Still running.")).toEqual([]);
+    host.background.clear();
+    const again = await host.room.backgroundEnded(context("juno"), session("juno"));
+    expect(of(again)).toEqual(["juno"]);
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
+    // A watch that never ends: the deadline judges it, by rule 2.
+    await host.deliver(again);
+    host.now = later(1);
+    host.background.add(session("juno"));
+    expect(await host.end("juno", "Watching once more.")).toEqual([]);
+    expect(await host.room.nextReset()).toBe(later(61));
+    host.now = later(61);
     const ranOut = await host.room.due();
     expect(of(ranOut)).toEqual(["juno"]);
-    expect(ranOut[0]!.text).toContain("Your wait for PR #7 checks ran out without a result.");
+    expect(ranOut[0]!.text).toContain("did not end within 60 minutes");
     expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: true });
+  });
+
+  it("judges the next turn when the watch's notice already started it (Noel, 13:31Z)", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    host.background.add(session("juno"));
+    expect(await host.end("juno", "Waiting on CI.")).toEqual([]);
+    // The watcher's notice starts Juno's next turn before its end is told.
+    host.running.add(session("juno"));
+    host.background.clear();
+    expect(await host.room.backgroundEnded(context("juno"), session("juno"))).toEqual([]);
+    // That turn also ends with a watcher running: it waits too, and nothing goes up.
+    host.background.add(session("juno"));
+    expect(await host.end("juno", "CI passed; watching the merge.")).toEqual([]);
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
+    host.background.clear();
+    const woken = await host.room.backgroundEnded(context("juno"), session("juno"));
+    expect(of(woken)).toEqual(["juno"]);
+    expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
   });
 
   it("takes a commit that changes files as new", async () => {
@@ -1063,6 +1082,13 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     // Juno's first turn brings nothing; its next one, held for a watcher, goes one step up.
     await host.deliver(await host.end("juno", "Looking."));
     expect(host.ledger.records.get(work)).toMatchObject({ again: true });
+    // Its watcher turns wait, as often as one record may (pli_cd30d7e1); then its end goes one up.
+    for (let wait = 0; wait < MAXIMUM_WAITS; wait += 1) {
+      host.background.add(session("juno"));
+      await host.end("juno", "Watching.");
+      host.background.clear();
+      await host.deliver(await host.room.backgroundEnded(context("juno"), session("juno")));
+    }
     host.background.add(session("juno"));
     await host.end("juno", "@Yuna, waiting on CI.");
     expect(host.mentions.at(-1)).toEqual([

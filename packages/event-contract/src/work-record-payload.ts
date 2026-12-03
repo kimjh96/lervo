@@ -25,7 +25,6 @@ export const workRecordPayloadAllowlists = {
     "itemId",
     "agentId",
     "workspaceId",
-    "pullRequest",
     "since",
     "until",
     "ended",

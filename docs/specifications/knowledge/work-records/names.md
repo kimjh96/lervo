@@ -1,7 +1,7 @@
 # Names in a turn's last words
 
 Status: `planned`
-As of: 2026-12-03
+As of: 2026-12-04
 
 Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). It says which `@Name` mentions of a turn a work record backs, and what happens to the rest.
 
@@ -23,7 +23,7 @@ A name is backed by the newest entry for that agent that is not older than the t
 
 ## An end that waits for its command
 
-A turn can end while a command or subagent it started still runs, such as a CI watcher. Its end is not judged then: the turn has not stopped, so rule 2 waits until nothing it started runs. Its last words still go out at once with whatever its changes called. So the room holds the end first, and then saves its names right away and sends the `work_mentions` line. The names are judged on the records as the end would leave them if it were judged now, so an agent the end itself will call is backed. One example is the requester above, after a second turn that brought nothing. Only the name events of that judgment are written. Holding the end before saving its names means a names write that fails loses no end.
+A turn can end while a command or subagent it started still runs, such as a CI watcher. Its end is not judged then: the turn has not stopped, so rule 2 waits until nothing it started runs. Its last words still go out at once with whatever its changes called. So the room holds the end first, and then saves its names right away and sends the `work_mentions` line. The names are judged on the records as the end would leave them if it were judged now, so an agent the end itself will call is backed. Such an end usually waits for what it started ([waits](waits.md)) and calls nobody. One that does not wait, because its record has had three waits, goes one step up after a second turn that brought nothing, and so backs the requester above. Only the name events of that judgment are written. Holding the end before saving its names means a names write that fails loses no end.
 
 The end itself is judged later, when what it started has finished, and its names are not judged again. Its write clears what its own move reached, so a later turn cannot count it. An agent that move called leaves the names kept as calling nobody, because it was called after all. The `work_mentions` line is not sent again, because the ADE takes one line for each message. So if the background changes what the end does, and it calls an agent its names did not back, that pill stays in the failed color. The next turn is not told that the name called nobody. If a turn has started by then, the end may never be judged on its own, because the next end of that conversation speaks for it.
 

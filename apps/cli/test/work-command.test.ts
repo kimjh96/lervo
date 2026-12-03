@@ -9,13 +9,14 @@ import {
   type ProjectStorage,
 } from "@lervo/project-storage";
 import {
+  foldWorkLedger,
   ownerStopped,
   ownerWrote,
   retireParty,
   sha256,
+  waitForBackground,
   type WorkAgent,
   type WorkRecord,
-  MAXIMUM_WAITS,
 } from "@lervo/repository-knowledge";
 import {
   capturePlanItem,
@@ -30,6 +31,8 @@ import { runAgentCommand } from "../src/agent-command.js";
 import { runPlanCommand } from "../src/plan-command.js";
 import { callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { ownWorkText } from "../src/work-command-text.js";
+import { ownWork } from "../src/work-own-records.js";
 import {
   caller,
   CONVERSATION,
@@ -725,36 +728,28 @@ describe("lervo work (ADR-0700)", () => {
     );
   });
 
-  it("records a worker's wait on its pull request's checks, and lists it (pli_7a000996)", async () => {
+  it("has no wait command: the core sees a turn's background work itself (pli_cd30d7e1)", async () => {
     const at = await setup();
-    const record = await given(at);
-    const list = async () => {
-      const session = io(at.root);
-      expect(await runWorkCommand(["list"], session.value, caller(at.orin))).toBe(0);
-      return session.stdout.join("");
-    };
-    expect(await at.run(at.juno, "wait", record.itemId, "--pr", "12")).toMatchObject({
-      code: 1,
-      error: { code: "work_not_yours" },
-    });
-    for (const bad of [["--pr", "0"], ["--pr", "12", "--minutes", "61"], []]) {
-      const refused = io(at.root);
-      expect(await runWorkCommand(["wait", ...bad], refused.value, caller(at.orin))).toBe(1);
-      expect(refused.stderr.join("")).toMatch(
-        /--pr is a whole number|--minutes is a whole number/u,
-      );
-    }
-    const waited = await at.run(at.orin, "wait", "--pr", "12", "--minutes", "20");
-    expect(waited, waited.text).toMatchObject({ code: 0, changed: true });
-    expect(await list()).toBe(
-      `Waiting:\n- ${record.itemId} "Write the parser": waiting for PR #12 checks\n`,
+    await given(at);
+    const refused = io(at.root);
+    expect(await runWorkCommand(["wait", "--pr", "12"], refused.value, caller(at.orin))).toBe(1);
+    expect(refused.stderr.join("")).toContain("Unknown option '--pr'");
+    const bare = io(at.root);
+    expect(await runWorkCommand(["wait"], bare.value, caller(at.orin))).toBe(1);
+    expect(bare.stderr.join("")).toContain("Specify a work action");
+    // A turn that waits for what it left running is listed so, and is not the agent's move.
+    const room = await at.store((storage) => readWorkLedger(storage));
+    const record = [...room.records.values()].find(({ worker }) => worker.agentId === at.orin)!;
+    const orin = record.worker;
+    const ledger = foldWorkLedger(
+      waitForBackground(room, { itemId: record.itemId, agent: orin, now: record.createdAt }),
+      room,
     );
-    for (let n = 1; n < MAXIMUM_WAITS; n += 1)
-      expect((await at.run(at.orin, "wait", "--pr", "13")).code).toBe(0);
-    expect(await at.run(at.orin, "wait", "--pr", "13")).toMatchObject({
-      code: 1,
-      error: { code: "work_waits_spent" },
-    });
+    const own = ownWork(ledger, orin);
+    expect(own.move).toEqual([]);
+    expect(ownWorkText(own, orin)).toBe(
+      `Waiting:\n- ${record.itemId} "Write the parser": waits for what your last turn left running\n`,
+    );
   });
 
   it("is only for a session Lervo started for the agent, and only once the records are on", async () => {

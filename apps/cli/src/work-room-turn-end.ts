@@ -6,6 +6,7 @@
 // names judged when it arrives, since its words go out with what it called then (pli_5258517c).
 import {
   endWorkTurn,
+  foldWorkLedger,
   ownerStopped,
   sameParty,
   turnNames,
@@ -18,6 +19,7 @@ import {
   type WorkMove,
   type WorkTurnEnd,
   type WorkTurnEnding,
+  waitForBackground,
 } from "@lervo/repository-knowledge";
 
 import { mentionedAgents } from "./room-mentions.js";
@@ -39,6 +41,11 @@ export interface TurnEndInput {
   /** When the turn started, when this process saw it start; earlier changes back none of its names. */
   readonly since: string | null;
   readonly part: TurnEndPart;
+  /**
+   * For an end held while its command or subagent runs: when it arrived. Its names part starts the
+   * wait for that work, and its held part is judged as the end of that wait (pli_cd30d7e1).
+   */
+  readonly heldSince: string | null;
 }
 
 /**
@@ -61,28 +68,39 @@ function namedIn(input: TurnEndInput): NamedInTurn {
 }
 
 function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
-  const { agent, turn, ending } = input;
+  const { agent, turn, ending, part } = input;
   const nothing: WorkMove = { ok: true, itemId: agent.workspaceId, events: [] };
+  const heldSince = part === "whole" ? null : input.heldSince;
+  // The turn has not stopped while what it started runs: the core records that it waits.
+  const wait =
+    part === "names" && turn !== null && heldSince !== null
+      ? waitForBackground(ledger, { itemId: turn.itemId, agent, now: heldSince })
+      : [];
+  const base = wait.length === 0 ? ledger : foldWorkLedger(wait, ledger);
+  // Only an end that recorded a wait is judged as the end of it.
+  const judgedSince = part === "names" && wait.length === 0 ? null : heldSince;
   const judged =
     turn !== null
-      ? endWorkTurn(ledger, {
+      ? endWorkTurn(base, {
           agent,
           itemId: turn.itemId,
           shown: turn.shown,
           ending,
           changedFiles: input.changedFiles,
           landed: input.landed,
-          startedAt: input.since,
-          watchEnded: input.part === "held",
+          heldSince: judgedSince,
         })
       : ending.kind === "stopped"
-        ? ownerStopped(ledger, agent)
+        ? ownerStopped(base, agent)
         : nothing;
   const named = namedIn(input);
-  if (input.part === "held") return withHeldEnd(judged, ledger, named);
-  const whole = withTurnNames(judged, ledger, named);
-  if (input.part === "whole" || !whole.ok) return whole;
-  return { ...whole, events: whole.events.filter(({ type }) => NAME_EVENTS.has(type)) };
+  if (part === "held") return withHeldEnd(judged, base, named);
+  const whole = withTurnNames(judged, base, named);
+  if (part === "whole" || !whole.ok) return whole;
+  return {
+    ...whole,
+    events: [...wait, ...whole.events.filter(({ type }) => NAME_EVENTS.has(type))],
+  };
 }
 
 /** Whether the turn's agent gave the result of the work the turn was for. */
@@ -120,13 +138,17 @@ function mention(ports: TurnEndPorts, sessionId: string, saved: WorkMove): void 
   if (backed !== null) ports.mentioned(sessionId, backed);
 }
 
-/** Judges a turn's end and saves the part of it that is due. */
+/**
+ * Judges a turn's end and saves the part of it that is due. Answers whether a names part recorded
+ * that the turn waits for what it started.
+ */
 export async function saveTurnEnd(
   ports: TurnEndPorts,
   { root, sessionId, agent, team, turn }: TurnAt,
   { end, text }: { readonly end: WorkTurnEnding; readonly text: string | null },
   part: TurnEndPart,
-): Promise<void> {
+  heldSince: string | null = null,
+): Promise<boolean> {
   const changedFiles = turn !== null && (await ports.changedFiles(sessionId, turn.startedMs));
   const gave =
     part !== "names" &&
@@ -149,9 +171,14 @@ export async function saveTurnEnd(
       providerSessionDigest,
       since: sinceOf(turn),
       part,
+      heldSince,
     }),
   );
   // A held end's line went out when it arrived; the ADE takes one line for each message.
   if (part !== "held") mention(ports, sessionId, saved);
   if (gave) ports.note(root, agent, turn.itemId, text);
+  return (
+    saved.ok &&
+    saved.events.some((event) => event.type === "plan.work.waiting" && event.payload.ended === null)
+  );
 }

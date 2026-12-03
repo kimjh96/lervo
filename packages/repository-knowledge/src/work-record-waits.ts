@@ -8,20 +8,14 @@ import {
   type WorkWaitEnd,
 } from "./work-record.js";
 import { waitingFor } from "./work-record-links.js";
-import {
-  moveUp,
-  openWork,
-  refused,
-  refuseWork,
-  stoppedAgent,
-  WorkDraft,
-  type WorkMove,
-} from "./work-record-draft.js";
+import { moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
 /**
- * pli_7a000996: a worker that waits on its own pull request's checks with a background watch ends
- * its turn while the watch runs (rule_0336b0ee). Its wait keeps rule 2 from reading that end as
- * stopped work. The watch's end wakes it; a deadline bounds the wait, and then rule 2 applies.
+ * pli_cd30d7e1: a turn that ends while commands or subagents it started still run, such as a watch
+ * on the agent's own checks (rule_0336b0ee), has not stopped. The core sees that and records a wait
+ * itself: no agent says it waits, and Lervo knows nothing of what runs. Rule 2 judges the end when
+ * that work ends, which wakes the worker, or at a deadline. It names no tool, pull request, or
+ * check.
  */
 export const MAXIMUM_WAIT_MINUTES = 60;
 
@@ -44,78 +38,76 @@ function endWait(
   ended: WorkWaitEnd,
   changed = false,
 ): void {
-  const { agent, pullRequest, since, until } = wait;
+  const { agent, since, until } = wait;
   const { agentId, workspaceId } = agent;
   const revision = changed ? draft.ledger.records.get(itemId)!.revision : null;
   draft.add({
     type: "plan.work.waiting",
-    payload: { itemId, agentId, workspaceId, pullRequest, since, until, ended, revision },
+    payload: { itemId, agentId, workspaceId, since, until, ended, revision },
   });
 }
 
-/** The worker says it waits on its pull request's checks; a new wait replaces the one before. */
-export function waitForChecks(
+/**
+ * The wait a turn's end starts when what the turn started still runs: only on a record that is its
+ * worker's move, and only while the record has had fewer than {@link MAXIMUM_WAITS}. Otherwise
+ * none, and the end is judged by rule 2 when that work ends, as before.
+ */
+export function waitForBackground(
   ledger: WorkLedger,
-  input: {
-    readonly itemId: string;
-    readonly by: WorkAgent;
-    readonly pullRequest: number;
-    readonly minutes: number;
-    readonly now: string;
-  },
-): WorkMove {
-  const { itemId, by } = input;
-  if (stoppedAgent(ledger, by)) return refuseWork("work_you_are_stopped", itemId);
-  const record = openWork(ledger, itemId);
-  if (refused(record)) return record;
-  if (!sameParty(record.with, by) || !sameParty(record.worker, by) || record.result !== null)
-    return refuseWork("work_not_yours", itemId);
-  if ((ledger.waits.get(itemId)?.count ?? 0) >= MAXIMUM_WAITS)
-    return refuseWork("work_waits_spent", itemId);
-  const minutes = Math.min(Math.max(1, Math.floor(input.minutes)), MAXIMUM_WAIT_MINUTES);
-  const until = new Date(Date.parse(input.now) + minutes * 60_000).toISOString();
-  const draft = new WorkDraft(ledger, by);
-  draft.add({
-    type: "plan.work.waiting",
-    payload: {
-      itemId,
-      agentId: by.agentId,
-      workspaceId: by.workspaceId,
-      pullRequest: input.pullRequest,
-      since: input.now,
-      until,
-      ended: null,
-      revision: record.revision,
+  input: { readonly itemId: string; readonly agent: WorkAgent; readonly now: string },
+): WorkLedgerEvent[] {
+  const { itemId, agent, now } = input;
+  const record = ledger.records.get(itemId);
+  if (record === undefined || !withWorker(record, agent)) return [];
+  if ((ledger.waits.get(itemId)?.count ?? 0) >= MAXIMUM_WAITS) return [];
+  const until = new Date(Date.parse(now) + MAXIMUM_WAIT_MINUTES * 60_000).toISOString();
+  const { agentId, workspaceId } = agent;
+  return [
+    {
+      type: "plan.work.waiting",
+      payload: {
+        itemId,
+        agentId,
+        workspaceId,
+        since: now,
+        until,
+        ended: null,
+        revision: record.revision,
+      },
     },
-  });
-  return draft.move(itemId);
+  ];
 }
 
 /** A turn's end, as far as a wait is concerned. */
 export interface WaitTurnEnd {
   readonly agent: WorkAgent;
   readonly normal: boolean;
-  /** When the turn started; null when the process that judges it did not see it start. */
-  readonly startedAt: string | null;
-  /** It is judged now because the commands and subagents it left running have ended. */
-  readonly watchEnded: boolean;
+  /**
+   * When the end arrived, for an end that waited for what it left running and is judged now because
+   * that work ended; null for any other end.
+   */
+  readonly heldSince: string | null;
 }
 
 /**
- * Whether a wait answers for this end, so rule 2 does not judge it. The turn that declared the wait
- * ends with the record left as it is; the watch's end wakes the worker. Any other end, or a later
- * turn's, ends the wait and goes on to rule 2.
+ * Whether a wait answers for this end, so rule 2 does not judge it. The end that started the wait is
+ * judged when its background work ends: that wakes the worker, once. When its wait ended already,
+ * nothing more happens. Any other end of the worker on the record ends the wait and goes on to rule
+ * 2.
  */
 export function waitAtTurnEnd(draft: WorkDraft, itemId: string, end: WaitTurnEnd): boolean {
+  const own = draft.ledger.waits.get(itemId);
+  const isOwn =
+    end.heldSince !== null && own?.since === end.heldSince && sameParty(own.agent, end.agent);
+  // Its wait ended already: the deadline, a later call, or a later turn judged it.
+  if (isOwn && own.ended !== null) return true;
   const wait = heldWait(draft.ledger, itemId);
   if (wait === null || !sameParty(wait.agent, end.agent)) return false;
-  if (end.normal && end.watchEnded) {
+  if (isOwn && end.normal) {
     draft.change(itemId, "ready", {}, true);
     endWait(draft, itemId, wait, "watch", true);
     return true;
   }
-  const declared = end.startedAt === null || Date.parse(end.startedAt) <= Date.parse(wait.since);
-  if (end.normal && declared) return true;
   endWait(draft, itemId, wait, "turn");
   return false;
 }

@@ -1,6 +1,7 @@
-// The waits of workers on their own pull requests' checks, as the work room keeps them (pli_7a000996):
-// a deadline that passed ends its wait and rule 2 applies, and the watch's end ends a wait whose
-// worker is already in a later turn. The records decide; this only finds the times and writes.
+// The waits of turns that ended while what they started still runs, as the work room keeps them
+// (pli_cd30d7e1): a deadline that passed ends its wait and rule 2 applies, and the end of that work
+// ends a wait whose worker is already in a later turn. The records decide; this only finds the times
+// and writes.
 import {
   heldWait,
   nextWaitEnd,
@@ -40,4 +41,14 @@ export async function endWatchedWaits(
   const ledger = await ports.ledger(root);
   const held = [...ledger.waits.keys()].some((itemId) => heldWait(ledger, itemId) !== null);
   if (held) await ports.move(root, (latest) => watchEndedInTurn(latest, agent));
+}
+
+/**
+ * Whether the deadline already judged the held end that arrived at `since`: its session's calls are
+ * no longer held back for it, though what it started still runs.
+ */
+export function judgedByDeadline(ledger: WorkLedger, since: string): boolean {
+  return [...ledger.waits.values()].some(
+    (wait) => wait.since === since && wait.ended === "timeout",
+  );
 }

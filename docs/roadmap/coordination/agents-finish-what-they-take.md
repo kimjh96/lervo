@@ -30,4 +30,4 @@ Piece 4 (Haru) adds the [work commands](../../specifications/knowledge/work-reco
 - [ ] Removing a conversation or retiring an agent hands its work on.
 - [ ] An `@Name` that no open work record backs calls nobody, and the sender's next turn says so once (decided 2026-12-02).
 - [ ] A reviewed result whose approval named the commit its merge landed, or named no commit and came before that result, closes at its requester's next normal turn end that shows it. A result that does not close says in the call which review it waits for (pli_a5c467f2).
-- [ ] A worker that runs `lervo work wait --pr <number>` and ends its turn while a background watch waits on its own pull request's checks is not sent up. The watch's end wakes it, and rule 2 applies after the deadline ([waits](../../specifications/knowledge/work-records/waits.md), pli_7a000996).
+- [ ] A worker that ends its turn while a command or subagent it started still runs, such as a watch on its own checks, is not sent up, and it does nothing to make that so. The end of that work wakes it, and rule 2 applies after the deadline ([waits](../../specifications/knowledge/work-records/waits.md), pli_cd30d7e1).

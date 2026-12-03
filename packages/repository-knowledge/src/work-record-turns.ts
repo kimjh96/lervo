@@ -31,10 +31,11 @@ export interface WorkTurnEnd {
   readonly changedFiles: boolean;
   /** What the merge commits of the results it was shown landed, as Git says. */
   readonly landed?: WorkLanded;
-  /** When the turn started, when that is known; a wait declared after it does not hold for it. */
-  readonly startedAt?: string | null;
-  /** The end is judged now because what the turn left running in the background has ended. */
-  readonly watchEnded?: boolean;
+  /**
+   * When the end arrived, for an end that waited for what the turn left running and is judged now
+   * because that work ended (work-record-waits.ts).
+   */
+  readonly heldSince?: string | null;
 }
 
 /**
@@ -267,8 +268,7 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
   const waited = waitAtTurnEnd(draft, record.itemId, {
     agent: end.agent,
     normal,
-    startedAt: end.startedAt ?? null,
-    watchEnded: end.watchEnded === true,
+    heldSince: end.heldSince ?? null,
   });
   if (waited) return draft.move(end.itemId);
   if (!record.again && (byWorker || !normal))
