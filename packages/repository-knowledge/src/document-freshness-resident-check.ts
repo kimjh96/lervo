@@ -275,8 +275,8 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
   }
   // A resident failure is recorded under the start it failed from, and the start moves only when
   // a check succeeds or after a lasting record of the gap (rewritten history, lost checkpoint). So
-  // this success covers every resident record but the lasting ones. A clear that fails leaves them for the next success; the range itself
-  // was checked, so the result is not unchecked.
+  // this success covers every resident record but the lasting ones. A clear that fails leaves them
+  // for the next success; the range itself was checked, so the result is not unchecked.
   await clearDocumentFreshnessUncheckedChanges(
     root,
     (change) =>
