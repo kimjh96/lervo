@@ -43,8 +43,11 @@ export class WorkRecordsInactiveError extends Error {
 export class WorkLedgerRead {
   private ledger: WorkLedger = EMPTY_WORK_LEDGER;
   private seq = 0;
-  /** The last event folded, by which a store recreated at the same place is told apart. */
-  private lastEventId: string | null = null;
+  /**
+   * The last event folded, by which a store recreated at the same place is told apart. Its hash
+   * chains every event before it, so a store with another history never matches.
+   */
+  private last: { eventId: string; eventHash: string } | null = null;
 
   /**
    * Reads what is new, or all of it when the store is not the one that was read before: its head
@@ -52,12 +55,13 @@ export class WorkLedgerRead {
    */
   of(storage: Pick<ProjectStorage, "events">): WorkLedger {
     const head = storage.events.latest()?.seq ?? 0;
+    const kept = this.last === null ? null : storage.events.get(this.last.eventId);
     const replaced =
-      this.lastEventId !== null && storage.events.get(this.lastEventId)?.seq !== this.seq;
+      this.last !== null && (kept?.seq !== this.seq || kept?.eventHash !== this.last.eventHash);
     if (head < this.seq || replaced) {
       this.ledger = EMPTY_WORK_LEDGER;
       this.seq = 0;
-      this.lastEventId = null;
+      this.last = null;
     }
     for (;;) {
       const page = storage.events.list({
@@ -70,8 +74,12 @@ export class WorkLedgerRead {
         page.map(({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent),
         this.ledger,
       );
-      this.seq = page.at(-1)!.seq;
-      this.lastEventId = page.at(-1)!.eventId;
+      const newest = page.at(-1)!;
+      this.seq = newest.seq;
+      this.last =
+        typeof newest.eventId === "string" && typeof newest.eventHash === "string"
+          ? { eventId: newest.eventId, eventHash: newest.eventHash }
+          : null;
       if (page.length < PAGE) return this.ledger;
     }
   }

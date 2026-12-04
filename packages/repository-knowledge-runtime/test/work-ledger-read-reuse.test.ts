@@ -8,7 +8,7 @@ function handle(data: string, count: number, listed: number[]) {
     paths: { data } as never,
     events: {
       latest: () => ({ seq: count }),
-      get: (eventId: string) => (eventId === "evt_kept" ? { seq: 40 } : null),
+      get: (eventId: string) => (eventId === "evt_kept" ? { seq: 40, eventHash: "h_kept" } : null),
       list: ({ afterSeq }: { afterSeq: number }) => {
         listed.push(afterSeq);
         return [];
@@ -25,11 +25,19 @@ it("reads only what is new through a fresh handle on a store it already read", (
   const first = handle(data, 40, listed);
   first.events = {
     latest: () => ({ seq: 40 }),
-    get: () => ({ seq: 40 }),
+    get: () => ({ seq: 40, eventHash: "h_kept" }),
     list: ({ afterSeq }: { afterSeq: number }) => {
       listed.push(afterSeq);
       return afterSeq === 0
-        ? [{ seq: 40, eventId: "evt_kept", type: "plan.work.backed", payload: {} }]
+        ? [
+            {
+              seq: 40,
+              eventId: "evt_kept",
+              eventHash: "h_kept",
+              type: "plan.work.backed",
+              payload: {},
+            },
+          ]
         : [];
     },
   } as never;
@@ -53,11 +61,19 @@ it("reads everything again from a store recreated at the same place", () => {
   const first = handle(data, 40, listed);
   first.events = {
     latest: () => ({ seq: 40 }),
-    get: () => ({ seq: 40 }),
+    get: () => ({ seq: 40, eventHash: "h_kept" }),
     list: ({ afterSeq }: { afterSeq: number }) => {
       listed.push(afterSeq);
       return afterSeq === 0
-        ? [{ seq: 40, eventId: "evt_old", type: "plan.work.backed", payload: {} }]
+        ? [
+            {
+              seq: 40,
+              eventId: "evt_old",
+              eventHash: "h_kept",
+              type: "plan.work.backed",
+              payload: {},
+            },
+          ]
         : [];
     },
   } as never;
@@ -65,5 +81,38 @@ it("reads everything again from a store recreated at the same place", () => {
   const recreated = handle(data, 45, listed);
   recreated.events = { ...(recreated.events as object), get: () => null } as never;
   readWorkLedger(recreated);
+  expect(listed).toEqual([0, 0]);
+});
+
+it("reads everything again when the same event sits on another history", () => {
+  // A work event's ID comes from its type and payload alone; only its hash chains what came before.
+  const listed: number[] = [];
+  const data = `/stores/${Math.random().toString(16).slice(2)}/data`;
+  const first = handle(data, 40, listed);
+  first.events = {
+    latest: () => ({ seq: 40 }),
+    get: () => ({ seq: 40, eventHash: "h_kept" }),
+    list: ({ afterSeq }: { afterSeq: number }) => {
+      listed.push(afterSeq);
+      return afterSeq === 0
+        ? [
+            {
+              seq: 40,
+              eventId: "evt_same",
+              eventHash: "h_kept",
+              type: "plan.work.backed",
+              payload: {},
+            },
+          ]
+        : [];
+    },
+  } as never;
+  readWorkLedger(first);
+  const other = handle(data, 40, listed);
+  other.events = {
+    ...(other.events as object),
+    get: () => ({ seq: 40, eventHash: "h_other" }),
+  } as never;
+  readWorkLedger(other);
   expect(listed).toEqual([0, 0]);
 });
