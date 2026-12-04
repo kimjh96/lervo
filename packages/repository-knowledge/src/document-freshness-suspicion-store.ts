@@ -251,6 +251,13 @@ export interface DocumentFreshnessUncheckedChange {
   reasonCode:
     "relation_web_missing" | "relation_web_stale" | "deadline_exceeded" | "store_unavailable";
   occurredAt: string;
+  /**
+   * The revision the unchecked range starts at, for the resident: one record per start, which a
+   * later check that covers the range clears.
+   */
+  baseRevision?: string;
+  /** Which step failed, such as `policy` or `git_range`, so the reason says what to look at. */
+  failedStep?: string;
 }
 
 const UNCHECKED_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/unchecked.json`;
@@ -278,22 +285,52 @@ export async function readDocumentFreshnessUncheckedChanges(
         enforcementPoints.has((item as Record<string, unknown>).enforcementPoint as string) &&
         typeof (item as Record<string, unknown>).changeDigest === "string" &&
         reasonCodes.has((item as Record<string, unknown>).reasonCode as string) &&
-        validTime((item as Record<string, unknown>).occurredAt),
+        validTime((item as Record<string, unknown>).occurredAt) &&
+        ["baseRevision", "failedStep"].every((key) => {
+          const field = (item as Record<string, unknown>)[key];
+          return field === undefined || typeof field === "string";
+        }),
     );
   } catch {
     return [];
   }
 }
 
-/** Adds one unchecked change, keeping the newest `MAXIMUM_UNCHECKED_CHANGES`. */
-export async function recordDocumentFreshnessUncheckedChange(
+function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
+  return `${change.enforcementPoint}\u0000${change.baseRevision ?? change.changeDigest}`;
+}
+
+async function updateUncheckedChanges(
   root: string,
-  change: DocumentFreshnessUncheckedChange,
+  update: (changes: DocumentFreshnessUncheckedChange[]) => DocumentFreshnessUncheckedChange[],
 ): Promise<void> {
   await withSuspicionStoreLock(root, async () => {
-    const changes = [...(await readDocumentFreshnessUncheckedChanges(root)), change].slice(
+    const changes = update(await readDocumentFreshnessUncheckedChanges(root)).slice(
       -MAXIMUM_UNCHECKED_CHANGES,
     );
     await writeBounded(root, UNCHECKED_PATH, { schemaVersion: 1, changes });
   });
+}
+
+/**
+ * Records one unchecked change. A record for the same change, or for the same resident start,
+ * is replaced, so a check that keeps failing stays one record; the newest
+ * `MAXIMUM_UNCHECKED_CHANGES` are kept.
+ */
+export async function recordDocumentFreshnessUncheckedChange(
+  root: string,
+  change: DocumentFreshnessUncheckedChange,
+): Promise<void> {
+  await updateUncheckedChanges(root, (changes) => [
+    ...changes.filter((item) => uncheckedKey(item) !== uncheckedKey(change)),
+    change,
+  ]);
+}
+
+/** Removes the unchecked changes a later check covered. */
+export async function clearDocumentFreshnessUncheckedChanges(
+  root: string,
+  covered: (change: DocumentFreshnessUncheckedChange) => boolean,
+): Promise<void> {
+  await updateUncheckedChanges(root, (changes) => changes.filter((item) => !covered(item)));
 }

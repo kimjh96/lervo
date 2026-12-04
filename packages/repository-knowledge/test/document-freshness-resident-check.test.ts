@@ -93,6 +93,30 @@ describe("ADR-0716 resident check", () => {
     expect(await suspectPaths(repo.root)).toEqual([]);
   });
 
+  it("keeps one unchecked record per start and clears it once a retry checks the range", async () => {
+    const repo = await repository({
+      "src/runtime.ts": "export const alive = true;\n",
+      "docs/specs/runtime.md": "# Runtime\n\nSee `src/runtime.ts`.\n",
+    });
+    repo.commit("start");
+    await repo.check();
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("change the runtime");
+    const policyPath = resolve(repo.root, ".lervo/knowledge/policy.yaml");
+    const policy = await readFile(policyPath, "utf8");
+    await rm(policyPath);
+    const failed = { status: "unchecked", reasonCode: "relation_web_stale", failedStep: "policy" };
+    expect(await repo.check()).toEqual(failed);
+    expect(await repo.check()).toEqual(failed);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
+      { enforcementPoint: "resident", reasonCode: "relation_web_stale", failedStep: "policy" },
+    ]);
+    await writeFile(policyPath, policy);
+    expect(await repo.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toEqual([]);
+  });
+
   it("keeps the old start when the gap of a rewritten history cannot be recorded", async () => {
     const repo = await repository({ "docs/a.md": "# A\n" });
     repo.commit("start");
@@ -118,5 +142,12 @@ describe("ADR-0716 resident check", () => {
     expect(
       (await readDocumentFreshnessUncheckedChanges(repo.root)).map((item) => item.reasonCode),
     ).toEqual(["relation_web_stale"]);
+    // No later check covers a rewritten history, so its record stays after the next success.
+    await repo.write("docs/c.md", "# C\n");
+    repo.commit("after the reset");
+    expect(await repo.check()).toMatchObject({ status: "checked" });
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
+      { reasonCode: "relation_web_stale", failedStep: "history_rewritten" },
+    ]);
   });
 });

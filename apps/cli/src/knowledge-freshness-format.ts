@@ -20,7 +20,7 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
   if (queue === null) return ["suspicion queue: not observed in the last cycle"];
   const resident = queue.resident;
   const parts = [
-    `resident ${resident.status}${resident.status === "unchecked" ? ` (${resident.reasonCode})` : ""}`,
+    `resident ${resident.status}${resident.status === "unchecked" ? ` (${resident.reasonCode}${resident.failedStep === undefined ? "" : ` at ${resident.failedStep}`})` : ""}`,
     `unchecked changes ${queue.uncheckedCount}`,
     `sets dropped for capacity ${queue.droppedSetCount}`,
   ];

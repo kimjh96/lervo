@@ -28,13 +28,13 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
   it("says what the queue dropped, could not check, and how the resident check went", () => {
     const text = formatDocumentFreshnessStatus(
       status({
-        resident: { status: "unchecked", reasonCode: "relation_web_stale" },
+        resident: { status: "unchecked", reasonCode: "relation_web_stale", failedStep: "policy" },
         droppedSetCount: 88,
         uncheckedCount: 2,
       }),
     );
     expect(text).toContain(
-      "suspicion queue: resident unchecked (relation_web_stale) · unchecked changes 2 · sets dropped for capacity 88",
+      "suspicion queue: resident unchecked (relation_web_stale at policy) · unchecked changes 2 · sets dropped for capacity 88",
     );
   });
 

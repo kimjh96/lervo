@@ -11,6 +11,7 @@ import {
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 import {
+  clearDocumentFreshnessUncheckedChanges,
   recordDocumentFreshnessSuspicionSet,
   recordDocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
@@ -44,7 +45,35 @@ const declarationKinds = new Set(["supersedes", "supersedes_part", "amends"]);
 export type ResidentFreshnessCheck =
   | { status: "initialized" | "unchanged" | "reset" }
   | { status: "checked"; suspicionSetIds: string[] }
-  | { status: "unchecked"; reasonCode: "relation_web_stale" | "store_unavailable" };
+  | {
+      status: "unchecked";
+      reasonCode: "relation_web_stale" | "store_unavailable";
+      /** The step that failed: `git_range`, `relation_web`, `policy`, or `headers`. */
+      failedStep?: ResidentStep;
+    };
+
+type ResidentStep = "git_range" | "relation_web" | "policy" | "headers";
+
+/** A resident step that failed, named so the unchecked record says what to look at. */
+class ResidentStepError extends Error {
+  constructor(
+    readonly step: ResidentStep,
+    cause: unknown,
+  ) {
+    super(`The resident freshness check failed at ${step}.`, { cause });
+  }
+}
+
+async function step<T>(name: ResidentStep, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw new ResidentStepError(name, error);
+  }
+}
+
+/** A gap of rewritten history; no later check covers it, so its record stays. */
+const HISTORY_REWRITTEN = "history_rewritten";
 
 async function git(root: string, args: string[]): Promise<string> {
   const { stdout } = await execute("git", ["--no-optional-locks", "-C", root, ...args], {
@@ -174,6 +203,8 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
         changeDigest,
         reasonCode: "relation_web_stale",
         occurredAt: now.toISOString(),
+        baseRevision: checked,
+        failedStep: HISTORY_REWRITTEN,
       });
     } catch {
       return { status: "unchecked", reasonCode: "store_unavailable" };
@@ -184,18 +215,35 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
   let sets: DocumentFreshnessSuspicionSetV1[];
   try {
     sets = await residentSets({ root, base: checked, head, changeDigest, now });
-  } catch {
+  } catch (error) {
+    const failedStep = error instanceof ResidentStepError ? error.step : undefined;
+    // One record per start: a check that keeps failing from here replaces it, and the check that
+    // finally covers the range clears it.
     await recordDocumentFreshnessUncheckedChange(root, {
       enforcementPoint: "resident",
       changeDigest,
       reasonCode: "relation_web_stale",
       occurredAt: now.toISOString(),
+      baseRevision: checked,
+      ...(failedStep === undefined ? {} : { failedStep }),
     }).catch(() => undefined);
-    return { status: "unchecked", reasonCode: "relation_web_stale" };
+    return {
+      status: "unchecked",
+      reasonCode: "relation_web_stale",
+      ...(failedStep === undefined ? {} : { failedStep }),
+    };
   }
   try {
     for (const set of sets) await recordDocumentFreshnessSuspicionSet(root, now, set);
     await writeCheckedRevision(root, head);
+    // This check covered every range that starts at `checked`, so their records are settled.
+    await clearDocumentFreshnessUncheckedChanges(
+      root,
+      (change) =>
+        change.enforcementPoint === "resident" &&
+        change.baseRevision === checked &&
+        change.failedStep !== HISTORY_REWRITTEN,
+    );
   } catch {
     return { status: "unchecked", reasonCode: "store_unavailable" };
   }
@@ -209,17 +257,22 @@ async function residentSets(input: {
   changeDigest: string;
   now: Date;
 }): Promise<DocumentFreshnessSuspicionSetV1[]> {
-  const { changed, deleted } = await changedPaths(input.root, input.base, input.head);
-  const web = await readCurrentRelationWeb(input.root);
+  const { changed, deleted } = await step("git_range", () =>
+    changedPaths(input.root, input.base, input.head),
+  );
+  const web = await step("relation_web", () => readCurrentRelationWeb(input.root));
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
-    await loadRepositoryKnowledgePolicy(input.root),
+    await step("policy", () => loadRepositoryKnowledgePolicy(input.root)),
+  );
+  const previous = await step("headers", () =>
+    previousExtractions(input.root, web, input.base, changed),
   );
   const { suspicions } = documentFreshnessSuspicionsFor({
     web,
     change: {
       changedPaths: changed,
       deletedPaths: deleted,
-      previousExtractions: await previousExtractions(input.root, web, input.base, changed),
+      previousExtractions: previous,
     },
     kindOf: (path) =>
       documentFreshnessKind({
