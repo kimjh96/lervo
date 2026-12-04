@@ -40,7 +40,13 @@ export function CardDemo(props: {
   const [text, setText] = useState("");
   const stacked = props.layout === "stacked";
   return (
-    <div style={{ width: "100%", maxWidth: "var(--layout-start-max-width)" }}>
+    <div
+      style={{
+        flex: "1 1 var(--layout-start-max-width)",
+        minWidth: 0,
+        maxWidth: "var(--layout-start-max-width)",
+      }}
+    >
       <InputCard
         surface={props.surface}
         layout={props.layout}
@@ -130,7 +136,13 @@ export function AttachmentTrayDemo() {
     },
   ]);
   return (
-    <div style={{ width: "var(--layout-start-max-width)" }}>
+    <div
+      style={{
+        flex: "1 1 var(--layout-start-max-width)",
+        minWidth: 0,
+        maxWidth: "var(--layout-start-max-width)",
+      }}
+    >
       <AttachmentTray
         images={images}
         files={files}

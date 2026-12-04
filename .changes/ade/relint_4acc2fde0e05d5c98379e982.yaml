@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4acc2fde0e05d5c98379e982"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A file chip in a narrow attachment tray takes the row's width and ends its words in an ellipsis instead of running past the window."

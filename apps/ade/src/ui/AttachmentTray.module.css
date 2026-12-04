@@ -19,8 +19,11 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
+/* A file never runs past the tray's row: in a narrow card its chip takes the row's width. */
 .file {
   display: flex;
+  min-width: 0;
+  max-width: calc(100% - var(--space-8));
   margin-inline-end: var(--space-8);
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
