@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_67ce56027fd1b6805af152dc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record the failed stage and its cause on a work call that could not start its agent's session, so the owner's records say why instead of only workspace_start_failed."

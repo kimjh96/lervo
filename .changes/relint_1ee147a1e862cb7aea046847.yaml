@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1ee147a1e862cb7aea046847"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A person's decline of a knowledge publication now holds after its commits are replayed and pruned, because the pull request record keeps each commit's patch id"

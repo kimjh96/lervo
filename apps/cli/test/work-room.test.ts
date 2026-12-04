@@ -19,6 +19,8 @@ import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { readEnvelope } from "../src/room-envelope.js";
 import { callOf } from "../src/work-room-deliveries.js";
 import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
+import { CommandFailure } from "../src/command-error-output.js";
+import { RoomJoinFailures } from "../src/room-join-failures.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -79,6 +81,10 @@ class Host {
   readonly openings = new Map<string, string>();
   /** The type of every event the room wrote, in order. */
   readonly written: string[] = [];
+  /** Every `plan.work.undelivered` payload the room wrote, in order. */
+  readonly undelivered: unknown[] = [];
+  /** Why the core refused to start a session, as the resident core keeps it. */
+  readonly joinFailures = new RoomJoinFailures();
   private next = 1;
   room = this.start();
 
@@ -111,6 +117,8 @@ class Host {
         );
         this.ledger = foldWorkLedger(events, this.ledger);
         this.written.push(...events.map(({ type }) => type));
+        for (const event of events)
+          if (event.type === "plan.work.undelivered") this.undelivered.push(event.payload);
         return move;
       },
       contextOf: async (workspaceId) => ({
@@ -121,6 +129,8 @@ class Host {
       opening: async (workspaceId, agentId) =>
         this.openings.get(`${workspaceId}/${agentId}`) ?? null,
       runs: (sessionId) => this.running.has(sessionId),
+      joinFailure: (workspaceId, agentId, code) =>
+        this.joinFailures.take(workspaceId, agentId, code),
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
       lastMessage: async (sessionId, since) =>
         `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
@@ -344,20 +354,19 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     ]);
   });
 
-  it("sends nothing to an agent whose turn still runs, or whose command does", async () => {
+  // pli_98646d07: while the records hold the wait of a turn whose command still runs, rule 2 does
+  // not judge that end, so a call reaches the session where its agent works now.
+  // work-room-reach.test.ts keeps calls held for an end the records do not hold as a wait.
+  it("sends nothing to an agent whose turn still runs, and calls one whose command runs at once", async () => {
     const host = new Host();
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
     await host.owner("juno");
-    host.assign("yuna", "juno", root);
+    const work = host.assign("yuna", "juno", root);
     expect(await host.end("yuna")).toEqual([]);
     host.background.add(session("juno"));
-    expect(await host.end("juno")).toEqual([]);
-    const own = [...host.ledger.records.values()].find(
-      ({ worker, requester }) => requester.kind === "owner" && worker.agentId === "agt_juno",
-    )!;
-    host.done("juno", own.itemId);
-    expect(of(await host.room.backgroundEnded(context("juno"), session("juno")))).toEqual(["juno"]);
+    const turns = await host.end("juno");
+    expect(turns.map(({ deliveryId }) => callOf(deliveryId)?.itemId)).toEqual([work]);
   });
 
   it("judges the turn by the record it was for, also after the core restarted", async () => {
@@ -880,6 +889,54 @@ describe("calls that do not arrive (ADR-0700)", () => {
     expect(await host.room.reported(report)).toBe(true);
     host.restart();
     expect(await host.room.due()).toEqual([]);
+  });
+
+  it("say which stage of the agent's start failed, and why, when the core refused it", async () => {
+    const { host, work, turn } = await called();
+    const party = host.ledger.records.get(work)!.with as { workspaceId: string; agentId: string };
+    const refused = new CommandFailure("workspace_start_failed", "The workstream stage failed.", {
+      stage: "workstream",
+      cause: "knowledge_reconciliation_conflict",
+      rolledBack: true,
+    });
+    host.joinFailures.note(party.workspaceId, party.agentId, refused);
+    const report = {
+      deliveryId: turn.deliveryId,
+      outcome: "returned",
+      sessionId: null,
+      code: "workspace_start_failed",
+    } as const;
+    await host.room.reported(report);
+    // A second report finds nothing kept, so it claims no stage.
+    await host.room.reported(report);
+    expect(host.undelivered).toMatchObject([
+      {
+        code: "workspace_start_failed",
+        stage: "workstream",
+        cause: "knowledge_reconciliation_conflict",
+      },
+      { code: "workspace_start_failed" },
+    ]);
+    expect(host.undelivered[1]).not.toHaveProperty("stage");
+  });
+
+  it("claim no stage of a refusal for a delivery that failed for another reason", async () => {
+    const { host, work, turn } = await called();
+    const party = host.ledger.records.get(work)!.with as { workspaceId: string; agentId: string };
+    const refused = new CommandFailure("workspace_start_failed", "The workstream stage failed.", {
+      stage: "workstream",
+      cause: "knowledge_reconciliation_conflict",
+    });
+    host.joinFailures.note(party.workspaceId, party.agentId, refused);
+    // The join succeeded on a later try, and the provider then failed to start.
+    await host.room.reported({
+      deliveryId: turn.deliveryId,
+      outcome: "returned",
+      sessionId: null,
+      code: "session_failed",
+    });
+    expect(host.undelivered).toEqual([expect.objectContaining({ code: "session_failed" })]);
+    expect(host.undelivered[0]).not.toHaveProperty("stage");
   });
 
   it("are offered once more when returned, and never when that is not certain", async () => {

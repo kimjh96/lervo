@@ -110,6 +110,12 @@ export function formatIntake(
     return `The owner rule waits in the private capture queue; the knowledge resident retries it until it is stored.\ncapture: ${result.captureId}\n${reasons}\n`;
   if (result.status === "held")
     return `Held, not in force: the owner's words do not confirm this rule, so it was not stored.\ncapture: ${result.captureId}\n${reasons}\nTell the owner it is held. Quote the owner's sentences that state it, word for word, in ownerWords; or clear it with lervo knowledge instruction capture --dismiss ${result.captureId}.\n`;
+  // ADR-0710: a held-capture review closed this text before; it is not held again.
+  const closedBy = result.reasonIds.find(
+    (reason) => reason.startsWith("covered_by:") || reason === "feature_decision_not_rule",
+  );
+  if (result.status === "not_stored" && closedBy !== undefined && result.captureId !== null)
+    return `Not stored: a review closed this rule before (${closedBy}), so it is not held again.\ncapture: ${result.captureId}\n${reasons}\nIf that close was wrong, bring it back with lervo knowledge instruction capture --reopen ${result.captureId}.\n`;
   const quote = result.reasonIds.some((reason) => reason.startsWith("owner_words_"))
     ? "An agent records an owner rule only with the owner's own sentences: quote them word for word in ownerWords, from a message the owner wrote in this project in the last seven days.\n"
     : "";

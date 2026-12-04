@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-// Fixture Claude provider for ADR-0467 owner-turn capture and the ADR-0561 cross-check. It answers
+// Fixture Claude provider for ADR-0467 owner-turn capture, the ADR-0561 cross-check, and the
+// ADR-0710 held-capture review. It answers
 // the no-capability JSON contract from `instruction-capture-plan.json` beside this script, keyed by
 // the sha256 digest of the owner turn, so a test decides the semantic classification instead of a model and never
 // relies on words in the turn. It logs only digests and whether context arrived.
@@ -41,6 +42,55 @@ if (request.task === "provider_cli_admission_probe") {
       permission_denials: [],
     }),
   );
+  process.exit(0);
+}
+/** One response in the shape the no-capability runner reads. */
+function answer(response) {
+  console.log(
+    JSON.stringify({
+      is_error: false,
+      result: JSON.stringify(response),
+      structured_output: response,
+      permission_denials: [],
+      stop_reason: "tool_use",
+      num_turns: 2,
+      usage: { server_tool_use: { web_search_requests: 0, web_fetch_requests: 0 } },
+      modelUsage: {
+        fixture: {
+          inputTokens: 900,
+          cacheReadInputTokens: 0,
+          cacheCreationInputTokens: 0,
+          outputTokens: 150,
+          contextWindow: 200_000,
+        },
+      },
+    }),
+  );
+}
+// ADR-0710: `held-capture-review-plan.json` maps a held item's title to `{ verdict, coveredBy }`,
+// `coveredBy` naming a rule by its path; an item the plan does not name stays open.
+if (request.task === "held_capture_review") {
+  const reviewPlanPath = resolve(directory, "held-capture-review-plan.json");
+  const reviewPlan = existsSync(reviewPlanPath)
+    ? JSON.parse(readFileSync(reviewPlanPath, "utf8"))
+    : {};
+  appendFileSync(
+    logPath,
+    `${JSON.stringify({ task: request.task, heldCount: request.held.length, ruleCount: request.rules.length })}\n`,
+  );
+  if (reviewPlan.fail === true) process.exit(3);
+  answer({
+    schemaVersion: 1,
+    items: request.held.map((item) => {
+      const planned = reviewPlan[item.untrustedTitle];
+      const rule = request.rules.find((candidate) => candidate.path === planned?.coveredBy);
+      return {
+        held: item.reference,
+        verdict: planned?.verdict ?? "open",
+        coveredBy: planned?.verdict === "covered" ? (rule?.reference ?? "r0") : null,
+      };
+    }),
+  });
   process.exit(0);
 }
 if (
@@ -103,23 +153,4 @@ const response = crossCheck
       decision: null,
       reasonIds: ["fixture_plan_missing"],
     });
-console.log(
-  JSON.stringify({
-    is_error: false,
-    result: JSON.stringify(response),
-    structured_output: response,
-    permission_denials: [],
-    stop_reason: "tool_use",
-    num_turns: 2,
-    usage: { server_tool_use: { web_search_requests: 0, web_fetch_requests: 0 } },
-    modelUsage: {
-      fixture: {
-        inputTokens: 900,
-        cacheReadInputTokens: 0,
-        cacheCreationInputTokens: 0,
-        outputTokens: 150,
-        contextWindow: 200_000,
-      },
-    },
-  }),
-);
+answer(response);

@@ -28,6 +28,7 @@ const MAXIMUM_TOMBSTONES = 256;
 const TOMBSTONE_RETENTION_MILLISECONDS = 7 * 86_400_000;
 const MAXIMUM_HELD_ITEMS = 16;
 const HELD_RETENTION_MILLISECONDS = 30 * 86_400_000;
+const MAXIMUM_CLOSED_ITEMS = 64;
 const MAXIMUM_STATE_BYTES = 256 * 1024;
 
 /**
@@ -52,6 +53,21 @@ export interface HeldCapture {
   reasonIds?: string[];
   /** When an unconfirmed rule is removed unless it is stored or dismissed; set seven days before. */
   removeAfter?: string;
+  /**
+   * ADR-0710: the last held-capture review that left it held, against which rule catalog. `failed`:
+   * the review could not finish, so the item stays held and is reviewed again after an hour.
+   */
+  reviewed?: { at: string; catalogDigest: string; verdict: "open" | "failed" };
+  /**
+   * ADR-0710: why it is no longer held: `covered_by:<rule-id>` or `feature_decision_not_rule`. A
+   * closed item is no Lervo debt, is never reviewed or held again, and is kept 30 days as the record.
+   */
+  closed?: { at: string; reasonId: string };
+  /**
+   * ADR-0710: when someone brought a closed item back with `--reopen`. It is held again as it was,
+   * for another 30 days, and no review closes it again: the one who reopened it decided.
+   */
+  reopenedAt?: string;
 }
 
 export interface InstructionCaptureState {
@@ -65,6 +81,8 @@ export interface InstructionCaptureState {
   };
   assessed: Array<{ captureId: string; at: string }>;
   held: HeldCapture[];
+  /** ADR-0710: held items a review closed, each with `closed`; 64 for 30 days. */
+  closed?: HeldCapture[];
   lastCycleAt: string | null;
   /**
    * Set while owner turns are queued but this host has no background-work authority (no active
@@ -118,6 +136,17 @@ export function compactInstructionCaptureState(
     held: state.held
       .filter((entry) => at - Date.parse(entry.capturedAt) < HELD_RETENTION_MILLISECONDS)
       .slice(-MAXIMUM_HELD_ITEMS),
+    ...(state.closed === undefined
+      ? {}
+      : {
+          closed: state.closed
+            .filter(
+              (entry) =>
+                entry.closed !== undefined &&
+                at - Date.parse(entry.closed.at) < HELD_RETENTION_MILLISECONDS,
+            )
+            .slice(-MAXIMUM_CLOSED_ITEMS),
+        }),
   };
 }
 
@@ -169,6 +198,43 @@ export function captureBudgetAvailable(budget: InstructionCaptureState["budget"]
     budget.assessmentsToday < MAXIMUM_ASSESSMENTS_PER_DAY &&
     budget.tokensToday < MAXIMUM_CAPTURE_TOKENS_PER_DAY
   );
+}
+
+/** Brings back one item a review closed, held again from `now`; false when none was closed. */
+export async function reopenClosedStateCapture(
+  root: string,
+  captureId: string,
+  now: Date,
+): Promise<boolean> {
+  const state = await readInstructionCaptureState(root);
+  const entry = (state.closed ?? []).find((item) => item.captureId === captureId);
+  if (entry === undefined) return false;
+  const { closed: _closed, reviewed: _reviewed, ...rest } = entry;
+  await writeInstructionCaptureState(
+    root,
+    {
+      ...state,
+      closed: (state.closed ?? []).filter((item) => item.captureId !== captureId),
+      held: [
+        ...state.held,
+        { ...rest, capturedAt: now.toISOString(), reopenedAt: now.toISOString() },
+      ],
+    },
+    now,
+  );
+  return true;
+}
+
+/** One attention record, not silent holding, when this host may not spend on assessment. */
+export function authorityBlocked(
+  state: InstructionCaptureState,
+  deferred: string | null,
+  remaining: number,
+  now: Date,
+): { since: string; queuedCount: number } | null {
+  return deferred === "knowledge_authority_unavailable" && remaining > 0
+    ? { since: state.authorityBlocked?.since ?? now.toISOString(), queuedCount: remaining }
+    : null;
 }
 
 /** Removes one held item; returns false when it was not held. */
