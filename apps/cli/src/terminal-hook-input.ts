@@ -53,6 +53,7 @@ export function parseTerminalHookIngress(
     tool_name?: unknown;
     tool_input?: unknown;
     tool_use_id?: unknown;
+    permission_mode?: unknown;
     cwd?: unknown;
   };
   if (
@@ -112,6 +113,10 @@ export function parseTerminalHookIngress(
       parsed.transcript_path.length <= 4096 &&
       !parsed.transcript_path.includes("\0")
         ? { transcriptPath: parsed.transcript_path }
+        : {}),
+      ...(typeof parsed.permission_mode === "string" &&
+      /^[A-Za-z]{1,32}$/u.test(parsed.permission_mode)
+        ? { permissionMode: parsed.permission_mode }
         : {}),
     };
   }

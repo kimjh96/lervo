@@ -32,6 +32,8 @@ export interface ParsedPreToolUseInput {
   workingDirectory: string | null;
   /** The provider transcript, where the delivered context is later observed (ADR-0687). */
   transcriptPath?: string;
+  /** The session's permission mode, as the provider names it, when the hook input carries one. */
+  permissionMode?: string;
 }
 
 /**

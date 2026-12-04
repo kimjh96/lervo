@@ -1,19 +1,21 @@
 // The knowledge pre-tool hook's part in capping heavy checks (ADR-0717): it decides the rewrite
 // before any deadline, from the call alone, and every answer that lets the call run carries it.
-import { accessSync, constants } from "node:fs";
-import { homedir } from "node:os";
-
 import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 
-import { findLervoCli, type HeavyCheckRewrite, heavyCheckRewrite } from "./heavy-check-rewrite.js";
+import {
+  type CheckSlotRuntime,
+  type HeavyCheckRewrite,
+  heavyCheckRewrite,
+} from "./heavy-check-rewrite.js";
 
-function executable(path: string): boolean {
-  try {
-    accessSync(path, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
+/**
+ * The hook runtime that answers this call, which takes the slot in the replaced command: the same
+ * build as the hook, so it always knows `check-slots`. Null outside the runtime.
+ */
+function hookRuntime(environment: NodeJS.ProcessEnv): CheckSlotRuntime | null {
+  const entry =
+    environment.LERVO_TERMINAL_HOOK_RUNTIME ?? process.env.LERVO_TERMINAL_HOOK_RUNTIME ?? "";
+  return entry.startsWith("/") ? { node: process.execPath, entry } : null;
 }
 
 /**
@@ -22,21 +24,17 @@ function executable(path: string): boolean {
  */
 export function heavyCheckHookRewrite(
   reading: KnowledgeDeliveryReading,
-  toolName: string,
-  toolInput: unknown,
+  input: { toolName: string; toolInput: unknown; permissionMode?: string },
   environment: NodeJS.ProcessEnv,
 ): HeavyCheckRewrite {
   try {
-    const call = reading.shellRewrite?.shellCall(toolName, toolInput) ?? null;
-    if (call === null) return { kind: "none" };
+    const rewrite = reading.shellRewrite;
+    const call = rewrite?.shellCall(input.toolName, input.toolInput) ?? null;
+    if (rewrite === undefined || call === null) return { kind: "none" };
     return heavyCheckRewrite({
       ...call,
-      locateCli: () =>
-        findLervoCli({
-          pathEnvironment: environment.PATH ?? process.env.PATH,
-          homeDirectory: environment.HOME ?? homedir(),
-          isExecutable: executable,
-        }),
+      permissionRefusal: rewrite.permissionRefusal(input.permissionMode ?? null),
+      locateRuntime: () => hookRuntime(environment),
     });
   } catch {
     return { kind: "none" };

@@ -45,14 +45,18 @@ function sleeper(signal?: AbortSignal) {
     });
 }
 
-/** Starts this CLI detached as the holder of `ticket`, or null when it could not start. */
-function startHolder(ticket: string, shellPid: number): number | null {
+/**
+ * Starts this program detached as the holder of `ticket`, or null when it could not start.
+ * `prefix` is how this program names its check-slot commands: `host check-slots` for the CLI,
+ * `check-slots` for the hook runtime.
+ */
+function startHolder(prefix: readonly string[], ticket: string, shellPid: number): number | null {
   const entry = process.argv[1];
   if (entry === undefined) return null;
   try {
     const child = spawn(
       process.execPath,
-      [entry, "host", "check-slots", "hold", "--ticket", ticket, "--shell-pid", String(shellPid)],
+      [entry, ...prefix, "hold", "--ticket", ticket, "--shell-pid", String(shellPid)],
       { detached: true, stdio: "ignore" },
     );
     child.on("error", () => undefined);
@@ -67,7 +71,11 @@ function startHolder(ticket: string, shellPid: number): number | null {
  * Waits for a slot for the shell. When the slots cannot be used at all, the command runs, and the
  * line it prints says it has no slot; only a wait that gives up stops it.
  */
-async function runAcquire(args: readonly string[], io: CliIo): Promise<number> {
+async function runAcquire(
+  args: readonly string[],
+  io: CliIo,
+  prefix: readonly string[],
+): Promise<number> {
   const shellPid = integer(value(args, "--shell-pid"), 1, 2 ** 31 - 1);
   const maxWaitSeconds = integer(value(args, "--max-wait-seconds"), 0, MAXIMUM_WAIT_SECONDS);
   const controller = new AbortController();
@@ -87,7 +95,7 @@ async function runAcquire(args: readonly string[], io: CliIo): Promise<number> {
         now: Date.now,
         sleep: sleeper(controller.signal),
         random: Math.random,
-        startHolder,
+        startHolder: (ticket, holderShell) => startHolder(prefix, ticket, holderShell),
         report: io.stderr,
         interrupted: controller.signal,
       },
@@ -154,13 +162,20 @@ function runCap(args: readonly string[], io: CliIo): number {
   }
 }
 
-/** Runs `lervo host check-slots <subcommand>`. */
-export async function runCheckSlotCommand(args: string[], io: CliIo): Promise<number> {
+/**
+ * Runs a check-slot subcommand: `lervo host check-slots <subcommand>`, or, from a replaced command,
+ * the hook runtime's `check-slots <subcommand>`, whose `prefix` is `["check-slots"]`.
+ */
+export async function runCheckSlotCommand(
+  args: string[],
+  io: CliIo,
+  prefix: readonly string[] = ["host", "check-slots"],
+): Promise<number> {
   const json = args.includes("--json");
   try {
     switch (args[0]) {
       case "acquire":
-        return await runAcquire(args.slice(1), io);
+        return await runAcquire(args.slice(1), io, prefix);
       case "hold":
         return await runHold(args.slice(1));
       case "status":

@@ -111,7 +111,7 @@ async function knowledgeHookAnswer(
   if (reading === null) return only("{}\n");
   const workingDirectory = input.workingDirectory ?? cwd;
   // ADR-0717: decided from the call alone, so an answer whose knowledge work ran out still has it.
-  const rewrite = heavyCheckHookRewrite(reading, input.toolName, input.toolInput, environment);
+  const rewrite = heavyCheckHookRewrite(reading, input, environment);
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
   let calls: TerminalKnowledgeCall[] = [];
   let classified = true;

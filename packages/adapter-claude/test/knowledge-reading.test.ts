@@ -116,6 +116,18 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
     expect(rewrite.shellCall("Bash", {})).toBeNull();
   });
 
+  it("runs a replaced command only in the modes Claude Code was seen running it", () => {
+    expect(rewrite.permissionRefusal("bypassPermissions")).toBeNull();
+    expect(rewrite.permissionRefusal("auto")).toBeNull();
+    for (const mode of ["default", "acceptEdits", "plan", "dontAsk"])
+      expect(rewrite.permissionRefusal(mode)).toBe(
+        `Claude Code refuses the replaced command in permission mode ${mode}`,
+      );
+    expect(rewrite.permissionRefusal(null)).toBe(
+      "Claude Code refuses the replaced command in permission mode unknown",
+    );
+  });
+
   it("answers with the whole replaced input and its context, and no permission decision", () => {
     const answer = JSON.parse(
       rewrite.rewriteAnswer(

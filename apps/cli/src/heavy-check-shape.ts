@@ -88,6 +88,78 @@ function packageManagerShape(manager: string, words: readonly string[]): HeavyCh
   return scriptShape(subcommand, rest);
 }
 
+/** Commands that run the command after their own options, and their options that take a value. */
+const PREFIX_VALUE_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  env: new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]),
+  timeout: new Set(["-s", "--signal", "-k", "--kill-after"]),
+  nice: new Set(["-n", "--adjustment"]),
+  nohup: new Set(),
+  time: new Set(["-f", "--format", "-o", "--output"]),
+  command: new Set(),
+  exec: new Set(["-a"]),
+};
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
+
+/**
+ * The words of the command a statement runs, past `env`, `timeout`, `nice`, `nohup`, `time`,
+ * `command`, and `exec`, their options, `env`'s assignments, and `timeout`'s duration, as in
+ * `timeout 600 env CI=1 pnpm test`.
+ */
+function withoutPrefixes(statement: readonly string[]): readonly string[] {
+  let words = statement;
+  for (;;) {
+    const name = words[0] === undefined ? "" : basename(words[0]);
+    const options = PREFIX_VALUE_OPTIONS[name];
+    if (options === undefined) return words;
+    let at = firstOperand(words, 1, options);
+    if (name === "env") while (at < words.length && ASSIGNMENT.test(words[at]!)) at += 1;
+    if (name === "timeout") at += 1;
+    words = words.slice(at);
+  }
+}
+
+/**
+ * Short commands that may share a command with a heavy check without outliving it, such as
+ * `cd apps/cli && pnpm test 2>&1 | tail -20`. Any other command, such as `pnpm start` or a
+ * built program, may serve for as long as it likes, so a command that runs one is not a check.
+ */
+const SHORT_COMMANDS = new Set([
+  "cd",
+  "pwd",
+  "echo",
+  "printf",
+  "true",
+  "false",
+  "test",
+  "[",
+  "export",
+  "set",
+  "date",
+  "sleep",
+  "ls",
+  "cat",
+  "head",
+  "tail",
+  "grep",
+  "rg",
+  "wc",
+  "sort",
+  "uniq",
+  "tee",
+  "sed",
+  "awk",
+  "tr",
+  "cut",
+  "jq",
+  "git",
+  "mkdir",
+  "rm",
+  "cp",
+  "mv",
+  "touch",
+  "exit",
+]);
+
 /** The heavy-check shape of one statement's command words, or null. */
 function statementShape(words: readonly string[]): HeavyCheckShape | null {
   const command = words[0];
@@ -110,11 +182,26 @@ function statementShape(words: readonly string[]): HeavyCheckShape | null {
   return toolShape(name, words.slice(1));
 }
 
-/** The first heavy-check shape among a shell command's statements, or null when none is heavy. */
-export function heavyCheckShape(command: string): HeavyCheckShape | null {
+export interface HeavyCheckCommand {
+  /** The first heavy statement's shape. */
+  readonly shape: HeavyCheckShape;
+  /**
+   * Whether every other statement is a short command, so the whole command ends when its checks
+   * do. A command that also runs anything else would keep a slot for as long as that runs.
+   */
+  readonly checkOnly: boolean;
+}
+
+/** What a shell command runs as heavy checks, or null when none of its statements is heavy. */
+export function heavyCheckCommand(command: string): HeavyCheckCommand | null {
+  let shape: HeavyCheckShape | null = null;
+  let checkOnly = true;
   for (const statement of shellStatements(command)) {
-    const shape = statementShape(shellCommandWords(statement.words));
-    if (shape !== null) return shape;
+    const words = withoutPrefixes(shellCommandWords(statement.words));
+    if (words.length === 0) continue;
+    const found = statementShape(words);
+    shape ??= found;
+    if (found === null && !SHORT_COMMANDS.has(basename(words[0]!))) checkOnly = false;
   }
-  return null;
+  return shape === null ? null : { shape, checkOnly };
 }

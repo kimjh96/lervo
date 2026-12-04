@@ -1,60 +1,79 @@
-// ADR-0717: the replaced command for a heavy check, its wait, and where the CLI is found.
+// ADR-0717: the replaced command for a heavy check, its wait, and the heavy checks it leaves
+// unslotted with a line saying so.
 import { describe, expect, it } from "vitest";
 
-import {
-  checkSlotWaitSeconds,
-  findLervoCli,
-  heavyCheckRewrite,
-} from "../src/heavy-check-rewrite.js";
+import { checkSlotWaitSeconds, heavyCheckRewrite } from "../src/heavy-check-rewrite.js";
 
-const cli = "/Users/me/.local/bin/lervo";
+const runtime = {
+  node: "/usr/local/bin/node",
+  entry: "/Users/me/.lervo/terminal-hooks/abc/runtime-v2.mjs",
+};
+const rewrite = (
+  command: string,
+  overrides: Partial<Parameters<typeof heavyCheckRewrite>[0]> = {},
+) =>
+  heavyCheckRewrite({
+    command,
+    timeoutMs: 120_000,
+    permissionRefusal: null,
+    locateRuntime: () => runtime,
+    ...overrides,
+  });
 
 describe("the heavy check rewrite (ADR-0717)", () => {
-  it("takes a slot first and runs the original command unchanged after it", () => {
+  it("takes a slot through the hook runtime first and runs the original command unchanged after it", () => {
     const original = "cd apps/cli && pnpm test 2>&1 | tail -5";
-    const rewrite = heavyCheckRewrite({
-      command: original,
-      timeoutMs: 120_000,
-      locateCli: () => cli,
-    });
-    expect(rewrite).toMatchObject({ kind: "rewrite" });
-    if (rewrite.kind !== "rewrite") return;
-    expect(rewrite.command).toBe(
-      `'${cli}' host check-slots acquire --shell-pid $$ --max-wait-seconds 60 && {\n${original}\n}`,
+    const result = rewrite(original);
+    expect(result).toMatchObject({ kind: "rewrite" });
+    if (result.kind !== "rewrite") return;
+    expect(result.command).toBe(
+      `'${runtime.node}' '${runtime.entry}' check-slots acquire --shell-pid $$ --max-wait-seconds 60 && {\n${original}\n}`,
     );
-    expect(rewrite.context).toContain("waits up to 60s");
-    expect(rewrite.context).toContain("exits 75 and runs nothing");
+    expect(result.context).toContain("waits up to 60s");
+    expect(result.context).toContain("exits 75 and runs nothing");
   });
 
-  it("quotes a CLI path the shell would split", () => {
-    const rewrite = heavyCheckRewrite({
-      command: "tsc -p .",
+  it("quotes a runtime path the shell would split", () => {
+    const result = rewrite("tsc -p .", {
       timeoutMs: null,
-      locateCli: () => "/opt/it's here/lervo",
+      locateRuntime: () => ({ node: "/opt/it's here/node", entry: "/e.mjs" }),
     });
-    expect(rewrite.kind === "rewrite" && rewrite.command).toMatch(
-      /^'\/opt\/it'\\''s here\/lervo' /u,
-    );
+    expect(result.kind === "rewrite" && result.command).toMatch(/^'\/opt\/it'\\''s here\/node' /u);
   });
 
-  it("leaves light commands, taken slots, and line continuations alone without looking for the CLI", () => {
-    const locateCli = () => {
-      throw new Error("looked for the CLI");
+  it("leaves light commands, taken slots, and line continuations alone without looking for the runtime", () => {
+    const locateRuntime = () => {
+      throw new Error("looked for the runtime");
     };
     for (const command of [
       "git status",
       "lervo host check-slots acquire --shell-pid $$ --max-wait-seconds 5 && pnpm test",
       "pnpm test \\",
     ])
-      expect(heavyCheckRewrite({ command, timeoutMs: 1000, locateCli })).toEqual({ kind: "none" });
+      expect(rewrite(command, { locateRuntime })).toEqual({ kind: "none" });
   });
 
-  it("says a heavy check runs without a slot when no CLI is found", () => {
+  it("never lets a server started after a build hold a slot (Bora, pli_27b2ce6a)", () => {
+    for (const command of ["pnpm build && pnpm start", "cargo build && ./target/debug/app"])
+      expect(rewrite(command, { timeoutMs: null })).toEqual({
+        kind: "unslotted",
+        context: expect.stringContaining("also runs something that is not a check"),
+      });
+  });
+
+  it("says a heavy check runs without a slot in a mode the provider refuses, or without the runtime", () => {
     expect(
-      heavyCheckRewrite({ command: "pnpm build", timeoutMs: 1000, locateCli: () => null }),
-    ).toMatchObject({
+      rewrite("pnpm build", {
+        permissionRefusal: "Claude Code refuses the replaced command in permission mode default",
+      }),
+    ).toEqual({
       kind: "unslotted",
-      context: expect.stringContaining("without a host check slot"),
+      context:
+        "Lervo did not cap this heavy check: Claude Code refuses the replaced command in permission mode default, so it runs without a host check slot (ADR-0717).",
+    });
+    expect(rewrite("pnpm build", { locateRuntime: () => null })).toMatchObject({
+      kind: "unslotted",
+      context: expect.stringContaining("runtime that holds slots"),
     });
   });
 
@@ -63,23 +82,5 @@ describe("the heavy check rewrite (ADR-0717)", () => {
     expect(checkSlotWaitSeconds(600_000)).toBe(300);
     expect(checkSlotWaitSeconds(3000)).toBe(5);
     expect(checkSlotWaitSeconds(null)).toBe(1800);
-  });
-
-  it("finds the CLI on PATH first, then in ~/.local/bin, skipping relative entries", () => {
-    const present = new Set(["/usr/local/bin/lervo", "/home/me/.local/bin/lervo"]);
-    const isExecutable = (path: string) => present.has(path);
-    expect(
-      findLervoCli({
-        pathEnvironment: "bin:/usr/bin:/usr/local/bin",
-        homeDirectory: "/home/me",
-        isExecutable,
-      }),
-    ).toBe("/usr/local/bin/lervo");
-    expect(
-      findLervoCli({ pathEnvironment: undefined, homeDirectory: "/home/me", isExecutable }),
-    ).toBe("/home/me/.local/bin/lervo");
-    expect(
-      findLervoCli({ pathEnvironment: "/usr/bin", homeDirectory: "/nobody", isExecutable }),
-    ).toBeNull();
   });
 });

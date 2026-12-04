@@ -11,22 +11,23 @@ On 2026-12-04 about 37 agent sessions ran builds, type checks, lint, and tests a
 Three facts set where a limit can sit:
 
 - **The pre-tool hook returns before the command runs.** It cannot hold anything for the command's duration.
-- **Claude Code lets the hook replace the command.** A `PreToolUse` answer may carry `hookSpecificOutput.updatedInput`, and Claude Code then runs and permission-checks the replaced input. On 2026-12-04 a hook that answered `updatedInput` with no `permissionDecision` had its replaced `Bash` command run, both under `--permission-mode bypassPermissions` and in the default mode with `--allowedTools "Bash(echo:*)"`. Inside the replaced command, `$$` was the shell's own process.
+- **Claude Code lets the hook replace the command, but not in every permission mode.** A `PreToolUse` answer may carry `hookSpecificOutput.updatedInput`, and Claude Code then permission-checks and runs the replaced input; `$$` inside it is the shell's own process. With Claude Code 2.1.330 on 2026-12-04, the replaced shape `<acquire> && {\n<original>\n}` ran under `bypassPermissions` and `auto`. In `default` and `acceptEdits` it was refused as "A group in braces or double parentheses in this command can't be checked before it runs", even with both parts allowed by `--allowedTools` (Bora, review of PR #1136). An earlier run whose replaced command started with `echo` ran in `default` mode, so acceptance there depends on the command, and Lervo does not rely on it. The hook input names the mode as `permission_mode`.
 - **Codex takes `updatedInput` only with `permissionDecision: "allow"`.** That would skip Codex's own approval policy. Codex also runs a repository's hooks only in a path its owner trusted, and Lervo never asks for that trust.
 
 ## Decision
 
 ### Where the gate sits
 
-- **The knowledge pre-tool hook rewrites a heavy shell command.** This is the `PreToolUse` handler Lervo installs for every integrated repository, in terminal and hosted sessions. It prefixes the command with `lervo host check-slots acquire --shell-pid $$ --max-wait-seconds <n>` and groups the original after `&&`. The acquire step takes a host slot, hands it to a detached holder that watches the shell, and exits. The shell then runs the original command unchanged, with its working directory, functions, and exit status. When the shell exits, for any reason, the holder releases the slot within about a second.
+- **The knowledge pre-tool hook rewrites a heavy shell command.** This is the `PreToolUse` handler Lervo installs for every integrated repository, in terminal and hosted sessions. It prefixes the command with `'<node>' '<hook runtime>' check-slots acquire --shell-pid $$ --max-wait-seconds <n>` and groups the original after `&&`. The program is the hook runtime that answered the call, so it is always the same build as the hook and knows `check-slots`; a `lervo` found on `PATH` could be another install that does not, and its usage error would stop the check. The acquire step takes a host slot, hands it to a detached holder that watches the shell, and exits. The shell then runs the original command unchanged, with its working directory, functions, and exit status. When the shell exits, for any reason, the holder releases the slot within about a second.
 - **The hook decides the rewrite before any deadline.** Classifying the command is a pure parse. Every answer the hook gives for the call carries the rewrite, including an answer whose knowledge work ran out of time. A deny answer needs no rewrite.
-- **The answer carries no permission decision.** Claude Code checks the replaced command against the owner's permission rules. In a mode that asks, the owner is asked about the replaced command.
+- **Only where Claude Code runs the replaced shape.** The hook rewrites only when the session's permission mode is `bypassPermissions` or `auto`. Hosted sessions run in `bypassPermissions`, and repository work in `bypassPermissions` or `auto`. In any other or unknown mode, the command runs as it is, and the hook's context says it has no slot.
+- **The answer carries no permission decision.** Claude Code checks the replaced command against the owner's permission rules.
 - **The answer tells the agent why the command changed.** It adds one line of context naming the host slot.
 - **Repository scripts do not take a slot themselves.** The hook already covers every repository with Lervo integration. The acquire command is public, so a repository or a person can opt in by prefixing a command the same way.
 
 ### What counts as heavy
 
-The hook judges each statement of the command by its words. It never guesses from timing or names it does not list. A statement is heavy when it is one of these:
+The hook judges each statement of the command by its words, past the prefix commands `env`, `timeout`, `nice`, `nohup`, `time`, `command`, and `exec`, their options, `env`'s assignments, and `timeout`'s duration, so `timeout 600 env CI=1 pnpm test` is read as `pnpm test`. It never guesses from timing or names it does not list. A statement is heavy when it is one of these:
 
 - **A package manager's script:** `pnpm`, `npm`, `yarn`, or `bun` running a script whose name, before its first `:` or after its last, is `build`, `check`, `lint`, `test`, or `typecheck`. This covers `pnpm test`, `pnpm run build`, `pnpm -r --filter <x> typecheck`, `npm test`, `npm run lint:fix`, `pnpm quality:check`, `yarn test`, and `bun run check`.
 - **A heavy tool, run directly or through a package manager:** `tsc`, `vitest`, `jest`, or `eslint`, run by name or path, or through `pnpm exec`, `pnpm dlx`, `pnpm <tool>`, `npx`, `yarn <tool>`, `bunx`, or `bun test`.
@@ -38,7 +39,7 @@ These stay unwrapped:
 - A version or help request: `--version`, `-v`, `--help`, or `-h`.
 - A command that already contains `check-slots acquire`.
 
-The whole command holds the slot while it runs, because the shell runs it as one unit.
+The whole command holds the slot while it runs, because the shell runs it as one unit. So the hook replaces only a command whose other statements are short commands that end with it: `cd`, `pwd`, `echo`, `printf`, `true`, `false`, `test`, `[`, `export`, `set`, `date`, `sleep`, `ls`, `cat`, `head`, `tail`, `grep`, `rg`, `wc`, `sort`, `uniq`, `tee`, `sed`, `awk`, `tr`, `cut`, `jq`, `git`, `mkdir`, `rm`, `cp`, `mv`, `touch`, and `exit`. A command that also runs anything else, such as `pnpm build && pnpm start` or `cargo build && ./target/debug/app`, could keep the slot for as long as a server lives, so it runs without a slot, and the hook's context says so.
 
 ### The slot
 
@@ -61,8 +62,9 @@ The whole command holds the slot while it runs, because the shell runs it as one
 
 - **Codex sessions.** Codex replaces a command only with `allow`, which would skip its approval policy, and runs Lervo's hook only in a trusted path. Codex's heavy checks run without a slot.
 - **A hook that never answered.** If Claude Code's own hook timeout passes, or the session has no Lervo hooks, the command runs without a slot. Nothing claims that it was gated.
-- **A session without the `lervo` CLI.** The hook finds `lervo` on its `PATH`, then in `~/.local/bin`, where the host upgrade links it. A served hook runs in the context server, whose `PATH` may differ from the session's. When neither has it, the command runs without a slot, and the hook's context says so.
-- **Heavy work a command starts indirectly.** A `git push` whose pre-push hook runs checks, a script whose name is not listed, `bash -c "…"`, and a job the command sends to the background with `&` are not seen or outlive the slot.
+- **Claude Code sessions in `default`, `acceptEdits`, or `plan` mode.** Claude Code refuses the replaced shape there, so their heavy checks run without a slot, and the hook's context says so.
+- **A heavy check combined with other work.** A command that also runs anything outside the short commands above runs without a slot, and the hook's context says so.
+- **Heavy work a command starts indirectly.** A `git push` whose pre-push hook runs checks, this repository's `node scripts/quality/pre-push-check.mjs`, a script whose name is not listed, `bash -c "…"`, and a job the command sends to the background with `&` are not seen or outlive the slot.
 - **Processes outside agent sessions.** CI runners and a person's own terminal take no slot unless they prefix the command.
 
 ## Rejected alternatives
@@ -82,6 +84,7 @@ The whole command holds the slot while it runs, because the shell runs it as one
 
 - `apps/cli/test/check-slot-admission.test.ts`: the cap, the oldest-first order, and removal of dead and silent holders, with fake holders.
 - `apps/cli/test/check-slot-store.test.ts`: two stores on one database never admit past the cap, a waiting ticket learns its place, a gave-up wait leaves no row, and wait records keep only counts and durations.
-- `apps/cli/test/heavy-check-shape.test.ts`: every listed shape is heavy, and the exclusions are not.
-- `apps/cli/test/heavy-check-rewrite.test.ts` and `packages/adapter-claude/test/knowledge-reading.test.ts`: the replaced command, the wait budget from the tool's timeout, and Claude Code's answer shape.
+- `apps/cli/test/heavy-check-shape.test.ts`: every listed shape is heavy, also past prefix commands; the exclusions are not; a command that also runs a server is not check-only.
+- `apps/cli/test/heavy-check-rewrite.test.ts` and `packages/adapter-claude/test/knowledge-reading.test.ts`: the replaced command through the hook runtime, the wait budget from the tool's timeout, a build followed by a server left unslotted, the permission modes, and Claude Code's answer shape.
+- `apps/cli/test/heavy-check-hook.test.ts`: the hook reads `permission_mode`, rewrites in `bypassPermissions` and `auto` even past its knowledge deadline, and leaves `default`, `acceptEdits`, `plan`, an unknown mode, and Codex unrewritten with a line saying so.
 - No load test runs. The owner's Mac runs every session, so the cap is shown with fake holders, not by starting heavy processes.

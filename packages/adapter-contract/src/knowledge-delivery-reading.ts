@@ -66,6 +66,11 @@ export interface ShellCommandRewrite {
    */
   shellCall(toolName: string, input: unknown): { command: string; timeoutMs: number | null } | null;
   /**
+   * Why the provider would refuse the replaced command in `permissionMode`, the mode its hook
+   * input names, or null when it runs it there. An unknown or absent mode is refused.
+   */
+  permissionRefusal(permissionMode: string | null): string | null;
+  /**
    * The hook output that runs `command` in place of the call's own, adding `context` to the
    * model's context when it is not null, and leaving the permission decision to the provider.
    */

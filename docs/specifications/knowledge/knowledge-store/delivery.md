@@ -160,8 +160,9 @@ Git runs no hook for `git push --no-verify`, so neither the repository's pre-pus
 
 The Claude Code pre-tool hook also replaces a heavy check, such as `pnpm test`, `tsc`, or `cargo build`, with a command that first takes one of the host's check slots ([ADR-0717](../../../decisions/execution/verification/0717-cap-concurrent-heavy-checks-on-one-host.md)):
 
-- **The answer.** `hookSpecificOutput.updatedInput` holds the call's input with `command` replaced, and `additionalContext` adds one line naming the slot. The answer carries no permission decision, so Claude Code checks the replaced command against the owner's rules.
+- **The answer.** `hookSpecificOutput.updatedInput` holds the call's input with `command` replaced, prefixed by the hook runtime's own `check-slots acquire`, and `additionalContext` adds one line naming the slot. The answer carries no permission decision, so Claude Code checks the replaced command against the owner's rules.
 - **When.** The hook decides the rewrite from the call alone, before its knowledge deadline starts. Every answer that lets the call run carries it, including one whose knowledge work ran out of time. A deny needs none.
+- **Where.** Only in the `bypassPermissions` and `auto` permission modes, which the hook input names as `permission_mode`, and only for a command whose other statements are short commands that end with it. Elsewhere the command runs as it is, and the context says it has no slot.
 - **Codex.** Codex takes a replaced command only with `permissionDecision: "allow"`, which would skip its own approval policy, so its reading declares no rewrite and its heavy checks run without a slot.
 
 ### Lervo Git hooks

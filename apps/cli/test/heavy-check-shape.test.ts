@@ -1,7 +1,10 @@
-// ADR-0717: which shell commands are heavy checks, by their words alone.
+// ADR-0717: which shell commands are heavy checks, by their words alone, and whether a command runs
+// nothing else that could keep a slot.
 import { describe, expect, it } from "vitest";
 
-import { heavyCheckShape } from "../src/heavy-check-shape.js";
+import { heavyCheckCommand } from "../src/heavy-check-shape.js";
+
+const heavyCheckShape = (command: string) => heavyCheckCommand(command)?.shape ?? null;
 
 describe("heavy check shapes (ADR-0717)", () => {
   it.each([
@@ -52,6 +55,36 @@ describe("heavy check shapes (ADR-0717)", () => {
     expect(heavyCheckShape(command)).toBe("compiler_build");
   });
 
+  it.each([
+    "timeout 600 pnpm test",
+    "timeout -s KILL 10m pnpm test",
+    "env CI=1 pnpm test",
+    "env -i CI=1 FORCE_COLOR=0 pnpm test",
+    "nice -n 10 pnpm test",
+    "nice -5 pnpm test",
+    "nohup pnpm test",
+    "time pnpm test",
+    "command pnpm test",
+    "timeout 600 env CI=1 nice pnpm test",
+  ])("reads `%s` past its prefix commands", (command) => {
+    expect(heavyCheckShape(command)).toBe("package_script");
+  });
+
+  it("knows a command that runs only checks and short commands from one that also runs a server", () => {
+    expect(heavyCheckCommand("cd apps/cli && pnpm test 2>&1 | tail -20")).toEqual({
+      shape: "package_script",
+      checkOnly: true,
+    });
+    expect(heavyCheckCommand("pnpm lint && pnpm typecheck; git status")?.checkOnly).toBe(true);
+    for (const command of [
+      "pnpm build && pnpm start",
+      "cargo build && ./target/debug/app",
+      "tsc -p . && node dist/server.js",
+      "pnpm test; python3 -m http.server",
+    ])
+      expect(heavyCheckCommand(command)?.checkOnly, command).toBe(false);
+  });
+
   it("finds a heavy statement anywhere in a command, after its variables and a cd", () => {
     expect(heavyCheckShape("cd apps/cli && CI=1 pnpm test 2>&1 | tail -20")).toBe("package_script");
     expect(heavyCheckShape("git status; tsc -p . > out.txt")).toBe("heavy_tool");
@@ -78,6 +111,8 @@ describe("heavy check shapes (ADR-0717)", () => {
     "yarn add vitest",
     "pnpm exec prettier --check .",
     "git push",
+    "node scripts/quality/pre-push-check.mjs",
+    "timeout 5 sleep 1",
     "ls node_modules/.bin/tsc",
     "cat <<EOF\npnpm test\nEOF",
     "",
