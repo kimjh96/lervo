@@ -14,7 +14,7 @@
     "bundle": "node scripts/bundle-app.mjs",
     "generate": "node scripts/build-tokens.mjs && node scripts/build-catalog.mjs",
     "test": "vitest run --root ../.. apps/ade",
-    "test:layout": "node scripts/check-layout.mjs",
+    "test:layout": "node scripts/check-layout.mjs && node scripts/check-views.mjs",
     "catalog": "vite --config vite.catalog.config.ts"
   },
   "dependencies": {
