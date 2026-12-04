@@ -41,7 +41,7 @@ A pull request's run and a dispatched release run are still cancelled by a newer
 
 ### 2. Preparation starts from a verified commit that `main` contains
 
-Admission accepts a revision when its Code quality push run passed and `main` contains it. One compare call (`compare/<revision>...main`, status `identical` or `ahead`) replaces both main ref reads. Any other status refuses with `release_revision_not_on_main`. The candidate step admits once instead of four times, so a candidate costs four API calls instead of about 20. A later merge can no longer supersede a verified commit.
+Admission accepts a revision when its Code quality push run passed and `main` contains it. Git reads the containment (`fetch origin main`, then `merge-base --is-ancestor`), which costs no API request. A revision `main` does not contain is refused with `release_revision_not_on_main`, and a Git failure refuses too. The candidate step admits once instead of four times, so admitting a candidate costs three API calls instead of about 20. A later merge can no longer supersede a verified commit.
 
 ### 3. An open candidate stays while `main` moves
 
@@ -55,14 +55,14 @@ Intent merged after preparation waits for the next release, as batching asks (`r
 
 ### 4. A release tag names its preparation commit
 
-Every reconcile first looks for a released version without a tag. Its source is the newest verified commit on `main`.
+After the candidate step, every admitted reconcile looks for a released version without a tag, from its verified source commit.
 
-- **CLI.** If `apps/cli/package.json` names a version with no `v<version>` tag, the preparation commit is the commit that last changed `.changes/current-release.md`. The tag needs that commit's dispatched Code quality run on `lervo/release-cli` to have passed with full coverage and exact release metadata, and needs `main` to contain the commit. The tag is created there, and the CLI release matrix runs for it. The candidate step then runs as before.
+- **CLI.** The preparation commit is the last commit on `main` to change `.changes/current-release.md`, and it must be `lervo-release[bot]`'s `chore(cli): prepare release`. If its version has no `v<version>` tag, the tag needs that commit's dispatched Code quality run to have passed with full coverage and exact release metadata. The tag is created there, and the CLI release matrix runs for it. A version whose tag names another commit is left alone, and a tag already on the preparation only restarts a matrix that never started.
 - **ADE.** The ADE release workflow tags the commit that last changed `.changes/ade/current-release.md`, not the pushed head. Preparation consumed every ADE intent there, so a later intent no longer stops the tag.
 
 Before this, `main` had to be up to date with the release pull request, so the release merge's tree equalled its preparation commit's. The tagged bytes are the bytes that were verified, now even when `main` moved. A cancelled check on the release merge, or intent merged after it, no longer blocks the tag.
 
-`evaluateReleaseCi` accepts a run on `lervo/release-cli` only for this tag: the event is `workflow_dispatch`, the run is exact for the revision, and `main` contains it. Everything else still needs a push run on `main`.
+`evaluateReleaseCi` accepts a run off `main` only for this tag: the event is `workflow_dispatch`, full coverage is required, the run is exact for the revision, and `main` contains it. The branch is the release candidate's or, for a release prepared inside a feature pull request (ADR-0564), that pull request's. Everything else still needs a push run on `main`.
 
 ### 5. While a release is in flight, an agent's merge into `main` is refused
 
@@ -95,10 +95,11 @@ The hook cannot see a merge from GitHub's web interface or from a session withou
 
 ## Verification
 
-- `scripts/release/test/ci-release-observation.test.mjs`: a contained revision is admitted after `main` moved; a revision `main` does not contain is refused with `release_revision_not_on_main`; one admission makes four requests.
-- `scripts/release/test/ci-release-admission.test.mjs`: a dispatched run on `lervo/release-cli` admits only the tag of a contained revision.
-- Reconcile tests: an open candidate whose parent `main` contains is kept; a dispatch refreshes it; an untagged version is tagged at its preparation commit after intent was merged on top.
-- ADE tag test: a later ADE intent does not stop the tag of the preparation commit.
+- `scripts/release/test/ci-release-admission.test.mjs`: a contained revision is admitted after `main` moved with three requests and one containment read; a revision `main` does not contain is refused before any request; a Git failure throws; a dispatched run admits only a prepared tag with full coverage.
+- `scripts/release/test/release-preparation-workflow.test.mjs`: an open candidate whose parent `main` contains is kept and its verification ensured; a dispatch, a parent `main` lacks, or a conflict refreshes it; candidate publication never asks admission again.
+- `scripts/release/test/reconcile-release-tag.test.mjs`: an untagged version is tagged at its preparation commit after that commit's own admission, and main returns to the source; no preparation, a tag on another commit, or a failed admission tags nothing.
+- `scripts/release/test/ade-release-workflow.test.mjs`: with a real repository, a later ADE intent does not move the tag off the preparation commit.
+- `scripts/quality/test/code-quality-workflow.test.mjs`: the three main checks group a push by its commit and never cancel it.
 - `apps/cli/test/gh-pr-merge-release-held.test.ts`: a merge is refused while a signal holds unless it names a release pull request, a clear repository lets it run, an unreadable or slow signal refuses with its reason, the attempt is recorded, and an unwritable record is named.
 
 ## Rollout

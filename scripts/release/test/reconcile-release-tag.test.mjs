@@ -6,22 +6,34 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 const scriptPath = resolve(import.meta.dirname, "../lib/reconcile-release-tag.sh");
+const source = "a".repeat(40);
+const preparation = "p".repeat(40);
+const preparationLine = `${preparation}\x1flervo-release[bot]\x1fchore(cli): prepare release`;
 const roots = [];
 afterEach(async () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
 );
 
-// Stubs record every call; the tag plan prints PLAN_JSON and exits 1 when it is blocked.
+// Stubs record every call. Git answers the preparation lookup, the version, and the remote tag;
+// the admission exits ADMIT_EXIT; the tag plan prints PLAN_JSON and exits 1 when it is blocked.
 const stub = (name, body) => `#!/usr/bin/env bash\necho "${name} $*" >>"$CALLS"\n${body}\n`;
-async function run(plan) {
+async function run({ plan = { status: "ready", planId: "reltag_x" }, line, tags = "", admit = 0 }) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-reconcile-tag-"));
   roots.push(root);
   const bin = resolve(root, "bin");
   await mkdir(bin);
   const stubs = {
-    node: `case "$1" in *tag-cli-release.mjs) printf '%s\\n' "$PLAN_JSON"; [ "$PLAN_EXIT" = 0 ];; esac`,
+    node: `case "$1" in
+  *check-release-ci.mjs) echo "admission $RELEASE_SOURCE_SHA run=[$RELEASE_CI_RUN_ID]" >>"$CALLS"; exit "$ADMIT_EXIT";;
+  *tag-cli-release.mjs) printf '%s\\n' "$PLAN_JSON"; [ "$PLAN_EXIT" = 0 ];;
+esac`,
     pnpm: "",
-    git: "",
+    git: `case "$1" in
+  log) printf '%s\\n' "$PREP_LINE";;
+  show) printf '{"version":"0.2.0"}\\n';;
+  ls-remote) [ -n "$TAGS" ] && printf '%b' "$TAGS";;
+esac
+exit 0`,
     gh: `case "$1" in api) printf '{"workflow_runs":[]}';; esac`,
   };
   for (const [name, body] of Object.entries(stubs)) {
@@ -36,49 +48,87 @@ async function run(plan) {
     env: {
       PATH: `${bin}:/usr/bin:/bin`,
       CALLS: calls,
-      PLAN_JSON: JSON.stringify(plan),
+      PLAN_JSON: JSON.stringify({ tag: "v0.2.0", blockers: [], ...plan }),
       PLAN_EXIT: plan.status === "blocked" ? "1" : "0",
+      PREP_LINE: line ?? preparationLine,
+      TAGS: tags,
+      ADMIT_EXIT: String(admit),
       GITHUB_REPOSITORY: "owner/repo",
-      RELEASE_SOURCE_SHA: "a".repeat(40),
+      RELEASE_SOURCE_SHA: source,
+      RELEASE_CI_RUN_ID: "7",
     },
   });
   return { ...result, calls: await readFile(calls, "utf8") };
 }
 
 describe("release tag reconciliation", () => {
-  it("fails visibly with the blockers when the tag plan is blocked", async () => {
-    const result = await run({
-      status: "blocked",
-      tag: "v0.2.0",
-      blockers: ["release_notes_version_missing"],
-    });
-    expect(result.status).toBe(1);
-    expect(result.stdout).toMatch(
-      /Release tag v0\.2\.0: blocked \(release_notes_version_missing\)/u,
+  it("tags an untagged release at its preparation commit after admitting that commit", async () => {
+    const result = await run({});
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toMatch(
+      new RegExp(
+        `^git log -1 --format=%H%x1f%an%x1f%s ${source} -- \\.changes/current-release\\.md$`,
+        "mu",
+      ),
     );
-    expect(result.calls).not.toMatch(/^pnpm release:tag/mu);
-    expect(result.calls).not.toMatch(/^gh workflow run/mu);
-  });
-
-  it("fails when the plan cannot be read", async () => {
-    const result = await run({ status: "unexpected" });
-    expect(result.status).toBe(1);
-    expect(result.calls).not.toMatch(/^gh workflow run/mu);
-  });
-
-  it("passes without tagging or dispatching when an earlier revision holds the exact tag", async () => {
-    const result = await run({ status: "released", tag: "v0.2.0", blockers: [] });
-    expect(result.status).toBe(0);
-    expect(result.stdout).toMatch(/already names an earlier main revision/u);
-    expect(result.calls).not.toMatch(/^pnpm release:tag/mu);
-    expect(result.calls).not.toMatch(/^gh /mu);
-  });
-
-  it("tags, pushes, and dispatches the matrix for a ready plan", async () => {
-    const result = await run({ status: "ready", tag: "v0.2.0", planId: "reltag_x", blockers: [] });
-    expect(result.status).toBe(0);
+    // The admission reads the preparation's own dispatched run, not the source's run.
+    expect(result.calls).toMatch(new RegExp(`^admission ${preparation} run=\\[\\]$`, "mu"));
+    expect(result.calls).toMatch(
+      /^node scripts\/release\/commands\/check-release-ci\.mjs --full --prepared$/mu,
+    );
+    expect(result.calls).toMatch(new RegExp(`^git switch --quiet -C main ${preparation}$`, "mu"));
     expect(result.calls).toMatch(/^pnpm release:tag --apply --approval reltag_x --json$/mu);
     expect(result.calls).toMatch(/^git push origin v0\.2\.0$/mu);
     expect(result.calls).toMatch(/^gh workflow run cli-release-matrix\.yml --ref v0\.2\.0$/mu);
+    // Main returns to the source for the steps after this one.
+    expect(result.calls.trimEnd().split("\n").at(-1)).toBe(`git switch --quiet -C main ${source}`);
+    const order = ["admission", "git switch --quiet -C main p", "pnpm release:tag", "git push"];
+    const positions = order.map((call) => result.calls.indexOf(call));
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  it("tags nothing when main carries no preparation by the release bot", async () => {
+    for (const line of ["", `${preparation}\x1fsomeone\x1fchore(cli): prepare release`]) {
+      const result = await run({ line });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toMatch(/No CLI release preparation on main/u);
+      expect(result.calls).not.toMatch(/^admission|^pnpm release:tag|^gh /mu);
+    }
+  });
+
+  it("tags nothing when the version's tag names another commit", async () => {
+    const tags = `${"b".repeat(40)}\\trefs/tags/v0.2.0\\n${"c".repeat(40)}\\trefs/tags/v0.2.0^{}\\n`;
+    const result = await run({ tags });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(new RegExp(`already names ${"c".repeat(40)}`, "u"));
+    expect(result.calls).not.toMatch(/^admission|^pnpm |^gh /mu);
+  });
+
+  it("only restarts a missing matrix when the preparation already carries its tag", async () => {
+    const tags = `${"b".repeat(40)}\\trefs/tags/v0.2.0\\n${preparation}\\trefs/tags/v0.2.0^{}\\n`;
+    const result = await run({ tags });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).not.toMatch(/^admission|^pnpm |^git switch/mu);
+    expect(result.calls).toMatch(/^gh workflow run cli-release-matrix\.yml --ref v0\.2\.0$/mu);
+  });
+
+  it("stops before any effect when the preparation's run does not admit it", async () => {
+    const result = await run({ admit: 1 });
+    expect(result.status).toBe(1);
+    expect(result.calls).not.toMatch(/^git switch|^pnpm release:tag|^git push|^gh /mu);
+  });
+
+  it("fails visibly with the blockers when the tag plan is blocked or unreadable", async () => {
+    const blocked = await run({
+      plan: { status: "blocked", blockers: ["release_notes_version_missing"] },
+    });
+    expect(blocked.status).toBe(1);
+    expect(blocked.stdout).toMatch(
+      /Release tag v0\.2\.0: blocked \(release_notes_version_missing\)/u,
+    );
+    expect(blocked.calls).not.toMatch(/^pnpm release:tag|^gh workflow run/mu);
+    const unreadable = await run({ plan: { status: "unexpected" } });
+    expect(unreadable.status).toBe(1);
+    expect(unreadable.calls).not.toMatch(/^gh workflow run/mu);
   });
 });

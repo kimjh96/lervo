@@ -1,7 +1,7 @@
 name: ADE release
 
-# Tags a prepared ADE release on main as `ade-v<version>` (ADR-0615) and publishes its notes as a
-# GitHub Release that is never marked "Latest" (ADR-0630). It runs only when the ADE's release
+# Tags a prepared ADE release at its preparation commit as `ade-v<version>` (ADR-0615, ADR-0712)
+# and publishes its notes as a GitHub Release that is never marked "Latest" (ADR-0630). It runs only when the ADE's release
 # notes change, which only ADE release preparation does, and it has its own concurrency group, so
 # it never cancels or delays a CLI run.
 on:
@@ -26,8 +26,14 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          fetch-depth: 0
           fetch-tags: true
           persist-credentials: true
+      # The tag names the commit that prepared the release, the last to change its notes, not the
+      # pushed head (ADR-0712). Preparation consumed every ADE intent there, so intent merged after
+      # it waits for the next release instead of stopping this tag.
+      - name: Check out the preparation commit
+        run: git checkout --quiet --detach "$(git log -1 --format=%H HEAD -- .changes/ade/current-release.md)"
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

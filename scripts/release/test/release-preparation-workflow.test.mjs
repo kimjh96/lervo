@@ -69,7 +69,8 @@ describe("CLI release preparation workflow", () => {
     assert.match(prepare.run, /pnpm release:manifest:check/u);
     assert.match(prepare.run, /pnpm release:sbom:check/u);
     assert.match(prepare.run, /pnpm release:completion:check --base/u);
-    assert.match(prepare.run, /check-release-ci\.mjs/u);
+    // Admission found main contains the source; candidate publication never asks again (ADR-0712).
+    assert.doesNotMatch(prepare.run, /check-release-ci\.mjs/u);
     assert.match(
       prepare.run,
       /git push --force-with-lease="refs\/heads\/lervo\/release-cli:\$\{previous_sha\}"/u,
@@ -117,22 +118,23 @@ describe("CLI release preparation workflow", () => {
     ])
       assert.match(body, new RegExp(`^## ${heading}$`, "mu"));
     assert.doesNotMatch(prepare.run, /CHANGELOG\.md/u);
-    const tagStep = steps.find(({ name }) => name === "Create and push the exact annotated tag");
+    const tagStep = steps.find(
+      ({ name }) => name === "Tag a merged release at its preparation commit",
+    );
     assert.equal(tagStep.run, "node scripts/release/commands/reconcile-release-workflow.mjs tag");
     const tag = {
       ...tagStep,
       run: await readFile(resolve(import.meta.dirname, "../lib/reconcile-release-tag.sh"), "utf8"),
     };
-    assert.equal(
-      tag.if,
-      "steps.admission.outputs.status == 'ready' && steps.prepare.outputs.disposition == 'tag_check'",
+    // Every admitted run tags a merged, untagged release, whatever the candidate step did.
+    assert.equal(tag.if, "${{ !cancelled() && steps.admission.outputs.status == 'ready' }}");
+    assert.ok(steps.indexOf(tagStep) > steps.indexOf(prepareStep));
+    assert.ok(
+      tag.run.indexOf("check-release-ci.mjs --full --prepared") <
+        tag.run.indexOf("pnpm release:tag"),
     );
-    assert.ok(tag.run.indexOf("check-release-ci.mjs --full") < tag.run.indexOf("pnpm release:tag"));
-    assert.match(tag.run, /git config user\.name 'lervo-release\[bot\]'/u);
-    assert.match(
-      tag.run,
-      /git config user\.email 'lervo-release\[bot\]@users\.noreply\.github\.com'/u,
-    );
+    assert.match(tag.run, /git config user\.name "\$\{release_bot_name\}"/u);
+    assert.match(tag.run, /git config user\.email "\$\{release_bot_email\}"/u);
     assert.match(
       tag.run,
       /plan="\$\(node scripts\/release\/commands\/tag-cli-release\.mjs --json\)" \|\| true/u,
@@ -165,47 +167,52 @@ it("admits only same-repository successful push evidence and serializes effects"
   );
 });
 
-it("stops candidate publication when current-main admission fails after generation", async () => {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-release-ci-stop-"));
-  try {
-    await mkdir(resolve(root, "bin"));
-    await mkdir(resolve(root, ".changes"));
-    await writeFile(resolve(root, ".changes/fixture.yaml"), "pending fixture");
-    const fakes = {
-      git: `#!/bin/bash
-printf '%s\\n' "$*" >>"$CI_FIXTURE_TRACE"
+// Fakes for the candidate script: git answers the candidate's parent and ancestry, gh the open pull
+// request and its mergeable state. Every call lands in the trace.
+async function runCandidate({ event = "workflow_run", contained = true, mergeable = "MERGEABLE" }) {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-release-candidate-"));
+  await mkdir(resolve(root, "bin"));
+  await mkdir(resolve(root, ".changes"));
+  await writeFile(resolve(root, ".changes/fixture.yaml"), "pending fixture");
+  const fakes = {
+    git: `#!/bin/bash
+printf 'git %s\\n' "$*" >>"$CI_FIXTURE_TRACE"
 case "$*" in
+  'ls-remote --heads origin refs/heads/lervo/release-cli') printf '%s\\trefs/heads/lervo/release-cli\\n' "$CANDIDATE" ;;
+  "rev-parse $CANDIDATE^") echo "$CANDIDATE_SOURCE" ;;
+  "merge-base --is-ancestor $CANDIDATE_SOURCE $RELEASE_SOURCE_SHA") [ "$CONTAINED" = true ] ;;
   'merge-base HEAD @{upstream}') echo "$RELEASE_SOURCE_SHA" ;;
   'rev-parse HEAD') echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
   'diff --name-only '*) echo apps/cli/package.json ;;
 esac
 `,
-      pnpm: `#!/bin/bash
-if [ "$*" = 'release:prepare --json' ]; then
-  echo '{"planId":"relprep_cccccccccccccccccccccccc"}'
-fi
+    pnpm: `#!/bin/bash
+printf 'pnpm %s\\n' "$*" >>"$CI_FIXTURE_TRACE"
+if [ "$*" = 'release:prepare --json' ]; then echo '{"planId":"relprep_cccccccccccccccccccccccc"}'; fi
 `,
-      node: `#!/bin/bash
-if [ "$1" = 'scripts/release/commands/check-release-ci.mjs' ]; then
-  echo main_admission_blocked >>"$CI_FIXTURE_TRACE"
-  exit 1
-fi
-if [ "$1" = 'scripts/release/commands/render-release-pr.mjs' ]; then echo '## Summary'; exit 0; fi
-echo unexpected_node >&2
-exit 2
+    node: `#!/bin/bash
+printf 'node %s\\n' "$*" >>"$CI_FIXTURE_TRACE"
+if [ "$1" = 'scripts/release/commands/render-release-pr.mjs' ]; then echo '## Summary'; fi
 `,
-      gh: `#!/bin/bash
-if [ "$1 $2" = 'pr list' ]; then exit 0; fi
-echo unexpected_remote_write >>"$CI_FIXTURE_TRACE"
-exit 2
+    gh: `#!/bin/bash
+printf 'gh %s\\n' "$*" >>"$CI_FIXTURE_TRACE"
+case "$1 $2" in
+  'pr list') echo 41 ;;
+  'pr view') case "$*" in *mergeable*) echo "$MERGEABLE" ;; *) echo '{"body":""}' ;; esac ;;
+  'api --method') echo 'total 0' ;;
+esac
 `,
-    };
-    for (const [name, content] of Object.entries(fakes)) {
-      const path = resolve(root, "bin", name);
-      await writeFile(path, content);
-      await chmod(path, 0o755);
-    }
-    const trace = resolve(root, "effects.log");
+  };
+  for (const [name, content] of Object.entries(fakes)) {
+    const path = resolve(root, "bin", name);
+    await writeFile(path, content);
+    await chmod(path, 0o755);
+  }
+  const trace = resolve(root, "effects.log");
+  const output = resolve(root, "output.txt");
+  await writeFile(trace, "");
+  await writeFile(output, "");
+  try {
     const result = spawnSync(
       "bash",
       [resolve(import.meta.dirname, "../lib/reconcile-release-candidate.sh")],
@@ -215,6 +222,13 @@ exit 2
           ...process.env,
           PATH: `${root}/bin:${process.env.PATH}`,
           RELEASE_SOURCE_SHA: "a".repeat(40),
+          CANDIDATE: "d".repeat(40),
+          CANDIDATE_SOURCE: "e".repeat(40),
+          CONTAINED: String(contained),
+          MERGEABLE: mergeable,
+          GITHUB_EVENT_NAME: event,
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "owner/repo",
           RUNNER_TEMP: root,
           CI_FIXTURE_TRACE: trace,
         },
@@ -222,12 +236,42 @@ exit 2
         encoding: "utf8",
       },
     );
-    assert.equal(result.status, 1, result.stderr);
-    const effects = await readFile(trace, "utf8");
-    assert.match(effects, /commit /u);
-    assert.match(effects, /main_admission_blocked/u);
-    assert.doesNotMatch(effects, /^push |unexpected_remote_write/mu);
+    return {
+      ...result,
+      effects: await readFile(trace, "utf8"),
+      output: await readFile(output, "utf8"),
+    };
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+}
+
+it("keeps an open candidate whose source main contains while main moves", async () => {
+  const result = await runCandidate({});
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.output, /^disposition=release_pr_kept$/mu);
+  assert.doesNotMatch(result.effects, /^pnpm release:prepare|^git push|^gh pr (create|edit)/mu);
+  // The kept candidate's verification still starts if it never did.
+  assert.match(
+    result.effects,
+    new RegExp(
+      `^gh workflow run code-quality\\.yml --ref lervo/release-cli -f expected_sha=${"d".repeat(40)} -f base_sha=${"e".repeat(40)}$`,
+      "mu",
+    ),
+  );
+});
+
+it("refreshes the candidate on dispatch, on a source main lacks, or on a conflict", async () => {
+  for (const options of [
+    { event: "workflow_dispatch" },
+    { contained: false },
+    { mergeable: "CONFLICTING" },
+  ]) {
+    const result = await runCandidate(options);
+    assert.equal(result.status, 0, `${JSON.stringify(options)} ${result.stderr}`);
+    assert.match(result.output, /^disposition=release_pr$/mu, JSON.stringify(options));
+    assert.match(result.effects, /^pnpm release:prepare --json$/mu);
+    assert.match(result.effects, /^git push --force-with-lease=/mu);
+    assert.match(result.effects, /^gh pr edit 41 /mu);
   }
 });
