@@ -1,4 +1,5 @@
 import { asCliResident } from "./cli-resident-record.js";
+import { knowledgeHostCycleLine } from "./knowledge-host-cycle-line.js";
 import { startHostKnowledgeResidents } from "./knowledge-host-residents.js";
 import {
   applyKnowledgeHostServiceEnvironment,
@@ -54,7 +55,14 @@ export async function runHostKnowledgeResidentsCommand(
     provider: fallback,
     launch,
     onCycle: (root, result, cost) =>
-      io.stdout(`${JSON.stringify({ repositoryRoot: root, result, cost })}\n`),
+      io.stdout(
+        knowledgeHostCycleLine({
+          repositoryRoot: root,
+          result,
+          cost,
+          readMemory: () => process.memoryUsage(),
+        }),
+      ),
     onFailure: (root, error) => io.stderr(knowledgeWorkerFailureLine(error, root)),
   });
   try {

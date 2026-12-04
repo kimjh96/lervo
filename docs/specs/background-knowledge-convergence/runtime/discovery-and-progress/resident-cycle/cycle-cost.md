@@ -4,7 +4,7 @@ Each completed host-resident cycle reports what it spent, so fence and capture w
 
 ## Output
 
-`lervo knowledge worker --watch --host` prints one line per completed cycle: `{ repositoryRoot, result, cost }`. Skipped cycles print nothing, as before. `cost` is:
+`lervo knowledge worker --watch --host` prints one line per completed cycle: `{ repositoryRoot, result, cost, memory }`. Skipped cycles print nothing, as before. `memory` is `{ heapUsedBytes, rssBytes }`: the whole process's V8 heap in use and resident set size when the line is written, read inside the process. A swapped-out page lowers the resident set size but not the heap figure, so heap growth stays visible when the host swaps. The heap figure still holds garbage not yet collected, so the lowest values over many cycles approximate the retained heap. It covers the resident process only, not provider CLIs or Git child processes. A memory read that throws leaves `memory` null, so the line is still written and the cycle is unaffected. `cost` is:
 
 - `gitProcesses`: Git processes the cycle started.
 - `wallMilliseconds` and `cpuMicroseconds`: elapsed time and process CPU (`process.cpuUsage()`, user plus system) for the cycle.
@@ -31,4 +31,4 @@ A report holds at most 256 scopes and 48 subcommands per scope; further ones cou
 
 ## Privacy and failure meaning
 
-The report carries counts, fixed scope labels and timings only: no path, argument, output or body. Observation never fails a cycle and never changes its result. When nothing observes process cost, scopes are plain calls. The report is not persisted and records no canonical event.
+The report carries counts, fixed scope labels, timings and the two memory sizes only: no path, argument, output or body. Observation never fails a cycle and never changes its result. When nothing observes process cost, scopes are plain calls. The report is not persisted and records no canonical event.
