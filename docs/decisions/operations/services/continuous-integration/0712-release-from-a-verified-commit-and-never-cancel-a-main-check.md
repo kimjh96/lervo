@@ -67,12 +67,12 @@ Before this, `main` had to be up to date with the release pull request, so the r
 
 ### 5. Between a release merge and its tag, an agent's merge into `main` is refused
 
-The provider's pre-tool hook refuses an agent session's `gh pr merge` into the checkout's repository while `main` carries a release that has no tag yet, and records the attempt, as ADR-0704 step 2 records `git_push_verify_skipped`. The signal is ADR-0686's first: a `lervo-release[bot]` preparation on the fetched base that no `v*` tag contains. It is read with Git alone, so it costs no API request, and only for a `gh pr merge` call, only where the fetched base carries the release workflows.
+The provider's pre-tool hook refuses an agent session's `gh pr merge` into the checkout's repository while `main` carries a release that has no tag yet, and records the attempt, as ADR-0704 step 2 records `git_push_verify_skipped`. The signal is ADR-0686's first: a `lervo-release[bot]` preparation on the fetched base that no `v*` tag contains. The hook first fetches the base into `origin`'s remote-tracking ref, so a release merged since the checkout's last fetch is seen, then reads the signal with Git. Neither costs an API request. It reads only for a `gh pr merge` call, only in a checkout with an `origin`, and only where the fetched base carries the release workflows.
 
 An open release pull request holds nothing. With decisions 2 to 4 a merge no longer restarts or blocks a release, and a candidate can stay open for hours while it waits for review and checks. Refusing merges for that long would automate the freeze this ADR removes. The window left is short: from the release merge until the next admitted run tags it.
 
 - **Another repository.** A merge whose `--repo` or `-R` names another `owner/name` than the checkout's `origin` runs. One that names the same repository is refused like any other.
-- **Unreadable signal.** A Git read that fails or does not answer within 5 seconds refuses the merge with `release_unreadable`, since a merge cannot be undone and the agent can try again (`rule_71ba2fb394f82b0827829cd2`).
+- **Unreadable signal.** A fetch or Git read that fails, or that does not finish within the shared 5 seconds, refuses the merge with `release_unreadable`, since a merge cannot be undone and the agent can try again (`rule_71ba2fb394f82b0827829cd2`).
 - **Attempt record.** `.lervo/state/knowledge/gh-pr-merge-release-held.json` under the evidence root, the newest 32 attempts of the last day. Each holds `at`, `provider`, `sessionDigest` (sha256 of the provider session), `agentId` or null, `pullRequest` (the named number or null), and `reason` (`release_in_flight` or `release_unreadable`). It holds no command text, title, or branch.
 - **Attention.** `gh_pr_merge_release_held` shows each attempt for a day.
 - **Failure meaning.** A record that cannot be written in time is named in the refusal; the refusal stands.
@@ -96,7 +96,7 @@ An open release pull request holds nothing. With decisions 2 to 4 a merge no lon
 - `scripts/release/test/reconcile-release-tag.test.mjs`: an untagged version is tagged at the bot's preparation of that version after that commit's own admission, even when someone edited the notes after it, and main returns to the source; an untagged version no preparation sets fails visibly; a tag on another commit or a failed admission tags nothing.
 - `scripts/release/test/ade-release-workflow.test.mjs`: with a real repository, neither a later ADE intent nor a later edit of the notes moves the tag off the preparation commit, and a version no preparation sets fails.
 - `scripts/quality/test/code-quality-workflow.test.mjs`: the three main checks group a push by its commit and never cancel it.
-- `apps/cli/test/gh-pr-merge-release-held.test.ts`: a merge is refused between a release merge and its tag; an open release pull request alone, a repository without the workflows, and a `--repo` of another repository let it run; `--repo`, `-R`, and `--repo=` of the same repository are refused; the attempt is recorded, and an unwritable record is named.
+- `apps/cli/test/gh-pr-merge-release-held.test.ts`: a merge is refused between a release merge and its tag, including one merged after the checkout's last fetch; a base that cannot be fetched refuses as unreadable; an open release pull request alone, a repository without the workflows, and a `--repo` of another repository let it run; `--repo`, `-R`, and `--repo=` of the same repository are refused; the attempt is recorded, and an unwritable record is named.
 
 ## Rollout
 

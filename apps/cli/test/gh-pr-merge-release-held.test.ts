@@ -108,6 +108,32 @@ describe("a merge while a CLI release is in flight (ADR-0712)", () => {
     },
   );
 
+  it("fetches the base first, so a release merged after the last fetch is seen", async () => {
+    const { root, remote } = await releaseInFlight();
+    // The checkout last fetched before the release tag; the tag lands, then a new preparation
+    // merges from another clone, all after that fetch.
+    await execute("git", ["-C", root, "tag", "-a", "v0.2.0", "-m", "Release", "origin/main"]);
+    await execute("git", ["-C", root, "push", "-q", "origin", "v0.2.0"]);
+    const other = resolve(await mkdtemp(resolve(tmpdir(), "lervo-merge-held-")), "clone");
+    await execute("git", ["clone", "-q", remote, other]);
+    await writeFile(resolve(other, "apps/release.txt"), "0.3.0\n");
+    await execute("git", ["-C", other, "commit", "-q", "-am", "chore(cli): prepare release"], {
+      env: { ...process.env, ...bot },
+    });
+    await execute("git", ["-C", other, "push", "-q", "origin", "HEAD:main"]);
+    const refused = await answer(root, "claude", "gh pr merge 1098 --merge");
+    expect(refused.hookSpecificOutput?.permissionDecision).toBe("deny");
+    expect((await readGhPrMergeReleaseHeld(root, now))[0]?.reason).toBe("release_in_flight");
+  });
+
+  it("refuses as unreadable when the base cannot be fetched", async () => {
+    const { root } = await releaseInFlight();
+    await execute("git", ["-C", root, "remote", "set-url", "origin", resolve(root, "gone.git")]);
+    const refused = await answer(root, "claude", "gh pr merge 1098 --merge");
+    expect(refused.hookSpecificOutput?.permissionDecisionReason).toContain("Git could not tell");
+    expect((await readGhPrMergeReleaseHeld(root, now))[0]?.reason).toBe("release_unreadable");
+  });
+
   it("lets every merge run in a repository without the release workflows", async () => {
     const root = await repository();
     const allowed = await answer(root, "claude", "gh pr merge 1098 --merge");

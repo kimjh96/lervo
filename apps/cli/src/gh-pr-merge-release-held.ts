@@ -115,16 +115,44 @@ async function remoteBase(directory: string): Promise<string> {
   }
 }
 
-/** ADR-0686's first signal for the checkout at `directory`; a timeout reads as unreadable. */
+/**
+ * ADR-0686's first signal for the checkout at `directory`, after fetching the base into its
+ * remote-tracking ref, so a release merged since the last fetch is seen. The fetch and the read
+ * share the budget; a fetch that fails or a timeout reads as unreadable. A checkout without an
+ * `origin` reads clear.
+ */
 export async function readCheckoutReleaseHold(
   directory: string,
 ): Promise<KnowledgePublicationReleaseHold> {
-  return withinTerminalDeadline(performance.now() + RELEASE_HOLD_BUDGET_MS, async () =>
-    readReleaseMergeHold({
-      root: directory,
-      target: { remote: REMOTE, baseBranch: await remoteBase(directory) },
-    }),
-  ).catch(() => "release_unreadable" as const);
+  const deadline = performance.now() + RELEASE_HOLD_BUDGET_MS;
+  return withinTerminalDeadline(deadline, async () => {
+    // Without an `origin`, no release tooling pushes a base here, so nothing can be in flight.
+    const hasOrigin = await execute("git", ["remote", "get-url", REMOTE], {
+      cwd: directory,
+      timeout: 1000,
+    }).then(
+      () => true,
+      () => false,
+    );
+    if (!hasOrigin) return "clear";
+    const baseBranch = await remoteBase(directory);
+    const fetched = await execute(
+      "git",
+      [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        REMOTE,
+        `+refs/heads/${baseBranch}:refs/remotes/${REMOTE}/${baseBranch}`,
+      ],
+      { cwd: directory, timeout: Math.max(1, Math.floor(deadline - performance.now())) },
+    ).then(
+      () => true,
+      () => false,
+    );
+    if (!fetched) return "release_unreadable";
+    return readReleaseMergeHold({ root: directory, target: { remote: REMOTE, baseBranch } });
+  }).catch(() => "release_unreadable" as const);
 }
 
 /**
