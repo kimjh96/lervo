@@ -49,6 +49,8 @@ At each merge, `lervo knowledge web stats` refreshed the relation web in the wor
 - In all 597 merges that have both results, the set held the same 7 documents: `README.md` (8 areas), `AGENTS.md` (8), `docs/product/vision.md` (5), `docs/roadmap/v0.md` (5), `docs/roadmap/ade.md` (4), `docs/roadmap/operations/ci-cost-and-duration.md` (4), and `docs/specifications/execution.md` (4). Eleven merges have no summary result, because the second replay listed merges from `64f38b14d` instead of the moving `main`; they are left out.
 - The set at #715 was rebuilt separately in a fresh worktree at `68e8b5419` and matched.
 - At `64f38b14d`, `docs/foundation/pull-request-contract.md` also reaches 4 areas. It changed at 2026-12-04 02:39 (+0900), after the last replayed merge.
+- On `main` at `7521307a2` (2026-12-04, after #1098 rewrote the README), the set has 8 documents: `AGENTS.md` (8 areas), `README.md` (5), `docs/roadmap/v0.md` (5), and five documents at exactly 4, with no margin: `docs/product/vision.md`, `docs/specifications/execution.md`, `docs/roadmap/ade.md`, `docs/roadmap/operations/ci-cost-and-duration.md`, and `docs/foundation/pull-request-contract.md`. The constant set of the replay window is therefore not a property of the criterion; ADR-0709 reports each entry and departure.
+- Every count includes the document's own area. Without it, the window's set shrinks to `AGENTS.md`, `README.md`, `vision.md`, and `v0.md`: `execution.md` falls to 3 areas, so the #715 notice keeps its paths through `vision.md` and the superseded targets but loses the one through `execution.md`. On `main` at `7521307a2`, the set without the own area is `AGENTS.md`, `README.md`, and `v0.md`.
 - `CLAUDE.md` links only `AGENTS.md`, and `docs/architecture/system.md` reaches 3 areas, so neither is a summary. With a threshold of 3, 19 documents qualify at `64f38b14d`; the replay did not measure notices at that threshold.
 
 ## Results
@@ -85,6 +87,14 @@ With the derived summary set, the replay names `README.md` at three merges, and 
 The first replay, with a hand-listed summary set, also named `README.md` at #613 and #820 because `system.md` changed. `system.md` is not a derived summary, so those two notices are gone.
 
 The owner raised the README on 2026-12-03 (`pli_3ecb9e03` at 23:42 UTC, `pli_883a8cfc` at 23:44 UTC), and pull request #1098 opened at 23:47 UTC. Its description lists what was wrong: the v0 roadmap link, the retired Hub, the statement that repository files are the source of truth, and the missing ADE, agent team, and knowledge store. The design would have raised the ADE and Hub statements at #715 and #880, and the source-of-truth statement at #993, or at `75d4cad5b` with the new acceptance and `Changes:` rules. The v0 roadmap emphasis and the install steps had no connection to any change in the window.
+
+## Living documents without code edges
+
+The same script counted living documents with at least one strong edge to a non-Markdown path, a package, or a command. At `64f38b14d`, 277 of 866 have one and 589 do not; on `main` at `7521307a2`, 280 of 868 have one and 588 do not. Code changes reach only the first group directly. ADR-0709 reports the second group as one aggregate `document_unconnected` finding with its count and at most 8 paths.
+
+## Link definitions
+
+The summary set above uses strong `links_to` and `names_path` edges. The replay's summary rule, which runs on stored suspect results without a per-merge web, found links with a regular expression over Markdown link syntax. The two differ for a document named only by a backticked path. Bora checked the README lines that the #715, #880, and #993 notices rely on, and they are Markdown links that both methods find. ADR-0709 defines a link as the web edge for both uses.
 
 ## Not measured
 
