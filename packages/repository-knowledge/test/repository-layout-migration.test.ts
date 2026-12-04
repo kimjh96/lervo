@@ -1697,6 +1697,65 @@ describe("a registry file Lervo cannot read safely holds only its own item", () 
     expect(await findings()).toEqual(findingsBefore);
   });
 
+  // The incident's case: an older Lervo wrote the over-bound concept, so the current manifest
+  // records exactly the bytes on disk, and the plan's recompile must keep that record.
+  it("keeps the manifest's record of a held concept that Lervo wrote", async () => {
+    const root = await repository();
+    const file = conceptFileOf("EXAMPLE_VISION.md");
+    await mkdir(resolve(root, file, ".."), { recursive: true });
+    const units = "  - uv_0c71420e0ffe2383da9afa62\n".repeat(
+      Math.ceil(KNOWLEDGE_CONCEPT_MAXIMUM_BYTES / 32) + 1,
+    );
+    const conceptId = file.split("/").at(-1)!.slice(0, -".yaml".length);
+    const bytes = `conceptId: ${conceptId}\nownership: user\npath: EXAMPLE_VISION.md\nschemaVersion: 1\nsourceUnitVersionIds:\n${units}title: Vision\n`;
+    await writeFile(resolve(root, file), bytes);
+    await mkdir(resolve(root, structuralManifestPath, ".."), { recursive: true });
+    await writeFile(
+      resolve(root, structuralManifestPath),
+      `${JSON.stringify(
+        {
+          schemaVersion: 2,
+          generationId: "gen_000000000000000000000000",
+          projectId,
+          sourceSnapshotId: "ksnap_000000000000000000000000",
+          compiler: {
+            id: "lervo.structural",
+            version: "2",
+            capability: "bounded_read_only_no_tools",
+          },
+          outputs: [{ path: file, contentHash: sha256(bytes) }],
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    const findings = async () =>
+      (await lintRepositoryKnowledge(root)).issues
+        .filter((issue) => issue.path === file)
+        .map((issue) => issue.code)
+        .sort();
+    const findingsBefore = await findings();
+    const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    expect(plan.moves.map((move) => move.fromPath)).toEqual(["EXAMPLE_ARCHITECTURE.md"]);
+    expect(plan.operations.some((operation) => operation.path === file)).toBe(false);
+    const planned = plan.operations.find(
+      (operation) => operation.path === structuralManifestPath,
+    ) as { content: string };
+    expect(
+      (
+        JSON.parse(planned.content) as { outputs: Array<{ path: string; contentHash: string }> }
+      ).outputs.find((output) => output.path === file),
+    ).toEqual({ path: file, contentHash: sha256(bytes) });
+    await applyRepositoryLayoutMigrationPlan({
+      plan,
+      itemBindings: repositoryLayoutItemBindings(plan),
+      now: new Date("2026-08-23T00:01:00.000Z"),
+      recordApplied: () => undefined,
+    });
+    expect(await readFile(resolve(root, file), "utf8")).toBe(bytes);
+    expect(await findings()).toEqual(findingsBefore);
+  });
+
   it("holds a linked concept file and lets every move go on", async () => {
     const root = await repository();
     const file = conceptFileOf("EXAMPLE_ARCHITECTURE.md");

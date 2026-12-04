@@ -53,7 +53,7 @@ The repository source scan already held one item: it records a link as one `unsu
 - New deferral reason and resolution `registry_unreadable`. Readers of older plans see no new value.
 - New attention advisory code `knowledge_registry_item_held`. It is non-gating, with at most 16 per report.
 - No event type or payload field is added.
-- A held file means that Lervo did not read that one file safely in this plan. The next refresh reads it again. The structural refresh that `lervo migrate knowledge` runs once the layout is current still rebuilds generated concepts as before.
+- A held file means that Lervo did not read that one file safely in this plan. The next refresh reads it again. The structural refresh that `lervo migrate knowledge` runs once the layout is current still rebuilds generated concepts as before. A held file whose bytes differ from its last manifest record, such as one edited outside Lervo, reads as `generated_output_modified` once that manifest is current; that finding is true, because the bytes are not the ones Lervo last wrote.
 
 ## Consequences
 
@@ -63,7 +63,7 @@ The repository source scan already held one item: it records a link as one `unsu
 
 ## Verification
 
-- `packages/repository-knowledge/test/repository-layout-migration.test.ts` covers four cases. A valid concept past 1 MiB defers only its document's move, and the digest binds its reason. The plan writes nothing to that file, its manifest keeps the hash recorded before, and applying the plan adds no lint finding about that file. A linked concept file holds its document's move without blocking the plan. A linked legacy artifact holds its one move. `node_modules` links in the scanned tree leave the plan unchanged. On the code before this decision, the first three failed the whole plan.
+- `packages/repository-knowledge/test/repository-layout-migration.test.ts` covers four cases. A valid concept past 1 MiB defers only its document's move, and the digest binds its reason. The plan writes nothing to that file. When the current manifest records the bytes on disk, as an older Lervo's write of the index concept did, the planned manifest keeps that record and applying the plan adds no lint finding about that file. A linked concept file holds its document's move without blocking the plan. A linked legacy artifact holds its one move. `node_modules` links in the scanned tree leave the plan unchanged. On the code before this decision, the first three failed the whole plan.
 - `packages/repository-knowledge-runtime/test/cas-retention-reference-walk.test.ts` covers two cases. The walk passes `node_modules` links in the view tree and still keeps an object named only in the view's `.lervo`. A link inside the view's `.lervo` still stops the pass by name. On the code before this decision, the first case stopped with `unsafe_reference`.
 - `packages/repository-knowledge/test/document-structure-move.test.ts` covers two cases. A move of one document goes on while another document's concept is past the bound or a link. A move of that other document is refused with its concept file and reason.
 - `packages/repository-knowledge/test/store-reader.test.ts` and `artifact-paths.test.ts` cover the loader and the inventory holding each file by path and reason, and a FIFO in the concept registry held within two seconds instead of blocking.
