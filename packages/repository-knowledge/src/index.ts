@@ -103,6 +103,7 @@ export {
 export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export * from "./durable-instruction-catalog.js";
+export * from "./durable-instruction-amendment.js";
 export * from "./durable-instruction-cross-check.js";
 export * from "./held-capture-review.js";
 export * from "./generated-durable-instructions.js";

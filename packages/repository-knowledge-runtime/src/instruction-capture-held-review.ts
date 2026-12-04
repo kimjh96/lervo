@@ -23,8 +23,16 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { readHeldOwnerRules, recordHeldOwnerRuleReview } from "./instruction-capture-held-rule.js";
-import { generatedRuleIdOf, readStoreInstructionPlanning } from "./instruction-store-planning.js";
-import type { HeldCapture, InstructionCaptureState } from "./instruction-capture-state.js";
+import {
+  generatedRuleIdOf,
+  inspectStoreAwareInstructionCatalog,
+  readStoreInstructionPlanning,
+} from "./instruction-store-planning.js";
+import {
+  captureBudgetAvailable,
+  type HeldCapture,
+  type InstructionCaptureState,
+} from "./instruction-capture-state.js";
 
 export const HELD_CAPTURE_REVIEW_STAGE = "instruction_held_review";
 /** A review that could not finish is tried again after this long, so it never spends every cycle. */
@@ -204,4 +212,26 @@ export async function reviewHeldCaptures(input: {
     closedCount += 1;
   }
   return { status: "reviewed", closedCount, tokens };
+}
+
+/**
+ * ADR-0707: one review of held items when the budget has room, counted as one assessment. A review
+ * that cannot run defers the cycle as an assessment would.
+ */
+export async function reviewHeldWithinBudget(
+  context: InstructionCaptureContext,
+  state: InstructionCaptureState,
+  now: Date,
+  prepared: DurableInstructionCatalogInspection | null,
+): Promise<{ deferred: string | null; closedCount: number }> {
+  if (!captureBudgetAvailable(state.budget)) return { deferred: null, closedCount: 0 };
+  const catalog =
+    prepared ?? (await inspectStoreAwareInstructionCatalog(context.storage.paths.repositoryRoot));
+  const review = await reviewHeldCaptures({ context, catalog, state, now });
+  if (review.status === "deferred") return { deferred: review.reason, closedCount: 0 };
+  if (review.status === "idle") return { deferred: null, closedCount: 0 };
+  state.budget.assessmentsThisHour += 1;
+  state.budget.assessmentsToday += 1;
+  state.budget.tokensToday += review.tokens;
+  return { deferred: null, closedCount: review.status === "reviewed" ? review.closedCount : 0 };
 }

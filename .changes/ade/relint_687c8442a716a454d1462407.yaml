@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_687c8442a716a454d1462407"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A teammate's name followed by an accent mark no longer shows as a mention pill, as the core reads it."

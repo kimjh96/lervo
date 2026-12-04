@@ -340,12 +340,19 @@ export async function readKnowledgeContent(
   contentHash: string,
 ): Promise<Uint8Array> {
   const uri = `lervo-cas://sha256/${contentHash.slice("sha256:".length)}`;
-  if (!(await storage.artifacts.has(uri)))
+  // One read on the path every tool call's delivery takes: `has` reads and verifies the object
+  // as `get` does, so asking it first read every rule and profile twice. Only a failed read asks
+  // whether the object is there, so a missing one is still told apart from a damaged one.
+  try {
+    return await storage.artifacts.get(uri);
+  } catch (error) {
+    if (await storage.artifacts.has(uri).catch(() => true)) throw error;
     throw new KnowledgeStoreError(
       "knowledge_content_missing",
       `The store has no content for ${contentHash}.`,
+      { cause: error },
     );
-  return storage.artifacts.get(uri);
+  }
 }
 
 export {

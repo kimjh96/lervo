@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5a38333190812ca03dc09f11"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep stderr empty for lervo work --json in an unregistered linked worktree, and print the usage again after a text-mode workspace start or open command-line error."

@@ -27,6 +27,7 @@ import {
   INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION,
 } from "./instruction-capture-events.js";
 import {
+  listQueuedInstructionCaptures,
   pruneInstructionCaptureQueue,
   renewQueuedInstructionCapture,
   recordInstructionCaptureAttempt,
@@ -34,14 +35,14 @@ import {
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
-import { heldCaptureReviewDue, reviewHeldCaptures } from "./instruction-capture-held-review.js";
+import { heldCaptureReviewDue, reviewHeldWithinBudget } from "./instruction-capture-held-review.js";
 import {
+  authorityBlocked,
   captureBudgetAvailable,
   currentCaptureBudget,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
   readInstructionCaptureState,
   writeInstructionCaptureState,
-  type InstructionCaptureState,
 } from "./instruction-capture-state.js";
 
 const MAXIMUM_ATTEMPTS = 3;
@@ -178,38 +179,47 @@ function countSettled(counts: CycleCounts, outcome: string): void {
   else if (outcome === "ignored") counts.ignoredCount += 1;
 }
 
-/** One attention record, not silent holding, when this host may not spend on assessment. */
-function authorityBlocked(
-  state: InstructionCaptureState,
-  deferred: string | null,
-  remaining: number,
+/**
+ * ADR-0563 S2: a turn's plan items are written once, from the attempt that settled it. A
+ * regenerated, retried, or deferred attempt writes none, so repeats never add paraphrases.
+ */
+async function writeSettledPlanItems(
+  context: InstructionCaptureContext,
+  capture: QueuedInstructionCapture,
+  call: { value: unknown; provider: "codex" | "claude" },
+  shown: ReturnType<typeof openPlanItemsForCapture>,
   now: Date,
-): { since: string; queuedCount: number } | null {
-  return deferred === "knowledge_authority_unavailable" && remaining > 0
-    ? { since: state.authorityBlocked?.since ?? now.toISOString(), queuedCount: remaining }
-    : null;
+): Promise<void> {
+  capturePlanItemsFromAssessment({
+    storage: context.storage,
+    response: call.value,
+    provider: call.provider,
+    shown,
+    now,
+  });
+  await closePlanItemsFromAssessment({
+    storage: context.storage,
+    repositoryRoot: context.storage.paths.repositoryRoot,
+    response: call.value,
+    shown,
+    exchange: [capture.ownerTurn, capture.precedingAgentTurn],
+    now,
+  }).catch(() => undefined);
 }
 
 /**
- * ADR-0707: one review of held items when the budget has room, counted as one assessment. A review
- * that cannot run defers the cycle as an assessment would.
+ * True when the store cannot take this release's capture events yet. Its queued owner turns are
+ * renewed as a budget's are, so a resident held on an older store until its upgrade does not let
+ * them expire unassessed (Bora's note on #1090).
  */
-async function reviewHeldWithinBudget(
-  context: InstructionCaptureContext,
-  state: InstructionCaptureState,
-  now: Date,
-  prepared: DurableInstructionCatalogInspection | null,
-): Promise<{ deferred: string | null; closedCount: number }> {
-  if (!captureBudgetAvailable(state.budget)) return { deferred: null, closedCount: 0 };
-  const catalog =
-    prepared ?? (await inspectStoreAwareInstructionCatalog(context.storage.paths.repositoryRoot));
-  const review = await reviewHeldCaptures({ context, catalog, state, now });
-  if (review.status === "deferred") return { deferred: review.reason, closedCount: 0 };
-  if (review.status === "idle") return { deferred: null, closedCount: 0 };
-  state.budget.assessmentsThisHour += 1;
-  state.budget.assessmentsToday += 1;
-  state.budget.tokensToday += review.tokens;
-  return { deferred: null, closedCount: review.status === "reviewed" ? review.closedCount : 0 };
+async function captureStoreOutdated(context: InstructionCaptureContext): Promise<boolean> {
+  const storage = context.storage;
+  if ((storage.writableEventSchemaVersion ?? 1) >= INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION)
+    return false;
+  const now = context.now();
+  for (const capture of await listQueuedInstructionCaptures(storage.paths.repositoryRoot))
+    await renewQueuedInstructionCapture(storage.paths.repositoryRoot, capture, now);
+  return true;
 }
 
 /**
@@ -224,8 +234,7 @@ export async function runInstructionCaptureCycle(
 ): Promise<InstructionCaptureCycleResult> {
   const storage = context.storage;
   const root = storage.paths.repositoryRoot;
-  if ((storage.writableEventSchemaVersion ?? 1) < INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION)
-    return { status: "unavailable" };
+  if (await captureStoreOutdated(context)) return { status: "unavailable" };
   const now = context.now();
   const counts: CycleCounts = {
     assessedCount: 0,
@@ -248,7 +257,8 @@ export async function runInstructionCaptureCycle(
   let catalog: DurableInstructionCatalogInspection | null = null;
   let deferred: string | null = null;
   let attempted = 0;
-  for (const capture of queue) {
+  let stoppedAt: number | null = null;
+  for (const [index, capture] of queue.entries()) {
     if (assessed.has(capture.captureId) && capture.retained !== true) {
       await removeQueuedInstructionCapture(root, capture.captureId);
       continue;
@@ -292,6 +302,7 @@ export async function runInstructionCaptureCycle(
       if (practice !== null && call.attempted !== true)
         await releaseUnattemptedPracticeBudget(practice.reservation).catch(() => {});
       deferred = call.reason;
+      stoppedAt = index;
       break;
     }
     state.budget.assessmentsThisHour += 1;
@@ -323,33 +334,11 @@ export async function runInstructionCaptureCycle(
     if (typeof outcome === "object" && outcome !== null) {
       // The cross-check could not run now; the turn stays queued for a later cycle.
       deferred = outcome.deferred;
+      stoppedAt = index;
       break;
     }
-    // ADR-0563 S2: a turn's plan items are written once, from the attempt that settled it. A
-    // regenerated, retried, or deferred attempt writes none, so repeats never add paraphrases.
-    if (
-      call.status === "assessed" &&
-      outcome !== null &&
-      typeof outcome !== "object" &&
-      outcome !== "regenerate" &&
-      outcome !== "retry"
-    ) {
-      capturePlanItemsFromAssessment({
-        storage: context.storage,
-        response: call.value,
-        provider: call.provider,
-        shown: openPlanItems,
-        now,
-      });
-      await closePlanItemsFromAssessment({
-        storage: context.storage,
-        repositoryRoot: root,
-        response: call.value,
-        shown: openPlanItems,
-        exchange: [capture.ownerTurn, capture.precedingAgentTurn],
-        now,
-      }).catch(() => undefined);
-    }
+    if (call.status === "assessed" && outcome !== "regenerate" && outcome !== "retry" && outcome)
+      await writeSettledPlanItems(context, capture, call, openPlanItems, now);
     // ADR-0561: the first cross-check disagreement regenerates the turn in a later cycle.
     if (outcome === "regenerate") continue;
     if (outcome === null || outcome === "retry") {
@@ -361,6 +350,11 @@ export async function runInstructionCaptureCycle(
     state.assessed.push({ captureId: capture.captureId, at: now.toISOString() });
     await removeSettledCapture(root, capture, outcome, now);
   }
+  // A deferral only delays the turn it stopped at and those after it, as a budget does; it never
+  // lets them expire unassessed (Bora's note on #1052).
+  if (stoppedAt !== null)
+    for (const capture of queue.slice(stoppedAt))
+      await renewQueuedInstructionCapture(root, capture, now);
   // ADR-0707: held items are reviewed after the owner's words, with what the budget leaves.
   const review =
     deferred === null && attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE

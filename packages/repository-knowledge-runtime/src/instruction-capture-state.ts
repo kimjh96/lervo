@@ -225,6 +225,18 @@ export async function reopenClosedStateCapture(
   return true;
 }
 
+/** One attention record, not silent holding, when this host may not spend on assessment. */
+export function authorityBlocked(
+  state: InstructionCaptureState,
+  deferred: string | null,
+  remaining: number,
+  now: Date,
+): { since: string; queuedCount: number } | null {
+  return deferred === "knowledge_authority_unavailable" && remaining > 0
+    ? { since: state.authorityBlocked?.since ?? now.toISOString(), queuedCount: remaining }
+    : null;
+}
+
 /** Removes one held item; returns false when it was not held. */
 export async function dismissHeldCapture(
   root: string,
