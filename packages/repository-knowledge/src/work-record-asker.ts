@@ -54,4 +54,3 @@ export function verdictSession(
   if (record.reviews === null || verdict === null || record.with.kind !== "agent") return by;
   return sameParty(record.with, record.worker) && sameAgent(record.with, by) ? record.with : by;
 }
-
