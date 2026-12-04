@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_092a3fa50e57c3c492ffa649"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Owner-rule capture names up to 256 rules and quotes them within 64 KiB, so a repository with more than 32 rules still captures"

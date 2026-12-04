@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ed3d366955fe25e3d79f9e60"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The session-host contract lets a room's lane follow an agent's session without keeping its provider running"

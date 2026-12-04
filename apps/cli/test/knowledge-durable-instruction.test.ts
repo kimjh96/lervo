@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import {
   applyKnowledgeMigrationPlan,
   createKnowledgeMigrationPlan,
+  durableInstructionCrossCheckRequest,
   listDurableInstructionCandidates,
   queryRepositoryKnowledge,
   type GroundedDurableInstruction,
@@ -20,6 +21,16 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  AMENDED_STATEMENT,
+  CRAFT_STANDARD_RULE_ID,
+  CRAFT_STANDARD_STATEMENT,
+  CRAFT_STANDARD_TITLE,
+  OVERREACHING_STATEMENT,
+  OWNER_AMENDMENT_WORDS,
+  SHADOW_CLAUSE_AFTER,
+  SHADOW_CLAUSE_BEFORE,
+} from "../../../packages/repository-knowledge/test/fixtures/craft-standard-amendment.js";
 import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessable.js";
 import {
   emptyInstructionCaptureState,
@@ -923,6 +934,141 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(stderr.join("")).toContain("could not be committed; the rule is kept");
     expect(await readFile(resolve(root, path), "utf8")).toBe(before);
     expect(git("status", "--porcelain")).toBe("");
+  });
+
+  describe("an owner's amendment of one clause of a rule (ADR-0707)", () => {
+    /** The clause changes each owner sentence states, as the independent check would read them. */
+    const STATED = new Map([[OWNER_AMENDMENT_WORDS, [SHADOW_CLAUSE_BEFORE, SHADOW_CLAUSE_AFTER]]]);
+    const shown: { amends?: { changedClauses: { before: string[]; after: string[] }[] } }[] = [];
+
+    /**
+     * Stands for the independent check. It is shown what the real request shows it: without an
+     * amendment, the whole rule must be the owner's new words, which state one change only, so it
+     * disagrees as it did on 2026-12-03; with one, it agrees only when the new words state every
+     * changed clause.
+     */
+    const check = async (input: Parameters<typeof durableInstructionCrossCheckRequest>[0]) => {
+      const request = durableInstructionCrossCheckRequest(input) as (typeof shown)[number];
+      shown.push(request);
+      if (request.amends === undefined)
+        return { verdict: "disagree" as const, reasonIds: ["owner_words_unmatched"] };
+      const [before, after] = STATED.get(input.ownerText) ?? [];
+      const stated = request.amends.changedClauses.every(
+        (change) => change.before.join("\n") === before && change.after.join("\n") === after,
+      );
+      return stated
+        ? { verdict: "agree" as const, reasonIds: [] }
+        : { verdict: "disagree" as const, reasonIds: ["amendment_change_unstated"] };
+    };
+
+    /** A rule as the owner, or an agent, stated it, then the owner's words amending it. */
+    async function amend(
+      statement: string,
+      earlier: Partial<GroundedDurableInstruction> = {},
+      words = OWNER_AMENDMENT_WORDS,
+      exceptions: string[] = [],
+    ) {
+      shown.length = 0;
+      const root = await repository();
+      const before = {
+        ...canonicalInstruction,
+        title: CRAFT_STANDARD_TITLE,
+        statement: CRAFT_STANDARD_STATEMENT,
+        ...earlier,
+      };
+      const craft = await intake(root, before.statement!, before);
+      expect(craft.result).toMatchObject({ status: "applied" });
+      const earlierBytes = (await readFile(resolve(root, craft.result!.targetPath!))).byteLength;
+      const amended = await intake(
+        root,
+        statement,
+        {
+          ...canonicalInstruction,
+          operation: "replace",
+          // The rule keeps its title and names no rule ID, as the held amendment did.
+          title: before.title,
+          statement,
+          exceptions,
+          conflict: "possible",
+          replaces: [craft.result!.targetPath!],
+        },
+        check as never,
+        { turns: [words], quotes: [words] },
+      );
+      return { root, craft: craft.result!, earlierBytes, amended };
+    }
+
+    it("replaces rule_63422dba with only the window-shadow clause changed", async () => {
+      const { root, craft, amended } = await amend(AMENDED_STATEMENT);
+      expect(craft.ruleId).toBe(CRAFT_STANDARD_RULE_ID);
+      expect(amended.result).toMatchObject({
+        status: "applied",
+        fidelity: "cross_checked",
+        replacedPaths: [craft.targetPath],
+        heldReplacementPaths: [],
+      });
+      await expect(access(resolve(root, craft.targetPath!))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      const stored = await readFile(resolve(root, amended.result!.targetPath!), "utf8");
+      expect(stored).toContain(`    replaces:\n      - ${CRAFT_STANDARD_RULE_ID}`);
+      expect(stored).toContain(`# ${CRAFT_STANDARD_TITLE}\n\n${AMENDED_STATEMENT}\n`);
+      expect(await heldTitles(root)).toEqual([]);
+    });
+
+    it("holds an amendment that also changes a clause the owner did not mention", async () => {
+      const { root, craft, amended } = await amend(OVERREACHING_STATEMENT);
+      expect(amended.result).toMatchObject({
+        status: "held",
+        reasonIds: expect.arrayContaining(["cross_check_disagreed"]),
+      });
+      await expect(access(resolve(root, craft.targetPath!))).resolves.toBeUndefined();
+      expect(await heldTitles(root)).toEqual([CRAFT_STANDARD_TITLE]);
+    });
+
+    it("never takes an inferred rule's clauses as the owner's earlier words", async () => {
+      const { root, craft, amended } = await amend(AMENDED_STATEMENT, { authority: "inferred" });
+      expect(await readFile(resolve(root, craft.targetPath!), "utf8")).toContain(
+        "authority: inferred",
+      );
+      // The title names the rule, so the check is asked, but with nothing the earlier rule backs.
+      expect(shown).toHaveLength(1);
+      expect(shown[0]).not.toHaveProperty("amends");
+      expect(amended.result).toMatchObject({
+        status: "held",
+        reasonIds: expect.arrayContaining(["cross_check_disagreed"]),
+      });
+      await expect(access(resolve(root, craft.targetPath!))).resolves.toBeUndefined();
+    });
+
+    it("compares a rule longer than the catalog excerpt with all of its text", async () => {
+      const clause = (index: number) =>
+        `${index}번째 표면은 같은 높이와 모서리와 글꼴과 여백을 써요`;
+      const clauses = Array.from({ length: 25 }, (_, index) => clause(index + 1));
+      const statement = `${clauses.join("; ")}.`;
+      const exceptions = ["시스템이 그리는 창은 이 기준의 예외예요."];
+      const changed = "3번째 표면은 메뉴 그림자를 써요";
+      const words = "3번째 표면은 메뉴 그림자로 바꿔";
+      STATED.set(words, [clause(3), changed]);
+      const { root, craft, earlierBytes, amended } = await amend(
+        statement.replace(`${clause(3)};`, `${changed};`),
+        { title: "모든 표면을 하나의 공예 기준에 맞춰요", statement, exceptions },
+        words,
+        exceptions,
+      );
+      // The catalog cuts the rule at 2,048 bytes; its tail would otherwise show as added clauses.
+      expect(earlierBytes).toBeGreaterThan(2_048);
+      expect(shown[0]!.amends!.changedClauses).toEqual([
+        { part: "statement", before: [clause(3)], after: [changed] },
+      ]);
+      expect(amended.result).toMatchObject({
+        status: "applied",
+        replacedPaths: [craft.targetPath],
+      });
+      await expect(access(resolve(root, craft.targetPath!))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    });
   });
 
   it("replaces a conflicting older rule, and retire undoes the newer one", async () => {

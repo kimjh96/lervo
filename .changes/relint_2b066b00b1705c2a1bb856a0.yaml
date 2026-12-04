@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2b066b00b1705c2a1bb856a0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Add the ADE review section to knowledge publication pull request bodies, so they follow the repository template with an exact N/A."

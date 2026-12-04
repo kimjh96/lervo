@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f60c76f1a8cbde650eb2b589"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Owner-rule capture keeps an owner's instruction for one agent on that agent, not as a rule for every agent"

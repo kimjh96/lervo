@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_878c9f87952441c0c7de57fd"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Keyboard and focus: arrow keys fold a conversation's sub-conversations, menus and dialogs give focus back to the control that opened them, every dialog takes the focus as it opens, code blocks and opened lists scroll by keyboard, and the faded working line leaves the focus order"

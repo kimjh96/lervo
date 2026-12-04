@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6459b64e9fbb6672691e0829"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Derive where each owner rule applies from its words, and deliver path-matched rules in full first without their frontmatter."
