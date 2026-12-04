@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cf660f8507d0c3d93304b1ce"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation names what Lervo did when an agent runs lervo host check-slots status, cap, or acquire."

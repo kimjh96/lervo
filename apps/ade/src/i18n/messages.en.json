@@ -1151,6 +1151,18 @@
     "defaultMessage": "Checked the event schema",
     "description": "What Lervo did when the agent ran `lervo event-contract status`, as a quiet line in the conversation."
   },
+  "lervo.command.host.check_slots.acquire": {
+    "defaultMessage": "Waited for a check slot on this computer",
+    "description": "What Lervo did when the agent ran `lervo host check-slots acquire`, as a quiet line in the conversation."
+  },
+  "lervo.command.host.check_slots.cap": {
+    "defaultMessage": "Set the check slot limit on this computer",
+    "description": "What Lervo did when the agent ran `lervo host check-slots cap`, as a quiet line in the conversation."
+  },
+  "lervo.command.host.check_slots.status": {
+    "defaultMessage": "Checked the check slots on this computer",
+    "description": "What Lervo did when the agent ran `lervo host check-slots status`, as a quiet line in the conversation."
+  },
   "lervo.command.host.upgrade": {
     "defaultMessage": "Upgraded Lervo on this computer",
     "description": "What Lervo did when the agent ran `lervo host upgrade`, as a quiet line in the conversation."
