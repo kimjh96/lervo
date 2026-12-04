@@ -1422,7 +1422,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     const host = new Host();
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
-    host.assign("yuna", "juno", root);
+    const first = host.assign("yuna", "juno", root);
     await host.deliver(await host.end("yuna"));
     host.background.add(session("juno"));
     // The link tries an end twice, then shows that it was not saved.
@@ -1431,9 +1431,11 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     await expect(host.end("juno", "Watching CI.")).rejects.toThrow();
     host.assign("yuna", "juno", root);
     expect(of(await host.room.due())).toEqual(["juno"]);
-    // Its watcher's end still judges the held end, which is then gone.
+    // Its watcher's end still judges the held end: the turn brought nothing, so its work comes again.
+    expect(host.ledger.records.get(first)).toMatchObject({ again: false });
     host.background.clear();
     await host.room.backgroundEnded(context("juno"), session("juno"));
+    expect(host.ledger.records.get(first)).toMatchObject({ again: true });
     expect(of(await host.room.due())).toEqual(["juno"]);
   });
 
