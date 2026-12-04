@@ -309,6 +309,21 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       ageSeconds: 3600,
     },
+    heavy_check_queue: {
+      ...base,
+      kind: "heavy_check_queue",
+      state: "informational",
+      itemId: "heavy_check_queue",
+      cap: 3,
+      capSource: "auto",
+      holding: 3,
+      waiting: 2,
+      longestCurrentWaitMs: 31_000,
+      lastHourWaited: 4,
+      lastHourLongestWaitMs: 60_000,
+      lastHourGaveUp: 1,
+      since: healthNow.toISOString(),
+    },
     knowledge_convergence_owner: {
       ...base,
       kind: "knowledge_convergence_owner",
@@ -432,6 +447,8 @@ describe("attention authority at consequential effects", () => {
     ["git_push_verify_skipped", "provider hook", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
+    // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.
+    ["heavy_check_queue", "host check slots", false],
     ["knowledge_convergence_owner", "knowledge resident", false],
     ["knowledge_publication", "knowledge resident", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],

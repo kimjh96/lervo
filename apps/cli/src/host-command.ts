@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 
+import { checkSlotUsage, runCheckSlotCommand } from "./check-slot-command.js";
 import { readCurrentCliInstall } from "./cli-install-pointer.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { pnpmInstaller } from "./host-cli-install.js";
@@ -39,7 +40,8 @@ import type { CliIo } from "./types.js";
 export const hostUsage = `  lervo host upgrade --from-release <tag> --repository <owner/name> [--apply] [--bin-directory <path>] [--json]
   lervo host upgrade --rollback <activation-id> [--apply] [--bin-directory <path>] [--json]
   lervo host upgrade --status [--bin-directory <path>] [--json]
-${hostFollowUsage}`;
+${hostFollowUsage}
+${checkSlotUsage}`;
 
 /** Test seam: the release source, host paths, installer, health probes, and PATH. */
 export interface HostCommandOverrides {
@@ -222,6 +224,7 @@ export async function runHostCommand(
   io: CliIo,
   overrides: HostCommandOverrides = {},
 ): Promise<number> {
+  if (args[0] === "check-slots") return runCheckSlotCommand(args.slice(1), io);
   const json = args.includes("--json");
   try {
     if (args[0] !== "upgrade") invalid(`Usage:\n${hostUsage}`);

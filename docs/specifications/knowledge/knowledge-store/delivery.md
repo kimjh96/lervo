@@ -156,6 +156,15 @@ Git runs no hook for `git push --no-verify`, so neither the repository's pre-pus
 - **Attention.** While the last day holds an attempt, the attention report shows one `git_push_verify_skipped` item (`observed`): `count`, `firstAt`, `since` (the newest attempt), `agentIds` (at most eight), and `unattributed`, the attempts no launch record names. It is non-blocking, `actionOwner: agent`, and `requiresUserAction: false`, because each push was refused before it ran.
 - **What it cannot see.** A managed Codex session runs no pre-tool hook, nor does Codex in a path its owner has not trusted. The hook does not read a push inside `sh -c`, a script, or a Git alias, or one that sets Git's configuration through `GIT_CONFIG_*` variables. Such a push still runs no hook, and nothing records it. The opt-in is read in the session's working directory, so a push into another checkout through `cd` or `git -C` is judged by the session's own checkout.
 
+### A heavy check
+
+The Claude Code pre-tool hook also replaces a heavy check, such as `pnpm test`, `tsc`, or `cargo build`, with a command that first takes one of the host's check slots ([ADR-0717](../../../decisions/execution/verification/0717-cap-concurrent-heavy-checks-on-one-host.md)):
+
+- **The answer.** `hookSpecificOutput.updatedInput` holds the call's input with `command` replaced, prefixed by the hook runtime's own `check-slots acquire`, and `additionalContext` adds one line naming the slot. The answer carries no permission decision, so Claude Code checks the replaced command against the owner's rules.
+- **When.** The hook decides the rewrite from the call alone, before its knowledge deadline starts. Every answer that lets the call run carries it, including one whose knowledge work ran out of time. A deny needs none.
+- **Where.** Only in the `bypassPermissions` and `auto` permission modes, which the hook input names as `permission_mode`, and only for a command whose other statements are short commands that end with it. Elsewhere the command runs as it is, and the context says it has no slot.
+- **Codex.** Codex takes a replaced command only with `permissionDecision: "allow"`, which would skip its own approval policy, so its reading declares no rewrite and its heavy checks run without a slot.
+
 ### Lervo Git hooks
 
 - `lervo upgrade --apply` installs `pre-commit` and `pre-push` in the checkout's Git hooks directory (`git rev-parse --git-path hooks`). That directory is not repository content, and every worktree of the repository shares it. Each install is reported after the fact with its undo.
