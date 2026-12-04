@@ -969,62 +969,70 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ).toBeNull();
   });
 
-  it("keeps a submitted rule queued while no more rules can be held", async () => {
-    const f = await captureFixture();
-    const ownerTurn = "권장대로해";
-    await f.plan([
-      {
-        ownerTurn,
-        response: {
-          schemaVersion: 1,
-          captureClass: "none",
-          durableInstruction: none,
-          decision: null,
-          reasonIds: [],
+  // Each cycle also reviews the 64 held rules, eight per call (ADR-0710), so it runs longer.
+  it(
+    "keeps a submitted rule queued while no more rules can be held",
+    { timeout: 60_000 },
+    async () => {
+      const f = await captureFixture();
+      const ownerTurn = "권장대로해";
+      await f.plan([
+        {
+          ownerTurn,
+          response: {
+            schemaVersion: 1,
+            captureClass: "none",
+            durableInstruction: none,
+            decision: null,
+            reasonIds: [],
+          },
         },
-      },
-    ]);
-    const held: string[] = [];
-    for (let index = 0; index < 64; index += 1)
-      held.push(
-        (await holdOwnerRule(f.root, {
-          proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
-          reasonIds: ["owner_words_not_found"],
-          now: new Date("2026-11-01T00:00:00.000Z"),
-        }))!,
+      ]);
+      const held: string[] = [];
+      for (let index = 0; index < 64; index += 1)
+        held.push(
+          (await holdOwnerRule(f.root, {
+            proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+            reasonIds: ["owner_words_not_found"],
+            now: new Date("2026-11-01T00:00:00.000Z"),
+          }))!,
+        );
+      await enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn,
+        precedingAgentTurn: null,
+        retained: true,
+        ownerVerified: true,
+        proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
+        now: new Date("2026-11-02T00:00:00.000Z"),
+      });
+      await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+      expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ retained: true }]);
+      const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
+      expect(titles).toContainEqual(expect.stringContaining("no room"));
+      expect(titles).toContain("Hide maintenance agents");
+      // It is settled already: while it waits, no cycle asks a model again, and none is started for it.
+      // The held rules' own review (ADR-0710) is not about it, so it is not counted.
+      const turnCalls = async () =>
+        (await f.calls()).filter((call) => call.task !== "held_capture_review");
+      const calls = (await turnCalls()).length;
+      for (const at of ["2026-11-02T00:30", "2026-11-03T00:00", "2026-11-05T00:00"])
+        await f.cycle(new Date(`${at}:00.000Z`));
+      expect(await turnCalls()).toHaveLength(calls);
+      expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
+      expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+      // Once one is cleared, the rule that waited is held, still without a model.
+      await dismissHeldCapture(f.root, held[0]!, new Date());
+      await f.cycle(new Date("2026-11-05T01:00:00.000Z"));
+      expect(await turnCalls()).toHaveLength(calls);
+      expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+      expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContain(
+        "Hide maintenance agents",
       );
-    await enqueueInstructionCapture({
-      repositoryRoot: f.root,
-      source: "terminal_prompt",
-      provider: "claude",
-      ownerTurn,
-      precedingAgentTurn: null,
-      retained: true,
-      ownerVerified: true,
-      proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
-      now: new Date("2026-11-02T00:00:00.000Z"),
-    });
-    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
-    expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ retained: true }]);
-    const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
-    expect(titles).toContainEqual(expect.stringContaining("no room"));
-    expect(titles).toContain("Hide maintenance agents");
-    // It is settled already: while it waits, no cycle asks a model again, and none is started for it.
-    const calls = (await f.calls()).length;
-    for (const at of ["2026-11-02T00:30", "2026-11-03T00:00", "2026-11-05T00:00"])
-      await f.cycle(new Date(`${at}:00.000Z`));
-    expect(await f.calls()).toHaveLength(calls);
-    expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
-    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
-    // Once one is cleared, the rule that waited is held, still without a model.
-    await dismissHeldCapture(f.root, held[0]!, new Date());
-    await f.cycle(new Date("2026-11-05T01:00:00.000Z"));
-    expect(await f.calls()).toHaveLength(calls);
-    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
-    expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContain(
-      "Hide maintenance agents",
-    );
-  });
+    },
+  );
 
   it("holds a rule that waited as soon as there is room, and dismisses one that waits", async () => {
     const f = await captureFixture();
