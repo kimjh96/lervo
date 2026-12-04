@@ -201,7 +201,7 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 
 ## Motion
 
-The [motion principles](ade-motion.md) are this chapter. In short, motion explains a change and never decorates. Only what changes moves, for at most 200 ms, with opacity and transform, and with the space around what comes and goes. Work in progress loops while it lasts. Blur moves only behind a dialog and on a glass surface as it closes. Reduced motion stops all movement and leaves only control color changes.
+The [motion principles](ade-motion.md) are this chapter. In short, motion explains a change and never decorates. Only what changes moves, for at most 200 ms, with opacity and transform, and with the space around what comes and goes. Work in progress loops while it lasts. Blur moves only behind a dialog, on a glass surface as it closes, and on one that arrives with a new view. Reduced motion stops all movement and leaves only control color changes.
 
 ## Iconography
 
