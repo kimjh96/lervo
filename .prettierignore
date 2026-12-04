@@ -874,8 +874,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/release/packaging/0086-canonical-cli-release-artifact-manifest.md
 # sha256:9201d1304218f98fa9b9af629d73c319cd053f39965ddcf91d94e9bc6890424a
 /docs/decisions/release/packaging/0089-cli-multi-platform-release-matrix.md
-# sha256:ed37616b68b07fffe8724ed460446f0f13ee7219e1458cef0ee3d2bb680f4f30
-/docs/decisions/release/packaging/0090-cli-package-usage-guide.md
 # sha256:b0c1c6f4e29a69d78cc43685a298fb43ffcbe1ce41dde1b234f53eb687608bf8
 /docs/decisions/release/packaging/0215-supported-runtime-release-portability.md
 # sha256:94e1a9828b46a78b8b77f0d125f2fd63d7014e3eb7caa6e19f627ac74a39c803
