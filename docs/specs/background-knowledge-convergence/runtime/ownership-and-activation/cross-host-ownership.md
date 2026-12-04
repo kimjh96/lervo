@@ -2,6 +2,17 @@
 
 [ADR-0466](../../../../decisions/coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) gives each repository identity exactly one convergence owner at a time, across every host that runs a resident or a CLI worker for it. This page defines the configuration, timing, private state, and the replica procedure.
 
+## Since ADR-0694
+
+[ADR-0694](../../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub, so its lease is gone and every host is `standalone`:
+
+- Derivation writes `standalone` for every configuration Lervo owns. One it wrote in Hub mode before turns `standalone` at the first reconciliation and keeps its `hostId` and publication setting. Old derivation markers with a Hub source are rewritten with source `none`.
+- A configuration a person wrote is never rewritten. If it still names a Hub, the owner check records `role: unverifiable` with reason `convergence_owner_hub_retired`, and the host stays read-only until the file is removed or changed. Its attention names that file and asks the user.
+- No Hub request is made: no lease, probe, host record, definition or candidate exchange, and no Hub change wait. Fences and states written before still read; their Hub causes are answered with one "Hub retired" advice.
+- A standalone owner yields for one lease lifetime after it sees another host's knowledge commit, as before.
+
+The Hub sections below are history.
+
 ## Host configuration
 
 `.lervo/state/knowledge/convergence-owner-host.json` is host-local, mode `0600`, at most 4 KiB, and never tracked or replicated:

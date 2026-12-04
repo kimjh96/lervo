@@ -14,7 +14,7 @@ Add one intent when a pull request changes:
 
 - Public CLI behavior.
 - Implementation in a private workspace package bundled into a released artifact.
-- Standalone Hub or Node distribution tooling or copied assets.
+- Standalone Node distribution tooling or copied assets.
 - The runtime service renderer or manager bundled by the CLI.
 
 ```bash
@@ -25,7 +25,7 @@ Summaries may name people, agents, or scoped packages as plain text. Both releas
 
 Use `patch` for a compatible correction, `minor` for compatible new behavior, and `major` for an incompatible public contract. Before 1.0, `minor` and `major` both advance the minor number, while `major` retains the reviewed breaking-change meaning. A Conventional Commit `!` or `BREAKING CHANGE` marker requires matching `major` intent and never replaces it.
 
-Tests, documentation, release-management files, and internal refactors outside every released-artifact closure are exempt. Refactors inside the CLI, Hub, or Node closure require intent because the checker cannot prove packaged behavior is unchanged. CI rejects missing, malformed, content-ID-mismatched, or unnecessary records. Hub and Node use `@lervo/cli` as their sole product release coordinate; their private workspace versions are not independent releases.
+Tests, documentation, release-management files, and internal refactors outside every released-artifact closure are exempt. Refactors inside the CLI or Node closure require intent because the checker cannot prove packaged behavior is unchanged. CI rejects missing, malformed, content-ID-mismatched, or unnecessary records. Hub and Node use `@lervo/cli` as their sole product release coordinate; their private workspace versions are not independent releases.
 
 Before claiming repository completion, bind inspection to the exact task base:
 
