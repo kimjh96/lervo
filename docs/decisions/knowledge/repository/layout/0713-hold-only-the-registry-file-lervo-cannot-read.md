@@ -60,7 +60,7 @@ The repository source scan already held one item: it records a link as one `unsu
 
 - One oversized, linked, changing, or invalid registry file no longer stops `lervo migrate knowledge`, the layout plan, or structure operations on other documents.
 - Installs and builds that a delegated suite runs in the view no longer stop CAS retention.
-- The compiler still refuses to write a concept that would pass 1 MiB, and it names that concept and its document. That refusal stops the structural compile as a whole. Holding only that concept's output is a separate change to the compiler and its publication. It is recorded as Lervo work `pli_db6aa547`, scheduled after the current release. That work is done when one concept past 1 MiB is held alone and named in the plan and in attention, every other output compiles, and the bundle and index stay consistent with the held concept.
+- The compiler still refuses to write a concept that would pass 1 MiB, and it names that concept and its document. That refusal stops the structural compile as a whole. Holding only that concept's output is a separate change to the compiler and its publication. It is recorded as Lervo work `pli_f40f2e2c`, which starts after the current release. That work is done when one concept past 1 MiB is held alone and named in the plan and in attention, every other output compiles, and the bundle and index stay consistent with the held concept.
 
 ## Verification
 
