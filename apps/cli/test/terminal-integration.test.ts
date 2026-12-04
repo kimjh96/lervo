@@ -43,9 +43,9 @@ import {
 import { commitRepository } from "./committed-repository.js";
 import { agreeingCrossCheck } from "./plan-cross-check-fixture.js";
 import { holdEffect } from "../src/held-effect-debt.js";
+import { NEEDS_FOREGROUND_UPGRADE } from "../src/upgrade-actor.js";
 import {
   inspectTerminalIntegration,
-  NEEDS_FOREGROUND_UPGRADE,
   terminalIntegrationHoldSubject,
 } from "../src/upgrade-terminal-inspection.js";
 import { terminalTurnDeclarationRequired } from "../src/terminal-lifecycle-inspection.js";

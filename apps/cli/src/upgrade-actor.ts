@@ -17,3 +17,10 @@ export const UPGRADE_ACTOR_VARIABLE = "LERVO_UPGRADE_ACTOR";
 export function upgradeActorFrom(environment: NodeJS.ProcessEnv): UpgradeActor {
   return environment[UPGRADE_ACTOR_VARIABLE] === "host_follower" ? "host_follower" : "foreground";
 }
+
+/**
+ * The reason a stage that changes repository bytes waits when the host follower runs the upgrade.
+ * The follower writes no repository byte; a foreground `lervo upgrade --apply` by an owner or
+ * agent writes it into the working tree for them to commit.
+ */
+export const NEEDS_FOREGROUND_UPGRADE = "needs_foreground_upgrade";

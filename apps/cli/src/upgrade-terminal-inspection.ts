@@ -7,14 +7,7 @@ import {
 } from "./terminal-integration-stage.js";
 import type { TerminalIntegrationStage } from "./upgrade-stage-inspection.js";
 import type { StageDisposition } from "./upgrade-stage-policy.js";
-import type { UpgradeActor } from "./upgrade-actor.js";
-
-/**
- * ADR-0708: the reason a stage that changes repository bytes waits when the host follower runs the
- * upgrade. The follower writes no repository byte; a foreground `lervo upgrade --apply` by an
- * owner or agent writes it into the working tree for them to commit.
- */
-export const NEEDS_FOREGROUND_UPGRADE = "needs_foreground_upgrade";
+import { NEEDS_FOREGROUND_UPGRADE, type UpgradeActor } from "./upgrade-actor.js";
 
 /**
  * What a failed verification holds: the exact provider hook bytes the plan writes, or the plan
