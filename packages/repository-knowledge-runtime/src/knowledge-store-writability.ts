@@ -29,8 +29,9 @@ export class KnowledgeStoreError extends Error {
   constructor(
     readonly code: KnowledgeStoreErrorCode,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "KnowledgeStoreError";
   }
 }

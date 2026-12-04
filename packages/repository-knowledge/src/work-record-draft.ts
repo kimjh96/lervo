@@ -76,15 +76,17 @@ export class WorkDraft {
     this.current = foldWorkLedger([event], this.current);
   }
 
+  /** A question for the owner is created `asked`; any other record, `assigned`. */
   create(
     record: Omit<WorkRecord, "revision" | "callRevision">,
     message?: WorkChange["message"],
+    cause: Extract<WorkCause, "assigned" | "asked"> = "assigned",
   ): void {
     this.add({
       type: "plan.work.changed",
       payload: {
         record: { ...record, revision: 1, callRevision: 1 },
-        cause: "assigned",
+        cause,
         by: this.by,
         ...(message === undefined ? {} : { message }),
       },

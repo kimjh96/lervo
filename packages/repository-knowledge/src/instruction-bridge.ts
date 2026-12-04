@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import { parse, stringify } from "yaml";
 
+import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
 import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import {
   createKnowledgeMigrationPlanForScan,
@@ -220,7 +221,10 @@ async function registryDigest(
   }
   const materials = await Promise.all(
     stored.map(async (item) => {
-      const bytes = await safeOptionalFile(resolve(root, item.file), 256 * 1024);
+      const bytes = await safeOptionalFile(
+        resolve(root, item.file),
+        KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
+      );
       if (bytes === null)
         throw new RepositoryKnowledgeError(
           "knowledge_reconciliation_conflict",

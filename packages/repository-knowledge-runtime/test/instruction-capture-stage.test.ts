@@ -48,6 +48,7 @@ import {
 } from "../src/instruction-candidate-exchange.js";
 import { recordInstructionCandidateResolution } from "../src/instruction-candidate-exchange-state.js";
 import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
+import { classifyResidentCycle } from "../src/resident-cycle.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 
@@ -1241,6 +1242,41 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     });
   });
 
+  it("never lets a turn a deferral stopped at expire, nor the turns after it (pli_7f93d728)", async () => {
+    const f = await captureFixture(false);
+    await f.plan([]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    await f.enqueue({ ownerTurn: KOREAN_RULE });
+    const today = new Date();
+    expect(await f.cycle(today)).toMatchObject({ deferred: "knowledge_authority_unavailable" });
+    const reset = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+    const waiting = await listQueuedInstructionCaptures(f.root);
+    expect(waiting).toHaveLength(2);
+    for (const capture of waiting)
+      expect(Date.parse(capture.expiresAt)).toBe(reset + 24 * 3_600_000);
+  });
+
+  it("never lets a turn expire while the store is older than capture's events (pli_62e009ba)", async () => {
+    const f = await captureFixture();
+    await f.plan([]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    const today = new Date();
+    const result = await runInstructionCaptureCycle({
+      storage: { ...f.storage, writableEventSchemaVersion: 3 },
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      signal: new AbortController().signal,
+      liveWorkPending: async () => false,
+      now: () => today,
+    });
+    expect(result).toEqual({ status: "unavailable" });
+    const reset = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+    const [waiting] = await listQueuedInstructionCaptures(f.root);
+    expect(Date.parse(waiting!.expiresAt)).toBe(reset + 24 * 3_600_000);
+    expect(await f.calls()).toEqual([]);
+  });
+
   it("drops a turn after three failed assessments and expires stale queue records", async () => {
     const f = await captureFixture();
     await f.plan([{ ownerTurn: ENGLISH_RULE, fail: true }]);
@@ -1416,6 +1452,37 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
     // Nothing reached the owner's branch.
     expect((await execute("git", ["-C", f.root, "rev-parse", "HEAD"])).stdout).toBe(head);
     expect((await execute("git", ["-C", f.root, "status", "--porcelain"])).stdout).toBe(status);
+  }, 60_000);
+
+  it("waits the same way while the base branch holds the owner's own commit (ADR-0704)", async () => {
+    const f = await captureFixture();
+    const git = (...args: string[]) => execute("git", ["-C", f.root, ...args]);
+    await git("update-ref", "refs/remotes/origin/main", "HEAD");
+    await git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    await writeFile(resolve(f.root, "owner-notes.md"), "mine\n");
+    await git("add", "owner-notes.md");
+    await git(
+      "-c",
+      "user.name=Owner",
+      "-c",
+      "user.email=owner@example.invalid",
+      "commit",
+      "-q",
+      "-m",
+      "docs: owner notes",
+    );
+    const head = (await git("rev-parse", "HEAD")).stdout;
+    const cycle = await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "owner-commit-on-base",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      liveWorkPending: async () => false,
+    });
+    expect(cycle).toEqual({ status: "busy", reason: "repository_base_has_other_commits" });
+    expect(classifyResidentCycle(cycle, Date.now())).toBe("waiting");
+    expect((await git("rev-parse", "HEAD")).stdout).toBe(head);
   }, 60_000);
 });
 

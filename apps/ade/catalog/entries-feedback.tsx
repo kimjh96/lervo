@@ -1,6 +1,6 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
 import type { Entry } from "./entries";
-import { PresenceDemo, RisePresenceDemo, ViewPresenceDemo } from "./demos";
+import { PresenceDemo, RisePresenceDemo, ViewPresenceDemo } from "./demos-presence";
 import { StatusDot } from "../src/ui/StatusDot";
 import { StatusRing } from "../src/ui/StatusRing";
 import { Waiting } from "../src/ui/Waiting";

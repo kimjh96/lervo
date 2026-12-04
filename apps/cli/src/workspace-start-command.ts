@@ -91,6 +91,14 @@ async function runOpen(args: string[], io: CliIo): Promise<number> {
   return 0;
 }
 
+/** A launch command line its action does not take; as text it is followed by the usage. */
+class LaunchUsageError extends CommandFailure {
+  constructor(message: string, options?: ErrorOptions) {
+    super("launch_intent_invalid", message, {}, options);
+    this.name = "LaunchUsageError";
+  }
+}
+
 /** The options of one launch action; an option it does not take is an invalid launch intent. */
 function launchArguments<const T extends NonNullable<ParseArgsConfig["options"]>>(
   args: string[],
@@ -100,8 +108,7 @@ function launchArguments<const T extends NonNullable<ParseArgsConfig["options"]>
     return parseArgs({ args, strict: true, options });
   } catch (error) {
     // `parseArgs` throws a TypeError for an unknown option or a missing value.
-    if (error instanceof TypeError)
-      throw new CommandFailure("launch_intent_invalid", error.message, {}, { cause: error });
+    if (error instanceof TypeError) throw new LaunchUsageError(error.message, { cause: error });
     throw error;
   }
 }
@@ -115,7 +122,10 @@ export async function runWorkspaceLaunchCommand(
   try {
     return await (action === "start" ? runStart(args, io) : runOpen(args, io));
   } catch (error) {
-    writeCommandError(io, error, { json: args.includes("--json") });
+    const json = args.includes("--json");
+    if (!json && error instanceof LaunchUsageError)
+      io.stderr(`${error.message}\n${workspaceStartUsage}\n`);
+    else writeCommandError(io, error, { json });
     return 1;
   }
 }

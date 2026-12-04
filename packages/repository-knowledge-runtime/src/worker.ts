@@ -2,7 +2,7 @@ import { readRepositoryHold } from "@lervo/repository-registry";
 import { runCasRetentionSlice } from "./cas-retention-slice.js";
 import { fullCycleAdmissionDirectory } from "./full-cycle-admission.js";
 import { recordCasRetentionFailure } from "./cas-retention-observation.js";
-import { checkoutOnBaseBranch } from "./checkout-base-branch.js";
+import { checkoutBaseHold } from "./checkout-base-branch.js";
 import { keepConvergenceDelegationHostLocal } from "./delegation-tracking.js";
 import { admittedBackgroundContext } from "./background-provider.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
@@ -144,14 +144,14 @@ async function runKnowledgeWorkerCycle(
           : { transport: input.instructionCandidateTransport }),
       }),
     );
-  // ADR-0610: every later stage can write or commit in this checkout, so off the base branch the
-  // cycle stops here and the owner's feature-branch or detached work never receives Lervo bytes.
-  // Owner-turn capture writes no repository bytes, only host state and events, so it still runs:
-  // its queue holds 32 turns for a day, and an owner who stays off base must not lose their rules
-  // or the plan items those turns carry. Every other stage stays due until the checkout is back.
-  if (!(await checkoutOnBaseBranch(root)).onBase) {
+  // ADR-0610, ADR-0704: every later stage can write or commit here, so the cycle stops off the base
+  // branch or on the owner's commits there. Owner-turn capture writes no repository bytes, so it
+  // still runs: its queue holds 32 turns for a day, and an owner who stays off base must not lose
+  // their rules or the plan items those turns carry. Every other stage stays due until then.
+  const offBase = await checkoutBaseHold(root);
+  if (offBase !== null) {
     await ownerTurnWork().catch(() => undefined);
-    return { status: "busy", reason: "repository_not_on_base" };
+    return { status: "busy", reason: `repository_${offBase}` };
   }
   // ADR-0610: an older repository still tracks its host-local delegation; untrack it once.
   await keepConvergenceDelegationHostLocal(root).catch(() => undefined);

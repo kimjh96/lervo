@@ -95,6 +95,35 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
   });
 
+  /** Another worktree commits e.ts on `other` during the turn; `published` puts it on a remote. */
+  async function workElsewhere(repo: Awaited<ReturnType<typeof repository>>, published: boolean) {
+    const elsewhere = `${repo.root}-elsewhere`;
+    roots.push(elsewhere);
+    await git(repo.root, ["worktree", "add", "-q", elsewhere, "other"]);
+    await writeFile(join(elsewhere, "e.ts"), "export const e = 1;\n");
+    await git(elsewhere, ["add", "e.ts"]);
+    await git(elsewhere, ["commit", "-q", "-m", "work elsewhere, during the turn"]);
+    if (published)
+      await git(repo.root, ["update-ref", "refs/remotes/origin/other", "refs/heads/other"]);
+    await git(repo.root, ["merge", "-q", "--no-edit", "other"]);
+    await writeFile(join(repo.root, "a.md"), "# A, revised\n");
+    await git(repo.root, ["commit", "-q", "-am", "the turn's change"]);
+  }
+
+  it("does not bind another agent's published work the turn merged (pli_a833ba95)", async () => {
+    // Merged to main while the turn ran, it is dated after the turn began, but a remote holds it.
+    const repo = await repository();
+    await workElsewhere(repo, true);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+  });
+
+  it("binds unpublished work from another worktree that the turn merged", async () => {
+    // Such as a subagent's branch: no remote holds it, so it stays the turn's to declare.
+    const repo = await repository();
+    await workElsewhere(repo, false);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+  });
+
   it("binds a commit the turn rebased even when the rebase dates it before the turn", async () => {
     const repo = await repository();
     await git(repo.root, ["checkout", "-q", "-b", "mine"]);
