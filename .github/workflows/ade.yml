@@ -21,9 +21,10 @@ on:
 permissions:
   contents: read
 
+# A push to main checks its own commit and is never cancelled (ADR-0712).
 concurrency:
-  group: ade-${{ github.ref }}
-  cancel-in-progress: true
+  group: ade-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   check:

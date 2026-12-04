@@ -16,9 +16,9 @@ afterEach(async () =>
 async function fixture() {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-service-node-executable-"));
   roots.push(root);
-  const executable = resolve(root, "hub entry.js");
+  const executable = resolve(root, "lervo entry.js");
   const nodeExecutable = resolve(root, "node runtime");
-  const config = resolve(root, "hub config.json");
+  const config = resolve(root, "runtime config.json");
   await writeFile(executable, "export {};\n", { mode: 0o600 });
   await writeFile(nodeExecutable, "#!/bin/sh\n", { mode: 0o700 });
   await chmod(nodeExecutable, 0o700);
@@ -29,12 +29,12 @@ async function fixture() {
 describe("runtime service Node executable composition", () => {
   it("renders an exact Node executable before a non-executable systemd entry point", async () => {
     const value = await fixture();
-    const output = resolve(value.root, "lervo-hub.service");
+    const output = resolve(value.root, "lervo-knowledge-host.service");
     await renderRuntimeService([
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       value.executable,
       "--node-executable",
@@ -46,7 +46,7 @@ describe("runtime service Node executable composition", () => {
     ]);
     const content = await readFile(output, "utf8");
     expect(content).toContain(
-      `ExecStart="${value.nodeExecutable}" "${value.executable}" --config "${value.config}"`,
+      `ExecStart="${value.nodeExecutable}" "${value.executable}" knowledge worker --watch --host --config "${value.config}"`,
     );
     expect(content).toContain(`Environment="PATH=${dirname(value.nodeExecutable)}:`);
   });
@@ -86,7 +86,7 @@ describe("runtime service Node executable composition", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--node-executable",
@@ -110,7 +110,7 @@ describe("runtime service Node executable composition", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--node-executable",
@@ -132,7 +132,7 @@ describe("runtime service Node executable composition", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--node-executable",
@@ -154,7 +154,7 @@ describe("runtime service Node executable composition", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--node-executable",
@@ -177,7 +177,7 @@ describe("runtime service Node executable composition", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--node-executable",
@@ -198,7 +198,7 @@ describe("runtime service Node executable composition", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--config",
@@ -214,12 +214,12 @@ describe("runtime service Node executable composition", () => {
     const nodeExecutable = resolve(value.root, `node %runtime\\ "quoted"`);
     await writeFile(nodeExecutable, "#!/bin/sh\n", { mode: 0o700 });
     await chmod(nodeExecutable, 0o700);
-    const output = resolve(value.root, "lervo-hub-escaped.service");
+    const output = resolve(value.root, "lervo-knowledge-host-escaped.service");
     await renderRuntimeService([
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       value.executable,
       "--node-executable",
@@ -234,7 +234,7 @@ describe("runtime service Node executable composition", () => {
       `node %%runtime\\\\ \\"quoted\\"`,
     );
     expect(await readFile(output, "utf8")).toContain(
-      `ExecStart="${escapedNodeExecutable}" "${value.executable}" --config "${value.config}"`,
+      `ExecStart="${escapedNodeExecutable}" "${value.executable}" knowledge worker --watch --host --config "${value.config}"`,
     );
   });
 
@@ -243,12 +243,12 @@ describe("runtime service Node executable composition", () => {
     const nodeExecutable = resolve(value.root, `node & <runtime> "'`);
     await writeFile(nodeExecutable, "#!/bin/sh\n", { mode: 0o700 });
     await chmod(nodeExecutable, 0o700);
-    const output = resolve(value.root, "com.lervo.hub.plist");
+    const output = resolve(value.root, "com.lervo.knowledge.host.plist");
     await renderRuntimeService([
       "--manager",
       "launchd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       value.executable,
       "--node-executable",
@@ -276,7 +276,7 @@ describe("runtime service Node executable composition", () => {
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       value.executable,
       "--node-executable",
@@ -308,7 +308,7 @@ describe("runtime service Node executable composition", () => {
           "--manager",
           "systemd",
           "--runtime",
-          "hub",
+          "knowledge-host",
           "--definition",
           definition,
           "--executable",
@@ -339,7 +339,7 @@ describe("runtime service Node executable composition", () => {
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       value.executable,
       "--node-executable",
@@ -362,7 +362,7 @@ describe("runtime service Node executable composition", () => {
           "--manager",
           "systemd",
           "--runtime",
-          "hub",
+          "knowledge-host",
           "--definition",
           definition,
           "--executable",
@@ -390,7 +390,7 @@ describe("runtime service Node executable composition", () => {
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       value.executable,
       "--node-executable",
@@ -413,7 +413,7 @@ describe("runtime service Node executable composition", () => {
           "--manager",
           "systemd",
           "--runtime",
-          "hub",
+          "knowledge-host",
           "--definition",
           definition,
           "--executable",
@@ -443,7 +443,7 @@ describe("runtime service Node executable composition", () => {
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       value.executable,
       "--node-executable",
@@ -467,7 +467,7 @@ describe("runtime service Node executable composition", () => {
           "--manager",
           "systemd",
           "--runtime",
-          "hub",
+          "knowledge-host",
           "--definition",
           definition,
           "--executable",
@@ -494,7 +494,7 @@ describe("runtime service Node executable composition", () => {
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       value.executable,
       "--config",
@@ -515,7 +515,7 @@ describe("runtime service Node executable composition", () => {
           "--manager",
           "systemd",
           "--runtime",
-          "hub",
+          "knowledge-host",
           "--definition",
           definition,
           "--executable",
@@ -545,7 +545,7 @@ describe("runtime service Node executable composition", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--node-executable",
@@ -571,7 +571,7 @@ describe("runtime service Node executable composition", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--node-executable",

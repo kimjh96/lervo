@@ -27,11 +27,11 @@ Four checks read it, and each would reject a Node without a Hub:
 
 **`sync` keeps its name and gets a new meaning:** the state of the local loop. No new field is needed.
 
-| State         | Meaning                                                                                                                                                                                                                 |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pending`     | Still starting. The Node stays `starting`                                                                                                                                                                               |
-| `ready`       | All of this is true: the store is open, the local event watch is on, the knowledge loop has started, and the newest event was read. Without knowledge work set up for the project, the knowledge loop counts as started |
-| `unavailable` | The loop failed. `failureCode` says why                                                                                                                                                                                 |
+| State         | Meaning                                                                                                                                                                                                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pending`     | Still starting. The Node stays `starting`                                                                                                                                                                                                                                                  |
+| `ready`       | All of this is true: the store is open, the knowledge loop has started, the result-branch loop and its local event watch have started when supervision configures them, and the newest event was read. Without knowledge work set up for the project, the knowledge loop counts as started |
+| `unavailable` | The loop failed. `failureCode` says why                                                                                                                                                                                                                                                    |
 
 | `failureCode`                 | Meaning                                          |
 | ----------------------------- | ------------------------------------------------ |

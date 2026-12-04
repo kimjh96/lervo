@@ -5,7 +5,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { type AnchorProbes, type PlanLedger } from "@lervo/repository-knowledge";
 
-import type { Runner } from "./knowledge-publication-github-cli.js";
+import type { Runner } from "./github-cli-runner.js";
 
 /**
  * The live state the anchor check reads, all of it on this host (ADR-0700): plan items from the

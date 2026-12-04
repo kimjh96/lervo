@@ -3504,22 +3504,10 @@
       "value": "Read the workstream"
     }
   ],
-  "lervo.command.workstream.reconcile": [
-    {
-      "type": 0,
-      "value": "Reconciled the workstream"
-    }
-  ],
   "lervo.command.workstream.start": [
     {
       "type": 0,
       "value": "Started the workstream"
-    }
-  ],
-  "lervo.command.workstream.sync": [
-    {
-      "type": 0,
-      "value": "Synced the workstream"
     }
   ],
   "lervo.command.workstream.update": [

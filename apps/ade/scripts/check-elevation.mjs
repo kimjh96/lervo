@@ -1,7 +1,10 @@
 // The stylesheet check for elevation (ADE design system, "Elevation and material"; the owner's
 // choice A, 2026-12-04): a window over the app, a dialog, a sheet, the image viewer, or the floating
 // reply card, takes `shadow.window`; a menu, popover, list, or floating button takes `shadow.menu`;
-// and every floating glass surface takes one of them, so it reads as lifted in both modes.
+// and every floating glass surface takes one of them, so it reads as lifted in both modes. Every
+// surface the window's body holds (`position: fixed`) also takes its layer from the stacking tokens:
+// a window over the app stacks as a dialog, the launch view in front of all, and any other as an
+// overlay, so the order never rests on which surface mounted last (ADE design system, "Layers").
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
@@ -10,6 +13,13 @@ const WINDOWS = new Set([
   "src/ui/Sheet.module.css",
   "src/ui/ImageViewer.module.css",
   "src/ui/InputCard.module.css",
+]);
+
+/** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */
+const LAYERS = new Map([
+  ["src/ui/Sheet.module.css", "dialog"],
+  ["src/ui/ImageViewer.module.css", "dialog"],
+  ["src/app/launch.css", "launch"],
 ]);
 
 const rules = (css) =>
@@ -31,6 +41,14 @@ export function elevationViolations(css, file) {
       /backdrop-filter\s*:\s*(?!none)/u.test(body);
     if (glass && !/box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u.test(body))
       violations.push(`${file}: ${selector} floats on glass without its layer's shadow`);
+    const stack = /z-index\s*:\s*([^;]+)/u.exec(body)?.[1].trim();
+    if (stack !== undefined && !/^var\(--stack-[a-z-]+\)$/u.test(stack))
+      violations.push(`${file}: ${selector} stacks by ${stack}, not a stacking token`);
+    if (/position\s*:\s*fixed/u.test(body)) {
+      const layer = `var(--stack-${LAYERS.get(file) ?? "overlay"})`;
+      if (stack !== layer)
+        violations.push(`${file}: ${selector} floats over the window without z-index ${layer}`);
+    }
   }
   return violations;
 }

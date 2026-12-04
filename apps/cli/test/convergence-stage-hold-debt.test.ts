@@ -129,7 +129,7 @@ describe("a convergence stage a conversation holds", () => {
     expect(attentionLervoDebt(items[0]!)).toMatchObject({ reason: "convergence_stage_held" });
 
     // The attention report carries it with the convergence items.
-    const attention = await readKnowledgeConvergenceAttention(repository, "prj_test");
+    const attention = await readKnowledgeConvergenceAttention(repository);
     expect(
       knowledgeConvergenceAttentionItems(attention).filter(
         (item) => "findingCode" in item && item.findingCode === "convergence_stage_held",

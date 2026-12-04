@@ -10,7 +10,8 @@ import {
 } from "./work-record-draft.js";
 import { sameParty, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
 import { childrenOf, partyGone, inParties, partiesAbove } from "./work-record-links.js";
-import { answerQuestion } from "./work-record-questions.js";
+import { askingSession, waitsForOwnerAnswer } from "./work-record-asker.js";
+import { answerQuestion, withdrawQuestion } from "./work-record-questions.js";
 
 /** ADR-0700: answering a question, sending work back, and taking up what waited for the owner. */
 
@@ -71,13 +72,17 @@ export function returnWork(
     const answered = ownerAnswered(ledger, record, input);
     if (answered !== null) return answered;
   }
+  const as = askingSession(record, input.by);
+  if (stoppedAgent(ledger, as)) return refuseWork("work_you_are_stopped", record.itemId);
   const fromOwner =
     record.with.kind === "owner" &&
     record.stopped === null &&
-    inParties(partiesAbove(ledger, record), input.by);
-  if (sameParty(record.worker, input.by) || !(fromOwner || sameParty(record.with, input.by)))
+    inParties(partiesAbove(ledger, record), as);
+  const withdraws = waitsForOwnerAnswer(record) && sameParty(record.worker, as);
+  if (!withdraws && (sameParty(record.worker, as) || !(fromOwner || sameParty(record.with, as))))
     return refuseWork("work_not_yours", record.itemId);
   if (partyGone(ledger, record.worker)) return refuseWork("work_worker_gone", record.itemId);
+  if (withdraws) return withdrawQuestion(ledger, record, input);
   // An agent above answers for the owner: the question record ends as the owner's answer ends it.
   if (ledger.questions.has(record.itemId)) return answerQuestion(ledger, record, input);
   const draft = new WorkDraft(ledger, input.by);

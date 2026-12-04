@@ -1,17 +1,15 @@
-import { appendFile, readdir } from "node:fs/promises";
+import { appendFile } from "node:fs/promises";
 
 import { observeReleaseCi } from "../lib/ci-release-observation.mjs";
 
-const tagOnlyPlan =
-  process.argv.includes("--plan") &&
-  !(await readdir(new URL("../../../.changes/", import.meta.url))).some((name) =>
-    name.endsWith(".yaml"),
-  );
+// `--plan` admits the source of a preparation; `--full --prepared` admits the tag of a preparation
+// commit that main contains, from its dispatched run (ADR-0712).
 const result = observeReleaseCi({
   repository: process.env.GITHUB_REPOSITORY,
   revision: process.env.RELEASE_SOURCE_SHA,
   runId: process.env.RELEASE_CI_RUN_ID,
-  requireFull: process.argv.includes("--full") || tagOnlyPlan,
+  requireFull: process.argv.includes("--full"),
+  prepared: process.argv.includes("--prepared"),
 });
 process.stdout.write(`${JSON.stringify(result)}\n`);
 if (process.argv.includes("--plan"))
