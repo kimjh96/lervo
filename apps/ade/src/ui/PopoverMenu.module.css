@@ -16,7 +16,8 @@
   box-shadow: var(--shadow-menu);
   backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
   outline: none;
-  /* It scales from the control it hangs from (ADE motion, principle 13). */
+  /* It scales from the control it hangs from (ADE motion, principle 13); placing it sets the origin
+     at the control's leading edge, also when the menu moves inward. */
   transform-origin: top left;
   animation: menu-rise var(--motion-duration-change) var(--motion-easing-standard);
 }

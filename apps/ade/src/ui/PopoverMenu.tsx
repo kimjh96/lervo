@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "./focus-return";
 import { CheckIcon } from "./icons";
-import { keepInView, type MenuAnchor, menuPlacement } from "./menu-place";
+import { keepInView, type MenuAnchor, menuOrigin, menuPlacement } from "./menu-place";
 import styles from "./PopoverMenu.module.css";
 import { scrollEdgesClass, useScrollEdges } from "./scroll-edges";
 
@@ -269,6 +269,7 @@ function useMenuPlace(
     element.style.left = `${placed.left}px`;
     element.style.maxHeight = `${placed.maxHeight}px`;
     element.toggleAttribute("data-above", placed.above);
+    element.style.transformOrigin = menuOrigin(anchor, placed);
   }, [rows, anchor]);
   return menu;
 }
