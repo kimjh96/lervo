@@ -32,7 +32,10 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { EMPTY_KNOWLEDGE_STORE_NOTICE } from "../src/knowledge-store-format.js";
+import {
+  EMPTY_KNOWLEDGE_STORE_NOTICE,
+  NO_OWNER_RULES_NOTICE,
+} from "../src/knowledge-store-format.js";
 import {
   runKnowledgeAck,
   runKnowledgeRules,
@@ -223,7 +226,9 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     await migrate(root, new Map());
     const listing = io(root);
     expect(await runKnowledgeRules([], listing.value)).toBe(0);
-    expect(listing.stdout.join("")).toContain(EMPTY_KNOWLEDGE_STORE_NOTICE);
+    // The store is here and holds the move, so this host is not empty.
+    expect(listing.stdout.join("")).toContain(NO_OWNER_RULES_NOTICE);
+    expect(listing.stdout.join("")).not.toContain(EMPTY_KNOWLEDGE_STORE_NOTICE);
   });
 
   it("acknowledges a version for an agent session and refuses one without an agent", async () => {

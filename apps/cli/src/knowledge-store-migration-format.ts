@@ -1,5 +1,6 @@
 // Text output of `lervo knowledge store`: plans, apply and verify receipts, restores, and exchange.
 import type {
+  KnowledgeStoreBackupCheck,
   KnowledgeStoreMigrationApplyResult,
   KnowledgeStoreMigrationPlanResult,
   KnowledgeRestoreNotCarried,
@@ -38,6 +39,40 @@ export function formatKnowledgeStoreMigrationPlan(
     );
   else lines.push(`  Apply: lervo knowledge store apply --plan ${plan.planId}`);
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * ADR-0708: the backup check names every file that is not whole and every moved rule whose text or
+ * state differs from what the move brought, with the command that restores its state.
+ */
+export function formatKnowledgeStoreBackupCheck(check: KnowledgeStoreBackupCheck): string {
+  const broken = check.files.filter((file) => file.state !== "ok");
+  const differing = check.rules.filter(
+    (rule) => rule.text !== "unchanged" || rule.state !== "active",
+  );
+  return (
+    [
+      `Knowledge store plan ${check.planId} backup: ${check.directory}`,
+      check.manifestPresent
+        ? `  ${check.files.length - broken.length} of ${check.files.length} file(s) whole`
+        : "  FAILED: the backup has no readable manifest",
+      ...broken.map((file) => `  FAILED ${file.state}: ${file.path}`),
+      `  ${check.rules.length - differing.length} of ${check.rules.length} moved owner rule(s) unchanged and active`,
+      ...differing.map((rule) =>
+        rule.text === "removed"
+          ? `  removed from the store: ${rule.ruleId} (backed up at files/${rule.path})`
+          : [
+              `  ${rule.ruleId}: text ${rule.text}, state ${rule.state ?? "none"}`,
+              ...(rule.state !== "active" ? [`lervo knowledge rules restore ${rule.ruleId}`] : []),
+              ...(rule.text === "changed"
+                ? [
+                    `backed up at files/${rule.path}; lervo knowledge rules restore ${rule.ruleId} --text-from-backup ${check.planId}`,
+                  ]
+                : []),
+            ].join("\n    "),
+      ),
+    ].join("\n") + "\n"
+  );
 }
 
 export function formatKnowledgeStoreVerification(
