@@ -1,6 +1,6 @@
 // The lervo repository's pre-push check (ADR-0704). Lervo's pre-push hook runs it through
 // `.lervo/hooks/pre-push` with Git's arguments and the pushed refs on standard input. Run by hand
-// with no input, it checks the checked-out branch as a push of it would.
+// with no arguments, it reads no input and checks the checked-out branch as a push of it would.
 import { resolve } from "node:path";
 
 import { checkPush } from "./lib/pre-push-check.mjs";
@@ -9,8 +9,13 @@ import { recordPrePushRun } from "./lib/pre-push-ledger.mjs";
 
 const report = (text) => process.stderr.write(text);
 
+/**
+ * The pushed refs Git writes on standard input. Git runs the hook with the remote's name and URL,
+ * so input is read only then: a run by hand, or from an agent tool whose standard input is an open
+ * pipe that never closes, has no arguments and checks the checked-out branch without waiting.
+ */
 async function readInput() {
-  if (process.stdin.isTTY) return "";
+  if (process.argv.length < 4 || process.stdin.isTTY) return "";
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
   return Buffer.concat(chunks).toString("utf8");
