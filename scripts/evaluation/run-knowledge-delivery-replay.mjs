@@ -74,8 +74,9 @@ if (values.derive) {
   const decisions = {};
   for (const rule of rules) {
     if (rule.scopeStated === true) continue;
-    const outcome = await runtime.deriveKnowledgeRuleScope({ rule, repository, ask });
-    decisions[rule.ruleId] = outcome === null ? { outcome: "waiting" } : outcome.decision;
+    const step = await runtime.deriveKnowledgeRuleScope({ rule, repository, ask });
+    decisions[rule.ruleId] =
+      step.status === "decided" ? step.outcome.decision : { outcome: step.status };
     process.stderr.write(`${rule.ruleId} ${decisions[rule.ruleId].outcome}\n`);
   }
   writeFileSync(

@@ -331,4 +331,55 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
       status: "idle",
     });
   });
+
+  it("holds a proposal whose check could not run, and checks it on the next call without proposing again", async () => {
+    // The resident gives a cycle one provider call: the proposal takes it, and the check waits.
+    const root = await stored();
+    const calls: string[] = [];
+    // One call for the whole cycle, whichever rule spends it.
+    const oneCall = (): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) => {
+      let spent = false;
+      return (rule) => async (call) => {
+        if (spent) return { status: "deferred" };
+        spent = true;
+        return provider(calls)(rule)(call);
+      };
+    };
+    const first = await cycle(root, oneCall());
+    expect(first).toMatchObject({ status: "completed", derived: 0, version: null });
+    expect(calls).toEqual(["aaa:derive"]);
+    const second = await cycle(root, oneCall());
+    // The held proposal's check took this cycle's call; the rule is derived, not proposed again.
+    expect(calls).toEqual(["aaa:derive", "aaa:check"]);
+    expect(second).toMatchObject({ derived: 1 });
+    const profile = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+    );
+    expect(profile.scope.paths).toEqual(["apps/ade/**"]);
+    expect(profile.scopeDerivation?.evidenceRefs).toHaveLength(2);
+    // The next rule then goes through in one call, needing no check.
+    await cycle(root, oneCall());
+    expect(calls).toEqual(["aaa:derive", "aaa:check", "bbb:derive"]);
+    expect(await cycle(root, oneCall())).toEqual({ status: "idle" });
+  });
+
+  it("drops a held proposal once the rule's text changes, and proposes again", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    const deferCheck: (rule: { ruleId: string }) => KnowledgeRuleScopeAsk =
+      (rule) => async (call) =>
+        call.stage === "check" ? { status: "deferred" } : provider(calls)(rule)(call);
+    await cycle(root, deferCheck);
+    expect(calls).toEqual(["aaa:derive"]);
+    await store(root, (storage) =>
+      writeOwnerKnowledgeRule(storage, {
+        statementId: "kcan_rewrite",
+        ruleId: craftId,
+        text: craft.replace("one craft standard.", "one finished craft standard."),
+        supersedes: [],
+      }),
+    );
+    await cycle(root, provider(calls));
+    expect(calls.slice(1)).toEqual(["aaa:derive", "aaa:check", "bbb:derive"]);
+  });
 });
