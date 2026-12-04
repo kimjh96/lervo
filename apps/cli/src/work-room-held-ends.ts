@@ -1,11 +1,10 @@
 // The turn ends the work room holds while what their turn started still runs (pli_5258517c): when
 // each arrived, whether that recorded its wait (pli_cd30d7e1), and what its mentions line said
 // (pli_9b55c606). Memory only: the records keep the wait, and a restart loses only the end.
-import type { BackedName, WorkLedger } from "@lervo/repository-knowledge";
+import type { BackedName } from "@lervo/repository-knowledge";
 
 import type { EndedWorkTurn } from "./work-room.js";
 import type { TurnEndPart } from "./work-room-turn-end.js";
-import { judgedByDeadline } from "./work-room-waits.js";
 
 interface HeldEnd {
   readonly ended: EndedWorkTurn;
@@ -34,10 +33,14 @@ export class HeldEnds {
     return this.ends.get(sessionId)?.ended;
   }
 
-  /** Whether the session's calls wait for its held end: not once the deadline judged its wait. */
-  holdsCalls(sessionId: string, ledger: WorkLedger): boolean {
+  /**
+   * Whether the session's calls wait for its held end. Not when the records hold its wait: rule 2
+   * does not judge that end, so a call goes to the session where its agent works now, and the end
+   * of what the turn started still wakes the record that waits (pli_98646d07).
+   */
+  holdsCalls(sessionId: string): boolean {
     const held = this.ends.get(sessionId);
-    return held !== undefined && !(held.waited && judgedByDeadline(ledger, held.at));
+    return held !== undefined && !held.waited;
   }
 
   /**
