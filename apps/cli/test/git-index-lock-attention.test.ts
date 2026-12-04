@@ -2,10 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { gitIndexLockAttentionItems } from "../src/git-index-lock-attention.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
-import {
-  knowledgeEffectHoldBlockers,
-  knowledgeEffectHoldReason,
-} from "../src/upgrade-knowledge-gate.js";
+import { staleGitIndexLockInstruction } from "@lervo/repository-knowledge-runtime";
 
 const lock = {
   path: ".git/index.lock",
@@ -14,31 +11,25 @@ const lock = {
 };
 
 describe("a stale Git index lock", () => {
-  it("names its path and modification time as an upgrade stage blocker instead of a busy Git", () => {
-    const hold = { reason: "commit_unavailable" as const, detail: "git_index_lock_stale", lock };
-    expect(knowledgeEffectHoldReason(hold)).toBe("git_index_lock_stale");
-    const [blocker] = knowledgeEffectHoldBlockers(hold);
-    expect(blocker).toMatchObject({ code: "git_index_lock_stale", path: ".git/index.lock" });
-    expect(blocker?.message).toContain("last modified 2026-10-29T08:00:00.000Z");
-    expect(blocker?.message).toContain("rm .git/index.lock.");
-    expect(blocker?.message).toContain("First close any IDE, container, or other host");
-    // The blocker feeds the plan ID, so a lock that only grew older keeps the same blocker.
+  it("names its path, modification time, and removal step, without its changing age", () => {
+    const message = staleGitIndexLockInstruction(lock, { withAge: false });
+    expect(message).toContain("last modified 2026-10-29T08:00:00.000Z");
+    expect(message).toContain("rm .git/index.lock.");
+    expect(message).toContain("First close any IDE, container, or other host");
+    // A lock that only grew older reads the same, so a plan built from it keeps its ID.
     expect(
-      knowledgeEffectHoldBlockers({ ...hold, lock: { ...lock, ageSeconds: lock.ageSeconds + 61 } }),
-    ).toEqual([blocker]);
+      staleGitIndexLockInstruction(
+        { ...lock, ageSeconds: lock.ageSeconds + 61 },
+        { withAge: false },
+      ),
+    ).toBe(message);
     // A worktree lock outside the repository root is quoted for the shell.
-    const [spaced] = knowledgeEffectHoldBlockers({
-      ...hold,
-      lock: { ...lock, path: "/home/o'wner/my repo/.git/worktrees/a/index.lock" },
-    });
-    expect(spaced?.message).toContain(`rm '/home/o'\\''wner/my repo/.git/worktrees/a/index.lock'.`);
-    // A busy Git without a stale lock adds no blocker; its reason alone stays.
     expect(
-      knowledgeEffectHoldBlockers({
-        reason: "commit_unavailable",
-        detail: "git_unavailable_or_busy",
-      }),
-    ).toEqual([]);
+      staleGitIndexLockInstruction(
+        { ...lock, path: "/home/o'wner/my repo/.git/worktrees/a/index.lock" },
+        { withAge: false },
+      ),
+    ).toContain(`rm '/home/o'\\''wner/my repo/.git/worktrees/a/index.lock'.`);
   });
 
   it("is one owner item in the operating attention report, never Lervo debt", () => {
