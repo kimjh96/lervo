@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { exchangeOf } from "./instruction-capture-exchange.js";
+import { teamAgentNames } from "./instruction-capture-owner-turn.js";
 import {
   runGovernedCaptureCall,
   type InstructionCaptureContext,
@@ -26,11 +27,6 @@ import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
  * caller then takes the rule path. Each one is named in the after-the-fact notice.
  */
 export type AgentInstructionRoute = { outcome: "agent_instruction" } | { deferred: string } | null;
-
-/** Whether the owner said `words` in `turn`, with or without the @names the turn starts with. */
-function saidIn(turn: string, words: string): boolean {
-  return ownerSaid(turn, words) || ownerSaid(turn.replace(/^(?:@\S+\s+)+/u, ""), words);
-}
 
 /** The owner's messages the capture settles: its exchange's earlier ones, then its own. */
 function ownerMessages(capture: QueuedInstructionCapture): QueuedInstructionCapture[] {
@@ -86,8 +82,14 @@ export async function routeOwnerInstructionToAgent(input: {
   const record = ownerMessages(input.capture);
   const messages = record.filter((message) => message.addressedAgentId === agentId);
   const root = input.context.storage.paths.repositoryRoot;
+  // The team agents' @names a message starts with only say whom it is for; any other @word is said.
+  const addressees = await teamAgentNames(root);
   // The text kept on the agent is the owner's own: every quoted sentence is in a message they sent.
-  if (!instruction.ownerWords.every((words) => messages.some((m) => saidIn(m.ownerTurn, words))))
+  if (
+    !instruction.ownerWords.every((words) =>
+      messages.some((message) => ownerSaid(message.ownerTurn, words, addressees)),
+    )
+  )
     return null;
   const agent = await addressedTeamAgent(root, input.capture);
   if (agent === null) return null;

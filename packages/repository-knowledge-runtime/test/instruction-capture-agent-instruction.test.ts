@@ -226,4 +226,17 @@ describe("what the check reads of the record, and which @words are said (Bora's 
     );
     expect(await f.instructions()).toEqual([]);
   });
+
+  it("does not take a sentence cut after an @word that names no team agent (#1096)", async () => {
+    const f = await setup();
+    check("agree");
+    const types = { ...f.capture, ownerTurn: "@types 패키지는 쓰지 마세요." };
+    expect(await f.route(["패키지는 쓰지 마세요."], types)).toBeNull();
+    expect(governed).not.toHaveBeenCalled();
+    // A team agent's @name only says whom the message is for.
+    const named = { ...f.capture, ownerTurn: `@${f.agent.displayName} 패키지는 쓰지 마세요.` };
+    expect(await f.route(["패키지는 쓰지 마세요."], named)).toEqual({
+      outcome: "agent_instruction",
+    });
+  });
 });
