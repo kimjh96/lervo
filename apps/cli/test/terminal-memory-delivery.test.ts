@@ -15,6 +15,7 @@ import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launc
 import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unattributed-attention.js";
 import { readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
 import { roomBlock } from "../src/room-context.js";
+import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
 import {
   deliveries,
@@ -172,6 +173,37 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       recorded.find((delivery) => delivery.trigger === "tool_call" && "loadedMemory" in delivery),
     ).toMatchObject({ loadedMemory: [expect.objectContaining({ form: "text" })] });
     expect(recorded.every((delivery) => delivery.agentId === agentId)).toBe(true);
+  });
+
+  it("keeps memory that went to rest in the session until a rule change is told (delivery)", async () => {
+    const root = await agentRepository();
+    await launchSession(hookSession);
+    servedBy(null);
+    await sessionStart(root, "startup");
+    await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    const received = await readTerminalKnowledgeSession(root, "claude", hookSession);
+    const storage = await openKnowledgeStoreStorage(root);
+    const rested = await (async () => {
+      try {
+        const [layout] = (await readAgentMemory(storage, agentId)).entries.filter(
+          (stored) => stored.entry.subject === "apps/layout",
+        );
+        expect(received.delivered[layout!.itemId]).toBeDefined();
+        const at = new Date(Date.parse(layout!.entry.recordedAt) + 1000).toISOString();
+        await recordAgentMemory(storage, {
+          entry: { ...layout!.entry, dormant: { reason: "retired", at }, recordedAt: at },
+          checkEvidence: async () => ({ verdict: "verified" }),
+        });
+        return layout!.itemId;
+      } finally {
+        await storage.close();
+      }
+    })();
+    // Only memory changed: the delivery-set digest covers owner rules alone, so nothing is told.
+    const after = await tool(root, "Edit", { file_path: resolve(root, "apps/a.ts") });
+    expect(after.hookSpecificOutput?.additionalContext ?? "").not.toContain("no longer delivered");
+    const kept = await readTerminalKnowledgeSession(root, "claude", hookSession);
+    expect(kept.delivered[rested]).toBe(received.delivered[rested]);
   });
 
   it("recalls on a served prompt as the session's own agent", async () => {

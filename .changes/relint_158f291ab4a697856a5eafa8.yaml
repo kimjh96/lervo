@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_158f291ab4a697856a5eafa8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner-turn capture tells the first assessment which agent a message reached, and the agent instruction check reads every owner message of the work record."

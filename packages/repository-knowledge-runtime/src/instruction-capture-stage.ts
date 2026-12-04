@@ -6,12 +6,9 @@ import {
 } from "@lervo/repository-knowledge";
 import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
+import { captureTurnRequest } from "./instruction-capture-turn-request.js";
 import { inspectStoreAwareInstructionCatalog } from "./instruction-store-planning.js";
-import {
-  exchangeMembers,
-  exchangeRequest,
-  groupOwnerRecordExchanges,
-} from "./instruction-capture-exchange.js";
+import { exchangeMembers, groupOwnerRecordExchanges } from "./instruction-capture-exchange.js";
 import { readWorkLedger } from "./work-record-store.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
@@ -207,11 +204,11 @@ async function writeSettledPlanItems(
 }
 
 /**
- * True when the store cannot take this release's capture events yet. Its queued owner turns are
- * renewed as a budget's are, so a resident held on an older store until its upgrade does not let
- * them expire unassessed (Bora's note on #1090).
+ * Renews the queued owner turns when the store cannot take this release's capture events yet, and
+ * says whether it could not. They are renewed as a budget's are, so a resident held on an older
+ * store until its upgrade does not let them expire unassessed (Bora's note on #1090).
  */
-async function captureStoreOutdated(context: InstructionCaptureContext): Promise<boolean> {
+async function renewQueueIfStoreOutdated(context: InstructionCaptureContext): Promise<boolean> {
   const storage = context.storage;
   if ((storage.writableEventSchemaVersion ?? 1) >= INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION)
     return false;
@@ -233,7 +230,7 @@ export async function runInstructionCaptureCycle(
 ): Promise<InstructionCaptureCycleResult> {
   const storage = context.storage;
   const root = storage.paths.repositoryRoot;
-  if (await captureStoreOutdated(context)) return { status: "unavailable" };
+  if (await renewQueueIfStoreOutdated(context)) return { status: "unavailable" };
   const now = context.now();
   const counts: CycleCounts = {
     assessedCount: 0,
@@ -283,11 +280,7 @@ export async function runInstructionCaptureCycle(
         : { validatePrecedingWork: practice.validateDisclosure }),
       request: {
         ...(practice === null ? {} : { precedingWork: practice.data }),
-        surface: capture.source,
-        ownerTurn: capture.ownerTurn,
-        precedingAgentTurn: capture.precedingAgentTurn,
-        ...exchangeRequest(capture),
-        priorCrossCheckDisagreement: capture.crossCheckDisagreement ?? null,
+        ...(await captureTurnRequest(root, capture)),
         openPlanItems,
         semanticCatalog: {
           ...catalog.semanticCatalog,

@@ -112,6 +112,7 @@ appendFileSync(
     pendingOwnerRuleCount: request.semanticCatalog?.pendingOwnerRules?.length ?? null,
     priorCrossCheckDisagreementPresent: request.priorCrossCheckDisagreement !== undefined,
     laterRuleCount: request.laterRules?.length ?? 0,
+    addressedAgent: request.addressedAgent ?? null,
     earlierOwnerTurnDigests: (request.untrustedEarlierExchange ?? []).map(
       (message) =>
         `sha256:${createHash("sha256").update(message.untrustedOwnerTurn).digest("hex")}`,
