@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:0e8b08a9eb50bd0eb09b648ad4e15505be1f4a7e87d91faab77ad64dcb4b7847",
+      "contentHash": "sha256:396b0953b6309d7da5c15a48c39e585257b39f2c1308c5dedab13869589062d6",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"

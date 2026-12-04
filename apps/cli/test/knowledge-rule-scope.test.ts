@@ -1,0 +1,334 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
+import {
+  readDeliverableKnowledgeRules,
+  readKnowledgeRuleProfile,
+  readKnowledgeStore,
+  runKnowledgeRuleScopeCycle,
+  writeOwnerKnowledgeRule,
+  type KnowledgeRuleScopeAsk,
+  type KnowledgeRuleScopeRepository,
+} from "@lervo/repository-knowledge-runtime";
+import {
+  EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+  KNOWLEDGE_ACTION_CHARACTERS,
+  selectKnowledgeDelivery,
+} from "@lervo/repository-knowledge";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { runKnowledgeRules } from "../src/knowledge-store-command.js";
+import {
+  migrateRulesToStore,
+  STORE_COMMAND_RULE_ID,
+  storeCommandIo,
+  storeCommandRepository,
+} from "./knowledge-store-command-fixture.js";
+
+const roots: string[] = [];
+const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+let stateDirectory = "";
+beforeEach(async () => {
+  stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-rule-scope-state-"));
+  roots.push(stateDirectory);
+  process.env.LERVO_USER_STATE_DIRECTORY = stateDirectory;
+});
+afterEach(async () => {
+  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
+  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const craftId = STORE_COMMAND_RULE_ID;
+const koreanId = `rule_${"b".repeat(24)}`;
+const header =
+  "---\nlervo:\n  durableInstruction:\n    ruleId: x\n    classification:\n      - repository-scope\n---\n\n";
+const craft = `${header}# Hold every ADE surface to one craft standard\n\nHold every Lervo ADE surface to one craft standard. Write these as rules in the ADE design system.\n`;
+const korean = `${header}# Use Korean for owner-facing responses.\n\nRespond to the owner in Korean.\n`;
+const designSystem = "docs/specifications/execution/product-surfaces/ade-design-system.md";
+
+const map: KnowledgeRuleScopeRepository = {
+  map: {
+    areas: [{ path: "apps/ade/", name: "@lervo/ade", description: null }],
+    documents: [{ path: designSystem, title: "ADE design system" }],
+  },
+  trackedPaths: ["apps/ade/src/app.tsx", "apps/cli/src/bin.ts", designSystem],
+  head: "0".repeat(40),
+};
+
+/** A provider that proposes by rule and agrees, and counts its calls. */
+function provider(calls: string[]): (rule: { ruleId: string }) => KnowledgeRuleScopeAsk {
+  return (rule) =>
+    async ({ stage }) => {
+      calls.push(`${rule.ruleId.slice(5, 8)}:${stage}`);
+      if (stage === "check")
+        return { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } };
+      const repository = rule.ruleId === koreanId;
+      return {
+        status: "answered",
+        value: {
+          schemaVersion: 1,
+          reach: repository ? "repository" : "narrower",
+          paths: repository ? [] : [{ glob: "apps/ade/**", quote: "every Lervo ADE surface" }],
+          actions: [],
+          documents: repository ? [] : [{ path: designSystem, quote: "the ADE design system" }],
+          confidence: "high",
+        },
+      };
+    };
+}
+
+async function cycle(
+  root: string,
+  ask: (rule: { ruleId: string }) => KnowledgeRuleScopeAsk,
+  at: { now?: string; repository?: KnowledgeRuleScopeRepository } = {},
+) {
+  const storage = await openProjectStorage(root);
+  try {
+    return await runKnowledgeRuleScopeCycle(
+      {
+        storage,
+        provider: "claude",
+        signal: new AbortController().signal,
+        liveWorkPending: async () => false,
+        now: () => new Date(at.now ?? "2026-12-04T00:00:00.000Z"),
+      },
+      {
+        openStore: (where) => openKnowledgeStoreStorage(where, { home: stateDirectory }),
+        readRepository: async () => at.repository ?? map,
+        ask,
+      },
+    );
+  } finally {
+    await storage.close();
+  }
+}
+
+async function store<T>(
+  root: string,
+  read: (storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>) => Promise<T>,
+) {
+  const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+  try {
+    return await read(storage);
+  } finally {
+    await storage.close();
+  }
+}
+
+async function stored() {
+  const root = await storeCommandRepository(roots, craft);
+  await migrateRulesToStore(
+    root,
+    new Map([
+      [craftId, craft],
+      [koreanId, korean],
+    ]),
+    stateDirectory,
+  );
+  return root;
+}
+
+describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope)", () => {
+  it("derives every rule once, in one version, and delivers the path rule only on its paths", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    const before = await store(root, async (storage) => readKnowledgeStore(storage).version);
+    expect(await cycle(root, provider(calls))).toMatchObject({
+      status: "completed",
+      derived: 2,
+      unsure: 0,
+      waiting: 0,
+      version: before + 1,
+    });
+    // A repository-wide rule naming no documents needs no check.
+    expect(calls.sort()).toEqual(["aaa:check", "aaa:derive", "bbb:derive"]);
+    const rules = await store(root, (storage) => readDeliverableKnowledgeRules(storage, root));
+    const ade = rules.rules.find((rule) => rule.ruleId === craftId)!;
+    expect(ade.scope.paths).toEqual(["apps/ade/**"]);
+    expect(ade.documents).toEqual([designSystem]);
+    // The rule's text and ID never change.
+    expect(ade.text).toBe(craft);
+    // Nothing is due again for the same texts.
+    expect(await cycle(root, provider(calls))).toEqual({ status: "idle" });
+
+    const shown = storeCommandIo(root);
+    expect(await runKnowledgeRules(["show", craftId], shown.value)).toBe(0);
+    const text = shown.stdout.join("");
+    expect(text).toContain("Scope: paths apps/ade/**.");
+    expect(text).toContain(`Documents it names: ${designSystem}`);
+    expect(text).toContain('apps/ade/**: "every Lervo ADE surface"');
+    expect(text).toContain(`undo: \`lervo knowledge rules restore ${craftId} --scope\``);
+  });
+
+  it("keeps repository scope with a visible notice when the check disagrees", async () => {
+    const root = await stored();
+    const disagree: (rule: { ruleId: string }) => KnowledgeRuleScopeAsk = (rule) => async (call) =>
+      call.stage === "check"
+        ? {
+            status: "answered",
+            value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+          }
+        : provider([])(rule)(call);
+    expect(await cycle(root, disagree)).toMatchObject({ derived: 1, unsure: 1 });
+    const profile = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+    );
+    expect(profile.scope.paths).toEqual([]);
+    expect(profile.documents).toEqual([]);
+    expect(profile.scopeDerivation).toMatchObject({
+      outcome: "unsure",
+      reasonIds: ["check_disagreed", "check_misses_governed_work"],
+    });
+    const shown = storeCommandIo(root);
+    expect(await runKnowledgeRules(["show", craftId], shown.value)).toBe(0);
+    expect(shown.stdout.join("")).toContain(
+      "Notice: the derivation was unsure (check_disagreed, check_misses_governed_work), so the rule keeps the scope its text names.",
+    );
+  });
+
+  it("stores nothing for a deferred call, and waits", async () => {
+    const root = await stored();
+    const before = await store(root, async (storage) => readKnowledgeStore(storage).version);
+    expect(await cycle(root, () => async () => ({ status: "deferred" }))).toMatchObject({
+      status: "completed",
+      derived: 0,
+      unsure: 0,
+      waiting: 2,
+      version: null,
+    });
+    expect(await store(root, async (storage) => readKnowledgeStore(storage).version)).toBe(before);
+  });
+
+  it("takes a derived scope back with restore --scope and does not derive that text again", async () => {
+    const root = await stored();
+    await cycle(root, provider([]));
+    const restored = storeCommandIo(root);
+    expect(
+      await runKnowledgeRules(
+        ["restore", craftId, "--scope", "--evidence", `sha256:${"e".repeat(64)}`],
+        restored.value,
+      ),
+    ).toBe(0);
+    expect(restored.stdout.join("")).toContain("derived scope");
+    const profile = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+    );
+    expect(profile.scope.paths).toEqual([]);
+    expect(profile.scopeDerivation).toMatchObject({ outcome: "withdrawn", by: "lervo" });
+    expect(await cycle(root, provider([]))).toEqual({ status: "idle" });
+  });
+
+  it("keeps the derived scope when the owner states the same text again, and derives a new text", async () => {
+    const root = await stored();
+    await cycle(root, provider([]));
+    await store(root, (storage) =>
+      writeOwnerKnowledgeRule(storage, {
+        statementId: "kcan_same",
+        ruleId: craftId,
+        text: craft,
+        supersedes: [],
+      }),
+    );
+    const same = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+    );
+    expect(same.scope.paths).toEqual(["apps/ade/**"]);
+    const rewritten = craft.replace("one craft standard.", "one finished craft standard.");
+    await store(root, (storage) =>
+      writeOwnerKnowledgeRule(storage, {
+        statementId: "kcan_new",
+        ruleId: craftId,
+        text: rewritten,
+        supersedes: [],
+      }),
+    );
+    const calls: string[] = [];
+    expect(await cycle(root, provider(calls))).toMatchObject({ derived: 1 });
+    expect(calls).toContain("aaa:derive");
+  });
+
+  it("falls back to every action when a derived scope's files are gone, then derives it again (review of #1060, B1)", async () => {
+    const root = await stored();
+    await cycle(root, provider([]));
+    const moved: KnowledgeRuleScopeRepository = {
+      ...map,
+      trackedPaths: ["apps/studio/src/app.tsx", "apps/cli/src/bin.ts", designSystem],
+      head: "1".repeat(40),
+    };
+    // The provider is not reachable this cycle; the rule still applies everywhere at once.
+    expect(
+      await cycle(root, () => async () => ({ status: "deferred" }), { repository: moved }),
+    ).toMatchObject({ unsure: 1 });
+    const fallback = await store(root, (storage) => readDeliverableKnowledgeRules(storage, root));
+    const ade = fallback.rules.find((rule) => rule.ruleId === craftId)!;
+    expect(ade.scope.paths).toEqual([]);
+    expect(
+      selectKnowledgeDelivery({
+        header: "v",
+        rules: [ade],
+        trigger: { kind: "write", paths: ["apps/studio/src/app.tsx"] },
+        actor: { role: null, phase: null },
+        session: EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      }).loadedRuleIds,
+    ).toEqual([craftId]);
+    const shown = storeCommandIo(root);
+    expect(await runKnowledgeRules(["show", craftId], shown.value)).toBe(0);
+    expect(shown.stdout.join("")).toContain("scope_paths_gone");
+    // The next cycle derives it again on the moved files.
+    const calls: string[] = [];
+    await cycle(root, provider(calls), { repository: moved });
+    expect(calls).toContain("aaa:derive");
+  });
+
+  it("derives an unsure judgment again only on new inputs after 7 days, and publishes nothing unchanged (review of #1060, B2)", async () => {
+    const root = await stored();
+    const disagree: (calls: string[]) => (rule: { ruleId: string }) => KnowledgeRuleScopeAsk =
+      (calls) => (rule) => async (call) =>
+        call.stage === "check"
+          ? {
+              status: "answered",
+              value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+            }
+          : provider(calls)(rule)(call);
+    await cycle(root, disagree([]));
+    const digest = async () =>
+      store(
+        root,
+        async (storage) => (await readDeliverableKnowledgeRules(storage, root)).deliverySetDigest,
+      );
+    const before = await digest();
+    // Eight days later, on the same repository: the judgment stands and nothing is asked.
+    const calls: string[] = [];
+    expect(await cycle(root, disagree(calls), { now: "2026-12-12T00:00:00.000Z" })).toEqual({
+      status: "idle",
+    });
+    expect(calls).toEqual([]);
+    // A new document the same day is a new input, but a judgment waits 7 days since its last
+    // attempt, so the repository's daily document changes do not draw it again.
+    const grown: KnowledgeRuleScopeRepository = {
+      ...map,
+      map: { ...map.map, documents: [...map.map.documents, { path: "docs/new.md", title: "New" }] },
+      trackedPaths: [...map.trackedPaths, "docs/new.md"],
+    };
+    expect(await cycle(root, disagree(calls), { repository: grown })).toEqual({ status: "idle" });
+    expect(calls).toEqual([]);
+    // Eight days later on the new inputs, it is derived again, and the same answer publishes no
+    // version, so no session is asked to acknowledge again.
+    const later = { repository: grown, now: "2026-12-12T00:00:00.000Z" };
+    expect(await cycle(root, disagree(calls), later)).toMatchObject({
+      unsure: 0,
+      unchanged: 1,
+      version: null,
+    });
+    expect(calls).toContain("aaa:derive");
+    expect(await digest()).toBe(before);
+    // Its attempt is recorded, so the same inputs are not asked again.
+    expect(await cycle(root, disagree([]), { ...later, now: "2026-12-21T00:00:00.000Z" })).toEqual({
+      status: "idle",
+    });
+  });
+});

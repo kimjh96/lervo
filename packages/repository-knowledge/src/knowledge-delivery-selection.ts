@@ -3,7 +3,7 @@ import {
   type KnowledgeDeliveryActor,
   type KnowledgeDeliveryTrigger,
 } from "./knowledge-delivery-scope.js";
-import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+import { knowledgeRuleDeliveredText, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
 /** Delivery budgets in characters (delivery, "Session start" and "Before an action"). */
 export const KNOWLEDGE_SESSION_START_CHARACTERS = 2000;
@@ -46,7 +46,6 @@ const WEIGHT_ORDER = { required: 0, normal: 1, reference: 2 } as const;
 const NAMED = "named:";
 const MAXIMUM_DELIVERED = 256;
 const MAXIMUM_DENIED_SCOPES = 64;
-const OMITTED_LINE_RESERVE = 300;
 
 interface Candidate {
   rule: KnowledgeRuleProfile;
@@ -65,10 +64,18 @@ function byRelevance(usedShare: ReadonlyMap<string, number>) {
 
 const showCommand = (ruleId: string) => `\`lervo knowledge rules show ${ruleId}\``;
 
-function fullBlock(candidate: Candidate): string {
-  const note = candidate.changed ? " (changed since this session last received it)" : "";
-  return `Owner rule ${candidate.rule.ruleId}${note}:\n${candidate.rule.text.trim()}`;
+/**
+ * One rule in full: its text without the frontmatter, then the documents it names as one compact
+ * line, so the agent reads them before relying on the rule (delivery, "What is delivered").
+ */
+export function knowledgeRuleBlock(rule: KnowledgeRuleProfile, changed = false): string {
+  const note = changed ? " (changed since this session last received it)" : "";
+  const documents = rule.documents ?? [];
+  const named = documents.length === 0 ? "" : `\nDocuments it names: ${documents.join(" · ")}`;
+  return `Owner rule ${rule.ruleId}${note}:\n${knowledgeRuleDeliveredText(rule.text)}${named}`;
 }
+
+const fullBlock = (candidate: Candidate) => knowledgeRuleBlock(candidate.rule, candidate.changed);
 
 function titleLine(rule: KnowledgeRuleProfile): string {
   const state =
@@ -155,11 +162,12 @@ export function selectKnowledgeDelivery(input: {
   const countLine = trigger.kind === "session_start" ? sessionCountLine(remaining) : "";
   const length = (extra: readonly string[]) =>
     [...parts, ...extra].filter((part) => part !== "").join("\n\n").length;
-  // The line naming omitted rules shortens itself to fit, so packing reserves only a bounded part.
+  // The line naming omitted rules shortens itself to fit, down to a count, so packing reserves
+  // only that count's line and a rule that fits beside it is never left out for the IDs.
   const reserve = (left: readonly Candidate[]) => [
     omittedLine(
       left.map((candidate) => candidate.rule.ruleId),
-      OMITTED_LINE_RESERVE,
+      0,
     ),
     countLine,
   ];

@@ -495,6 +495,8 @@ describe("scope-based dormancy and retirement (ADR-0687, rule lifecycle)", () =>
       scoped("rule_gone", ["legacy/**"]),
       scoped("rule_half", ["legacy/**", "apps/**"]),
       scoped("rule_everywhere", []),
+      // Paths Lervo derived are its reading of the rule: their going never retires the rule.
+      { ...scoped("rule_derived", ["legacy/**"]), scopeDerivation: { outcome: "derived" } },
     ];
     expect(
       scopeGoneRequests({

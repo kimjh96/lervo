@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_05d11716d2e84023d75d4600"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The host terminal runtime keeps every runtime directory when its pointer is replaced or removed during a publish, instead of failing"

@@ -12,7 +12,6 @@ import { useMoved, usePlaceKeys } from "../../../ui/moving";
 import { scrollEdgesClass, useScrollEdges } from "../../../ui/scroll-edges";
 import { useItemSpace } from "../../../ui/space";
 import { StatusDot } from "../../../ui/StatusDot";
-import { WorkingLabel } from "../../../ui/WorkingLabel";
 import { Presence } from "../../../ui/Presence";
 import { SectionHeading } from "../../../ui/SectionHeading";
 import { useApplicationCommands, useListCache, useMenus } from "../../../ports";
@@ -148,7 +147,7 @@ function WorkspaceRow(props: {
           }
         : {})}
       // The working agents' marks show the work; the title stays as readable as any other.
-      label={<WorkingLabel title={title} working={null} />}
+      label={title}
       trailing={
         <span className={styles.signs}>
           {/* The marks keep their own place directly in the signs' flex group. Inside another

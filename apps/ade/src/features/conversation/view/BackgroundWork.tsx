@@ -31,7 +31,8 @@ export function BackgroundWork(props: {
       <span className={styles.label}>
         {/* New words crossfade with the old in place; a part laid out only to measure shows its
             words at once. */}
-        {/* motion: Working status */}
+        {/* A part is laid out only to measure for its whole life, or never. */}
+        {/* motion: Fixed parts */}
         {props.measuring === true ? (
           <BackgroundLabel line={props.line} form={props.form} />
         ) : (
@@ -49,12 +50,23 @@ export function BackgroundWork(props: {
   );
   return (
     <span className={styles.part}>
-      {/* motion: Working status */}
-      {props.afterTurns ? (
-        <span className={styles.separator} aria-hidden="true">
-          <FormattedMessage id="conversation.background.separator" />
-        </span>
-      ) : null}
+      {/* The separator comes and goes with the turns before it, with its space; a part laid out
+          only to measure shows it at once. */}
+      {props.measuring === true ? (
+        props.afterTurns ? (
+          <span className={styles.separator} aria-hidden="true">
+            <FormattedMessage id="conversation.background.separator" />
+          </span>
+        ) : null
+      ) : (
+        <Presence as="span">
+          {props.afterTurns ? (
+            <span className={styles.separator} aria-hidden="true">
+              <FormattedMessage id="conversation.background.separator" />
+            </span>
+          ) : null}
+        </Presence>
+      )}
       {/* motion: Fixed parts */}
       {props.measuring === true ? (
         <span className={styles.toggle}>{label}</span>
