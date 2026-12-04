@@ -116,13 +116,9 @@ export async function heldUpgradeKnowledgeReason(
   const held = (await readHeldEffects(repositoryRoot)).find(
     (item) => item.effect === "upgrade_knowledge" && item.subject === planId,
   );
-  // The plan ID binds the sources and HEAD, so committing or stashing the held paths retries it.
-  if (
-    held?.reasonCode === "cross_check_disagreement_repeated" ||
-    held?.reasonCode === "commit_unavailable" ||
-    held?.reasonCode === "paths_uncommitted"
-  )
-    return held.reasonCode;
+  // The plan ID binds the sources and HEAD, so a changed plan retries it. A record an earlier CLI
+  // kept because no commit was possible holds nothing: no command-run effect commits (ADR-0708).
+  if (held?.reasonCode === "cross_check_disagreement_repeated") return held.reasonCode;
   return held?.reasonCode === "cross_check_unavailable" && !(await providerAdmitted())
     ? held.reasonCode
     : null;
@@ -233,7 +229,8 @@ const KNOWLEDGE_EFFECT_HELD_CODES: Readonly<Record<string, HeldEffectReason>> = 
 
 /**
  * ADR-0561: the Lervo debt reason for a reviewed knowledge plan a foreground apply refused: the
- * cross-check disagreed or could not run, or the effect could not land as its own undo commit.
+ * cross-check disagreed or could not run, or the owner holds the repository. The commit codes are
+ * kept for records an earlier CLI wrote; since ADR-0708 no command-run effect commits.
  */
 export function heldKnowledgeEffectReason(code: string | null): HeldEffectReason | null {
   return code === null ? null : (KNOWLEDGE_EFFECT_HELD_CODES[code] ?? null);

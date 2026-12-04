@@ -9,7 +9,6 @@ import {
   sha256,
 } from "@lervo/repository-knowledge";
 import {
-  commitKnowledgePaths,
   KNOWLEDGE_EFFECT_KINDS,
   KNOWLEDGE_EFFECT_TRAILERS,
   type KnowledgeEffectKind,
@@ -41,14 +40,14 @@ export interface KnowledgeEffectRevertResult {
   paths: string[];
   /** Layout moves Lervo now keeps in place until the document's bytes change. */
   heldMoves: number;
-  commit: string | null;
 }
 
 /**
- * ADR-0561 undo of one effect commit. It restores every path the commit changed, when each still
- * holds the bytes the commit wrote, and commits the restore as `Lervo Knowledge`. A reverted
- * layout move is recorded so no host moves the same document bytes again. A later edit to any
- * path fails with `revert_conflict` and changes nothing.
+ * ADR-0561 undo of one effect commit an earlier CLI made. It restores every path the commit
+ * changed, when each still holds the bytes the commit wrote, and leaves the restore in the working
+ * tree for whoever ran the command to commit (ADR-0708). A reverted layout move is recorded so no
+ * host moves the same document bytes again. A later edit to any path fails with `revert_conflict`
+ * and changes nothing.
  */
 export async function revertKnowledgeEffect(input: {
   repositoryRoot: string;
@@ -108,37 +107,28 @@ export async function revertKnowledgeEffect(input: {
       : [];
   const added = changes.filter((change) => change.status === "A").map((change) => change.path);
   const restored = changes.filter((change) => change.status !== "A").map((change) => change.path);
-  // Working-tree writes only; the commit below stages exactly these paths.
+  // Working-tree writes only; whoever ran the command commits them.
   for (const path of added) await rm(resolve(root, path), { force: true });
   for (const path of restored) {
     await mkdir(dirname(resolve(root, path)), { recursive: true });
     await writeFile(resolve(root, path), await blob(root, `${commit}^`, path));
   }
-  const held =
-    moves.length === 0
-      ? null
-      : await recordRevertedRepositoryLayoutMoves({
-          repositoryRoot: root,
-          moves: await Promise.all(
-            moves.map(async (move) => ({
-              ...move,
-              contentHash: sha256(await blob(root, `${commit}^`, move.fromPath)),
-              commit,
-            })),
-          ),
-          now: input.now,
-        });
-  const result = await commitKnowledgePaths({
-    repositoryRoot: root,
-    paths: held === null ? paths : [...paths, held],
-    subject: `docs: revert the ${effect.replaceAll("_", " ")} effect`,
-    trailers: [`Lervo-Effect-Revert: ${commit}`],
-  });
+  if (moves.length > 0)
+    await recordRevertedRepositoryLayoutMoves({
+      repositoryRoot: root,
+      moves: await Promise.all(
+        moves.map(async (move) => ({
+          ...move,
+          contentHash: sha256(await blob(root, `${commit}^`, move.fromPath)),
+          commit,
+        })),
+      ),
+      now: input.now,
+    });
   return {
     effect,
     revertedCommit: commit,
     paths,
     heldMoves: moves.length,
-    commit: result.status === "committed" ? result.after : null,
   };
 }

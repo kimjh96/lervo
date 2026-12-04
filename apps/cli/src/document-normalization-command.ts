@@ -87,7 +87,7 @@ function formatPlan(
   for (const blocker of plan.blockers) lines.push(`  blocker [${blocker.code}] ${blocker.path}`);
   if (plan.status === "review_required")
     lines.push(
-      `No repository document has been changed. Apply with --candidate ${plan.candidateId} --apply ${plan.planId}; an independent cross-check reviews the stored candidate bytes first, and the commit it creates is the undo point.`,
+      `No repository document has been changed. Apply with --candidate ${plan.candidateId} --apply ${plan.planId}; an independent cross-check reviews the stored candidate bytes first, a backup is its undo, and the change stays in the working tree for you to commit.`,
     );
   return `${lines.join("\n")}\n`;
 }

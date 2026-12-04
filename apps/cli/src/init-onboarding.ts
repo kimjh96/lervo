@@ -81,7 +81,7 @@ export async function bootstrapOnboarding(root: string): Promise<OnboardingResul
         },
         mode: "migrate",
       });
-      // ADR-0561: a refused cross-check, or an effect that cannot land as its undo commit.
+      // ADR-0561: a refused cross-check, or the owner's hold.
       const reasonCode = heldKnowledgeEffectReason(
         applied === 0 ? null : commandErrorCode(applyOutput),
       );

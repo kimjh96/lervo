@@ -7,12 +7,9 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { holdEffect, readHeldEffects } from "../src/held-effect-debt.js";
+import { holdEffect } from "../src/held-effect-debt.js";
 import { runCli as runUnisolatedCli } from "../src/main.js";
-import {
-  knowledgeStageSkipReason,
-  knowledgeStageWaitReason,
-} from "../src/upgrade-knowledge-gate.js";
+import { NEEDS_FOREGROUND_UPGRADE, UPGRADE_ACTOR_VARIABLE } from "../src/upgrade-actor.js";
 import { commitRepository } from "./committed-repository.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
 
@@ -20,7 +17,7 @@ const runCli = withIsolatedUpgradeHost(runUnisolatedCli);
 const execute = promisify(execFile);
 const isolatedAdmission = {
   knowledgeCycleAdmission: {
-    directory: mkdtempSync(resolve(tmpdir(), "lervo-upgrade-owner-gate-admission-")),
+    directory: mkdtempSync(resolve(tmpdir(), "lervo-upgrade-follower-gate-admission-")),
   },
 };
 
@@ -39,10 +36,10 @@ function io(root: string, stdout: string[], stderr: string[]) {
 
 /** A committed repository on `main` whose first knowledge stage is ready. */
 async function repository(): Promise<string> {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-upgrade-owner-gate-"));
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-upgrade-follower-gate-"));
   roots.push(root);
   await writeFile(resolve(root, "main.ts"), "export const value = true;\n");
-  expect(await runCli(["init", "--minimal", "--name", "owner-gate"], io(root, [], []))).toBe(0);
+  expect(await runCli(["init", "--minimal", "--name", "follower-gate"], io(root, [], []))).toBe(0);
   commitRepository(root);
   return root;
 }
@@ -97,7 +94,19 @@ async function ownedElsewhere(root: string): Promise<void> {
 interface Plan {
   status: string;
   applicableStages: string[];
-  stages: { knowledge: { disposition: string; reason: string } };
+  stages: { knowledge: { disposition: string; reason: string; planId: string | null } };
+}
+
+/** Runs `body` as the host follower's upgrade pass does (ADR-0708). */
+async function asFollower<T>(body: () => Promise<T>): Promise<T> {
+  const before = process.env[UPGRADE_ACTOR_VARIABLE];
+  process.env[UPGRADE_ACTOR_VARIABLE] = "host_follower";
+  try {
+    return await body();
+  } finally {
+    if (before === undefined) delete process.env[UPGRADE_ACTOR_VARIABLE];
+    else process.env[UPGRADE_ACTOR_VARIABLE] = before;
+  }
 }
 
 async function apply(root: string): Promise<{
@@ -116,87 +125,75 @@ async function plan(root: string): Promise<Plan> {
   return JSON.parse(output.join("")) as Plan;
 }
 
-describe("upgrade knowledge stages on a host that does not own convergence (ADR-0610)", () => {
-  it("plans them as Lervo debt with the reason its apply skips them for", async () => {
-    const root = await repository();
-    expect((await plan(root)).stages.knowledge.disposition).toBe("safe_apply");
-
-    await ownedElsewhere(root);
-    const waiting = await plan(root);
-    expect(waiting.stages.knowledge).toMatchObject({
-      disposition: "lervo_debt",
-      reason: "convergence_owner_elsewhere",
-    });
-    expect(waiting.applicableStages).not.toContain("knowledge");
-
-    // An earlier release held the plan because no commit was possible; that record is the same
-    // wait the plan now carries, so the skip releases it. A cross-check disagreement stays.
-    await holdEffect({
-      repositoryRoot: root,
-      effect: "upgrade_knowledge",
-      subject: "kmp_earlier",
-      reasonCode: "commit_unavailable",
-    });
-    await holdEffect({
-      repositoryRoot: root,
-      effect: "upgrade_knowledge",
-      subject: "kmp_disagreed",
-      reasonCode: "cross_check_disagreement_repeated",
-    });
-    const head = (await execute("git", ["-C", root, "rev-parse", "HEAD"])).stdout;
-    const receipt = await apply(root);
-    expect((await readHeldEffects(root)).map((item) => item.subject)).toEqual(["kmp_disagreed"]);
-    expect(receipt.skippedStages).toContainEqual({
-      stage: "knowledge",
-      reason: "convergence_owner_elsewhere",
-    });
-    // A stage deferred behind another stage of the same apply waits the same way.
-    await expect(
-      knowledgeStageSkipReason(root, {
-        disposition: "deferred",
-        status: "ready",
-        reason: "capabilities_must_apply_first",
-      }),
-    ).resolves.toBe("convergence_owner_elsewhere");
-    // The owning host writes the knowledge outputs; this host committed and wrote none.
-    expect((await execute("git", ["-C", root, "rev-parse", "HEAD"])).stdout).toBe(head);
-    await expect(access(resolve(root, "docs/knowledge/index.md"))).rejects.toThrow();
-    // Converged, apart from what waits for the owner, so a follower reports Lervo debt.
-    expect((await plan(root)).status).toBe("lervo_debt");
-  }, 30_000);
-
-  it("leaves a stage held for another reason to the existing path, with no gate skip", async () => {
-    const root = await repository();
-    await apply(root);
-    // No provider can cross-check the next reviewed plan here, so it is held for that reason.
-    expect((await plan(root)).stages.knowledge).toMatchObject({
-      disposition: "lervo_debt",
-      reason: "cross_check_unavailable",
-    });
-    await ownedElsewhere(root);
-    expect((await plan(root)).stages.knowledge.reason).toBe("cross_check_unavailable");
-    const receipt = await apply(root);
-    expect(receipt.skippedStages).not.toContainEqual({
-      stage: "knowledge",
-      reason: "convergence_owner_elsewhere",
-    });
-  }, 30_000);
-
-  it("waits a reviewed plan outside Git, where it has no commit, and applies a generated one", async () => {
-    const root = await mkdtemp(resolve(tmpdir(), "lervo-upgrade-owner-gate-plain-"));
-    roots.push(root);
-    await expect(knowledgeStageWaitReason(root, { status: "review_required" })).resolves.toBe(
-      "repository_not_committable",
-    );
-    await expect(knowledgeStageWaitReason(root, { status: "ready" })).resolves.toBeNull();
-  });
-
-  it("plans them as Lervo debt off the base branch", async () => {
+describe("upgrade knowledge stages leave their change in the working tree (ADR-0708)", () => {
+  it("applies them in a foreground upgrade off the base branch and where another host owns convergence, committing nothing", async () => {
     const root = await repository();
     await execute("git", ["-C", root, "checkout", "-q", "-b", "feature"]);
-    expect((await plan(root)).stages.knowledge).toMatchObject({
+    await ownedElsewhere(root);
+    expect((await plan(root)).stages.knowledge.disposition).toBe("safe_apply");
+    const head = (await execute("git", ["-C", root, "rev-parse", "HEAD"])).stdout;
+    await apply(root);
+    // The generated outputs are written for whoever ran the upgrade to commit.
+    await expect(access(resolve(root, "docs/knowledge/index.md"))).resolves.toBeUndefined();
+    expect((await execute("git", ["-C", root, "rev-parse", "HEAD"])).stdout).toBe(head);
+    expect((await execute("git", ["-C", root, "status", "--porcelain"])).stdout).not.toBe("");
+  }, 30_000);
+
+  it("holds them for a foreground upgrade when the host follower runs it, and writes none", async () => {
+    const root = await repository();
+    const waiting = await asFollower(() => plan(root));
+    expect(waiting.stages.knowledge).toMatchObject({
       disposition: "lervo_debt",
-      reason: "not_on_base",
+      reason: NEEDS_FOREGROUND_UPGRADE,
     });
+    expect(waiting.applicableStages).not.toContain("knowledge");
+    const receipt = await asFollower(() => apply(root));
+    expect(receipt.skippedStages).toContainEqual({
+      stage: "knowledge",
+      reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+    // No knowledge output was written, in the working tree or in a commit.
+    await expect(access(resolve(root, "docs/knowledge/index.md"))).rejects.toThrow();
+    const committed = await execute("git", ["-C", root, "log", "--format=", "--name-only"]);
+    expect(committed.stdout).not.toContain("docs/knowledge/");
+    // Converged, apart from what waits for a foreground upgrade, so the follower reports debt.
+    expect((await asFollower(() => plan(root))).status).toBe("lervo_debt");
+  }, 30_000);
+
+  it("holds them in a pass an earlier release's follower runs, known by its launchd label", async () => {
+    const root = await repository();
+    const status = async () =>
+      (await execute("git", ["-C", root, "status", "--porcelain", "--untracked-files=all"])).stdout;
+    const before = await status();
+    const saved = process.env.XPC_SERVICE_NAME;
+    process.env.XPC_SERVICE_NAME = "com.lervo.host.follow";
+    try {
+      expect((await plan(root)).stages.knowledge).toMatchObject({
+        disposition: "lervo_debt",
+        reason: NEEDS_FOREGROUND_UPGRADE,
+      });
+      await apply(root);
+    } finally {
+      if (saved === undefined) delete process.env.XPC_SERVICE_NAME;
+      else process.env.XPC_SERVICE_NAME = saved;
+    }
+    await expect(access(resolve(root, "docs/knowledge/index.md"))).rejects.toThrow();
+    // Nothing is left in the working tree for a later fast-forward pull to trip on.
+    expect(await status()).toBe(before);
+  }, 30_000);
+
+  it("no longer holds a plan an earlier release kept because no commit was possible", async () => {
+    const root = await repository();
+    const { planId } = (await plan(root)).stages.knowledge;
+    expect(planId).not.toBeNull();
+    for (const reasonCode of ["commit_unavailable", "paths_uncommitted"] as const) {
+      await holdEffect({
+        repositoryRoot: root,
+        effect: "upgrade_knowledge",
+        subject: planId!,
+        reasonCode,
+      });
+      expect((await plan(root)).stages.knowledge.disposition).toBe("safe_apply");
+    }
   }, 30_000);
 });
