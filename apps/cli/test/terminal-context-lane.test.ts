@@ -131,7 +131,7 @@ it("serves one hook itself, and starts a lane process for the hooks that overflo
     // The server's own hook holds it until the test lets go.
     run: async (handed) => {
       if (handed.cwd === "/hold") await ownRelease;
-      return { stdout: "server\n", stderr: "", exitCode: 0, overran: false };
+      return { stdout: "server\n", stderr: "", exitCode: 0 };
     },
     onOutcome: (outcome, handed) => {
       if (outcome === "served") served.push([1, handed?.kind]);
@@ -293,7 +293,7 @@ it("runs a handed request once its client commits, and tells the server when it 
   expect(served.busy()).toBe(true);
   let finished = false;
   const finishing = served.finish().then(() => (finished = true));
-  finish({ stdout: "{}\n", stderr: "", exitCode: 0, overran: false });
+  finish({ stdout: "{}\n", stderr: "", exitCode: 0 });
   await closed;
   await finishing;
   expect(finished).toBe(true);
@@ -313,10 +313,7 @@ it("frees the lane when a handed client leaves before committing, running nothin
   serveTerminalContextLane({
     channel: lane.channel,
     runner: {
-      run: async (handed) => (
-        ran.push(handed),
-        { stdout: "", stderr: "", exitCode: 0, overran: false }
-      ),
+      run: async (handed) => (ran.push(handed), { stdout: "", stderr: "", exitCode: 0 }),
     },
     onFinish: () => undefined,
   });
@@ -333,13 +330,13 @@ it("frees the lane when a handed client leaves before committing, running nothin
   expect(ran).toEqual([]);
 });
 
-it("does not report a lane idle that overran, since it exits next", async () => {
+it("does not report a lane idle that left work running, since it exits next", async () => {
   const lane = channel();
   const overruns: number[] = [];
   serveTerminalContextLane({
     channel: lane.channel,
     runner: {
-      run: async () => ({ stdout: "{}\n", stderr: "", exitCode: 0, overran: true }),
+      run: async () => ({ stdout: "{}\n", stderr: "", exitCode: 0, drain: async () => false }),
       onOverrun: () => overruns.push(1),
     },
     onFinish: () => undefined,
@@ -391,7 +388,6 @@ it("finishes the hook it holds, and its records, after its server exited", async
         stdout: "{}\n",
         stderr: "",
         exitCode: 0,
-        overran: false,
         drain: async () => (wrote = await records),
       }),
     },
@@ -408,7 +404,7 @@ it("finishes the hook it holds, and its records, after its server exited", async
   server.deliver({ type: "released", id: 1, rest: "" });
   await closed;
   expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
-  // The server's own hook overran and it exited while this lane still records its hook.
+  // The server's own hook left work running and it exited while this lane still records its hook.
   await server.exit();
   expect(lane.busy()).toBe(true);
   recorded();
@@ -425,10 +421,7 @@ it("serves a client that commits after the server exited, once it answered `A`",
   const lane = serveTerminalContextLane({
     channel: server.channel,
     runner: {
-      run: async (handed) => (
-        ran.push(handed),
-        { stdout: "{}\n", stderr: "", exitCode: 0, overran: false }
-      ),
+      run: async (handed) => (ran.push(handed), { stdout: "{}\n", stderr: "", exitCode: 0 }),
     },
     onFinish: () => undefined,
   });
@@ -457,10 +450,7 @@ it("drops a connection it was still waiting to be released when its server exite
   const lane = serveTerminalContextLane({
     channel: server.channel,
     runner: {
-      run: async (handed) => (
-        ran.push(handed),
-        { stdout: "{}\n", stderr: "", exitCode: 0, overran: false }
-      ),
+      run: async (handed) => (ran.push(handed), { stdout: "{}\n", stderr: "", exitCode: 0 }),
     },
     onFinish: () => undefined,
   });
@@ -486,10 +476,7 @@ it("drops a connection the server cancelled, without a word, and serves the next
   const served = serveTerminalContextLane({
     channel: lane.channel,
     runner: {
-      run: async (handed) => (
-        ran.push(handed),
-        { stdout: "{}\n", stderr: "", exitCode: 0, overran: false }
-      ),
+      run: async (handed) => (ran.push(handed), { stdout: "{}\n", stderr: "", exitCode: 0 }),
     },
     onFinish: () => undefined,
   });

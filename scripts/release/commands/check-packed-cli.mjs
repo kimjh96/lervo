@@ -131,10 +131,10 @@ async function verifyPackageGuide(consumerRoot) {
   assert.equal(guide.startsWith("# @lervo/cli\n"), true);
   assert.deepEqual(
     [...guide.matchAll(/^## (.+)$/gmu)].map((match) => match[1]),
-    ["Prerequisites", "Install", "First run"],
+    ["Prerequisites", "First run"],
   );
+  assert.equal(guide.includes("npm install"), false);
   for (const requiredText of [
-    "npm install --global @lervo/cli",
     "lervo init --name my-project",
     "lervo init --dry-run --name my-project",
     "lervo --help",
@@ -142,11 +142,7 @@ async function verifyPackageGuide(consumerRoot) {
     assert.equal(guide.includes(requiredText), true);
   }
   assert.match(guide, /\bNode\.js 22\.13(?:\+| or (?:later|newer))(?:\.|\s|$)/u);
-  assert.match(
-    guide,
-    /\b(?:works?(?: locally)?|operates?|runs?) without a Hub\b|\bdo(?:es)? not require a Hub\b|\brequires? no Hub\b/u,
-  );
-  assert.match(guide, /[Pp]rovider(?: configuration is separate| separately)/u);
+  assert.match(guide, /\bClaude Code or Codex\b/u);
 }
 
 async function runConsumerCli(consumerRoot, args, input) {

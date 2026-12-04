@@ -20,9 +20,9 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import {
-  readKnowledgeRuleScopeAttempts,
-  writeKnowledgeRuleScopeAttempts,
-  type KnowledgeRuleScopeAttempt,
+  readKnowledgeRuleScopeState,
+  writeKnowledgeRuleScopeState,
+  type KnowledgeRuleScopeState,
 } from "./knowledge-rule-scope-attempts.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import {
@@ -86,13 +86,15 @@ function governedAsk(
 
 interface DueRule {
   rule: KnowledgeRuleProfile;
-  why: NonNullable<ReturnType<typeof knowledgeRuleScopeDue>>;
+  /** `held`: a proposal from an earlier call waits for its check, which this cycle runs first. */
+  why: NonNullable<ReturnType<typeof knowledgeRuleScopeDue>> | "held";
 }
 
-const ORDER = { stale: 0, derive: 1, retry_on_inputs: 2, retry_transient: 3 } as const;
+const ORDER = { held: 0, stale: 1, derive: 2, retry_on_inputs: 3, retry_transient: 4 } as const;
 
 /**
- * The rules a derivation is due for: stale scopes first, then rules never derived, then retries.
+ * The rules a derivation is due for: a held proposal's check first, then stale scopes, then rules
+ * never derived, then retries.
  * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment
  * after 7 days and only once its inputs changed. The record keeps a retry whose result changed
  * nothing from repeating.
@@ -100,12 +102,15 @@ const ORDER = { stale: 0, derive: 1, retry_on_inputs: 2, retry_transient: 3 } as
 async function dueRules(
   store: KnowledgeStoreStorage,
   repository: KnowledgeRuleScopeRepository,
-  attempts: Readonly<Record<string, KnowledgeRuleScopeAttempt>>,
+  state: KnowledgeRuleScopeState,
   now: Date,
-): Promise<{ due: DueRule[]; ruleIds: Set<string> }> {
+): Promise<{ due: DueRule[]; ruleIds: Set<string>; dropped: boolean }> {
+  const { attempts } = state;
+  let dropped = false;
   const ledger = readKnowledgeStore(store);
   const ruleIds = new Set<string>();
-  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store") return { due: [], ruleIds };
+  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store")
+    return { due: [], ruleIds, dropped };
   const due: DueRule[] = [];
   const items = [...ledger.items.values()]
     .filter((item) => item.kind === "owner_rule")
@@ -117,6 +122,20 @@ async function dueRules(
     if (rule === null) continue;
     const profile = await readKnowledgeRuleProfile(store, ledger, item.itemId);
     const why = knowledgeRuleScopeDue(rule, profile, repository.trackedPaths);
+    const held = state.held[rule.ruleId];
+    // A held proposal counts only for the text and inputs it was made on; otherwise it is dropped.
+    if (held !== undefined) {
+      const current = knowledgeRuleScopeInputsDigest({
+        ruleContentHash: rule.contentHash,
+        map: repository.map,
+      });
+      if (why !== null && held.contentHash === rule.contentHash && held.inputsDigest === current) {
+        due.push({ rule, why: "held" });
+        continue;
+      }
+      delete state.held[rule.ruleId];
+      dropped = true;
+    }
     if (why === null) continue;
     const attempt =
       attempts[rule.ruleId]?.contentHash === rule.contentHash ? attempts[rule.ruleId] : undefined;
@@ -137,7 +156,7 @@ async function dueRules(
     due.push({ rule, why });
   }
   due.sort((left, right) => ORDER[left.why] - ORDER[right.why]);
-  return { due, ruleIds };
+  return { due, ruleIds, dropped };
 }
 
 function scopeWrite(
@@ -210,24 +229,39 @@ export async function runKnowledgeRuleScopeCycle(
     if (!knowledgeStoreWritable(store)) return { status: "unavailable" };
     const now = context.now();
     const repository = await (options.readRepository ?? readKnowledgeRuleScopeRepository)(root);
-    const attempts = await readKnowledgeRuleScopeAttempts(root);
-    const { due, ruleIds } = await dueRules(store, repository, attempts, now);
-    if (due.length === 0) return { status: "idle" };
+    const state = await readKnowledgeRuleScopeState(root);
+    const { due, ruleIds, dropped } = await dueRules(store, repository, state, now);
+    if (due.length === 0) {
+      if (dropped) await writeKnowledgeRuleScopeState(root, state, ruleIds);
+      return { status: "idle" };
+    }
     const writes = new Map<string, KnowledgeRuleScopeWrite>();
-    for (const { rule } of due.slice(0, RULES_PER_CYCLE)) {
-      const derived = await deriveKnowledgeRuleScope({
+    for (const { rule, why } of due.slice(0, RULES_PER_CYCLE)) {
+      const step = await deriveKnowledgeRuleScope({
         rule,
         repository,
         ask: (options.ask ?? ((each, head) => governedAsk(context, each, head)))(
           rule,
           repository.head,
         ),
+        ...(why === "held" ? { heldProposal: state.held[rule.ruleId]!.value } : {}),
       });
-      if (derived === null) break;
-      writes.set(rule.ruleId, scopeWrite(rule, derived, now));
-      attempts[rule.ruleId] = {
+      if (step.status === "waiting") break;
+      if (step.status === "awaiting_check") {
+        // The proposal's call is spent; keep it, so the next call runs only its check.
+        state.held[rule.ruleId] = {
+          contentHash: rule.contentHash,
+          inputsDigest: step.inputsDigest,
+          value: step.proposalValue,
+          at: now.toISOString(),
+        };
+        break;
+      }
+      delete state.held[rule.ruleId];
+      writes.set(rule.ruleId, scopeWrite(rule, step.outcome, now));
+      state.attempts[rule.ruleId] = {
         contentHash: rule.contentHash,
-        inputsDigest: derived.inputsDigest,
+        inputsDigest: step.outcome.inputsDigest,
         at: now.toISOString(),
       };
     }
@@ -236,7 +270,7 @@ export async function runKnowledgeRuleScopeCycle(
         writes.set(rule.ruleId, staleFallback(rule, repository, now));
     const written =
       writes.size === 0 ? null : await recordKnowledgeRuleScopes(store, [...writes.values()], now);
-    await writeKnowledgeRuleScopeAttempts(root, attempts, ruleIds);
+    await writeKnowledgeRuleScopeState(root, state, ruleIds);
     const stored = [...writes.values()].filter((write) => written?.ruleIds.includes(write.ruleId));
     const derivedCount = stored.filter((write) => write.derivation.outcome === "derived").length;
     return {

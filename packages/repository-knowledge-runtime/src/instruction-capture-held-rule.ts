@@ -19,11 +19,14 @@ import {
 } from "./instruction-capture-queue.js";
 import { waitForRoomToHold } from "./instruction-capture-assessable.js";
 import {
-  dismissHeldCapture as dismissStateHeldCapture,
-  reopenClosedStateCapture,
+  heldSince,
   readInstructionCaptureState,
   type HeldCapture,
 } from "./instruction-capture-state.js";
+import {
+  dismissHeldCapture as dismissStateHeldCapture,
+  reopenClosedStateCapture,
+} from "./instruction-capture-state-edits.js";
 
 const HELD_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/held-rules`;
 const NAME = /^kcap_[a-f0-9]{24}\.json$/u;
@@ -189,7 +192,7 @@ export async function pruneHeldOwnerRules(root: string, now: Date): Promise<void
         await rm(resolve(root, HELD_ROOT, name), { force: true });
       continue;
     }
-    const held = Date.parse(entry.capturedAt);
+    const held = Date.parse(heldSince(entry));
     if (now.getTime() < held + (HELD_DAYS - LEAVING_DAYS) * DAY_MILLISECONDS) continue;
     await writePrivate(root, HELD_ROOT, name, {
       ...entry,
@@ -320,7 +323,7 @@ export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
 
 /**
  * ADR-0710: brings back an item a review closed, so a wrong close is never final. It is held again
- * from `now`, for another 30 days, and no review closes it again. `false` when none was closed.
+ * for another 30 days from `now`, and no review closes it again. `false` when none was closed.
  */
 export async function reopenClosedHeldCapture(
   root: string,
@@ -332,9 +335,9 @@ export async function reopenClosedHeldCapture(
   );
   if (entry === undefined) return reopenClosedStateCapture(root, captureId, now);
   const { closed: _closed, reviewed: _reviewed, ...rest } = entry;
+  // `capturedAt` stays when the owner's words were first captured; the 30 days start again here.
   await writePrivate(root, HELD_ROOT, `${captureId}.json`, {
     ...rest,
-    capturedAt: now.toISOString(),
     reopenedAt: now.toISOString(),
   } satisfies HeldCapture);
   return true;

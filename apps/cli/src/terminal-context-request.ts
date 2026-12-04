@@ -89,8 +89,6 @@ export interface TerminalContextAnswer {
   stdout: string;
   stderr: string;
   exitCode: number;
-  /** The hook reached a deadline: work it abandoned may still be running in this process. */
-  overran: boolean;
   /** Detached processes the hook asked for, which its client starts in the provider's session. */
   launches?: DetachedLaunch[];
   /**

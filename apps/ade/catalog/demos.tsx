@@ -167,7 +167,7 @@ export function ImageViewerDemo() {
   ];
   return (
     <span>
-      <Button variant="outlined" onClick={() => setIndex(0)}>
+      <Button variant="secondary" onClick={() => setIndex(0)}>
         Open two images
       </Button>
       {index === null ? null : (
@@ -197,7 +197,7 @@ export function PopoverMenuDemo() {
   return (
     <span ref={trigger}>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
       >
         Add Project
@@ -254,7 +254,7 @@ export function LongMenuDemo() {
   return (
     <span ref={trigger}>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
       >
         Hire
@@ -286,7 +286,7 @@ export function SuggestionListDemo() {
   return (
     <span ref={trigger}>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
       >
         Type @
@@ -324,7 +324,7 @@ export function SheetDemo() {
   return (
     <span>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => {
           setDismissed(false);
           setOpen(true);
@@ -350,7 +350,7 @@ export function SheetDemo() {
                 <input className={sheetStyles.input} placeholder="Bora" />
               </SheetField>
               <div className={sheetStyles.actions}>
-                <Button variant="outlined" onClick={close}>
+                <Button variant="secondary" onClick={close}>
                   Cancel
                 </Button>
               </div>
