@@ -568,8 +568,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0464-report-document-drift-and-historical-documents.md
 # sha256:262ba524cd2cae46fd224271c72f2b0f8e666253902f5e7f7d9df9c1f4a2aa0b
 /docs/decisions/knowledge/documents/0465-commit-settled-knowledge-documents-at-batch-boundaries.md
-# sha256:cc8ae300e2eb48d10c35a352d0319ef617131b654a3fa993fba7e6717aa5b6cc
-/docs/decisions/knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md
 # sha256:5a22e7e4b47d256a36c1408e7ad3fe7dcec6dfbde282a090dcb288fd1273d4ae
 /docs/decisions/knowledge/documents/0472-start-absent-integration-refs-and-bound-untyped-stage-failures.md
 # sha256:dc4f3b1e8e7005559701b0fbc8d63056bf08309065dbea42e0af701e43bbab4c
