@@ -43,8 +43,9 @@ const EXEMPT_STATE_PATHS: readonly RegExp[] = [
   /^knowledge\/(cas-retention-observation|cas-retention-scan|cas-retention-wait|maintenance-observation|maintenance-schedule|freshness-cycle|document-staleness|document-lifecycle|provider-clis|provider-cli-selection|requeue-cursor)\.json$/u,
   /^knowledge\/terminal-skills\/usage(-cursor)?\.json$/u,
   // ADR-0716: the suspicion queue replaced the staleness report as the freshness finding source.
-  // Its sets, unchecked changes, resident checkpoint, and lock are private, rebuildable readings
-  // written by the same observation, and grant no effect until a freshness candidate is made.
+  // Its sets, unchecked changes, resident checkpoint, and lock are private readings written by the
+  // same observation, and grant no effect until a freshness candidate is made. They are not
+  // rebuildable today: losing the sets after the checkpoint advanced loses those suspicions.
   /^knowledge\/freshness-suspicions\/(sets|unchecked|resident)\.json$/u,
   /^knowledge\/freshness-suspicions\/store\.lock$/u,
 ];

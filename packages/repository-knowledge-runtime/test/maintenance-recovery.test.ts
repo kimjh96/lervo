@@ -21,6 +21,7 @@ import {
 import { nextFreshnessDebt } from "../src/freshness-debt-state.js";
 import { applyVerifiedFreshness } from "../src/freshness-auto-apply.js";
 import { recoverFreshnessCandidates } from "../src/freshness-candidate-recovery.js";
+import { inspectDocumentFreshnessStatus } from "../src/freshness-review.js";
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
@@ -513,4 +514,12 @@ it("finds the document a commit's path change makes suspect at the next cycle (A
   expect(cycle).toMatchObject({ status: "completed", findingCount: 1 });
   const [candidate] = await listFreshnessCandidates(f.root);
   expect(candidate).toMatchObject({ documentPath: "docs/specs/runtime.md" });
+  // The queue's health reaches the cycle state and the status report, not only the store.
+  const health = {
+    resident: { status: "checked", suspicionSetIds: [expect.stringMatching(/^kfsus_/u)] },
+    droppedSetCount: 0,
+    uncheckedCount: 0,
+  };
+  expect((await readFreshnessCycleState(f.root)).suspicionQueue).toEqual(health);
+  expect((await inspectDocumentFreshnessStatus(f.root, new Date())).suspicionQueue).toEqual(health);
 });

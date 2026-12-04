@@ -12,7 +12,10 @@ import {
   recordResidentDocumentFreshnessSuspicions,
   type ResidentFreshnessCheck,
 } from "./document-freshness-resident-check.js";
-import { readDocumentFreshnessSuspicionStore } from "./document-freshness-suspicion-store.js";
+import {
+  readDocumentFreshnessSuspicionStore,
+  readDocumentFreshnessUncheckedChanges,
+} from "./document-freshness-suspicion-store.js";
 import { sha256 } from "./integrity.js";
 
 /**
@@ -43,13 +46,20 @@ export function suspicionChangedPaths(
   return [...paths].sort();
 }
 
-/** The queue as the freshness stage reads it, with what kept it complete or could not. */
-export interface DocumentFreshnessQueueReading {
-  queued: Map<string, QueuedDocumentFreshnessSuspicion>;
+/** ADR-0716: what kept the queue complete or could not, as the cycle state and status report it. */
+export interface DocumentFreshnessQueueHealth {
   /** This cycle's resident check of commits no turn end checked. */
   resident: ResidentFreshnessCheck;
   /** Sets the store dropped for capacity since it began; none is dropped silently. */
   droppedSetCount: number;
+  /** Changes a gate or the resident could not check, kept for the turn end or the resident. */
+  uncheckedCount: number;
+}
+
+/** The queue as the freshness stage reads it, with its health. */
+export interface DocumentFreshnessQueueReading {
+  queued: Map<string, QueuedDocumentFreshnessSuspicion>;
+  health: DocumentFreshnessQueueHealth;
 }
 
 /**
@@ -70,7 +80,14 @@ export async function queuedLivingSuspicions(
   for (const item of queuedDocumentFreshnessSuspicions(store.sets, now))
     if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
       queued.set(item.document.documentPath, item);
-  return { queued, resident, droppedSetCount: store.droppedSetCount };
+  return {
+    queued,
+    health: {
+      resident,
+      droppedSetCount: store.droppedSetCount,
+      uncheckedCount: (await readDocumentFreshnessUncheckedChanges(root)).length,
+    },
+  };
 }
 
 /** `sha256` of a document's bytes at a revision, or null when Git cannot read them there. */

@@ -1,0 +1,122 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+
+import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { recordResidentDocumentFreshnessSuspicions } from "../src/document-freshness-resident-check.js";
+import {
+  readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessUncheckedChanges,
+} from "../src/document-freshness-suspicion-store.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+async function repository(files: Record<string, string>) {
+  const root = await mkdtemp(join(tmpdir(), "lervo-resident-"));
+  roots.push(root);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Someone");
+  git("config", "user.email", "someone@example.com");
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_residentcheck" }));
+  const write = async (path: string, content: string) => {
+    await mkdir(dirname(resolve(root, path)), { recursive: true });
+    await writeFile(resolve(root, path), content);
+  };
+  for (const [path, content] of Object.entries(files)) await write(path, content);
+  const commit = (message: string) => {
+    git("add", "-A");
+    git("commit", "-q", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  const check = async () =>
+    recordResidentDocumentFreshnessSuspicions({
+      root,
+      head: git("rev-parse", "HEAD"),
+      now: new Date("2026-12-05T00:00:00.000Z"),
+    });
+  return { root, git, write, commit, check };
+}
+
+const suspectPaths = async (root: string) =>
+  (await readDocumentFreshnessSuspicionSets(root)).flatMap((set) =>
+    set.documents.map((document) => document.documentPath),
+  );
+
+describe("ADR-0716 resident check", () => {
+  it("drops no changed path, however many a range changes", async () => {
+    const repo = await repository({
+      "src/runtime.ts": "export const alive = true;\n",
+      "docs/specs/runtime.md": "# Runtime\n\nSee `src/runtime.ts`.\n",
+    });
+    repo.commit("start");
+    expect(await repo.check()).toEqual({ status: "initialized" });
+    for (let index = 0; index < 4100; index++)
+      await repo.write(`generated/file-${String(index).padStart(4, "0")}.txt`, `${index}\n`);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("change many paths");
+    const checked = await repo.check();
+    expect(checked).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+  });
+
+  it("never reads an old header as new, however many documents a range changes", async () => {
+    const notes = Object.fromEntries(
+      Array.from({ length: 260 }, (_, index) => [
+        `docs/notes/note-${index}.md`,
+        `# Note ${index}\n`,
+      ]),
+    );
+    const repo = await repository({
+      ...notes,
+      "docs/specs/target.md": "# Target\n\nThe target.\n",
+      "docs/specs/zz-amend.md":
+        "# Amendment\n\nAmends: [the target](target.md)\n\n## Body\n\nFirst text.\n",
+      "docs/specs/reader.md": "# Reader\n\nSee [the target](target.md).\n",
+    });
+    repo.commit("start");
+    await repo.check();
+    for (const path of Object.keys(notes)) await repo.write(path, "# Note\n\nEdited.\n");
+    await repo.write(
+      "docs/specs/zz-amend.md",
+      "# Amendment\n\nAmends: [the target](target.md)\n\n## Body\n\nSecond text.\n",
+    );
+    repo.commit("edit many documents");
+    expect(await repo.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual([]);
+  });
+
+  it("keeps the old start when the gap of a rewritten history cannot be recorded", async () => {
+    const repo = await repository({ "docs/a.md": "# A\n" });
+    repo.commit("start");
+    await repo.check();
+    const residentPath = resolve(
+      repo.root,
+      ".lervo/state/knowledge/freshness-suspicions/resident.json",
+    );
+    const before = await readFile(residentPath, "utf8");
+    repo.git("checkout", "-q", "--orphan", "other");
+    await repo.write("docs/b.md", "# B\n");
+    repo.commit("unrelated history");
+    // A directory where the unchecked record goes makes recording it fail.
+    await mkdir(resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/unchecked.json"), {
+      recursive: true,
+    });
+    expect(await repo.check()).toEqual({ status: "unchecked", reasonCode: "store_unavailable" });
+    expect(await readFile(residentPath, "utf8")).toBe(before);
+    await rm(resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/unchecked.json"), {
+      recursive: true,
+    });
+    expect(await repo.check()).toEqual({ status: "reset" });
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(repo.root)).map((item) => item.reasonCode),
+    ).toEqual(["relation_web_stale"]);
+  });
+});

@@ -11,6 +11,22 @@ function counts(record: Record<string, number>): string {
     : entries.map(([key, value]) => `${key} ${value}`).join(", ");
 }
 
+/**
+ * ADR-0716: what the suspicion queue could not keep complete, said where the owner and agents
+ * look, never as a passed check. Nothing here asks the owner to act.
+ */
+function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueue"]): string[] {
+  if (queue === undefined) return [];
+  if (queue === null) return ["suspicion queue: not observed in the last cycle"];
+  const resident = queue.resident;
+  const parts = [
+    `resident ${resident.status}${resident.status === "unchecked" ? ` (${resident.reasonCode})` : ""}`,
+    `unchecked changes ${queue.uncheckedCount}`,
+    `sets dropped for capacity ${queue.droppedSetCount}`,
+  ];
+  return [`suspicion queue: ${parts.join(" · ")}`];
+}
+
 export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusReport): string {
   return [
     `Document freshness: ${status.enabled ? "enabled" : "disabled"} · stale ${status.summary.staleCount} · held by Lervo ${status.summary.awaitingReviewCount} · Lervo debt ${status.debt?.length ?? 0}${status.zeroSuccessHold ? ` · generation on hold until ${status.zeroSuccessHold.until}` : ""} (no owner action)`,
@@ -21,6 +37,7 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
       : [
           `evidence recovery: pending ${status.technicalRecovery.pending} · exhausted ${status.technicalRecovery.exhausted} · ${counts(status.technicalRecovery.reasonCounts)}`,
         ]),
+    ...suspicionQueueLines(status.suspicionQueue),
     `budget ${status.budget.day || "today"}: ${status.budget.tokensUsed} of ${status.budget.maximumTokensPerDay} tokens · attempts ${status.budget.attempts} · verified ${status.budget.verified}`,
     status.oldestOpen === null
       ? "oldest open candidate: none"

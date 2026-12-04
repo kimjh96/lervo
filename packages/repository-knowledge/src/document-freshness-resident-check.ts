@@ -19,15 +19,15 @@ import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-ins
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { extractRelationDocument } from "./relation-web-extraction.js";
+import { gitDocumentLifecyclePort } from "./document-lifecycle-git.js";
 import type { RelationDocumentExtraction } from "./relation-web-model.js";
 import { readCurrentRelationWeb } from "./relation-web-refresh.js";
+import type { RelationWeb } from "./relation-web.js";
 
 const execute = promisify(execFile);
 const RESIDENT_PATH = ".lervo/state/knowledge/freshness-suspicions/resident.json";
-const MAXIMUM_CHANGED_PATHS = 4096;
-const MAXIMUM_PREVIOUS_DOCUMENTS = 256;
-const MAXIMUM_DOCUMENT_BYTES = 1024 * 1024;
 const markdownPattern = /\.mdx?$/iu;
+const declarationKinds = new Set(["supersedes", "supersedes_part", "amends"]);
 
 /**
  * - `initialized`: no revision was checked before, so this one becomes the start; history before
@@ -86,7 +86,10 @@ async function writeCheckedRevision(root: string, checkedRevision: string): Prom
   }
 }
 
-/** The added, modified, and deleted paths between two revisions, renames as delete and add. */
+/**
+ * Every added, modified, and deleted path between two revisions, renames as delete and add. None
+ * is left out: a range Git cannot list throws, and the check is recorded as unchecked.
+ */
 async function changedPaths(
   root: string,
   base: string,
@@ -103,29 +106,39 @@ async function changedPaths(
     if (status === "" || path === "") continue;
     (status.startsWith("D") ? deleted : changed).push(path);
   }
-  return {
-    changed: changed.slice(0, MAXIMUM_CHANGED_PATHS),
-    deleted: deleted.slice(0, MAXIMUM_CHANGED_PATHS),
-  };
+  return { changed, deleted };
 }
 
-/** The extractions of changed documents at the checked revision, so old headers are not new. */
+/**
+ * The extractions at the checked revision of every changed document that declares a header
+ * relation now, so a declaration it already made is not new. Only such a document can have made
+ * one, so no other document is read; a document absent there was added, and all it declares is
+ * new. One batched read covers them all, and a read that fails throws.
+ */
 async function previousExtractions(
   root: string,
+  web: RelationWeb,
   base: string,
   paths: readonly string[],
 ): Promise<Map<string, RelationDocumentExtraction>> {
+  const declaring = paths.filter(
+    (path) =>
+      markdownPattern.test(path) &&
+      (web.documents
+        .get(path)
+        ?.edges.some(
+          (edge) => declarationKinds.has(edge.kind) && edge.evidence.sourceDocument === path,
+        ) ??
+        false),
+  );
+  const blobs = await gitDocumentLifecyclePort(root).blobs(
+    declaring.map((path) => `${base}:${path}`),
+  );
   const previous = new Map<string, RelationDocumentExtraction>();
-  for (const path of paths
-    .filter((item) => markdownPattern.test(item))
-    .slice(0, MAXIMUM_PREVIOUS_DOCUMENTS)) {
-    try {
-      const content = await git(root, ["show", `${base}:${path}`]);
-      if (Buffer.byteLength(content) <= MAXIMUM_DOCUMENT_BYTES)
-        previous.set(path, extractRelationDocument({ path, content, observedRevision: base }));
-    } catch {
-      // Added in the range: every declaration in it is new.
-    }
+  for (const path of declaring) {
+    const content = blobs.get(`${base}:${path}`);
+    if (content !== null && content !== undefined)
+      previous.set(path, extractRelationDocument({ path, content, observedRevision: base }));
   }
   return previous;
 }
@@ -153,12 +166,18 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
     () => false,
   );
   if (!ancestor) {
-    await recordDocumentFreshnessUncheckedChange(root, {
-      enforcementPoint: "resident",
-      changeDigest,
-      reasonCode: "relation_web_stale",
-      occurredAt: now.toISOString(),
-    }).catch(() => undefined);
+    // The gap is recorded before HEAD becomes the start; a record that fails keeps the old start,
+    // so the next cycle tries again instead of losing the range without a trace.
+    try {
+      await recordDocumentFreshnessUncheckedChange(root, {
+        enforcementPoint: "resident",
+        changeDigest,
+        reasonCode: "relation_web_stale",
+        occurredAt: now.toISOString(),
+      });
+    } catch {
+      return { status: "unchecked", reasonCode: "store_unavailable" };
+    }
     await writeCheckedRevision(root, head);
     return { status: "reset" };
   }
@@ -200,7 +219,7 @@ async function residentSets(input: {
     change: {
       changedPaths: changed,
       deletedPaths: deleted,
-      previousExtractions: await previousExtractions(input.root, input.base, changed),
+      previousExtractions: await previousExtractions(input.root, web, input.base, changed),
     },
     kindOf: (path) =>
       documentFreshnessKind({

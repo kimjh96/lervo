@@ -24,6 +24,7 @@ import {
   listFreshnessHolds,
   readFreshnessCandidate,
   readFreshnessCycleState,
+  type FreshnessCycleState,
   writeFreshnessCandidate,
 } from "./freshness-state-store.js";
 
@@ -34,6 +35,8 @@ export interface DocumentFreshnessStatusReport {
   schemaVersion: 1;
   kind: "document_freshness.status";
   enabled: boolean;
+  /** Additive (ADR-0716): the suspicion queue's health from the last observed cycle. */
+  suspicionQueue?: FreshnessCycleState["suspicionQueue"];
   counts: { byState: Record<string, number>; byPriority: Record<string, number> };
   oldestOpen: { candidateId: string; documentPath: string; ageSeconds: number } | null;
   budget: {
@@ -84,6 +87,7 @@ export async function inspectDocumentFreshnessStatus(
     schemaVersion: 1,
     kind: "document_freshness.status",
     enabled: policy.enabled,
+    ...(cycle.suspicionQueue === undefined ? {} : { suspicionQueue: cycle.suspicionQueue }),
     technicalRecovery: {
       pending: Object.values(cycle.evidenceRecovery ?? {}).filter(
         (item) => item.attempts < 2 || item.nextCursor !== null,

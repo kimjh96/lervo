@@ -19,7 +19,7 @@ import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import {
   queuedLivingSuspicions,
-  type DocumentFreshnessQueueReading,
+  type DocumentFreshnessQueueHealth,
   suspicionChangedPaths,
   suspicionInput,
   suspicionSettled,
@@ -59,7 +59,7 @@ export interface DocumentFreshnessObservation {
   /** ADR-0716: queued suspicions read from the suspicion queue, records excluded. */
   queuedSuspicions: number;
   /** ADR-0716: the resident check and capacity drops behind the queue; null when unobserved. */
-  suspicionQueue: Pick<DocumentFreshnessQueueReading, "resident" | "droppedSetCount"> | null;
+  suspicionQueue: DocumentFreshnessQueueHealth | null;
   findings: DocumentFreshnessFindingV1[];
   truncated: number;
 }
@@ -327,7 +327,7 @@ export async function observeDocumentFreshnessFindings(input: {
     status: "observed",
     currentRevision: head,
     queuedSuspicions: queued.size,
-    suspicionQueue: { resident: reading.resident, droppedSetCount: reading.droppedSetCount },
+    suspicionQueue: reading.health,
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
   };

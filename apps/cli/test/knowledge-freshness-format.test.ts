@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+
+import type { DocumentFreshnessStatusReport } from "@lervo/repository-knowledge-runtime";
+
+import { formatDocumentFreshnessStatus } from "../src/knowledge-freshness-format.js";
+
+const status = (suspicionQueue: DocumentFreshnessStatusReport["suspicionQueue"]) =>
+  ({
+    schemaVersion: 1,
+    kind: "document_freshness.status",
+    enabled: true,
+    ...(suspicionQueue === undefined ? {} : { suspicionQueue }),
+    counts: { byState: {}, byPriority: {} },
+    oldestOpen: null,
+    budget: {
+      day: "2026-12-05",
+      tokensUsed: 0,
+      maximumTokensPerDay: 150_000,
+      attempts: 0,
+      verified: 0,
+    },
+    holds: [],
+    recentApplies: [],
+    summary: { staleCount: 0, awaitingReviewCount: 0 },
+  }) as unknown as DocumentFreshnessStatusReport;
+
+describe("ADR-0716 suspicion queue in freshness status", () => {
+  it("says what the queue dropped, could not check, and how the resident check went", () => {
+    const text = formatDocumentFreshnessStatus(
+      status({
+        resident: { status: "unchecked", reasonCode: "relation_web_stale" },
+        droppedSetCount: 88,
+        uncheckedCount: 2,
+      }),
+    );
+    expect(text).toContain(
+      "suspicion queue: resident unchecked (relation_web_stale) · unchecked changes 2 · sets dropped for capacity 88",
+    );
+  });
+
+  it("says when the last cycle did not observe the queue, and nothing before any cycle", () => {
+    expect(formatDocumentFreshnessStatus(status(null))).toContain(
+      "suspicion queue: not observed in the last cycle",
+    );
+    expect(formatDocumentFreshnessStatus(status(undefined))).not.toContain("suspicion queue");
+  });
+});
