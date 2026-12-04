@@ -3,7 +3,7 @@
 Status: `measured`
 As of: 2026-12-04
 
-This is the evidence for [ADR-0709](../../decisions/knowledge/documents/freshness/0709-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md). It replays the proposed suspicion rules against recent history of this repository and records the freshness state on the owner's Mac on 2026-12-04. Nothing here was implemented; every count comes from the existing relation web and existing state files.
+This is the evidence for [ADR-0716](../../decisions/knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md). It replays the proposed suspicion rules against recent history of this repository and records the freshness state on the owner's Mac on 2026-12-04. Nothing here was implemented; every count comes from the existing relation web and existing state files.
 
 ## Freshness state on 2026-12-04
 
@@ -49,7 +49,7 @@ At each merge, `lervo knowledge web stats` refreshed the relation web in the wor
 - In all 597 merges that have both results, the set held the same 7 documents: `README.md` (8 areas), `AGENTS.md` (8), `docs/product/vision.md` (5), `docs/roadmap/v0.md` (5), `docs/roadmap/ade.md` (4), `docs/roadmap/operations/ci-cost-and-duration.md` (4), and `docs/specifications/execution.md` (4). Eleven merges have no summary result, because the second replay listed merges from `64f38b14d` instead of the moving `main`; they are left out.
 - The set at #715 was rebuilt separately in a fresh worktree at `68e8b5419` and matched.
 - At `64f38b14d`, `docs/foundation/pull-request-contract.md` also reaches 4 areas. It changed at 2026-12-04 02:39 (+0900), after the last replayed merge.
-- On `main` at `7521307a2` (2026-12-04, after #1098 rewrote the README), the set has 8 documents: `AGENTS.md` (8 areas), `README.md` (5), `docs/roadmap/v0.md` (5), and five documents at exactly 4, with no margin: `docs/product/vision.md`, `docs/specifications/execution.md`, `docs/roadmap/ade.md`, `docs/roadmap/operations/ci-cost-and-duration.md`, and `docs/foundation/pull-request-contract.md`. The constant set of the replay window is therefore not a property of the criterion; ADR-0709 reports each entry and departure.
+- On `main` at `7521307a2` (2026-12-04, after #1098 rewrote the README), the set has 8 documents: `AGENTS.md` (8 areas), `README.md` (5), `docs/roadmap/v0.md` (5), and five documents at exactly 4, with no margin: `docs/product/vision.md`, `docs/specifications/execution.md`, `docs/roadmap/ade.md`, `docs/roadmap/operations/ci-cost-and-duration.md`, and `docs/foundation/pull-request-contract.md`. The constant set of the replay window is therefore not a property of the criterion; ADR-0716 reports each entry and departure.
 - Every count includes the document's own area. Without it, the window's set shrinks to `AGENTS.md`, `README.md`, `vision.md`, and `v0.md`: `execution.md` falls to 3 areas, so the #715 notice keeps its paths through `vision.md` and the superseded targets but loses the one through `execution.md`. On `main` at `7521307a2`, the set without the own area is `AGENTS.md`, `README.md`, and `v0.md`.
 - `CLAUDE.md` links only `AGENTS.md`, and `docs/architecture/system.md` reaches 3 areas, so neither is a summary. With a threshold of 3, 19 documents qualify at `64f38b14d`; the replay did not measure notices at that threshold.
 
@@ -69,11 +69,11 @@ Strong reasons before pointer edges: `path_changed` 970, `target_amended` 643, `
 
 The largest merges:
 
-- #409 (`2f25c7787`, 110 documents): Lervo Knowledge commits that only inserted `Amended by` reverse header lines into 64 decision records. Every notice was `target_amended`. ADR-0709 treats such restating header lines as not new, so this merge notifies nothing.
+- #409 (`2f25c7787`, 110 documents): Lervo Knowledge commits that only inserted `Amended by` reverse header lines into 64 decision records. Every notice was `target_amended`. ADR-0716 treats such restating header lines as not new, so this merge notifies nothing.
 - #880 (`a7f2ba018`, 52 documents in the first replay): ADR-0694 retired the Hub. 13 living documents were `target_superseded` through ADR-0688, 2 were summary-rule notices, and the rest were mostly `target_amended` through ADR-0687, ADR-0466, ADR-0467, ADR-0469, ADR-0473, and ADR-0692.
 - #380 (`91cf6c3d0`, 51 documents): ADR-0631 was added; 55 `target_amended` notices and 12 `path_changed` notices on release metadata files.
 
-Whether each `target_amended` notice described a real need to edit was not judged. ADR-0709 makes them informational for that reason.
+Whether each `target_amended` notice described a real need to edit was not judged. ADR-0716 makes them informational for that reason.
 
 ## README.md
 
@@ -90,11 +90,11 @@ The owner raised the README on 2026-12-03 (`pli_3ecb9e03` at 23:42 UTC, `pli_883
 
 ## Living documents without code edges
 
-The same script counted living documents with at least one strong edge to a non-Markdown path, a package, or a command. At `64f38b14d`, 277 of 866 have one and 589 do not; on `main` at `7521307a2`, 280 of 868 have one and 588 do not. Code changes reach only the first group directly. ADR-0709 reports the second group as one aggregate `document_unconnected` finding with its count and at most 8 paths.
+The same script counted living documents with at least one strong edge to a non-Markdown path, a package, or a command. At `64f38b14d`, 277 of 866 have one and 589 do not; on `main` at `7521307a2`, 280 of 868 have one and 588 do not. Code changes reach only the first group directly. ADR-0716 reports the second group as one aggregate `document_unconnected` finding with its count and at most 8 paths.
 
 ## Link definitions
 
-The summary set above uses strong `links_to` and `names_path` edges. The replay's summary rule, which runs on stored suspect results without a per-merge web, found links with a regular expression over Markdown link syntax. The two differ for a document named only by a backticked path. Bora checked the README lines that the #715, #880, and #993 notices rely on, and they are Markdown links that both methods find. ADR-0709 defines a link as the web edge for both uses.
+The summary set above uses strong `links_to` and `names_path` edges. The replay's summary rule, which runs on stored suspect results without a per-merge web, found links with a regular expression over Markdown link syntax. The two differ for a document named only by a backticked path. Bora checked the README lines that the #715, #880, and #993 notices rely on, and they are Markdown links that both methods find. ADR-0716 defines a link as the web edge for both uses.
 
 ## Not measured
 

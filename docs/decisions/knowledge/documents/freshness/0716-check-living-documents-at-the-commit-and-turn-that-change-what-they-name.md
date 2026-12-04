@@ -1,4 +1,4 @@
-# ADR-0709: Check living documents at the commit and turn that change what they name
+# ADR-0716: Check living documents at the commit and turn that change what they name
 
 Status: `accepted`
 Decision date: 2026-12-04

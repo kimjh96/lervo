@@ -31,7 +31,7 @@ The [October 8 investigation](../../evidence/quality/knowledge-maintenance-recov
 
 ### Accepted change-time checks
 
-[ADR-0709](../../decisions/knowledge/documents/freshness/0709-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), accepted on 2026-12-04, excludes records from freshness, marks living documents as suspect through relation web edges at the commit and turn that change what they name, and spends provider budget only on suspicions a turn leaves unresolved. The [replay](../../evidence/quality/document-freshness-change-gate-replay.md) measures it against recent history. It changes none of the wired contract below until it is implemented.
+[ADR-0716](../../decisions/knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), accepted on 2026-12-04, excludes records from freshness, marks living documents as suspect through relation web edges at the commit and turn that change what they name, and spends provider budget only on suspicions a turn leaves unresolved. The [replay](../../evidence/quality/document-freshness-change-gate-replay.md) measures it against recent history. It changes none of the wired contract below until it is implemented.
 
 ### Installed journey completion
 
