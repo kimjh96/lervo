@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -32,7 +32,12 @@ import {
   scanConfiguredRepositoryKnowledge,
   sha256,
   stableId,
+  KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
 } from "../src/index.js";
+import {
+  structuralConceptDirectory,
+  structuralManifestPath,
+} from "../src/structural-projection.js";
 
 const roots: string[] = [];
 
@@ -1586,18 +1591,236 @@ describe("repository layout migration phase boundaries", () => {
     });
   });
 
-  it("rejects a plan over an incomplete concept registry", async () => {
+  it("holds an invalid concept by name instead of rejecting the whole plan", async () => {
     const root = await repository();
+    const file = ".lervo/knowledge/concepts/kconcept_aaaaaaaaaaaaaaaaaaaaaaaa.yaml";
     await mkdir(resolve(root, ".lervo/knowledge/concepts"), { recursive: true });
-    await writeFile(
-      resolve(root, ".lervo/knowledge/concepts/kconcept_aaaaaaaaaaaaaaaaaaaaaaaa.yaml"),
-      "schemaVersion: 2\n",
-    );
-    await expect(
-      createRepositoryLayoutMigrationPlan({ repositoryRoot: root }),
-    ).rejects.toMatchObject({
-      code: "knowledge_reconciliation_conflict",
-      message: "The knowledge concept registry is incomplete.",
+    await writeFile(resolve(root, file), "schemaVersion: 2\n");
+    const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    expect(plan.heldRegistryItems).toEqual([
+      { registry: "concepts", path: file, reason: "not a valid concept", holds: "concept" },
+    ]);
+    expect(plan.moves.map((move) => move.fromPath).sort()).toEqual([
+      "EXAMPLE_ARCHITECTURE.md",
+      "EXAMPLE_VISION.md",
+    ]);
+    expect(plan.coverage.complete).toBe(false);
+  });
+});
+
+// pli_0fb2e0eb: one concept over the bound held `lervo migrate knowledge` for four hours.
+describe("a registry file Lervo cannot read safely holds only its own item", () => {
+  const projectId = "prj_layout_migration";
+  const conceptFileOf = (path: string) => {
+    const conceptId = stableId("concept", {
+      projectId,
+      sourceId: stableId("src", { projectId, path }),
     });
+    return `${structuralConceptDirectory}/${conceptId.slice("concept_".length, "concept_".length + 2)}/${conceptId}.yaml`;
+  };
+
+  it("defers only the move of the document whose concept is over the bound", async () => {
+    const root = await repository();
+    const before = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    const file = conceptFileOf("EXAMPLE_VISION.md");
+    await mkdir(resolve(root, file, ".."), { recursive: true });
+    // A valid concept, as the index concept was; sorted keys put `path` before its unit list,
+    // so the head still names the document past the bound.
+    const units = "  - uv_0c71420e0ffe2383da9afa62\n".repeat(
+      Math.ceil(KNOWLEDGE_CONCEPT_MAXIMUM_BYTES / 32) + 1,
+    );
+    await writeFile(
+      resolve(root, file),
+      [
+        `conceptId: ${file.split("/").at(-1)!.slice(0, -".yaml".length)}`,
+        "ownership: user",
+        "path: EXAMPLE_VISION.md",
+        "schemaVersion: 1",
+        `sourceUnitVersionIds:\n${units}title: Vision\n`,
+      ].join("\n"),
+    );
+    const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    expect(plan.heldRegistryItems).toEqual([
+      {
+        registry: "concepts",
+        path: file,
+        reason: "over the 1 MiB concept bound",
+        holds: "concept",
+        documentPath: "EXAMPLE_VISION.md",
+      },
+    ]);
+    expect(plan.moves.map((move) => move.fromPath)).toEqual(["EXAMPLE_ARCHITECTURE.md"]);
+    expect(plan.deferredDocuments).toEqual([
+      expect.objectContaining({
+        path: "EXAMPLE_VISION.md",
+        reason: "registry_unreadable",
+        resolution: "registry_unreadable",
+      }),
+    ]);
+    expect(plan.coverage.complete).toBe(false);
+    expect(plan.status).toBe("review_required");
+    // The plan neither reads nor rewrites the file it names held.
+    expect(plan.operations.some((operation) => operation.path === file)).toBe(false);
+    // The held file binds its reason into the digest in place of its bytes.
+    expect(plan.registryDigest).not.toBe(before.registryDigest);
+    // The manifest records no hash Lervo did not write: it keeps the current record, if any.
+    const recorded = async () =>
+      (
+        JSON.parse(
+          await readFile(resolve(root, structuralManifestPath), "utf8").catch(
+            () => '{"outputs":[]}',
+          ),
+        ) as { outputs: Array<{ path: string; contentHash: string }> }
+      ).outputs.find((output) => output.path === file);
+    const recordedBefore = await recorded();
+    const manifest = plan.operations.find(
+      (operation) => operation.path === structuralManifestPath,
+    ) as { content: string } | undefined;
+    expect(manifest).toBeDefined();
+    const planned = (
+      JSON.parse(manifest!.content) as { outputs: Array<{ path: string; contentHash: string }> }
+    ).outputs.find((output) => output.path === file);
+    expect(planned).toEqual(recordedBefore);
+    // Applying the plan adds no lint finding about the held file.
+    const findings = async () =>
+      (await lintRepositoryKnowledge(root)).issues
+        .filter((issue) => issue.path === file)
+        .map((issue) => issue.code)
+        .sort();
+    const findingsBefore = await findings();
+    await applyRepositoryLayoutMigrationPlan({
+      plan,
+      itemBindings: repositoryLayoutItemBindings(plan),
+      now: new Date("2026-08-23T00:01:00.000Z"),
+      recordApplied: () => undefined,
+    });
+    expect(await findings()).toEqual(findingsBefore);
+  });
+
+  // The incident's case: an older Lervo wrote the over-bound concept, so the current manifest
+  // records exactly the bytes on disk, and the plan's recompile must keep that record.
+  it("keeps the manifest's record of a held concept that Lervo wrote", async () => {
+    const root = await repository();
+    const file = conceptFileOf("EXAMPLE_VISION.md");
+    await mkdir(resolve(root, file, ".."), { recursive: true });
+    const units = "  - uv_0c71420e0ffe2383da9afa62\n".repeat(
+      Math.ceil(KNOWLEDGE_CONCEPT_MAXIMUM_BYTES / 32) + 1,
+    );
+    const conceptId = file.split("/").at(-1)!.slice(0, -".yaml".length);
+    const bytes = `conceptId: ${conceptId}\nownership: user\npath: EXAMPLE_VISION.md\nschemaVersion: 1\nsourceUnitVersionIds:\n${units}title: Vision\n`;
+    await writeFile(resolve(root, file), bytes);
+    await mkdir(resolve(root, structuralManifestPath, ".."), { recursive: true });
+    await writeFile(
+      resolve(root, structuralManifestPath),
+      `${JSON.stringify(
+        {
+          schemaVersion: 2,
+          generationId: "gen_000000000000000000000000",
+          projectId,
+          sourceSnapshotId: "ksnap_000000000000000000000000",
+          compiler: {
+            id: "lervo.structural",
+            version: "2",
+            capability: "bounded_read_only_no_tools",
+          },
+          outputs: [{ path: file, contentHash: sha256(bytes) }],
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    const findings = async () =>
+      (await lintRepositoryKnowledge(root)).issues
+        .filter((issue) => issue.path === file)
+        .map((issue) => issue.code)
+        .sort();
+    const findingsBefore = await findings();
+    const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    expect(plan.moves.map((move) => move.fromPath)).toEqual(["EXAMPLE_ARCHITECTURE.md"]);
+    expect(plan.operations.some((operation) => operation.path === file)).toBe(false);
+    const planned = plan.operations.find(
+      (operation) => operation.path === structuralManifestPath,
+    ) as { content: string };
+    expect(
+      (
+        JSON.parse(planned.content) as { outputs: Array<{ path: string; contentHash: string }> }
+      ).outputs.find((output) => output.path === file),
+    ).toEqual({ path: file, contentHash: sha256(bytes) });
+    await applyRepositoryLayoutMigrationPlan({
+      plan,
+      itemBindings: repositoryLayoutItemBindings(plan),
+      now: new Date("2026-08-23T00:01:00.000Z"),
+      recordApplied: () => undefined,
+    });
+    expect(await readFile(resolve(root, file), "utf8")).toBe(bytes);
+    expect(await findings()).toEqual(findingsBefore);
+  });
+
+  it("holds a linked concept file and lets every move go on", async () => {
+    const root = await repository();
+    const file = conceptFileOf("EXAMPLE_ARCHITECTURE.md");
+    await mkdir(resolve(root, file, ".."), { recursive: true });
+    await writeFile(resolve(root, "outside.yaml"), "schemaVersion: 1\n");
+    await symlink(resolve(root, "outside.yaml"), resolve(root, file));
+    const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    expect(plan.heldRegistryItems).toEqual([
+      { registry: "concepts", path: file, reason: "a symbolic link", holds: "concept" },
+    ]);
+    // Its recompiled output waits with it instead of blocking the plan as a conflict.
+    expect(plan.status).toBe("review_required");
+    expect(plan.operations.some((operation) => operation.path === file)).toBe(false);
+    // Its file name is the architecture document's concept ID, so only that move waits.
+    expect(plan.moves.map((move) => move.fromPath)).toEqual(["EXAMPLE_VISION.md"]);
+    expect(plan.deferredDocuments.map((item) => [item.path, item.reason])).toEqual([
+      ["EXAMPLE_ARCHITECTURE.md", "registry_unreadable"],
+    ]);
+  });
+
+  it("holds one linked legacy artifact's move and plans the others", async () => {
+    const root = await repository();
+    const directory = ".lervo/state/knowledge/candidates";
+    await mkdir(resolve(root, directory), { recursive: true });
+    await writeFile(resolve(root, "outside.json"), "{}\n");
+    await symlink(
+      resolve(root, "outside.json"),
+      resolve(root, directory, "kcomp_aaaaaaaaaaaaaaaaaaaaaaaa.json"),
+    );
+    await writeFile(resolve(root, directory, "kcomp_bbbbbbbbbbbbbbbbbbbbbbbb.json"), "{}\n");
+    const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    expect(plan.heldRegistryItems).toEqual([
+      {
+        registry: "candidates",
+        path: `${directory}/kcomp_aaaaaaaaaaaaaaaaaaaaaaaa.json`,
+        reason: "a symbolic link",
+        holds: "machine_move",
+      },
+    ]);
+    expect(plan.machineMoves.map((move) => move.fromPath)).toEqual([
+      `${directory}/kcomp_bbbbbbbbbbbbbbbbbbbbbbbb.json`,
+    ]);
+  });
+
+  // pli_0feb3466: an install in the store view left 13,530 node_modules links in its tree.
+  it("plans past node_modules links in the tree it reads", async () => {
+    const root = await repository();
+    const before = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    await mkdir(resolve(root, "packages/event-contract"), { recursive: true });
+    await writeFile(resolve(root, "packages/event-contract/index.js"), "export {};\n");
+    await mkdir(resolve(root, "packages/writing-contract/node_modules/@lervo"), {
+      recursive: true,
+    });
+    await symlink(
+      resolve(root, "packages/event-contract"),
+      resolve(root, "packages/writing-contract/node_modules/@lervo/event-contract"),
+    );
+    await symlink(
+      resolve(root, "README.md"),
+      resolve(root, "packages/writing-contract/node_modules/README.md"),
+    );
+    const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
+    expect(plan.moves.map((move) => move.fromPath)).toEqual(
+      before.moves.map((move) => move.fromPath),
+    );
+    expect(plan.heldRegistryItems).toBeUndefined();
   });
 });

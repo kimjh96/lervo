@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -11,6 +11,7 @@ import {
   knowledgeEffectPreflight,
   knowledgeEffectUserPaths,
 } from "../src/knowledge-effect-guard.js";
+import { KNOWLEDGE_STORE_VIEW_DIRECTORY } from "../src/knowledge-store-view-location.js";
 
 const roots: string[] = [];
 const previousStateDirectory = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -170,6 +171,34 @@ describe("undoable knowledge effects (ADR-0561)", () => {
       }),
     ).rejects.toMatchObject({ code: "repository_owner_hold" });
     expect(applied).toBe(false);
+  });
+
+  it("applies an effect in the store view, detached by design, but not in an owner's detached checkout", async () => {
+    const checkout = await realpath(await repository());
+    const directory = resolve(checkout, KNOWLEDGE_STORE_VIEW_DIRECTORY);
+    const view = resolve(directory, "tree");
+    await mkdir(directory, { recursive: true });
+    git(checkout, ["worktree", "add", "-q", "--detach", view, "HEAD"]);
+    await writeFile(
+      resolve(directory, "view.json"),
+      `${JSON.stringify({ schemaVersion: 1, checkoutRoot: checkout, viewRoot: view, baseCommit: null, baseDigest: null, baseProposals: {} })}\n`,
+    );
+    expect(await knowledgeEffectPreflight(view, ["NOTE.md"])).toBeNull();
+    const landed = await applyCommittedKnowledgeEffect({
+      repositoryRoot: view,
+      paths: ["NOTE.md"],
+      notice,
+      apply: () => writeFile(resolve(view, "NOTE.md"), "# Note\n\nMoved by Lervo.\n"),
+    });
+    // The view's base is the undo point, and harvest, not a commit, carries the change.
+    expect(landed.commit).toEqual({ status: "not_committed", reason: "store_view" });
+    expect(git(view, ["status", "--porcelain"]).trim()).toBe("M NOTE.md");
+    // The owner's own detached HEAD still never receives Lervo's effect (ADR-0610).
+    git(checkout, ["checkout", "-q", "--detach"]);
+    expect(await knowledgeEffectPreflight(checkout, ["NOTE.md"])).toEqual({
+      reason: "commit_unavailable",
+      detail: "not_on_base",
+    });
   });
 
   it("keeps an effect that leaves nothing for Git to commit", async () => {

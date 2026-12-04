@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.84.0",
+    "version": "0.85.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -70,19 +70,11 @@
       "@lervo/execution-contract@0.1.0",
       "@lervo/execution-observability@0.1.0",
       "@lervo/filesystem-durability@0.1.0",
-      "@lervo/hub-sync@0.1.0",
-      "@lervo/managed-provider-host@0.1.0",
       "@lervo/node-work-admission@0.1.0",
       "@lervo/orchestrator@0.1.0",
-      "@lervo/policy-contract@0.1.0",
-      "@lervo/policy-sqlite@0.1.0",
-      "@lervo/policy@0.1.0",
       "@lervo/project-storage@0.1.0",
       "@lervo/project@0.1.0",
       "@lervo/provider-writing-evaluator@0.1.0",
-      "@lervo/remote-command-contract@0.1.0",
-      "@lervo/remote-command-sqlite@0.1.0",
-      "@lervo/remote-command@0.1.0",
       "@lervo/repository-context@0.1.0",
       "@lervo/repository-knowledge-compiler@0.1.0",
       "@lervo/repository-knowledge-runtime@0.1.0",
@@ -107,7 +99,6 @@
       "@lervo/workspace-host-git@0.1.0",
       "@lervo/workspace-host-orca@0.1.0",
       "@lervo/workspace-host@0.1.0",
-      "@lervo/workspace-reservation-hub@0.1.0",
       "@lervo/writing-contract@0.1.0",
       "@lervo/writing@0.1.0"
     ],
@@ -149,7 +140,7 @@
     "externalImports": [
       "@anthropic-ai/claude-agent-sdk"
     ],
-    "bundleDigest": "sha256:7e857ca187411db8e903c1c2a2856068d130095df9204784a2823b7a7e56094f"
+    "bundleDigest": "sha256:f143089ab11f70ab9f65b8e76ff04a63ec95ef2e18a16536b22e8e07dbb4bf90"
   },
   "archive": {
     "rootFiles": [
@@ -198,18 +189,18 @@
       },
       {
         "path": "dist/repository-runtime-validators.cjs",
-        "size": 8666090,
-        "sha256": "sha256:7eae8fc265a93d2860efffbd5213241f48dddd3b48961ff94549bae5390626b8"
+        "size": 8116720,
+        "sha256": "sha256:038415ef03a5510d5176543938f0b654b3d2d0195c1c073ade6eac43d963e709"
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 14526423,
-        "sha256": "sha256:ce701ca3dd94c93a506944ad4f52875f37d0a37638aa8932e217349a31193f42"
+        "size": 13953995,
+        "sha256": "sha256:9cfb67bfe137d52d4d78f53a9cba46ed4d7c110f4bf34c42cb0b5b58638ef6f7"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 421,
-        "sha256": "sha256:d4de952373f9da2284c8c0667fb5b790c7029becc16e66773d391b0e50b6ad2c"
+        "sha256": "sha256:c7f1b83e7e9fbbfef2693fcf530143ea4185c457999113d50f5e69d3c3c36c08"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -218,12 +209,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 8142350,
-        "sha256": "sha256:01b1affb0a2ec3ea1c156eb56b51de8c3aa4f15bb4368f5034ac1162c22fd1da"
+        "size": 7795277,
+        "sha256": "sha256:e75362715b467a90058f1f716baf1e1ce5f6b2ff2ccafaf49b2e540eb0dc8418"
       }
     ],
     "fileCount": 14,
-    "contentDigest": "sha256:0a4d4f40df000774753c24f041d925b4ba62489d09a9d37110f2fc1a211f21ce"
+    "contentDigest": "sha256:9d97f17004bf714dc35a5dde7266435d203dda94065ce0a67efafcbeec599d10"
   },
   "dependencies": {
     "portable": [
@@ -336,5 +327,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:96162f0d85842b1924914a4de6e0eede9f48d1cad4ec9467c174f8c6ee6f6d84"
+  "artifactDigest": "sha256:94a6af5e3c72e82e7e8940a04909d88aca2b99247710026d78fb02ab195f32d6"
 }

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d38957859b429fb1fa079056"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Start a kept work ledger read over when the store at its place was recreated, so a new store's events never fold onto an old ledger."

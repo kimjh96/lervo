@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f965398dc30ca828100e846e"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Heavy checks agent sessions run, such as pnpm test, tsc, and cargo build, now wait for a host-wide check slot; a waiting session sees why, a wait that gives up runs nothing and says so, and lervo host check-slots status shows the queue."

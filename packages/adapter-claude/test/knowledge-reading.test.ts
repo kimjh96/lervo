@@ -47,8 +47,22 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
       claudeKnowledgeToolCalls("Bash", { command: "git push --no-verify origin HEAD" }, cwd),
     ).toEqual([{ kind: "action", action: "push", hooksSkipped: true }]);
     expect(claudeKnowledgeToolCalls("Bash", { command: "gh pr merge 12 --squash" }, cwd)).toEqual([
-      { kind: "action", action: "merge" },
+      { kind: "action", action: "merge", pullRequest: 12 },
     ]);
+    // ADR-0712: the pull request a merge names, by number or URL, past options and their values.
+    for (const [command, target] of [
+      ["gh pr merge --merge --match-head-commit 1234567 1098", { pullRequest: 1098 }],
+      ["gh pr merge -t 42 '#77' --merge", { pullRequest: 77 }],
+      ["gh pr merge https://github.com/o/r/pull/1055 --merge", { pullRequest: 1055 }],
+      ["gh pr merge feature/branch --merge", {}],
+      ["gh pr merge --merge", {}],
+      ["gh pr merge 5 -R other/repo", { pullRequest: 5, repository: "other/repo" }],
+      ["gh pr merge --repo=o/r 5", { pullRequest: 5, repository: "o/r" }],
+      ["gh pr merge 5 --repo github.com/o/r", { pullRequest: 5, repository: "github.com/o/r" }],
+    ] as const)
+      expect(claudeKnowledgeToolCalls("Bash", { command }, cwd), command).toEqual([
+        { kind: "action", action: "merge", ...target },
+      ]);
     expect(
       claudeKnowledgeToolCalls("Bash", { command: "lervo assignment claim --write" }, cwd),
     ).toEqual([{ kind: "action", action: "claim" }]);

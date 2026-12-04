@@ -112,6 +112,7 @@ appendFileSync(
     pendingOwnerRuleCount: request.semanticCatalog?.pendingOwnerRules?.length ?? null,
     priorCrossCheckDisagreementPresent: request.priorCrossCheckDisagreement !== undefined,
     laterRuleCount: request.laterRules?.length ?? 0,
+    addressedAgent: request.addressedAgent ?? null,
     earlierOwnerTurnDigests: (request.untrustedEarlierExchange ?? []).map(
       (message) =>
         `sha256:${createHash("sha256").update(message.untrustedOwnerTurn).digest("hex")}`,
@@ -145,6 +146,7 @@ const response = crossCheck
       schemaVersion: 1,
       verdict: entry?.crossCheck === "disagree" || laterConflict ? "disagree" : "agree",
       reasonIds: [laterConflict ? "later_owner_words_conflict" : "fixture_cross_check"],
+      statesNoRule: false,
     }
   : (entry?.response ?? {
       schemaVersion: 1,

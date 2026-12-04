@@ -17,6 +17,13 @@ export type KnowledgeToolCall =
        * pre-tool hook refuses it, so the push is checked on the host before it leaves.
        */
       readonly hooksSkipped?: true;
+      /**
+       * The pull request a `gh pr merge` names by number or URL (ADR-0712); absent when it names a
+       * branch or nothing, so the current branch's pull request merges.
+       */
+      readonly pullRequest?: number;
+      /** The repository a `gh pr merge` names with `--repo` or `-R`, as written, such as `owner/name`. */
+      readonly repository?: string;
     };
 
 /** How a provider session can lose what it was told earlier. */
