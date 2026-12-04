@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1fb63138e64481c1dc02c194"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Closing menus, sheets, and floating glass keep their glass to the last frame, leaving by their tint, blur, edge, and shadow instead of their opacity"
