@@ -67,7 +67,8 @@ describe("the knowledge hook's heavy check rewrite (ADR-0717)", () => {
       hookEventName: "PreToolUse",
       updatedInput: {
         command: `'${process.execPath}' '${entry}' check-slots acquire --shell-pid $$ --max-wait-seconds 150 && {\npnpm test\n}`,
-        timeout: 300_000,
+        // The 150-second wait is added, so the command keeps its own 300 seconds.
+        timeout: 450_000,
         description: "Run tests",
       },
       additionalContext: expect.stringContaining("host check slot"),

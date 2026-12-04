@@ -6,7 +6,11 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
+import {
+  isSqliteLockContention,
+  openSqliteDatabase,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "@lervo/sqlite-connection";
 
 import {
   type CheckSlotStanding,
@@ -79,6 +83,26 @@ export class CheckSlotStoreUnavailable extends Error {
   }
 }
 
+/**
+ * Another process held the database past its five-second wait. Nothing was decided, so the
+ * caller asks again: under load this is the slots working, not the slots unavailable.
+ */
+export class CheckSlotStoreBusy extends Error {
+  constructor() {
+    super("check_slot_store_busy");
+  }
+}
+
+/** `work`, with a lock held elsewhere past the wait reported as {@link CheckSlotStoreBusy}. */
+function busyAware<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    if (isSqliteLockContention(error)) throw new CheckSlotStoreBusy();
+    throw error;
+  }
+}
+
 function openDatabase(directory: string): DatabaseSync {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const folder = lstatSync(directory);
@@ -119,15 +143,21 @@ const ticketOf = (row: TicketRow): CheckSlotTicket => ({
 
 /** Runs `work` in one immediate transaction, rolled back when it throws. */
 function immediately<T>(db: DatabaseSync, work: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = work();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  return busyAware(() => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = work();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        // A statement that failed this way may already have ended the transaction.
+      }
+      throw error;
+    }
+  });
 }
 
 /**
@@ -175,12 +205,16 @@ export function openCheckSlotStore(input: {
         return { standing, cap: current };
       }),
     refresh: (ticket, ownerPid, now) =>
-      db
-        .prepare("UPDATE tickets SET owner_pid = ?, last_seen_at = ? WHERE ticket = ?")
-        .run(ownerPid, now, ticket).changes > 0,
-    release: (ticket) => {
-      db.prepare("DELETE FROM tickets WHERE ticket = ?").run(ticket);
-    },
+      busyAware(
+        () =>
+          db
+            .prepare("UPDATE tickets SET owner_pid = ?, last_seen_at = ? WHERE ticket = ?")
+            .run(ownerPid, now, ticket).changes > 0,
+      ),
+    release: (ticket) =>
+      busyAware(() => {
+        db.prepare("DELETE FROM tickets WHERE ticket = ?").run(ticket);
+      }),
     recordWait: (endedAt, waitedMs, outcome) =>
       immediately(db, () => {
         db.prepare("INSERT INTO waits (ended_at, waited_ms, outcome) VALUES (?, ?, ?)").run(

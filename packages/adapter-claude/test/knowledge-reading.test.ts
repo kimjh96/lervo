@@ -134,6 +134,7 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
         { command: "pnpm test", timeout: 300_000, description: "Run tests" },
         "lervo host check-slots acquire --shell-pid $$ --max-wait-seconds 150 && {\npnpm test\n}",
         "why",
+        150_000,
       ),
     ) as { hookSpecificOutput: Record<string, unknown> };
     expect(answer).toEqual({
@@ -142,14 +143,29 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
         updatedInput: {
           command:
             "lervo host check-slots acquire --shell-pid $$ --max-wait-seconds 150 && {\npnpm test\n}",
-          timeout: 300_000,
+          timeout: 450_000,
           description: "Run tests",
         },
         additionalContext: "why",
       },
     });
     expect(
-      JSON.parse(rewrite.rewriteAnswer({ command: "x" }, "y", null)).hookSpecificOutput,
+      JSON.parse(rewrite.rewriteAnswer({ command: "x" }, "y", null, 0)).hookSpecificOutput,
     ).not.toHaveProperty("additionalContext");
+  });
+
+  it("grows the call's timeout by the wait up to Claude Code's limit, and leaves a background call's alone (Bora, pli_8b4df82c 5)", () => {
+    const updated = (input: Record<string, unknown>, waitMs: number) =>
+      (
+        JSON.parse(rewrite.rewriteAnswer(input, "y", null, waitMs)) as {
+          hookSpecificOutput: { updatedInput: Record<string, unknown> };
+        }
+      ).hookSpecificOutput.updatedInput;
+    expect(updated({ command: "x" }, 60_000).timeout).toBe(180_000);
+    expect(updated({ command: "x", timeout: 500_000 }, 250_000).timeout).toBe(600_000);
+    expect(updated({ command: "x", run_in_background: true }, 1_800_000)).toEqual({
+      command: "y",
+      run_in_background: true,
+    });
   });
 });

@@ -28,7 +28,7 @@ export interface CheckSlotRuntime {
 
 export type HeavyCheckRewrite =
   | { kind: "none" }
-  | { kind: "rewrite"; command: string; context: string }
+  | { kind: "rewrite"; command: string; context: string; waitSeconds: number }
   | { kind: "unslotted"; context: string };
 
 const unslotted = (reason: string): HeavyCheckRewrite => ({
@@ -66,6 +66,7 @@ export function heavyCheckRewrite(input: {
   return {
     kind: "rewrite",
     command: `${quoted(runtime.node)} ${quoted(runtime.entry)} ${ACQUIRE_MARK} --shell-pid $$ --max-wait-seconds ${waitSeconds} && {\n${command}\n}`,
-    context: `Lervo runs this heavy check under a host check slot (ADR-0717): the command first waits up to ${waitSeconds}s for a slot, then runs unchanged. A wait that gives up exits ${CHECK_SLOT_GAVE_UP_STATUS} and runs nothing. See \`lervo host check-slots status\`.`,
+    context: `Lervo runs this heavy check under a host check slot (ADR-0717): the command first waits up to ${waitSeconds}s for a slot, then runs unchanged, and the call's timeout grows by that wait as far as the provider allows. A wait that gives up exits ${CHECK_SLOT_GAVE_UP_STATUS} and runs nothing. See \`lervo host check-slots status\`.`,
+    waitSeconds,
   };
 }

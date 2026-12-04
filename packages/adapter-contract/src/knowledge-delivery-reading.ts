@@ -73,6 +73,8 @@ export interface ShellCommandRewrite {
   /**
    * The hook output that runs `command` in place of the call's own, adding `context` to the
    * model's context when it is not null, and leaving the permission decision to the provider.
+   * The call's timeout grows by `waitMs`, as far as the provider allows, so the time the command
+   * waits for its slot does not come out of the time it runs.
    */
-  rewriteAnswer(input: unknown, command: string, context: string | null): string;
+  rewriteAnswer(input: unknown, command: string, context: string | null, waitMs: number): string;
 }

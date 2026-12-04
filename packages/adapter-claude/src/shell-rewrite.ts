@@ -35,12 +35,22 @@ export const claudeShellRewrite: ShellCommandRewrite = {
       : null;
   },
   // `updatedInput` replaces the whole input, so every other field the call gave stays as it was.
-  rewriteAnswer: (input, command, context) =>
-    `${JSON.stringify({
+  // A call in the background has no timeout to grow.
+  rewriteAnswer: (input, command, context, waitMs) => {
+    const fields = (input ?? {}) as Record<string, unknown>;
+    const timeout = bashTimeoutMs(fields);
+    return `${JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
-        updatedInput: { ...((input ?? {}) as Record<string, unknown>), command },
+        updatedInput: {
+          ...fields,
+          command,
+          ...(timeout === null
+            ? {}
+            : { timeout: Math.min(CLAUDE_BASH_MAXIMUM_TIMEOUT_MS, timeout + waitMs) }),
+        },
         ...(context === null ? {} : { additionalContext: context }),
       },
-    })}\n`,
+    })}\n`;
+  },
 };

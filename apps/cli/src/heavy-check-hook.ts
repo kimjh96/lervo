@@ -54,6 +54,11 @@ export function answerWithHeavyCheck(
   const all = rewrite.kind === "none" ? contexts : [...contexts, rewrite.context];
   const context = all.length === 0 ? null : all.join("\n\n");
   if (rewrite.kind === "rewrite" && reading.shellRewrite !== undefined)
-    return reading.shellRewrite.rewriteAnswer(toolInput, rewrite.command, context);
+    return reading.shellRewrite.rewriteAnswer(
+      toolInput,
+      rewrite.command,
+      context,
+      rewrite.waitSeconds * 1000,
+    );
   return context === null ? "{}\n" : reading.contextAnswer(context);
 }

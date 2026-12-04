@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { acquireCheckSlot } from "./check-slot-acquire.js";
 import { checkSlotUnavailableText, formatCheckSlotStatus } from "./check-slot-format.js";
 import { holdCheckSlot } from "./check-slot-hold.js";
-import { hostProcessAlive, openHostCheckSlots } from "./check-slot-host.js";
+import { hostProcessAlive, hostProcessStartedAt, openHostCheckSlots } from "./check-slot-host.js";
 import type { CheckSlotStore } from "./check-slot-store.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
@@ -50,13 +50,26 @@ function sleeper(signal?: AbortSignal) {
  * `prefix` is how this program names its check-slot commands: `host check-slots` for the CLI,
  * `check-slots` for the hook runtime.
  */
-function startHolder(prefix: readonly string[], ticket: string, shellPid: number): number | null {
+function startHolder(
+  prefix: readonly string[],
+  ticket: string,
+  shell: { pid: number; started: string | null },
+): number | null {
   const entry = process.argv[1];
   if (entry === undefined) return null;
   try {
     const child = spawn(
       process.execPath,
-      [entry, ...prefix, "hold", "--ticket", ticket, "--shell-pid", String(shellPid)],
+      [
+        entry,
+        ...prefix,
+        "hold",
+        "--ticket",
+        ticket,
+        "--shell-pid",
+        String(shell.pid),
+        ...(shell.started === null ? [] : ["--shell-started", shell.started]),
+      ],
       { detached: true, stdio: "ignore" },
     );
     child.on("error", () => undefined);
@@ -80,10 +93,12 @@ async function runAcquire(
   const maxWaitSeconds = integer(value(args, "--max-wait-seconds"), 0, MAXIMUM_WAIT_SECONDS);
   const controller = new AbortController();
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-  const stop = () => controller.abort();
+  const stop = (signal: NodeJS.Signals) => controller.abort(signal);
   for (const signal of signals) process.on(signal, stop);
   let store: CheckSlotStore | null = null;
   const ticket = randomUUID();
+  // Read while the shell surely runs, since it is waiting for this process.
+  const shellStarted = hostProcessStartedAt(shellPid);
   try {
     store = openStore();
     const result = await acquireCheckSlot(
@@ -95,7 +110,7 @@ async function runAcquire(
         now: Date.now,
         sleep: sleeper(controller.signal),
         random: Math.random,
-        startHolder: (ticket, holderShell) => startHolder(prefix, ticket, holderShell),
+        startHolder: (ticket, pid) => startHolder(prefix, ticket, { pid, started: shellStarted }),
         report: io.stderr,
         interrupted: controller.signal,
       },
@@ -120,11 +135,20 @@ async function runHold(args: readonly string[]): Promise<number> {
   const ticket = value(args, "--ticket");
   if (!TICKET.test(ticket)) invalid();
   const shellPid = integer(value(args, "--shell-pid"), 1, 2 ** 31 - 1);
+  const startedAt = args.indexOf("--shell-started");
+  const shellStarted = startedAt < 0 ? null : (args[startedAt + 1] ?? invalid());
   const store = openStore();
   try {
     await holdCheckSlot(
-      { ticket, shellPid },
-      { store, pid: process.pid, now: Date.now, sleep: sleeper(), alive: hostProcessAlive },
+      { ticket, shellPid, shellStarted },
+      {
+        store,
+        pid: process.pid,
+        now: Date.now,
+        sleep: sleeper(),
+        alive: hostProcessAlive,
+        startedAt: hostProcessStartedAt,
+      },
     );
     return 0;
   } finally {
