@@ -76,28 +76,3 @@ export function createNodeDistributionSbom(
     ],
   };
 }
-
-export function createHubDistributionSbom(version, bundleSha256, artifact) {
-  const native = nativeRuntimeSbomComponents(artifact);
-  const rootRef = `pkg:generic/lervo-hub@${version}`;
-  return {
-    $schema: "https://cyclonedx.org/schema/bom-1.7.schema.json",
-    bomFormat: "CycloneDX",
-    specVersion: "1.7",
-    version: 1,
-    metadata: {
-      component: {
-        type: "application",
-        "bom-ref": rootRef,
-        name: "lervo-hub",
-        version,
-        hashes: [{ alg: "SHA-256", content: bundleSha256.slice("sha256:".length) }],
-      },
-    },
-    components: native,
-    dependencies: [
-      { ref: rootRef, dependsOn: native.map((component) => component["bom-ref"]) },
-      ...native.map((component) => ({ ref: component["bom-ref"], dependsOn: [] })),
-    ],
-  };
-}

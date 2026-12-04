@@ -1,6 +1,6 @@
 // Where a new hosted workspace starts (Lervo ADE sessions, "The workspace's base"): the fetched
 // upstream tip of the default branch. ADR-0704: GitHub's main is the one integration point, so a
-// new branch carries none of the resident's unpublished commits; its own publication carries them.
+// new branch carries none of the resident's commits.
 // The owner's branch never moves here.
 import { runGit } from "./workspace-base-git.js";
 

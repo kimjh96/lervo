@@ -2,6 +2,7 @@ import {
   readRuntimeModuleArtifact,
   publishRuntimeModuleArtifact,
 } from "../../packages/runtime-security/dist/index.js";
+import { findRetiredHubRoutes } from "./lib/retired-hub-routes.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -25,6 +26,9 @@ await publishRuntimeModuleArtifact(
 );
 
 try {
+  // ADR-0694 proof P5: neither the Node build nor the bundle the CLI installs names a Hub route.
+  for (const built of ["apps/node-runtime/dist", "apps/cli/dist"])
+    assert.deepEqual(await findRetiredHubRoutes(resolve(repositoryRoot, built)), []);
   for (const candidate of [entrypoint, isolatedEntrypoint]) {
     const result = spawnSync(process.execPath, [candidate], {
       cwd: isolatedRoot,
@@ -39,9 +43,9 @@ try {
       "Lervo Node error (invalid_arguments): Usage: lervo-node --config <config.json> | --check-config <config.json>\n",
     );
   }
-  const token = resolve(isolatedRoot, "hub.token");
   const config = resolve(isolatedRoot, "config.json");
-  await writeFile(token, "h".repeat(40), { mode: 0o600 });
+  // ADR-0694: a configuration an earlier release wrote keeps its Hub fields; the Node ignores them
+  // with one warning, and no token file is read.
   await writeFile(
     config,
     JSON.stringify({
@@ -49,7 +53,7 @@ try {
       repositoryRoot: isolatedRoot,
       hub: {
         baseUrl: "https://hub.example.test/",
-        bearerTokenFile: token,
+        bearerTokenFile: resolve(isolatedRoot, "absent.token"),
         destinationId: "hub:runtime-smoke",
         hubIdentityHash: `sha256:${"9".repeat(64)}`,
       },
@@ -73,6 +77,10 @@ try {
   });
   assert.equal(checked.status, 0, checked.stderr);
   assert.equal(checked.stdout, "Lervo Node configuration preflight passed.\n");
+  assert.match(
+    checked.stderr,
+    /^Lervo Node warning: \{"code":"node_config_hub_ignored","keys":\["hub","sync"\]\}/u,
+  );
   const initialized = spawnSync(
     process.execPath,
     [

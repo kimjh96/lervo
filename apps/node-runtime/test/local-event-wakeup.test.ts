@@ -17,7 +17,7 @@ import {
 afterEach(removeTemporaryRoots);
 
 it("reads a commit written to the shared database by another process", async () => {
-  const f = await nodeRuntimeFixture(await temporaryRoot(), 1);
+  const f = await nodeRuntimeFixture(await temporaryRoot());
   const store = await SQLiteEventStore.open({
     path: f.databasePath,
     projectId: nodeRuntimeProjectId,

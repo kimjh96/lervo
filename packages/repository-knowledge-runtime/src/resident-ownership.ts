@@ -4,9 +4,6 @@ import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import type { KnowledgeResidentState } from "./resident-health.js";
 import { earliestMoment, type ConvergenceSourceFingerprint } from "./source-fingerprint.js";
 
-/** The owner heartbeat; renewal itself happens only once a third of the lease has elapsed. */
-export const RESIDENT_OWNER_HEARTBEAT_MILLISECONDS = 10 * 60_000;
-
 /**
  * Folds the ownership role into the ADR-0461 change fence. A host that gains or loses ownership
  * therefore runs a full cycle even when no source byte changed. A non-owner ignores due
@@ -33,23 +30,6 @@ export function ownershipFingerprint(
     earliestAvailableAt: owner
       ? observed.earliestAvailableAt
       : earliestMoment(wakeAt, observed.localWakeAt ?? null),
-  };
-}
-
-/**
- * ADR-0602: folds the Hub's `knowledge` change token into the change fence. Hub coordination state
- * (owner-rule candidates, host records, definitions, the lease holder) has no local signal, so a
- * new token is what makes the next cycle run in full instead of skipping. Without a Hub, or while
- * the wait is down, the fingerprint is unchanged; a reconnection yields a new token.
- */
-export function hubTokenFingerprint(
-  observed: ConvergenceSourceFingerprint,
-  token: string | null,
-): ConvergenceSourceFingerprint {
-  if (token === null) return observed;
-  return {
-    ...observed,
-    fingerprint: sha256(canonicalJson({ source: observed.fingerprint, hub: token })),
   };
 }
 

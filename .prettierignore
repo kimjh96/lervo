@@ -20,7 +20,7 @@ apps/ade/src/i18n/generated/
 
 # lervo:begin knowledge-format-frozen schema=2
 # Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.
-# sha256:ad7ae3be85f6abb918605e20dab4c28ed70053b947778e25e4182e8c36ea16cd
+# sha256:15c5693bb33332b4d3b5e8e65c82b59f65c0121be10f383c31ebaa70cbce084d
 /.agents/skills/deploy-lervo-release/SKILL.md
 # sha256:5bd5ddb1e65b897278887e9bf09369bb0f578f1f64272efc39fcd6eb15133134
 /AGENTS.md
@@ -56,7 +56,7 @@ apps/ade/src/i18n/generated/
 /docs/architecture/search-and-context/composition/terminal-projection.md
 # sha256:ed155a2d5dcee6c423f483c8ec362949cd931ac31d504cb6d04b82612ef23735
 /docs/architecture/search-and-context/evidence.md
-# sha256:3a4084affd4535ed7cbe6278a05ca4ac21116383d5208e6840dda3dde72f6be4
+# sha256:b6d1584b45139dffd006a37777021f5779a4787a91237650773b2a08e2d2a6f2
 /docs/architecture/system.md
 # sha256:c68442edd40687e60a7fb3f1112b9afe094d95baeea67c930d0fab3a39bd64aa
 /docs/architecture/system/agent-organization.md
@@ -70,7 +70,7 @@ apps/ade/src/i18n/generated/
 /docs/architecture/system/agent-organization/identity-and-deployment.md
 # sha256:0fba972de942e3e314ce47779c9dead944376f69f4c1347c96500560e669b767
 /docs/architecture/system/agent-organization/reviewed-agent-context.md
-# sha256:02dd4598204421869e7593560626cb6e28c4bd94e7b554aed0054622fa55ee39
+# sha256:c893f2b988776749341f8c543d5e2dad1e7b0b6b1fcf60e2e407e56baf898619
 /docs/architecture/system/hub-and-nodes.md
 # sha256:906726b1c4450d306477c9cfafcf3341ada5eb6eb2e8dabdcdb22197c589bc15
 /docs/architecture/system/hub-and-nodes/authentication.md
@@ -1126,9 +1126,9 @@ apps/ade/src/i18n/generated/
 /docs/distribution/cli-bundle-construction.md
 # sha256:181ee5f3ca755769f9de8034ddf40ffb4954bdc1b00ae9ac6ce843bf382f9717
 /docs/distribution/cli-bundle-construction/evidence.md
-# sha256:0c0d18b909c2c6137fb76aeda330238b803efeecde3e4689bfd4bf809595be23
+# sha256:cd9e265336b3b56d372474529f6d89134023192ef7dfb4456d1e4cf4586a0d70
 /docs/distribution/event-contract-command.md
-# sha256:7eccf4f0d261081fdb49d2cd922542c3c6f49d26b4d6618629842955c11f25ea
+# sha256:e81f46135aef31044fec5ace75936c6f6579f38e9eabaad845d01cec6caf565d
 /docs/distribution/hub-runtime-distribution.md
 # sha256:ce622e7d4d9d57034187c4d2f8807f6a13b549c2d46e1e12ad5cebd8cc5955ed
 /docs/distribution/knowledge-cli-command-surface.md
@@ -1136,7 +1136,7 @@ apps/ade/src/i18n/generated/
 /docs/distribution/knowledge-cli-command-surface/advertised-commands.md
 # sha256:ffa052aec93c4a55dc9fc5ec8c925acfb204658981b8e64f0b24f21211760608
 /docs/distribution/knowledge-cli-command-surface/dispatch.md
-# sha256:be61532987506773f816df2f5486a445217469cfd6bdd42bcd1a50ec265b8228
+# sha256:6678aecafd3de97a0a8fd499d4879d6c76d4e4b8d9088af57787226ade6125f7
 /docs/distribution/node-runtime-distribution.md
 # sha256:c888808b3f1aaab37eda36bde289c11bcbfa84c2ee3007e0f4d1accd535ea499
 /docs/distribution/node-runtime-distribution/installation-and-readiness.md
@@ -1560,15 +1560,15 @@ apps/ade/src/i18n/generated/
 /docs/foundation/commit-convention.md
 # sha256:a44cfbbbae1d5d8e342b2d921c5d7cf40810fa61cc4df9ff6bd3b617b75574ce
 /docs/foundation/editor-configuration.md
-# sha256:b61699d77d5b278462c998079cbc9ff9e2003dbf6aceb785fd48b3f4b332c2cf
+# sha256:dbcc14ef104212b0a2c0b736e283b65bb3bf7f73049015c38a657d02ad005edb
 /docs/foundation/event-writer-rollout.md
-# sha256:2eb3db914a77c2712e09386e808b4a0dab09158004d7df47040470e8a3af1020
+# sha256:bc857a75046114d9303bf29924a79b28dc2d898dd140c2cf55d12cd36f1aaab9
 /docs/foundation/event-writer-rollout/activation.md
-# sha256:ffda37f6ea6860faa39e408edd34c4304c61bf43f143b8a9335d2d18edcf6df6
+# sha256:2a58c9d433733f473e303c2a0e23015947e659a227fa91985dccb68fe67c726c
 /docs/foundation/event-writer-rollout/activation/hub-enabled.md
 # sha256:4e37ae18aa36787f3054903963f919c3c4f0d96f37e445e696fd85693a13d59f
 /docs/foundation/event-writer-rollout/activation/local-only.md
-# sha256:6c55bc4759a40a2891b02fd152fcf748519197c53a6173b69072a697324eba6a
+# sha256:26344f0b741123bb1629d5dfadfadf0ab662a280265dd5f0f5101e43b950431c
 /docs/foundation/event-writer-rollout/activation/node-absent.md
 # sha256:e4eb862b490379a5420db2323664b2363195ee11f02a9df606cc321af42c34af
 /docs/foundation/event-writer-rollout/recovery.md
@@ -1788,7 +1788,7 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/open-collaboration-platform.md
 # sha256:73a005a51b930b217effff119b78ead9f42de2394f9e6aefefdb6bdc207fae4c
 /docs/roadmap/open-collaboration-platform/acceptance-and-evidence.md
-# sha256:087b478585daea900545948c5b2b5cd3f86312f3a472edbaebad0575c326f9a5
+# sha256:715bbc2bc7be2d4b4bc8386e7dc51bf030fc66a6a4c7447ced048991d5178dca
 /docs/roadmap/open-collaboration-platform/delivery-sequence.md
 # sha256:0eb33c51d3d168b7dc1356e86e8b52869b7601d87d873af7e7cea9f4f2911790
 /docs/roadmap/open-collaboration-platform/slice-0-delivery-notes.md
@@ -2054,7 +2054,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/conversation-runtime-composition.md
 # sha256:ce3ff94fda787a022d3091cbb8c73fa7908de003dfa7399783627591e1b89b68
 /docs/specifications/coordination/conversation-runtime-composition/change-loop.md
-# sha256:fa07e7aaea1f04e89dbb481491207524e598d60ffba663ff8e4e4947dfe64cf8
+# sha256:c4c885198a34cbe3a3a290d2c6ad517b27d8774c8fc233ad478f99ebdbf700fc
 /docs/specifications/coordination/hub-and-node.md
 # sha256:d97a5396462883e584120d7942fe374394336e9570bed4409f8d50da96f40d96
 /docs/specifications/coordination/hub-and-node/agent-workspaces.md
@@ -2782,7 +2782,7 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/delegation.md
 # sha256:3ccd36376761ffaaf7af9e991e85426a4301647d89b026a2f4cfd015fe19c924
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/detached-launch.md
-# sha256:bf1795e7aff7ff646166b40141862252b3c163c05e54cd211f6aa9bfa5660312
+# sha256:42f72498c4de461fa9b3f65eac19260929a47156c154de72eacf1cfe42292c09
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/inspection.md
 # sha256:2da28433532d895988946fb6a8ad43343ccdd62d39134a1747b8db37504ac5fd
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/provider-probe.md
