@@ -3,7 +3,11 @@
 // owner answers. Replays the menu work of 2026-12-03, which Yuna had to assign by hand.
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
+  askWork,
+  assignWork,
   endWorkTurn,
+  OWNER,
+  ownersWork,
   ownerWrote,
   pendingWorkCalls,
   sha256,
@@ -38,7 +42,7 @@ const digest = (agentId: string) => sha256(`claude\0${sessionOf(agentId)}`);
 const words = (title: string) => ["--title", title, "--done-when", `${title} is finished`];
 
 async function team() {
-  const { root, juno, orin } = await repository(22);
+  const { root, juno, orin, commit } = await repository(22);
   const hired = io(root);
   await runAgentCommand(["hire", "--role", "designer", "--write", "--json"], hired.value);
   const mira = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
@@ -64,6 +68,8 @@ async function team() {
     yuna: juno,
     eren: orin,
     mira,
+    commit,
+    move,
     ledger,
     owner: async (agentId: string) => {
       messages += 1;
@@ -183,5 +189,44 @@ describe("work chained after the owner's answer (pli_98646d07)", () => {
       parentId: work,
     });
     expect((await at.run(at.mira, "ask", "--to", "owner")).itemId).toBe(first.itemId);
+  });
+
+  // pli_293d7c2c: replays pli_f8456c4b. Its worker asked the owner from a sub-conversation, the merge
+  // made the question moot, and the same agent's `done` from the main conversation was refused.
+  it("closes an owner question with a commit from another conversation of its asker", async () => {
+    const at = await team();
+    const sub: WorkAgent = {
+      kind: "agent",
+      agentId: at.yuna,
+      workspaceId: `wsp_${"e".repeat(24)}`,
+    };
+    const itemId = `pli_${"f8456c4b".padEnd(24, "0")}`;
+    const now = new Date().toISOString();
+    await at.move((current) =>
+      assignWork(current, {
+        itemId,
+        by: sub,
+        to: sub,
+        title: "Follow-up to #1075",
+        doneWhen: "Reviewed and merged",
+        after: [],
+        now,
+      }),
+    );
+    await at.move((current) => askWork(current, { itemId, by: sub, to: OWNER }));
+    const owners = async () =>
+      ownersWork(await at.ledger(), new Date().toISOString()).map(({ record }) => record.itemId);
+    expect(await owners()).toEqual([itemId]);
+    // Another agent is still refused; the asker closes it from the main conversation.
+    expect((await at.run(at.mira, "done", itemId, "--commit", at.commit)).code).toBe(
+      "work_not_yours",
+    );
+    expect((await at.run(at.yuna, "done", itemId, "--commit", at.commit)).code).toBe("ok");
+    expect((await at.ledger()).records.get(itemId)).toMatchObject({
+      state: "done",
+      worker: sub,
+      result: { commit: at.commit },
+    });
+    expect(await owners()).toEqual([]);
   });
 });
