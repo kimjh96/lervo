@@ -8,6 +8,7 @@ import type { HostedBranchTarget } from "@lervo/adapter-contract";
 import { resolveBranchTarget } from "./branch-claim-target.js";
 import type { ClaimBranch } from "./claim-contract.js";
 import { runGit } from "./workspace-base-git.js";
+import { abandonTerminalWork } from "./terminal-abandoned-work.js";
 
 /**
  * The tip of `remote`'s remote-tracking `branch` in `directory`, or null when it has none. A Git
@@ -77,7 +78,13 @@ export function startBranchSnapshot(
       return Promise.race([
         taken,
         new Promise<undefined>((resolve) => {
-          timer = setTimeout(() => resolve(undefined), Math.max(0, deadline - performance.now()));
+          timer = setTimeout(
+            () => {
+              abandonTerminalWork(taken);
+              resolve(undefined);
+            },
+            Math.max(0, deadline - performance.now()),
+          );
         }),
       ]).finally(() => clearTimeout(timer));
     },

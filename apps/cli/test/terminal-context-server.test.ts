@@ -89,7 +89,6 @@ const answer: TerminalContextAnswer = {
   stdout: '{"hookSpecificOutput":{}}\n',
   stderr: "",
   exitCode: 0,
-  overran: false,
 };
 
 it("answers a committed prompt with what the hook printed, over an owner-only socket", async () => {
@@ -160,7 +159,7 @@ it("runs nothing for a client that leaves before committing, and then serves the
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it("declines a second prompt while one runs, and exits after a prompt that overran", async () => {
+it("declines a second prompt while one runs, and exits after a prompt that left work running", async () => {
   let finish: (value: TerminalContextAnswer) => void = () => undefined;
   const run = vi.fn(
     () =>
@@ -175,10 +174,10 @@ it("declines a second prompt while one runs, and exits after a prompt that overr
   expect(JSON.parse(await exchange(socketPath, JSON.stringify(request()), false))).toEqual({
     declined: "busy",
   });
-  finish({ ...answer, overran: true });
+  finish({ ...answer, drain: async () => false });
   expect(JSON.parse((await first).slice(1))).toMatchObject({ ok: true });
   await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledTimes(1));
-  expect(onOverrun).toHaveBeenCalledWith("overran", "prompt");
+  expect(onOverrun).toHaveBeenCalledWith("undrained", "prompt");
 });
 
 it("exits after a hook that failed, naming the failure", async () => {

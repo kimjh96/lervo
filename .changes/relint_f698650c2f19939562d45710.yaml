@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f698650c2f19939562d45710"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop context server processes from exiting after slow hooks: exit only when work a deadline abandoned still runs after a two-second drain, so hooks are no longer left without a server."
