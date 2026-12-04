@@ -32,6 +32,8 @@ import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
+import { ghPrMergeReleaseHeldAttentionItems } from "./gh-pr-merge-release-held-attention.js";
+import type { GhPrMergeReleaseHeldAttempt } from "./gh-pr-merge-release-held.js";
 import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
 import type { GitPushVerifySkippedAttempt } from "./push-verify-skipped.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
@@ -256,6 +258,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   structuralConceptsNearBound?: readonly StructuralConceptNearBound[] | null;
   /** ADR-0704: agents' pushes without Git's hooks that the provider hook refused in the last day. */
   gitPushVerifySkipped?: readonly GitPushVerifySkippedAttempt[] | null;
+  /** ADR-0712: agents' merges the provider hook refused during a CLI release in the last day. */
+  ghPrMergeReleaseHeld?: readonly GhPrMergeReleaseHeldAttempt[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
@@ -306,6 +310,7 @@ export function createOperatingAttentionReport(
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
+        ...ghPrMergeReleaseHeldAttentionItems(input.ghPrMergeReleaseHeld),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,

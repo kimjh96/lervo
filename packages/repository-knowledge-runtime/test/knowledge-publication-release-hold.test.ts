@@ -9,6 +9,7 @@ import { InvalidResponse } from "../src/knowledge-publication-github-cli.js";
 import { createGitHubKnowledgePublicationForge } from "../src/knowledge-publication-github.js";
 import {
   readKnowledgePublicationReleaseHold,
+  readReleaseMergeHold,
   RELEASE_CANDIDATE_BRANCH,
   RELEASE_PREPARATION_AUTHOR,
   RELEASE_PREPARATION_SUBJECT,
@@ -319,5 +320,82 @@ describe("knowledge publication release hold (ADR-0686)", () => {
     for (const path of RELEASE_WORKFLOWS) await expect(read(path)).resolves.not.toBe("");
     const tag = await read("scripts/release/lib/release-tag.mjs");
     expect(tag).toContain("const tag = `v${version}`;");
+  });
+});
+
+describe("release merge hold for an agent's merge (ADR-0712)", () => {
+  const target = { remote: "origin", baseBranch: "main" };
+
+  it("names both kinds of open release pull request", async () => {
+    const { root } = await setup({ seed: tooling });
+    const forge = {
+      findPullRequest: vi.fn(async ({ head }: { head: string }) =>
+        head === RELEASE_CANDIDATE_BRANCH ? { number: 41 } : null,
+      ),
+      labeledPullRequests: vi.fn(async () => [52]),
+    } as unknown as Parameters<typeof readReleaseMergeHold>[0]["forge"];
+    await expect(readReleaseMergeHold({ root, target, forge })).resolves.toEqual({
+      hold: "release_in_flight",
+      releasePullRequests: [41, 52],
+    });
+  });
+
+  it("is clear without release pull requests, and holds every merge for an untagged preparation", async () => {
+    const { root, remote } = await setup({ seed: tooling });
+    const forge = {
+      findPullRequest: vi.fn(async () => null),
+      labeledPullRequests: vi.fn(async () => []),
+    };
+    await expect(readReleaseMergeHold({ root, target, forge })).resolves.toEqual({
+      hold: "clear",
+      releasePullRequests: [],
+    });
+    await landPreparation(remote);
+    await fetchBase(root);
+    forge.findPullRequest.mockClear();
+    await expect(readReleaseMergeHold({ root, target, forge })).resolves.toEqual({
+      hold: "release_in_flight",
+      releasePullRequests: [],
+    });
+    expect(forge.findPullRequest).toHaveBeenCalledTimes(0);
+  });
+
+  it("holds no merge in a repository without the release workflows, and asks nothing", async () => {
+    const { root, remote } = await setup();
+    await landPreparation(remote);
+    await fetchBase(root);
+    const forge = {
+      findPullRequest: vi.fn(async () => null),
+      labeledPullRequests: vi.fn(async () => []),
+    };
+    await expect(readReleaseMergeHold({ root, target, forge })).resolves.toEqual({
+      hold: "clear",
+      releasePullRequests: [],
+    });
+    expect(forge.findPullRequest).toHaveBeenCalledTimes(0);
+  });
+
+  it("reads an unclassified forge failure as unreadable and lets a classified one throw", async () => {
+    const { root } = await setup({ seed: tooling });
+    const failing = (error: Error) => ({
+      findPullRequest: async () => {
+        throw error;
+      },
+      labeledPullRequests: async () => [],
+    });
+    await expect(
+      readReleaseMergeHold({
+        root,
+        target,
+        forge: failing(new KnowledgePublicationForgeError("find", 1, "unknown")),
+      }),
+    ).resolves.toEqual({ hold: "release_unreadable", releasePullRequests: [] });
+    await expect(
+      readReleaseMergeHold({
+        root,
+        target,
+        forge: failing(new KnowledgePublicationForgeError("find", 4, "auth")),
+      }),
+    ).rejects.toThrow(KnowledgePublicationForgeError);
   });
 });

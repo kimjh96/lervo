@@ -64,6 +64,43 @@ function pushSkipsHooks(words: readonly string[], subcommandAt: number): boolean
   return skips;
 }
 
+/** `gh pr merge`'s options whose value is the next word. */
+const MERGE_TAKES_VALUE = new Set([
+  "-b",
+  "--body",
+  "-F",
+  "--body-file",
+  "-t",
+  "--subject",
+  "-A",
+  "--author-email",
+  "--match-head-commit",
+  "-R",
+  "--repo",
+]);
+
+/**
+ * What a `gh pr merge` names (ADR-0712): the pull request number, given as `123`, `#123`, or a
+ * pull request URL, and whether `--repo` sends it to another repository. A branch name, or no
+ * argument, names no number.
+ */
+function mergeTarget(words: readonly string[]): { pullRequest?: number; otherRepository?: true } {
+  let otherRepository = false;
+  let named: string | undefined;
+  for (let at = 3; at < words.length; at += 1) {
+    const word = words[at]!;
+    if (word === "-R" || word === "--repo" || word.startsWith("--repo=")) otherRepository = true;
+    if (MERGE_TAKES_VALUE.has(word)) at += 1;
+    else if (!word.startsWith("-") && named === undefined) named = word;
+  }
+  const number =
+    /^#?(\d{1,9})$/u.exec(named ?? "") ?? /\/pull\/(\d{1,9})(?:[/?#]|$)/u.exec(named ?? "");
+  return {
+    ...(number === null ? {} : { pullRequest: Number(number[1]) }),
+    ...(otherRepository ? { otherRepository: true as const } : {}),
+  };
+}
+
 /** The consequential action a statement runs: `git commit`, `git push`, `gh pr merge`, a claim. */
 export function shellConsequentialAction(
   words: readonly string[],
@@ -78,7 +115,7 @@ export function shellConsequentialAction(
         : { kind: "action", action: "push" };
   }
   if (command === "gh" && first === "pr" && second === "merge")
-    return { kind: "action", action: "merge" };
+    return { kind: "action", action: "merge", ...mergeTarget(words) };
   if (command === "lervo" && first === "assignment" && second === "claim")
     return { kind: "action", action: "claim" };
   return null;

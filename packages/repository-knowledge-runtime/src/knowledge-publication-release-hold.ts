@@ -43,6 +43,9 @@ const COMPARED_TAGS = 16;
  */
 export type KnowledgePublicationReleaseHold = "clear" | "release_in_flight" | "release_unreadable";
 
+/** The remote and base the signals read; publication settings and an agent's merge both carry them. */
+type ReleaseHoldTarget = Pick<KnowledgePublicationSettings, "remote" | "baseBranch">;
+
 const COMMIT = /^[0-9a-f]{40,64}$/u;
 
 /**
@@ -51,7 +54,7 @@ const COMMIT = /^[0-9a-f]{40,64}$/u;
  */
 async function newestPreparation(
   root: string,
-  settings: KnowledgePublicationSettings,
+  settings: ReleaseHoldTarget,
 ): Promise<string | null> {
   const output = await git(
     root,
@@ -84,10 +87,7 @@ async function newestPreparation(
  * The commits of the remote's newest release tags, newest version first. An annotated tag counts
  * by the commit it points to.
  */
-async function releaseTagCommits(
-  root: string,
-  settings: KnowledgePublicationSettings,
-): Promise<string[]> {
+async function releaseTagCommits(root: string, settings: ReleaseHoldTarget): Promise<string[]> {
   const output = await git(
     root,
     ["ls-remote", "--tags", "--sort=-v:refname", settings.remote, RELEASE_TAGS],
@@ -118,10 +118,7 @@ async function contains(root: string, ancestor: string, commit: string): Promise
   );
 }
 
-async function untaggedPreparation(
-  root: string,
-  settings: KnowledgePublicationSettings,
-): Promise<boolean> {
+async function untaggedPreparation(root: string, settings: ReleaseHoldTarget): Promise<boolean> {
   const preparation = await newestPreparation(root, settings);
   if (preparation === null) return false;
   for (const tagged of await releaseTagCommits(root, settings))
@@ -135,10 +132,7 @@ async function untaggedPreparation(
  * The check reads the fetched base, never the working tree. Git exits 128 for a path the commit
  * lacks; signal 1 has just read that same ref, so 128 means the workflow is absent.
  */
-async function releaseTooling(
-  root: string,
-  settings: KnowledgePublicationSettings,
-): Promise<boolean> {
+async function releaseTooling(root: string, settings: ReleaseHoldTarget): Promise<boolean> {
   for (const path of RELEASE_WORKFLOWS) {
     const present = await git(
       root,
@@ -196,6 +190,45 @@ export async function readKnowledgePublicationReleaseHold(input: {
     return labeled.length > 0 ? "release_in_flight" : "clear";
   } catch (error) {
     if (unreadable(error)) return "release_unreadable";
+    throw error;
+  }
+}
+
+/**
+ * ADR-0712: a CLI release in flight as an agent's `gh pr merge` reads it, with the open release pull
+ * requests whose own merge is the release. Only a base that carries the release workflows is read,
+ * so a repository without them, or without a fetched base, asks nothing and holds no merge. An
+ * untagged preparation on the base names no pull request: until its tag, no merge into the base
+ * runs. Both pull request signals are read, so a merge that names either kind can be told apart.
+ */
+export interface ReleaseMergeHold {
+  readonly hold: KnowledgePublicationReleaseHold;
+  readonly releasePullRequests: readonly number[];
+}
+
+export async function readReleaseMergeHold(input: {
+  root: string;
+  target: ReleaseHoldTarget;
+  forge: Pick<KnowledgePublicationForge, "findPullRequest" | "labeledPullRequests">;
+}): Promise<ReleaseMergeHold> {
+  const base = input.target.baseBranch;
+  try {
+    if (!(await releaseTooling(input.root, input.target)))
+      return { hold: "clear", releasePullRequests: [] };
+    if (await untaggedPreparation(input.root, input.target))
+      return { hold: "release_in_flight", releasePullRequests: [] };
+    const candidate = await input.forge.findPullRequest({ head: RELEASE_CANDIDATE_BRANCH, base });
+    const labeled = await input.forge.labeledPullRequests({
+      base,
+      label: RELEASE_PULL_REQUEST_LABEL,
+    });
+    const releasePullRequests = [...(candidate === null ? [] : [candidate.number]), ...labeled];
+    return {
+      hold: releasePullRequests.length > 0 ? "release_in_flight" : "clear",
+      releasePullRequests,
+    };
+  } catch (error) {
+    if (unreadable(error)) return { hold: "release_unreadable", releasePullRequests: [] };
     throw error;
   }
 }

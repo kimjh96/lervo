@@ -30,6 +30,12 @@ import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import {
+  checkoutMerges,
+  mergeRefusal,
+  readCheckoutReleaseHold,
+  refuseGhPrMergeReleaseHeld,
+} from "./gh-pr-merge-release-held.js";
+import {
   refuseGitPushVerifySkipped,
   repositoryHooksOptedIn,
   skipsPushHooks,
@@ -129,6 +135,26 @@ async function knowledgeHookAnswer(
           providerSessionId: input.providerSessionId,
           environment,
           now,
+        }),
+      ),
+    );
+  // ADR-0712: while a CLI release is in flight, a merge that does not name a release pull request
+  // is refused, so main stays still until the release is tagged. Only a merge reads the signals.
+  const merges = checkoutMerges(calls);
+  const mergeHeld =
+    merges.length === 0
+      ? null
+      : mergeRefusal(merges, await readCheckoutReleaseHold(workingDirectory));
+  if (mergeHeld !== null)
+    return only(
+      reading.denyAnswer(
+        await refuseGhPrMergeReleaseHeld({
+          workingDirectory,
+          provider,
+          providerSessionId: input.providerSessionId,
+          environment,
+          now,
+          refusal: mergeHeld,
         }),
       ),
     );

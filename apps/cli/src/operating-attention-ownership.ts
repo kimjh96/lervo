@@ -106,6 +106,12 @@ export function attributeOperatingAttention(
     case "git_push_verify_skipped":
       ({ actor, waitingSince, recommendation } = gitHookStep(item));
       break;
+    case "gh_pr_merge_release_held":
+      // ADR-0712: the provider hook refused each merge before it ran; only who tried is shown.
+      actor = "provider hook";
+      waitingSince = item.since;
+      recommendation = "None: merge again once the release is tagged";
+      break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
       break;

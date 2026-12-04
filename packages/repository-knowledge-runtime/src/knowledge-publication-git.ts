@@ -39,7 +39,7 @@ export async function git(
   }
 }
 
-export const tracking = (settings: KnowledgePublicationSettings, branch: string) =>
+export const tracking = (settings: Pick<KnowledgePublicationSettings, "remote">, branch: string) =>
   `refs/remotes/${settings.remote}/${branch}`;
 
 /** Fetches the base and publication branches into their remote-tracking refs. */

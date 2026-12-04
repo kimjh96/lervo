@@ -259,6 +259,20 @@ describe("attention authority at consequential effects", () => {
       agentIds: ["agt_0123456789abcdef01234567"],
       unattributed: 1,
     },
+    gh_pr_merge_release_held: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "gh_pr_merge_release_held",
+      state: "observed",
+      itemId: "gh_pr_merge_release_held",
+      count: 2,
+      unreadable: 1,
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      agentIds: ["agt_0123456789abcdef01234567"],
+      unattributed: 0,
+    },
     terminal_texts_unread: {
       ...base,
       kind: "terminal_texts_unread",
@@ -430,6 +444,7 @@ describe("attention authority at consequential effects", () => {
     ["git_hook_skipped_user_owned", "repository upgrade", false],
     // ADR-0704: the provider hook refused each push before it ran, so nothing waits on anyone.
     ["git_push_verify_skipped", "provider hook", false],
+    ["gh_pr_merge_release_held", "provider hook", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     ["knowledge_convergence_owner", "knowledge resident", false],
