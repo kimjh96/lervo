@@ -19,8 +19,8 @@ const knowledgeRefusedByMarker = (stage: KnowledgeStage): boolean =>
   stage.reason === "knowledge_recovery_required";
 
 /**
- * ADR-0561: a cross-check that disagreed or could not run, a commit that is not possible, or a
- * touched user path with uncommitted work holds the stage as Lervo debt; nothing was applied.
+ * ADR-0561: a cross-check that disagreed or could not run, or the owner's hold, holds the stage as
+ * Lervo debt; nothing was applied.
  */
 function heldCrossCheck(error: unknown): HeldEffectReason | null {
   return error instanceof CommandFailure ? heldKnowledgeEffectReason(error.code) : null;
@@ -62,7 +62,7 @@ export async function applyKnowledgeStages(input: {
         if (undo !== null)
           notices.push({
             stage: "knowledge",
-            summary: `Applied the cross-checked ${inspected.planKind} plan ${inspected.planId}.`,
+            summary: `Applied the ${inspected.planKind} plan ${inspected.planId}; its change is left in the working tree for you to commit.`,
             undo,
           });
       } catch (error) {

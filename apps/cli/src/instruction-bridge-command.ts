@@ -153,7 +153,7 @@ export async function runInstructionBridge(input: {
             apply,
           })
         : {
-            // ADR-0610: a generated-only bridge refresh lands as its own commit as well.
+            // ADR-0708: a generated-only bridge refresh stays in the working tree as well.
             receipt: (
               await applyGeneratedEffect({
                 repositoryRoot,

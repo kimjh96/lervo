@@ -38,6 +38,7 @@ Report to the owner in short status lines: what runs now and when it should fini
 ### Expected debt that is not a bug
 
 - `paths_uncommitted`: the team has uncommitted work, which Lervo never writes over.
+- `needs_foreground_upgrade`: the host follower found a stage that would change repository bytes and wrote none (ADR-0708). Step 7's foreground upgrade applies it; commit what it leaves through a pull request.
 - `not_on_base`: a repository on a feature branch, where Lervo writes no effects ([ADR-0610](../../../docs/decisions/knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md)).
 - `provider_not_admitted`: Lervo paused that provider on the host, for example at the account's usage limit (`quota`). Check `claude auth status --json` and read the `provider_pauses` table in `~/.lervo/state/knowledge-provider-admission/admission.sqlite` read-only. Lervo probes again on its own, so report the pause and its reason. The limit is shared by every session and subagent on the account, so keep adversarial reviews to the changes that need them.
 

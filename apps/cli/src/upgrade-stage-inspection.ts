@@ -350,7 +350,7 @@ export async function inspectWorkforce(root: string): Promise<WorkforceStage> {
 
 /**
  * Applies one knowledge stage through `lervo migrate knowledge --apply`. A reviewed plan is
- * cross-checked there first; the undo command its effect commit carries is returned.
+ * cross-checked there first; the undo command of its backup is returned (ADR-0708).
  */
 export async function applyKnowledgeStage(
   root: string,
