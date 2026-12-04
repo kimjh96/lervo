@@ -8,6 +8,7 @@ import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materi
 import { hasRemovedOption, REMOVED_UPGRADE_APPROVAL } from "./removed-approval-options.js";
 import type { CliIo, CliServices } from "./types.js";
 import { recoverLeftActivation } from "./event-writer-lock.js";
+import { upgradeActorFrom } from "./upgrade-actor.js";
 import { applyRepositoryUpgrade } from "./upgrade-apply.js";
 import { formatUpgradePlan, formatUpgradeReceipt } from "./upgrade-format.js";
 import {
@@ -147,6 +148,7 @@ async function runRepositoryUpgradeCommand(
         () =>
           createRepositoryUpgradePlan(root, host, {
             knowledgeStore: values["knowledge-store"] === true,
+            actor: upgradeActorFrom(process.env),
           }),
         knowledgeStageRefusedByMarker,
       );

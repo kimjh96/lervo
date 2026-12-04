@@ -32,6 +32,7 @@ import {
   inspectKnowledgeStoreStage,
   type KnowledgeStoreStage,
 } from "./upgrade-knowledge-store-stage.js";
+import type { UpgradeActor } from "./upgrade-actor.js";
 import { inspectRegisteredNodeUpgrade, type NodeUpgradeStage } from "./upgrade-node.js";
 import {
   inspectKnowledge,
@@ -240,7 +241,7 @@ const UPGRADE_POLICY: RepositoryUpgradePlan["policy"] = {
 export async function createRepositoryUpgradePlan(
   root: string,
   host: UpgradeHost = upgradeHost(),
-  options: { knowledgeStore?: boolean } = {},
+  options: { knowledgeStore?: boolean; actor?: UpgradeActor } = {},
 ): Promise<RepositoryUpgradePlan> {
   const repositoryRoot = await realpath(resolve(root));
   const project = await loadProjectManifest(repositoryRoot);
@@ -258,7 +259,7 @@ export async function createRepositoryUpgradePlan(
       workforceDeferral === null
         ? inspectWorkforce(repositoryRoot)
         : Promise.resolve(deferredWorkforce(deferralReason(workforceDeferral))),
-      inspectTerminalIntegration(repositoryRoot),
+      inspectTerminalIntegration(repositoryRoot, options.actor),
       knowledgeDeferral === null
         ? inspectKnowledge(repositoryRoot)
         : Promise.resolve(deferredKnowledge(deferralReason(knowledgeDeferral))),

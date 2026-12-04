@@ -10,11 +10,6 @@ import {
   type TerminalIntegrationReceipt,
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
-import {
-  commitKnowledgeEffect,
-  gitVisiblePaths,
-  type KnowledgeCommitResult,
-} from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
 import {
@@ -26,7 +21,7 @@ import {
   type EffectBackup,
 } from "./effect-backup.js";
 import { noticeEffect } from "./effect-notice.js";
-import { loadTerminalHookLauncher } from "./terminal-runtime.js";
+import { TERMINAL_HOOK_STUB } from "./terminal-hook-stub.js";
 import { rememberTerminalWorkerEntry } from "./terminal-worker-entry.js";
 
 export interface PreparedTerminalIntegration {
@@ -51,11 +46,14 @@ function latestTerminalIntegrationApplicationEventId(
   }
 }
 
-/** Plans provider hook and generated runtime reconciliation for one repository. */
+/**
+ * Plans provider hook and tracked launcher reconciliation for one repository. The tracked launcher
+ * is the contract-stable stub (ADR-0708), so a Lervo release alone plans no change.
+ */
 export async function planTerminalIntegrationStage(
   repositoryRoot: string,
 ): Promise<PreparedTerminalIntegration> {
-  const runtimeContent = await loadTerminalHookLauncher();
+  const runtimeContent = TERMINAL_HOOK_STUB;
   const runtimeAssets: TerminalRuntimeAsset[] = [];
   const historyStorage = await openProjectStorage(repositoryRoot);
   let priorApplicationEventId: string | null;
@@ -80,8 +78,11 @@ export interface TerminalIntegrationApplication {
   receipt: TerminalIntegrationReceipt;
   /** The backup of the provider hook files, or null when only the generated runtime changed. */
   backupId: string | null;
-  /** ADR-0610: the `Lervo Knowledge` commit holding the launcher and hook files. */
-  commit: KnowledgeCommitResult;
+  /**
+   * ADR-0708: the paths the apply changed. They stay in the working tree for whoever ran the
+   * command to commit; Lervo commits nothing on its own.
+   */
+  changedPaths: string[];
 }
 
 /** Why the applied integration is not current, or null when it verifies. */
@@ -101,7 +102,8 @@ const verifyTerminalIntegration: TerminalIntegrationVerifier = async (repository
 /**
  * Applies an exact terminal integration plan and records its canonical event (ADR-0561). Provider
  * hook files are backed up first; after the apply the integration must inspect as current, or the
- * backup is restored and the apply fails. Nothing waits for an owner approval.
+ * backup is restored and the apply fails. Nothing waits for an owner approval, and nothing is
+ * committed: the change stays in the working tree for whoever ran the command (ADR-0708).
  */
 export async function applyTerminalIntegrationStage(input: {
   repositoryRoot: string;
@@ -212,26 +214,11 @@ export async function applyTerminalIntegrationStage(input: {
       });
     }
     await rememberTerminalWorkerEntry(input.repositoryRoot, process.env.LERVO_CLI_ENTRY);
-    // ADR-0610: the upgrade plan held this stage unless it could commit here, so the verified
-    // launcher and hook files land as one commit instead of staying in the owner's checkout.
-    const committed = await gitVisiblePaths(
-      input.repositoryRoot,
-      plan.operations.map((operation) => operation.path),
-    );
-    const commit: KnowledgeCommitResult =
-      committed.length === 0
-        ? { status: "not_committed", reason: "nothing_to_commit" }
-        : await commitKnowledgeEffect({
-            repositoryRoot: input.repositoryRoot,
-            paths: committed,
-            notice: {
-              effect: "terminal_integration",
-              planId: plan.planId,
-              reason: "refreshed the Lervo terminal hook launcher and provider hook files",
-              crossCheck: "post-apply verification passed",
-            },
-          });
-    return { receipt, backupId: backup?.backupId ?? null, commit };
+    return {
+      receipt,
+      backupId: backup?.backupId ?? null,
+      changedPaths: plan.operations.map((operation) => operation.path),
+    };
   } finally {
     await storage.close();
   }
