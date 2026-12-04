@@ -5,8 +5,8 @@
 // every worktree of that checkout reads. The main checkout and CI, which are not linked worktrees,
 // keep `apps/ade/target`, where CI's cache looks. A `CARGO_TARGET_DIR` already set wins.
 //
-//   node scripts/shared-target.mjs cargo clippy --workspace
-import { execFileSync, spawnSync } from "node:child_process";
+//   node scripts/with-shared-target.mjs cargo clippy --workspace
+import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,10 +42,3 @@ export function cargoEnvironment(cwd = root, environment = process.env) {
 
 /** Where Cargo puts what it builds from the ADE: the shared directory, or `apps/ade/target`. */
 export const targetDir = (cwd = root) => sharedTargetDir(cwd) ?? join(root, "target");
-
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const [command, ...args] = process.argv.slice(2);
-  if (command === undefined) throw new Error("Name the command to run, such as `cargo test`.");
-  const run = spawnSync(command, args, { stdio: "inherit", env: cargoEnvironment(process.cwd()) });
-  process.exitCode = run.status ?? 1;
-}

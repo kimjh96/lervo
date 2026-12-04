@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -53,5 +53,18 @@ describe("the shared Rust build cache", () => {
     expect(sharedTargetDir(main, {})).toBeUndefined();
     expect(cargoEnvironment(main, { PATH: "/bin" })).toEqual({ PATH: "/bin" });
     expect(sharedTargetDir(linked, { CARGO_TARGET_DIR: "/cache" })).toBe("/cache");
+  });
+
+  it("runs its command and passes on its exit code from a path with a space or through a link", () => {
+    const base = mkdtempSync(join(tmpdir(), "lervo shared target "));
+    directories.push(base);
+    const scripts = join(import.meta.dirname, "..", "scripts");
+    mkdirSync(join(base, "with space"));
+    symlinkSync(scripts, join(base, "with space", "scripts"));
+    const runner = join(base, "with space", "scripts", "with-shared-target.mjs");
+    const exit = (command: string) => spawnSync(process.execPath, [runner, command]).status;
+    expect(exit("false")).toBe(1);
+    expect(exit("true")).toBe(0);
+    expect(spawnSync(process.execPath, [runner]).status).toBe(2);
   });
 });

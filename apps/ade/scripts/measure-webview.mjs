@@ -4,8 +4,8 @@
 // runs in. It needs the release builds first:
 //
 //   pnpm build
-//   node scripts/shared-target.mjs cargo build --release --locked -p lervo-session-host --example interface
-//   node scripts/shared-target.mjs cargo build --release --locked -p lervo-ade --features tauri/custom-protocol
+//   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-session-host --example interface
+//   node scripts/with-shared-target.mjs cargo build --release --locked -p lervo-ade --features tauri/custom-protocol
 //
 // Usage: node scripts/measure-webview.mjs [scenario...] > results.json
 // It opens a window on the screen for each scenario, so run it while nobody is using the Mac.
