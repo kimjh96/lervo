@@ -1,0 +1,149 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, realpath, rm, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { landedBy } from "../src/work-landed.js";
+
+const execute = promisify(execFile);
+let base = "";
+/** The main checkout, where the target branch `main` lands work. */
+let root = "";
+/** The worker's own worktree, on branch `own`. */
+let own = "";
+
+const gitIn = async (directory: string, ...args: string[]) => {
+  const who = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+  return (await execute("git", ["-C", directory, ...who, ...args])).stdout.trim();
+};
+
+async function commitIn(directory: string, text: string, file = "file.txt"): Promise<string> {
+  await writeFile(resolve(directory, file), text);
+  await gitIn(directory, "add", ".");
+  await gitIn(directory, "commit", "-q", "-m", text);
+  return gitIn(directory, "rev-parse", "HEAD");
+}
+
+/** `main` lands `own` with a merge commit, as a pull request merge does. */
+async function land(): Promise<string> {
+  await gitIn(root, "merge", "-q", "--no-ff", "-m", "land", "own");
+  return gitIn(root, "rev-parse", "HEAD");
+}
+
+/** The worker merges `main` into its branch, as a pull request's update does. */
+const mergeMain = () => gitIn(own, "merge", "-q", "--no-edit", "main");
+
+beforeEach(async () => {
+  base = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-work-landed-")));
+  root = resolve(base, "main");
+  own = resolve(base, "own");
+  await execute("git", ["init", "-q", "-b", "main", root]);
+  await commitIn(root, "a\nb\nc\n");
+  await gitIn(root, "worktree", "add", "-q", "-b", "own", own);
+});
+afterEach(() => rm(base, { recursive: true, force: true }));
+
+describe("what a result's merge commit landed (pli_a5c467f2)", () => {
+  it("is the commits it merged in, and nothing for any other commit", async () => {
+    const approved = await commitIn(own, "reviewed", "own.txt");
+    const before = await commitIn(root, "on main");
+    const merge = await land();
+    const read = await landedBy(root, [merge, before, approved, null, "f".repeat(40), "--all"]);
+    expect([...read.landed]).toEqual([[merge, [approved]]]);
+    expect([...read.misses]).toEqual([]);
+  });
+});
+
+// pli_9d2c82ed: #1112 was approved at its head, then took main twice before it landed.
+describe("a merge that lands an approved head with only main merged on top (pli_9d2c82ed)", () => {
+  it("lands the approved head through each clean merge of main", async () => {
+    const approved = await commitIn(own, "A\nb\nc\n");
+    await commitIn(root, "a\nb\nC\n");
+    await mergeMain();
+    const first = await gitIn(own, "rev-parse", "HEAD");
+    await commitIn(root, "elsewhere", "other.txt");
+    await mergeMain();
+    const second = await gitIn(own, "rev-parse", "HEAD");
+    await commitIn(root, "more", "more.txt");
+    const merge = await land();
+    const read = await landedBy(root, [merge]);
+    expect(read.landed.get(merge)).toEqual([second, first, approved]);
+    expect([...read.misses]).toEqual([]);
+  });
+
+  it("stops at a merge whose conflict was resolved by hand, and says so", async () => {
+    const approved = await commitIn(own, "A\nb\nc\n");
+    await commitIn(root, "Z\nb\nc\n");
+    await gitIn(own, "merge", "-q", "--no-edit", "main").catch(() => "");
+    await writeFile(resolve(own, "file.txt"), "AZ\nb\nc\n");
+    await gitIn(own, "commit", "-q", "-am", "resolved by hand");
+    const resolved = await gitIn(own, "rev-parse", "HEAD");
+    const merge = await land();
+    const read = await landedBy(root, [merge]);
+    expect(read.landed.get(merge)).toEqual([resolved]);
+    expect(read.landed.get(merge)).not.toContain(approved);
+    expect(read.misses.get(merge)).toEqual([{ merge: resolved, code: "merge_resolved_by_hand" }]);
+  });
+
+  it("stops at a clean merge that brings more than Git's own merge gives", async () => {
+    const approved = await commitIn(own, "A\nb\nc\n");
+    await commitIn(root, "elsewhere", "other.txt");
+    await gitIn(own, "merge", "-q", "--no-commit", "main");
+    await writeFile(resolve(own, "unreviewed.txt"), "slipped in");
+    await gitIn(own, "add", ".");
+    await gitIn(own, "commit", "-q", "--no-edit");
+    const merge = await land();
+    const read = await landedBy(root, [merge]);
+    expect(read.landed.get(merge)).not.toContain(approved);
+    expect(read.misses.get(merge)).toEqual([
+      { merge: expect.any(String), code: "merge_resolved_by_hand" },
+    ]);
+  });
+
+  it("stops at a merge of work that is not on the target branch", async () => {
+    const approved = await commitIn(own, "A\nb\nc\n");
+    await gitIn(root, "branch", "side");
+    const side = resolve(base, "side");
+    await gitIn(root, "worktree", "add", "-q", side, "side");
+    await commitIn(side, "unreviewed", "side.txt");
+    await gitIn(own, "merge", "-q", "--no-edit", "side");
+    const merge = await land();
+    const read = await landedBy(root, [merge]);
+    expect(read.landed.get(merge)).not.toContain(approved);
+    expect(read.misses.get(merge)).toEqual([
+      { merge: expect.any(String), code: "merge_brings_other_work" },
+    ]);
+  });
+
+  it("lands nothing from a landing merge resolved by hand", async () => {
+    await commitIn(own, "A\nb\nc\n");
+    await commitIn(root, "Z\nb\nc\n");
+    await gitIn(root, "merge", "-q", "--no-ff", "-m", "land", "own").catch(() => "");
+    await writeFile(resolve(root, "file.txt"), "AZ\nb\nc\n");
+    await gitIn(root, "commit", "-q", "-am", "land, resolved by hand");
+    const merge = await gitIn(root, "rev-parse", "HEAD");
+    const read = await landedBy(root, [merge]);
+    expect(read.landed.has(merge)).toBe(false);
+    expect(read.misses.get(merge)).toEqual([{ merge, code: "merge_resolved_by_hand" }]);
+  });
+
+  it("refuses with a reason when Git cannot recompute a merge (rule_71ba2fb3)", async () => {
+    const approved = await commitIn(own, "A\nb\nc\n");
+    // Both sides changed the file, so merging again must read main's content of it.
+    const theirs = await commitIn(root, "a\nb\nC\n");
+    await mergeMain();
+    const merged = await gitIn(own, "rev-parse", "HEAD");
+    const merge = await land();
+    const blob = await gitIn(root, "rev-parse", `${theirs}:file.txt`);
+    await unlink(resolve(root, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+    const read = await landedBy(root, [merge]);
+    expect(read.landed.get(merge) ?? []).not.toContain(approved);
+    expect(read.misses.get(merge)).toContainEqual(
+      expect.objectContaining({ code: "merge_unreadable" }),
+    );
+    expect([merge, merged]).toContain(read.misses.get(merge)![0]!.merge);
+  });
+});
