@@ -29,8 +29,16 @@ export interface WorkCaller {
   executedBy(): Promise<string | null>;
   /** The worktree an agent commits in, wherever it runs commands; null when it writes in none. */
   worktreeOf(party: WorkAgent): Promise<string | null>;
-  branchHolds(branch: string, commit: string): Promise<boolean>;
+  branchHolds(branch: string, commit: string): Promise<BranchHolding>;
 }
+
+/**
+ * Whether a branch holds a commit. When it does not, `remoteCopy` names the remote branch whose
+ * local copy was read: that copy is as old as the last fetch, so a merge made since (with `gh`, say)
+ * is missing from it until it is fetched again.
+ */
+export type BranchHolding =
+  { held: true } | { held: false; remoteCopy: { remote: string; branch: string } | null };
 
 function notAnAgent(message: string): never {
   throw new CommandFailure("agent_not_caller", message);
@@ -94,14 +102,25 @@ export function branchRefs(branch: string): string[] {
   return [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`, `refs/remotes/${branch}`];
 }
 
-/** Whether any ref `branch` can mean holds `commit`. */
-async function branchHolds(root: string, branch: string, commit: string): Promise<boolean> {
+/** Whether any ref `branch` can mean holds `commit`, else the remote copy it read, if any. */
+async function branchHolds(root: string, branch: string, commit: string): Promise<BranchHolding> {
+  let remoteCopy: { remote: string; branch: string } | null = null;
   for (const ref of branchRefs(branch)) {
     const held = await runGit(root, ["merge-base", "--is-ancestor", commit, ref]).then(
       () => true,
       () => false,
     );
-    if (held) return true;
+    if (held) return { held: true };
+    const remote = /^refs\/remotes\/([^/]+)\/(.+)$/.exec(ref);
+    if (remoteCopy === null && remote !== null && (await refExists(root, ref)))
+      remoteCopy = { remote: remote[1]!, branch: remote[2]! };
   }
-  return false;
+  return { held: false, remoteCopy };
+}
+
+async function refExists(root: string, ref: string): Promise<boolean> {
+  return runGit(root, ["show-ref", "--verify", "--quiet", ref]).then(
+    () => true,
+    () => false,
+  );
 }

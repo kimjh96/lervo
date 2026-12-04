@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DEGRADED_OWNER_RULES_LINE,
   prepareTerminalBaseContext,
   prepareTerminalBaseParts,
 } from "../src/terminal-degraded-context.js";
@@ -39,15 +40,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("independent compact fallback", () => {
-  it("keeps verified local configuration and clauses without claiming knowledge or workstream freshness", async () => {
+  it("keeps verified local configuration without claiming knowledge or workstream freshness", async () => {
     const context = formatDegradedTerminalContext(
       await prepareTerminalBaseContext("/repository"),
       "repository_snapshot_limit_exceeded",
     );
     expect(context).toContain("AGENTS.md");
     expect(context).toContain("publication.language=en; writingPolicyId=writing_en-human");
-    expect(context).toContain("preserve the full owner clause");
-    expect(context).toContain("provider delivery unobserved");
+    // ADR-0719: a failed prompt hook carries no rule rather than part of them, and says so.
+    expect(context).toContain(DEGRADED_OWNER_RULES_LINE);
+    expect(context).not.toContain("preserve the full owner clause");
+    expect(context).not.toContain("complete clauses prepared");
+    expect(ports.instructions).not.toHaveBeenCalled();
     expect(context).toContain("Lervo workstream: Recorded work (revision 7).");
     expect(context).toContain("freshness was not inspected");
     expect(context).not.toContain("Do not claim this is fresh");
@@ -57,14 +61,14 @@ describe("independent compact fallback", () => {
     expect(Buffer.byteLength(context)).toBeLessThanOrEqual(4096);
   });
 
-  it("omits failed policy and workstream reads while keeping independently prepared clauses", async () => {
+  it("omits failed policy and workstream reads and still names the rules it does not carry", async () => {
     ports.policy.mockRejectedValue(new Error("private detail"));
     ports.workstream.mockRejectedValue(new Error("private detail"));
     const context = formatDegradedTerminalContext(
       await prepareTerminalBaseContext("/repository"),
       "knowledge_inspection_failed",
     );
-    expect(context).toContain("preserve the full owner clause");
+    expect(context).toContain(DEGRADED_OWNER_RULES_LINE);
     expect(context).not.toContain("publication.language=");
     expect(context).not.toContain("Lervo workstream:");
     expect(context).not.toContain("private detail");
@@ -72,34 +76,34 @@ describe("independent compact fallback", () => {
 
   it("bounds a hung optional read and retains the other base lines", async () => {
     vi.useFakeTimers();
-    ports.instructions.mockImplementation(() => new Promise(() => undefined));
+    ports.workstream.mockImplementation(() => new Promise(() => undefined));
     const pending = prepareTerminalBaseContext("/repository");
     await vi.advanceTimersByTimeAsync(TERMINAL_HOOK_BUDGET_MS / 6 + 1);
     const context = formatDegradedTerminalContext(await pending, "hook_deadline_exceeded");
     expect(context).toContain("publication.language=en");
-    expect(context).toContain("Lervo workstream:");
-    expect(context).not.toContain("Applied owner rules:");
+    expect(context).toContain(DEGRADED_OWNER_RULES_LINE);
+    expect(context).not.toContain("Lervo workstream:");
   });
 
   it("caps optional reads at the remaining shared budget", async () => {
     vi.useFakeTimers();
-    ports.instructions.mockImplementation(() => new Promise(() => undefined));
+    ports.workstream.mockImplementation(() => new Promise(() => undefined));
     const pending = prepareTerminalBaseContext("/repository", performance.now() + 200);
     await vi.advanceTimersByTimeAsync(201);
     const lines = await pending;
     expect(lines.join("\n")).toContain("publication.language=en");
-    expect(lines.join("\n")).not.toContain("Applied owner rules:");
+    expect(lines.join("\n")).not.toContain("Lervo workstream:");
   });
 
   it("says when a read reached the deadline, and not when one only failed", async () => {
     vi.useFakeTimers();
-    ports.instructions.mockImplementation(() => new Promise(() => undefined));
-    const pending = prepareTerminalBaseParts("/repository", performance.now() + 200, 2048);
+    ports.workstream.mockImplementation(() => new Promise(() => undefined));
+    const pending = prepareTerminalBaseParts("/repository", performance.now() + 200);
     await vi.advanceTimersByTimeAsync(201);
     expect((await pending).abandoned).toBe(true);
-    ports.instructions.mockRejectedValue(new Error("unreadable rules"));
-    expect(
-      (await prepareTerminalBaseParts("/repository", performance.now() + 200, 2048)).abandoned,
-    ).toBe(false);
+    ports.workstream.mockRejectedValue(new Error("unreadable workstream"));
+    expect((await prepareTerminalBaseParts("/repository", performance.now() + 200)).abandoned).toBe(
+      false,
+    );
   });
 });

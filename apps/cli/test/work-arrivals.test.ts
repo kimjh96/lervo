@@ -101,7 +101,7 @@ class Host {
       mentioned: () => undefined,
       runs: () => false,
       changedFiles: async () => false,
-      landed: async () => new Map(),
+      landed: async () => ({ landed: new Map(), misses: new Map() }),
       lastMessage: async () => null,
       newItemId,
       sessionDigest: async (sessionId) => `sha256:${sessionId}`,
@@ -625,14 +625,16 @@ describe("whether a transcript shows the owner's message", () => {
   const at = "2026-12-02T10:00:00.000Z";
 
   it("takes the owner's same words from before for another message", async () => {
-    expect(await messageIn(said("권장대로해", "2026-12-02T10:00:01.000Z"), at, "권장대로해 ")).toBe(
-      true,
-    );
-    expect(await messageIn(said("권장대로해", "2026-12-02T09:00:00.000Z"), at, "권장대로해")).toBe(
+    expect(
+      await messageIn(said("그대로진행해요", "2026-12-02T10:00:01.000Z"), at, "그대로진행해요 "),
+    ).toBe(true);
+    expect(
+      await messageIn(said("그대로진행해요", "2026-12-02T09:00:00.000Z"), at, "그대로진행해요"),
+    ).toBe(false);
+    expect(await messageIn(said("그대로진행해요", at, "agent_message"), at, "그대로진행해요")).toBe(
       false,
     );
-    expect(await messageIn(said("권장대로해", at, "agent_message"), at, "권장대로해")).toBe(false);
-    expect(await messageIn(said("다른 말", at), at, "권장대로해")).toBe(false);
+    expect(await messageIn(said("다른 말", at), at, "그대로진행해요")).toBe(false);
   });
 });
 

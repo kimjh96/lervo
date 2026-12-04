@@ -1,4 +1,4 @@
-import { addAgentInstruction, listAgents } from "@lervo/agent-workforce";
+import { addAgentInstruction, listAgents, type WorkforceAgent } from "@lervo/agent-workforce";
 import { recordEffectNotice } from "@lervo/project";
 import {
   AGENT_INSTRUCTION_CROSS_CHECK_TASK,
@@ -11,6 +11,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { exchangeOf } from "./instruction-capture-exchange.js";
+import { teamAgentNames } from "./instruction-capture-owner-turn.js";
 import {
   runGovernedCaptureCall,
   type InstructionCaptureContext,
@@ -27,14 +28,38 @@ import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
  */
 export type AgentInstructionRoute = { outcome: "agent_instruction" } | { deferred: string } | null;
 
-/** Whether the owner said `words` in `turn`, with or without the @names the turn starts with. */
-function saidIn(turn: string, words: string): boolean {
-  return ownerSaid(turn, words) || ownerSaid(turn.replace(/^(?:@\S+\s+)+/u, ""), words);
-}
-
 /** The owner's messages the capture settles: its exchange's earlier ones, then its own. */
 function ownerMessages(capture: QueuedInstructionCapture): QueuedInstructionCapture[] {
   return [...(exchangeOf(capture)?.earlier ?? []), capture];
+}
+
+/**
+ * The team agent an owner message was delivered to, which could keep its instruction; null for a
+ * message to no agent, or to one retired, unknown, or of Lervo's own.
+ */
+export async function addressedTeamAgent(
+  root: string,
+  capture: QueuedInstructionCapture,
+): Promise<WorkforceAgent | null> {
+  const agentId = capture.addressedAgentId ?? null;
+  if (agentId === null) return null;
+  const agent = (await listAgents(root, { readOnly: true }).catch(() => [])).find(
+    (candidate) => candidate.agentId === agentId,
+  );
+  return agent === undefined || agent.status === "retired" || agent.origin === "lervo"
+    ? null
+    : agent;
+}
+
+/** What the capture assessment is told of that agent: the same the agent instruction check is. */
+export async function addressedAgentForCapture(
+  root: string,
+  capture: QueuedInstructionCapture,
+): Promise<{ agentId: string; displayName: string; roleId: string } | null> {
+  const agent = await addressedTeamAgent(root, capture);
+  return agent === null
+    ? null
+    : { agentId: agent.agentId, displayName: agent.displayName, roleId: agent.roleId };
 }
 
 export async function routeOwnerInstructionToAgent(input: {
@@ -54,17 +79,20 @@ export async function routeOwnerInstructionToAgent(input: {
   )
     return null;
   // Only words delivered to this same agent can be its instruction; another agent's are not.
-  const messages = ownerMessages(input.capture).filter(
-    (message) => message.addressedAgentId === agentId,
-  );
-  // The text kept on the agent is the owner's own: every quoted sentence is in a message they sent.
-  if (!instruction.ownerWords.every((words) => messages.some((m) => saidIn(m.ownerTurn, words))))
-    return null;
+  const record = ownerMessages(input.capture);
+  const messages = record.filter((message) => message.addressedAgentId === agentId);
   const root = input.context.storage.paths.repositoryRoot;
-  const agent = (await listAgents(root, { readOnly: true }).catch(() => [])).find(
-    (candidate) => candidate.agentId === agentId,
-  );
-  if (agent === undefined || agent.status === "retired" || agent.origin === "lervo") return null;
+  // The team agents' @names a message starts with only say whom it is for; any other @word is said.
+  const addressees = await teamAgentNames(root);
+  // The text kept on the agent is the owner's own: every quoted sentence is in a message they sent.
+  if (
+    !instruction.ownerWords.every((words) =>
+      messages.some((message) => ownerSaid(message.ownerTurn, words, addressees)),
+    )
+  )
+    return null;
+  const agent = await addressedTeamAgent(root, input.capture);
+  if (agent === null) return null;
   const call = await runGovernedCaptureCall({
     context: input.context,
     call: {
@@ -78,7 +106,8 @@ export async function routeOwnerInstructionToAgent(input: {
     sourceRevision: input.catalog.sourceSnapshotId,
     request: async () =>
       agentInstructionCrossCheckRequest({
-        ownerText: messages.map((message) => message.ownerTurn).join("\n\n"),
+        // The whole record, so a later message to another agent that takes the words back counts.
+        ownerText: record.map((message) => message.ownerTurn).join("\n\n"),
         precedingAgentTurn: input.capture.precedingAgentTurn,
         instruction,
         agent: { agentId, displayName: agent.displayName, roleId: agent.roleId },

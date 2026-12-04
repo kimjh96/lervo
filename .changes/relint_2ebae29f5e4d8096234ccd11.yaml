@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2ebae29f5e4d8096234ccd11"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo work done and return say to run git fetch when --branch names a branch whose remote copy is older than the commit."

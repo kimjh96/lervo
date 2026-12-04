@@ -16,6 +16,7 @@ import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { prepareTerminalSessionStart } from "./terminal-session-start.js";
+import { answerRulePart } from "./terminal-rule-part-hook.js";
 import { requestOpenTerminalTurnSettlement } from "./terminal-turn-settlement.js";
 import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
@@ -139,4 +140,17 @@ export async function answerSessionStart(
   );
   // Schema 12: a resumed session whose last turn no Stop closed settles that turn now.
   await settleOnSessionStart(io.cwd, provider, input).catch(() => false);
+}
+
+/** A session start's base block, or, for a part handler, its part of the rules (ADR-0719). */
+export async function answerAnySessionStart(
+  rulePart: number | null,
+  io: CliIo,
+  provider: TerminalIntegrationProvider,
+  input: ParsedSessionStartInput,
+  startedAt: number,
+): Promise<number> {
+  if (rulePart !== null) await answerRulePart(io, provider, input, rulePart);
+  else await answerSessionStart(io, provider, input, startedAt);
+  return 0;
 }

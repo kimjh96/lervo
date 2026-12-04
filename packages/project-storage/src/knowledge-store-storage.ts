@@ -24,7 +24,14 @@ import {
 export type KnowledgeStoreStorage = Pick<
   ProjectStorage,
   "manifest" | "writableEventSchemaVersion" | "events" | "artifacts" | "close"
->;
+> & {
+  /**
+   * The store's directory on this host, where Lervo also keeps what it builds from the store, such
+   * as the delivery text of the rules that apply to every action (ADR-0719). Absent for a store
+   * that has no directory, such as one a test keeps in memory.
+   */
+  readonly directory?: string;
+};
 
 const PROJECT_ID = /^prj_[A-Za-z0-9_]{1,64}$/u;
 
@@ -43,6 +50,21 @@ const defaultBackends: ProjectStorageBackends = {
   openEventStore: (options) => SQLiteEventStore.open(options),
   openArtifactStore: (root) => FileSystemCas.open(root),
 };
+
+/**
+ * The store directory of the project whose checkout is `repositoryRoot`, read from the checkout's
+ * manifest alone: nothing is opened or created, so a hook can find what Lervo built beside the
+ * store without opening its event database.
+ */
+export async function knowledgeStoreDirectoryOf(
+  repositoryRoot: string,
+  options: { home?: string } = {},
+): Promise<string> {
+  const paths = resolveProjectPaths(repositoryRoot);
+  await validateRepositoryRoot(paths);
+  const manifest = await loadProjectManifest(paths.repositoryRoot);
+  return knowledgeStoreDirectory(manifest.projectId, options.home);
+}
 
 /**
  * Opens the knowledge store of the project whose checkout is `repositoryRoot`. The checkout gives
@@ -84,6 +106,7 @@ export async function openKnowledgeStoreStorage(
     writableEventSchemaVersion,
     events,
     artifacts: opened,
+    directory,
     async close() {
       try {
         await opened.close?.();
@@ -132,6 +155,7 @@ export async function openReadOnlyKnowledgeStoreStorage(
     writableEventSchemaVersion: writer.coordinate.selectedEventSchemaVersion,
     events,
     artifacts: opened,
+    directory,
     async close() {
       try {
         await opened.close?.();

@@ -17,11 +17,6 @@ export interface HostFollowCycleDependencies {
   signal?: AbortSignal | undefined;
   /** ADR-0561: whether the owner holds a repository; absent reads this host's hold file. */
   repositoryHeld?: (repositoryRoot: string) => Promise<boolean>;
-  /**
-   * ADR-0686: wakes the repositories whose knowledge merge waits on `release_in_flight`, once a
-   * newer published release is seen; absent reads each repository's publication state.
-   */
-  wakeReleaseHeld?: (repositories: readonly string[]) => Promise<unknown>;
 }
 
 export type HostFollowCycleOutcome =

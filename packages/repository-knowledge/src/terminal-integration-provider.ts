@@ -5,6 +5,7 @@ import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { sha256 } from "./integrity.js";
 import { isObject } from "./terminal-integration-files.js";
 import { mergeKnowledgeHandler } from "./terminal-knowledge-handler.js";
+import { isRulePartCommand, mergeRulePartHandlers } from "./terminal-rule-part-handler.js";
 import { removeObservationHandler } from "./terminal-observation-handler.js";
 import {
   FORMAT,
@@ -127,7 +128,8 @@ export function mergeTarget(
         return blockedTarget(provider, existing, "invalid_hook_shape");
       }
       for (const handler of group.hooks) {
-        if (typeof handler.command !== "string") continue;
+        // ADR-0719: rule part handlers form their own group, merged below.
+        if (typeof handler.command !== "string" || isRulePartCommand(handler.command)) continue;
         const commandProvider = lervoTerminalProvider(handler.command);
         if (commandProvider === provider) {
           lervoHandlerCount += 1;
@@ -151,6 +153,7 @@ export function mergeTarget(
         const handlers = (group.hooks as Record<string, unknown>[]).filter(
           (handler) =>
             typeof handler.command !== "string" ||
+            isRulePartCommand(handler.command) ||
             lervoTerminalProvider(handler.command) !== provider,
         );
         return handlers.length === 0 ? [] : [{ ...group, hooks: handlers }];
@@ -177,6 +180,10 @@ export function mergeTarget(
   );
   if ("blocker" in knowledge) return blockedTarget(provider, existing, knowledge.blocker);
   output = knowledge.content;
+  // ADR-0719: the session-start handlers that carry the rules that apply to every action.
+  const parts = mergeRulePartHandlers(output, provider, terminalHookCommand(provider));
+  if ("blocker" in parts) return blockedTarget(provider, existing, parts.blocker);
+  output = parts.content;
   // ADR-0700: Lervo records no forge calls any more, so its handler for them goes.
   const observation = removeObservationHandler(
     output,
@@ -288,9 +295,11 @@ export function missingTerminalHookEvents(
 ): { name: string; matcher?: string }[] {
   const covered = new Map<string, Set<string>>();
   for (const handler of settings.flatMap(settingsHandlers)) {
+    // A part handler carries rules only; the base block still needs its own handler.
     const lervo = handler.commands.some(
       (command) =>
         lervoTerminalProvider(command) === provider &&
+        rulePartOfCommand(command) === null &&
         (launcher || /\blervo\s+terminal\s+hook\b/u.test(command)),
     );
     if (!lervo) continue;
@@ -311,6 +320,36 @@ export function missingTerminalHookEvents(
     else if (left.length > 0) missing.push({ name: event, matcher: left.join("|") });
   }
   return missing;
+}
+
+/** Whether `command` is a session-start handler that carries one part of the rules (ADR-0719). */
+export function rulePartOfCommand(command: string): number | null {
+  const part = /\s--rule-part\s+([1-9]\d?)(?:\s|$)/u.exec(command)?.[1];
+  return part === undefined ? null : Number(part);
+}
+
+/**
+ * How many part handlers of the rules that apply to every action run at a session start from
+ * `source` across `settings`, counting parts 1, 2, ... while each one is present: a session
+ * receives a part only from its own handler (ADR-0719).
+ */
+export function installedRuleParts(
+  provider: TerminalIntegrationProvider,
+  settings: readonly string[],
+  source: string,
+): number {
+  const parts = new Set<number>();
+  for (const handler of settings.flatMap(settingsHandlers)) {
+    if (handler.event !== "SessionStart" || !selectedSources(handler.matcher).includes(source))
+      continue;
+    for (const command of handler.commands) {
+      const part = lervoTerminalProvider(command) === provider ? rulePartOfCommand(command) : null;
+      if (part !== null) parts.add(part);
+    }
+  }
+  let count = 0;
+  while (parts.has(count + 1)) count += 1;
+  return count;
 }
 
 /**

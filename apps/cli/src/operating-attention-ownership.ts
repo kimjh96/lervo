@@ -3,21 +3,15 @@ import type {
   RepositoryHealthAttentionV1,
 } from "@lervo/application-contract";
 
+import { checkSlotStep } from "./check-slot-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
+import { hookStep } from "./hook-attention-step.js";
+import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
-import { knowledgePublicationStep } from "./knowledge-publication-step.js";
 import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
-
-/** The owner's notice-only recovery for each Hub credential Lervo cannot create itself. */
-const HUB_CREDENTIAL_RECOVERY: Readonly<Record<string, string>> = {
-  hub_forbidden:
-    "Grant bounded workspace.read and workspace.coordinate for the configured Hub scope",
-  hub_unauthorized: "Replace the rejected Hub token for the configured project and destination",
-  token_file_unreadable: "Restore owner-only access to the configured Hub token file",
-};
 
 /** Authority comes from structured state, never from words such as 'review' in an instruction. */
 export function attributeOperatingAttention(
@@ -79,14 +73,11 @@ export function attributeOperatingAttention(
       inspectCommand = "lervo knowledge instruction capture";
       break;
     case "terminal_texts_unread":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "None: rules come from what the owner writes in the app";
-      break;
     case "owner_words_dropped":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "None: the owner writes a rule again in the app if it still holds";
+      ({ actor, waitingSince, recommendation } = instructionNoticeStep(item));
+      break;
+    case "heavy_check_queue":
+      ({ actor, waitingSince, recommendation, inspectCommand } = checkSlotStep(item));
       break;
     case "instruction_capture_blocked":
       actor = "knowledge resident";
@@ -104,7 +95,9 @@ export function attributeOperatingAttention(
       break;
     case "git_hook_skipped_user_owned":
     case "git_push_verify_skipped":
-      ({ actor, waitingSince, recommendation } = gitHookStep(item));
+    case "gh_pr_merge_release_held":
+    case "repository_rule_set_missed":
+      ({ actor, waitingSince, recommendation } = hookStep(item));
       break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
@@ -119,22 +112,19 @@ export function attributeOperatingAttention(
     case "knowledge_convergence_continuity":
       actor = "knowledge resident";
       waitingSince = item.observedAt;
-      ({ consequence, recommendation } = continuityAttribution(item.state, consequence));
+      recommendation = "Restore continuity within the installed policy limits";
       inspectCommand = "lervo knowledge convergence doctor --json";
       break;
-    // ADR-0561: the resident retries ownership coordination; only a credential is the owner's.
-    case "knowledge_convergence_owner": {
-      const credential = HUB_CREDENTIAL_RECOVERY[item.failureCode ?? ""];
-      actor = "knowledge resident";
-      waitingSince = item.observedAt;
-      consequence = credential === undefined ? null : "credentials";
-      recommendation = credential ?? "Retry ownership coordination on the next cycle";
-      inspectCommand = "lervo knowledge convergence owner status";
-      break;
-    }
-    case "knowledge_publication":
+    case "knowledge_convergence_owner":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
-        knowledgePublicationStep(item, recommendation));
+        convergenceOwnerStep(item));
+      break;
+    // ADR-0708: publication is retired; this kind now carries held supersession and the
+    // ADR-0704 local base items, which the resident works through itself.
+    case "knowledge_publication":
+      actor = "knowledge resident";
+      waitingSince = item.firstObservedAt;
+      inspectCommand = "lervo knowledge convergence owner status";
       break;
     // ADR-0561: the coordinator backs up the losing side and prefers the configured one itself.
     case "repository_replica_divergence":
@@ -283,28 +273,6 @@ function structuralConceptStep(
   };
 }
 
-/** Where a Git hook did not run: nothing waits on the owner, and the provider hook holds agents. */
-function gitHookStep(
-  item: Extract<
-    OperatingAttentionItemV1,
-    { kind: "git_hook_skipped_user_owned" | "git_push_verify_skipped" }
-  >,
-) {
-  // ADR-0704: the provider hook refused each push before it ran; only who tried is shown.
-  if (item.kind === "git_push_verify_skipped")
-    return {
-      actor: "provider hook",
-      waitingSince: item.since,
-      recommendation: "None: push again without skipping Git's hooks",
-    };
-  // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
-  return {
-    actor: "repository upgrade",
-    waitingSince: null,
-    recommendation: `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`,
-  };
-}
-
 /**
  * The owner's own step for an item Lervo must not resolve itself: Lervo never deletes the owner's
  * file or stops the owner's process.
@@ -366,15 +334,28 @@ function ownerStep(
       };
 }
 
-/** ADR-0656: Hub coordinates this host cannot use without a credential are a credential notice. */
-function continuityAttribution(
-  state: string,
-  consequence: string | null,
-): { consequence: string | null; recommendation: string } {
-  return state === "credentials_missing"
-    ? {
-        consequence: "credentials",
-        recommendation: "Issue this project its own Hub credential, or keep it standalone",
-      }
-    : { consequence, recommendation: "Restore continuity within the installed policy limits" };
+/**
+ * ADR-0561: the resident observes ownership again every cycle. ADR-0694: only a hand-written
+ * owner file that still names the retired Hub is the owner's to change; it lives under the host's
+ * .lervo/state, so only the owner removes it.
+ */
+function convergenceOwnerStep(
+  item: Extract<OperatingAttentionItemV1, { kind: "knowledge_convergence_owner" }>,
+): {
+  actor: string;
+  consequence: string | null;
+  waitingSince: string | null;
+  recommendation: string;
+  inspectCommand: string;
+} {
+  const retired = item.reason === "convergence_owner_hub_retired";
+  return {
+    actor: retired ? "owner" : "knowledge resident",
+    consequence: retired ? "owner_host_file" : null,
+    waitingSince: item.observedAt,
+    recommendation: retired
+      ? "Remove the hand-written owner file that names the retired Hub"
+      : "Observe ownership again on the next cycle",
+    inspectCommand: "lervo knowledge convergence owner status",
+  };
 }

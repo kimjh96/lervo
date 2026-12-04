@@ -1,6 +1,8 @@
 import { readSkippedKnowledgeGitHooks } from "./knowledge-git-hook-attention.js";
 import { readStructuralConceptsNearBound } from "./structural-concept-attention.js";
+import { readGhPrMergeReleaseHeld } from "./gh-pr-merge-release-held.js";
 import { readGitPushVerifySkipped } from "./push-verify-skipped.js";
+import { readRepositoryRuleSetMisses } from "./repository-rule-set-misses.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
@@ -15,6 +17,7 @@ import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
+import { readCheckSlotSnapshot } from "./check-slot-attention.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
@@ -108,6 +111,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       skippedGitHooks,
       conceptsNearBound,
       gitPushVerifySkipped,
+      ghPrMergeReleaseHeld,
+      repositoryRuleSetMisses,
       agentMemoryUnattributed,
       conversationCleanup,
       knowledgeProposals,
@@ -127,9 +132,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRepositoryReplicaDivergence(input.repositoryRoot),
       readDocumentFreshnessAttention(input.repositoryRoot, observedAt),
       readInstructionCaptureAttention(input.repositoryRoot),
-      readKnowledgeConvergenceAttention(input.repositoryRoot, storage.manifest.projectId).catch(
-        () => null,
-      ),
+      readKnowledgeConvergenceAttention(input.repositoryRoot).catch(() => null),
       readHeldEffectsWithRepositoryHold(input.repositoryRoot),
       readWakeChannelAttention(input.repositoryRoot, storage.events),
       Promise.all([
@@ -142,6 +145,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
       readStructuralConceptsNearBound(input.repositoryRoot),
       readGitPushVerifySkipped(input.repositoryRoot, observedAt).catch(() => null),
+      readGhPrMergeReleaseHeld(input.repositoryRoot, observedAt).catch(() => null),
+      readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
@@ -202,9 +207,12 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       skippedGitHooks,
       structuralConceptsNearBound: conceptsNearBound,
       gitPushVerifySkipped,
+      ghPrMergeReleaseHeld,
+      repositoryRuleSetMisses,
       agentMemoryUnattributed,
       conversationCleanup,
       cliResidents,
+      checkSlots: readCheckSlotSnapshot(observedAt),
       observedAt,
       ...(health === undefined ? {} : { health }),
     });

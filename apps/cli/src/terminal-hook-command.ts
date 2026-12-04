@@ -43,8 +43,9 @@ import {
 import type { CliIo, CliServices } from "./types.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
-import { answerSessionStart } from "./terminal-session-start-hook.js";
+import { answerAnySessionStart } from "./terminal-session-start-hook.js";
 import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
+import { rulePartOf } from "./terminal-rule-part-hook.js";
 
 /**
  * Claims at first write (Lervo ADE coordination). A claim that took the scheduler lock finishes
@@ -129,6 +130,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
       claim: { type: "boolean" },
       knowledge: { type: "boolean" },
       observe: { type: "boolean" },
+      "rule-part": { type: "string" },
     },
   });
   if (parsed.values.provider !== "codex" && parsed.values.provider !== "claude")
@@ -152,6 +154,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
   if (input.event === "PostToolUse" && handler !== "observe")
     throw new Error("Only the observation handler answers PostToolUse.");
   return {
+    rulePart: rulePartOf(parsed.values["rule-part"], input.event),
     handler,
     provider,
     contractId:
@@ -195,10 +198,8 @@ async function executeTerminalHookCommand(
     const { provider, contractId, input } = ingress;
     if (input.event === "PreToolUse" || input.event === "PostToolUse")
       return answerToolHook(ingress.handler, input, provider, io, observation, startedAt);
-    if (input.event === "SessionStart") {
-      await answerSessionStart(io, provider, input, startedAt);
-      return 0;
-    }
+    if (input.event === "SessionStart")
+      return answerAnySessionStart(ingress.rulePart, io, provider, input, startedAt);
     if (input.event === "Stop" && input.stopHookActive)
       return answerReenteredStop(input, provider, io, startedAt);
     const coordinates = unmanagedTerminalCoordinates(provider, input);

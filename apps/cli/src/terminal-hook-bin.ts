@@ -5,6 +5,7 @@ import { verifyTerminalHookRuntimeArtifact } from "@lervo/repository-knowledge";
 
 import { fileURLToPath } from "node:url";
 
+import { runCheckSlotCommand } from "./check-slot-command.js";
 import { runKnowledgeBootstrap } from "./knowledge-bootstrap.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import { createTerminalStageObservation } from "./terminal-stage-observation.js";
@@ -39,6 +40,17 @@ if (
   if (process.argv[3] === TERMINAL_CONTEXT_LANE_FLAG)
     await serveTerminalContextLaneProcess(entry, Number(process.argv[4]));
   else await serveTerminalContext(entry);
+} else if (process.argv[2] === "check-slots") {
+  // ADR-0717: a replaced heavy command takes its host check slot through this same runtime.
+  process.exitCode = await runCheckSlotCommand(
+    process.argv.slice(3),
+    {
+      cwd: process.cwd(),
+      stdout: (message) => process.stdout.write(message),
+      stderr: (message) => process.stderr.write(message),
+    },
+    ["check-slots"],
+  );
 } else if (process.argv[2] === "knowledge-bootstrap") {
   // Detached from the first prompt of a checkout without built knowledge; it records its outcome.
   await runKnowledgeBootstrap({ root: process.cwd() });

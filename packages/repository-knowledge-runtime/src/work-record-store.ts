@@ -43,13 +43,25 @@ export class WorkRecordsInactiveError extends Error {
 export class WorkLedgerRead {
   private ledger: WorkLedger = EMPTY_WORK_LEDGER;
   private seq = 0;
+  /**
+   * The last event folded, by which a store recreated at the same place is told apart. Its hash
+   * chains every event before it, so a store with another history never matches.
+   */
+  private last: { eventId: string; eventHash: string } | null = null;
 
-  /** Reads what is new, or all of it when the store is not the one that was read before. */
+  /**
+   * Reads what is new, or all of it when the store is not the one that was read before: its head
+   * is behind, or the last event folded is no longer where it was.
+   */
   of(storage: Pick<ProjectStorage, "events">): WorkLedger {
     const head = storage.events.latest()?.seq ?? 0;
-    if (head < this.seq) {
+    const kept = this.last === null ? null : storage.events.get(this.last.eventId);
+    const replaced =
+      this.last !== null && (kept?.seq !== this.seq || kept?.eventHash !== this.last.eventHash);
+    if (head < this.seq || replaced) {
       this.ledger = EMPTY_WORK_LEDGER;
       this.seq = 0;
+      this.last = null;
     }
     for (;;) {
       const page = storage.events.list({
@@ -62,23 +74,44 @@ export class WorkLedgerRead {
         page.map(({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent),
         this.ledger,
       );
-      this.seq = page.at(-1)!.seq;
+      const newest = page.at(-1)!;
+      this.seq = newest.seq;
+      this.last =
+        typeof newest.eventId === "string" && typeof newest.eventHash === "string"
+          ? { eventId: newest.eventId, eventHash: newest.eventHash }
+          : null;
       if (page.length < PAGE) return this.ledger;
     }
   }
 }
 
 const reads = new WeakMap<object, WorkLedgerRead>();
+/**
+ * The read of each store this process opened, by its data directory. Every hook opens a fresh
+ * handle, so a read kept per handle folded the whole ledger again each time: on 2026-12-04 that
+ * took 1.1 to 1.5 s of synchronous work on every tool call. A long-lived context server now reads
+ * only the events written since. Events are append-only and every read starts from what is
+ * committed, so a read kept across handles stays exact.
+ */
+const readsByStore = new Map<string, WorkLedgerRead>();
 
 /** The ledger of this store. */
 export function readWorkLedger(
-  storage: Pick<ProjectStorage, "events">,
+  storage: Pick<ProjectStorage, "events"> & Partial<Pick<ProjectStorage, "paths">>,
   read: WorkLedgerRead = readOf(storage),
 ): WorkLedger {
   return read.of(storage);
 }
 
-function readOf(storage: Pick<ProjectStorage, "events">): WorkLedgerRead {
+function readOf(
+  storage: Pick<ProjectStorage, "events"> & Partial<Pick<ProjectStorage, "paths">>,
+): WorkLedgerRead {
+  const store = storage.paths?.data;
+  if (store !== undefined) {
+    const known = readsByStore.get(store) ?? new WorkLedgerRead();
+    readsByStore.set(store, known);
+    return known;
+  }
   const known = reads.get(storage.events) ?? new WorkLedgerRead();
   reads.set(storage.events, known);
   return known;

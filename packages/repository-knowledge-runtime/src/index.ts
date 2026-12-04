@@ -251,40 +251,21 @@ export {
   runInstructionCaptureCycle,
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
-export {
-  ConvergenceOwnership,
-  type ConvergenceOwnerLeasePort,
-  type ConvergenceOwnerLeaseTransport,
-} from "./convergence-owner.js";
+export { ConvergenceOwnership } from "./convergence-owner.js";
 export {
   readConvergenceOwnerFence,
   readRepositoryKnowledgeJobAdmission,
   repositoryKnowledgeJobAdmission,
 } from "./convergence-owner-fence.js";
 export { readConvergenceOwnerHost, CONVERGENCE_OWNER_HOST_PATH } from "./convergence-owner-host.js";
-export {
-  watchHubKnowledgeChanges,
-  type HubKnowledgeChangeIssue,
-  type HubKnowledgeChangeWatch,
-  type KnowledgeHubChangePort,
-  type KnowledgeHubChangeTransport,
-} from "./hub-knowledge-changes.js";
 export type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
-export {
-  publishKnowledgeOutputs,
-  type KnowledgePublicationOutcome,
-} from "./knowledge-publication.js";
-export { createGitHubKnowledgePublicationForge } from "./knowledge-publication-github.js";
-export type { KnowledgePublicationForge } from "./knowledge-publication-forge.js";
-export { readKnowledgePublicationState } from "./knowledge-publication-state.js";
 export { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
 export {
-  acknowledgeKnowledgePublicationAttention,
-  readKnowledgePublicationAcknowledged,
-  type KnowledgePublicationAcknowledged,
-} from "./knowledge-publication-tracking.js";
-export { knowledgePublicationWaitExhausted } from "./knowledge-publication-wait.js";
-export type { KnowledgePublicationRepairEvents } from "./knowledge-publication-repair.js";
+  acknowledgeLocalBaseMove,
+  localBaseKeeper,
+  readLocalBaseRecord,
+  type LocalBaseRecord,
+} from "./local-base-alignment.js";
 export { reconcileKnowledgeSupersession } from "./knowledge-supersession.js";
 export {
   parseKnowledgeSupersessionEntries,
@@ -293,16 +274,6 @@ export {
   type KnowledgeSupersessionEntry,
   type KnowledgeSupersessionReconciliation,
 } from "./knowledge-supersession-ledger.js";
-export {
-  exchangeInstructionCandidates,
-  type InstructionCandidateExchangePort,
-  type InstructionCandidateExchangeResult,
-  type InstructionCandidateExchangeTransport,
-} from "./instruction-candidate-exchange.js";
-export {
-  readInstructionCandidateExchangeState,
-  recordInstructionCandidateResolution,
-} from "./instruction-candidate-exchange-state.js";
 export {
   applyDurableInstructionCandidate,
   InstructionApplyNotOnBaseError,
@@ -332,14 +303,8 @@ export type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 export {
   ConvergenceContinuity,
   type ConvergenceContinuityInput,
-  type ConvergenceHostRecordPort,
-  type ConvergenceHostRecordTransport,
 } from "./convergence-continuity.js";
-export type { ConvergenceDefinitionPort } from "./delegation-definition-exchange.js";
-export {
-  convergenceHostLabel,
-  type ConvergenceOwnerHubCandidate,
-} from "./convergence-owner-host-derivation.js";
+export { convergenceHostLabel } from "./convergence-owner-host-derivation.js";
 export {
   continuityPolicyFromDelegation,
   sealConvergenceContinuityPolicy,
@@ -359,7 +324,6 @@ export {
   type ContinuityPeerSummary,
   type ConvergenceContinuityState,
 } from "./continuity-state.js";
-export { continuityPeerSummary } from "./continuity-host-record.js";
 export {
   continuityFindings,
   continuityPeerFindings,
@@ -369,7 +333,6 @@ export {
   type ContinuityFindingSeverity,
 } from "./continuity-findings.js";
 export { convergenceDelegationScopeHash } from "./delegation-scope.js";
-export { probeKnowledgePublicationSettings } from "./knowledge-publication-readiness.js";
 export {
   inspectConvergenceContinuity,
   type ConvergenceContinuityInspection,
@@ -507,3 +470,10 @@ export {
   noteOwnerRuleWrites,
   withOwnerRuleWatchLock,
 } from "./owner-rule-restore.js";
+export {
+  buildRepositoryRuleSetFromStore,
+  readRepositoryRuleSetFile,
+  repositoryRuleSetPath,
+  repositoryRuleSetStale,
+  type RepositoryRuleSetFile,
+} from "./repository-rule-set-file.js";

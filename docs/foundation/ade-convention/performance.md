@@ -44,6 +44,7 @@ Every resource the ADE uses must be at its best: CPU, memory, GPU, disk, energy,
 - Segment and log files have a fixed size, and their retention and compaction rules are defined before they land.
 - Startup never scans whole repositories. It reads cached state and refreshes it in the background.
 - Crash-safe writes use a temporary file and an atomic rename.
+- **Build cache.** Every linked worktree of a checkout builds the ADE's Rust code into one directory, `lervo-cargo-target/ade` under the checkout's shared Git directory, through `apps/ade/scripts/shared-target.mjs`; the package's Cargo and Tauri scripts run through `with-shared-target.mjs`. Each conversation's worktree built its own `target` of about 9 GB before, and seven idle conversations held 58 GB on one Mac (2026-12-04). A worktree reuses what another built, and recompiles only the workspace's own crates, whose paths differ. The main checkout and CI keep `apps/ade/target`, where CI's cache looks, and a `CARGO_TARGET_DIR` already set wins. A conversation's worktree, which Lervo removes when the conversation ends, then holds no build of its own. Two builds at once wait on Cargo's lock instead of running side by side, and the shared directory is not pruned yet.
 
 ## Energy
 

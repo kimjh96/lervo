@@ -27,7 +27,6 @@ import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import { runDocumentFreshnessCycleByWriteRoute } from "./freshness-write-route.js";
 import { documentFreshnessMayRun } from "./freshness-convergence-gate.js";
-import { exchangeInstructionCandidates } from "./instruction-candidate-exchange.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
 import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
@@ -139,9 +138,6 @@ async function runKnowledgeWorkerCycle(
         signal,
         providerQuantum,
         liveWorkPending,
-        ...(input.instructionCandidateTransport === undefined
-          ? {}
-          : { transport: input.instructionCandidateTransport }),
       }),
     );
   // ADR-0610, ADR-0704: every later stage can write or commit here, so the cycle stops off the base
@@ -170,23 +166,12 @@ async function runKnowledgeWorkerCycle(
     reason: "knowledge_cycle_yielded_to_upgrade",
   } as const;
   const owner = input.owner === undefined ? null : await input.owner();
-  const transport = input.instructionCandidateTransport;
   if (owner !== null && owner.role !== "owner")
     return runNonOwnerCycle({
       storage: input.storage,
       owner,
       captureOwnerTurns: ownerTurnWork,
       observePractice: () => runPracticeLearningCycle(practiceContext, "observe"),
-      ...(transport === undefined
-        ? {}
-        : {
-            exchangeCandidates: () =>
-              exchangeInstructionCandidates({
-                storage: input.storage,
-                transport,
-                now: () => new Date(),
-              }),
-          }),
       upgradeWaiting,
     });
   const upgradePreemption =

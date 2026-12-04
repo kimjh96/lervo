@@ -59,6 +59,9 @@ export const lervoCommandIds = [
   "event-contract recover",
   "event-contract rollback",
   "event-contract status",
+  "host check-slots acquire",
+  "host check-slots cap",
+  "host check-slots status",
   "host upgrade",
   "init",
   "knowledge ack",
@@ -176,9 +179,7 @@ export const lervoCommandIds = [
   "workspace start",
   "workspace sweep acknowledge",
   "workstream current",
-  "workstream reconcile",
   "workstream start",
-  "workstream sync",
   "workstream update",
 ] as const;
 

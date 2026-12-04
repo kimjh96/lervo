@@ -1,13 +1,22 @@
+import { execFileSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { providerAdapterDependencyViolations } from "./lib/provider-adapter-dependents.mjs";
+import { trackedPackages } from "./lib/tracked-packages.mjs";
+import {
+  needsRemovedHubPackageContent,
+  removedHubPackageViolations,
+} from "./lib/removed-hub-packages.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const packageFiles = [];
+const tracked = trackedPackages(root, ["apps", "packages"]);
 for (const parent of ["apps", "packages"]) {
   for (const entry of await readdir(resolve(root, parent), { withFileTypes: true })) {
-    if (entry.isDirectory()) packageFiles.push(resolve(root, parent, entry.name, "package.json"));
+    if (!entry.isDirectory() || (tracked !== null && !tracked.has(`${parent}/${entry.name}`)))
+      continue;
+    packageFiles.push(resolve(root, parent, entry.name, "package.json"));
   }
 }
 
@@ -90,6 +99,30 @@ for (const dependency of manifests.get("@lervo/ade")?.dependencies ?? []) {
     );
   }
 }
+
+// ADR-0694: tracked files, plus new files Git does not ignore, must not bring a removed Hub
+// package back. A tracked file deleted from the working tree is gone and is not checked.
+const repositoryFiles = execFileSync(
+  "git",
+  ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+  { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+)
+  .split("\0")
+  .filter((path) => path.length > 0);
+const removedPackageInputs = [];
+for (const path of new Set(repositoryFiles)) {
+  let content;
+  try {
+    content = needsRemovedHubPackageContent(path)
+      ? await readFile(resolve(root, path), "utf8")
+      : undefined;
+  } catch (error) {
+    if (error?.code === "ENOENT") continue;
+    throw error;
+  }
+  removedPackageInputs.push({ path, content });
+}
+failures.push(...removedHubPackageViolations(removedPackageInputs));
 
 if (failures.length > 0) {
   console.error([...new Set(failures)].join("\n"));

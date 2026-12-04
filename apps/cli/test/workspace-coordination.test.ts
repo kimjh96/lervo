@@ -25,7 +25,6 @@ function ports(
     stageEnabled: async () => true,
     writerSchemaVersion: async () => 16,
     hookRuntimeCurrent: async () => true,
-    hubCoordinated: async () => false,
     async establish() {
       value.established += 1;
     },
@@ -87,13 +86,6 @@ describe("the coordination stage", () => {
       }),
     );
     expect(runtimeRead).toBe(1);
-
-    const hub = ports({ hubCoordinated: async () => true });
-    expect(await coordinateConversationWorkspace(request, hub)).toEqual({
-      status: "inactive",
-      code: "hub_coordinated_unsupported",
-    });
-    expect(hub.established).toBe(0);
   });
 
   it("reports a failed step as unavailable with its code instead of failing the start", async () => {
@@ -119,7 +111,7 @@ describe("the coordination stage", () => {
       await coordinateConversationWorkspace(
         request,
         ports({
-          hubCoordinated: async () => {
+          hookRuntimeCurrent: async () => {
             throw Object.assign(new Error("config"), { code: "reader_inventory_config_invalid" });
           },
         }),

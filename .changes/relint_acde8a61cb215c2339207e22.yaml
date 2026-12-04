@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_acde8a61cb215c2339207e22"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo init no longer hires a developer; a new project starts with no agents, and its first conversation offers a Product Owner."

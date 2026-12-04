@@ -44,24 +44,24 @@ const digest = (value: string) => `sha256:${createHash("sha256").update(value).d
 const RECORD = `pli_${"c".repeat(24)}`;
 const at = (time: string) => new Date(`2026-12-03T${time}Z`);
 
-/** The four messages, each with the reply it answered, in the order the owner sent them. */
+/** Four synthetic messages, each with the reply it answered, in the order they were sent. */
 const EXCHANGE = [
   [
     "04:29:52",
-    "@Yuna 저렇게 말고 그냥 경고색으로 해 멘션이 파란색이니깐",
+    "@Yuna Not like that. Use the warning color, since mentions are blue.",
     "Unsent mentions get a dotted underline.",
   ],
   [
     "04:30:32",
-    "@Yuna 아 그럼 다른색 제안해봐. 디자인 시스템 활용하고",
+    "@Yuna Then suggest another color from the design system.",
     "The warning color is reserved for the owner.",
   ],
   [
     "04:32:37",
-    "@Yuna amber로해",
+    "@Yuna Make it amber.",
     "Proposal: the failed-status color, with an amber variant to compare.",
   ],
-  ["04:32:57", "@Yuna 아니다 amber말고 원래 하려던 색으로해", "Amber it is."],
+  ["04:32:57", "@Yuna No, not amber. Use the color you meant at first.", "Amber it is."],
 ] as const;
 const messageId = (index: number) => `msg_${String(index).padStart(24, "a")}`;
 

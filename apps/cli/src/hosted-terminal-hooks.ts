@@ -47,7 +47,8 @@ const isFile = (path: string) =>
   );
 
 /** The file's text, or null when it is missing, not a file, or too large to be settings. */
-async function settingsText(path: string): Promise<string | null> {
+/** A provider settings file's text, or null when it is missing, not a file, or too large. */
+export async function settingsText(path: string): Promise<string | null> {
   try {
     const found = await stat(path);
     if (!found.isFile() || found.size > MAXIMUM_SETTINGS_BYTES) return null;

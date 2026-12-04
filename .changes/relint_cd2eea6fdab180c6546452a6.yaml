@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cd2eea6fdab180c6546452a6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner-turn capture keeps a rule an earlier message of an exchange states when the last message states none, such as a question or a status check."

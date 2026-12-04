@@ -5,7 +5,6 @@ import { practiceFunnel, type PracticeState } from "./practice-state.js";
 import { projectPracticeVersionUsage } from "./practice-usage-projection.js";
 import { appendPracticeEvent } from "./practice-events.js";
 import { readConvergenceOwnerHost } from "./convergence-owner-host.js";
-import { readKnowledgePublicationState } from "./knowledge-publication-state.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { terminalSkillRevisionFiles } from "./terminal-skill-revision-files.js";
 import { sha256 } from "@lervo/repository-knowledge";
@@ -53,7 +52,6 @@ export async function assessPracticeUsage(
   }
   const host = await readConvergenceOwnerHost(root);
   const allHostsObserved = bounded && host?.config.coordination.mode !== "hub";
-  const publication = await readKnowledgePublicationState(root);
   const delegation = await loadConvergenceDelegation(root);
   if (!delegation) return false;
   const target = await (
@@ -63,21 +61,6 @@ export async function assessPracticeUsage(
   for (const skill of state.generated) {
     const candidate = state.candidates.find((c) => c.candidateId === skill.candidateId);
     if (!candidate) continue;
-    if (
-      candidate.state === "materialized" &&
-      publication?.publishedHead &&
-      ["open", "awaiting_checks", "merged", "local_diverged"].includes(publication.status)
-    ) {
-      // Publication must contain the exact version, not merely some unrelated knowledge commit.
-      const published = await terminalSkillRevisionFiles(root, publication.publishedHead).catch(
-        () => null,
-      );
-      const bytes = await published?.read(skill.path);
-      if (bytes && sha256(bytes) === skill.versionHash) {
-        candidate.state = "published";
-        practiceFunnel(state, context.now(), "published");
-      }
-    }
     const present = await files?.read(skill.path);
     const previouslyExposed = skill.exposedAt !== null;
     observePracticeExposure({

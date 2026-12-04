@@ -323,6 +323,28 @@ it("sends only prompts and Stops, and nothing when the socket is switched off", 
   expect(server.requests).toHaveLength(0);
 });
 
+it("runs a rule part in process at once, with the context server down or hanging (ADR-0719)", async () => {
+  // The fixture runtime prints the arguments it ran with, then its input.
+  const f = await fixture(
+    '#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)) + "\\n");\nprocess.stdin.on("data", c => process.stdout.write(c));\n',
+  );
+  const start = JSON.stringify({
+    hook_event_name: "SessionStart",
+    session_id: "s",
+    source: "startup",
+  });
+  const part = ["--rule-part", "2"];
+  const expected = `${JSON.stringify(["--provider", "claude", "--contract", "2", ...part])}\n${start}`;
+  // Down: no socket at all.
+  expect(await launch(f, start, {}, part)).toEqual({ code: 0, stdout: expected, stderr: "" });
+  // Hanging: a server that takes the connection and never answers is never asked.
+  const hung = await listen(f.store, () => undefined);
+  const began = performance.now();
+  expect(await launch(f, start, {}, part)).toEqual({ code: 0, stdout: expected, stderr: "" });
+  expect(performance.now() - began).toBeLessThan(5000);
+  expect(hung.requests).toHaveLength(0);
+});
+
 it("serves a claim as the tool kind, and decides an unserved one in process", async () => {
   const f = await fixture();
   const claim = JSON.stringify({

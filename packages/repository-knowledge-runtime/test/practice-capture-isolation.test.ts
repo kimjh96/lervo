@@ -71,7 +71,7 @@ describe("single capture call with isolated practice failure", () => {
       status: "assessed",
       provider: "claude",
       usage: null,
-      value: { schemaVersion: 1, verdict: "agree", reasonIds: [] },
+      value: { schemaVersion: 1, verdict: "agree", reasonIds: [], statesNoRule: false },
     });
     calls.complete.mockRejectedValue(new Error("Practice evidence storage failed."));
     const result = await runInstructionCaptureCycle({

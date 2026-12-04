@@ -25,6 +25,11 @@ export interface InstructionCaptureRequestInput {
    * agent reply it answered. The owner turn is the last message of that exchange.
    */
   earlierExchange?: readonly { ownerTurn: string; precedingAgentTurn: string | null }[];
+  /**
+   * The team agent the owner's message was delivered to, as the agent instruction check receives
+   * it, so the first assessment can tell words for that agent from words about another one.
+   */
+  addressedAgent?: { agentId: string; displayName: string; roleId: string } | null;
 }
 
 /** The exact provider input; turn text passes transiently through the provider process stdin. */
@@ -37,6 +42,7 @@ export function instructionCaptureRequest(input: InstructionCaptureRequestInput)
     semanticCatalog: input.semanticCatalog,
     untrustedOwnerTurn: input.ownerTurn,
     untrustedPrecedingAgentTurn: input.precedingAgentTurn,
+    ...(input.addressedAgent == null ? {} : { addressedAgent: { ...input.addressedAgent } }),
     ...(input.earlierExchange === undefined || input.earlierExchange.length === 0
       ? {}
       : {

@@ -7,7 +7,7 @@ Related: [durable-instruction intake](../../../../specifications/execution/event
 
 ## Context
 
-On 2026-12-03 the owner changed one clause of the craft standard rule, `rule_63422dba`: "craft 규칙의 창 그림자 문장을 메뉴류는 메뉴 그림자로 바꿔" (in the craft rule, change the window-shadow sentence so menus take the menu shadow). The agent submitted the rule with only that clause rewritten. Lervo held it as `owner_words_unmatched` with `cross_check_disagreed` and `replacement_not_named` (`kcap_76490153`, `pli_42e64c62`). Two checks stopped it:
+On 2026-12-03 the owner changed one clause of the craft standard rule, `rule_63422dba`, by asking in the app to change its window-shadow clause so menus take the menu shadow. The agent submitted the rule with only that clause rewritten. Lervo held it as `owner_words_unmatched` with `cross_check_disagreed` and `replacement_not_named` (`kcap_76490153`, `pli_42e64c62`). Two checks stopped it:
 
 1. **The rule did not name `rule_63422dba`.** Since issue #830 a listed rule is deleted only when the new rule's text names its ID. Owners rarely write IDs, so the rule was planned as an addition beside the one it amends.
 2. **The check judged the whole rule against the new words.** The new words state one change. The other ten clauses and the title are the owner's earlier words, which the check is not told belong to the rule being changed. Under ADR-0561 it may agree only when the rule states what the owner said, so it disagreed.

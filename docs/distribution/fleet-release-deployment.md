@@ -1,15 +1,15 @@
 # Deploy a Lervo release across the fleet
 
-This runbook records the procedure in `.agents/skills/deploy-lervo-release/SKILL.md`. It does not establish that a release, deployment, smoke test, or publication occurred. Unless the owner specifies an exception, deployment includes the Hub, global CLI, registered repositories, and knowledge host services on every host.
+This runbook records the procedure in `.agents/skills/deploy-lervo-release/SKILL.md`. It does not establish that a release, deployment, smoke test, or publication occurred. Unless the owner specifies an exception, deployment includes the global CLI, registered repositories, and knowledge host services on every host. Since [ADR-0694](../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) that host is the owner's Mac; no Hub is deployed.
 
 ## Verify and prepare the release
 
 Before opening a feature pull request:
 
-1. Finish review fixes, then run the full `pnpm test` suite once with `TMPDIR` set to a real path. Resolve that path with `python3 -c "import os,tempfile;print(os.path.realpath(tempfile.gettempdir()))"`. Report failures that also reproduce on unmodified `main` on the same host.
-2. Run `pnpm quality:check`, `pnpm typecheck`, `pnpm architecture:check`, and `pnpm release:completion:check --base <task-base>`. Focused tests do not establish minimum-supported-Node typecheck success.
+1. Finish review fixes. On the host, run only the tests you touched and the pre-push check, `node scripts/quality/pre-push-check.mjs`, which scopes ESLint and Prettier to the change and includes typecheck, architecture, and release completion ([ADR-0718](../decisions/operations/services/continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md)).
+2. The pull request's Code quality run is the evidence for the full suite, `pnpm quality:check`, and minimum-supported-Node typecheck; do not run them whole on the host. Report failures there that also reproduce on unmodified `main`.
 3. Do not regenerate or commit the CLI release manifest or SBOM. CI generates them for an ordinary pull request, and release preparation commits them. A run checks the committed files exactly only for an unreleased CLI version or an edit to the files, and a new platform package family fails generation. On such a failure, commit the files from the run's `lervo-cli-release-metadata` artifact ([ADR-0572](../decisions/release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md)).
-4. Run `pnpm release:metadata:check` and all seven distribution smokes. The metadata check runs the manifest, SBOM, and release statement checks while the CLI version is unreleased and explains its skip otherwise. The smokes are `smoke:built-cli`, `smoke:built-hub`, `smoke:hub-distribution`, `smoke:built-node`, `smoke:node-distribution`, `smoke:packed-cli`, and `smoke:registry-publish`.
+4. Run `pnpm release:metadata:check` and all five distribution smokes. The metadata check runs the manifest, SBOM, and release statement checks while the CLI version is unreleased and explains its skip otherwise. The smokes are `smoke:built-cli`, `smoke:built-node`, `smoke:node-distribution`, `smoke:packed-cli`, and `smoke:registry-publish`.
 5. Obtain an adversarial review and assess each finding before applying fixes.
 
 Follow [CLI version and release management](cli-version-management.md) for release intent and authority boundaries. Prepare a feature pull request carrying intent by adding the `release` label or dispatching `release-pull-request.yml` with `pull_request=<number>`. Create the label once if absent. Keep the intent and preparation commits separate; do not squash them. Code quality starts the CLI release matrix for the prepared commit only after it passes (ADR-0593). Preparation runs on Linux when a verified darwin build of the same native inputs exists; dispatch with `force_macos=true` to compile on macOS instead.
@@ -29,34 +29,23 @@ Use `scripts/wait-release.sh release-pr` only when intent reached `main` unprepa
 
 A host whose installed CLI provides `lervo host upgrade --follow` ([ADR-0575](../decisions/distribution/0575-follow-published-releases-on-every-host.md)) needs no deploy step for its CLI and registered repositories. Enable it once on every host from the owner's normal shell. `lervo host upgrade --follow --service install --json` shows the plan, and the same command with `--apply` installs and starts the `host-follow` user service. It follows the repository the host last installed from through `lervo host upgrade --from-release`; on a host without such an install the plan reports `host_follow_repository_unknown`, and both commands need `--repository <owner/name>` once. The service keeps that shell's `PATH`, and its first cycle upgrades every registered repository.
 
-Each follower polls GitHub Releases every 5 minutes with ±20% jitter. It installs only the newest published release through the verified `--from-release` path, upgrades every registered repository, and restarts itself on the new CLI. A failed health gate or Node readiness rolls that host back by activation id and marks the tag failed there. `--follow --pause`, `--follow --pin v<version>`, and `--follow --resume` hold or release one host. `--follow --status` reports the last check, outcome, failed tags, repository pass, and service definition; the [host release follower contract](host-release-follower.md) defines them. When it reports `definition_outdated`, rerun `--service install --apply` while no pass is in flight ([ADR-0577](../decisions/distribution/0577-keep-the-upgrade-exclusion-through-event-loop-stalls.md)). The steps below remain the fallback for hosts without the follower, paused hosts, and the Hub.
+Each follower polls GitHub Releases every 5 minutes with ±20% jitter. It installs only the newest published release through the verified `--from-release` path, upgrades every registered repository, and restarts itself on the new CLI. A failed health gate or Node readiness rolls that host back by activation id and marks the tag failed there. `--follow --pause`, `--follow --pin v<version>`, and `--follow --resume` hold or release one host. `--follow --status` reports the last check, outcome, failed tags, repository pass, and service definition; the [host release follower contract](host-release-follower.md) defines them. When it reports `definition_outdated`, rerun `--service install --apply` while no pass is in flight ([ADR-0577](../decisions/distribution/0577-keep-the-upgrade-exclusion-through-event-loop-stalls.md)). The steps below remain the fallback for hosts without the follower and paused hosts.
 
 ## Establish deployment scope
 
 Require the `v<version>` tag, successful tag-bound CLI release matrix, and GitHub Release with its four verified assets. Confirm that no open Lervo pull request is intended for this release.
 
-Resolve hosts from `.lervo/environment-targets/` and refresh each with `lervo environment query --target <target-id> --json`. The always-on host runs the Hub. Include every host with a registered repository.
+Resolve hosts from `.lervo/environment-targets/` and refresh each with `lervo environment query --target <target-id> --json`. Include every host with a registered repository.
 
 ## Build and transfer exact artifacts
 
 1. Create a clean worktree at the tag commit. Install dependencies, build, and run `pnpm release:manifest:check` and `pnpm release:sbom:check`.
 2. Download the verified CLI files with `gh release download v<version> --dir <release-dir>`, using a directory named for the version and short commit. From the tag worktree, run `node scripts/release/commands/cli-release-subjects.mjs verify <release-dir> --expected-tag v<version>` and use the tarball only after it passes. These are the bytes the matrix verified, darwin native files included. Only for a release without these assets, use `packCliArtifact(<release-dir>, <version>)` from `scripts/distribution/lib/packed-cli-artifact.mjs` and keep the tarball, `apps/cli/release-artifact-manifest.json`, and `apps/cli/release-sbom.cdx.json` together.
-3. Build each required Hub platform with `pnpm hub:distribution:build -- --output <release-dir>/lervo-hub-<version>-<platform>.tar.gz --platform <platform> --write`. Record the printed SHA-256.
-4. Copy the release directory to the other hosts and compare SHA-256 values before use.
+3. Copy the release directory to the other hosts and compare SHA-256 values before use.
 
 ## Deploy readers before writers
 
-When a release starts writing a field that older readers reject, ship the reader release first. Deploy the writer only after the Hub and every host run the reader release, and never roll the Hub back below it afterwards.
-
-### Hub
-
-On the Hub host, run `python3 -I scripts/hub-backup.py <version>-<date>`. Its online SQLite backup must pass the integrity check with `ok`.
-
-Install the archive through `scripts/distribution/install-hub-runtime-distribution.mjs`, supplying its archive, artifact, expected SHA-256, new target directory, and `--write`. The installer scripts require `packages/runtime-security/dist` from the tag build.
-
-Retain the current service definition. Render the replacement with `scripts/distribution/render-runtime-service.mjs`, runtime `hub`, and the same Node executable and configuration. Switch using the service manager's `upgrade` action with `--write`.
-
-Verify `/v1/health/live`, `/v1/health/ready`, and the newly readable event schema versions in `/v1/health/capabilities`. On failure, upgrade back to the retained service definition.
+When a release starts writing a field that older readers reject, ship the reader release first. Deploy the writer only after every host and every registered Node run the reader release.
 
 ### Global CLI on every host
 
