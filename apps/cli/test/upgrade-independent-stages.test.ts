@@ -14,7 +14,7 @@ import {
 } from "../src/terminal-integration-stage.js";
 import { inspectTerminalRepositoryKnowledge } from "../src/terminal-knowledge-lifecycle-inspection.js";
 import * as terminalRuntime from "../src/terminal-runtime.js";
-import { loadTerminalHookLauncher } from "../src/terminal-runtime.js";
+import { TERMINAL_HOOK_STUB } from "../src/terminal-hook-stub.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
 
 const runCli = withIsolatedUpgradeHost(runUnisolatedCli);
@@ -143,9 +143,7 @@ describe("lervo upgrade with a blocked stage", () => {
         ]),
       }),
     );
-    expect(await readFile(resolve(root, runtimePath), "utf8")).toBe(
-      await loadTerminalHookLauncher(),
-    );
+    expect(await readFile(resolve(root, runtimePath), "utf8")).toBe(TERMINAL_HOOK_STUB);
     expect(await readFile(resolve(root, "v3/REQUIREMENTS.md"), "utf8")).toBe(requirements);
 
     output.length = 0;

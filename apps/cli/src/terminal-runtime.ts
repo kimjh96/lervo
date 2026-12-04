@@ -96,10 +96,10 @@ export async function loadTerminalHookLauncher(): Promise<string> {
 }
 
 /**
- * The host launcher beside the runtime store: the same launcher a repository commits as
- * `.lervo/generated/terminal-hooks/runtime-v2.mjs`, which verifies and runs the store's current
- * runtime. Hosted sessions run it in worktrees that commit no launcher (ADR-0632, S2a), so every
- * session takes the one path from launcher to verified runtime.
+ * The host launcher beside the runtime store, which verifies and runs the store's current runtime.
+ * The stub a repository tracks as `.lervo/generated/terminal-hooks/runtime-v2.mjs` runs it
+ * (ADR-0708), and hosted sessions run it directly in worktrees that track no launcher (ADR-0632,
+ * S2a), so every session takes the one path from launcher to verified runtime.
  */
 export function hostTerminalLauncherPath(store: string = terminalHookRuntimeStorePath()): string {
   return resolve(store, "launcher.mjs");
@@ -117,14 +117,15 @@ async function launcherBytes(path: string): Promise<Buffer | null> {
 }
 
 /**
- * Makes the host launcher the bundled one: when the file is missing, is no regular file, or
- * differs from this CLI's launcher, it is replaced atomically with an owner-only copy. A failure
- * only leaves hosted sessions on the CLI's terminal hook.
+ * Makes the host launcher the bundled one: when the file is missing, is no regular file, differs
+ * from this CLI's launcher, or is not the user's own owner-writable file, it is replaced
+ * atomically with an owner-only copy. The tracked stub refuses an untrusted launcher, so one left
+ * in place would fail every hook closed. A failure leaves sessions unmanaged until the next try.
  */
 export async function ensureHostTerminalLauncher(store: string): Promise<void> {
   const path = hostTerminalLauncherPath(store);
+  if (await trustedHostTerminalLauncher(path)) return;
   const bundled = await loadTerminalHookLauncher();
-  if ((await launcherBytes(path))?.equals(Buffer.from(bundled)) === true) return;
   const temporary = resolve(store, `.launcher-${randomUUID()}.tmp`);
   try {
     await writeFile(temporary, bundled, { mode: 0o600 });
