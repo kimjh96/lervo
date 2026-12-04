@@ -160,6 +160,23 @@ describe("upgrade knowledge stages leave their change in the working tree (ADR-0
     expect((await asFollower(() => plan(root))).status).toBe("lervo_debt");
   }, 30_000);
 
+  it("holds them in a pass an earlier release's follower runs, known by its launchd label", async () => {
+    const root = await repository();
+    const saved = process.env.XPC_SERVICE_NAME;
+    process.env.XPC_SERVICE_NAME = "com.lervo.host.follow";
+    try {
+      expect((await plan(root)).stages.knowledge).toMatchObject({
+        disposition: "lervo_debt",
+        reason: NEEDS_FOREGROUND_UPGRADE,
+      });
+      await apply(root);
+    } finally {
+      if (saved === undefined) delete process.env.XPC_SERVICE_NAME;
+      else process.env.XPC_SERVICE_NAME = saved;
+    }
+    await expect(access(resolve(root, "docs/knowledge/index.md"))).rejects.toThrow();
+  }, 30_000);
+
   it("no longer holds a plan an earlier release kept because no commit was possible", async () => {
     const root = await repository();
     const { planId } = (await plan(root)).stages.knowledge;
