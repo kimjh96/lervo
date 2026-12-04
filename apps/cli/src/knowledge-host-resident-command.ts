@@ -60,7 +60,7 @@ export async function runHostKnowledgeResidentsCommand(
           repositoryRoot: root,
           result,
           cost,
-          memory: process.memoryUsage(),
+          readMemory: () => process.memoryUsage(),
         }),
       ),
     onFailure: (root, error) => io.stderr(knowledgeWorkerFailureLine(error, root)),

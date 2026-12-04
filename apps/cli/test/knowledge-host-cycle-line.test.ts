@@ -9,7 +9,7 @@ describe("host-resident cycle line (cycle-cost.md)", () => {
       repositoryRoot: "/repository",
       result: { status: "processed" },
       cost,
-      memory: { heapUsed: 125_829_120, rss: 512_000_000 },
+      readMemory: () => ({ heapUsed: 125_829_120, rss: 512_000_000 }),
     });
     expect(line.endsWith("\n")).toBe(true);
     expect(line.split("\n")).toHaveLength(2);
@@ -19,5 +19,17 @@ describe("host-resident cycle line (cycle-cost.md)", () => {
       cost,
       memory: { heapUsedBytes: 125_829_120, rssBytes: 512_000_000 },
     });
+  });
+
+  it("writes the line with memory null when the memory read throws, so the cycle still ends", () => {
+    const line = knowledgeHostCycleLine({
+      repositoryRoot: "/repository",
+      result: { status: "processed" },
+      cost: { gitProcesses: 0, scopes: {}, wallMilliseconds: 1, cpuMicroseconds: 1 },
+      readMemory: () => {
+        throw new Error("memory unavailable");
+      },
+    });
+    expect(JSON.parse(line)).toMatchObject({ result: { status: "processed" }, memory: null });
   });
 });
