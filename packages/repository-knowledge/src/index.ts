@@ -316,6 +316,12 @@ export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export * from "./knowledge-rule-scope-lifecycle.js";
+export {
+  KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
+  KNOWLEDGE_CONCEPT_WARNING_BYTES,
+  structuralConceptsNearBound,
+  type StructuralConceptNearBound,
+} from "./concept-registry-read.js";
 export * from "./knowledge-store-items.js";
 export * from "./knowledge-use-measurement.js";
 export * from "./knowledge-store-ledger.js";
