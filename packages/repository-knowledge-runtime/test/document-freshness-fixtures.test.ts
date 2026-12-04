@@ -10,6 +10,7 @@ import {
 } from "../src/freshness-state-store.js";
 import { documentFreshnessAttentionSources } from "../src/freshness-review.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
+import { testNow } from "./utc-day-clock.js";
 
 /** AGENTS.md invariant 5: documents a test treats as Lervo-managed or as user-owned. */
 const ownership = vi.hoisted(() => ({ managed: new Set<string>(), user: new Set<string>() }));
@@ -188,7 +189,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       expect(await f.read("AGENTS.md")).toBe(AGENTS_V2);
       expect(f.eventsOf("document.freshness.candidate.applied")).toHaveLength(0);
       // A later cycle neither applies it nor regenerates it while the document is unchanged.
-      await f.cycle(new Date(Date.now() + 60_000));
+      await f.cycle(new Date(testNow() + 60_000));
       expect(await listFreshnessCandidates(f.root)).toHaveLength(1);
       expect(await f.read("AGENTS.md")).toBe(AGENTS_V2);
     },
@@ -335,8 +336,8 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
           crossCheckSequence: ["agree", "disagree", "agree", "disagree"],
         },
       });
-      await f.cycle(new Date(Date.now() + 60_000));
-      await f.cycle(new Date(Date.now() + 120_000));
+      await f.cycle(new Date(testNow() + 60_000));
+      await f.cycle(new Date(testNow() + 120_000));
       const candidates = (await listFreshnessCandidates(f.root)).filter(
         (item) => item.documentPath === "FINAL-DESIGN.md",
       );
@@ -377,7 +378,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       });
       // The candidate first, then its review.
       await f.cycle();
-      await f.cycle(new Date(Date.now() + 60_000));
+      await f.cycle(new Date(testNow() + 60_000));
       const reviews = () =>
         f
           .providerCalls()
@@ -390,7 +391,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       expect(waiting).not.toMatchObject({ state: "rejected" });
       expect(waiting!.tokensObserved).toBeGreaterThan(0);
       // The next cycle asks again, and the well-formed agreement verifies it.
-      await f.cycle(new Date(Date.now() + 120_000));
+      await f.cycle(new Date(testNow() + 120_000));
       expect(await reviews()).toHaveLength(3);
       const [verified] = await listFreshnessCandidates(f.root);
       expect(verified).toMatchObject({ operation: "no_change_needed", state: "verified" });
@@ -417,7 +418,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
           },
         });
         await f.cycle();
-        await f.cycle(new Date(Date.now() + 60_000));
+        await f.cycle(new Date(testNow() + 60_000));
         const [candidate] = await listFreshnessCandidates(f.root);
         return candidate!;
       };
@@ -459,7 +460,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         (await f.providerCalls()).filter(
           (call) => call.task === "document_freshness_assessment_review",
         ).length;
-      const start = Date.now();
+      const start = testNow();
       await f.cycle(new Date(start));
       for (let minute = 1; minute <= 3; minute++) await f.cycle(new Date(start + minute * 60_000));
       expect(await reviews()).toBe(3);
@@ -481,7 +482,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       await f.write("docs/specs/stable.md", "# Stable\n\nThe flag lives in `src/stable.ts`.\n");
       await f.commit("add a stable document", "2023-01-02T00:00:00Z");
       await f.plan({});
-      const start = Date.now();
+      const start = testNow();
       await f.cycle(new Date(start));
       const until = new Date(start + 24 * 60 * 60_000).toISOString();
       const pause = { provider: "claude", count: 3, since: new Date(start).toISOString(), until };
@@ -542,7 +543,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       const [first] = await listFreshnessCandidates(f.root);
       expect(first).toMatchObject({ state: "suggested" });
       await f.write("README.md", `${README_V2}\nAn owner note.\n`);
-      await f.cycle(new Date(Date.now() + 1_000));
+      await f.cycle(new Date(testNow() + 1_000));
       const superseded = (await listFreshnessCandidates(f.root)).find(
         (item) => item.candidateId === first!.candidateId,
       );
@@ -557,7 +558,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       ).toContain("source_changed");
       await f.commit("owner note");
       await f.plan(readmePlan);
-      await f.cycle(new Date(Date.now() + 2_000));
+      await f.cycle(new Date(testNow() + 2_000));
       const next = (await listFreshnessCandidates(f.root)).filter(
         (item) => item.documentPath === "README.md" && item.state === "suggested",
       );
@@ -587,12 +588,12 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         candidate: applied,
         revertedBy: "owner",
         holdDays: 7,
-        now: new Date(),
+        now: new Date(testNow()),
       });
       expect(reverted.state).toBe("reverted");
       expect(await f.read("README.md")).toBe(README_V2);
       expect(f.eventsOf("document.freshness.candidate.reverted")).toHaveLength(1);
-      const later = await f.cycle(new Date(Date.now() + 86_400_000));
+      const later = await f.cycle(new Date(testNow() + 86_400_000));
       expect(later).toMatchObject({ status: "completed", candidateCount: 0 });
       expect(
         f.eventsOf("document.freshness.cycle.completed").at(-1)?.payload.skippedForHold,
@@ -668,7 +669,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         pendingHunkCount: 1,
       });
       // The partial apply is not regenerated while only the suggestion remains.
-      await f.cycle(new Date(Date.now() + 60_000));
+      await f.cycle(new Date(testNow() + 60_000));
       expect(await listFreshnessCandidates(f.root)).toHaveLength(1);
     },
   );

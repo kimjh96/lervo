@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fd48218f17d2b542a0d58cec"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An owner rule's quoted words are found when they are one sentence of a message that starts with team agents' @names, or differ only in spacing or line breaks."
