@@ -25,11 +25,12 @@ permissions:
   # Reuse lookup reads earlier runs, jobs and receipt artifacts of this repository.
   actions: read
 
-# The scheduled run takes its own group, so it never cancels the push run that release
-# preparation admits as main's exact evidence; superseded push and pull request runs still cancel.
+# A push to main runs in a group of its own commit and is never cancelled, so every commit on main
+# keeps a check that release preparation can admit (ADR-0712). The scheduled run has its own group
+# too. Superseded pull request and dispatched runs still cancel.
 concurrency:
-  group: code-quality-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}
-  cancel-in-progress: true
+  group: code-quality-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   plan:
