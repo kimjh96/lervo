@@ -84,4 +84,20 @@ describe("the motion check", () => {
       "x.css: .pill fades in an element with a backdrop blur",
     ]);
   });
+
+  it("lets a glass surface close by its glass, and rejects one that closes by its opacity", () => {
+    const css = `
+      .menu { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .menu[data-closing] { animation: sink var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes sink { to { opacity: 0; transform: scale(var(--motion-scale)); } }
+      .sheet { background: var(--color-surface-floating); backdrop-filter: blur(var(--glass-overlay-blur)); }
+      .backdrop[data-closing] .sheet { animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade) forwards; }
+      @keyframes glass-close { to { background-color: transparent; box-shadow: none; backdrop-filter: blur(0); } }
+      @keyframes tint { to { background-color: transparent; } }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([
+      "x.css: @keyframes tint animates background-color",
+      "x.css: .menu[data-closing] closes a glass surface by its opacity",
+    ]);
+  });
 });

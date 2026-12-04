@@ -35,7 +35,9 @@ import {
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
+import { heldCaptureReviewDue, reviewHeldWithinBudget } from "./instruction-capture-held-review.js";
 import {
+  authorityBlocked,
   captureBudgetAvailable,
   currentCaptureBudget,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
@@ -53,6 +55,8 @@ export type InstructionCaptureCycleResult =
       assessedCount: number;
       instructionCandidateCount: number;
       decisionCount: number;
+      /** ADR-0710: held items this cycle's review closed. */
+      heldClosedCount: number;
       deferred: string | null;
     };
 
@@ -165,6 +169,16 @@ function ruleCaptureTokens(
   return (call.usage?.totalTokens ?? 0) - addedPracticeTokens - addedPlanTokens;
 }
 
+/** Counts one settled turn by its outcome. */
+function countSettled(counts: CycleCounts, outcome: string): void {
+  counts.assessedCount += 1;
+  if (outcome === "instruction_candidate") counts.instructionCandidateCount += 1;
+  else if (outcome === "held") counts.decisionCount += 1;
+  else if (outcome === "personal_preference") counts.personalPreferenceCount += 1;
+  else if (outcome === "covered") counts.coveredCount += 1;
+  else if (outcome === "ignored") counts.ignoredCount += 1;
+}
+
 /**
  * ADR-0563 S2: a turn's plan items are written once, from the attempt that settled it. A
  * regenerated, retried, or deferred attempt writes none, so repeats never add paraphrases.
@@ -235,8 +249,9 @@ export async function runInstructionCaptureCycle(
     usageObserved: 0,
   };
   const queue = await assessableCaptures(storage, now);
-  if (queue.length === 0 && counts.expiredCount === 0) return { status: "idle" };
   const state = await readInstructionCaptureState(root);
+  const idle = queue.length === 0 && counts.expiredCount === 0;
+  if (idle && !(await heldCaptureReviewDue(root, state, now))) return { status: "idle" };
   state.budget = currentCaptureBudget(state, now);
   const assessed = new Set(state.assessed.map((entry) => entry.captureId));
   let catalog: DurableInstructionCatalogInspection | null = null;
@@ -331,14 +346,7 @@ export async function runInstructionCaptureCycle(
       // A retained owner rule is never dropped; it waits for its backoff instead.
       if (next.retained === true || next.attempts < MAXIMUM_ATTEMPTS) continue;
       counts.failedCount += 1;
-    } else {
-      counts.assessedCount += 1;
-      if (outcome === "instruction_candidate") counts.instructionCandidateCount += 1;
-      else if (outcome === "held") counts.decisionCount += 1;
-      else if (outcome === "personal_preference") counts.personalPreferenceCount += 1;
-      else if (outcome === "covered") counts.coveredCount += 1;
-      else if (outcome === "ignored") counts.ignoredCount += 1;
-    }
+    } else countSettled(counts, outcome);
     state.assessed.push({ captureId: capture.captureId, at: now.toISOString() });
     await removeSettledCapture(root, capture, outcome, now);
   }
@@ -347,16 +355,19 @@ export async function runInstructionCaptureCycle(
   if (stoppedAt !== null)
     for (const capture of queue.slice(stoppedAt))
       await renewQueuedInstructionCapture(root, capture, now);
+  // ADR-0710: held items are reviewed after the owner's words, with what the budget leaves.
+  const review =
+    deferred === null && attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE
+      ? await reviewHeldWithinBudget(context, state, now, catalog)
+      : { deferred: null, closedCount: 0 };
+  deferred ??= review.deferred;
   state.lastCycleAt = now.toISOString();
-  // One attention record, not silent holding, when this host may not spend on assessment.
-  const remaining = queue.length - counts.assessedCount - counts.failedCount;
-  state.authorityBlocked =
-    deferred === "knowledge_authority_unavailable" && remaining > 0
-      ? {
-          since: state.authorityBlocked?.since ?? now.toISOString(),
-          queuedCount: remaining,
-        }
-      : null;
+  state.authorityBlocked = authorityBlocked(
+    state,
+    deferred,
+    queue.length - counts.assessedCount - counts.failedCount,
+    now,
+  );
   await writeInstructionCaptureState(root, state, now);
   const cycleId = stableId("kccy", {
     at: now.toISOString(),
@@ -376,6 +387,7 @@ export async function runInstructionCaptureCycle(
     assessedCount: counts.assessedCount,
     instructionCandidateCount: counts.instructionCandidateCount,
     decisionCount: counts.decisionCount,
+    heldClosedCount: review.closedCount,
     deferred,
   };
 }

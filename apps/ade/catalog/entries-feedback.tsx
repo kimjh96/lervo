@@ -1,6 +1,6 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
 import type { Entry } from "./entries";
-import { PresenceDemo, ViewPresenceDemo } from "./demos";
+import { PresenceDemo, RisePresenceDemo, ViewPresenceDemo } from "./demos-presence";
 import { StatusDot } from "../src/ui/StatusDot";
 import { StatusRing } from "../src/ui/StatusRing";
 import { Waiting } from "../src/ui/Waiting";
@@ -67,7 +67,10 @@ export const feedbackEntries: readonly Entry[] = [
       "Whole views: use ViewPresence",
       "Rows that leave a list: keep them with useDeparting, so they fade out where they were",
     ],
-    variants: [{ name: "Leaving", render: () => <PresenceDemo /> }],
+    variants: [
+      { name: "Leaving", render: () => <PresenceDemo /> },
+      { name: "Glass that rises", render: () => <RisePresenceDemo /> },
+    ],
   },
   {
     module: "ViewPresence",
