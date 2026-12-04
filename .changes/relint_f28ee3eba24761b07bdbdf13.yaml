@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f28ee3eba24761b07bdbdf13"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Refuse an agent's gh pr merge into the checkout's repository between a CLI release merge and its tag, and record each refusal as gh_pr_merge_release_held attention."

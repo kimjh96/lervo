@@ -15,7 +15,7 @@ describe("Codex knowledge reading (ADR-0687)", () => {
     ).toEqual([
       { kind: "action", action: "commit" },
       { kind: "action", action: "push" },
-      { kind: "action", action: "merge" },
+      { kind: "action", action: "merge", pullRequest: 9 },
     ]);
     expect(
       codexKnowledgeToolCalls("Bash", { command: ["lervo", "assignment", "claim"] }, cwd),

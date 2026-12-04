@@ -177,6 +177,17 @@ The Claude Code pre-tool hook also replaces a heavy check, such as `pnpm test`, 
 - **Where.** Only in the `bypassPermissions` and `auto` permission modes, which the hook input names as `permission_mode`, and only for a command whose other statements are short commands that end with it. Elsewhere the command runs as it is, and the context says it has no slot.
 - **Codex.** Codex takes a replaced command only with `permissionDecision: "allow"`, which would skip its own approval policy, so its reading declares no rewrite and its heavy checks run without a slot.
 
+### A merge while a CLI release is in flight
+
+Between a release merge and its tag, the Claude and Codex pre-tool hooks refuse an agent's `gh pr merge` into the checkout's repository, so the base stays still until the release is tagged ([ADR-0712](../../../decisions/operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md)).
+
+- **The signal.** ADR-0686's first, read from local Git for `origin` and its default branch (`main` when `origin/HEAD` is unset) right after the hook fetches that branch into its remote-tracking ref and the `v*` tags into local tags: a `lervo-release[bot]` preparation on the fetched base that no `v*` tag contains. The tags are read locally, never with `git ls-remote`. A local `v*` tag that differs from the remote one fails the fetch, so the merge is refused as unreadable. The fetch and the read share 5 seconds and run only for a merge. An open release pull request holds nothing, and a checkout without an `origin`, or whose fetched base lacks the workflows, holds no merge.
+- **Another repository.** A merge whose `--repo` or `-R` names another `owner/name` than `origin` runs. One that names the checkout's own repository, in any case or with a host or URL, is refused like any other.
+- **Unreadable.** A fetch or Git read that fails or does not finish in time refuses the merge with `release_unreadable`, since a merge cannot be undone and the agent can try again.
+- **The record.** `.lervo/state/knowledge/gh-pr-merge-release-held.json` under the main checkout keeps the newest 32 attempts of the last day: `at`, `provider`, `sessionDigest`, `agentId` or null, `pullRequest` (the named number or null), and `reason`. It holds no command text, title, or branch. A record that cannot be written within a second is named in the refusal; the merge is refused either way.
+- **Attention.** One `gh_pr_merge_release_held` item (`observed`) while the last day holds an attempt.
+- **What it cannot see.** A merge from GitHub's web interface, an auto-merge armed earlier with `gh pr merge --auto`, a merge through `gh api`, a session without Lervo's hooks, or a merge inside a script.
+
 ### Lervo Git hooks
 
 - `lervo upgrade --apply` installs `pre-commit` and `pre-push` in the checkout's Git hooks directory (`git rev-parse --git-path hooks`). That directory is not repository content, and every worktree of the repository shares it. Each install is reported after the fact with its undo.

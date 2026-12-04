@@ -10,7 +10,15 @@ export type TerminalKnowledgeCall =
   | { kind: "session_start" }
   | { kind: "prompt" }
   | { kind: "read" | "write"; paths: readonly string[] }
-  | { kind: "action"; action: "commit" | "push" | "merge" | "claim"; hooksSkipped?: true };
+  | {
+      kind: "action";
+      action: "commit" | "push" | "merge" | "claim";
+      hooksSkipped?: true;
+      /** The pull request a `gh pr merge` names (ADR-0712). */
+      pullRequest?: number;
+      /** The repository a `gh pr merge` names with `--repo` or `-R`, as written. */
+      repository?: string;
+    };
 
 /** The path with links resolved; one that does not exist yet resolves its nearest existing parent. */
 async function realPath(path: string): Promise<string> {
