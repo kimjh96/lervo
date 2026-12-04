@@ -10,6 +10,14 @@ import { structuralConceptDirectory } from "./structural-projection.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
 /**
+ * Opens a registry file for reading without following a link and without waiting: O_NONBLOCK
+ * keeps a FIFO from blocking the open until a writer appears, so the caller's regular-file check
+ * refuses it instead of hanging the plan.
+ */
+export const REGISTRY_READ_FLAGS =
+  constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
+/**
  * The largest structural concept file the registry holds. A concept lists every source unit of
  * its document, so an index that names every page grows with the repository: the concept of
  * `docs/knowledge/index.md` passed 256 KiB on 2026-12-04, when a stricter sidecar bound here kept
@@ -37,8 +45,9 @@ const HEAD_BYTES = 4096;
  * the head; its keys are sorted, so it precedes the long unit list.
  */
 export async function conceptDocumentPathInHead(path: string): Promise<string | null> {
-  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const handle = await open(path, REGISTRY_READ_FLAGS);
   try {
+    if (!(await handle.stat()).isFile()) return null;
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0);
     const line = /^path: (.+)$/mu.exec(buffer.subarray(0, bytesRead).toString("utf8"))?.[1];
     return line === undefined ? null : line.replace(/^["']|["']$/gu, "");
@@ -93,7 +102,7 @@ export async function readConceptRegistryFile(path: string): Promise<Buffer> {
   let handle;
   let reason: ConceptRegistryRefusalReason = "not readable";
   try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    handle = await open(path, REGISTRY_READ_FLAGS);
     const before = await handle.stat();
     if (!before.isFile()) {
       reason = "not a regular file";

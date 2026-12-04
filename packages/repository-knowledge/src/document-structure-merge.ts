@@ -18,7 +18,7 @@ import {
   assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
-  withoutHeldConceptConflicts,
+  withoutHeldConceptOperations,
 } from "./concept-registry-holds.js";
 import { readConceptRegistryObject } from "./concept-registry-read.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
@@ -262,8 +262,8 @@ export async function createKnowledgeDocumentMergePlan(input: {
     scan: virtualScan,
     mode: "refresh",
   });
-  // The compile reads "blocked" for any conflict, so readiness is judged after held ones leave.
-  const recompiledOperations = withoutHeldConceptConflicts(structural.operations, held);
+  // The compile reads "blocked" for any conflict, so readiness is judged without held files.
+  const recompiledOperations = withoutHeldConceptOperations(structural.operations, held);
   if (
     structural.blockers.length > 0 ||
     recompiledOperations.some((item) => item.action === "conflict")

@@ -6,6 +6,9 @@ import { afterEach, expect, it } from "vitest";
 import { stringify } from "yaml";
 
 import { shardedKnowledgeArtifactPath } from "../src/artifact-paths.js";
+import { execFileSync } from "node:child_process";
+
+import { heldConceptRegistryItems } from "../src/concept-registry-holds.js";
 import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "../src/concept-registry-read.js";
 import { loadStoredConcepts } from "../src/store-reader.js";
 import { ConceptSidecarCache } from "../src/concept-sidecar-cache.js";
@@ -129,6 +132,32 @@ it("holds a concept past the bound and a linked concept file by name, and reads 
   });
   expect(stored.find((item) => item.file === file(linked))).toMatchObject({
     value: null,
-    heldReason: "symbolic link",
+    heldReason: "a symbolic link",
   });
+});
+
+// A FIFO in the registry must be held, never opened in a way that waits for a writer.
+it("holds a FIFO in the concept registry without waiting on it", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-concepts-fifo-"));
+  roots.push(root);
+  const file = shardedKnowledgeArtifactPath(
+    structuralConceptDirectory,
+    "concept_dd0000000000000000000000",
+    "yaml",
+  );
+  await mkdir(dirname(resolve(root, file)), { recursive: true });
+  execFileSync("mkfifo", [resolve(root, file)]);
+  const timeout = new Promise<"timed out">((done) => setTimeout(() => done("timed out"), 2_000));
+  const held = await Promise.race([
+    loadStoredConcepts(root).then((stored) => heldConceptRegistryItems(root, stored)),
+    timeout,
+  ]);
+  expect(held).toEqual([
+    {
+      file,
+      conceptId: "concept_dd0000000000000000000000",
+      documentPath: null,
+      reason: "not a regular file",
+    },
+  ]);
 });

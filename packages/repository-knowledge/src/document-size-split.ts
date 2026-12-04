@@ -29,7 +29,10 @@ import {
   unreadDocuments,
   withoutHeldConceptSources,
 } from "./document-size-split-sources.js";
-import { heldConceptRegistryItems, withoutHeldConceptConflicts } from "./concept-registry-holds.js";
+import {
+  heldConceptRegistryItems,
+  withoutHeldConceptOperations,
+} from "./concept-registry-holds.js";
 import { RepositoryKnowledgeError, type RepositoryKnowledgeScanOptions } from "./types.js";
 
 /**
@@ -134,8 +137,8 @@ export async function createDocumentSizeSplitPlan(input: {
           scan: virtualScan,
           mode: "refresh",
         });
-  // The compile reads "blocked" for any conflict, so readiness is judged after held ones leave.
-  const structuralOperations = withoutHeldConceptConflicts(structural.operations, held);
+  // The compile reads "blocked" for any conflict, so readiness is judged without held files.
+  const structuralOperations = withoutHeldConceptOperations(structural.operations, held);
   if (
     structural.blockers.length > 0 ||
     structuralOperations.some((item) => item.action === "conflict")

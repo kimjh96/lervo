@@ -122,8 +122,8 @@ describe("holding one registry entry (ADR-0713)", () => {
           path: `${directory}/bb/concept_aaaaaaaaaaaaaaaaaaaaaaab.yaml`,
           reason: "stored in the wrong shard",
         },
-        { path: `${directory}/concept_cc.yaml`, reason: "symbolic link" },
-        { path: `${directory}/notes.txt`, reason: "unsupported entry" },
+        { path: `${directory}/concept_cc.yaml`, reason: "a symbolic link" },
+        { path: `${directory}/notes.txt`, reason: "an unsupported entry" },
       ],
     });
     // A reader that needs every entry still refuses the registry as a whole.

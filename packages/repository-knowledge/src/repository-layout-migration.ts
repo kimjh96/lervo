@@ -11,7 +11,7 @@ import {
 import {
   conceptRegistryDigest,
   heldConceptRegistryItems,
-  withoutHeldConceptConflicts,
+  withoutHeldConceptOperations,
   type HeldConceptRegistryItem,
 } from "./concept-registry-holds.js";
 import type { ConceptSidecarCache } from "./concept-sidecar-cache.js";
@@ -267,9 +267,9 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     userUpdates,
     publicationIgnoreOperationCount: publicationIgnore.operations.length,
   });
-  // A held concept file that is a link or no regular file conflicts with its recompiled output;
-  // that output waits with the held file instead of blocking every other operation.
-  const structuralOperations = withoutHeldConceptConflicts(
+  // A held concept file is neither read nor written here; its output waits with it instead of
+  // conflicting with every other operation or being rebuilt from bytes not read safely.
+  const structuralOperations = withoutHeldConceptOperations(
     structural?.operations ?? [],
     heldConcepts,
   );

@@ -1656,6 +1656,8 @@ describe("a registry file Lervo cannot read safely holds only its own item", () 
     ]);
     expect(plan.coverage.complete).toBe(false);
     expect(plan.status).toBe("review_required");
+    // The plan neither reads nor rewrites the file it names held.
+    expect(plan.operations.some((operation) => operation.path === file)).toBe(false);
     // The held file binds its reason into the digest in place of its bytes.
     expect(plan.registryDigest).not.toBe(before.registryDigest);
   });
@@ -1668,7 +1670,7 @@ describe("a registry file Lervo cannot read safely holds only its own item", () 
     await symlink(resolve(root, "outside.yaml"), resolve(root, file));
     const plan = await createRepositoryLayoutMigrationPlan({ repositoryRoot: root });
     expect(plan.heldRegistryItems).toEqual([
-      { registry: "concepts", path: file, reason: "symbolic link", holds: "concept" },
+      { registry: "concepts", path: file, reason: "a symbolic link", holds: "concept" },
     ]);
     // Its recompiled output waits with it instead of blocking the plan as a conflict.
     expect(plan.status).toBe("review_required");
@@ -1695,7 +1697,7 @@ describe("a registry file Lervo cannot read safely holds only its own item", () 
       {
         registry: "candidates",
         path: `${directory}/kcomp_aaaaaaaaaaaaaaaaaaaaaaaa.json`,
-        reason: "symbolic link",
+        reason: "a symbolic link",
         holds: "machine_move",
       },
     ]);

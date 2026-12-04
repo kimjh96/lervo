@@ -358,6 +358,8 @@ describe("a structure operation beside a held concept", () => {
     expect(plan.operations).toContainEqual(
       expect.objectContaining({ action: "move", path: "old-note.md" }),
     );
+    // The other document's held concept is neither read nor rewritten by this move.
+    expect(plan.operations.some((operation) => operation.path === heldConcept)).toBe(false);
     await expect(
       createKnowledgeDocumentMovePlan({
         repositoryRoot: root,
@@ -391,7 +393,7 @@ describe("a structure operation beside a held concept", () => {
         toPath: "notes/other-note.md",
       }),
     ).rejects.toMatchObject({
-      message: `The move of other-note.md is held: its concept ${heldConcept.split("/").at(-1)} is symbolic link.`,
+      message: `The move of other-note.md is held: its concept ${heldConcept.split("/").at(-1)} is a symbolic link.`,
     });
   });
 });

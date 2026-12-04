@@ -165,21 +165,21 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-merge.ts",
-      "contentHash": "sha256:96ec71ce19de72140e5d09f6812631d287a59ea4d966ddacccd7dadf33b8a280",
+      "contentHash": "sha256:69c416ec83c589b2af750d61315642d5f43711e6f3749f95912763b13c78cf9b",
       "responsibility": "Exact-approved document merge operation",
       "rationale": "One exact-approved merge binds source and destination validation, byte composition, lineage, normalization records, source concept deprecation and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own two documents for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:5efcf0276aa38eb25fe7ff1d6fb32941126cff0705390cb71a4dc87276efa999",
+      "contentHash": "sha256:a10a7de3c25c0ee1ac831ae886fe17fa7863dd7fea9b00bea6556688aaf38e60",
       "responsibility": "Exact-approved document move operation",
       "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:21a0fe6ffcc8b8da221c21d2b0815198bff8abeeca6c2be74b48d3806f6e5bea",
+      "contentHash": "sha256:953b25feaf0618da28cf3ed37c044f6baa0bb9c2314d69fc471f6b54c14dfbb8",
       "responsibility": "Exact-approved document split operation",
       "rationale": "One exact-approved split binds source and destination validation, byte-preserving partition, lineage, structural refresh and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:b3a37af3aef7c46897c90a60dc0020b31d4f7bb2511bdd46cf9bd4cfa1b7b558",
+      "contentHash": "sha256:24750d21296c7507269732ada8d387a7f1035cef406d5893a7956bab8f67f751",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Profile resolution, registry binding, structural refresh, plan creation, and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own target for that check. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"

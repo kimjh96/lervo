@@ -28,7 +28,7 @@ export function shardedKnowledgeArtifactPath(
 
 /** Why one registry entry was held out of an inventory instead of listed. */
 export type KnowledgeArtifactHoldReason =
-  "symbolic link" | "not a regular file" | "unsupported entry" | "stored in the wrong shard";
+  "a symbolic link" | "not a regular file" | "an unsupported entry" | "stored in the wrong shard";
 
 /** One registry entry an inventory could not list safely, by its repository-relative path. */
 export interface HeldKnowledgeArtifact {
@@ -71,7 +71,7 @@ export async function inventoryKnowledgeArtifactPaths(input: {
     if (isIgnorableFilesystemMetadata(entry)) continue;
     const path = `${input.directory}/${entry.name}`;
     if (entry.isSymbolicLink()) {
-      held.push({ path, reason: "symbolic link" });
+      held.push({ path, reason: "a symbolic link" });
       continue;
     }
     if (entry.isFile() && entry.name.endsWith(suffix)) {
@@ -81,7 +81,8 @@ export async function inventoryKnowledgeArtifactPaths(input: {
     if (!entry.isDirectory() || !SHARD.test(entry.name)) {
       held.push({
         path,
-        reason: entry.isFile() || entry.isDirectory() ? "unsupported entry" : "not a regular file",
+        reason:
+          entry.isFile() || entry.isDirectory() ? "an unsupported entry" : "not a regular file",
       });
       continue;
     }
@@ -89,10 +90,10 @@ export async function inventoryKnowledgeArtifactPaths(input: {
     for (const child of children.sort((left, right) => left.name.localeCompare(right.name))) {
       if (isIgnorableFilesystemMetadata(child)) continue;
       const childPath = `${path}/${child.name}`;
-      if (child.isSymbolicLink()) held.push({ path: childPath, reason: "symbolic link" });
+      if (child.isSymbolicLink()) held.push({ path: childPath, reason: "a symbolic link" });
       else if (!child.isFile()) held.push({ path: childPath, reason: "not a regular file" });
       else if (!child.name.endsWith(suffix))
-        held.push({ path: childPath, reason: "unsupported entry" });
+        held.push({ path: childPath, reason: "an unsupported entry" });
       else if (ARTIFACT_ID.exec(basename(child.name, suffix))?.[1]?.slice(0, 2) !== entry.name)
         held.push({ path: childPath, reason: "stored in the wrong shard" });
       else files.push(childPath);
@@ -108,9 +109,9 @@ export async function inventoryKnowledgeArtifactPaths(input: {
 }
 
 const HELD_MESSAGES: Record<KnowledgeArtifactHoldReason, string> = {
-  "symbolic link": "A knowledge artifact directory contains a symbolic link.",
+  "a symbolic link": "A knowledge artifact directory contains a symbolic link.",
   "not a regular file": "A knowledge artifact registry contains an unsupported entry.",
-  "unsupported entry": "A knowledge artifact registry contains an unsupported entry.",
+  "an unsupported entry": "A knowledge artifact registry contains an unsupported entry.",
   "stored in the wrong shard": "A knowledge artifact is stored in the wrong shard.",
 };
 

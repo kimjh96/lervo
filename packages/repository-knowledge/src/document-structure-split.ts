@@ -18,7 +18,7 @@ import {
   assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
-  withoutHeldConceptConflicts,
+  withoutHeldConceptOperations,
 } from "./concept-registry-holds.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { splitMarkdownHeadingSubtree } from "./markdown-split.js";
@@ -267,8 +267,8 @@ export async function createKnowledgeDocumentSplitPlan(input: {
     scan: virtualScan,
     mode: "refresh",
   });
-  // The compile reads "blocked" for any conflict, so readiness is judged after held ones leave.
-  const structuralOperations = withoutHeldConceptConflicts(structural.operations, held);
+  // The compile reads "blocked" for any conflict, so readiness is judged without held files.
+  const structuralOperations = withoutHeldConceptOperations(structural.operations, held);
   if (
     structural.blockers.length > 0 ||
     structuralOperations.some((item) => item.action === "conflict")

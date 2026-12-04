@@ -8,7 +8,7 @@ import {
   assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
-  withoutHeldConceptConflicts,
+  withoutHeldConceptOperations,
   type HeldConceptRegistryItem,
 } from "./concept-registry-holds.js";
 import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
@@ -249,13 +249,13 @@ async function heldBridgeConcepts(
 
 /**
  * The structural recompile's operations, refused on any blocker or conflict. The compile reads
- * "blocked" for any conflict, so readiness is judged after held concepts' conflicts leave.
+ * "blocked" for any conflict, so readiness is judged without held concept files.
  */
 function safeBridgeStructuralOperations(
   structural: KnowledgeMigrationPlan,
   held: readonly HeldConceptRegistryItem[],
 ): KnowledgeMigrationPlan["operations"] {
-  const operations = withoutHeldConceptConflicts(structural.operations, held);
+  const operations = withoutHeldConceptOperations(structural.operations, held);
   if (structural.blockers.length > 0 || operations.some((item) => item.action === "conflict"))
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",

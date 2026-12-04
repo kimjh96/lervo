@@ -1,10 +1,9 @@
-import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { stringify } from "yaml";
 
-import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
+import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES, REGISTRY_READ_FLAGS } from "./concept-registry-read.js";
 import { inventoryKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import type { DurableKnowledgeMoveOperation } from "./durable-apply.js";
 import { sha256 } from "./integrity.js";
@@ -27,7 +26,7 @@ async function safeRegistryBytes(
 ): Promise<{ bytes: Buffer } | { heldReason: string }> {
   let handle;
   try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    handle = await open(path, REGISTRY_READ_FLAGS);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     return { heldReason: code === "ELOOP" ? "a symbolic link" : "not readable" };

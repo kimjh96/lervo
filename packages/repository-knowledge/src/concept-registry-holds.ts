@@ -97,18 +97,17 @@ export async function conceptRegistryDigests(
 }
 
 /**
- * A structural recompile's operations without the conflicts on held concept files: a linked or
- * special concept file conflicts with its own output, which waits with it instead of refusing the
- * operation.
+ * A structural recompile's operations without any operation on a held concept file. A held file
+ * is neither read nor written by the plan that names it held: a linked or special file would
+ * conflict with its output, and a regular one past its bound or invalid would be rewritten from
+ * bytes Lervo did not read safely. A later refresh that can read it rebuilds it.
  */
-export function withoutHeldConceptConflicts<T extends { action: string; path: string }>(
+export function withoutHeldConceptOperations<T extends { path: string }>(
   operations: ReadonlyArray<T>,
   held: ReadonlyArray<HeldConceptRegistryItem>,
 ): T[] {
   const files = new Set(held.map((item) => item.file));
-  return operations.filter(
-    (operation) => !(operation.action === "conflict" && files.has(operation.path)),
-  );
+  return operations.filter((operation) => !files.has(operation.path));
 }
 
 /** The concept ID the compiler gives the document with this source ID. */
