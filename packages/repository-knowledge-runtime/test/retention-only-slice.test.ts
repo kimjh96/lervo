@@ -57,7 +57,9 @@ it(
     // That pass found nothing eligible, so the next wake takes no turn and reads no body.
     // It comes back when that idle answer is rechecked, six hours on.
     expect(await slice(f)).toMatchObject({ kind: "not_due", dueAt: expect.any(Number) });
-    expect(scopes).toEqual(["artifact_retention"]);
+    // Only retention ran: its own parts nest under it (cycle-cost.md), and no other stage appears.
+    expect(scopes).toContain("artifact_retention");
+    expect(scopes.filter((scope) => scope.split("/")[0] !== "artifact_retention")).toEqual([]);
     expect(await exists(resolve(f.directory, "provider-calls.jsonl"))).toBe(false);
     expect(f.storage.events.list({ limit: 1_000 })).toHaveLength(events);
     // The slice released the host admission: a full cycle is admitted at once.
