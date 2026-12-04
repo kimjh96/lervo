@@ -18,6 +18,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { documentRouteDeferralAdvisories } from "./document-route-deferral-attention.js";
+import { heldRegistryItemAdvisories } from "./registry-hold-lines.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
@@ -117,9 +118,15 @@ async function inspectStructuralLifecycle(input: {
   if (layout !== null && layout.status !== "current") {
     issues.push({ code: `repository_layout_${layout.status}`, command: "lervo migrate knowledge" });
   }
-  // ADR-0476: a document waiting for a semantic route is attention, never a lifecycle gate.
+  // ADR-0476: a document waiting for a semantic route is attention, never a lifecycle gate; so
+  // is a registry file the plan held instead of reading (owner rule rule_71ba2fb3).
   const advisories =
-    layout === null ? [] : documentRouteDeferralAdvisories(layout.deferredDocuments);
+    layout === null
+      ? []
+      : [
+          ...documentRouteDeferralAdvisories(layout.deferredDocuments),
+          ...heldRegistryItemAdvisories(layout.heldRegistryItems ?? []),
+        ];
 
   let structuralCurrent = false;
   if (layout?.status === "current") {

@@ -27,6 +27,8 @@ export function documentRouteDeferralInstruction(
     return `The semantic classifier's answer for ${document.path} broke its review contract, so Lervo recorded no route and retries on a later cycle. To place it now, add ${metadata} front matter naming a configured route, or exclude the path in .lervo/knowledge/policy.yaml if it is not repository documentation.`;
   if (resolution === "destination_conflict")
     return `Resolve the occupied or ambiguous destination for ${document.path}, then rebuild the migration plan. The source remains in place.`;
+  if (resolution === "registry_unreadable")
+    return `Lervo could not read the concept file of ${document.path} safely, so its move waits on that one file and the source remains in place; every other move goes on. The held concept file is named with its reason in the same report.`;
   if (resolution === "destination_capacity")
     return `The destination directory for ${document.path} would exceed its document capacity, so Lervo holds the move and the source remains in place; nothing waits for the owner. A capacity override for that directory in .lervo/knowledge/document-layout.yaml, or ${metadata} front matter naming another route, releases it.`;
   return resolution === "route_metadata"

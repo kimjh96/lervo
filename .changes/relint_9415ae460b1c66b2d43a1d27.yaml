@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9415ae460b1c66b2d43a1d27"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "One knowledge registry file Lervo cannot read safely, such as a concept over its bound or a link, now holds only its own document's move or record and is named in reports, and CAS retention no longer stops at installs and builds that verification leaves in the store view"

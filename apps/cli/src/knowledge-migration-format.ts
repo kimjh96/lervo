@@ -5,6 +5,7 @@ import type {
 
 import { documentRouteDeferralLines } from "./document-route-deferral-attention.js";
 import { layoutCapacityLines } from "./layout-capacity-lines.js";
+import { heldRegistryItemLines } from "./registry-hold-lines.js";
 
 export function printableKnowledgeMigrationPlan(plan: KnowledgeMigrationPlan): unknown {
   return {
@@ -35,6 +36,7 @@ export function formatRepositoryLayoutMigrationPlan(plan: RepositoryLayoutMigrat
     );
   }
   lines.push(...layoutCapacityLines(plan.layoutCapacity ?? [], ""));
+  lines.push(...heldRegistryItemLines(plan.heldRegistryItems ?? [], ""));
   if (plan.retainedDocumentCount > 0)
     lines.push(
       `Retained in place: ${plan.retainedDocumentCount}`,
