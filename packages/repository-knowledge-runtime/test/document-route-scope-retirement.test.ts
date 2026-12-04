@@ -76,8 +76,6 @@ it("asks no scope change for classified outside-root moves and retires a recorde
   const continuity = new ConvergenceContinuity({
     storage: f.storage,
     policyPath: resolve(f.directory, "continuity-policy.json"),
-    hubCandidates: async () => [],
-    publication: async () => null,
     hostLabel: "mac",
   });
   const first = await continuity.reconcile();

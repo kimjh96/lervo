@@ -8,6 +8,7 @@ Amended by: [ADR-0491](0491-never-pin-tool-generated-files-as-assets-and-memoize
 Amended by: [ADR-0532](../maintenance/0532-continue-background-review-past-capacity-and-optional-context-failures.md) (optional context failures and private document diagnostics)
 Amended by: [ADR-0597](../maintenance/0597-keep-idle-and-non-owner-residents-off-the-repository.md) (only the convergence owner observes the repository)
 Amended by: [ADR-0604](0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md)
+Amended by: [ADR-0715](../repository/source-intake/0715-keep-the-repository-observation-across-resident-cycles.md) (the repository observation outlives its cycle, for at most 30 minutes)
 
 ## Context
 

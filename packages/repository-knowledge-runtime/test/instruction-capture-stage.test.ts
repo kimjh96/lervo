@@ -4,15 +4,8 @@ import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import {
-  listDurableInstructionCandidates,
-  removeDurableInstructionCandidate,
-} from "@lervo/repository-knowledge";
-import {
-  mergeKnowledgeInstructionCandidateRecord,
-  type KnowledgeInstructionCandidateRecord,
-} from "@lervo/sync-contract";
 import { registerAgent } from "@lervo/agent-workforce";
+import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
@@ -43,11 +36,6 @@ import {
 import { nonOwnerCapturePending } from "../src/non-owner-cycle.js";
 import { writeConvergenceOwnerFence } from "../src/convergence-owner-fence.js";
 import { CONVERGENCE_OWNER_HOST_PATH } from "../src/convergence-owner-host.js";
-import {
-  exchangeInstructionCandidates,
-  type InstructionCandidateExchangeTransport,
-} from "../src/instruction-candidate-exchange.js";
-import { recordInstructionCandidateResolution } from "../src/instruction-candidate-exchange-state.js";
 import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
 import { classifyResidentCycle } from "../src/resident-cycle.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
@@ -1379,25 +1367,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
   });
 });
 
-/** An in-memory Hub that applies the real merge rule, standing in for the SQLite route. */
-function fakeHub() {
-  const records = new Map<string, KnowledgeInstructionCandidateRecord>();
-  const transport: InstructionCandidateExchangeTransport = async () => ({
-    async publish(record) {
-      const { next, status } = mergeKnowledgeInstructionCandidateRecord({
-        current: records.get(record.proposedContentHash) ?? null,
-        incoming: record,
-      });
-      records.set(record.proposedContentHash, next);
-      return status;
-    },
-    async list() {
-      return [...records.values()];
-    },
-  });
-  return { records, transport };
-}
-
+/** ADR-0694: a hand-written host configuration that still names the retired Hub. */
 async function configureHubHost(
   root: string,
   input: { hostId: string; label: string; role: ConvergenceOwnerVerdict["role"] },
@@ -1523,7 +1493,7 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
   }, 60_000);
 });
 
-describe("owner-turn capture across hosts (ADR-0467)", () => {
+describe("owner-turn capture on a host that does not own convergence (ADR-0467, ADR-0694)", () => {
   const rule = {
     schemaVersion: 1,
     captureClass: "durable_instruction",
@@ -1536,21 +1506,14 @@ describe("owner-turn capture across hosts (ADR-0467)", () => {
   };
 
   it(
-    "assesses a Mac turn on the Mac although WSL owns convergence, and one rule is one Hub record",
+    "assesses the turn where it was said and keeps its candidate host-local",
     { timeout: 120_000 },
     async () => {
-      const hub = fakeHub();
       const mac = await captureFixture();
-      const wsl = await captureFixture();
       await configureHubHost(mac.root, {
         hostId: `hst_${"a".repeat(32)}`,
         label: "mac",
         role: "waiting_owner",
-      });
-      await configureHubHost(wsl.root, {
-        hostId: `hst_${"b".repeat(32)}`,
-        label: "wsl",
-        role: "owner",
       });
       await mac.plan([{ ownerTurn: ENGLISH_RULE, response: rule }]);
       await mac.enqueue({ ownerTurn: ENGLISH_RULE, precedingAgentTurn: PRECEDING_AGENT_TURN });
@@ -1563,7 +1526,6 @@ describe("owner-turn capture across hosts (ADR-0467)", () => {
         admissionDirectory: mac.admissionDirectory,
         liveWorkPending: async () => false,
         owner: async () => ownerVerdict("waiting_owner"),
-        instructionCandidateTransport: hub.transport,
       });
       expect(macCycle).toMatchObject({
         status: "waiting_owner",
@@ -1573,104 +1535,18 @@ describe("owner-turn capture across hosts (ADR-0467)", () => {
             assessedCount: 1,
             instructionCandidateCount: 1,
           },
-          candidateExchange: { status: "exchanged", published: 1 },
         },
       });
+      expect(macCycle).not.toHaveProperty("ownerTurns.candidateExchange");
       expect(
         (await mac.calls()).filter((call) => call.task === "instruction_capture_assessment"),
       ).toHaveLength(1);
-      expect(hub.records.size).toBe(1);
-      const [record] = [...hub.records.values()];
-      expect(record).toMatchObject({ resolution: "open" });
-      // Neither the Hub record nor any event carries the owner or agent turn.
-      for (const serialized of [
-        JSON.stringify(record),
-        JSON.stringify(mac.events.list({ limit: 1_000 })),
-      ]) {
-        expect(serialized).not.toContain(ENGLISH_RULE);
-        expect(serialized).not.toContain(PRECEDING_AGENT_TURN);
-      }
-      expect(mac.eventsOf("knowledge.instruction_candidate.exchanged")[0]?.payload).toMatchObject({
-        direction: "published",
-        resolution: "open",
-        proposedContentHash: record!.proposedContentHash,
-      });
-
-      // The same rule assessed on WSL too: one Hub record, one candidate per host.
-      await wsl.plan([{ ownerTurn: ENGLISH_RULE, response: rule }]);
-      await wsl.enqueue({ ownerTurn: ENGLISH_RULE });
-      await wsl.cycle();
-      const imported = await exchangeInstructionCandidates({
-        storage: wsl.storage,
-        transport: hub.transport,
-        now: () => new Date(),
-      });
-      expect(imported).toMatchObject({ status: "exchanged", published: 0, imported: 0 });
-      expect(hub.records.size).toBe(1);
-      const wslCandidates = await listDurableInstructionCandidates(wsl.root);
-      expect(wslCandidates.map((candidate) => candidate.proposedContentHash)).toEqual([
-        record!.proposedContentHash,
-      ]);
+      expect(await listDurableInstructionCandidates(mac.root)).toHaveLength(1);
+      expect(mac.eventsOf("knowledge.instruction_candidate.exchanged")).toEqual([]);
+      // No event carries the owner or agent turn.
+      const serialized = JSON.stringify(mac.events.list({ limit: 1_000 }));
+      expect(serialized).not.toContain(ENGLISH_RULE);
+      expect(serialized).not.toContain(PRECEDING_AGENT_TURN);
     },
   );
-
-  it(
-    "imports a candidate on the owner and removes it everywhere once the owner applies it",
-    { timeout: 120_000 },
-    async () => {
-      const hub = fakeHub();
-      const mac = await captureFixture();
-      const wsl = await captureFixture();
-      await configureHubHost(mac.root, {
-        hostId: `hst_${"a".repeat(32)}`,
-        label: "mac",
-        role: "waiting_owner",
-      });
-      await configureHubHost(wsl.root, {
-        hostId: `hst_${"b".repeat(32)}`,
-        label: "wsl",
-        role: "owner",
-      });
-      await mac.plan([{ ownerTurn: KOREAN_RULE, response: rule }]);
-      await mac.enqueue({ ownerTurn: KOREAN_RULE });
-      await mac.cycle();
-      const exchange = (storage: typeof mac.storage) =>
-        exchangeInstructionCandidates({ storage, transport: hub.transport, now: () => new Date() });
-      expect(await exchange(mac.storage)).toMatchObject({ published: 1 });
-      expect(await exchange(wsl.storage)).toMatchObject({ imported: 1 });
-      const [owned] = await listDurableInstructionCandidates(wsl.root);
-      expect(owned).toMatchObject({ captureSource: "terminal_prompt" });
-      expect(wsl.eventsOf("knowledge.instruction_candidate.exchanged")[0]?.payload).toMatchObject({
-        direction: "imported",
-      });
-
-      // The owner's review path records the resolution, then removes its candidate.
-      const { candidateHash: _hash, artifactPath: _path, ...candidate } = owned!;
-      await recordInstructionCandidateResolution({
-        repositoryRoot: wsl.root,
-        candidate,
-        resolution: "applied",
-        resolvedAt: new Date(),
-      });
-      await removeDurableInstructionCandidate({
-        repositoryRoot: wsl.root,
-        candidateId: owned!.candidateId,
-        expectedCandidateHash: owned!.candidateHash,
-      });
-      await exchange(wsl.storage);
-      expect([...hub.records.values()][0]).toMatchObject({ resolution: "applied" });
-      expect(await exchange(mac.storage)).toMatchObject({ resolved: 1 });
-      expect(await listDurableInstructionCandidates(mac.root)).toEqual([]);
-      // A later open publish never reopens the applied rule.
-      expect(await exchange(wsl.storage)).toMatchObject({ imported: 0 });
-      expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
-    },
-  );
-
-  it("keeps candidates host-local without a Hub", async () => {
-    const f = await captureFixture();
-    expect(
-      await exchangeInstructionCandidates({ storage: f.storage, now: () => new Date() }),
-    ).toEqual({ status: "standalone" });
-  });
 });

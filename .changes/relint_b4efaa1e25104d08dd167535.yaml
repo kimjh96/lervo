@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b4efaa1e25104d08dd167535"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let the agent that asked the owner withdraw its question, or close the work with a commit, from any of its conversations."

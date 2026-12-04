@@ -55,7 +55,6 @@ export async function applyRegisteredNodeUpgrade(
       applyNodeFleetOnboarding({
         plan,
         configPath,
-        allowHubUnavailableReadiness: true,
         ...(describeLauncher === undefined ? {} : { describeLauncher }),
         ...(inspection.transitionLegacy === true ? { transitionLegacy: true } : {}),
         ...(inspection.pathDirectories === undefined

@@ -228,7 +228,7 @@ describe("repository selection command", () => {
     });
   });
 
-  it("commits a registered upgrade after stable offline observations only for Hub unavailability", async () => {
+  it("commits a registered upgrade of a Node that ignores its old Hub settings (ADR-0694)", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-cli-repository-node-offline-upgrade-"));
     const repository = resolve(root, "repository");
     const home = resolve(root, "home");
@@ -287,12 +287,12 @@ describe("repository selection command", () => {
       plan.desired.healthPath,
       `${JSON.stringify({
         schemaVersion: 1,
-        status: "degraded",
+        status: "ready",
         processId: 4321,
         startedAt,
         updatedAt: new Date(Date.now() + 2_000).toISOString(),
-        sync: { status: "unavailable", failureCode: "hub_unavailable" },
-        workstreamReplication: { status: "unavailable", failureCode: "hub_unavailable" },
+        sync: { status: "ready" },
+        workstreamReplication: { status: "disabled" },
         workspaceCoordination: { status: "disabled" },
         remoteControl: { status: "disabled" },
       })}\n`,
@@ -302,7 +302,6 @@ describe("repository selection command", () => {
       plan,
       configPath: config,
       homeDirectory: home,
-      allowHubUnavailableReadiness: true,
       ports: {
         executablePath: executable,
         serviceOptions: {
@@ -323,10 +322,10 @@ describe("repository selection command", () => {
     });
     expect(receipt.readiness).toEqual(
       expect.objectContaining({
-        status: "offline_ready",
+        status: "ready",
         observations: 3,
-        sync: "unavailable:hub_unavailable",
-        workstreamReplication: "unavailable:hub_unavailable",
+        sync: "ready",
+        workstreamReplication: "disabled",
         remoteControl: "disabled",
       }),
     );

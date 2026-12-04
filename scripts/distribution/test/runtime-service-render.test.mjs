@@ -36,7 +36,7 @@ describe("runtime service definition renderer", () => {
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       value.executable,
       "--config",
@@ -49,14 +49,14 @@ describe("runtime service definition renderer", () => {
 
   it("creates a non-overwriting systemd unit with reload and graceful shutdown contracts", async () => {
     const value = await fixture();
-    const output = resolve(value.root, "lervo-hub.service");
+    const output = resolve(value.root, "lervo-knowledge-host.service");
     await expect(
       renderRuntimeService([
         "--",
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--config",
@@ -64,7 +64,7 @@ describe("runtime service definition renderer", () => {
         "--output",
         output,
       ]),
-    ).resolves.toMatchObject({ manager: "systemd", runtime: "hub", output });
+    ).resolves.toMatchObject({ manager: "systemd", runtime: "knowledge-host", output });
     const content = await readFile(output, "utf8");
     expect(content).toContain("ExecReload=/bin/kill -HUP $MAINPID");
     expect(content).toContain("KillSignal=SIGTERM");
@@ -76,7 +76,7 @@ describe("runtime service definition renderer", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--config",
@@ -158,7 +158,7 @@ describe("runtime service definition renderer", () => {
     if (process.platform === "win32") return;
     const value = await fixture();
     const target = resolve(value.root, "existing-definition");
-    const output = resolve(value.root, "lervo-hub.service");
+    const output = resolve(value.root, "lervo-knowledge-host.service");
     const original = "existing service definition\n";
     await writeFile(target, original, { mode: 0o600 });
     await symlink(target, output);
@@ -168,7 +168,7 @@ describe("runtime service definition renderer", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--config",
@@ -182,7 +182,7 @@ describe("runtime service definition renderer", () => {
 
   it("rejects an existing regular output file without changing its bytes", async () => {
     const value = await fixture();
-    const output = resolve(value.root, "lervo-hub.service");
+    const output = resolve(value.root, "lervo-knowledge-host.service");
     const original = "[Unit]\nDescription=Unrelated existing definition\n";
     await writeFile(output, original, { mode: 0o600 });
 
@@ -191,7 +191,7 @@ describe("runtime service definition renderer", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--config",
@@ -213,7 +213,7 @@ describe("runtime service definition renderer", () => {
         "--manager",
         "systemd",
         "--runtime",
-        "hub",
+        "knowledge-host",
         "--executable",
         value.executable,
         "--config",
@@ -313,7 +313,6 @@ describe("host release follower service definition", () => {
     expect(processType(follower)).toBe("Standard");
     expect(follower).not.toContain("<string>Background</string>");
     const others = [
-      { runtime: "hub", instance: null },
       { runtime: "node", instance: nodeInstance },
       { runtime: "knowledge-host", instance: null },
       { runtime: "repository-replica", instance: null },

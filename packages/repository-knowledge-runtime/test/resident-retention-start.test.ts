@@ -64,7 +64,6 @@ it(
       events: f.storage.events,
       wakeOffsetMilliseconds: residentWakeOffset(f.storage.manifest.projectId),
       owner: null,
-      hubToken: null,
     });
     const previous = {
       schemaVersion: 1 as const,

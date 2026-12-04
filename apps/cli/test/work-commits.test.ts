@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { bringsNewWork, commitNamed, committedSince, landedBy } from "../src/work-commits.js";
+import { bringsNewWork, commitNamed, committedSince } from "../src/work-commits.js";
 
 const execute = promisify(execFile);
 let base = "";
@@ -53,17 +53,6 @@ describe("a commit named to lervo work (ADR-0700)", () => {
     expect(await commitNamed(root, "not-a-commit")).toBeNull();
     expect(await commitNamed(root, "--all")).toBeNull();
     expect(await commitNamed(root, `${first}:file.txt`)).toBeNull();
-  });
-});
-
-describe("what a result's merge commit landed (pli_a5c467f2)", () => {
-  it("is the commits it merged in, and nothing for any other commit", async () => {
-    const approved = await commitIn(own, "reviewed", "own.txt");
-    const before = await commitIn(root, "on main");
-    await gitIn(root, "merge", "-q", "--no-ff", "-m", "land", "own");
-    const merge = await gitIn(root, "rev-parse", "HEAD");
-    const landed = await landedBy(root, [merge, before, approved, null, "f".repeat(40), "--all"]);
-    expect([...landed]).toEqual([[merge, [approved]]]);
   });
 });
 

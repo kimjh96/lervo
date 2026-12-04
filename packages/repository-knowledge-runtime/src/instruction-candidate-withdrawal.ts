@@ -15,14 +15,13 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { instructionCandidateApplyDigest } from "./instruction-candidate-apply-digest.js";
-import { instructionCandidateApplyAuthority } from "./instruction-candidate-apply-authority.js";
 
 /** Why a withdrawal or restore changed nothing; each message says what to do instead. */
 export class InstructionWithdrawalRefusedError extends Error {
   readonly code = "instruction_withdrawal_refused";
 
   constructor(
-    readonly reason: "hub_coordinated" | "already_applied" | "already_in_force",
+    readonly reason: "already_applied" | "already_in_force",
     message: string,
   ) {
     super(message);
@@ -54,20 +53,13 @@ async function applyRecorded(
 }
 
 /**
- * Refuses a withdrawal that would not stop the rule. On a Hub-coordinated project every host keeps
- * its own copy of a candidate until the exchange resolves it, so withdrawing here would not reach
- * the host that applies it (cross-host withdrawal: `pli_5aa35704a6ccf2d8e30fa359`).
+ * Refuses a withdrawal that would not stop the rule. ADR-0694: one host keeps the only copy of a
+ * candidate, so withdrawing it here always reaches the host that applies it.
  */
 async function refuseUnlessWithdrawable(
   repositoryRoot: string,
   candidate: DurableInstructionCandidateInspection | null,
 ): Promise<void> {
-  const authority = await instructionCandidateApplyAuthority(repositoryRoot);
-  if (authority.status !== "single_host")
-    throw new InstructionWithdrawalRefusedError(
-      "hub_coordinated",
-      `This project applies owner rules through the Hub exchange${authority.status === "owner_elsewhere" && authority.holderLabel !== null ? ` on ${authority.holderLabel}` : ""}, and every host keeps its own copy of a candidate, so a withdrawal here would not reach the others. Nothing was changed. Withdrawal works on single-host projects for now.`,
-    );
   if (candidate === null) return;
   if (await applyRecorded(repositoryRoot, candidate))
     throw new InstructionWithdrawalRefusedError(
