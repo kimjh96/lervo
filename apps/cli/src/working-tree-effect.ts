@@ -92,7 +92,15 @@ export async function applyWorkingTreeEffect<T>(input: {
   try {
     receipt = await input.apply();
   } catch (error) {
-    await restoreEffectBackup({ repositoryRoot, backupId: backup.backupId });
+    // A restore that fails too keeps both causes, so the effect's own error is never hidden.
+    await restoreEffectBackup({ repositoryRoot, backupId: backup.backupId }).catch(
+      (restoreError: unknown) => {
+        throw new AggregateError(
+          [error, restoreError],
+          `The effect failed and its backup ${backup.backupId} could not be restored.`,
+        );
+      },
+    );
     throw error;
   }
   await sealEffectBackup(repositoryRoot, backup);

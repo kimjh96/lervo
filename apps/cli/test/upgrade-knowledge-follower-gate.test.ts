@@ -162,6 +162,9 @@ describe("upgrade knowledge stages leave their change in the working tree (ADR-0
 
   it("holds them in a pass an earlier release's follower runs, known by its launchd label", async () => {
     const root = await repository();
+    const status = async () =>
+      (await execute("git", ["-C", root, "status", "--porcelain", "--untracked-files=all"])).stdout;
+    const before = await status();
     const saved = process.env.XPC_SERVICE_NAME;
     process.env.XPC_SERVICE_NAME = "com.lervo.host.follow";
     try {
@@ -175,6 +178,8 @@ describe("upgrade knowledge stages leave their change in the working tree (ADR-0
       else process.env.XPC_SERVICE_NAME = saved;
     }
     await expect(access(resolve(root, "docs/knowledge/index.md"))).rejects.toThrow();
+    // Nothing is left in the working tree for a later fast-forward pull to trip on.
+    expect(await status()).toBe(before);
   }, 30_000);
 
   it("no longer holds a plan an earlier release kept because no commit was possible", async () => {
