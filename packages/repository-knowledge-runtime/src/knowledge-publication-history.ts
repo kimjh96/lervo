@@ -17,12 +17,18 @@ import { knowledgeStateDirectory } from "./knowledge-publication-state.js";
 const RECORD_START = "<!-- lervo-publication-record";
 const RECORD_END = "-->";
 const COMMIT = /^[0-9a-f]{40,64}$/u;
-const LINE = /^Lervo-Publication-(Head|Commit|Closed): (\S+)$/u;
+const LINE = /^Lervo-Publication-(Head|Commit|Patch|Closed): (\S+)$/u;
 const CLOSED_REASON = /^[a-z][a-z_]{0,31}$/u;
 
 export interface KnowledgePublicationRecord {
   head: string;
   commits: string[];
+  /**
+   * ADR-0704: the zero-context patch ids of those commits, so a decline still names what the pull
+   * request carried when GitHub no longer serves its head and the commits are gone. Empty in
+   * records written before it.
+   */
+  patches: string[];
   /** Set by Lervo when it closes the pull request itself, so the closure is not a person's decision. */
   closed: string | null;
 }
@@ -31,11 +37,13 @@ export interface KnowledgePublicationRecord {
 export function renderKnowledgePublicationRecord(record: {
   head: string;
   commits: readonly string[];
+  patches?: readonly string[];
 }): string {
   return [
     RECORD_START,
     `Lervo-Publication-Head: ${record.head}`,
     ...record.commits.map((sha) => `Lervo-Publication-Commit: ${sha}`),
+    ...(record.patches ?? []).map((patch) => `Lervo-Publication-Patch: ${patch}`),
     RECORD_END,
   ].join("\n");
 }
@@ -49,16 +57,18 @@ export function parseKnowledgePublicationRecord(body: string): KnowledgePublicat
   let head: string | null = null;
   let closed: string | null = null;
   const commits: string[] = [];
+  const patches: string[] = [];
   for (const line of body.slice(start + RECORD_START.length, end).split(/\r?\n/u)) {
     const text = line.trim();
     if (text === "") continue;
     const [, field, value] = LINE.exec(text) ?? [];
     if (field === "Head" && head === null && COMMIT.test(value!)) head = value!;
     else if (field === "Commit" && COMMIT.test(value!)) commits.push(value!);
+    else if (field === "Patch" && COMMIT.test(value!)) patches.push(value!);
     else if (field === "Closed" && closed === null && CLOSED_REASON.test(value!)) closed = value!;
     else return null;
   }
-  return head === null || commits.length === 0 ? null : { head, commits, closed };
+  return head === null || commits.length === 0 ? null : { head, commits, patches, closed };
 }
 
 /** `body` with its record marked closed by Lervo; a body without a record stays as it is. */

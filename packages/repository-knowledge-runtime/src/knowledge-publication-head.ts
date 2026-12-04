@@ -14,7 +14,7 @@ import {
 } from "./knowledge-publication-git.js";
 import type { KnowledgeOutputFormatter } from "./knowledge-output-formatter.js";
 import type { KnowledgePublicationMergeMethod } from "./knowledge-publication-policy.js";
-import { samePublishedChange } from "./knowledge-publication-pull-patches.js";
+import { localPatches, samePublishedChange } from "./knowledge-publication-pull-patches.js";
 import type { KnowledgePublicationSettings } from "./knowledge-publication-settings.js";
 import {
   buildKnowledgePublicationTip,
@@ -69,8 +69,16 @@ export async function openKnowledgePublicationHead(input: {
     await pushKnowledgePublicationTip(root, settings, built.tip, remoteHead);
     return built.tip;
   });
+  // ADR-0704: the record keeps each commit's patch, so a decline outlives the commits themselves.
+  const patches = await step("knowledge_publication_inspect_failed", () =>
+    localPatches(
+      root,
+      inventory.knowledge.map((commit) => commit.sha),
+    ),
+  );
   const body = renderKnowledgePublicationBody({
     commits: inventory.knowledge,
+    patches: [...patches.values()].map((item) => item.patch),
     settings,
     host: input.host,
     rebuilt: built.replayed,
