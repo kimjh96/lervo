@@ -75,6 +75,7 @@ class Host {
     mentioned: () => undefined,
     newItemId: () => id(this.next++),
     landed: async () => new Map(),
+    joinFailure: () => null,
     sessionDigest: async (sessionId) =>
       `sha256:${Buffer.from(sessionId).toString("hex").padEnd(64, "0").slice(0, 64)}`,
     now: () => at,

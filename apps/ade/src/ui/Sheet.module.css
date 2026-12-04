@@ -46,8 +46,11 @@
   animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
+/* The window leaves by its glass, never by its own opacity, so it keeps its blur to its last
+   frame while its content fades (ADE motion, principle 13). */
 .backdrop[data-closing] .sheet {
-  animation: sheet-sink var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+  animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
+    forwards;
 }
 
 /* The window is glass: the floating tint over the blurred window, with the window edge's light
@@ -235,15 +238,6 @@
 
 @keyframes sheet-rise {
   from {
-    transform: scale(var(--motion-scale));
-  }
-}
-
-/* Closing, the window fades with everything else: its own blur drops as it fades, which no one
-   sees while it leaves. */
-@keyframes sheet-sink {
-  to {
-    opacity: 0;
     transform: scale(var(--motion-scale));
   }
 }
