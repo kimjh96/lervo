@@ -291,6 +291,27 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     expect(instructionCaptureAssessmentInstruction).toContain("closedPlanItems");
   });
 
+  it("keeps an earlier rule of an exchange when a later message states none (pli_65ce7ddf)", () => {
+    // A real-provider replay of a three-message exchange whose last message stated no rule
+    // captured the earlier rule in 1 of 3 runs before this sentence and in 3 of 3 after it.
+    const request = instructionCaptureRequest({
+      surface: "conversation",
+      ownerTurn: "Why is that still not done?",
+      precedingAgentTurn: null,
+      semanticCatalog: null,
+      earlierExchange: [
+        {
+          ownerTurn: "Make sure minor review notes are not just waved through.",
+          precedingAgentTurn: null,
+        },
+      ],
+    });
+    expect(request.untrustedEarlierExchange).toHaveLength(1);
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "A later message that states no rule, such as a question, a complaint, a status check, or impatience about the work, takes nothing back",
+    );
+  });
+
   it("passes turn text only as untrusted provider input and forbids lexical classification", () => {
     const request = instructionCaptureRequest({
       surface: "conversation",
