@@ -6,6 +6,8 @@ import { createEventReaderCapabilities } from "@lervo/event-contract";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { registerNodeFleetInstance } from "@lervo/repository-registry";
+
 import { collectEventReaderActivationEvidence } from "../src/event-reader-inventory.js";
 import {
   observeAbsentRepositoryNode,
@@ -15,13 +17,12 @@ import {
 const roots: string[] = [];
 const observedAt = "2026-09-01T09:00:00.000Z";
 const repositoryIdentityHash = `sha256:${"a".repeat(64)}`;
-const hubIdentityHash = `sha256:${"b".repeat(64)}`;
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function repository(): Promise<string> {
+async function repository(hubSyncEnabled = true): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-reader-inventory-"));
   roots.push(root);
   await applyInitPlan(
@@ -33,7 +34,10 @@ async function repository(): Promise<string> {
   );
   const manifestPath = resolve(root, ".lervo/project.yaml");
   const manifest = await readFile(manifestPath, "utf8");
-  await writeFile(manifestPath, manifest.replace("hubSyncEnabled: false", "hubSyncEnabled: true"));
+  await writeFile(
+    manifestPath,
+    manifest.replace("hubSyncEnabled: false", `hubSyncEnabled: ${hubSyncEnabled}`),
+  );
   return root;
 }
 
@@ -60,13 +64,6 @@ function source(root: string): DistributedReaderInventorySource {
     nodeConfig: {
       schemaVersion: 1,
       repositoryRoot: root,
-      hub: {
-        baseUrl: "https://hub.example.test/",
-        bearerTokenFile: resolve(root, "hub.token"),
-        destinationId: "hub:inventory",
-        hubIdentityHash,
-      },
-      sync: { workerId: "node:inventory" },
     },
     inventoryHash: `sha256:${"c".repeat(64)}`,
   };
@@ -98,60 +95,113 @@ function ports(root: string, healthValue: unknown = health()) {
     observeAbsence: async () => null,
     resolveSource: async () => source(root),
     readHealth: async () => healthValue,
-    createHubTransport: () => ({
-      readEventReaderCapabilities: async () => ({
-        authentication: {
-          status: "verified",
-          destinationId: "hub:inventory",
-          peerIdentityHash: hubIdentityHash,
-        },
-        body: createEventReaderCapabilities(),
-      }),
-    }),
     now: () => new Date(observedAt),
     processRunning: async () => true,
   };
 }
 
 describe("distributed event reader inventory", () => {
-  it("composes exact local, registered Node, and verified Hub evidence", async () => {
-    const root = await repository();
+  it.each([true, false])(
+    "composes exact local and registered Node evidence, hubSyncEnabled %s (ADR-0694)",
+    async (hubSyncEnabled) => {
+      const root = await repository(hubSyncEnabled);
+      const evidence = await collectEventReaderActivationEvidence({
+        repositoryRoot: root,
+        ports: ports(root),
+      });
+      expect(evidence).toMatchObject({
+        schemaVersion: 2,
+        authority: {
+          kind: "repository_node_fleet_v1",
+          repositoryIdentityHash,
+          inventoryHash: `sha256:${"c".repeat(64)}`,
+        },
+        readers: [
+          { readerKind: "local", peerIdentityHash: null },
+          { readerKind: "node", peerIdentityHash: expect.stringMatching(/^sha256:/) },
+        ],
+      });
+      // No Hub reads the repository any more.
+      expect(evidence.readers).toHaveLength(2);
+    },
+  );
 
+  it.each([true, false])(
+    "checks a Node the registry holds, whatever hubSyncEnabled says (%s)",
+    async (hubSyncEnabled) => {
+      const root = await repository(true);
+      const registryPath = resolve(root, "state", "node-fleet.json");
+      await registerNodeFleetInstance({
+        registryPath,
+        repositoryRoot: root,
+        nodeId: "node_inventory01",
+        destinationId: "hub:inventory",
+        runtimeVersion: "0.8.2",
+        serviceManager: "launchd",
+      });
+      const manifestPath = resolve(root, ".lervo/project.yaml");
+      await writeFile(
+        manifestPath,
+        (await readFile(manifestPath, "utf8")).replace(
+          "hubSyncEnabled: true",
+          `hubSyncEnabled: ${hubSyncEnabled}`,
+        ),
+      );
+      let resolved = 0;
+      const evidence = await collectEventReaderActivationEvidence({
+        repositoryRoot: root,
+        registryPath,
+        ports: {
+          ...ports(root),
+          observeAbsence: observeAbsentRepositoryNode,
+          resolveSource: async () => {
+            resolved += 1;
+            return source(root);
+          },
+        },
+      });
+      expect(resolved).toBe(1);
+      expect(evidence.readers.map((reader) => reader.readerKind)).toEqual(["local", "node"]);
+    },
+  );
+
+  it("refuses when the Node registry cannot be read", async () => {
+    const root = await repository(false);
+    const registryPath = resolve(root, "state", "node-fleet.json");
+    await mkdir(resolve(registryPath, ".."), { recursive: true, mode: 0o700 });
+    await writeFile(registryPath, "{", { mode: 0o600 });
     await expect(
-      collectEventReaderActivationEvidence({ repositoryRoot: root, ports: ports(root) }),
-    ).resolves.toMatchObject({
-      schemaVersion: 2,
-      authority: {
-        kind: "repository_node_fleet_v1",
-        repositoryIdentityHash,
-        inventoryHash: `sha256:${"c".repeat(64)}`,
-      },
-      readers: [
-        { readerKind: "hub", peerIdentityHash: hubIdentityHash },
-        { readerKind: "local", peerIdentityHash: null },
-        { readerKind: "node", peerIdentityHash: expect.stringMatching(/^sha256:/) },
-      ],
-    });
+      collectEventReaderActivationEvidence({
+        repositoryRoot: root,
+        registryPath,
+        ports: { ...ports(root), observeAbsence: observeAbsentRepositoryNode },
+      }),
+    ).rejects.toMatchObject({ code: "reader_inventory_fleet_unavailable" });
   });
 
-  it("proves a Node-less Hub-synced repository has only the local reader", async () => {
-    const root = await repository();
-    const registryPath = resolve(root, "node-fleet.json");
-    const absent = await collectEventReaderActivationEvidence({
-      repositoryRoot: root,
-      registryPath,
-      ports: { ...ports(root), observeAbsence: observeAbsentRepositoryNode },
-    });
-    expect(absent).toMatchObject({
-      schemaVersion: 2,
-      authority: {
-        kind: "repository_node_absent_v1",
-        repositoryIdentityHash: expect.stringMatching(/^sha256:/),
-      },
-      readers: [{ readerId: "reader_local_runtime", readerKind: "local", peerIdentityHash: null }],
-    });
-    expect(absent.readers).toHaveLength(1);
-  });
+  it.each([true, false])(
+    "proves a Node-less repository has only the local reader, hubSyncEnabled %s",
+    async (hubSyncEnabled) => {
+      const root = await repository(hubSyncEnabled);
+      const registryPath = resolve(root, "node-fleet.json");
+      const absent = await collectEventReaderActivationEvidence({
+        repositoryRoot: root,
+        registryPath,
+        ports: { ...ports(root), observeAbsence: observeAbsentRepositoryNode },
+      });
+      expect(absent).toMatchObject({
+        schemaVersion: 2,
+        authority: {
+          kind: "repository_node_absent_v1",
+          repositoryIdentityHash: expect.stringMatching(/^sha256:/),
+        },
+        readers: [
+          { readerId: "reader_local_runtime", readerKind: "local", peerIdentityHash: null },
+        ],
+      });
+      expect(absent.readers).toHaveLength(1);
+    },
+  );
 
   it("judges a settled Node by its process, a starting one by its heartbeat age", async () => {
     const root = await repository();
@@ -206,28 +256,5 @@ describe("distributed event reader inventory", () => {
     await expect(
       collectEventReaderActivationEvidence({ repositoryRoot: root, ports: currentPorts }),
     ).rejects.toMatchObject({ code: "reader_inventory_node_health_unavailable" });
-  });
-
-  it("fails closed when the Hub response does not prove the configured identity", async () => {
-    const root = await repository();
-    const currentPorts = ports(root);
-    await expect(
-      collectEventReaderActivationEvidence({
-        repositoryRoot: root,
-        ports: {
-          ...currentPorts,
-          createHubTransport: () => ({
-            readEventReaderCapabilities: async () => ({
-              authentication: {
-                status: "unverified",
-                destinationId: "hub:inventory",
-                peerIdentityHash: null,
-              },
-              body: null,
-            }),
-          }),
-        },
-      }),
-    ).rejects.toMatchObject({ code: "reader_inventory_hub_unavailable" });
   });
 });

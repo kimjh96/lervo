@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bfde31ce6070b025f4d0dc83"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Send a call at once to a session whose ended turn waits for its own background command, when the work records hold that wait."

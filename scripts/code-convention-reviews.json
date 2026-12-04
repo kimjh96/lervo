@@ -24,13 +24,6 @@
       "disposition": "cohesive"
     },
     {
-      "path": "apps/hub-runtime/src/deployment.ts",
-      "contentHash": "sha256:c24efdbd335b8f185aceae8c7d86e7256c79112062521e447411368504048990",
-      "responsibility": "Hub runtime deployment composition",
-      "rationale": "TLS material loading, dependency and server composition, reload, resource lifecycle orchestration, and health wiring are phases of one Hub deployment boundary; HTTP connection-drain mechanics and domain policy remain in linked modules; the ADR-0602 socket keepalive is one server option of that composition. It attaches the ADR-0609 policy renewal lifecycle, whose logic lives in @lervo/hub.",
-      "disposition": "cohesive"
-    },
-    {
       "path": "apps/node-runtime/src/outcome-supervision-runtime.ts",
       "contentHash": "sha256:12ac99b049cb44030b505348809715370b7165aa125e3d3d8a2d5a0e5a6cca5e",
       "responsibility": "Node outcome-supervision port composition",
@@ -101,31 +94,10 @@
       "disposition": "cohesive"
     },
     {
-      "path": "packages/hub-sync-sqlite/src/migrations.ts",
-      "contentHash": "sha256:b6e2c45b33f134e8417dfdc3290c6329f8cf95e06f0395a44140179d5e1dfaa0",
-      "responsibility": "Hub synchronization SQLite schema migration",
-      "rationale": "The declarative migration catalog and migration runner own one versioned SQLite schema boundary; length is driven by schema history rather than mixed runtime policy. The ADR-0466 owner lease, ADR-0467 instruction candidate, ADR-0469 host continuity, and ADR-0477 delegation-bound definition tables are additive migrations.",
-      "disposition": "cohesive"
-    },
-    {
-      "path": "packages/hub-sync-sqlite/src/store.ts",
-      "contentHash": "sha256:4bd1935c5c58961c9d74fd9ea379f0eb1b009bbb91c712f63573b196ef8efc3b",
-      "responsibility": "Hub synchronization SQLite store",
-      "rationale": "One SQLite adapter composes repositories under one database, transaction, and schema lifecycle. Notification waiting, per-host cursors, change kinds and presence (ADR-0602) live in a separate adapter; this facade emits committed scope coordinates with the kind of change, passes presence through, and lets the owner lease follow it. Lease, candidate, host-record, definition and workstream revision methods only wrap their own repositories. ADR-0609 renewal heads come from a separate reader.",
-      "disposition": "cohesive"
-    },
-    {
       "path": "packages/orchestrator/src/managed-provider-run.ts",
       "contentHash": "sha256:8859b9b55d3aaebc0bfba452d10c1e4c9ce6687b4a542fe344e1d4d778dfa97f",
       "responsibility": "Managed provider-run coordinator",
       "rationale": "One provider-neutral run lifecycle delegates source capture, process observation, capability policy, result collection and verification to existing ports. Source admission uses the project-storage gate for the complete run; failed reference-result preservation stays behind its own CAS/evidence boundary. The coordinator sequences both without owning SQLite or background retry policy.",
-      "disposition": "cohesive"
-    },
-    {
-      "path": "packages/policy-sqlite/src/store.ts",
-      "contentHash": "sha256:b4212fc8561c058f4cc236d40bcf02c4ceaa9a03996c0be71c878cfbfec050e2",
-      "responsibility": "Policy state SQLite adapter",
-      "rationale": "The class owns one SQLite policy persistence boundary and its approval, verification, transaction, and query operations.",
       "disposition": "cohesive"
     },
     {
@@ -137,16 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:43e11882204ed4a743b01a4d6bb3587a20c5ab40606fa2a73ce45652187b29ab",
+      "contentHash": "sha256:98282c4af251fbf5fe089dde09ddab8c18e4f42695761df0abe99729941a6880",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
-      "disposition": "cohesive"
-    },
-    {
-      "path": "packages/repository-knowledge-runtime/src/knowledge-publication.ts",
-      "contentHash": "sha256:8010b71b52db945e3d8eadd38d5df6934b52ce69ba0e7ef1dda4224d4f51b6a7",
-      "responsibility": "Knowledge publication orchestration",
-      "rationale": "The module sequences one owner publication (base alignment, standing, repair, scope, policy plan, head, merge, supersession, catch-up) into one durable state, failure code and wait. GitHub-derived standing and history, pull patches, the head and pull request, waits, base-change tracking, check recovery, policy, failure, merge gate, release hold (ADR-0686), Git inventory, base alignment (ADR-0704), forge transport, body, tip and state are sibling modules (ADR-0596, ADR-0603, ADR-0607).",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose, and ADR-0708 removed the knowledge publication entries in favor of the local base alignment ones.",
       "disposition": "cohesive"
     },
     {
@@ -228,9 +193,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/workstream.ts",
-      "contentHash": "sha256:806bdcdbe5a54a9abedea6a913d5dd1ee1f143480107de4b89d57e350b87ba84",
+      "contentHash": "sha256:77fdec66578a4364983f922e0b005a9c9eddbe01e6547fbff9bc6d584475db0a",
       "responsibility": "Revisioned workstream snapshot lifecycle",
-      "rationale": "Current state, continuation import, start, update, and replicated import preserve one WorkstreamSnapshot aggregate, origin and predecessor invariants, CAS binding, plan identity, plan admission such as the ADR-0561 refusal of new approvals, and the durable apply protocol. Snapshot construction, bookkeeping, revisions, freshness, branch bindings, and context rendering live in sibling modules.",
+      "rationale": "Current state, continuation import, start, and update preserve one WorkstreamSnapshot aggregate, origin and predecessor invariants, CAS binding, plan identity, plan admission such as the ADR-0561 refusal of new approvals, and the durable apply protocol. Snapshot construction, bookkeeping, revisions, freshness, branch bindings, and context rendering live in sibling modules.",
       "disposition": "cohesive"
     },
     {
@@ -270,7 +235,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:018e5c6b60ae16ada2ebf4cdbe25d00c46c25562aa4cc3e32c821e33799dc0ae",
+      "contentHash": "sha256:28580b48acd31a3702c1239e61462d78f671ee56a2b99a5328f837c614d7df61",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, agent commitment, and work record ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
@@ -283,15 +248,8 @@
       "disposition": "cohesive"
     },
     {
-      "path": "scripts/distribution/lib/real-managed-provider-https-pilot.mjs",
-      "contentHash": "sha256:19c3a0c5174ac6c2709030b2e4facad49c04edd555d66f37d6ca037fcc7b8871",
-      "responsibility": "Managed-provider HTTPS acceptance pilot",
-      "rationale": "Temporary project setup, process control, HTTPS calls, event observation, assertions, and cleanup compose one end-to-end acceptance scenario; command invocation is a separate thin entrypoint.",
-      "disposition": "cohesive"
-    },
-    {
       "path": "scripts/distribution/lib/runtime-service-management.mjs",
-      "contentHash": "sha256:51908c6086952741698a9fe9fb441268106ff0d1ec03b983ee5b0d22c7e91bdd",
+      "contentHash": "sha256:d0536f08e51d77cb8009b44e63b72bab952384e3986c3ab965af9721d3dd9d38",
       "responsibility": "Runtime service lifecycle manager",
       "rationale": "One coordinator owns exact predecessor validation, stable manager observations within the graceful stop bound, and transactional replacement for every runtime service, including Node config transitions (ADR-0672 move rollback, and the ADR-0681 restart of an unchanged predecessor after a refusal before replacement). Transition selection, recovery, and rewrite policy stay in adapters. Argument validation extraction remains the bounded roadmap follow-up.",
       "disposition": "cohesive"

@@ -33,6 +33,7 @@ function configuration(root: string): NodeRuntimeConfig {
         verificationTools: { "repo.check": [{ toolId: "pnpm", executable: "pnpm" }] },
       },
     },
+    // ADR-0694: a retired remote-command provider host is ignored, so its executable is not listed.
     remoteCommands: { providerHost: { executables: { claude: `${root}/tools/claude` } } },
   } as unknown as NodeRuntimeConfig;
 }
@@ -58,7 +59,6 @@ describe("Node configured executables (ADR-0488)", () => {
       "outcomeSupervision.managedExecution.nodeExecutable:node:execute:false",
       "outcomeSupervision.managedExecution.cliBundle:lervo_cli:read:false",
       "outcomeSupervision.runtimeReadiness.providerExecutables.codex:provider:execute:false",
-      "remoteCommands.providerHost.executables.claude:provider:execute:false",
     ]);
   });
 
@@ -79,7 +79,6 @@ describe("Node configured executables (ADR-0488)", () => {
     expect(problems.map((item) => `${item.field}:${item.problem}`)).toEqual([
       "discordConversations[1].deliberation.cliExecutable:missing",
       "outcomeSupervision.runtimeReadiness.providerExecutables.codex:not_permitted",
-      "remoteCommands.providerHost.executables.claude:not_file",
     ]);
   });
 

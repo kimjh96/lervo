@@ -7,3 +7,4 @@ export {
 export * from "./types.js";
 export * from "./repository-hold.js";
 export * from "./shell-word.js";
+export { projectNodeDirectories, retiredHubSettings } from "./retired-hub-settings.js";

@@ -4,12 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import {
-  publishKnowledgeOutputs,
-  readKnowledgeSupersessionLedger,
-  type KnowledgePublicationForge,
-} from "@lervo/repository-knowledge-runtime";
+import { readKnowledgeSupersessionLedger } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
+
+// Publication recorded supersession until ADR-0708 retired it; the test stands in for it.
+import { recordKnowledgeSupersession } from "../../../packages/repository-knowledge-runtime/src/knowledge-supersession.js";
 
 import {
   RepositoryReplicaCoordinator,
@@ -86,34 +85,6 @@ async function configureOwner(root: string): Promise<void> {
   );
 }
 
-/** No pull request exists: the replay conflicts before anything is pushed. */
-const forge: KnowledgePublicationForge = {
-  findPullRequest: async () => null,
-  labeledPullRequests: async () => [],
-  createPullRequest: () => Promise.reject(new Error("unexpected create")),
-  updatePullRequest: () => Promise.reject(new Error("unexpected update")),
-  viewPullRequest: () => Promise.reject(new Error("unexpected view")),
-  closePullRequest: () => Promise.reject(new Error("unexpected close")),
-  checks: () => Promise.reject(new Error("unexpected checks")),
-  rerunFailedChecks: () => Promise.reject(new Error("unexpected rerun")),
-  merge: () => Promise.reject(new Error("unexpected merge")),
-  // ADR-0603: nothing published yet, and a policy that allows a merge commit.
-  publicationHistory: async () => [],
-  policy: async () => ({
-    mergeMethods: ["merge"],
-    excluded: [],
-    requiredChecks: [],
-    strict: false,
-    reviewRequired: false,
-    mergeQueue: false,
-    baseRefusals: [],
-    branchRefusals: [],
-  }),
-  gate: () => Promise.reject(new Error("unexpected gate")),
-  closureCause: () => Promise.reject(new Error("unexpected closure")),
-  repository: async () => "example/repository",
-};
-
 async function hosts() {
   const directory = await mkdtemp(join(tmpdir(), "lervo-replica-supersession-"));
   roots.push(directory);
@@ -146,7 +117,27 @@ async function hosts() {
     await run(seed, ["push", "--quiet", "origin", "main"]);
     return run(seed, ["rev-parse", "HEAD"]);
   };
-  const publish = () => publishKnowledgeOutputs({ repositoryRoot: wsl, forge, formatter: null });
+  /**
+   * What a replay conflict on the owner left before ADR-0708 retired publication: the stale
+   * knowledge commits recorded as superseded, and the owner's branch reset to the remote base.
+   * Run again with nothing left to supersede, it changes nothing.
+   */
+  const publish = async (): Promise<"superseded" | "unchanged"> => {
+    await run(wsl, ["fetch", "--quiet", "origin"]);
+    const base = await run(wsl, ["rev-parse", "origin/main"]);
+    const stale = (await run(wsl, ["rev-list", "--reverse", `${base}..HEAD`]))
+      .split("\n")
+      .filter((line) => line !== "");
+    if (stale.length === 0) return "unchanged";
+    await recordKnowledgeSupersession({
+      repositoryRoot: wsl,
+      commits: stale,
+      base,
+      supersededAt: new Date().toISOString(),
+    });
+    await run(wsl, ["reset", "--keep", "--quiet", base]);
+    return "superseded";
+  };
   return { mac, wsl, reconcile, advanceRemote, publish };
 }
 
@@ -183,9 +174,7 @@ describe("knowledge supersession across repository replicas", () => {
       // The Mac changes too, so the cycle merges instead of pulling the owner's reset.
       await writeFile(join(mac, "source.ts"), "export const value = 2;\n");
 
-      expect(await publish()).toMatchObject({
-        state: { status: "superseded", failure: { code: "knowledge_publication_superseded" } },
-      });
+      expect(await publish()).toBe("superseded");
       expect(await run(wsl, ["rev-parse", "HEAD"])).toBe(remoteBase);
       const ledger = await readKnowledgeSupersessionLedger(wsl);
       expect(ledger.entries.map((entry) => entry.commit).sort()).toEqual([...stale].sort());
@@ -206,7 +195,7 @@ describe("knowledge supersession across repository replicas", () => {
       await expect(reconcile()).resolves.toMatchObject({ status: "current" });
       await expect(reconcile()).resolves.toMatchObject({ status: "current" });
       expect(await readKnowledgeSupersessionLedger(mac)).toEqual(macLedger);
-      expect(await publish()).toEqual({ status: "unchanged" });
+      expect(await publish()).toBe("unchanged");
       for (const root of [mac, wsl])
         expect(await run(root, ["rev-parse", "HEAD"])).toBe(remoteBase);
     },

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_220998fb4c179af04d998640"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Owner-turn capture keeps queued owner messages while the store is too old for its events, so they wait for the upgrade instead of expiring."

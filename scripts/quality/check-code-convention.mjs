@@ -29,7 +29,6 @@ function sourceLineCount(content) {
 function isProductionSource(path) {
   const segments = path.split("/");
   if (segments.some((segment) => excludedSegments.has(segment))) return false;
-  if (path.startsWith("apps/hub/assets/")) return false;
   if (/\.(?:test|spec)\.[^.]+$/u.test(path)) return false;
   const extension = path.slice(path.lastIndexOf("."));
   return sourceExtensions.has(extension);
