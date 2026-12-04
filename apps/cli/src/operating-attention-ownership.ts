@@ -3,8 +3,10 @@ import type {
   RepositoryHealthAttentionV1,
 } from "@lervo/application-contract";
 
+import { checkSlotStep } from "./check-slot-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
+import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { workStep } from "./work-attention-items.js";
 
@@ -70,14 +72,11 @@ export function attributeOperatingAttention(
       inspectCommand = "lervo knowledge instruction capture";
       break;
     case "terminal_texts_unread":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "None: rules come from what the owner writes in the app";
-      break;
     case "owner_words_dropped":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "None: the owner writes a rule again in the app if it still holds";
+      ({ actor, waitingSince, recommendation } = instructionNoticeStep(item));
+      break;
+    case "heavy_check_queue":
+      ({ actor, waitingSince, recommendation, inspectCommand } = checkSlotStep(item));
       break;
     case "instruction_capture_blocked":
       actor = "knowledge resident";

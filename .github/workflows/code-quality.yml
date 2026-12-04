@@ -52,6 +52,7 @@ jobs:
       reuseBuild: ${{ steps.reuse.outputs.reuseBuild }}
       reuseTests: ${{ steps.reuse.outputs.reuseTests }}
       reuseDistribution: ${{ steps.reuse.outputs.reuseDistribution }}
+      reuseLookup: ${{ steps.reuse.outputs.reuseLookup }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

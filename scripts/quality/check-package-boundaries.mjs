@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { providerAdapterDependencyViolations } from "./lib/provider-adapter-dependents.mjs";
+import { trackedPackages } from "./lib/tracked-packages.mjs";
 import {
   needsRemovedHubPackageContent,
   removedHubPackageViolations,
@@ -10,9 +11,12 @@ import {
 
 const root = resolve(import.meta.dirname, "../..");
 const packageFiles = [];
+const tracked = trackedPackages(root, ["apps", "packages"]);
 for (const parent of ["apps", "packages"]) {
   for (const entry of await readdir(resolve(root, parent), { withFileTypes: true })) {
-    if (entry.isDirectory()) packageFiles.push(resolve(root, parent, entry.name, "package.json"));
+    if (!entry.isDirectory() || (tracked !== null && !tracked.has(`${parent}/${entry.name}`)))
+      continue;
+    packageFiles.push(resolve(root, parent, entry.name, "package.json"));
   }
 }
 

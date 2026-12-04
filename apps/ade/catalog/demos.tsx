@@ -40,7 +40,7 @@ export function CardDemo(props: {
   const [text, setText] = useState("");
   const stacked = props.layout === "stacked";
   return (
-    <div style={{ width: "var(--layout-start-max-width)" }}>
+    <div style={{ width: "100%", maxWidth: "var(--layout-start-max-width)" }}>
       <InputCard
         surface={props.surface}
         layout={props.layout}

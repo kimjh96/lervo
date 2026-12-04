@@ -2698,6 +2698,24 @@
       "value": "Checked the event schema"
     }
   ],
+  "lervo.command.host.check_slots.acquire": [
+    {
+      "type": 0,
+      "value": "Waited for a check slot on this computer"
+    }
+  ],
+  "lervo.command.host.check_slots.cap": [
+    {
+      "type": 0,
+      "value": "Set the check slot limit on this computer"
+    }
+  ],
+  "lervo.command.host.check_slots.status": [
+    {
+      "type": 0,
+      "value": "Checked the check slots on this computer"
+    }
+  ],
   "lervo.command.host.upgrade": [
     {
       "type": 0,

@@ -16,6 +16,7 @@ import { createCiTestInputSnapshot } from "./ci-test-shadow-inputs.mjs";
 import { CI_TEST_SHADOW_TTL_MS, predictCiTestReuse } from "./ci-test-shadow-prediction.mjs";
 import { createCiTestShadowReport, renderCiTestShadowReport } from "./ci-test-shadow-report.mjs";
 import { CI_TEST_RUN_UNIQUE_ENVIRONMENT } from "./ci-test-toolchain-digest.mjs";
+import { readGitHubApiBudget } from "./github-api-budget.mjs";
 
 /**
  * One shadow comparison in the CI job that follows the test shards (ADR-0565, Stage 2). The job
@@ -46,8 +47,9 @@ async function writeJson(directory, name, value) {
 }
 
 /**
- * `request(path)` reads the Actions API and `download` fetches artifacts (both injected for
- * tests). Returns the report; writes `index/input-index.json` and `report/shadow-report.json`.
+ * `request(path)` reads the Actions API, `download` fetches artifacts, and `budget` reads the
+ * token's remaining requests (all injected for tests). Returns the report; writes
+ * `index/input-index.json` and `report/shadow-report.json`.
  */
 export async function runCiTestShadow({
   repositoryRoot,
@@ -56,6 +58,7 @@ export async function runCiTestShadow({
   outputDirectory,
   request = readCiTestHistoryApi,
   download = downloadCiTestHistoryArtifacts,
+  budget = readGitHubApiBudget,
   log = (line) => process.stdout.write(`${line}\n`),
 }) {
   const ledgers = await readCiTestLedgers(ledgerDirectory);
@@ -85,6 +88,7 @@ export async function runCiTestShadow({
       directory: scratch,
       request,
       download,
+      budget,
     });
     // Each file keeps the toolchain of the shard that ran it, since shards can differ.
     const predictions = predictCiTestReuse({
