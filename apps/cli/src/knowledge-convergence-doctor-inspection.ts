@@ -28,7 +28,6 @@ export interface ContinuityDoctorRepository {
   ownerHost: string;
   delegation: { state: string; expiresAt: string | null };
   verdict: { role: string; holderLabel: string | null } | null;
-  publication: string | null;
   resident: string | null;
   lastFailure: ConvergenceContinuityInspection["lastFailure"];
   /** Peers an earlier release recorded; none are listed live since ADR-0694 retired the Hub. */
@@ -81,7 +80,6 @@ async function inspectRepository(
       inspection.verdict === null
         ? null
         : { role: inspection.verdict.role, holderLabel: inspection.verdict.holder?.label ?? null },
-    publication: inspection.publicationStatus,
     resident: inspection.resident?.state ?? inspection.resident?.status ?? null,
     lastFailure: inspection.lastFailure,
     peers,
@@ -94,7 +92,7 @@ async function inspectRepository(
 
 /**
  * ADR-0469 fleet doctor for this host: every registered repository (plus the current one),
- * each with live delegation, policy, ownership, publication, resident, hook, and replica facts,
+ * each with live delegation, policy, ownership, resident, hook, and replica facts,
  * and the peers an earlier release recorded. Read-only: it changes no file and claims no lease.
  */
 export async function inspectContinuityDoctor(input: {

@@ -6,7 +6,6 @@ import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 import { readConvergenceOwnerFence } from "./convergence-owner-fence.js";
 import { CONVERGENCE_OWNER_HOST_PATH } from "./convergence-owner-host.js";
 import { loadConvergenceDelegation } from "./delegation.js";
-import { readKnowledgePublicationState } from "./knowledge-publication-state.js";
 import { readKnowledgeProviderPauseStates } from "./provider-admission-inspection.js";
 import { readProviderCliProjection } from "./provider-cli-projection.js";
 import { repositoryHeadIdentity } from "./repository-head-identity.js";
@@ -52,7 +51,6 @@ export async function continuityInputFingerprint(input: {
     delegation,
     head,
     fence,
-    publication,
     resident,
     pauses,
     provider,
@@ -74,7 +72,6 @@ export async function continuityInputFingerprint(input: {
             failureCode: verdict.failureCode ?? null,
           };
     }),
-    settled(async () => (await readKnowledgePublicationState(root))?.status ?? null),
     settled(async () => {
       const health = await inspectKnowledgeResidentHealth(root, input.now);
       return { status: health.status, state: health.state, reason: health.reason };
@@ -107,7 +104,6 @@ export async function continuityInputFingerprint(input: {
       delegation,
       head,
       fence,
-      publication,
       resident,
       pauses,
       provider,

@@ -29,8 +29,6 @@ import { deriveConvergenceOwnerHost } from "./convergence-owner-host-derivation.
 import { loadConvergenceDelegation } from "./delegation.js";
 import { continueConvergenceDelegation } from "./delegation-continuity.js";
 import { observeDelegationWriter } from "./delegation-writer.js";
-import type { KnowledgePublicationSettings } from "./knowledge-publication-settings.js";
-import { readKnowledgePublicationState } from "./knowledge-publication-state.js";
 
 export {
   CONTINUITY_RETRY_MILLISECONDS,
@@ -46,8 +44,6 @@ export interface ConvergenceContinuityInput {
    * never reads them for a connection; each one is reported once as `hub_settings_unused`.
    */
   retiredHubSettings?: () => Promise<string[]>;
-  /** Publication settings the host's own `gh` session can serve, or null. */
-  publication: () => Promise<KnowledgePublicationSettings | null>;
   hostLabel: string;
   now?: () => number;
   providerAdmission?: () => Promise<ProviderCliAdmissionProjection | null>;
@@ -150,7 +146,6 @@ export class ConvergenceContinuity {
     const startedAt = new Date(this.now());
     const ownerHost = await deriveConvergenceOwnerHost({
       root: this.root,
-      publication: this.input.publication,
       hostLabel: this.input.hostLabel,
       now: startedAt,
     }).catch(() => null);
@@ -166,13 +161,12 @@ export class ConvergenceContinuity {
       definitions: null,
       now: startedAt,
     });
-    const [current, fence, publication] = await Promise.all([
+    const [current, fence] = await Promise.all([
       loadConvergenceDelegation(this.root).then(
         (loaded) => loaded?.delegation ?? null,
         () => null,
       ),
       readConvergenceOwnerFence(this.root),
-      readKnowledgePublicationState(this.root).catch(() => null),
     ]);
     const verdict =
       fence === null
@@ -212,7 +206,6 @@ export class ConvergenceContinuity {
         continuationFailure: continuity.failureCode,
         ownerHost: ownerHostState,
         verdict,
-        publicationStatus: publication?.status ?? null,
         retiredHubSettings,
       }),
     ].slice(0, 32);

@@ -259,21 +259,13 @@ export {
 } from "./convergence-owner-fence.js";
 export { readConvergenceOwnerHost, CONVERGENCE_OWNER_HOST_PATH } from "./convergence-owner-host.js";
 export type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
-export {
-  publishKnowledgeOutputs,
-  type KnowledgePublicationOutcome,
-} from "./knowledge-publication.js";
-export { createGitHubKnowledgePublicationForge } from "./knowledge-publication-github.js";
-export type { KnowledgePublicationForge } from "./knowledge-publication-forge.js";
-export { readKnowledgePublicationState } from "./knowledge-publication-state.js";
 export { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
 export {
-  acknowledgeKnowledgePublicationAttention,
-  readKnowledgePublicationAcknowledged,
-  type KnowledgePublicationAcknowledged,
-} from "./knowledge-publication-tracking.js";
-export { knowledgePublicationWaitExhausted } from "./knowledge-publication-wait.js";
-export type { KnowledgePublicationRepairEvents } from "./knowledge-publication-repair.js";
+  acknowledgeLocalBaseMove,
+  localBaseKeeper,
+  readLocalBaseRecord,
+  type LocalBaseRecord,
+} from "./local-base-alignment.js";
 export { reconcileKnowledgeSupersession } from "./knowledge-supersession.js";
 export {
   parseKnowledgeSupersessionEntries,
@@ -341,7 +333,6 @@ export {
   type ContinuityFindingSeverity,
 } from "./continuity-findings.js";
 export { convergenceDelegationScopeHash } from "./delegation-scope.js";
-export { probeKnowledgePublicationSettings } from "./knowledge-publication-readiness.js";
 export {
   inspectConvergenceContinuity,
   type ConvergenceContinuityInspection,

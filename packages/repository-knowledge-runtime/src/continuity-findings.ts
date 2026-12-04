@@ -44,8 +44,6 @@ export type ContinuityFindingCode =
   | "owner_host_invalid"
   | "lease_unverifiable"
   | "lease_contended"
-  | "publication_unavailable"
-  | "publication_failed"
   | "hub_unavailable"
   | "definition_exchange_unavailable"
   | "peer_delegation_missing"
@@ -88,7 +86,6 @@ export interface ContinuityOwnerHostObservation {
   state: "hub" | "standalone" | "operator" | "invalid";
   /** Why candidate Hub coordinates were not used. Null since ADR-0694; older states may carry it. */
   hubFailureCode: string | null;
-  publication: "configured" | "unavailable" | "not_applicable";
 }
 
 /** What a peer host last published, reduced to the facts findings need. */
@@ -121,7 +118,6 @@ export interface ContinuityFindingsInput {
   ownerHost: ContinuityOwnerHostObservation | null;
   /** The latest ADR-0466 verdict role, reason, and recorded Hub cause from the fence. */
   verdict: { role: string; reason?: string; failureCode: string | null } | null;
-  publicationStatus: string | null;
   /** ADR-0694: Hub settings an earlier release left for this project; never read for a connection. */
   retiredHubSettings?: readonly string[];
   /** Peer hosts; none since ADR-0694 retired the Hub. */
@@ -193,8 +189,6 @@ function hostFindings(input: ContinuityFindingsInput): ContinuityFinding[] {
     findings.push({ code: "owner_host_invalid", severity: "attention", detail: null });
   else if (host?.state === "standalone")
     findings.push({ code: "owner_host_standalone", severity: "info", detail: null });
-  if (host?.publication === "unavailable")
-    findings.push({ code: "publication_unavailable", severity: "info", detail: null });
   // ADR-0694: an operator-written Hub configuration names its own cause, the retired Hub.
   if (input.verdict?.role === "unverifiable")
     findings.push({
@@ -207,12 +201,6 @@ function hostFindings(input: ContinuityFindingsInput): ContinuityFinding[] {
     });
   if (input.verdict?.role === "contended")
     findings.push({ code: "lease_contended", severity: "attention", detail: null });
-  if (input.publicationStatus === "failed" || input.publicationStatus === "superseded")
-    findings.push({
-      code: "publication_failed",
-      severity: "attention",
-      detail: input.publicationStatus,
-    });
   // ADR-0694: old Hub settings are reported, never read and never deleted; the detail stays a
   // closed code, so no path or credential location leaves this host.
   if ((input.retiredHubSettings ?? []).length > 0)

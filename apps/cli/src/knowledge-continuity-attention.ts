@@ -7,7 +7,6 @@ import { continuityRemediation } from "./knowledge-continuity-remediation.js";
 const COVERED_ELSEWHERE: ReadonlySet<ContinuityFinding["code"]> = new Set([
   "lease_unverifiable",
   "lease_contended",
-  "publication_failed",
   "replica_diverged",
 ]);
 

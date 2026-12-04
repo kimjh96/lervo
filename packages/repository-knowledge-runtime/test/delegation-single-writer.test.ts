@@ -104,7 +104,6 @@ function fleet(policyPath: string, clock: { now: number }) {
         providerAdmission: async () => null,
         storage: host.storage,
         policyPath,
-        publication: async () => null,
         hostLabel: host.label,
         now: () => clock.now,
       }),

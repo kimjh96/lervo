@@ -2,6 +2,7 @@ import { isAbsolute } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import {
+  localBaseKeeper,
   applyStoredInstructionCandidates,
   knowledgeResidentHoldReason,
   startAutonomousKnowledgeWorker,
@@ -11,7 +12,6 @@ import {
 import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
-  createKnowledgePublisher,
 } from "./knowledge-convergence-ownership.js";
 import { awaitKnowledgeWorkerAdmission } from "./knowledge-worker-admission.js";
 
@@ -96,7 +96,7 @@ export async function runKnowledgeWorkerCli(args: readonly string[]): Promise<nu
       // ADR-0594: the owner applies stored owner rules here exactly as the CLI host does.
       applyOwnerStatedInstructions: () =>
         applyStoredInstructionCandidates({ repositoryRoot: parsed.root, now: () => new Date() }),
-      publish: createKnowledgePublisher(parsed.root),
+      keepLocalBase: localBaseKeeper(parsed.root),
       ...(parsed.executable === undefined ? {} : { executable: parsed.executable }),
       signal: controller.signal,
       onFailure: (error) => {

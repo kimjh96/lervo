@@ -133,7 +133,6 @@ it("collects every debt source into one line with count, oldest age, and top rea
           observedAt: "2026-10-31T12:00:00.000Z",
         },
       } as never,
-      publication: null,
     },
     observedAt: healthNow,
   });
@@ -173,44 +172,39 @@ it("collects every debt source into one line with count, oldest age, and top rea
 });
 
 it("reports a missing credential as a notice beside the debt, never as an approval", () => {
+  // ADR-0694 and ADR-0708 retired the Hub token and the forge login, so no producer emits a
+  // credential today; the health measure still shows one as a notice, never as an approval.
   const attention = createOperatingAttentionReport({
     projectId: "prj_health",
     workstream: null,
     workstreamFreshness: null,
     canonicalization: { coverage: "complete", candidates: [] },
     knowledgeLifecycle: { coverage: "complete", issues: [] },
-    // ADR-0694: no Hub token is left; the forge login is a credential Lervo cannot create.
-    knowledgeConvergence: {
-      owner: null,
-      publication: {
-        schemaVersion: 1,
-        status: "failed",
-        pullRequestNumber: 7,
-        pullRequestUrl: "https://example.invalid/pull/7",
-        publishedHead: "a".repeat(40),
-        commitCount: 1,
-        updatedAt: healthNow.toISOString(),
-        failure: {
-          code: "knowledge_publication_pull_request_failed",
-          detail: "gh update exit 1 auth",
-          firstObservedAt: healthNow.toISOString(),
-          lastObservedAt: healthNow.toISOString(),
-          occurrences: 1,
-        },
-      },
-    },
+    knowledgeConvergence: { owner: null },
     observedAt: healthNow,
   });
+  const credential = {
+    actor: "knowledge resident",
+    requiresUserAction: true,
+    consequence: "credentials",
+    waitingSince: healthNow.toISOString(),
+    recommendation: "Log in to the tool this host needs",
+    inspectCommand: null,
+  };
+  const withCredential = {
+    ...attention,
+    items: [{ itemId: "credential", attribution: credential }],
+  } as never;
   const projection = healthyProjection();
   projection.measures.lervoDebt = projectHealthLervoDebt({
     now: healthNow,
-    attention,
+    attention: withCredential,
     maintenance: null,
     continuity: null,
   } as never);
   expect(projection.measures.lervoDebt.value).toMatchObject({ count: 0 });
   expect(projection.measures.lervoDebt.value!.credentials).toHaveLength(1);
   expect(formatRepositoryHealth(projection, healthNow)).toContain(
-    "notice, 1 credential missing: Log gh in with an account that can push and merge",
+    "notice, 1 credential missing: Log in to the tool this host needs",
   );
 });

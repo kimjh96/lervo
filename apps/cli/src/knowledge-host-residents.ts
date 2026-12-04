@@ -11,6 +11,7 @@ import {
   defaultRepositoryRegistryPath,
 } from "@lervo/repository-registry";
 import {
+  localBaseKeeper,
   acquireHostKnowledgeResidentLock,
   CONVERGENCE_DELEGATION_PATH,
   defaultConvergenceContinuityPolicyPath,
@@ -31,7 +32,6 @@ import {
 import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
-  createKnowledgePublisher,
 } from "./knowledge-convergence-ownership.js";
 import {
   hostResidentCandidates,
@@ -137,7 +137,7 @@ export function startHostKnowledgeResidents(input: {
           repositoryRoot: storage.paths.repositoryRoot,
           now: () => new Date(),
         }),
-      publish: createKnowledgePublisher(storage.paths.repositoryRoot),
+      keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
       refreshHealth: () => prefetchResidentProjections(root),
       onCycle: (result, cost) => input.onCycle?.(root, result, cost),
       onFailure: (error) => input.onFailure(root, error),

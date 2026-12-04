@@ -1,5 +1,6 @@
 import { applyStoredInstructionCandidates } from "./durable-instruction-auto-apply.js";
 import {
+  localBaseKeeper,
   runAutonomousKnowledgeWorker,
   createChangeReviewHost,
   admittedBackgroundContext,
@@ -11,7 +12,6 @@ import {
 import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
-  createKnowledgePublisher,
 } from "./knowledge-convergence-ownership.js";
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
@@ -118,7 +118,7 @@ export async function runKnowledgeWorkerCommand(
             repositoryRoot: storage.paths.repositoryRoot,
             now: () => new Date(),
           }),
-        publish: createKnowledgePublisher(storage.paths.repositoryRoot),
+        keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
         ...(options.refreshHealth === undefined
           ? {}
           : { refreshHealth: () => options.refreshHealth!(storage.paths.repositoryRoot) }),

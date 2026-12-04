@@ -112,10 +112,6 @@ export function continuityRemediation(finding: ContinuityFinding): string {
         : "This host cannot prove convergence ownership. Run lervo knowledge convergence owner status.";
     case "lease_contended":
       return "Another host commits background knowledge for this repository too. Lervo runs on one host (ADR-0694): stop knowledge maintenance on the other host.";
-    case "publication_unavailable":
-      return "Publication is off because this host has no authenticated gh session or no origin default branch. Run gh auth login and git remote set-head origin --auto; the resident enables it within six hours.";
-    case "publication_failed":
-      return "Publishing knowledge commits failed; see the knowledge_publication attention item.";
     case "hub_unavailable":
     case "definition_exchange_unavailable":
       return `${HUB_RETIRED}.`;

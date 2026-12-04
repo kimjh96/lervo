@@ -178,17 +178,7 @@ export function startAutonomousKnowledgeWorker(
     if (cycle.outcome.kind === "completed") input.onCycle?.(cycle.outcome.result, cost);
     else if (cycle.outcome.kind === "failed" && !signal.aborted)
       input.onFailure(cycle.outcome.error);
-    // Publication follows the cycle so commits made by it go out at once; only an owner publishes.
-    const publication =
-      input.publish !== undefined &&
-      verdict?.role === "owner" &&
-      !signal.aborted &&
-      !(await repositoryHeld())
-        ? await input.publish({ events: input.storage }).catch((error: unknown) => {
-            input.onFailure(error);
-            return null;
-          })
-        : null;
+    await keepOwnerLocalBase(input, verdict, signal, repositoryHeld);
     await health.settled();
     await refreshProjection();
     const now = Date.now();
@@ -196,8 +186,6 @@ export function startAutonomousKnowledgeWorker(
       now,
       cycle,
       unverifiable: observedOwner?.role === "unverifiable",
-      publicationRetryAfterMs:
-        publication?.status === "published" ? publication.retryAfterMs : null,
       baseMilliseconds: base,
       ceilingMilliseconds: ceiling,
     });
@@ -311,4 +299,16 @@ export function startAutonomousKnowledgeWorker(
     deadlines.stop();
     await health.stop();
   };
+}
+
+/** ADR-0704: the owner keeps the checkout's base branch at its remote copy after each cycle. */
+async function keepOwnerLocalBase(
+  input: AutonomousKnowledgeWorkerInput,
+  verdict: ConvergenceOwnerVerdict | null,
+  signal: AbortSignal,
+  held: () => Promise<boolean>,
+): Promise<void> {
+  if (input.keepLocalBase === undefined || verdict?.role !== "owner" || signal.aborted) return;
+  if (await held()) return;
+  await input.keepLocalBase().catch(input.onFailure);
 }

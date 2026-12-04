@@ -1,12 +1,12 @@
 import { knowledgeOutputCommitSafe } from "./knowledge-output-commit.js";
-import { git } from "./knowledge-publication-git.js";
-import { retainKnowledgeSupersededHead } from "./knowledge-publication-supersession.js";
 import {
   commitsReachableFromHead,
   isAncestorCommit,
   knowledgeCommitPatchIds,
   tipKnowledgeCommits,
   type TipKnowledgeCommit,
+  retainKnowledgeSupersededHead,
+  supersessionGit,
 } from "./knowledge-supersession-git.js";
 import {
   mergeKnowledgeSupersessionEntries,
@@ -120,19 +120,19 @@ async function dropTipRun(
   head: string,
   target: string,
 ): Promise<{ backupRef: string } | { reason: KnowledgeSupersessionHeldReason }> {
-  const branch = await git(root, ["symbolic-ref", "--quiet", "HEAD"], "supersede").then(
+  const branch = await supersessionGit(root, ["symbolic-ref", "--quiet", "HEAD"]).then(
     (value) => value.trim(),
     () => "",
   );
   // A head that moved since inspection may hold newer work; the next reconciliation decides.
-  const current = (await git(root, ["rev-parse", "HEAD"], "supersede")).trim();
+  const current = (await supersessionGit(root, ["rev-parse", "HEAD"])).trim();
   if (branch === "" || current !== head || !(await knowledgeOutputCommitSafe(root)))
     return { reason: "not_on_branch" };
   const backupRef = await retainKnowledgeSupersededHead(root, head);
   // A replica apply rewrites the index without stat data; `reset --keep` would read every such
   // entry as locally modified. Refreshing only rehashes; it exits nonzero when edits exist.
-  await git(root, ["update-index", "-q", "--refresh"], "supersede").catch(() => "");
-  const reset = await git(root, ["reset", "--keep", "--quiet", target], "supersede").then(
+  await supersessionGit(root, ["update-index", "-q", "--refresh"]).catch(() => "");
+  const reset = await supersessionGit(root, ["reset", "--keep", "--quiet", target]).then(
     () => true,
     () => false,
   );

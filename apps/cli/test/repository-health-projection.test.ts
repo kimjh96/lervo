@@ -194,7 +194,7 @@ describe("health projection from recorded sources", () => {
       },
       documentFreshness: { held: [], applied: [], zeroSuccessHold: null, debt: [] },
       instructionCapture: { candidates: [], held: [], applied: { rules: [], totalCount: 0 } },
-      knowledgeConvergence: { owner: null, publication: null },
+      knowledgeConvergence: { owner: null },
       observedAt: healthNow,
     });
     // ADR-0561: a stored pending_user_approval declaration is Lervo work, never owner review.

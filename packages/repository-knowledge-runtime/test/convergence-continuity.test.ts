@@ -28,13 +28,6 @@ import {
 } from "../src/default-knowledge-suite.js";
 
 const DAY = 24 * 60 * 60_000;
-const publication = {
-  remote: "origin",
-  baseBranch: "main",
-  branch: "lervo/knowledge-outputs",
-  merge: "when_checks_pass" as const,
-  allowedRoots: ["docs/", ".lervo/knowledge/"],
-};
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const cleanups: (() => Promise<void>)[] = [];
@@ -65,7 +58,6 @@ function continuity(input: {
     ...(input.retiredHubSettings === undefined
       ? {}
       : { retiredHubSettings: async () => input.retiredHubSettings! }),
-    publication: async () => publication,
     hostLabel: input.label ?? "mac",
     ...(input.now === undefined ? {} : { now: input.now }),
   });
@@ -412,7 +404,7 @@ describe("default onboarding of a new repository", () => {
     ]);
   });
 
-  it("reaches an active delegation, standalone ownership, and publication on its first cycle (ADR-0694)", async () => {
+  it("reaches an active delegation, and standalone ownership on its first cycle (ADR-0694)", async () => {
     const f = await tracked(false);
     // `lervo init` registers the developer agent; the repository has its own default suite.
     const { registerAgent } = await import("@lervo/agent-workforce");
@@ -442,7 +434,7 @@ describe("default onboarding of a new repository", () => {
     expect(state).toMatchObject({
       delegation: { state: "active" },
       lastContinuation: { action: "seeded", source: "policy_template" },
-      ownerHost: { state: "standalone", publication: "configured" },
+      ownerHost: { state: "standalone" },
       hub: { status: "not_configured" },
     });
     const delegation = (await loadConvergenceDelegation(f.root))!.delegation;
@@ -450,7 +442,8 @@ describe("default onboarding of a new repository", () => {
     expect(delegation.verification.map((suite) => suite.suiteId)).toEqual([
       "repository.default.v1",
     ]);
-    expect((await readConvergenceOwnerHost(f.root))?.config.publication).toEqual(publication);
+    // ADR-0708: knowledge publication is retired, so the derived host record carries no setting.
+    expect((await readConvergenceOwnerHost(f.root))?.config.publication).toBeUndefined();
 
     const verdict = await new ConvergenceOwnership({
       storage: f.storage,

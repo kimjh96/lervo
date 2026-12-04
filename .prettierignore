@@ -1788,7 +1788,7 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/open-collaboration-platform.md
 # sha256:73a005a51b930b217effff119b78ead9f42de2394f9e6aefefdb6bdc207fae4c
 /docs/roadmap/open-collaboration-platform/acceptance-and-evidence.md
-# sha256:087b478585daea900545948c5b2b5cd3f86312f3a472edbaebad0575c326f9a5
+# sha256:715bbc2bc7be2d4b4bc8386e7dc51bf030fc66a6a4c7447ced048991d5178dca
 /docs/roadmap/open-collaboration-platform/delivery-sequence.md
 # sha256:0eb33c51d3d168b7dc1356e86e8b52869b7601d87d873af7e7cea9f4f2911790
 /docs/roadmap/open-collaboration-platform/slice-0-delivery-notes.md
@@ -2782,7 +2782,7 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/delegation.md
 # sha256:3ccd36376761ffaaf7af9e991e85426a4301647d89b026a2f4cfd015fe19c924
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/detached-launch.md
-# sha256:bf1795e7aff7ff646166b40141862252b3c163c05e54cd211f6aa9bfa5660312
+# sha256:42f72498c4de461fa9b3f65eac19260929a47156c154de72eacf1cfe42292c09
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/inspection.md
 # sha256:2da28433532d895988946fb6a8ad43343ccdd62d39134a1747b8db37504ac5fd
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/provider-probe.md

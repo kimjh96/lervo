@@ -35,9 +35,8 @@ function input(overrides: Partial<ContinuityFindingsInput> = {}): ContinuityFind
     policy: { status: "loaded", policy },
     renewal: { kind: "current", renewAt: new Date(now + 8 * 24 * HOUR).toISOString() },
     continuationFailure: null,
-    ownerHost: { state: "operator", hubFailureCode: null, publication: "configured" },
+    ownerHost: { state: "operator", hubFailureCode: null },
     verdict: { role: "owner", failureCode: null },
-    publicationStatus: "idle",
     peers: [],
     ...overrides,
   };
@@ -106,13 +105,12 @@ describe("continuity findings", () => {
     ).toEqual(["lervo_debt:delegation_missing", "info:policy_absent"]);
   });
 
-  it("names lease, publication, and peer gaps with their causes", () => {
+  it("names lease and peer gaps with their causes", () => {
     const findings = continuityFindings(
       input({
-        ownerHost: { state: "standalone", hubFailureCode: null, publication: "not_applicable" },
+        ownerHost: { state: "standalone", hubFailureCode: null },
         // A fence an earlier release wrote can still carry a Hub cause.
         verdict: { role: "unverifiable", failureCode: "hub_unreachable" },
-        publicationStatus: "failed",
         peers: [
           {
             hostLabel: "wsl",
@@ -134,7 +132,6 @@ describe("continuity findings", () => {
     expect(findings).toEqual([
       { code: "owner_host_standalone", severity: "info", detail: null },
       { code: "lease_unverifiable", severity: "attention", detail: "hub_unreachable" },
-      { code: "publication_failed", severity: "attention", detail: "failed" },
       { code: "peer_unreported", severity: "info", detail: "wsl" },
       { code: "peer_delegation_expiring", severity: "attention", detail: "mac" },
     ]);

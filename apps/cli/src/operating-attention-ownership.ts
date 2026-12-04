@@ -6,7 +6,6 @@ import type {
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
-import { knowledgePublicationStep } from "./knowledge-publication-step.js";
 import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
@@ -118,9 +117,12 @@ export function attributeOperatingAttention(
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
         convergenceOwnerStep(item));
       break;
+    // ADR-0708: publication is retired; this kind now carries held supersession and the
+    // ADR-0704 local base items, which the resident works through itself.
     case "knowledge_publication":
-      ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
-        knowledgePublicationStep(item, recommendation));
+      actor = "knowledge resident";
+      waitingSince = item.firstObservedAt;
+      inspectCommand = "lervo knowledge convergence owner status";
       break;
     // ADR-0561: the coordinator backs up the losing side and prefers the configured one itself.
     case "repository_replica_divergence":

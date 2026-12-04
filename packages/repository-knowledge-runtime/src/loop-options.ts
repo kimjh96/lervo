@@ -3,8 +3,6 @@ import type { ProcessCostMeasurement } from "@lervo/repository-knowledge";
 
 import type { ConvergenceContinuity } from "./convergence-continuity.js";
 import type { ConvergenceOwnership } from "./convergence-owner.js";
-import type { KnowledgePublicationOutcome } from "./knowledge-publication.js";
-import type { KnowledgePublicationRepairEvents } from "./knowledge-publication-repair.js";
 import type { runAutonomousKnowledgeWorker } from "./worker.js";
 
 export type AutonomousKnowledgeWorkerResult = Awaited<
@@ -39,12 +37,10 @@ export interface AutonomousKnowledgeWorkerInput {
   /** ADR-0466 owner fence; absent keeps the legacy single-host resident. */
   ownership?: ConvergenceOwnership;
   /**
-   * Publishes the owner's settled commits after each cycle; absent disables publication. The
-   * resident's event store receives `knowledge.publication.repaired` (ADR-0473).
+   * ADR-0704: keeps the checkout's base branch at its remote copy after each cycle, only for the
+   * owner; absent leaves the branch as it is.
    */
-  publish?: (context: {
-    events: KnowledgePublicationRepairEvents;
-  }) => Promise<KnowledgePublicationOutcome>;
+  keepLocalBase?: () => Promise<unknown>;
   /** ADR-0545 owner-stated rule application on the convergence owner; absent keeps candidates. */
   applyOwnerStatedInstructions?: () => Promise<unknown>;
   /** ADR-0469 delegation and host continuity; it runs before each ownership observation. */

@@ -17,12 +17,5 @@ export function ownerHostObservation(
     state,
     // ADR-0694: no Hub coordinates are probed, so no Hub cause is recorded.
     hubFailureCode: null,
-    // ADR-0694: a standalone owner publishes as a Hub owner did.
-    publication:
-      host === null
-        ? "not_applicable"
-        : host.config.publication === undefined
-          ? "unavailable"
-          : "configured",
   };
 }
