@@ -1,7 +1,9 @@
 # Hub and Node coordination specification
 
 Status: `active`
-As of: 2026-08-26
+As of: 2026-12-03
+
+[ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub and removed its code. The Node pages below still hold for a registered repository Node, which runs locally without a Hub; every Hub part of these pages is history.
 
 ## Contracts
 

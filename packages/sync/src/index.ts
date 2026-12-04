@@ -1,23 +1,5 @@
-export * from "./errors.js";
-export * from "./capability-http-transport.js";
-export * from "./destination-reconciliation.js";
-export * from "./http-transport.js";
-export * from "./polling-runtime.js";
-export * from "./peer-capabilities.js";
-export * from "./project-registration.js";
+// ADR-0694: the Hub transport, outbound sync worker and Hub clients are gone. What stays compares
+// repository replicas over ssh, which is not Hub code.
 export * from "./repository-replica-divergence.js";
 export * from "./repository-replica-peer-launcher.js";
 export * from "./repository-replication.js";
-export * from "./transport.js";
-export * from "./types.js";
-export * from "./worker.js";
-export * from "./workstream-replication.js";
-export * from "./workstream-reconciliation.js";
-export * from "./workstream-divergence.js";
-export * from "./knowledge-convergence-owner-client.js";
-export * from "./knowledge-instruction-candidate-client.js";
-export * from "./knowledge-convergence-host-client.js";
-export * from "./knowledge-change-client.js";
-export * from "./hub-held-request.js";
-export * from "./knowledge-convergence-definition-client.js";
-export * from "./delivery-verification.js";

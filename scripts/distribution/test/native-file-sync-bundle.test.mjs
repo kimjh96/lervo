@@ -11,9 +11,9 @@ import {
 } from "../../shared/native-file-sync-artifact.mjs";
 
 const run = promisify(execFile);
-const { build } = createRequire(new URL("../../../apps/hub-runtime/package.json", import.meta.url))(
-  "esbuild",
-);
+const { build } = createRequire(
+  new URL("../../../apps/node-runtime/package.json", import.meta.url),
+)("esbuild");
 it.skipIf(process.platform !== "darwin")(
   "uses the adjacent native asset from a bundled CAS consumer",
   async () => {

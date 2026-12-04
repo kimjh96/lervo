@@ -28,11 +28,11 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
     const held = continuityRemediation({
       code: "event_schema_outdated",
       severity: "attention",
-      detail: "reader_inventory_hub_unavailable",
+      detail: "reader_inventory_node_health_stale",
     });
     expect(held).toContain("lervo upgrade");
-    expect(held).toContain("reader_inventory_hub_unavailable");
-    expect(held).toContain("Hub");
+    expect(held).toContain("reader_inventory_node_health_stale");
+    expect(held).toContain("lervo repository node status");
   });
 
   it("names the missing or conflicting delegation-bound definition and its remedy (ADR-0477)", () => {
@@ -49,7 +49,7 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
         severity: "attention",
         detail: "hub_definitions_unsupported",
       }),
-    ).toContain("Upgrade the Hub");
+    ).toContain("The Hub is retired (ADR-0694)");
   });
 
   it("points an unserved checkout at the host resident service or its Node", () => {

@@ -87,7 +87,8 @@ describe("distributed reader inventory source", () => {
       projectId: "prj_inventory_source",
       repositoryRoot: coordinates.repositoryRoot,
       registration: { nodeId: coordinates.nodeId, destinationId: coordinates.destinationId },
-      nodeConfig: { hub: { baseUrl: "https://hub.example.test/" } },
+      // ADR-0694: the old `hub` block is ignored and leaves the parsed configuration.
+      nodeConfig: { schemaVersion: 1, repositoryRoot: coordinates.repositoryRoot },
       inventoryHash: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
     });
   });

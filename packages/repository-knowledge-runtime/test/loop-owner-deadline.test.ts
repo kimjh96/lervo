@@ -9,7 +9,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import type { ConvergenceOwnership } from "../src/convergence-owner.js";
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
-import type { KnowledgeHubChangeTransport } from "../src/hub-knowledge-changes.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runResidentCycle } from "../src/resident-cycle.js";
 import { RETENTION_START_DELAY_MILLISECONDS } from "../src/resident-retention.js";
@@ -99,26 +98,8 @@ async function turns(count: number): Promise<void> {
   for (let turn = 0; turn < count; turn++) await new Promise((settle) => setImmediate(settle));
 }
 
-/** A Hub that answers the first knowledge wait and holds every later one open. */
-function pushingHub(): KnowledgeHubChangeTransport {
-  let answered = false;
-  return async () => ({
-    wait: ({ signal }) =>
-      new Promise((resolveWait, rejectWait) => {
-        if (!answered) {
-          answered = true;
-          resolveWait({ cursor: "00000000-0000-4000-8000-000000000001" });
-          return;
-        }
-        signal.addEventListener("abort", () => rejectWait(signal.reason), { once: true });
-      }),
-  });
-}
-
-it.each([
-  ["a standalone owner", "standalone" as const],
-  ["an owner on a Hub that pushes", "hub" as const],
-])("arms no timer once %s is idle (ADR-0602)", { timeout: 60_000 }, async (_name, mode) => {
+it("arms no timer once a standalone owner is idle (ADR-0602)", { timeout: 60_000 }, async () => {
+  const mode = "standalone" as const;
   await writeHostConfig(root, { hostId: `hst_${"1".repeat(32)}`, label: "mac", mode });
   // A checkout off its base branch, so the first retention slice decides at once and arms nothing.
   const git = (...args: string[]) =>
@@ -144,7 +125,6 @@ it.each([
     provider: "codex",
     subscribe: () => () => undefined,
     ownership: { observe } as unknown as ConvergenceOwnership,
-    ...(mode === "hub" ? { hubChanges: pushingHub() } : {}),
     onFailure: vi.fn(),
   });
   try {

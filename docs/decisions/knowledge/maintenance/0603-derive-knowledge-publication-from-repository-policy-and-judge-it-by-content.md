@@ -1,6 +1,6 @@
 # ADR-0603: Derive knowledge publication from repository policy and judge it by content
 
-Status: `accepted`
+Status: `superseded` by [ADR-0708](../store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (knowledge publication is retired)
 Decision date: 2026-11-21
 Amends: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) (how the owner merges and recognizes publication), [ADR-0594](0594-keep-knowledge-publication-moving-and-apply-owner-rules-on-every-host.md) (publication progress), [ADR-0596](0596-recover-knowledge-publication-from-failed-checks.md) (failure detail and retry)
 Amended by: [ADR-0686](publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md)

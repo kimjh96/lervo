@@ -6,7 +6,7 @@ import { defaultNodeFleetRegistryPath } from "@lervo/repository-registry";
 import { failNodeFleetApply, inspectNodeFleetStatus } from "./node-fleet-apply.js";
 import type { DescribeInstalledNodeLauncher } from "./node-fleet-runtime-material.js";
 import type { NodeHistoryMoveSubject } from "./node-history-move-plan.js";
-import { inspectRegisteredNodeUpgrade, waitsOnlyForHub } from "./upgrade-node.js";
+import { inspectRegisteredNodeUpgrade } from "./upgrade-node.js";
 import { readCliPackageVersion } from "./version-command.js";
 
 /**
@@ -40,7 +40,6 @@ export async function inspectNodeHistoryMoveSubject(
     ...(inspection.pathDirectories === undefined
       ? {}
       : { pathDirectories: inspection.pathDirectories }),
-    nodeReady:
-      status !== undefined && (status.recoveryAction === "none" || waitsOnlyForHub(status)),
+    nodeReady: status !== undefined && status.recoveryAction === "none",
   };
 }

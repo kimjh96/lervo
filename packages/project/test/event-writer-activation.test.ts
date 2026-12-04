@@ -65,12 +65,6 @@ function distributedEvidence(inventoryHash = `sha256:${"a".repeat(64)}`) {
     },
     readers: [
       {
-        readerId: "reader_hub_000000000000000000000001",
-        readerKind: "hub" as const,
-        peerIdentityHash: `sha256:${"c".repeat(64)}`,
-        capabilities,
-      },
-      {
         readerId: "reader_local_runtime",
         readerKind: "local" as const,
         peerIdentityHash: null,
@@ -268,19 +262,47 @@ describe("event writer activation", () => {
     ).rejects.toThrow();
   });
 
-  it("requires authoritative inventory when Hub synchronization is enabled", async () => {
-    const root = await fixture();
-    const manifestPath = resolve(root, ".lervo/project.yaml");
-    const manifest = await readFile(manifestPath, "utf8");
-    await writeFile(
-      manifestPath,
-      manifest.replace("hubSyncEnabled: false", "hubSyncEnabled: true"),
-    );
+  it.each([false, true])(
+    "accepts local-only evidence and refuses a remote reader without authority, hubSyncEnabled %s (ADR-0694)",
+    async (hubSyncEnabled) => {
+      const root = await fixture();
+      const manifestPath = resolve(root, ".lervo/project.yaml");
+      const manifest = await readFile(manifestPath, "utf8");
+      await writeFile(
+        manifestPath,
+        manifest.replace("hubSyncEnabled: false", `hubSyncEnabled: ${hubSyncEnabled}`),
+      );
+      const local = await planEventWriterActivation({ repositoryRoot: root, evidence: evidence() });
+      expect(local.status).toBe("ready");
+      const node = distributedEvidence().readers.find((reader) => reader.readerKind === "node")!;
+      const remote = { ...evidence(), readers: [...evidence().readers, node] };
+      const blocked = await planEventWriterActivation({ repositoryRoot: root, evidence: remote });
+      expect(blocked.status).toBe("blocked");
+      expect(blocked.blockers).toContainEqual(
+        expect.objectContaining({ code: "unexpected_remote_reader" }),
+      );
+    },
+  );
 
-    const plan = await planEventWriterActivation({ repositoryRoot: root, evidence: evidence() });
+  it("refuses evidence that names a Hub reader (ADR-0694)", async () => {
+    const root = await fixture();
+    const distributed = distributedEvidence();
+    const withHub = {
+      ...distributed,
+      readers: [
+        {
+          readerId: "reader_hub_000000000000000000000001",
+          readerKind: "hub" as const,
+          peerIdentityHash: `sha256:${"c".repeat(64)}`,
+          capabilities: createEventReaderCapabilities(),
+        },
+        ...distributed.readers,
+      ],
+    };
+    const plan = await planEventWriterActivation({ repositoryRoot: root, evidence: withHub });
     expect(plan.status).toBe("blocked");
     expect(plan.blockers).toContainEqual(
-      expect.objectContaining({ code: "reader_inventory_authority_unavailable" }),
+      expect.objectContaining({ code: "reader_inventory_incomplete" }),
     );
   });
 
@@ -338,7 +360,7 @@ describe("event writer activation", () => {
       targetEventSchemaVersion: 3,
     });
     expect(plan.status).toBe("ready");
-    // A Node or Hub reader contradicts the absence authority.
+    // A Node reader contradicts the absence authority.
     const contradicted = await planEventWriterActivation({
       repositoryRoot: root,
       evidence: { ...distributed, authority: absent.authority },

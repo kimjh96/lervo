@@ -137,8 +137,10 @@ class Host {
       note: (_root, { agentId }, itemId, text) => this.notes.push([agentId, itemId, text]),
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
       newItemId: () => id(this.next++),
-      landed: async (_root, commits) =>
-        new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
+      landed: async (_root, commits) => ({
+        landed: new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
+        misses: new Map(),
+      }),
       sessionDigest: async (sessionId) => {
         const provider = this.providers.get(sessionId) ?? "claude";
         const hex = Buffer.from(`${provider}${sessionId}`).toString("hex");

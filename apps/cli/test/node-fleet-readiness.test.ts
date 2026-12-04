@@ -41,7 +41,6 @@ async function observe(
   const result = await observeNodeFleetReadiness({
     path: "/fixture/node-runtime-health.json",
     notBefore,
-    allowHubUnavailable: false,
     ports: {
       wait: async () => undefined,
       readHealth: async () => {

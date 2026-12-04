@@ -1,67 +1,11 @@
 import type { ConversationInboundEvent } from "@lervo/schemas";
 
 import type {
-  ConversationControlResponderOptions,
+  ConversationDeliberationPort,
   ConversationDeliberationSummary,
   ParsedConversationControlCommand,
 } from "./types.js";
 import { ConversationControlError } from "./types.js";
-
-function statusLabel(status: string): string {
-  return (
-    (
-      {
-        pending: "pending execution",
-        leased: "being delivered to the node",
-        completed: "execution completed",
-        rejected: "execution rejected",
-        expired: "expired",
-      } as Record<string, string>
-    )[status] ?? status
-  );
-}
-
-function approvalLabel(status: string): string {
-  return (
-    (
-      {
-        unavailable: "policy unavailable",
-        denied: "denied by policy",
-        not_required: "no separate approval required",
-        approval_required: "approval required",
-        partially_approved: "partially approved",
-        approved: "required scope approved",
-      } as Record<string, string>
-    )[status] ?? status
-  );
-}
-
-function renderHubControl(
-  input: Awaited<ReturnType<ConversationControlResponderOptions["control"]["inspect"]>>,
-  approvalReview: boolean,
-): string {
-  const review = input.review;
-  const lines = [
-    `Command ${review.delivery.commandId} is currently ${statusLabel(review.delivery.status)}.`,
-    `The execution role is ${review.command.roleId}, the provider is ${review.command.provider}, and the risk is ${review.command.risk}. Approval is ${approvalLabel(review.approval.state)}.`,
-  ];
-  if (approvalReview) {
-    if (input.reviewUrl === null) {
-      throw new ConversationControlError(
-        "control_source_failed",
-        "The approval review URL is missing.",
-      );
-    }
-    lines.push(
-      `No approval was created in this conversation. Reauthenticate and review the scope in the following Hub view before approving: ${input.reviewUrl}`,
-    );
-  } else {
-    lines.push(
-      "If further action is needed, request the approval review view with `/lervo approval <delivery-id>`.",
-    );
-  }
-  return lines.join("\n\n");
-}
 
 function deliberationStatusLabel(status: ConversationDeliberationSummary["status"]): string {
   return (
@@ -139,33 +83,10 @@ function assertDeliberationSummary(
     );
 }
 
-export async function createConversationControlResponse(input: {
-  options: ConversationControlResponderOptions;
+export async function createConversationDeliberationResponse(input: {
+  deliberations: ConversationDeliberationPort | undefined;
   event: ConversationInboundEvent;
   command: ParsedConversationControlCommand;
-  at: string;
-}): Promise<string> {
-  if ("deliveryId" in input.command) {
-    const controlled = await input.options.control.inspect({
-      event: input.event,
-      operation: input.command.operation,
-      deliveryId: input.command.deliveryId,
-      inspectedAt: input.at,
-    });
-    return renderHubControl(controlled, input.command.operation === "approval_review");
-  }
-  return createConversationDeliberationResponse({
-    deliberations: input.options.deliberations,
-    event: input.event,
-    command: input.command,
-    at: input.at,
-  });
-}
-
-export async function createConversationDeliberationResponse(input: {
-  deliberations: ConversationControlResponderOptions["deliberations"];
-  event: ConversationInboundEvent;
-  command: Exclude<ParsedConversationControlCommand, { deliveryId: string }>;
   at: string;
   presentation?: "diagnostic" | "product";
   responseLanguage?: "en" | "ko";
