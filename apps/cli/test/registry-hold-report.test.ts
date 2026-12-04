@@ -13,7 +13,7 @@ const heldRegistryItems: NonNullable<RepositoryLayoutMigrationPlan["heldRegistry
   {
     registry: "candidates",
     path: ".lervo/state/knowledge/candidates/kcomp_aaaaaaaaaaaaaaaaaaaaaaaa.json",
-    reason: "symbolic link",
+    reason: "a symbolic link",
     holds: "machine_move",
   },
 ];
@@ -54,7 +54,7 @@ describe("held registry files in upgrade, migration, and attention reports", () 
     expect(heldRegistryItemLines(heldRegistryItems, "  ")).toEqual([
       "  Registry files held: 2",
       "    .lervo/state/knowledge/current/structural/concepts/af/concept_af1498caa261a7030abb2e56.yaml: over the 1 MiB concept bound (its document's moves wait; its part of the registry digest is its reason)",
-      "    .lervo/state/knowledge/candidates/kcomp_aaaaaaaaaaaaaaaaaaaaaaaa.json: symbolic link (its move to the sharded path waits)",
+      "    .lervo/state/knowledge/candidates/kcomp_aaaaaaaaaaaaaaaaaaaaaaaa.json: a symbolic link (its move to the sharded path waits)",
     ]);
     expect(heldRegistryItemLines([], "")).toEqual([]);
   });

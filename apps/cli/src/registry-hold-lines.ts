@@ -34,7 +34,7 @@ function heldRegistryItemInstruction(item: RepositoryLayoutHeldRegistryItem): st
     item.holds === "concept" && item.documentPath !== undefined
       ? `${item.path} (the concept of ${item.documentPath})`
       : item.path;
-  return `Lervo could not read ${subject} safely: it is ${item.reason}. Only what depends on that file waits; the rest of the knowledge refresh goes on. Lervo reads it again on every refresh, and a structural refresh rewrites a generated concept within its bound. If it is a link or a special file, put the regular file there or remove it.`;
+  return `Lervo could not read ${subject} safely: it is ${item.reason}. Only what depends on that file waits; the rest of the knowledge refresh goes on. Lervo reads it again on every refresh and does not rewrite it while it is held; the structural refresh that runs once the layout is current rebuilds a generated concept. If it is a link or a special file, put the regular file there or remove it.`;
 }
 
 /** Non-gating lifecycle advisories, one per held registry file, for operating attention. */
