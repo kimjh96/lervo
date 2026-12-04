@@ -60,8 +60,11 @@ export interface WorkRoomPorts {
   newItemId(): string;
   /** The digest that names a session in the records, by its own provider; null when unknown. */
   sessionDigest(sessionId: string): Promise<string | null>;
-  /** Why the core last refused to start the agent's session in the conversation, while recent. */
-  joinFailure(workspaceId: string, agentId: string): JoinFailure | null;
+  /**
+   * Why the core last refused to start the agent's session in the conversation, while recent and
+   * when it refused with `code`, the code the delivery failed with.
+   */
+  joinFailure(workspaceId: string, agentId: string, code: string): JoinFailure | null;
   now(): string;
 }
 

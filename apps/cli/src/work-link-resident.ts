@@ -78,7 +78,7 @@ export function residentWorkLink(
       runs,
       () => report("work_records_unreadable"),
       (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
-      (workspaceId, agentId) => joinFailures?.take(workspaceId, agentId) ?? null,
+      (workspaceId, agentId, code) => joinFailures?.take(workspaceId, agentId, code) ?? null,
     ),
   );
   // Before anything is recorded or given out, every repository gets records, and the old ones become

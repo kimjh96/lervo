@@ -129,7 +129,8 @@ class Host {
       opening: async (workspaceId, agentId) =>
         this.openings.get(`${workspaceId}/${agentId}`) ?? null,
       runs: (sessionId) => this.running.has(sessionId),
-      joinFailure: (workspaceId, agentId) => this.joinFailures.take(workspaceId, agentId),
+      joinFailure: (workspaceId, agentId, code) =>
+        this.joinFailures.take(workspaceId, agentId, code),
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
       lastMessage: async (sessionId, since) =>
         `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
@@ -918,6 +919,25 @@ describe("calls that do not arrive (ADR-0700)", () => {
       { code: "workspace_start_failed" },
     ]);
     expect(host.undelivered[1]).not.toHaveProperty("stage");
+  });
+
+  it("claim no stage of a refusal for a delivery that failed for another reason", async () => {
+    const { host, work, turn } = await called();
+    const party = host.ledger.records.get(work)!.with as { workspaceId: string; agentId: string };
+    const refused = new CommandFailure("workspace_start_failed", "The workstream stage failed.", {
+      stage: "workstream",
+      cause: "knowledge_reconciliation_conflict",
+    });
+    host.joinFailures.note(party.workspaceId, party.agentId, refused);
+    // The join succeeded on a later try, and the provider then failed to start.
+    await host.room.reported({
+      deliveryId: turn.deliveryId,
+      outcome: "returned",
+      sessionId: null,
+      code: "session_failed",
+    });
+    expect(host.undelivered).toEqual([expect.objectContaining({ code: "session_failed" })]);
+    expect(host.undelivered[0]).not.toHaveProperty("stage");
   });
 
   it("are offered once more when returned, and never when that is not certain", async () => {

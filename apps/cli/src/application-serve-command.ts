@@ -35,7 +35,7 @@ import { roomAnswers } from "./room-answers.js";
 import { readWork } from "./work-read.js";
 import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
 import { residentWorkLink } from "./work-link-resident.js";
-import { RoomJoinFailures } from "./room-join-failures.js";
+import { notingJoinFailures, RoomJoinFailures } from "./room-join-failures.js";
 
 const transcripts = new WorkspaceTranscripts();
 
@@ -120,13 +120,7 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   const joinFailures = new RoomJoinFailures();
   const handlers: CoreLinkHandlers = {
     ...coreLinkHandlers,
-    joinRoom: (arguments_, room) =>
-      joinWorkspaceRoom(arguments_, room).catch((error: unknown) => {
-        const { workspaceId, agentId } = arguments_;
-        if (typeof workspaceId === "string" && typeof agentId === "string")
-          joinFailures.note(workspaceId, agentId, error);
-        throw error;
-      }),
+    joinRoom: notingJoinFailures(joinWorkspaceRoom, joinFailures),
     annotate: (content) => withLervoCall(content, commands),
     keepOwnerWords,
     settleOwnerWords,

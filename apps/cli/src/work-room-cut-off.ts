@@ -24,7 +24,8 @@ export async function callMissed(
   party?: WorkRecord["with"],
 ): Promise<void> {
   const agent = party?.kind === "agent" ? (party as WorkAgent) : null;
-  const failure = agent === null ? null : ports.joinFailure?.(agent.workspaceId, agent.agentId);
+  const failure =
+    agent === null ? null : ports.joinFailure?.(agent.workspaceId, agent.agentId, code);
   const why = {
     ...(failure?.stage == null ? {} : { stage: failure.stage }),
     ...(failure?.cause == null ? {} : { cause: failure.cause }),
