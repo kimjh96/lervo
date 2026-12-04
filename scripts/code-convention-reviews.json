@@ -74,7 +74,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:9ea41cf7c9f7416b5f81a413ba6a70b91d2e8975371c9d20b7f61767698e2036",
+      "contentHash": "sha256:003b340e8bf643e088f5eb4ba579f2ad002a2aecd61e722b9cd4b520825c75cd",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -137,21 +137,21 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:21591e7959c6945a6faa3fa7a9dc1a80b118e51d63fa9f06b0f8598ef0dd79fc",
+      "contentHash": "sha256:f9a0ed2c8b889496fd70e5dc6e51a70fbb13097625d55d7e2fab1d9e96f601f2",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge-runtime/src/knowledge-publication.ts",
-      "contentHash": "sha256:2c25e1152b9850c0a4d5fb5d39af7e62823d642379184016eb1e23d3cc31b6d6",
+      "contentHash": "sha256:8010b71b52db945e3d8eadd38d5df6934b52ce69ba0e7ef1dda4224d4f51b6a7",
       "responsibility": "Knowledge publication orchestration",
-      "rationale": "The module sequences one owner publication (standing, repair, scope, policy plan, head, merge, supersession, catch-up) into one durable state, failure code and wait. GitHub-derived standing and history, pull patches, the head and pull request, waits, base-change tracking, check recovery, policy, failure, merge gate, release hold (ADR-0686), Git inventory, forge transport, body, tip and state are sibling modules (ADR-0596, ADR-0603, ADR-0607).",
+      "rationale": "The module sequences one owner publication (base alignment, standing, repair, scope, policy plan, head, merge, supersession, catch-up) into one durable state, failure code and wait. GitHub-derived standing and history, pull patches, the head and pull request, waits, base-change tracking, check recovery, policy, failure, merge gate, release hold (ADR-0686), Git inventory, base alignment (ADR-0704), forge transport, body, tip and state are sibling modules (ADR-0596, ADR-0603, ADR-0607).",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:45a8d7eb1a6cc54744e0d76432266d8f3c6460af5daca1d16dd5d9100ed598b4",
+      "contentHash": "sha256:5537d08f6ed5149972df3c8502d714521964bc1edca4bd4a927387c3aef0c9c0",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
       "disposition": "cohesive"
@@ -165,21 +165,21 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-merge.ts",
-      "contentHash": "sha256:e57aa43b9e7d60927fd5268f08aa2e0b0ed0880a231b1a713db1cb33038ac567",
+      "contentHash": "sha256:8886c9d29362de8ca1309101a2d8779f17377e89c6958c61b9930c3c4085f991",
       "responsibility": "Exact-approved document merge operation",
       "rationale": "Plan serialization, safe source inspection, merge planning, lineage updates, and apply are one atomic document-merge responsibility. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:c0ceb11d01f2046b52566102ff6aab35bdac5a05c72f1ec2a86bbef97d52249f",
+      "contentHash": "sha256:d32e98ac862a2c31ba06524a9a8a1407f6a730f84d6837579154f0522eedef80",
       "responsibility": "Exact-approved document move operation",
       "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Complete scan admission delegates to the configured scanner before planning; no new independent responsibility is introduced.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:29f47e9c065b3ef40ac05cd5ee1579ce4eaf15968303cc3e25890bb58af2e6fc",
+      "contentHash": "sha256:95bbbe82c4af569a51877b585232658124c920ac8ca98cd29f355f3ed1a03b85",
       "responsibility": "Exact-approved document split operation",
       "rationale": "Heading extraction, destination safety, plan serialization, lineage preservation, and apply are one atomic document-split responsibility. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:246cc3a094915eef071207f78a851e6197efbadb0230893daf3feb8370b8d50e",
+      "contentHash": "sha256:eb399e22e1bdccd07669cdf88bb38bafb3f948da219cb22e09d3bfebc4321a98",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Profile resolution, registry binding, structural refresh, plan creation, and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
@@ -221,9 +221,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:df3d3de4c772497c0137ccec54a894a11678811753930e893559325da8b4f43c",
+      "contentHash": "sha256:9f2f14b88027b14c7d92bf31e9f35a56a910d309c20f4594e4527969685a0ab9",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map change together with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits on pull request checks are decided in their own work-record modules, and persistence is in the runtime store.",
+      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map, set, or count (such as question records and the store order of changes) changes together with the fold. It decides nothing: turn ends, moves, answers, questions, calls, names, changes told elsewhere, and waits are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
     },
     {

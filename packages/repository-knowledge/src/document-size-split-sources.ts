@@ -9,7 +9,7 @@ import { parse } from "yaml";
 import type { scanCompleteConfiguredRepositoryKnowledge } from "./compiler.js";
 import { bytePreservedDocumentCollection } from "./document-layout.js";
 import { DOCUMENT_SIZE_SPLIT_MAXIMUM_BYTES } from "./document-size-split-layout.js";
-import { safeHash } from "./document-structure-split.js";
+import { conceptRegistryFileHash } from "./concept-registry-read.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 import { repositoryPathMatchesPatterns } from "./knowledge-intake-policy.js";
 import { isWithinPublicationRoot } from "./repository-publication-files.js";
@@ -96,7 +96,7 @@ export async function registryChange(
     await Promise.all(
       storedConcepts.map(async (item) => ({
         file: item.file,
-        contentHash: await safeHash(resolve(root, item.file)),
+        contentHash: await conceptRegistryFileHash(resolve(root, item.file)),
       })),
     )
   ).sort((left, right) => left.file.localeCompare(right.file));

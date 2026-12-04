@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e412a3405785099e51f14c3a"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Lervo keeps a checkout's main at origin/main plus its own unpublished commits, holds its changes while main has commits of yours that origin lacks, and new workspaces no longer replay those commits"

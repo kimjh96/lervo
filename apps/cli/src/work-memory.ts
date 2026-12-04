@@ -1,6 +1,6 @@
 // ADR-0701: the work and plan commands write the agent memory their change makes, in the same
 // command and with no AI call. The change itself is already made: a memory that cannot be written
-// is said on stderr with its reason and never fails the command.
+// is said with its reason and never fails the command.
 import { openKnowledgeStoreStorage, type ProjectStorage } from "@lervo/project-storage";
 import type { WorkLedger } from "@lervo/repository-knowledge";
 import {
@@ -12,14 +12,16 @@ import {
 
 import type { CliIo } from "./types.js";
 
-export async function rememberWork(input: {
+interface WorkMemoryInput {
   storage: ProjectStorage;
   /** The checkout whose Git answers for commits and tags. */
   repositoryRoot: string;
   change: WorkMemoryChange;
-  io: CliIo;
   now: Date;
-}): Promise<void> {
+}
+
+/** Writes the memory and returns why none was kept, or null when it was or had nothing to keep. */
+export async function keepWorkMemory(input: WorkMemoryInput): Promise<string | null> {
   let reason: string | null;
   try {
     const store = await openKnowledgeStoreStorage(input.storage.paths.repositoryRoot);
@@ -39,8 +41,17 @@ export async function rememberWork(input: {
   } catch {
     reason = "knowledge_store_unavailable";
   }
-  if (reason !== null && reason !== "no_text")
-    input.io.stderr(`Lervo kept no agent memory of this change (${reason}).\n`);
+  return reason === "no_text" ? null : reason;
+}
+
+/** The line a text caller is told when no memory was kept. */
+export const memoryMissText = (reason: string): string =>
+  `Lervo kept no agent memory of this change (${reason}).\n`;
+
+/** Writes the memory, and says on stderr when none was kept. */
+export async function rememberWork(input: WorkMemoryInput & { io: CliIo }): Promise<void> {
+  const reason = await keepWorkMemory(input);
+  if (reason !== null) input.io.stderr(memoryMissText(reason));
 }
 
 /**

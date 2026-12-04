@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_20cbc5559168f10d77201db9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner-turn capture renews a queued owner message when an assessment is deferred, as it does when the budget is spent, so a deferral never lets one expire unassessed."

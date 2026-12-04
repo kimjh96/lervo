@@ -263,56 +263,32 @@ describe("workspace start", () => {
     expect(chosen).toBe(false);
   });
 
-  it("starts from the chosen base, replays its commits, and records what happened", async () => {
+  it("starts from the chosen base, carries no commits (ADR-0704), and records where", async () => {
     const fake = ports();
     const placements: WorkspacePlacement[] = [];
     const result = await startWorkspace(request, {
       ...fake.value,
       chooseBase: async () => base,
-      async replayEffects(placement) {
+      async provisionWorkspace(placement) {
         placements.push(placement);
-        return {
-          replayed: ["e".repeat(40), "f".repeat(40)],
-          skipped: [],
-          carried: [],
-          complete: true,
-        };
+        await fake.value.provisionWorkspace(placement);
       },
     });
-    expect(placements[0]).toMatchObject({ baseCommit: base.commit, replay: base.replay });
+    expect(placements[0]).toMatchObject({ baseCommit: base.commit });
     expect(fake.records[0]?.base).toEqual({
       commit: base.commit,
       source: "upstream",
       upstream: "origin/main",
-      replayed: ["e".repeat(40), "f".repeat(40)],
-      skipped: [],
-      carried: [],
       notice: null,
     });
     expect(result.base).toEqual({
       source: "upstream",
       upstream: "origin/main",
       notice: null,
-      replayed: 2,
+      replayed: 0,
       skipped: 0,
       carried: 0,
     });
-  });
-
-  it("says when it dropped the replay", async () => {
-    const fake = ports();
-    const result = await startWorkspace(request, {
-      ...fake.value,
-      chooseBase: async () => base,
-      replayEffects: async () => ({
-        replayed: [],
-        skipped: [...base.replay],
-        carried: [],
-        complete: false,
-      }),
-    });
-    expect(fake.records[0]?.base?.notice).toBe("replay_incomplete");
-    expect(result.base).toMatchObject({ notice: "replay_incomplete", replayed: 0, skipped: 2 });
   });
 });
 
@@ -366,8 +342,7 @@ describe("the base's notices", () => {
   it("all fit the session-host contract, which stays open to notices a later CLI adds", () => {
     const [string] = workspaceStartBaseSchema.properties.notice.anyOf;
     const pattern = new RegExp(string.pattern, "u");
-    for (const notice of [...WORKSPACE_BASE_NOTICES, "replay_incomplete"])
-      expect(pattern.test(notice), notice).toBe(true);
+    for (const notice of WORKSPACE_BASE_NOTICES) expect(pattern.test(notice), notice).toBe(true);
   });
 });
 
@@ -390,6 +365,5 @@ const base: WorkspaceBase = {
   commit: "b".repeat(40),
   source: "upstream",
   upstream: "origin/main",
-  replay: ["e".repeat(40), "f".repeat(40)],
   notice: null,
 };
