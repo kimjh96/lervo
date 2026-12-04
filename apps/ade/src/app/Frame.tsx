@@ -187,7 +187,7 @@ export function Frame() {
           rowSigns={(workspace, folded) => <WorkingMarks workspace={workspace} folded={folded} />}
           conversationsHeading={agentsManaged && agentsShown}
         />
-        {/* The notices sit under the list, which scrolls above their border and never behind it. */}
+        {/* The notices sit under the list, which scrolls above them and never behind them. */}
         <div className={styles.footer}>
           <FooterNotices knowledgeEmpty={project?.knowledgeEmptyHost === true} turns={turns} />
         </div>
