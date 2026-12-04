@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a4cb36e6b29cd92e181d07f1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name a structural concept past 75% of the 1 MiB concept registry bound in lervo application attention, while it is still written and read."
