@@ -9,8 +9,12 @@ import { parse } from "yaml";
 import type { scanCompleteConfiguredRepositoryKnowledge } from "./compiler.js";
 import { bytePreservedDocumentCollection } from "./document-layout.js";
 import { DOCUMENT_SIZE_SPLIT_MAXIMUM_BYTES } from "./document-size-split-layout.js";
-import { conceptRegistryFileHash } from "./concept-registry-read.js";
-import { canonicalJson, sha256 } from "./integrity.js";
+import {
+  conceptRegistryDigests,
+  heldConceptOfDocument,
+  type HeldConceptRegistryItem,
+} from "./concept-registry-holds.js";
+import { sha256 } from "./integrity.js";
 import { repositoryPathMatchesPatterns } from "./knowledge-intake-policy.js";
 import { isWithinPublicationRoot } from "./repository-publication-files.js";
 import type { loadStoredConcepts } from "./store-reader.js";
@@ -92,21 +96,12 @@ export async function registryChange(
   updated: string[];
   deprecated: string[];
 }> {
-  const materials = (
-    await Promise.all(
-      storedConcepts.map(async (item) => ({
-        file: item.file,
-        contentHash: await conceptRegistryFileHash(resolve(root, item.file)),
-      })),
-    )
-  ).sort((left, right) => left.file.localeCompare(right.file));
   const concepts = structural.filter(
     (operation) =>
       operation.path.startsWith(`${structuralConceptDirectory}/`) &&
       operation.action !== "conflict",
   );
-  const after = new Map(materials.map((item) => [item.file, item.contentHash]));
-  for (const item of concepts) after.set(item.path, item.desiredHash);
+  const digests = await conceptRegistryDigests(root, storedConcepts, concepts);
   const idOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1, -".yaml".length);
   const deprecated = concepts
     .filter(
@@ -117,14 +112,8 @@ export async function registryChange(
     .map((item) => idOf(item.path))
     .sort();
   return {
-    registryDigest: sha256(canonicalJson(materials)),
-    afterRegistryDigest: sha256(
-      canonicalJson(
-        [...after]
-          .map(([file, contentHash]) => ({ file, contentHash }))
-          .sort((left, right) => left.file.localeCompare(right.file)),
-      ),
-    ),
+    registryDigest: digests.registryDigest,
+    afterRegistryDigest: digests.afterRegistryDigest,
     created: concepts
       .filter((item) => item.action === "create")
       .map((item) => idOf(item.path))
@@ -135,6 +124,36 @@ export async function registryChange(
       .sort(),
     deprecated,
   };
+}
+
+/**
+ * The documents to split, in path order, without those whose own concept file the registry held;
+ * each held one stays whole with the file and reason, and the other documents still split. Data
+ * is kept whole anyway, so it stays listed as data.
+ */
+export function withoutHeldConceptSources(
+  sources: readonly SplitSource[],
+  held: readonly HeldConceptRegistryItem[],
+  projectId: string,
+): { sources: SplitSource[]; failed: Array<{ path: string; reason: string }> } {
+  const failed: Array<{ path: string; reason: string }> = [];
+  const kept = [...sources]
+    .sort((left, right) => left.path.localeCompare(right.path))
+    .filter((source) => {
+      if (source.data) return true;
+      const item = heldConceptOfDocument(held, {
+        projectId,
+        sourceId: source.sourceId,
+        path: source.path,
+      });
+      if (item === undefined) return true;
+      failed.push({
+        path: source.path,
+        reason: `concept_registry_held: ${item.file.split("/").at(-1)!} is ${item.reason}`,
+      });
+      return false;
+    });
+  return { sources: kept, failed };
 }
 
 /**

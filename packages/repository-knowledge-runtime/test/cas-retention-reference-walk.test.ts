@@ -129,3 +129,42 @@ it("reports a file that keeps changing while it is read as unstable and as a sta
   // One initial read plus three rescans, then the same for each of the five inventory rounds.
   expect(writes).toBe(24);
 }, 20_000);
+
+// pli_0feb3466: verification installed into the store view, and the walk stopped at the first of
+// its 13,530 node_modules links. The view's source tree names no object; its own .lervo still does.
+it("walks only the store view's own Lervo state, past node_modules links in its tree", async () => {
+  const f = await fixture();
+  const { obsolete } = await f.settled("store-view");
+  const tree = resolve(f.storage.paths.knowledgeState, "store-view", "tree");
+  const modules = resolve(tree, "packages", "writing-contract", "node_modules", "@lervo");
+  await mkdir(modules, { recursive: true });
+  await mkdir(resolve(tree, "packages", "event-contract"), { recursive: true });
+  await symlink(resolve(tree, "packages", "event-contract"), resolve(modules, "event-contract"));
+  const viewState = resolve(tree, ".lervo", "state", "knowledge");
+  await mkdir(viewState, { recursive: true });
+  await writeFile(resolve(viewState, "evidence.json"), JSON.stringify({ evidence: obsolete.uri }));
+  expect(await finishRetention(f.storage)).toMatchObject({ status: "collected", failure: null });
+  // Named only in the view's own state, the object stays.
+  expect(await f.artifacts.has(obsolete.uri)).toBe(true);
+});
+
+it("still stops at a link inside the store view's own Lervo state", async () => {
+  const f = await fixture();
+  const { obsolete } = await f.settled("store-view-link");
+  const viewState = resolve(
+    f.storage.paths.knowledgeState,
+    "store-view",
+    "tree",
+    ".lervo",
+    "state",
+  );
+  await mkdir(viewState, { recursive: true });
+  await symlink("/etc/hosts", resolve(viewState, "linked.json"));
+  expect(await finishRetention(f.storage)).toMatchObject({
+    status: "unavailable",
+    failure: "unsafe_reference",
+    reference: ".lervo/state/knowledge/store-view/tree/.lervo/state/linked.json",
+    removedObjects: 0,
+  });
+  expect(await f.artifacts.has(obsolete.uri)).toBe(true);
+});

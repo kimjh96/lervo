@@ -6,7 +6,12 @@ import { parse } from "yaml";
 import { sha256 } from "./integrity.js";
 import { mapKnowledgeReads } from "./knowledge-read-scheduling.js";
 import type { ConceptSidecarCache } from "./concept-sidecar-cache.js";
-import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
+import {
+  inventoryKnowledgeArtifactPaths,
+  listKnowledgeArtifactPaths,
+  shardedKnowledgeArtifactPath,
+} from "./artifact-paths.js";
+import { ConceptRegistryRefusalError, readConceptRegistryFile } from "./concept-registry-read.js";
 import {
   legacyStructuralConceptDirectory,
   structuralConceptDirectory,
@@ -55,25 +60,42 @@ export interface StoredValue<T> {
   file: string;
   value: T | null;
   error?: string;
+  /**
+   * Set on a concept file Lervo held instead of reading: why it cannot be read safely, such as
+   * "over the 1 MiB concept bound" or "a symbolic link", or "not a valid concept".
+   */
+  heldReason?: string;
 }
 
+/**
+ * Every concept file in both concept directories. A file that is a link, over the bound, changing,
+ * or no valid concept is returned with a null value and the reason it is held, so a reader can hold
+ * that one concept and go on; it is never read through a link or past the bound.
+ */
 export async function loadStoredConcepts(
   root: string,
   cache?: ConceptSidecarCache,
 ): Promise<Array<StoredValue<StoredConcept>>> {
-  const files = (
-    await Promise.all(
-      [structuralConceptDirectory, legacyStructuralConceptDirectory].map((directory) =>
-        listKnowledgeArtifactPaths({ root, directory, extension: "yaml", maximumFiles: 20_000 }),
-      ),
-    )
-  ).flat();
+  const inventories = await Promise.all(
+    [structuralConceptDirectory, legacyStructuralConceptDirectory].map((directory) =>
+      inventoryKnowledgeArtifactPaths({ root, directory, extension: "yaml", maximumFiles: 20_000 }),
+    ),
+  );
+  const files = inventories.flatMap((inventory) => inventory.paths);
+  const heldEntries = inventories.flatMap((inventory) =>
+    inventory.held.map((item): StoredValue<StoredConcept> => ({
+      file: item.path,
+      value: null,
+      error: `The concept registry entry is ${item.reason}.`,
+      heldReason: item.reason,
+    })),
+  );
   const observations = await mapKnowledgeReads(
     files,
     async (file): Promise<StoredValue<StoredConcept>> => {
       const name = file.split("/").at(-1)!;
       try {
-        const bytes = await readFile(resolve(root, file), "utf8");
+        const bytes = (await readConceptRegistryFile(resolve(root, file))).toString("utf8");
         const parseAndValidate = (cached?: unknown): StoredConcept => {
           const value = (cached === undefined ? parse(bytes) : cached) as Partial<StoredConcept>;
           const directory = file.startsWith(`${structuralConceptDirectory}/`)
@@ -108,11 +130,13 @@ export async function loadStoredConcepts(
           file,
           value: null,
           error: error instanceof Error ? error.message : String(error),
+          heldReason:
+            error instanceof ConceptRegistryRefusalError ? error.reason : "not a valid concept",
         };
       }
     },
   );
-  const results: Array<StoredValue<StoredConcept>> = [];
+  const results: Array<StoredValue<StoredConcept>> = [...heldEntries];
   const resultIndexById = new Map<string, number>();
   for (const stored of observations) {
     const value = stored.value;
