@@ -117,6 +117,10 @@ routes:
     path: coordination/conversations/delivery
     priority: 85
     description: "Scope carried from the legacy title terms: delivery; reconciliation."
+  - id: coordination.conversations.agent-organization.team-staffing
+    path: coordination/conversations/agent-organization/team-staffing
+    priority: 84
+    description: "Who a team starts with and who it hires: the product owner, onboarding, roles, and headcount."
   - id: coordination.conversations.agent-organization
     path: coordination/conversations/agent-organization
     priority: 84

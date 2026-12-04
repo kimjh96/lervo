@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-13
-Amends: [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md)
+Amends: [ADR-0454](../0454-open-multi-responder-rooms-and-natural-staffing.md)
 
 ## Context
 
