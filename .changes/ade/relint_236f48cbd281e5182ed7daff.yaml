@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_236f48cbd281e5182ed7daff"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Every surface over the window takes its layer from stacking tokens, so a menu opened in a dialog stays over it and the order never rests on which surface mounted last."
