@@ -111,6 +111,7 @@ describe("holding one registry entry (ADR-0713)", () => {
     await writeFile(resolve(root, directory, "aa/concept_aaaaaaaaaaaaaaaaaaaaaaaa.yaml"), "a\n");
     await writeFile(resolve(root, directory, "bb/concept_aaaaaaaaaaaaaaaaaaaaaaab.yaml"), "b\n");
     await writeFile(resolve(root, directory, "notes.txt"), "stray\n");
+    await writeFile(resolve(root, directory, "aa/not-an-id.yaml"), "x\n");
     await writeFile(resolve(root, "outside.yaml"), "outside\n");
     await symlink(resolve(root, "outside.yaml"), resolve(root, directory, "concept_cc.yaml"));
     await expect(
@@ -118,6 +119,7 @@ describe("holding one registry entry (ADR-0713)", () => {
     ).resolves.toEqual({
       paths: [`${directory}/aa/concept_aaaaaaaaaaaaaaaaaaaaaaaa.yaml`],
       held: [
+        { path: `${directory}/aa/not-an-id.yaml`, reason: "an unsupported entry" },
         {
           path: `${directory}/bb/concept_aaaaaaaaaaaaaaaaaaaaaaab.yaml`,
           reason: "stored in the wrong shard",

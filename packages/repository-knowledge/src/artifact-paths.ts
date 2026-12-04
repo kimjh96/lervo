@@ -94,9 +94,14 @@ export async function inventoryKnowledgeArtifactPaths(input: {
       else if (!child.isFile()) held.push({ path: childPath, reason: "not a regular file" });
       else if (!child.name.endsWith(suffix))
         held.push({ path: childPath, reason: "an unsupported entry" });
-      else if (ARTIFACT_ID.exec(basename(child.name, suffix))?.[1]?.slice(0, 2) !== entry.name)
-        held.push({ path: childPath, reason: "stored in the wrong shard" });
-      else files.push(childPath);
+      else {
+        const digest = ARTIFACT_ID.exec(basename(child.name, suffix))?.[1];
+        // A name that is no artifact ID is unsupported; only a valid ID can be misplaced.
+        if (digest === undefined) held.push({ path: childPath, reason: "an unsupported entry" });
+        else if (digest.slice(0, 2) !== entry.name)
+          held.push({ path: childPath, reason: "stored in the wrong shard" });
+        else files.push(childPath);
+      }
     }
   }
   if (files.length + held.length > input.maximumFiles) {

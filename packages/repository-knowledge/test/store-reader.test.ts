@@ -161,3 +161,26 @@ it("holds a FIFO in the concept registry without waiting on it", async () => {
     },
   ]);
 });
+
+// A held file's `path:` is untrusted: an absolute path or a control character is never used.
+it("names no document from a held concept head that is absolute or carries control characters", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-concepts-head-"));
+  roots.push(root);
+  const write = async (id: string, path: string) => {
+    const file = shardedKnowledgeArtifactPath(structuralConceptDirectory, id, "yaml");
+    await mkdir(dirname(resolve(root, file)), { recursive: true });
+    await writeFile(
+      resolve(root, file),
+      `conceptId: ${id}\npath: ${path}\npadding: ${"x".repeat(KNOWLEDGE_CONCEPT_MAXIMUM_BYTES)}\n`,
+    );
+    return file;
+  };
+  const absolute = await write("concept_ee0000000000000000000000", "/Users/someone/secret.md");
+  const escaped = await write("concept_ef0000000000000000000000", "docs/\u001b[31mred.md");
+  const relative = await write("concept_f00000000000000000000000", "docs/guide.md");
+  const held = await heldConceptRegistryItems(root, await loadStoredConcepts(root));
+  const documentOf = (file: string) => held.find((item) => item.file === file)?.documentPath;
+  expect(documentOf(absolute)).toBeNull();
+  expect(documentOf(escaped)).toBeNull();
+  expect(documentOf(relative)).toBe("docs/guide.md");
+});

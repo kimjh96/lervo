@@ -41,6 +41,23 @@ export interface StructuralConceptNearBound {
 const HEAD_BYTES = 4096;
 
 /**
+ * A `path:` value from a file Lervo could not read safely is untrusted text: it is used to name
+ * and match a document only when it is a plain repository-relative path, never an absolute path,
+ * a path that leaves the repository, or one that carries control characters into a report.
+ */
+function repositoryRelativePathOrNull(value: string): string | null {
+  return value.length === 0 ||
+    value.length > 1024 ||
+    value.startsWith("/") ||
+    value.includes("\\") ||
+    /^[A-Za-z]:/u.test(value) ||
+    value.split("/").some((part) => part === "" || part === "." || part === "..") ||
+    /[\u0000-\u001f\u007f]/u.test(value)
+    ? null
+    : value;
+}
+
+/**
  * The `path:` field near the top of a concept file, read without following a link or reading past
  * the head; its keys are sorted, so it precedes the long unit list.
  */
@@ -50,7 +67,9 @@ export async function conceptDocumentPathInHead(path: string): Promise<string | 
     if (!(await handle.stat()).isFile()) return null;
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0);
     const line = /^path: (.+)$/mu.exec(buffer.subarray(0, bytesRead).toString("utf8"))?.[1];
-    return line === undefined ? null : line.replace(/^["']|["']$/gu, "");
+    return line === undefined
+      ? null
+      : repositoryRelativePathOrNull(line.replace(/^["']|["']$/gu, ""));
   } finally {
     await handle.close();
   }
