@@ -6,6 +6,7 @@ import {
 } from "./cas-retention-state.js";
 import { memoizedConvergenceArtifactRoots, retentionStillIdle } from "./cas-retention-memo.js";
 import { resolve } from "node:path";
+import { withProcessCostScope } from "@lervo/repository-knowledge";
 
 import type { ProjectStorage } from "@lervo/project-storage";
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
@@ -89,8 +90,11 @@ async function collect(
   if (!(await admit())) return "deferred";
   const sliceEndsAt = Date.now() + CAS_RETENTION_SLICE_MS;
   noteRemaining(observation, true);
-  const roots = memoizedConvergenceArtifactRoots(storage.events);
-  const files = await casReferenceFiles(storage);
+  // Each part of a slice is a cost scope, so a slow pass names where its time went (cycle-cost.md).
+  const roots = withProcessCostScope("roots", () =>
+    memoizedConvergenceArtifactRoots(storage.events),
+  );
+  const files = await withProcessCostScope("files", () => casReferenceFiles(storage));
   await bindEventWriterBackups(storage, roots.headSeq, files);
   const before = Date.parse(observation.observedAt) - CONVERGENCE_ARTIFACT_GRACE_MS;
   // Probes of live work run between reads and never spend the read budget (ADR-0584).
@@ -100,14 +104,16 @@ async function collect(
   const mark = scanProgressMark(scan);
   if (!scan.eligible.length) {
     // A pass fixes its eligible set once, so every record must be classified before its scan.
-    const classified = await classifyConvergenceRecords({
-      files,
-      lifecycle: roots.superseded,
-      candidates: roots.candidates,
-      before,
-      shapes: records,
-      budget,
-    });
+    const classified = await withProcessCostScope("classify", () =>
+      classifyConvergenceRecords({
+        files,
+        lifecycle: roots.superseded,
+        candidates: roots.candidates,
+        before,
+        shapes: records,
+        budget,
+      }),
+    );
     if (classified.complete)
       scan.eligible = [
         ...new Set([
@@ -140,7 +146,11 @@ async function collect(
   const keys = new Set(files.map((file) => file.key));
   for (const key of Object.keys(scan.files)) if (!keys.has(key)) delete scan.files[key];
   for (const file of files) {
-    if ((await scanReferenceFile(file, scan, eligible, budget, observation)) === "exhausted") {
+    if (
+      (await withProcessCostScope("references", () =>
+        scanReferenceFile(file, scan, eligible, budget, observation),
+      )) === "exhausted"
+    ) {
       noteReadBudget(observation, mark, scan, file.path);
       await saveScan(statePath, scan);
       return "ran";
@@ -148,18 +158,20 @@ async function collect(
   }
   const stallsBefore = observation.stalledPasses ?? 0;
   // ADR-0658: files that changed meanwhile are read again until the inventory holds still.
-  const settled = await settleReferenceInventory({
-    storage,
-    scan,
-    files,
-    roots,
-    eligible,
-    records,
-    before,
-    budget,
-    observation,
-    shouldYield,
-  });
+  const settled = await withProcessCostScope("references", () =>
+    settleReferenceInventory({
+      storage,
+      scan,
+      files,
+      roots,
+      eligible,
+      records,
+      before,
+      budget,
+      observation,
+      shouldYield,
+    }),
+  );
   if (settled === null) {
     // Settling either counted its own stall or ran out of read budget.
     if ((observation.stalledPasses ?? 0) > stallsBefore) noteRemaining(observation, true);
@@ -167,18 +179,20 @@ async function collect(
     await saveScan(statePath, scan);
     return "ran";
   }
-  const { deleted, remaining, headMoved } = await sweepUnreachableObjects({
-    storage,
-    files: settled.files,
-    eligible,
-    marked: settled.marked,
-    released: settled.released,
-    roots,
-    before,
-    observation,
-    shouldYield,
-    sliceEndsAt,
-  });
+  const { deleted, remaining, headMoved } = await withProcessCostScope("sweep", () =>
+    sweepUnreachableObjects({
+      storage,
+      files: settled.files,
+      eligible,
+      marked: settled.marked,
+      released: settled.released,
+      roots,
+      before,
+      observation,
+      shouldYield,
+      sliceEndsAt,
+    }),
+  );
   observation.status = "collected";
   noteSweep(observation, headMoved);
   noteRemaining(observation, remaining);

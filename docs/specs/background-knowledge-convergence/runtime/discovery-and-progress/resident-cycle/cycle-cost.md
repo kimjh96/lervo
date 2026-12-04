@@ -20,6 +20,8 @@ Scope names are fixed labels in code, joined by `/` and nested at most four deep
 - Worker phases: `terminal_skills`, `artifact_retention`, `freshness_prepare`, `retention`, `owner_turns`, `owner_rules`, `practice`, `change_review`, `convergence` and `freshness`.
 - Within `convergence`: `discover`, `dependency`, and `<stage>.<phase>` for each host call, where the phase is `prepare`, `assert_current`, `run` or `settle`. Calls made before the owner claims a stage use `discovery` as the stage.
 - Nested work: `provider_poll` (the once-per-second check during a provider call), `capture` (one complete source capture), `scan` and `tool_ownership`.
+- Within `terminal_skills`: `catalog` (reading the installed skill catalog), `transcript` (one turn's verified transcript range), `practice_observation` and `usage_refresh` (the skill usage projection).
+- Within `artifact_retention`: `roots` (the retention roots from the event log), `files` (listing the store's objects), `classify`, `references` (reading objects for references) and `sweep`.
 
 Git processes count only in the innermost scope. Wall and CPU time are inclusive: a scope's time also contains its nested scopes.
 
