@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { fixture } from "./fixture.js";
 import { isolateProviderCliDetection } from "./provider-cli-detection-isolation.js";
+import { testNow } from "./utc-day-clock.js";
 
 const execute = promisify(execFile);
 const fixtureProvider = resolve(
@@ -119,7 +120,7 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
         return [];
       }
     },
-    cycle(now = new Date()) {
+    cycle(now = new Date(testNow())) {
       return runDocumentFreshnessCycle({
         context: {
           storage: base.storage,

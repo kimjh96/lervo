@@ -30,4 +30,24 @@ describe("the elevation check", () => {
       "src/ui/Menu.module.css: .pill floats on glass without its layer's shadow",
     ]);
   });
+
+  it("rejects a surface over the window that does not take its layer from the stacking tokens", () => {
+    expect(
+      elevationViolations(
+        ".backdrop { position: fixed; inset: 0; }\n.dock { position: absolute; z-index: 5; }",
+        "src/ui/Sheet.module.css",
+      ),
+    ).toEqual([
+      "src/ui/Sheet.module.css: .backdrop floats over the window without z-index var(--stack-dialog)",
+      "src/ui/Sheet.module.css: .dock stacks by 5, not a stacking token",
+    ]);
+    expect(
+      elevationViolations(
+        ".menu { position: fixed; z-index: var(--stack-dialog); }",
+        "src/ui/PopoverMenu.module.css",
+      ),
+    ).toEqual([
+      "src/ui/PopoverMenu.module.css: .menu floats over the window without z-index var(--stack-overlay)",
+    ]);
+  });
 });

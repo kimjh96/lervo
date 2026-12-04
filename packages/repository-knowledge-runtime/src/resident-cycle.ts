@@ -45,7 +45,9 @@ export function classifyResidentCycle(result: WorkerResult, now: number): Reside
     return result.reason === "repository_owner_hold"
       ? "held"
       : // ADR-0610: off the base branch it waits, so it backs off; a checkout switch wakes it.
-        result.reason === "repository_not_on_base"
+        // ADR-0704: so does a base branch that holds the owner's commits, until they are pushed.
+        result.reason === "repository_not_on_base" ||
+          result.reason === "repository_base_has_other_commits"
         ? "waiting"
         : "processed";
   if (result.outcomes.length > 0) return "processed";
@@ -153,7 +155,7 @@ export function residentReconcileAt(input: {
 /**
  * ADR-0602: the resident's next cycle after one that just ended: the reconcile deadline (a due
  * time), a retry with a growing delay while a failed cycle or an ownership the Hub could not
- * confirm stands, or a publication retry, whichever is first; Infinity when only a change can
+ * confirm stands, whichever is first; Infinity when only a change can
  * give it work.
  */
 export function residentNextCycleAt(input: {
@@ -164,7 +166,6 @@ export function residentNextCycleAt(input: {
     observedAt: number;
   };
   unverifiable: boolean;
-  publicationRetryAfterMs: number | null;
   baseMilliseconds: number;
   ceilingMilliseconds: number;
 }): number {
@@ -172,7 +173,7 @@ export function residentNextCycleAt(input: {
   const reconcileAt = residentReconcileAt({
     now,
     earliestAvailableAt: cycle.earliestAvailableAt,
-    // Publication and projection refresh run in between, so a due time can pass meanwhile.
+    // Projection refresh runs in between, so a due time can pass meanwhile.
     observedAt: cycle.observedAt,
   });
   const retryAt =
@@ -186,11 +187,7 @@ export function residentNextCycleAt(input: {
           ceilingMilliseconds: input.ceilingMilliseconds,
         })
       : Number.POSITIVE_INFINITY;
-  const publicationAt =
-    input.publicationRetryAfterMs === null
-      ? Number.POSITIVE_INFINITY
-      : now + input.publicationRetryAfterMs;
-  return Math.min(reconcileAt, retryAt, publicationAt);
+  return Math.min(reconcileAt, retryAt);
 }
 
 /** The validated retry cadence: the base and ceiling bound the failure backoff. */

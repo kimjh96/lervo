@@ -28,7 +28,7 @@ import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
 import type { WorkArrival } from "./work-arrivals.js";
-import { landedBy } from "./work-commits.js";
+import { landedBy } from "./work-landed.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
 const execute = promisify(execFile);
@@ -68,12 +68,23 @@ export async function committedFilesSince(worktree: string, sinceMs: number): Pr
   return false;
 }
 
-/** The last message the agent wrote in a transcript. */
+/**
+ * The last message the agent wrote in a transcript, or with `sinceMs`, the last of the turn that ran
+ * then: the message that ends it, or else the last before the next user message. A turn the owner's
+ * words joined may end early this way when its provider does not mark the end.
+ */
 export async function lastAgentMessage(
   items: AsyncIterable<HostedTranscriptItem>,
+  sinceMs: number | null = null,
 ): Promise<string | null> {
   let last: string | null = null;
-  for await (const { content } of items) if (content.kind === "agent_message") last = content.text;
+  for await (const { content, createdAtMs, endsTurn } of items) {
+    if (sinceMs !== null && createdAtMs < sinceMs) continue;
+    if (content.kind === "agent_message") {
+      last = content.text;
+      if (sinceMs !== null && endsTurn === true) return last;
+    } else if (sinceMs !== null && last !== null && content.kind === "user_message") return last;
+  }
   return last;
 }
 
@@ -134,6 +145,7 @@ export function workRoomPorts(
   runs: (sessionId: string) => boolean,
   unreadable: WorkRoomPorts["unreadable"],
   mentioned: WorkRoomPorts["mentioned"],
+  joinFailure: WorkRoomPorts["joinFailure"] = () => null,
 ): WorkRoomPorts {
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {
@@ -143,6 +155,7 @@ export function workRoomPorts(
   };
   const now = () => new Date().toISOString();
   return {
+    joinFailure,
     roots: async () =>
       (await listRegisteredRepositories(defaultRepositoryRegistryPath())).map(
         ({ repositoryRoot }) => repositoryRoot,
@@ -185,9 +198,12 @@ export function workRoomPorts(
       return worktree === null ? false : committedFilesSince(worktree, sinceMs);
     },
     landed: landedBy,
-    lastMessage: async (sessionId) => {
+    lastMessage: async (sessionId, since) => {
       const transcript = await sessionTranscript(sessionId).catch(() => null);
-      return transcript === null ? null : lastAgentMessage(transcript).catch(() => null);
+      const sinceMs = since === null ? null : Date.parse(since);
+      return transcript === null
+        ? null
+        : lastAgentMessage(transcript, Number.isNaN(sinceMs) ? null : sinceMs).catch(() => null);
     },
     note: (repositoryRoot, { agentId, workspaceId }, itemId, text) =>
       void writeConversationNote({ repositoryRoot, agentId, workspaceId, itemId, text }),

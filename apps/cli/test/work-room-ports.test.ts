@@ -100,4 +100,39 @@ describe("what a turn needs besides (ADR-0700)", () => {
     ).toBe("two");
     expect(await lastAgentMessage(transcript(item("user_message", "you")) as never)).toBeNull();
   });
+
+  it("finds the last message of the turn that ran at a time, not of a later turn (pli_51776478)", async () => {
+    const item = (kind: string, text: string, createdAtMs: number, endsTurn?: true) => ({
+      content: { kind, text },
+      createdAtMs,
+      ...(endsTurn === undefined ? {} : { endsTurn }),
+    });
+    async function* transcript(...items: object[]) {
+      yield* items as never[];
+    }
+    const answered = () =>
+      transcript(
+        item("user_message", "Noel asks", 10),
+        item("agent_message", "Let me check.", 20),
+        // `lervo work return` ran at 25.
+        item("agent_message", "Accepted.", 30),
+        item("user_message", "The owner writes", 40),
+        item("agent_message", "I reviewed the roadmap.", 50),
+      );
+    expect(await lastAgentMessage(answered() as never, 25)).toBe("Accepted.");
+    expect(await lastAgentMessage(answered() as never)).toBe("I reviewed the roadmap.");
+    // The message that ends the turn, where its provider marks it.
+    const marked = transcript(
+      item("agent_message", "Accepted.", 30, true),
+      item("agent_message", "After the hook.", 32),
+    );
+    expect(await lastAgentMessage(marked as never, 25)).toBe("Accepted.");
+    // The owner's words that join the turn end it early here, as the function says.
+    const joined = transcript(
+      item("agent_message", "Working.", 30),
+      item("user_message", "The owner adds", 35),
+      item("agent_message", "Accepted.", 38, true),
+    );
+    expect(await lastAgentMessage(joined as never, 25)).toBe("Working.");
+  });
 });

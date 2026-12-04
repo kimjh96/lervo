@@ -68,6 +68,8 @@ export function ImageViewer(props: {
     <div
       ref={viewer}
       className={styles.viewer}
+      // A menu opened inside stacks over this layer (ADE design system, "Layers").
+      data-dialog-layer=""
       role="dialog"
       aria-modal="true"
       aria-label={props.labels.dialog}
@@ -105,7 +107,7 @@ export function ImageViewer(props: {
         aria-label={props.labels.close}
         onClick={requestClose}
       >
-        <CloseIcon size="md" />
+        <CloseIcon size="lg" />
       </button>
       {/* The images a viewer shows never change while it is open. */}
       {/* motion: Fixed parts */}

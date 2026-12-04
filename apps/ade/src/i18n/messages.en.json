@@ -1151,6 +1151,18 @@
     "defaultMessage": "Checked the event schema",
     "description": "What Lervo did when the agent ran `lervo event-contract status`, as a quiet line in the conversation."
   },
+  "lervo.command.host.check_slots.acquire": {
+    "defaultMessage": "Waited for a check slot on this computer",
+    "description": "What Lervo did when the agent ran `lervo host check-slots acquire`, as a quiet line in the conversation."
+  },
+  "lervo.command.host.check_slots.cap": {
+    "defaultMessage": "Set the check slot limit on this computer",
+    "description": "What Lervo did when the agent ran `lervo host check-slots cap`, as a quiet line in the conversation."
+  },
+  "lervo.command.host.check_slots.status": {
+    "defaultMessage": "Checked the check slots on this computer",
+    "description": "What Lervo did when the agent ran `lervo host check-slots status`, as a quiet line in the conversation."
+  },
   "lervo.command.host.upgrade": {
     "defaultMessage": "Upgraded Lervo on this computer",
     "description": "What Lervo did when the agent ran `lervo host upgrade`, as a quiet line in the conversation."
@@ -1607,17 +1619,9 @@
     "defaultMessage": "Read the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream current`, as a quiet line in the conversation."
   },
-  "lervo.command.workstream.reconcile": {
-    "defaultMessage": "Reconciled the workstream",
-    "description": "What Lervo did when the agent ran `lervo workstream reconcile`, as a quiet line in the conversation."
-  },
   "lervo.command.workstream.start": {
     "defaultMessage": "Started the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream start`, as a quiet line in the conversation."
-  },
-  "lervo.command.workstream.sync": {
-    "defaultMessage": "Synced the workstream",
-    "description": "What Lervo did when the agent ran `lervo workstream sync`, as a quiet line in the conversation."
   },
   "lervo.command.workstream.update": {
     "defaultMessage": "Updated the workstream",
@@ -2016,7 +2020,7 @@
     "description": "First run card detail for Clone Repository."
   },
   "start.firstRun.clone.title": {
-    "defaultMessage": "Clone Repository",
+    "defaultMessage": "Clone repository",
     "description": "First run card: clone a repository as a project."
   },
   "start.firstRun.drop": {
@@ -2032,7 +2036,7 @@
     "description": "First run card detail for Open Folder."
   },
   "start.firstRun.folder.title": {
-    "defaultMessage": "Open Folder",
+    "defaultMessage": "Open folder",
     "description": "First run card: add a folder on this Mac as a project."
   },
   "start.firstRun.new.detail": {
@@ -2040,7 +2044,7 @@
     "description": "First run card detail for New Project."
   },
   "start.firstRun.new.title": {
-    "defaultMessage": "New Project",
+    "defaultMessage": "New project",
     "description": "First run card: create a new, empty project."
   },
   "start.firstRun.subtitle": {
@@ -2242,6 +2246,14 @@
   "workspaces.rename.label": {
     "defaultMessage": "Conversation title",
     "description": "Accessible label of the field that edits a conversation's title in place."
+  },
+  "agents.hire.onTeam": {
+    "defaultMessage": "On the team",
+    "description": "The caption over the hire menu's roles that agents on the project's team already hold."
+  },
+  "agents.hire.otherRoles": {
+    "defaultMessage": "Other roles",
+    "description": "The caption over the hire menu's roles no agent on the team holds yet, and the new role."
   },
   "agents.hire.newRole": {
     "defaultMessage": "New Role",

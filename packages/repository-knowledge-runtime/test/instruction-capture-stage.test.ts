@@ -4,14 +4,7 @@ import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import {
-  listDurableInstructionCandidates,
-  removeDurableInstructionCandidate,
-} from "@lervo/repository-knowledge";
-import {
-  mergeKnowledgeInstructionCandidateRecord,
-  type KnowledgeInstructionCandidateRecord,
-} from "@lervo/sync-contract";
+import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
@@ -42,12 +35,8 @@ import {
 import { nonOwnerCapturePending } from "../src/non-owner-cycle.js";
 import { writeConvergenceOwnerFence } from "../src/convergence-owner-fence.js";
 import { CONVERGENCE_OWNER_HOST_PATH } from "../src/convergence-owner-host.js";
-import {
-  exchangeInstructionCandidates,
-  type InstructionCandidateExchangeTransport,
-} from "../src/instruction-candidate-exchange.js";
-import { recordInstructionCandidateResolution } from "../src/instruction-candidate-exchange-state.js";
 import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
+import { classifyResidentCycle } from "../src/resident-cycle.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 
@@ -968,62 +957,70 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ).toBeNull();
   });
 
-  it("keeps a submitted rule queued while no more rules can be held", async () => {
-    const f = await captureFixture();
-    const ownerTurn = "권장대로해";
-    await f.plan([
-      {
-        ownerTurn,
-        response: {
-          schemaVersion: 1,
-          captureClass: "none",
-          durableInstruction: none,
-          decision: null,
-          reasonIds: [],
+  // Each cycle also reviews the 64 held rules, eight per call (ADR-0710), so it runs longer.
+  it(
+    "keeps a submitted rule queued while no more rules can be held",
+    { timeout: 60_000 },
+    async () => {
+      const f = await captureFixture();
+      const ownerTurn = "권장대로해";
+      await f.plan([
+        {
+          ownerTurn,
+          response: {
+            schemaVersion: 1,
+            captureClass: "none",
+            durableInstruction: none,
+            decision: null,
+            reasonIds: [],
+          },
         },
-      },
-    ]);
-    const held: string[] = [];
-    for (let index = 0; index < 64; index += 1)
-      held.push(
-        (await holdOwnerRule(f.root, {
-          proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
-          reasonIds: ["owner_words_not_found"],
-          now: new Date("2026-11-01T00:00:00.000Z"),
-        }))!,
+      ]);
+      const held: string[] = [];
+      for (let index = 0; index < 64; index += 1)
+        held.push(
+          (await holdOwnerRule(f.root, {
+            proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+            reasonIds: ["owner_words_not_found"],
+            now: new Date("2026-11-01T00:00:00.000Z"),
+          }))!,
+        );
+      await enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn,
+        precedingAgentTurn: null,
+        retained: true,
+        ownerVerified: true,
+        proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
+        now: new Date("2026-11-02T00:00:00.000Z"),
+      });
+      await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+      expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ retained: true }]);
+      const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
+      expect(titles).toContainEqual(expect.stringContaining("no room"));
+      expect(titles).toContain("Hide maintenance agents");
+      // It is settled already: while it waits, no cycle asks a model again, and none is started for it.
+      // The held rules' own review (ADR-0710) is not about it, so it is not counted.
+      const turnCalls = async () =>
+        (await f.calls()).filter((call) => call.task !== "held_capture_review");
+      const calls = (await turnCalls()).length;
+      for (const at of ["2026-11-02T00:30", "2026-11-03T00:00", "2026-11-05T00:00"])
+        await f.cycle(new Date(`${at}:00.000Z`));
+      expect(await turnCalls()).toHaveLength(calls);
+      expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
+      expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+      // Once one is cleared, the rule that waited is held, still without a model.
+      await dismissHeldCapture(f.root, held[0]!, new Date());
+      await f.cycle(new Date("2026-11-05T01:00:00.000Z"));
+      expect(await turnCalls()).toHaveLength(calls);
+      expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+      expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContain(
+        "Hide maintenance agents",
       );
-    await enqueueInstructionCapture({
-      repositoryRoot: f.root,
-      source: "terminal_prompt",
-      provider: "claude",
-      ownerTurn,
-      precedingAgentTurn: null,
-      retained: true,
-      ownerVerified: true,
-      proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
-      now: new Date("2026-11-02T00:00:00.000Z"),
-    });
-    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
-    expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ retained: true }]);
-    const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
-    expect(titles).toContainEqual(expect.stringContaining("no room"));
-    expect(titles).toContain("Hide maintenance agents");
-    // It is settled already: while it waits, no cycle asks a model again, and none is started for it.
-    const calls = (await f.calls()).length;
-    for (const at of ["2026-11-02T00:30", "2026-11-03T00:00", "2026-11-05T00:00"])
-      await f.cycle(new Date(`${at}:00.000Z`));
-    expect(await f.calls()).toHaveLength(calls);
-    expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
-    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
-    // Once one is cleared, the rule that waited is held, still without a model.
-    await dismissHeldCapture(f.root, held[0]!, new Date());
-    await f.cycle(new Date("2026-11-05T01:00:00.000Z"));
-    expect(await f.calls()).toHaveLength(calls);
-    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
-    expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContain(
-      "Hide maintenance agents",
-    );
-  });
+    },
+  );
 
   it("holds a rule that waited as soon as there is room, and dismisses one that waits", async () => {
     const f = await captureFixture();
@@ -1241,6 +1238,41 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     });
   });
 
+  it("never lets a turn a deferral stopped at expire, nor the turns after it (pli_7f93d728)", async () => {
+    const f = await captureFixture(false);
+    await f.plan([]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    await f.enqueue({ ownerTurn: KOREAN_RULE });
+    const today = new Date();
+    expect(await f.cycle(today)).toMatchObject({ deferred: "knowledge_authority_unavailable" });
+    const reset = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+    const waiting = await listQueuedInstructionCaptures(f.root);
+    expect(waiting).toHaveLength(2);
+    for (const capture of waiting)
+      expect(Date.parse(capture.expiresAt)).toBe(reset + 24 * 3_600_000);
+  });
+
+  it("never lets a turn expire while the store is older than capture's events (pli_62e009ba)", async () => {
+    const f = await captureFixture();
+    await f.plan([]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    const today = new Date();
+    const result = await runInstructionCaptureCycle({
+      storage: { ...f.storage, writableEventSchemaVersion: 3 },
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      signal: new AbortController().signal,
+      liveWorkPending: async () => false,
+      now: () => today,
+    });
+    expect(result).toEqual({ status: "unavailable" });
+    const reset = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+    const [waiting] = await listQueuedInstructionCaptures(f.root);
+    expect(Date.parse(waiting!.expiresAt)).toBe(reset + 24 * 3_600_000);
+    expect(await f.calls()).toEqual([]);
+  });
+
   it("drops a turn after three failed assessments and expires stale queue records", async () => {
     const f = await captureFixture();
     await f.plan([{ ownerTurn: ENGLISH_RULE, fail: true }]);
@@ -1306,25 +1338,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
   });
 });
 
-/** An in-memory Hub that applies the real merge rule, standing in for the SQLite route. */
-function fakeHub() {
-  const records = new Map<string, KnowledgeInstructionCandidateRecord>();
-  const transport: InstructionCandidateExchangeTransport = async () => ({
-    async publish(record) {
-      const { next, status } = mergeKnowledgeInstructionCandidateRecord({
-        current: records.get(record.proposedContentHash) ?? null,
-        incoming: record,
-      });
-      records.set(record.proposedContentHash, next);
-      return status;
-    },
-    async list() {
-      return [...records.values()];
-    },
-  });
-  return { records, transport };
-}
-
+/** ADR-0694: a hand-written host configuration that still names the retired Hub. */
 async function configureHubHost(
   root: string,
   input: { hostId: string; label: string; role: ConvergenceOwnerVerdict["role"] },
@@ -1417,9 +1431,40 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
     expect((await execute("git", ["-C", f.root, "rev-parse", "HEAD"])).stdout).toBe(head);
     expect((await execute("git", ["-C", f.root, "status", "--porcelain"])).stdout).toBe(status);
   }, 60_000);
+
+  it("waits the same way while the base branch holds the owner's own commit (ADR-0704)", async () => {
+    const f = await captureFixture();
+    const git = (...args: string[]) => execute("git", ["-C", f.root, ...args]);
+    await git("update-ref", "refs/remotes/origin/main", "HEAD");
+    await git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    await writeFile(resolve(f.root, "owner-notes.md"), "mine\n");
+    await git("add", "owner-notes.md");
+    await git(
+      "-c",
+      "user.name=Owner",
+      "-c",
+      "user.email=owner@example.invalid",
+      "commit",
+      "-q",
+      "-m",
+      "docs: owner notes",
+    );
+    const head = (await git("rev-parse", "HEAD")).stdout;
+    const cycle = await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "owner-commit-on-base",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      liveWorkPending: async () => false,
+    });
+    expect(cycle).toEqual({ status: "busy", reason: "repository_base_has_other_commits" });
+    expect(classifyResidentCycle(cycle, Date.now())).toBe("waiting");
+    expect((await git("rev-parse", "HEAD")).stdout).toBe(head);
+  }, 60_000);
 });
 
-describe("owner-turn capture across hosts (ADR-0467)", () => {
+describe("owner-turn capture on a host that does not own convergence (ADR-0467, ADR-0694)", () => {
   const rule = {
     schemaVersion: 1,
     captureClass: "durable_instruction",
@@ -1432,21 +1477,14 @@ describe("owner-turn capture across hosts (ADR-0467)", () => {
   };
 
   it(
-    "assesses a Mac turn on the Mac although WSL owns convergence, and one rule is one Hub record",
+    "assesses the turn where it was said and keeps its candidate host-local",
     { timeout: 120_000 },
     async () => {
-      const hub = fakeHub();
       const mac = await captureFixture();
-      const wsl = await captureFixture();
       await configureHubHost(mac.root, {
         hostId: `hst_${"a".repeat(32)}`,
         label: "mac",
         role: "waiting_owner",
-      });
-      await configureHubHost(wsl.root, {
-        hostId: `hst_${"b".repeat(32)}`,
-        label: "wsl",
-        role: "owner",
       });
       await mac.plan([{ ownerTurn: ENGLISH_RULE, response: rule }]);
       await mac.enqueue({ ownerTurn: ENGLISH_RULE, precedingAgentTurn: PRECEDING_AGENT_TURN });
@@ -1459,7 +1497,6 @@ describe("owner-turn capture across hosts (ADR-0467)", () => {
         admissionDirectory: mac.admissionDirectory,
         liveWorkPending: async () => false,
         owner: async () => ownerVerdict("waiting_owner"),
-        instructionCandidateTransport: hub.transport,
       });
       expect(macCycle).toMatchObject({
         status: "waiting_owner",
@@ -1469,104 +1506,18 @@ describe("owner-turn capture across hosts (ADR-0467)", () => {
             assessedCount: 1,
             instructionCandidateCount: 1,
           },
-          candidateExchange: { status: "exchanged", published: 1 },
         },
       });
+      expect(macCycle).not.toHaveProperty("ownerTurns.candidateExchange");
       expect(
         (await mac.calls()).filter((call) => call.task === "instruction_capture_assessment"),
       ).toHaveLength(1);
-      expect(hub.records.size).toBe(1);
-      const [record] = [...hub.records.values()];
-      expect(record).toMatchObject({ resolution: "open" });
-      // Neither the Hub record nor any event carries the owner or agent turn.
-      for (const serialized of [
-        JSON.stringify(record),
-        JSON.stringify(mac.events.list({ limit: 1_000 })),
-      ]) {
-        expect(serialized).not.toContain(ENGLISH_RULE);
-        expect(serialized).not.toContain(PRECEDING_AGENT_TURN);
-      }
-      expect(mac.eventsOf("knowledge.instruction_candidate.exchanged")[0]?.payload).toMatchObject({
-        direction: "published",
-        resolution: "open",
-        proposedContentHash: record!.proposedContentHash,
-      });
-
-      // The same rule assessed on WSL too: one Hub record, one candidate per host.
-      await wsl.plan([{ ownerTurn: ENGLISH_RULE, response: rule }]);
-      await wsl.enqueue({ ownerTurn: ENGLISH_RULE });
-      await wsl.cycle();
-      const imported = await exchangeInstructionCandidates({
-        storage: wsl.storage,
-        transport: hub.transport,
-        now: () => new Date(),
-      });
-      expect(imported).toMatchObject({ status: "exchanged", published: 0, imported: 0 });
-      expect(hub.records.size).toBe(1);
-      const wslCandidates = await listDurableInstructionCandidates(wsl.root);
-      expect(wslCandidates.map((candidate) => candidate.proposedContentHash)).toEqual([
-        record!.proposedContentHash,
-      ]);
+      expect(await listDurableInstructionCandidates(mac.root)).toHaveLength(1);
+      expect(mac.eventsOf("knowledge.instruction_candidate.exchanged")).toEqual([]);
+      // No event carries the owner or agent turn.
+      const serialized = JSON.stringify(mac.events.list({ limit: 1_000 }));
+      expect(serialized).not.toContain(ENGLISH_RULE);
+      expect(serialized).not.toContain(PRECEDING_AGENT_TURN);
     },
   );
-
-  it(
-    "imports a candidate on the owner and removes it everywhere once the owner applies it",
-    { timeout: 120_000 },
-    async () => {
-      const hub = fakeHub();
-      const mac = await captureFixture();
-      const wsl = await captureFixture();
-      await configureHubHost(mac.root, {
-        hostId: `hst_${"a".repeat(32)}`,
-        label: "mac",
-        role: "waiting_owner",
-      });
-      await configureHubHost(wsl.root, {
-        hostId: `hst_${"b".repeat(32)}`,
-        label: "wsl",
-        role: "owner",
-      });
-      await mac.plan([{ ownerTurn: KOREAN_RULE, response: rule }]);
-      await mac.enqueue({ ownerTurn: KOREAN_RULE });
-      await mac.cycle();
-      const exchange = (storage: typeof mac.storage) =>
-        exchangeInstructionCandidates({ storage, transport: hub.transport, now: () => new Date() });
-      expect(await exchange(mac.storage)).toMatchObject({ published: 1 });
-      expect(await exchange(wsl.storage)).toMatchObject({ imported: 1 });
-      const [owned] = await listDurableInstructionCandidates(wsl.root);
-      expect(owned).toMatchObject({ captureSource: "terminal_prompt" });
-      expect(wsl.eventsOf("knowledge.instruction_candidate.exchanged")[0]?.payload).toMatchObject({
-        direction: "imported",
-      });
-
-      // The owner's review path records the resolution, then removes its candidate.
-      const { candidateHash: _hash, artifactPath: _path, ...candidate } = owned!;
-      await recordInstructionCandidateResolution({
-        repositoryRoot: wsl.root,
-        candidate,
-        resolution: "applied",
-        resolvedAt: new Date(),
-      });
-      await removeDurableInstructionCandidate({
-        repositoryRoot: wsl.root,
-        candidateId: owned!.candidateId,
-        expectedCandidateHash: owned!.candidateHash,
-      });
-      await exchange(wsl.storage);
-      expect([...hub.records.values()][0]).toMatchObject({ resolution: "applied" });
-      expect(await exchange(mac.storage)).toMatchObject({ resolved: 1 });
-      expect(await listDurableInstructionCandidates(mac.root)).toEqual([]);
-      // A later open publish never reopens the applied rule.
-      expect(await exchange(wsl.storage)).toMatchObject({ imported: 0 });
-      expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
-    },
-  );
-
-  it("keeps candidates host-local without a Hub", async () => {
-    const f = await captureFixture();
-    expect(
-      await exchangeInstructionCandidates({ storage: f.storage, now: () => new Date() }),
-    ).toEqual({ status: "standalone" });
-  });
 });

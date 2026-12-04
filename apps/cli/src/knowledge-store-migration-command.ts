@@ -7,9 +7,11 @@ import { parseArgs } from "node:util";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeStoreMigration,
+  checkKnowledgeStoreMigrationBackup,
   exportKnowledgeStore,
   ghKnowledgeStoreMigrationForge,
   importKnowledgeStore,
+  knowledgeStoreBackupWhole,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,
   restoreKnowledgeStoreMigration,
@@ -20,6 +22,7 @@ import {
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import {
   formatKnowledgeStoreApply,
+  formatKnowledgeStoreBackupCheck,
   formatKnowledgeStoreImport,
   formatKnowledgeStoreMigrationPlan,
   formatKnowledgeStoreRestore,
@@ -29,7 +32,7 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const knowledgeStoreMigrationUsage = [
-  "  lervo knowledge store status [--root <path>] [--json]",
+  "  lervo knowledge store status [--plan <plan-id> --backup] [--root <path>] [--json]",
   "  lervo knowledge store plan [--base <branch>] [--remote <name>] [--root <path>] [--json]",
   "  lervo knowledge store apply [--plan <plan-id>] [--base <branch>] [--remote <name>] [--root <path>] [--json]",
   "  lervo knowledge store verify --plan <plan-id> [--check <check-id>=passed|failed ...] [--root <path>] [--json]",
@@ -75,6 +78,7 @@ export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Pro
         check: { type: "string", multiple: true },
         output: { type: "string" },
         from: { type: "string" },
+        backup: { type: "boolean" },
       },
     });
     const [action] = positionals;
@@ -98,6 +102,14 @@ export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Pro
       };
       switch (action) {
         case "status": {
+          if (values.backup === true) {
+            // ADR-0708: the one-way move's undo check; it reads the backup and the store only.
+            const check = await checkKnowledgeStoreMigrationBackup(storage, {
+              planId: requirePlan(),
+            });
+            output(io, json, check, formatKnowledgeStoreBackupCheck(check));
+            return knowledgeStoreBackupWhole(check) ? 0 : 1;
+          }
           const status = knowledgeStoreMigrationStatus(storage);
           output(
             io,

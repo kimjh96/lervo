@@ -7,7 +7,7 @@ This page defines how each registered repository moves to [the knowledge store](
 
 ## Inventory
 
-Every tracked `.lervo/**` root found in lervo, axli, and argo on 2026-11-30, plus `docs/knowledge/`, has one decision. The plan phase fails on a tracked root missing from this table instead of guessing.
+Every tracked `.lervo/**` root found in lervo, axli, and argo on 2026-11-30, and in flemo, shiflo, and plen on 2026-12-04 (plen's on its working branch `fix/home-data-freshness`; its `origin/main` tracks none of the three), plus `docs/knowledge/`, has one decision. The plan phase fails on a tracked root missing from this table instead of guessing.
 
 | Root                                                                    | Decision                            | Reason                                                                                                                                                                                      |
 | ----------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,6 +30,9 @@ Every tracked `.lervo/**` root found in lervo, axli, and argo on 2026-11-30, plu
 | `.lervo/search-retrieval-plan-bundles/`                                 | Stays                               | Reviewed search plans an operator activates                                                                                                                                                 |
 | `.lervo/deliberations/`, `.lervo/research/`                             | Stays                               | Reviewed deliberation and research policy                                                                                                                                                   |
 | `.lervo/documents/`                                                     | Stays where present                 | The ownership registry of repository bytes (`user`, `managed_blocks`, `lervo_generated`) that invariant 5 and `format-ownership.mjs` depend on; untracked in lervo today                    |
+| `.lervo/capabilities/`, `.lervo/capabilities.lock`                      | Stays                               | Capability packages and their lock, skill definitions kept in the repository under invariant 4                                                                                              |
+| `.lervo/knowledge/convergence-asset-dispositions.json`                  | Stays                               | The reviewed asset disposition sidecar whose exact bytes a convergence delegation binds by hash                                                                                             |
+| `.lervo/knowledge/convergence-delegation.json`                          | Stays                               | The convergence delegation, host-local by design (ADR-0478); it stays tracked only where a branch already tracks it                                                                         |
 
 ### Learned skills
 
@@ -73,7 +76,7 @@ A plan read from the checkout's own base branch, which its remote lacks, pushes 
 
 ## Migration window
 
-Until apply sets a repository's authority to `store`, every writer, including publication, keeps writing that repository as it does today, and every reader reads the repository. After apply, writers write only the store and readers read only the store. Convergence and freshness then evaluate the repository's committed state only, never a checkout's uncommitted edits ([the store contract](../knowledge-store.md#convergence-under-store-authority)). Files still in the repository before the cleanup pull request merges are ignored by readers. A repository therefore never has a mix of two sources, and no repository loses rules while others wait.
+Until apply sets a repository's authority to `store`, the repository is pre-store: [ADR-0708](../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) removed knowledge publication, so nothing publishes to it, and the rule-file readers and writers that remain until ADR-0708's step 4 still serve it. After apply, writers write only the store and readers read only the store. Convergence and freshness then evaluate the repository's committed state only, never a checkout's uncommitted edits ([the store contract](../knowledge-store.md#convergence-under-store-authority)). Files still in the repository before the cleanup pull request merges are ignored by readers. A repository therefore never has a mix of two sources, and no repository loses rules while others wait.
 
 ## Authority precedence
 

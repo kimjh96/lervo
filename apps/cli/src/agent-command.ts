@@ -310,16 +310,29 @@ const agentActions: Readonly<Record<string, AgentAction>> = {
   role: roleAction,
 };
 
+/** Every `lervo agent memory` action, as a missing or unknown action shows them. */
+const agentMemoryCommandsUsage = [
+  agentMemoryUsage,
+  agentMemoryReadUsage,
+  agentMemoryPromoteUsage,
+].join("\n");
+
 export async function runAgentCommand(args: string[], io: CliIo): Promise<number> {
   if (args[0] === "mandate") return runAgentMandateCommand(args.slice(1), io);
   if (args[0] === "context") return runAgentContextCommand(args.slice(1), io);
   if (args[0] === "instructions") return runAgentInstructionsCommand(args.slice(1), io);
   if (args[0] === "memory" && (args[1] === "promote" || args[1] === "retire"))
     return runAgentMemoryPromoteCommand(args.slice(1), io);
-  if (args[0] === "memory")
-    return ["show", "recall", "usage"].includes(args[1] ?? "")
-      ? runAgentMemoryReadCommand(args.slice(1), io)
-      : runAgentMemoryCommand(args.slice(1), io);
+  if (args[0] === "memory") {
+    if (["show", "recall", "usage"].includes(args[1] ?? ""))
+      return runAgentMemoryReadCommand(args.slice(1), io);
+    if (args[1] === "record") return runAgentMemoryCommand(args.slice(1), io);
+    // A missing or unknown action names every memory action, not record's alone (pli_8398ad8b).
+    io.stderr(
+      `Specify a memory action: record, show, recall, usage, promote, or retire.\n${agentMemoryCommandsUsage}\n`,
+    );
+    return 1;
+  }
   if (["heartbeat", "inspect"].includes(args[0] ?? ""))
     return await runAgentLivenessCommand(args, io);
   const parsed = parseAgentArguments(args);

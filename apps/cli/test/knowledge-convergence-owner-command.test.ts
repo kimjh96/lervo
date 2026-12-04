@@ -22,12 +22,12 @@ async function run(cwd: string, args: string[]) {
   return { code, stdout: stdout.join(""), stderr: stderr.join("") };
 }
 
-it("reports host identity and verdict without exposing Hub coordinates", async () => {
+it("reports host identity and verdict without exposing old Hub coordinates", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-command-"));
   roots.push(root);
   expect(await run(root, ["owner", "status", "--json"])).toMatchObject({
     code: 0,
-    stdout: `${JSON.stringify({ host: null, verdict: null, remediation: null, publication: null }, null, 2)}\n`,
+    stdout: `${JSON.stringify({ host: null, verdict: null, remediation: null }, null, 2)}\n`,
   });
   await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
   await writeFile(
@@ -79,41 +79,36 @@ it("reports host identity and verdict without exposing Hub coordinates", async (
   );
   const forbidden = JSON.parse((await run(root, ["owner", "status"])).stdout);
   expect(forbidden.verdict).toMatchObject({ failureCode: "hub_forbidden", httpStatus: 403 });
-  // Without a project manifest the remediation still names the permissions to grant.
-  expect(forbidden.remediation).toContain(
-    "Grant workspace.read and workspace.coordinate for this repository's project at the configured Hub destination",
-  );
-  expect(forbidden.remediation).toContain("(HTTP 403)");
+  // ADR-0694: a Hub cause an earlier release recorded names no Hub step, only the next cycle.
+  expect(forbidden.remediation).toContain("observes ownership again on its next cycle");
+  expect(forbidden.remediation).not.toContain("Grant");
   expect(JSON.stringify(forbidden)).not.toContain("/secure/hub-token");
   expect(await run(root, ["owner", "claim"])).toMatchObject({ code: 1 });
 });
 
-it("acknowledges the publication's owner decisions without contacting GitHub (ADR-0603)", async () => {
+it("has no publish action once publication is retired, and acknowledges a local base move (ADR-0708)", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-command-"));
   roots.push(root);
+  expect((await run(root, ["owner", "publish"])).code).toBe(1);
   await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
-  const key = `sha256:${"c".repeat(64)}`;
+  // ADR-0704: the last rewrite of the local base, whose notice `acknowledge` ends.
   await writeFile(
-    resolve(root, ".lervo/state/knowledge/knowledge-publication.json"),
+    resolve(root, ".lervo/state/knowledge/local-base.json"),
     JSON.stringify({
       schemaVersion: 1,
-      status: "idle",
-      pullRequestNumber: null,
-      pullRequestUrl: null,
-      publishedHead: null,
-      commitCount: 0,
-      updatedAt: "2026-11-21T00:00:00.000Z",
-      failure: null,
-      declined: [{ pullRequestNumber: 7, commitCount: 2 }],
-      baseChanged: { pullRequestNumber: 6, mergeCommit: "b".repeat(40), paths: 3, key },
+      localBaseMove: {
+        from: "c".repeat(40),
+        to: "d".repeat(40),
+        replayed: 1,
+        at: "2026-11-21T00:00:00.000Z",
+      },
     }),
   );
   const acknowledged = await run(root, ["owner", "acknowledge"]);
   expect(acknowledged.code).toBe(0);
   expect(JSON.parse(acknowledged.stdout)).toEqual({
     schemaVersion: 1,
-    baseChange: key,
-    declined: [7],
+    localBaseMove: "d".repeat(40),
   });
   expect((await run(root, ["owner", "acknowledge", "--bogus"])).code).toBe(1);
 });

@@ -65,7 +65,7 @@
   padding: var(--space-12);
   border: 0;
   /* Concentric with the group: its corner less its padding. */
-  border-radius: var(--radius-md);
+  border-radius: calc(var(--radius-xl) - var(--space-4));
   color: var(--color-text-primary);
   font: inherit;
   text-align: start;

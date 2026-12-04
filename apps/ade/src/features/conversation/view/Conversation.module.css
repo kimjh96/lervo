@@ -127,6 +127,7 @@
    "Floating controls"). Only the controls take pointer input; the gaps scroll the conversation. */
 .dock {
   position: absolute;
+  z-index: var(--stack-dock);
   inset-block-end: 0;
   inset-inline: 0;
   display: flex;

@@ -19,6 +19,7 @@ import type { RoomContext } from "./room-delivery.js";
 import { subConversationLines } from "./room-subconversations.js";
 import { teamAgents, type TeamAgent } from "./workspace-participants.js";
 import { worktreesByBranch } from "./workspace-start-effects.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 
 /** A session's conversation, and whether the session joined it with read access only. */
 export interface SessionRoom extends RoomContext {
@@ -118,18 +119,11 @@ const RECALL_DEADLINE_MS = 1_000;
  */
 async function ownNotes(repositoryRoot: string | undefined, agentId: string): Promise<string[]> {
   if (repositoryRoot === undefined) return [];
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<string[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), RECALL_DEADLINE_MS);
-  });
-  try {
-    return await Promise.race([
-      learnedEntries(repositoryRoot, agentId).then(recalledNotes, () => []),
-      late,
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  // Past the deadline the read keeps its store open; the shared deadline reports it, so a context
+  // server waits for it before the next hook.
+  return withinTerminalDeadline(performance.now() + RECALL_DEADLINE_MS, () =>
+    learnedEntries(repositoryRoot, agentId),
+  ).then(recalledNotes, () => []);
 }
 
 /**

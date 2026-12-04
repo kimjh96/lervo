@@ -2,6 +2,7 @@ import {
   skippedGitHookAttentionItems,
   type SkippedKnowledgeGitHook,
 } from "./knowledge-git-hook-attention.js";
+import { structuralConceptAttentionItems } from "./structural-concept-attention.js";
 import type {
   CanonicalizationAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
@@ -16,6 +17,7 @@ import {
   STALE_WORKSTREAM_INSTRUCTION,
   workstreamApprovalConsequence,
   type CanonicalizationCandidateInspection,
+  type StructuralConceptNearBound,
   type WorkstreamFreshness,
 } from "@lervo/repository-knowledge";
 import type { StaleGitIndexLock } from "@lervo/repository-knowledge-runtime";
@@ -38,6 +40,8 @@ import {
   foreignWorktreeAttentionItems,
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
+import { checkSlotAttentionItems } from "./check-slot-attention.js";
+import type { CheckSlotSnapshot } from "./check-slot-store.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
 import { conversationCleanupAttentionItems } from "./conversation-cleanup-attention.js";
 import type { ReportReading } from "./conversation-cleanup-report.js";
@@ -250,6 +254,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
   skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
+  /** Structural concepts past 75% of the concept registry's bound, still written and read. */
+  structuralConceptsNearBound?: readonly StructuralConceptNearBound[] | null;
   /** ADR-0704: agents' pushes without Git's hooks that the provider hook refused in the last day. */
   gitPushVerifySkipped?: readonly GitPushVerifySkippedAttempt[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
@@ -258,6 +264,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
+  /** ADR-0717: the host check slots; null when this host never used them or they do not read. */
+  checkSlots?: CheckSlotSnapshot | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
   health?: OperatingAttentionReportV1["health"];
   observedAt: Date;
@@ -300,6 +308,7 @@ export function createOperatingAttentionReport(
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
+        ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(
@@ -308,6 +317,7 @@ export function createOperatingAttentionReport(
           input.observedAt,
         ),
         ...cliResidentAttentionItems(input.cliResidents),
+        ...checkSlotAttentionItems(input.checkSlots, input.observedAt),
         ...workAttentionItems(input),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),

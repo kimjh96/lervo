@@ -68,7 +68,7 @@ in the relevant section. For an inapplicable item, check it only after recording
 - [ ] Repository-authored state is bounded; this change adds neither an append-only file nor a one-file-per-operation archive.
 - [ ] Lervo-managed, generated, and user-owned bytes retain distinct owners.
 - [ ] Affected documentation and roadmap completion criteria are current.
-- [ ] Relevant tests, `pnpm quality:check`, and required Lervo migration/lint checks pass.
+- [ ] Relevant tests and required Lervo migration/lint checks pass, and the pull request's Code quality run passed `pnpm quality:check`.
 - [ ] No secret, mutable credential, or unsupported authority is included.
 
 <!-- Preserve every section. Use "N/A: <reason>" instead of deleting a section or leaving it blank. -->

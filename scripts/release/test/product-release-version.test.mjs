@@ -35,7 +35,7 @@ describe("product release version", () => {
   it("rejects private, unrelated, or non-release manifests", async () => {
     for (const manifest of [
       { name: "@lervo/cli", version: "0.8.2", private: true },
-      { name: "@lervo/hub-runtime", version: "0.8.2", private: false },
+      { name: "@lervo/node-runtime", version: "0.8.2", private: false },
       { name: "@lervo/cli", version: "next", private: false },
     ]) {
       const root = await writeCliManifest(manifest);

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
+  askOwner,
   askWork,
   assignWork,
   childrenOf,
@@ -17,14 +18,9 @@ import {
   type WorkLedger,
   type WorkMove,
   type WorkParty,
-  type WorkRecord,
+  type WorkRefusalCode,
 } from "@lervo/repository-knowledge";
-import {
-  earlierResultCommits,
-  moveWork,
-  readWorkHistory,
-  readWorkLedger,
-} from "@lervo/repository-knowledge-runtime";
+import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
@@ -36,6 +32,7 @@ import {
   ITEM_ID,
   lineOf,
   parseWorkArguments,
+  questionOf,
   verdictOf,
   WORKSPACE_ID,
   workUsage,
@@ -44,7 +41,9 @@ import {
   type WorkValues,
 } from "./work-command-arguments.js";
 import { answerJson, changeAnswer, ownWorkText, refusalText } from "./work-command-text.js";
-import { bringsNewWork, commitNamed, committedSince, landedBy } from "./work-commits.js";
+import { commitNamed } from "./work-commits.js";
+import { landedBy, type LandedMiss, landedMissText } from "./work-landed.js";
+import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
 import { keepWorkMemory, memoryMissText, workDoneMemory } from "./work-memory.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -64,6 +63,8 @@ interface Context {
   readonly item: string | undefined;
   readonly now: Date;
   readonly executedBy: string | null;
+  /** The merges Git would not count as carrying an approved commit, kept for a refusal's text. */
+  readonly misses: LandedMiss[];
 }
 
 /** Decides from one copy of the records; what Git says of them is asked before. */
@@ -97,23 +98,6 @@ async function receiverOf(context: Context): Promise<WorkAgent> {
       `${workspaceId} is not a conversation of this project on this host.`,
     );
   return { kind: "agent", agentId: to, workspaceId };
-}
-
-/** When the caller last asked on this record or handed it over, or took it. */
-function lastTried(context: Context, record: WorkRecord): number {
-  const tried = readWorkHistory(context.storage, record.itemId).findLast(
-    ({ cause, by }) =>
-      (cause === "asked" || cause === "handed" || cause === "up") &&
-      sameParty(by, context.caller.agent),
-  );
-  return Date.parse(tried?.occurredAt ?? record.createdAt);
-}
-
-/** Whether the caller, as the record's worker, committed something since it last tried. */
-async function broughtChanges(context: Context, record: WorkRecord | undefined): Promise<boolean> {
-  if (record === undefined || !sameParty(record.worker, context.caller.agent)) return false;
-  const worktree = await context.caller.worktreeOf(record.worker);
-  return worktree !== null && committedSince(worktree, lastTried(context, record));
 }
 
 const assign: Action = async (context, ledger) => {
@@ -178,7 +162,9 @@ const done: Action = async (context, ledger) => {
     throw new WorkUsageError("Name the commit you approve with --commit.");
   // A merge that lands an approved commit is approved with it, here and in the results under it.
   const under = childrenOf(ledger, itemId).map((item) => item.result?.commit ?? null);
-  const landed = await landedBy(context.repositoryRoot, [commit, ...under]);
+  const read = await landedBy(context.repositoryRoot, [commit, ...under]);
+  context.misses.splice(0, Infinity, ...[...read.misses.values()].flat());
+  const { landed } = read;
   return (latest) =>
     finishWork(latest, {
       itemId,
@@ -192,13 +178,23 @@ const done: Action = async (context, ledger) => {
 
 const ask: Action = async (context, ledger) => {
   const { to } = context.values;
-  if (to !== undefined && to !== "owner" && !AGENT_ID.test(to))
-    throw new WorkUsageError("--to is `owner` or the ID of an agent above you.");
+  const named = questionOf(context.values);
   const itemId = itemOf(context, ledger);
   const { agent } = context.caller;
   const changedFiles = await broughtChanges(context, ledger.records.get(itemId));
+  // pli_98646d07: the worker's question for the owner is a record that work can wait for.
+  if (to === "owner") {
+    const question = {
+      itemId,
+      questionId: `pli_${randomBytes(12).toString("hex")}`,
+      by: agent,
+      ...named,
+      now: context.now.toISOString(),
+      changedFiles,
+    };
+    return (latest) => askOwner(latest, question);
+  }
   const asked = (latest: WorkLedger): WorkParty => {
-    if (to === "owner") return OWNER;
     if (to !== undefined) return { ...agent, agentId: to };
     const record = latest.records.get(itemId);
     if (record === undefined) return OWNER;
@@ -207,35 +203,6 @@ const ask: Action = async (context, ledger) => {
   };
   return (latest) => askWork(latest, { itemId, by: agent, to: asked(latest), changedFiles });
 };
-
-/**
- * Who makes what a result is sent back for: the record's worker, or for a review, the worker of the
- * work it reviews, whose fix it is (pli_32684804).
- */
-function authorOf(ledger: WorkLedger, record: WorkRecord): WorkAgent {
-  const reviewed = record.reviews === null ? undefined : ledger.records.get(record.reviews);
-  return reviewed?.worker ?? record.worker;
-}
-
-/** Whether a result's commit holds something its author made since the work was taken. */
-async function isNewResult(
-  context: Context,
-  record: WorkRecord,
-  commit: string,
-  author: WorkAgent,
-): Promise<boolean> {
-  const worktree = await context.caller.worktreeOf(author);
-  if (worktree === null) return false;
-  const history = readWorkHistory(context.storage, record.itemId);
-  const before = history.findLastIndex(({ record: was }) => !sameParty(was.worker, record.worker));
-  const taken = history[before + 1]?.occurredAt ?? record.createdAt;
-  return bringsNewWork({
-    worktree,
-    commit,
-    earlier: earlierResultCommits(history),
-    takenMs: Date.parse(taken),
-  });
-}
 
 function namedItem(context: Context): string {
   if (context.item === undefined) throw new WorkUsageError("Name the work with <item-id>.");
@@ -302,6 +269,28 @@ async function change(context: Context, action: WorkAction): Promise<WorkMove> {
   }
 }
 
+/**
+ * A refused move. A refusal for an approval names each merge Git would not count as carrying the
+ * approved commit, with its code, so a hand-resolved or unreadable merge is never silent.
+ */
+function refusal(
+  move: Extract<WorkMove, { ok: false }>,
+  misses: readonly LandedMiss[],
+): CommandFailure {
+  const shown = APPROVAL_REFUSALS.has(move.code) ? misses : [];
+  const text = [refusalText(move.code, move.involves), ...landedMissText(shown)].join("\n");
+  return new CommandFailure(move.code, text, {
+    itemId: move.itemId,
+    involves: move.involves,
+    ...(shown.length === 0 ? {} : { merges: shown }),
+  });
+}
+
+const APPROVAL_REFUSALS: ReadonlySet<WorkRefusalCode> = new Set([
+  "work_not_approved",
+  "work_result_unapproved",
+]);
+
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
   args: string[],
@@ -329,6 +318,7 @@ export async function runWorkCommand(
         item,
         now: new Date(),
         executedBy: await caller.executedBy(),
+        misses: [],
       };
       if (action === "list") {
         const own = ownWork(readWorkLedger(storage), caller.agent);
@@ -336,11 +326,7 @@ export async function runWorkCommand(
         return 0;
       }
       const move = await change(context, action as WorkAction);
-      if (!move.ok)
-        throw new CommandFailure(move.code, refusalText(move.code, move.involves), {
-          itemId: move.itemId,
-          involves: move.involves,
-        });
+      if (!move.ok) throw refusal(move, context.misses);
       const ledger = readWorkLedger(storage);
       const record = ledger.records.get(move.itemId)!;
       // A requester's `done` accepts the worker's result; the worker's own `done` wrote its memory.
@@ -374,6 +360,7 @@ export async function runWorkCommand(
           changed: move.events.length > 0,
           record,
           accepted,
+          question: ledger.questions.has(record.itemId),
           memoryMiss,
           warnings,
         }),

@@ -91,7 +91,7 @@ Runtime and CLI tests cover each replacement: deferral regeneration and hold, na
 Remaining boundaries:
 
 - Not yet observed on an installed host after release: a renewal narrowed to the policy limits, a rolled horizon, or a held candidate shown as Lervo debt.
-- Owner-required attention that remains belongs to later slices or to credentials: Hub ownership verdicts and replica divergence (A6), and `gh` authentication for knowledge publication (credentials, notice-only).
+- Owner-required attention that remains belongs to later slices or to credentials: Hub ownership verdicts and replica divergence (A6). `gh` authentication for knowledge publication left with publication ([ADR-0708](../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md)).
 
 ### Owner-free upgrade, provider hooks, services, capabilities, and state
 

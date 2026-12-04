@@ -17,6 +17,10 @@ The package lacked installation and first-use guidance, while the root README wa
 - Packed and deployment smokes verify installed metadata, files, README size, title, sections, and required commands.
 - Add no runtime event, state, or telemetry.
 
+## Amendment (2026-12-04)
+
+The owner asked that no README give install steps. The guide now has two sections, Prerequisites and First run. It names Node 22.13+, Claude Code or Codex signed in, `lervo init --name my-project`, dry-run, and help, and it contains no `npm install` line. The CLI is not on the npm registry; each GitHub release carries it as a file. The guide no longer mentions the Hub, which is retired. The packed and deployment smokes check the two sections and that no install line returns.
+
 ## Consequences
 
 Users can reach initialization from npm or the installation source, and drift fails release checks. This proves only local package guidance, not registry publication, ownership, support, provider execution, or legal licensing.

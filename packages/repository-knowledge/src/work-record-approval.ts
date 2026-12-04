@@ -26,8 +26,10 @@ interface Word {
 }
 
 /**
- * Of each merge commit a result names, the commits it merged in. Only Git can say, so the caller
- * that reads Git passes it; without it, an approval of a commit a merge landed is not seen as one.
+ * Of each merge commit a result names, the commits it lands unchanged: the head it merged in, and
+ * what that head carries through Git's own merges of the target (pli_9d2c82ed). Only Git can say,
+ * so the caller that reads Git passes it; without it, an approval of a commit a merge landed is not
+ * seen as one.
  */
 export type WorkLanded = ReadonlyMap<string, readonly string[]>;
 

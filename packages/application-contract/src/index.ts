@@ -10,6 +10,7 @@ export * from "./agent-memory-attention.js";
 export * from "./git-push-attention.js";
 export * from "./conversation-cleanup-attention.js";
 export * from "./work-attention.js";
+export * from "./heavy-check-attention.js";
 export * from "./repository-health.js";
 export * from "./operating-mandate.js";
 export * from "./work-responsibility.js";

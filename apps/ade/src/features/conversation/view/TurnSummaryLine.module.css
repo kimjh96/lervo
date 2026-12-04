@@ -64,6 +64,7 @@
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-6);
+  font-variant-numeric: tabular-nums;
 }
 
 .fact + .fact::before {
@@ -128,17 +129,16 @@
   color: var(--color-text-primary);
 }
 
+/* A path truncates in the middle (MiddleTruncate), so its file name stays whole. */
 .path {
-  overflow: hidden;
   color: var(--color-text-tertiary);
   font-family: var(--font-family-mono);
   font-size: var(--type-mono-size);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .usage {
   grid-column: 1 / -1;
   margin: 0;
   color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
 }

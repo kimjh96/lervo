@@ -52,8 +52,12 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.path} · not a worktree of the repository · ${item.workspaceId}`,
   git_hook_skipped_user_owned: (item) =>
     `${item.hook} · ${item.reason} · ${item.path} · a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} go unrecorded`,
+  structural_concept_near_bound: (item) =>
+    `${item.conceptId}${item.documentPath === null ? "" : ` · ${item.documentPath}`} · ${item.bytes} of ${item.boundBytes} bytes · written and read until the bound`,
   git_push_verify_skipped: (item) =>
     `${item.count} refused · ${[...item.agentIds, ...(item.unattributed === 0 ? [] : [`${item.unattributed} unattributed`])].join(", ")} · since ${item.firstAt}`,
+  heavy_check_queue: (item) =>
+    `${item.holding} of ${item.cap} held · ${item.waiting} waiting · last hour ${item.lastHourWaited} waited, longest ${Math.round(item.lastHourLongestWaitMs / 1000)}s, ${item.lastHourGaveUp} gave up · since ${item.since}`,
   cli_resident_stale: (item) =>
     `${item.resident} · pid ${item.processId} · runs ${item.runningVersion} · installed ${item.installedVersion} · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   knowledge_convergence_owner: (item) =>

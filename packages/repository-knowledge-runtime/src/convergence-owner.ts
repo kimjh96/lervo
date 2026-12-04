@@ -1,17 +1,6 @@
 import type { ProjectStorage } from "@lervo/project-storage";
-import {
-  calculateProjectIdentityHash,
-  knowledgeConvergenceOwnerFailureOf,
-  type KnowledgeConvergenceOwnerDecision,
-  type KnowledgeConvergenceOwnerFailure,
-  type KnowledgeConvergenceOwnerMutation,
-  type KnowledgeConvergenceOwnerReading,
-} from "@lervo/sync-contract";
+import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 
-import {
-  convergenceOwnerEligibility,
-  type ConvergenceOwnerEligibility,
-} from "./convergence-owner-eligibility.js";
 import {
   recordConvergenceOwnerChange,
   type ConvergenceOwnerChangeReason,
@@ -25,32 +14,15 @@ import { foreignKnowledgeCommits } from "./convergence-owner-history.js";
 import {
   loadOrCreateConvergenceOwnerHost,
   type ConvergenceOwnerHost,
-  type ConvergenceOwnerHubCoordinates,
 } from "./convergence-owner-host.js";
 import {
   CONVERGENCE_OWNER_LEASE_TTL_MS,
   CONVERGENCE_OWNER_YIELD_MS,
-  heldLeaseCurrent,
+  hubRetiredVerdict,
   ownerHolderKey,
   standaloneVerdict,
-  verdictFromHubDecision,
-  verdictWithoutHub,
-  withoutHubFailure,
   type ConvergenceOwnerVerdict,
 } from "./convergence-owner-verdict.js";
-
-/** The Hub lease operations the owner needs; `@lervo/sync` provides the HTTP adapter. */
-export interface ConvergenceOwnerLeasePort {
-  mutate(
-    mutation: KnowledgeConvergenceOwnerMutation,
-    signal?: AbortSignal,
-  ): Promise<KnowledgeConvergenceOwnerDecision>;
-  read(signal?: AbortSignal): Promise<KnowledgeConvergenceOwnerReading>;
-}
-
-export type ConvergenceOwnerLeaseTransport = (
-  target: ConvergenceOwnerHubCoordinates & { projectId: string; repositoryIdentityHash: string },
-) => Promise<ConvergenceOwnerLeasePort>;
 
 type OwnerStorage = Pick<
   ProjectStorage,
@@ -60,13 +32,13 @@ type OwnerStorage = Pick<
 const iso = (milliseconds: number) => new Date(milliseconds).toISOString();
 
 /**
- * ADR-0466 cross-host convergence ownership for one checkout. Every observation persists the
- * verdict as the commit fence before returning, so a process that loses ownership stops
- * committing even while an earlier cycle is still running. Calls are serialized.
+ * ADR-0466 convergence ownership for one checkout, `standalone` since ADR-0694 retired the Hub.
+ * Every observation persists the verdict as the commit fence before returning, so a process that
+ * loses ownership stops committing even while an earlier cycle is still running. Calls are
+ * serialized.
  */
 export class ConvergenceOwnership {
   private queue: Promise<unknown> = Promise.resolve();
-  private port: { key: string; port: ConvergenceOwnerLeasePort } | null = null;
   private readonly now: () => number;
 
   constructor(
@@ -74,38 +46,21 @@ export class ConvergenceOwnership {
       storage: OwnerStorage;
       /** Absent only for release, which never contends for ownership. */
       provider?: "codex" | "claude";
-      transport?: ConvergenceOwnerLeaseTransport;
-      /** The host continuity policy; a lapsed delegation it would renew stays eligible. */
-      continuityPolicyPath?: string | null;
       now?: () => number;
     },
   ) {
     this.now = input.now ?? Date.now;
   }
 
-  observe(signal?: AbortSignal): Promise<ConvergenceOwnerVerdict> {
-    return this.serialized(() => this.observeNow(signal));
+  observe(): Promise<ConvergenceOwnerVerdict> {
+    return this.serialized(() => this.observeNow());
   }
 
-  /**
-   * Yields for one lease lifetime so a peer can claim. `hubReleased` is false when a held Hub
-   * lease could not be released; the peer then claims after it expires, because this host stops
-   * renewing it either way.
-   */
-  release(
-    signal?: AbortSignal,
-  ): Promise<{ verdict: ConvergenceOwnerVerdict; hubReleased: boolean | null }> {
+  /** Yields for one lifetime, so a host whose knowledge commits it saw can take over. */
+  release(): Promise<{ verdict: ConvergenceOwnerVerdict }> {
     return this.serialized(async () => {
       const host = await loadOrCreateConvergenceOwnerHost(this.root);
-      const previous = (await readConvergenceOwnerFence(this.root))?.verdict ?? null;
       const now = this.now();
-      const hubReleased =
-        host.config.coordination.mode === "hub" && previous?.role === "owner"
-          ? await this.releaseLease(host, previous, signal).then(
-              (released) => released,
-              () => false,
-            )
-          : null;
       const verdict = await this.settle(
         host,
         {
@@ -123,7 +78,7 @@ export class ConvergenceOwnership {
         },
         "release",
       );
-      return { verdict, hubReleased };
+      return { verdict };
     });
   }
 
@@ -137,7 +92,7 @@ export class ConvergenceOwnership {
     return next;
   }
 
-  private async observeNow(signal: AbortSignal | undefined): Promise<ConvergenceOwnerVerdict> {
+  private async observeNow(): Promise<ConvergenceOwnerVerdict> {
     const now = this.now();
     let host: ConvergenceOwnerHost;
     try {
@@ -146,7 +101,7 @@ export class ConvergenceOwnership {
       const verdict: ConvergenceOwnerVerdict = {
         role: "unverifiable",
         reason: "convergence_owner_host_invalid",
-        mode: "hub",
+        mode: "standalone",
         hostHash: null,
         hostLabel: null,
         holder: null,
@@ -166,7 +121,6 @@ export class ConvergenceOwnership {
     }
     const previous = (await readConvergenceOwnerFence(this.root))?.verdict ?? null;
     const identity = { hostHash: host.hostHash, hostLabel: host.config.hostLabel };
-    const mode = host.config.coordination.mode;
     if (
       previous?.role === "yielding" &&
       previous.hostHash === host.hostHash &&
@@ -174,161 +128,27 @@ export class ConvergenceOwnership {
       Date.parse(previous.yieldUntil) > now
     )
       return previous;
-    if (host.config.coordination.mode === "standalone")
-      return this.settle(
-        host,
-        standaloneVerdict({
-          foreignCommits: await foreignKnowledgeCommits({
-            repositoryRoot: this.root,
-            hostHash: host.hostHash,
-            since: now - CONVERGENCE_OWNER_LEASE_TTL_MS,
-          }),
-          now,
-          host: identity,
+    // ADR-0694: Lervo turns a Hub configuration it wrote `standalone`; only an operator-written
+    // one can still name the retired Hub, and Lervo never rewrites it.
+    if (host.config.coordination.mode === "hub")
+      return this.settle(host, hubRetiredVerdict({ now, host: identity }), null);
+    return this.settle(
+      host,
+      standaloneVerdict({
+        foreignCommits: await foreignKnowledgeCommits({
+          repositoryRoot: this.root,
+          hostHash: host.hostHash,
+          since: now - CONVERGENCE_OWNER_LEASE_TTL_MS,
         }),
-        "standalone",
-      );
-    // A Hub lease is only worth holding with an active delegation; standalone hosts keep the
-    // legacy single-host behavior and their own authority checks.
-    const eligibility = await this.eligibility(now);
-    if (!eligibility.eligible) {
-      if (previous?.role === "owner" && previous.hostHash === host.hostHash)
-        await this.releaseLease(host, previous, signal).catch(() => undefined);
-      return this.settle(
-        host,
-        {
-          role: "ineligible",
-          // The exact cause, and when a provider observation lapses, the moment to look again.
-          reason: eligibility.reason,
-          mode,
-          ...identity,
-          holder: null,
-          validUntil: null,
-          wakeAt: eligibility.wakeAt === null ? null : iso(eligibility.wakeAt),
-          grantedAt: null,
-          yieldUntil: null,
-          observedAt: iso(now),
-        },
-        previous?.role === "owner" ? "delegation" : null,
-      );
-    }
-    if (heldLeaseCurrent({ previous, now, hostHash: host.hostHash }))
-      return this.settle(
-        host,
-        { ...withoutHubFailure(previous!), reason: "lease_held", observedAt: iso(now) },
-        null,
-      );
-    const leasePort = await this.leasePort(host);
-    if ("failure" in leasePort)
-      return this.settle(
-        host,
-        {
-          ...verdictWithoutHub({ previous: null, now, host: identity, failure: leasePort.failure }),
-          reason: "convergence_owner_transport_missing",
-        },
-        null,
-      );
-    const { port } = leasePort;
-    const requestStartedAt = this.now();
-    let decision: KnowledgeConvergenceOwnerDecision;
-    try {
-      decision = await port.mutate(
-        {
-          operation: "claim",
-          request: {
-            schemaVersion: 1,
-            projectId: this.input.storage.manifest.projectId,
-            repositoryIdentityHash: this.repositoryIdentityHash,
-            hostHash: host.hostHash,
-            hostLabel: host.config.hostLabel,
-            ttlMs: CONVERGENCE_OWNER_LEASE_TTL_MS,
-          },
-        },
-        signal,
-      );
-    } catch (error) {
-      return this.settle(
-        host,
-        verdictWithoutHub({
-          previous,
-          now: this.now(),
-          host: identity,
-          failure: knowledgeConvergenceOwnerFailureOf(error),
-        }),
-        null,
-      );
-    }
-    const verdict = verdictFromHubDecision({
-      decision,
-      requestStartedAt,
-      observedAt: this.now(),
-      host: identity,
-    });
-    const reason: ConvergenceOwnerChangeReason =
-      decision.status === "granted" && decision.predecessor?.ended === "expired"
-        ? "expiry"
-        : "lease";
-    return this.settle(host, verdict, reason);
+        now,
+        host: identity,
+      }),
+      "standalone",
+    );
   }
 
   private get repositoryIdentityHash(): string {
     return calculateProjectIdentityHash(this.input.storage.manifest);
-  }
-
-  private eligibility(now: number): Promise<ConvergenceOwnerEligibility> {
-    return convergenceOwnerEligibility({
-      root: this.root,
-      provider: this.input.provider,
-      policyPath: this.input.continuityPolicyPath ?? null,
-      now,
-    });
-  }
-
-  /** The cached lease port, or why none exists: no transport (null) or a failed construction. */
-  private async leasePort(
-    host: ConvergenceOwnerHost,
-  ): Promise<
-    { port: ConvergenceOwnerLeasePort } | { failure: KnowledgeConvergenceOwnerFailure | null }
-  > {
-    if (host.config.coordination.mode !== "hub" || this.input.transport === undefined)
-      return { failure: null };
-    const key = JSON.stringify(host.config.coordination.hub);
-    if (this.port?.key === key) return { port: this.port.port };
-    try {
-      const port = await this.input.transport({
-        ...host.config.coordination.hub,
-        projectId: this.input.storage.manifest.projectId,
-        repositoryIdentityHash: this.repositoryIdentityHash,
-      });
-      this.port = { key, port };
-      return { port };
-    } catch (error) {
-      return { failure: knowledgeConvergenceOwnerFailureOf(error) };
-    }
-  }
-
-  private async releaseLease(
-    host: ConvergenceOwnerHost,
-    previous: ConvergenceOwnerVerdict,
-    signal: AbortSignal | undefined,
-  ): Promise<boolean> {
-    const generation = previous.holder?.generation ?? null;
-    const leasePort = await this.leasePort(host);
-    if ("failure" in leasePort || generation === null) return false;
-    const decision = await leasePort.port.mutate(
-      {
-        operation: "release",
-        request: {
-          schemaVersion: 1,
-          projectId: this.input.storage.manifest.projectId,
-          repositoryIdentityHash: this.repositoryIdentityHash,
-          hostHash: host.hostHash,
-          generation,
-        },
-      },
-      signal,
-    );
-    return decision.status === "released";
   }
 
   /**

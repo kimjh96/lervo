@@ -2,7 +2,7 @@
 // the in-process path would, with the session's values applied, hands its launches to the answer,
 // and reports work a deadline left running, so the process can drain it or exit before the next.
 import { handOffDetachedLaunches, type DetachedLaunch } from "./detached-knowledge-worker.js";
-import { TERMINAL_HOOK_BUDGET_MS } from "./terminal-hook-budget.js";
+import { watchAbandonedTerminalWork } from "./terminal-abandoned-work.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import type { TerminalContextAnswer, TerminalContextRequest } from "./terminal-context-request.js";
 import { applyTerminalContextSessionEnvironment } from "./terminal-context-session.js";
@@ -13,24 +13,36 @@ import {
   type TerminalStageObservationPort,
 } from "./terminal-stage-observation.js";
 
-/** How long the server waits for work a prompt left running before it restarts instead. */
-const DRAIN_MILLISECONDS = 250;
-
-/** Past this share of the budget, the hook's deadlines fired and abandoned work may still run. */
-const OVERRUN_MILLISECONDS = TERMINAL_HOOK_BUDGET_MS / 2;
+/**
+ * How long the process waits, after a hook, for work it left running before it exits instead.
+ * Waiting holds this process busy while a lane takes the next hooks; exiting replaces it with a
+ * cold process, which on 2026-12-04 made the hooks after it slow enough to end the next one too.
+ */
+const DRAIN_MILLISECONDS = 2_000;
 
 /**
- * The stage observation the in-process hook uses, also collecting each stage's own work. A stage
- * that fails or reaches its deadline settles its measurement, and a degraded answer goes out, while
- * sibling stages' work may still run; the server waits for that work before the next request.
+ * The stage observation the in-process hook uses, also collecting each stage's own work and every
+ * piece of work a deadline abandoned. A stage that fails or reaches its deadline settles its
+ * measurement, and a degraded answer goes out, while sibling stages' work may still run; the
+ * server waits for that work before the next request.
  */
 function trackingStageWork(delivery: () => TerminalHookDelivery): {
   create: CreateTerminalStageObservation;
+  /** Counts `pending` as work to wait for until it settles. */
+  track: (pending: Promise<unknown>) => void;
   /** Whether all of it settled within `milliseconds`. */
   drain: (milliseconds: number) => Promise<boolean>;
 } {
   const work = new Set<Promise<unknown>>();
+  const track = (pending: Promise<unknown>) => {
+    work.add(pending);
+    void pending.then(
+      () => work.delete(pending),
+      () => work.delete(pending),
+    );
+  };
   return {
+    track,
     drain: async (milliseconds) => {
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<false>((done) => {
@@ -51,13 +63,7 @@ function trackingStageWork(delivery: () => TerminalHookDelivery): {
       // Everything else, deadlines and settling included, comes from the hook's own observation.
       const observed = Object.create(port) as TerminalStageObservationPort;
       observed.delivery = delivery;
-      observed.trackWork = (pending) => {
-        work.add(pending);
-        void pending.then(
-          () => work.delete(pending),
-          () => work.delete(pending),
-        );
-      };
+      observed.trackWork = track;
       return observed;
     },
   };
@@ -99,7 +105,10 @@ export async function runServedTerminalHook(
       launches.push(launch);
       return true;
     });
+  // Work a deadline gives up on keeps running; the drain waits for it as for a stage's own.
+  watchAbandonedTerminalWork(observation.track);
   const settle = () => {
+    watchAbandonedTerminalWork(null);
     handOffDetachedLaunches(null);
     if (ownMask !== null) process.umask(ownMask);
     restoreEnvironment();
@@ -142,10 +151,9 @@ export async function runServedTerminalHook(
     settle();
     throw error;
   }
-  const overran = () => performance.now() - startedAt > OVERRUN_MILLISECONDS;
-  // Work a failed or late stage left running gets a moment to settle. A server held busy for
-  // longer would turn later hooks away; exiting instead lets the host start a fresh one, which it
-  // does within a fraction of a second.
+  // Work a failed or late stage left running, or a deadline abandoned, gets a moment to settle.
+  // Only work still running then makes the process exit. How long the hook took says nothing about
+  // it: a slow hook whose work all finished left nothing behind.
   const drainStages = async () => {
     try {
       return await observation.drain(DRAIN_MILLISECONDS);
@@ -158,7 +166,6 @@ export async function runServedTerminalHook(
       stdout,
       stderr,
       exitCode: first.exitCode,
-      overran: overran(),
       launches: [...launches],
       drain: drainStages,
     };
@@ -167,7 +174,6 @@ export async function runServedTerminalHook(
     stdout: first.early,
     stderr,
     exitCode: 0,
-    overran: false,
     launches: [...launches],
     pending: true,
     laterLaunches: () => [...later],
@@ -177,7 +183,7 @@ export async function runServedTerminalHook(
         () => false,
       );
       const drained = await drainStages();
-      return finished && drained && !overran();
+      return finished && drained;
     },
   };
 }

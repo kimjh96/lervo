@@ -97,4 +97,14 @@ describe("a message nobody can tell the agent got", () => {
     );
     expect(asked).toEqual(["msg_0123456789abcdef01234567"]);
   });
+
+  it("never cuts the person's text: a long one shows whole and folds (owner, 2026-12-04)", () => {
+    const long = `${"a long sentence the person wrote ".repeat(12).trim()}.`;
+    expect(long.length).toBeGreaterThan(160);
+    const closed = render([], false, long);
+    // The whole text is in the line, folded to two lines by its style, never cut by the interface.
+    expect(closed).toContain(long);
+    expect(closed).toMatch(/data-folded=""/u);
+    expect(render(["n1"], false, long)).not.toMatch(/data-folded=""/u);
+  });
 });

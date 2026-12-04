@@ -4,6 +4,22 @@
 
 const collapsed = (text: string): string => text.replace(/\s+/gu, " ").trim();
 const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)]|[①-⑳])\s+/u;
+const LEADING_NAME = /^@([\p{L}\p{N}_.-]+)[\s,:]+/u;
+
+/**
+ * The text without the @names it starts with, when each names one of `addressees`, the team's
+ * agents: there they only say whom the message is for (pli_0c96a5fb, pli_2e68442c). Any other
+ * @word, such as `@types`, and an @name later in the text, is part of what the owner said.
+ */
+function withoutAddressees(text: string, addressees: readonly string[]): string {
+  const known = new Set(addressees.map((name) => name.toLowerCase()));
+  let rest = text.trimStart();
+  for (let match = LEADING_NAME.exec(rest); match !== null; match = LEADING_NAME.exec(rest)) {
+    if (!known.has(match[1]!.toLowerCase())) break;
+    rest = rest.slice(match[0].length);
+  }
+  return rest;
+}
 
 const segmenter = new Intl.Segmenter("und", { granularity: "sentence" });
 
@@ -27,15 +43,34 @@ function sentences(text: string): string[] {
 
 /**
  * Whether the owner said exactly this in `turn`: the whole turn, or whole sentences of it in a row.
- * A piece of a sentence is refused, because it can say the opposite of the sentence.
+ * A piece of a sentence is refused, because it can say the opposite of the sentence. Spacing, line
+ * breaks, and the team agents' @names the message starts with do not count, in the turn or the quote.
  */
-export function ownerSaid(turn: string, quote: string): boolean {
-  const quoted = sentences(quote);
-  if (quoted.length === 0) return false;
+export function ownerSaid(
+  turn: string,
+  quote: string,
+  addressees: readonly string[] = [],
+): boolean {
+  if (sentences(quote).length === 0) return false;
   if (collapsed(turn) === collapsed(quote)) return true;
-  const said = sentences(turn);
-  return said.some((_, start) =>
-    quoted.every((sentence, index) => said[start + index] === sentence),
+  // A line break inside a sentence is spacing too: each text is read by its lines and as one line.
+  const readings = (text: string) => {
+    const bare = withoutAddressees(text, addressees);
+    return [
+      sentences(text),
+      sentences(collapsed(text)),
+      sentences(bare),
+      sentences(collapsed(bare)),
+    ];
+  };
+  return readings(turn).some((said) =>
+    readings(quote).some(
+      (quoted) =>
+        quoted.length > 0 &&
+        said.some((_, start) =>
+          quoted.every((sentence, index) => said[start + index] === sentence),
+        ),
+    ),
   );
 }
 

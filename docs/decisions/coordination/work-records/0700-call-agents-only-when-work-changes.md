@@ -77,7 +77,7 @@ The agent writes its message as always; the command says only what changed.
 - **`lervo work return`** gives the answer, or sends a result back.
 - **`lervo work drop`** cancels, or puts aside. What waited for it goes on.
 
-Lervo never refuses the end of a turn because work is left. The overlap check alone may refuse it: when two conversations really changed the same file, or when the check could not finish.
+Lervo never refuses a turn's end for work left. The overlap check may refuse it, when two conversations changed one file or the check could not finish, and so may an unbacked `@Name`, once.
 
 **Reviewed work** may give any result, such as a fix. It closes once no review is open and each reviewer's last word [approves it](../../../specifications/knowledge/work-records/approvals.md). A reviewer's problem stays until that reviewer approves, also when the review is sent back, handed on, or dropped. A review ends only with a verdict. Another reviewer may speak only for one that is gone. While a review is open, the result waits with its requester, who is called when the last review has ended, or at once for a problem. A review names an open record, never of the reviewer's own work. Landing it is a separate record.
 

@@ -7,7 +7,7 @@ Platform-specific distribution that runs without an npm registry or Lervo source
 - Version: owning Lervo product release from the public `@lervo/cli` manifest
 - Excludes: configuration, bearer tokens, trust keys, CA certificates, and repositories
 - Verify included files and dependency closure against `lervo-node-distribution.manifest.json` and `sbom.cdx.json`.
-- Successful installation does not prove Hub connectivity, provider authentication, service activation, or readiness.
+- Successful installation does not prove provider authentication, service activation, or readiness.
 
 ## Deployment guides
 

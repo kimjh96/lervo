@@ -6,7 +6,6 @@ import type {
 
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
-import type { InstructionCandidateExchangeTransport } from "./instruction-candidate-exchange.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
 
@@ -35,11 +34,9 @@ export interface KnowledgeWorkerCycleInput {
    * (ADR-0597); when absent, the legacy single-host behavior applies.
    */
   owner?: () => Promise<ConvergenceOwnerVerdict>;
-  /** ADR-0467 Hub adapter for exchanging owner-rule candidates; absent keeps them host-local. */
-  instructionCandidateTransport?: InstructionCandidateExchangeTransport;
   /**
    * ADR-0545, ADR-0561: applies every stored owner-rule candidate. It runs only on the convergence
-   * owner, after capture and the Hub exchange; absent leaves candidates stored.
+   * owner, after capture; absent leaves candidates stored.
    */
   applyOwnerStatedInstructions?: () => Promise<unknown>;
   /** How convergence observes repository sources; absent, every observation is a full capture. */
@@ -50,8 +47,12 @@ export interface KnowledgeWorkerCycleInput {
 export type KnowledgeWorkerCycleOutcome =
   | {
       status: "busy";
+      /** ADR-0610 and ADR-0704 name the two base-branch reasons. */
       reason?:
-        "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold" | "repository_not_on_base";
+        | "knowledge_cycle_yielded_to_upgrade"
+        | "repository_owner_hold"
+        | "repository_not_on_base"
+        | "repository_base_has_other_commits";
     }
   | {
       status: "waiting_owner";

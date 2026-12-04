@@ -32,7 +32,7 @@ The follower keeps running the CLI it started with until a release proves itself
 
 A poll that installs nothing runs, with the CLI the last pass ran, every registered repository whose retry is due and every repository registered since that pass, such as a project the owner just added, in pass order, and reports `repositories_retried`. The project thus gets every safe stage, host services included, at the next poll that installs nothing, instead of at the next release. A pass a host failure stopped owes the repositories after it nothing; they wait for another CLI. A new repository a newer release stops the pass before stays unrecorded, so a later pass runs it. An unreadable registry runs nothing until the next poll.
 
-When a listing's newest published release differs from `lastSeenTag`, the follower writes `.lervo/state/knowledge-resident-request.json` in each registered repository whose knowledge publication waits on `release_in_flight` ([ADR-0686](../decisions/knowledge/maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md)). It leaves every other repository alone, and a failed read or write never changes the cycle's outcome.
+A newer published release wakes no repository: the knowledge publication merges it once woke are retired ([ADR-0708](../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md)).
 
 Failed tags have a fixed bound. A retry pass drops entries for repositories no longer registered, so repository entries are bounded by the host registry. The activation journal and the `lervo upgrade` receipts keep their own evidence, so the follower emits no runtime event.
 

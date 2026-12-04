@@ -6,14 +6,22 @@
   border-radius: var(--radius-sm);
   color: var(--color-status-failed);
   font-weight: var(--font-weight-medium);
-  background: color-mix(in srgb, var(--color-status-failed) 10%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-status-failed) calc(var(--opacity-tint-unsent) * 100%),
+    transparent
+  );
   box-decoration-break: clone;
   cursor: pointer;
 }
 
 .unsent:hover,
 .unsent[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--color-status-failed) 15%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-status-failed) calc(var(--opacity-tint-unsent-active) * 100%),
+    transparent
+  );
 }
 
 .unsent:focus-visible {
@@ -25,6 +33,7 @@
    draws it over the conversation. */
 .place {
   position: fixed;
+  z-index: var(--stack-overlay);
   /* As wide as its popover wherever it hangs, so the window's edge never wraps its words; the
      placement keeps it inside the window instead. */
   width: max-content;

@@ -3,11 +3,27 @@ const revisionPattern = /^[a-f0-9]{40}$/u;
 // metadata (ADR-0572). Only an exact run may admit a tag.
 const exactReleaseMetadataStep = "Release metadata mode: exact";
 
-export function evaluateReleaseCi({ repository, revision, workflowId, run, jobs, requireFull }) {
+/**
+ * Whether one Code quality run admits a release effect for `revision`. A run on `main` admits it.
+ * With `prepared`, the tag of a preparation commit that main contains (ADR-0712), the dispatched
+ * run that verified that exact commit on its release branch admits it too, and only with full
+ * coverage.
+ */
+export function evaluateReleaseCi({
+  repository,
+  revision,
+  workflowId,
+  run,
+  jobs,
+  requireFull,
+  prepared = false,
+}) {
+  const branchAdmits =
+    run.head_branch === "main" || (prepared && requireFull && run.event === "workflow_dispatch");
   if (
     !revisionPattern.test(revision) ||
     run.head_sha !== revision ||
-    run.head_branch !== "main" ||
+    !branchAdmits ||
     run.head_repository?.full_name !== repository ||
     run.workflow_id !== workflowId ||
     !["push", "workflow_dispatch"].includes(run.event) ||
@@ -39,5 +55,9 @@ export function evaluateReleaseCi({ repository, revision, workflowId, run, jobs,
     )
   )
     return { status: "blocked", reason: "release_ci_metadata_not_exact" };
-  return { status: "ready", reason: "exact_main_ci_passed", runId: run.id };
+  return {
+    status: "ready",
+    reason: run.head_branch === "main" ? "exact_main_ci_passed" : "exact_preparation_ci_passed",
+    runId: run.id,
+  };
 }

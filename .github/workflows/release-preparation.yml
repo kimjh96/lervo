@@ -26,8 +26,8 @@ jobs:
     # Only preparing a release pull request needs the darwin native files (ADR-0564), so only
     # pending intent may need a macOS runner, on the pinned image (ADR-0581). When an earlier verified
     # Code quality build of identical native inputs exists, preparation restores its bytes and runs
-    # on Linux too (ADR-0590). Creating the exact tag always runs on Linux and does not wait for
-    # scarce macOS capacity.
+    # on Linux too (ADR-0590). A run without pending intent, which can only tag, always runs on Linux
+    # and does not wait for scarce macOS capacity.
     name: Choose the reconcile runner
     if: >-
       github.ref == 'refs/heads/main' &&
@@ -135,7 +135,9 @@ jobs:
         with:
           node-version: 22.13.0
           package-manager-cache: false
-      - name: Admit exact successful current main
+      # The source is a verified commit that main contains; a later merge does not supersede it
+      # (ADR-0712).
+      - name: Admit a verified commit on main
         id: admission
         run: node scripts/release/commands/check-release-ci.mjs --plan
       - name: Set up pnpm
@@ -177,8 +179,10 @@ jobs:
         id: prepare
         shell: bash
         run: node scripts/release/commands/reconcile-release-workflow.mjs candidate
-      - name: Create and push the exact annotated tag
-        if: steps.admission.outputs.status == 'ready' && steps.prepare.outputs.disposition == 'tag_check'
+      # Every run tags a merged release that has no tag yet at its preparation commit (ADR-0712), so
+      # neither a cancelled check of the release merge nor intent merged after it leaves it untagged.
+      - name: Tag a merged release at its preparation commit
+        if: ${{ !cancelled() && steps.admission.outputs.status == 'ready' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,6 @@
 import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
+import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type {
   ConversationCleanupDegradedAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
@@ -352,6 +353,22 @@ export interface GitHookSkippedUserOwnedAttentionItemV1 extends OperatingAttenti
 }
 
 /**
+ * A structural concept past 75% of the concept registry's 1 MiB bound. It is still written and
+ * read; at the bound the knowledge compile refuses it, naming it. An index of every page grows
+ * with the repository, so this names it while the document can still be reworked. One item per
+ * concept; nothing is the owner's to do.
+ */
+export interface StructuralConceptNearBoundAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "structural_concept_near_bound";
+  state: "observed";
+  conceptId: string;
+  /** The document the concept is of, repository-relative; null when its file does not say. */
+  documentPath: string | null;
+  bytes: number;
+  boundBytes: number;
+}
+
+/**
  * ADR-0685: a live resident `lervo` process, such as `application serve`, that loaded another CLI
  * version than the one installed on this host. Node never reloads a running program, so it keeps
  * the older code until it restarts. It hosts the owner's work, so only the owner chooses when;
@@ -449,7 +466,9 @@ export type OperatingAttentionItemV1 =
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1
+  | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
+  | HeavyCheckQueueAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1
   | KnowledgeConvergenceContinuityAttentionItemV1

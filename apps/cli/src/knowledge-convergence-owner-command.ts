@@ -1,32 +1,22 @@
-import { loadProjectManifest } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
-  acknowledgeKnowledgePublicationAttention,
+  acknowledgeLocalBaseMove,
   readConvergenceOwnerFence,
   readConvergenceOwnerHost,
-  readKnowledgePublicationState,
-  requestKnowledgeResidentCycle,
 } from "@lervo/repository-knowledge-runtime";
 
 import { convergenceOwnerRemediation } from "./knowledge-convergence-owner-remediation.js";
-import {
-  createKnowledgeConvergenceOwnership,
-  createKnowledgePublisher,
-} from "./knowledge-convergence-ownership.js";
+import { createKnowledgeConvergenceOwnership } from "./knowledge-convergence-ownership.js";
 import type { CliIo } from "./types.js";
 
-const usage =
-  "Usage: lervo knowledge convergence owner <status|release|publish|acknowledge> [--json]\n";
-const ACTIONS = new Set(["status", "release", "publish", "acknowledge"]);
+const usage = "Usage: lervo knowledge convergence owner <status|release|acknowledge> [--json]\n";
+const ACTIONS = new Set(["status", "release", "acknowledge"]);
 
 /**
- * `status` reports this host's identity, latest ownership verdict, and publication state without
- * contacting the Hub or GitHub. `release` hands a held Hub lease to a peer: this host yields for
- * one lease lifetime. `publish` runs one knowledge publication now, as the owner's resident does
- * after each cycle, and asks the resident to take over any retry it left. `acknowledge` keeps the
- * owner decisions the publisher reports, a base change of the last merged publication and pull
- * requests closed without merge, without their attention (ADR-0603); Lervo still never publishes
- * those commits.
+ * `status` reports this host's identity and latest ownership verdict. `release` makes this host
+ * yield for one lease lifetime.
+ * `acknowledge` ends the notice of the last move that rewrote the base branch (ADR-0704). ADR-0708
+ * retired knowledge publication with its `publish` action.
  */
 export async function runKnowledgeConvergenceOwnerCommand(
   args: readonly string[],
@@ -47,10 +37,6 @@ export async function runKnowledgeConvergenceOwnerCommand(
     if (action === "status") {
       const host = await readConvergenceOwnerHost(io.cwd);
       const verdict = (await readConvergenceOwnerFence(io.cwd))?.verdict ?? null;
-      const projectId = await loadProjectManifest(io.cwd).then(
-        (manifest) => manifest.projectId,
-        () => null,
-      );
       print({
         host:
           host === null
@@ -59,45 +45,21 @@ export async function runKnowledgeConvergenceOwnerCommand(
                 hostHash: host.hostHash,
                 hostLabel: host.config.hostLabel,
                 mode: host.config.coordination.mode,
-                publication: host.config.publication ?? null,
               },
         verdict,
-        remediation:
-          verdict === null
-            ? null
-            : convergenceOwnerRemediation(
-                verdict,
-                host?.config.coordination.mode === "hub" && projectId !== null
-                  ? { projectId, destinationId: host.config.coordination.hub.destinationId }
-                  : null,
-              ),
-        publication: await readKnowledgePublicationState(io.cwd),
+        remediation: verdict === null ? null : convergenceOwnerRemediation(verdict),
       });
       return 0;
     }
     if (action === "acknowledge") {
-      print(
-        await acknowledgeKnowledgePublicationAttention(
-          io.cwd,
-          await readKnowledgePublicationState(io.cwd),
-        ),
-      );
+      const record = await acknowledgeLocalBaseMove(io.cwd);
+      print({ schemaVersion: 1, localBaseMove: record.acknowledgedMove ?? null });
       return 0;
     }
     const storage = await openProjectStorage(io.cwd);
     try {
-      if (action === "publish") {
-        const result = await createKnowledgePublisher(io.cwd)({ events: storage });
-        // ADR-0606: a retry this publication asks for (checks still running, a review or merge
-        // gate, a transient failure) is armed only from the resident's own publish result, so a
-        // publication run here asks the resident to publish once and take the retry over.
-        if (result.status === "published" && result.retryAfterMs !== null)
-          await requestKnowledgeResidentCycle(io.cwd);
-        print(result);
-        return 0;
-      }
-      const { verdict, hubReleased } = await createKnowledgeConvergenceOwnership(storage).release();
-      print({ status: "yielding", hubReleased, verdict });
+      const { verdict } = await createKnowledgeConvergenceOwnership(storage).release();
+      print({ status: "yielding", verdict });
       return 0;
     } finally {
       await storage.close();

@@ -46,31 +46,41 @@ function ScrollingView(props: { children: ReactNode }) {
   );
 }
 
+/** One view of the main area: its surface, and over it the column of what it shows. */
+function View(props: { background: Surface["background"]; children: ReactNode }) {
+  return (
+    <div className={styles.view}>
+      <div className={styles.surface} data-background={props.background} />
+      <div className={styles.column}>{props.children}</div>
+    </div>
+  );
+}
+
 function Main(props: { surface: Surface }) {
   const { surface } = props;
   if (surface.kind === "agent")
     return (
-      <div className={styles.view} data-background={surface.background}>
+      <View background={surface.background}>
         <div className={styles.titlebar} data-tauri-drag-region />
         {/* A long profile scrolls under the title bar, which stays a drag region. */}
         <ScrollingView>
           <AgentProfile agentId={surface.agentId} />
         </ScrollingView>
-      </div>
+      </View>
     );
   if (surface.kind === "start")
     return (
-      <div className={styles.view} data-background={surface.background}>
+      <View background={surface.background}>
         <div className={styles.titlebar} data-tauri-drag-region />
         <StartScreen />
-      </div>
+      </View>
     );
   // Work just sent and the workspace it creates are one view, so only what differs changes, in
   // place (ADE motion, "Starting work from the start screen").
   const workspace = surface.kind === "workspace" ? surface.workspace : null;
   const starting = surface.kind === "pending" ? surface.pending : surface.continuing;
   return (
-    <div className={styles.view} data-background={surface.background}>
+    <View background={surface.background}>
       <WorkspaceHeader
         workspaceId={workspace?.workspaceId ?? null}
         starting={
@@ -94,7 +104,7 @@ function Main(props: { surface: Surface }) {
         hireFailure={starting?.hireFailure ?? null}
         coordinationFailure={starting?.coordinationFailure ?? null}
       />
-    </div>
+    </View>
   );
 }
 
@@ -177,7 +187,7 @@ export function Frame() {
           rowSigns={(workspace, folded) => <WorkingMarks workspace={workspace} folded={folded} />}
           conversationsHeading={agentsManaged && agentsShown}
         />
-        {/* The notices sit under the list, which scrolls above their border and never behind it. */}
+        {/* The notices sit under the list, which scrolls above them and never behind them. */}
         <div className={styles.footer}>
           <FooterNotices knowledgeEmpty={project?.knowledgeEmptyHost === true} turns={turns} />
         </div>

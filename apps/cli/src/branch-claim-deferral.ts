@@ -7,6 +7,7 @@ import type { HostedWriteIntent } from "@lervo/adapter-contract";
 import { deferredBranchNotice } from "./branch-claim-message.js";
 import type { ClaimBranch, ClaimDecision } from "./claim-contract.js";
 import { unverifiedClaim } from "./claim-deferral.js";
+import { abandonTerminalWork } from "./terminal-abandoned-work.js";
 
 /** How long before the claim's deadline a recheck of earlier calls stops, so the claim answers. */
 const RECHECK_MARGIN_MS = 1000;
@@ -76,12 +77,14 @@ export async function boundedRecheck(
 ): Promise<string | null> {
   const stopped = new AbortController();
   let timer: NodeJS.Timeout | undefined;
+  const rechecking = recheck(stopped.signal).catch(() => null);
   return Promise.race([
-    recheck(stopped.signal).catch(() => null),
+    rechecking,
     new Promise<null>((resolve) => {
       timer = setTimeout(
         () => {
           stopped.abort();
+          abandonTerminalWork(rechecking);
           resolve(null);
         },
         Math.max(0, deadline - RECHECK_MARGIN_MS - performance.now()),
