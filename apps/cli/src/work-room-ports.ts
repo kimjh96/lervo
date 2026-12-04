@@ -26,6 +26,7 @@ import { loadRoomContext } from "./room-context.js";
 import type { RoomContext } from "./room-delivery.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
+import { keepTextMentions, textMentionsPath } from "./text-mentions.js";
 import type { WorkRoomPorts } from "./work-room.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import { landedBy } from "./work-commits.js";
@@ -176,6 +177,9 @@ export function workRoomPorts(
     },
     unreadable,
     mentioned,
+    keepMentions: async (mentions) => {
+      await keepTextMentions(textMentionsPath(), mentions);
+    },
     contextOf,
     opening: async (workspaceId, agentId) =>
       (await pendingStart(pendingStartsPath(), workspaceId, agentId))?.text ?? null,

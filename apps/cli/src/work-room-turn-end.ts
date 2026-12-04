@@ -4,6 +4,8 @@
 // the hand-over it goes with (rule_5a63f674). A name calls nobody; this end also clears what the
 // sender's last end kept (decided 2026-12-02). An end that waits for its command or subagent has its
 // names judged when it arrives, since its words go out with what it called then (pli_5258517c).
+// The first line of words that named an agent no record backs is kept for that agent's next turn,
+// once, and calls nobody (pli_7cb8f4ac).
 import {
   type BackedName,
   endWorkTurn,
@@ -25,6 +27,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { mentionedAgents } from "./room-mentions.js";
+import { textMentionsOf } from "./text-mentions.js";
 import { landedOf, type WorkRoomPorts } from "./work-room-deliveries.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
@@ -120,7 +123,15 @@ function gaveResult(ledger: WorkLedger, agent: WorkAgent, itemId: string): boole
 
 type TurnEndPorts = Pick<
   WorkRoomPorts,
-  "changedFiles" | "landed" | "ledger" | "mentioned" | "move" | "note" | "sessionDigest"
+  | "changedFiles"
+  | "keepMentions"
+  | "landed"
+  | "ledger"
+  | "mentioned"
+  | "move"
+  | "note"
+  | "now"
+  | "sessionDigest"
 >;
 
 /** Where a turn ended: its session, its agent, the team its words may name, and what it was for. */
@@ -162,6 +173,33 @@ function mention(
   );
   ports.mentioned(sessionId, all);
   return all;
+}
+
+/** The names the saved end left unbacked, as its own `plan.work.unbacked` says. */
+function unbackedOf(saved: WorkMove): readonly string[] {
+  if (!saved.ok) return [];
+  const event = saved.events.findLast(({ type }) => type === "plan.work.unbacked");
+  return event?.type === "plan.work.unbacked" ? event.payload.named : [];
+}
+
+/**
+ * Keeps the first line of the words for each agent they named and no record backed. A held end's
+ * names were judged, and kept, when it arrived. One that cannot be kept is not shown; the sender's
+ * own next turn still says the name called nobody.
+ */
+async function keepUnbacked(
+  ports: TurnEndPorts,
+  { agent, team }: Pick<TurnAt, "agent" | "team">,
+  saved: WorkMove,
+  text: string | null,
+  part: TurnEndPart,
+): Promise<void> {
+  const named = unbackedOf(saved);
+  if (part === "held" || text === null || named.length === 0) return;
+  const name = team.find(({ agentId }) => agentId === agent.agentId)?.displayName ?? agent.agentId;
+  const from = { agentId: agent.agentId, workspaceId: agent.workspaceId, name };
+  const mentions = textMentionsOf({ from, named, sentAt: ports.now(), text });
+  await ports.keepMentions(mentions).catch(() => undefined);
 }
 
 /**
@@ -206,6 +244,7 @@ export async function saveTurnEnd(
     }),
   );
   const said = mention(ports, sessionId, saved, part, held.earlier);
+  await keepUnbacked(ports, { agent, team }, saved, text, part);
   if (gave) ports.note(root, agent, turn.itemId, text);
   const waited =
     saved.ok &&

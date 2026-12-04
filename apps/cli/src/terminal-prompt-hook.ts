@@ -32,6 +32,7 @@ import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import { promptOldMessages, promptOldMessagesShown } from "./terminal-old-messages.js";
+import { promptTextMentions, textMentionsPath, textMentionsShown } from "./text-mentions.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
@@ -68,7 +69,7 @@ async function promptContextWithKnowledge(input: {
     }),
   ).catch(() => null);
   const agent = sessionAgent.then((found) => found?.agentId ?? null);
-  const [assembled, knowledge, memory, oldMessages] = await Promise.all([
+  const [assembled, knowledge, memory, oldMessages, textMentions] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
       executionRoot: input.executionRoot,
@@ -119,6 +120,11 @@ async function promptContextWithKnowledge(input: {
     withinTerminalDeadline(input.deadlineMs, async () =>
       promptOldMessages(await sessionAgent, input.environment),
     ).catch(() => null),
+    // pli_7cb8f4ac: text that named this agent without work, once each. One left out by the
+    // deadline is not marked, so a later turn shows it.
+    withinTerminalDeadline(input.deadlineMs, async () =>
+      promptTextMentions(await sessionAgent, input.environment),
+    ).catch(() => null),
   ]);
   // After the rest, so a prompt whose context fails never counts as having shown a proposal.
   const proposals = await proposalContextAtPrompt({
@@ -129,15 +135,20 @@ async function promptContextWithKnowledge(input: {
     now: new Date(input.occurredAt),
     deadline: input.deadlineMs,
   });
-  const extra = [knowledge, memory, oldMessages?.text ?? null, proposals.text].filter(
-    (part): part is string => part !== null,
-  );
+  const extra = [
+    knowledge,
+    memory,
+    oldMessages?.text ?? null,
+    textMentions?.text ?? null,
+    proposals.text,
+  ].filter((part): part is string => part !== null);
   return extra.length === 0
     ? assembled
     : {
         ...assembled,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
         ...(oldMessages === null ? {} : { oldMessages }),
+        ...(textMentions === null ? {} : { textMentions }),
         proposalsShown: () => proposals.shown(),
       };
 }
@@ -278,16 +289,30 @@ export async function prepareAndRecordTerminalPrompt({
   // already delivered it (ADR-0636). A failure loses only these observations.
   if (deliver === undefined) await context.proposalsShown?.();
   await recordOwnerTurnStopAppearance(root, context, occurredAt).catch(() => undefined);
+  await markNoticesShown(root, context, occurredAt, environment);
+  // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
+  await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
+  return context.additionalContext;
+}
+
+/** Marks each notice the prepared turn showed once, so no later turn shows it again. */
+async function markNoticesShown(
+  root: string,
+  context: PreparedTerminalPromptContext,
+  occurredAt: string,
+  environment: NodeJS.ProcessEnv,
+): Promise<void> {
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
     await markTurnGovernanceShown(root, governance.pendingAt, occurredAt).catch(() => undefined);
   await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(() => undefined);
+  const mentions = context.textMentions?.ids ?? [];
+  await textMentionsShown(textMentionsPath(environment), mentions, occurredAt).catch(
+    () => undefined,
+  );
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
     await writeLearnedNoticeCursor(root, learned, occurredAt).catch(() => undefined);
-  // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
-  await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
-  return context.additionalContext;
 }
 
 async function recordOwnerTurnStopAppearance(

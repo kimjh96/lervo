@@ -17,6 +17,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import type { TextMention } from "./text-mentions.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
 import { endWaitsRunOut } from "./work-room-waits.js";
 
@@ -49,6 +50,11 @@ export interface WorkRoomPorts {
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
    */
   mentioned(sessionId: string, backed: readonly BackedName[]): void;
+  /**
+   * Keeps what a turn's words said to the agents they named and no record backed, for each one's
+   * next turn (pli_7cb8f4ac). It calls nobody.
+   */
+  keepMentions(mentions: readonly TextMention[]): Promise<void>;
   /** Keeps the agent's own note of work it gave the result of, off this path. */
   note(root: string, agent: WorkAgent, itemId: string, text: string): void;
   newItemId(): string;

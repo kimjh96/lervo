@@ -3,7 +3,7 @@
 Status: `planned`
 As of: 2026-12-04
 
-The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md). The commands are in [work commands](work-records/commands.md), how conversations close in [closing](work-records/closing.md), which names a turn backs in [names](work-records/names.md), and how a turn that ends while what it started still runs waits for that work in [waits](work-records/waits.md).
+The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md). The commands are in [work commands](work-records/commands.md), how conversations close in [closing](work-records/closing.md), which names a turn backs in [names](work-records/names.md), what the named agent sees of a name no work backs in [text mentions](work-records/text-mentions.md), and how a turn that ends while what it started still runs waits for that work in [waits](work-records/waits.md).
 
 ## Events
 
@@ -20,7 +20,7 @@ All at the next event schema version.
 | `plan.work.backed`      | `agentId`, `workspaceId` (the sender), `backed` (1 to 16 of `agentId` and `itemId`), `itemId` and `providerSessionDigest` (the turn, or null), `occurredAt` | No surface can show which hand-over a `@Name` goes with            |
 | `plan.work.waiting`     | `itemId`, `agentId`, `workspaceId` (the worker), `since`, `until`, `ended` (null, `watch`, `timeout`, or `turn`), `revision`, `occurredAt`                  | A turn that waits for its own background work is sent up by rule 2 |
 
-**Names in a turn's last words.** A `@Name` of a team agent is backed only when a work change the sender made in that turn reached that agent: a record assigned, asked of, returned, or handed to it, or a result given to it. A record that only links the two, such as the requester above the sender's work, backs nothing. The backed names go into `plan.work.backed` with their records, and the ADE shows them as hand-overs (rule_5a63f674). The rest go into `plan.work.unbacked`, and the sender's next turn says "`@Name` called nobody". A turn that ends while its command or subagent still runs has its names judged as its words go out, not when it is judged. The rule, the ledger state it reads, and its tests are in [names](work-records/names.md).
+**Names in a turn's last words.** A `@Name` of a team agent is backed only when a work change the sender made in that turn reached that agent: a record assigned, asked of, returned, or handed to it, or a result given to it. A record that only links the two, such as the requester above the sender's work, backs nothing. The backed names go into `plan.work.backed` with their records, and the ADE shows them as hand-overs (rule_5a63f674). The rest go into `plan.work.unbacked`, and the sender's next turn says "`@Name` called nobody". The named agent's next turn shows who wrote it, when, and its first line, once ([text mentions](work-records/text-mentions.md)). A turn that ends while its command or subagent still runs has its names judged as its words go out, not when it is judged. The rule, the ledger state it reads, and its tests are in [names](work-records/names.md).
 
 `cause` is `assigned`, `added` (an owner message joined it), `done`, `asked`, `answered`, `returned`, `again` (once more), `up`, `ready` (what it waited for ended), `problem`, `stopped` (by the owner), `limited`, `handed`, `dropped`, `gone` (a party was removed), or `closed`. A record keeps its `parentId`, the record it was assigned under, because that says who stands above it.
 

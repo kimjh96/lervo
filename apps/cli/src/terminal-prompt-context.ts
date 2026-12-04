@@ -6,6 +6,7 @@ import type { ContextPreparationReport } from "@lervo/schemas";
 import type { SearchQueryProjectionReceipt } from "@lervo/search";
 
 import type { ShownOldMessages } from "./old-room-messages.js";
+import type { ShownTextMentions } from "./text-mentions.js";
 import { prepareCompactTerminalPromptContext } from "./terminal-compact-context.js";
 import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { terminalDeclarationInstruction } from "./terminal-declaration-instruction.js";
@@ -53,6 +54,8 @@ export interface PreparedTerminalPromptContext {
   learnedNotice?: LearnedNoticeShown & { line: string };
   /** ADR-0700 held messages placed in this turn, marked as shown after the turn is prepared. */
   oldMessages?: ShownOldMessages;
+  /** pli_7cb8f4ac text that named the agent without work, marked as shown after the turn is prepared. */
+  textMentions?: ShownTextMentions;
   /** ADR-0552 check line about the previous turn's unconsulted governing canon. */
   governance?: { pendingAt: string; line: string };
   grounding: {

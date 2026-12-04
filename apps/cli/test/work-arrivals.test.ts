@@ -98,6 +98,7 @@ class Host {
       opening: async () => null,
       note: () => undefined,
       mentioned: () => undefined,
+      keepMentions: async () => undefined,
       runs: () => false,
       changedFiles: async () => false,
       landed: async () => new Map(),

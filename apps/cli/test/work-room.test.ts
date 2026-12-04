@@ -17,12 +17,13 @@ import { describe, expect, it } from "vitest";
 
 import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { readEnvelope } from "../src/room-envelope.js";
+import type { TextMention } from "../src/text-mentions.js";
 import { callOf } from "../src/work-room-deliveries.js";
 import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
-const names = ["yuna", "juno", "orin", "noel"] as const;
+const names = ["yuna", "juno", "orin", "noel", "mira", "sena"] as const;
 type Name = (typeof names)[number];
 const agent = (name: string): WorkAgent => ({
   kind: "agent",
@@ -77,6 +78,8 @@ class Host {
   /** What each turn's end said of its names, by session. */
   readonly mentions: [string, readonly { agentId: string; itemId: string }[]][] = [];
   readonly openings = new Map<string, string>();
+  /** What turns' words said to agents they named without work, as kept for each one's next turn. */
+  readonly kept: TextMention[] = [];
   /** The type of every event the room wrote, in order. */
   readonly written: string[] = [];
   private next = 1;
@@ -125,6 +128,9 @@ class Host {
       lastMessage: async (sessionId) => `(read back) ${sessionId}`,
       note: (_root, { agentId }, itemId, text) => this.notes.push([agentId, itemId, text]),
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
+      keepMentions: async (mentions) => {
+        this.kept.push(...mentions);
+      },
       newItemId: () => id(this.next++),
       landed: async (_root, commits) =>
         new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
@@ -1233,5 +1239,74 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     await host.owner("juno");
     await host.end("juno", "Done. `@Orin` in code is only text, and @Juno is me.");
     expect(host.mentions).toEqual([]);
+  });
+});
+
+// pli_7cb8f4ac: text that named an agent without work called nobody, and that agent's next turn
+// never saw it either. Mira wrote Yuna about the README at 23:47Z, and Sena wrote at 17:52Z.
+describe("text that names an agent without work (pli_7cb8f4ac)", () => {
+  it("keeps Mira's first line for Yuna's next turn, and calls nobody (23:47Z)", async () => {
+    const host = new Host();
+    host.now = "2026-12-03T23:47:20.000Z";
+    await host.owner("mira");
+    const written = host.written.length;
+    const turns = await host.end(
+      "mira",
+      "@Yuna README progress: the install steps are written, review is next.\n\nDetails below.",
+    );
+    // Mira goes on by rule 2; Yuna is not called, and no record names her.
+    expect(of(turns)).toEqual(["mira"]);
+    expect(host.written.slice(written)).not.toContain("plan.work.called");
+    expect(host.kept).toEqual([
+      {
+        id: "agt_mira/wsp_room/2026-12-03T23:47:20.000Z/agt_yuna",
+        agentId: "agt_yuna",
+        from: { agentId: "agt_mira", workspaceId: "wsp_room", name: "Mira" },
+        sentAt: "2026-12-03T23:47:20.000Z",
+        line: "@Yuna README progress: the install steps are written, review is next.",
+        shownAt: null,
+      },
+    ]);
+  });
+
+  it("keeps Sena's line only for the name no work backs (17:52Z)", async () => {
+    // The work Sena gives is written at the turn's start, so it backs the name it gives to.
+    const host = new Host();
+    await host.owner("sena");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("sena", "juno", root);
+    const turns = await host.end(
+      "sena",
+      "RAM: the session host keeps idle processes alive. @Juno has the fix; @Noel, FYI.",
+    );
+    expect(of(turns)).toEqual(["juno"]);
+    expect(host.kept.map(({ agentId, from, line }) => [agentId, from.name, line])).toEqual([
+      [
+        "agt_noel",
+        "Sena",
+        "RAM: the session host keeps idle processes alive. @Juno has the fix; @Noel, FYI.",
+      ],
+    ]);
+  });
+
+  it("keeps a held end's names once, when its words go out", async () => {
+    const host = new Host();
+    await host.owner("mira");
+    host.background.add(session("mira"));
+    await host.end("mira", "@Yuna, waiting on CI for the README.");
+    expect(host.kept.map(({ agentId }) => agentId)).toEqual(["agt_yuna"]);
+    host.background.clear();
+    await host.room.backgroundEnded(context("mira"), session("mira"));
+    expect(host.kept).toHaveLength(1);
+  });
+
+  it("keeps nothing for a turn that names nobody, or whose end could not be saved", async () => {
+    const host = new Host();
+    await host.owner("mira");
+    await host.end("mira", "Done for now.");
+    await host.owner("mira");
+    host.failing = 1;
+    await expect(host.end("mira", "@Yuna, look.")).rejects.toThrow();
+    expect(host.kept).toEqual([]);
   });
 });
