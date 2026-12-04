@@ -43,13 +43,21 @@ export class WorkRecordsInactiveError extends Error {
 export class WorkLedgerRead {
   private ledger: WorkLedger = EMPTY_WORK_LEDGER;
   private seq = 0;
+  /** The last event folded, by which a store recreated at the same place is told apart. */
+  private lastEventId: string | null = null;
 
-  /** Reads what is new, or all of it when the store is not the one that was read before. */
+  /**
+   * Reads what is new, or all of it when the store is not the one that was read before: its head
+   * is behind, or the last event folded is no longer where it was.
+   */
   of(storage: Pick<ProjectStorage, "events">): WorkLedger {
     const head = storage.events.latest()?.seq ?? 0;
-    if (head < this.seq) {
+    const replaced =
+      this.lastEventId !== null && storage.events.get(this.lastEventId)?.seq !== this.seq;
+    if (head < this.seq || replaced) {
       this.ledger = EMPTY_WORK_LEDGER;
       this.seq = 0;
+      this.lastEventId = null;
     }
     for (;;) {
       const page = storage.events.list({
@@ -63,6 +71,7 @@ export class WorkLedgerRead {
         this.ledger,
       );
       this.seq = page.at(-1)!.seq;
+      this.lastEventId = page.at(-1)!.eventId;
       if (page.length < PAGE) return this.ledger;
     }
   }
