@@ -6,6 +6,7 @@ import {
 import {
   knowledgeRuleBlock,
   knowledgeRuleRepositoryWide,
+  repositoryRulePartCharacters,
 } from "./knowledge-repository-rule-set.js";
 import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
@@ -55,7 +56,9 @@ export interface KnowledgeDeliverySelection {
 }
 
 const WEIGHT_ORDER = { required: 0, normal: 1, reference: 2 } as const;
-const NAMED = "named:";
+/** What a session's delivered set holds for a rule named by ID in place of its text. */
+export const KNOWLEDGE_NAMED_DELIVERY = "named:";
+const NAMED = KNOWLEDGE_NAMED_DELIVERY;
 const MAXIMUM_DELIVERED = 256;
 const MAXIMUM_DENIED_SCOPES = 64;
 
@@ -118,6 +121,12 @@ function deferredLine(count: number): string {
   return `${count} more owner ${rules} in full with the next answer; read all now with \`lervo knowledge rules\`.`;
 }
 
+/** Names the rules for every action that no hook answer can carry whole (ADR-0719). */
+export function repositoryRuleTooLongLine(ruleIds: readonly string[]): string {
+  if (ruleIds.length === 0) return "";
+  return `Owner rules that apply to every action but are too long for one hook answer; read each in full now with \`lervo knowledge rules show <rule-id>\`: ${ruleIds.join(", ")}.`;
+}
+
 const byRuleId = (left: Candidate, right: Candidate) =>
   left.rule.ruleId < right.rule.ruleId ? -1 : left.rule.ruleId > right.rule.ruleId ? 1 : 0;
 
@@ -164,12 +173,22 @@ export function selectKnowledgeDelivery(input: {
   characterLimit: number;
   /** Room for the rules that apply to every action; defaults to `characterLimit`. */
   repositoryWideCharacterLimit?: number;
+  /**
+   * The largest answer the provider takes into the model's context whole. A rule for every action
+   * longer than one part of such an answer is named by ID once, never sent cut off (ADR-0719).
+   */
+  answerCharacterLimit?: number;
   usedShare?: ReadonlyMap<string, number>;
 }): KnowledgeDeliverySelection {
   const { trigger, session } = input;
   const full: Candidate[] = [];
   const titles: Candidate[] = [];
   const wide: Candidate[] = [];
+  const tooLong: Candidate[] = [];
+  const longest =
+    input.answerCharacterLimit === undefined
+      ? Number.POSITIVE_INFINITY
+      : repositoryRulePartCharacters(input.answerCharacterLimit);
   let alreadyDelivered = 0;
   let remaining = 0;
   for (const rule of input.rules) {
@@ -177,8 +196,10 @@ export function selectKnowledgeDelivery(input: {
     if (knowledgeRuleRepositoryWide(rule)) {
       // Only the full text counts as received: such a rule is never named in place of its text.
       const held = session.delivered[rule.ruleId];
-      if (held === rule.contentHash) alreadyDelivered += 1;
-      else wide.push({ rule, narrowness: 0, changed: held !== undefined });
+      const candidate = { rule, narrowness: 0, changed: held !== undefined };
+      const long = fullBlock(candidate).length > longest;
+      if (held === (long ? `${NAMED}${rule.contentHash}` : rule.contentHash)) alreadyDelivered += 1;
+      else (long ? tooLong : wide).push(candidate);
       continue;
     }
     const narrowness = knowledgeScopeMatch(rule, trigger, input.actor);
@@ -248,9 +269,11 @@ export function selectKnowledgeDelivery(input: {
   parts.push(
     ...everywhere.loaded.map(fullBlock),
     everywhere.deferred.length === 0 ? "" : deferredLine(everywhere.deferred.length),
+    repositoryRuleTooLongLine(tooLong.map((candidate) => candidate.rule.ruleId)),
     countLine,
   );
   loaded.push(...everywhere.loaded);
+  omitted.push(...tooLong);
 
   // Only a rule whose full text the reason carries is a cause to deny.
   const keys =
@@ -263,7 +286,10 @@ export function selectKnowledgeDelivery(input: {
     delivered[candidate.rule.ruleId] = candidate.rule.contentHash;
   // A rule too long for any delivery is named once; one left out beside others comes next time.
   for (const candidate of omitted)
-    if (`${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit)
+    if (
+      tooLong.includes(candidate) ||
+      `${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit
+    )
       delivered[candidate.rule.ruleId] = `${NAMED}${candidate.rule.contentHash}`;
   const nothing = loaded.length + shown.length + omitted.length === 0;
   const text = parts.filter((part) => part !== "").join("\n\n");

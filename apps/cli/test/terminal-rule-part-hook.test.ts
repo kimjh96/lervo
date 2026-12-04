@@ -20,7 +20,7 @@ import { repositoryRuleSetMissedAttentionItems } from "../src/repository-rule-se
 import { readRepositoryRuleSetMisses } from "../src/repository-rule-set-misses.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { loadRepositoryRuleSet } from "../src/terminal-repository-rule-set.js";
-import { repositoryRulePartText } from "../src/terminal-rule-part-hook.js";
+import { repositoryRulePart } from "../src/terminal-rule-part-hook.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { FakeForge, git, ruleId, rulePath, storeRepository } from "./knowledge-store-fixture.js";
 
@@ -202,7 +202,7 @@ describe("rule part handlers (ADR-0719)", () => {
       "unchecked",
     );
     // Every rule comes, across whole parts, and the first part says the set was unchecked.
-    const parts = [1, 2, 3, 4].map((index) => repositoryRulePartText(loaded, index, 9000));
+    const parts = [1, 2, 3, 4].map((index) => repositoryRulePart(loaded, index, 9000).text);
     const carried = parts.filter((text) => text !== null).join("\n\n");
     for (const rule of built.rules) expect(carried).toContain(rule.block);
     expect(parts[0]).toContain("Lervo could not check these rules against its store");
@@ -214,10 +214,10 @@ describe("rule part handlers (ADR-0719)", () => {
       down,
     );
     expect(none).toEqual({ set: null, miss: "unbuildable" });
-    expect(repositoryRulePartText(none, 1, 9000)).toContain(
+    expect(repositoryRulePart(none, 1, 9000).text).toContain(
       "Lervo could not deliver the owner rules that apply to every action (unbuildable)",
     );
-    expect(repositoryRulePartText(none, 2, 9000)).toBeNull();
+    expect(repositoryRulePart(none, 2, 9000).text).toBeNull();
   });
 
   it("shows the last day's misses as one attention item that asks nothing of the owner", () => {
@@ -238,9 +238,28 @@ describe("rule part handlers (ADR-0719)", () => {
     expect(item!.instruction).toContain("1 session start delivered none");
   });
 
+  it("names a rule too long for one hook answer in part 1 instead of sending a preview", () => {
+    const built = set(3);
+    built.rules[1] = {
+      ...built.rules[1]!,
+      block: `Owner rule ${built.rules[1]!.ruleId}:\n${"q".repeat(12_000)}`,
+    };
+    const loaded = { set: built, miss: null };
+    const parts = [1, 2, 3, 4].map((index) => repositoryRulePart(loaded, index, 9000));
+    for (const { text } of parts) if (text !== null) expect(text.length).toBeLessThanOrEqual(9000);
+    expect(parts[0]!.text).toContain(`too long for one hook answer`);
+    expect(parts[0]!.text).toContain(built.rules[1]!.ruleId);
+    expect(parts.flatMap((entry) => entry.rules)).toContainEqual({
+      ruleId: built.rules[1]!.ruleId,
+      contentHash: built.rules[1]!.contentHash,
+      named: true,
+    });
+    expect(parts.map((entry) => entry.text ?? "").join("")).not.toContain("q".repeat(12_000));
+  });
+
   it("says when the set needs more parts than the start has handlers", () => {
     const loaded = { set: set(30), miss: null };
-    const fourth = repositoryRulePartText(loaded, 4, 9000);
+    const fourth = repositoryRulePart(loaded, 4, 9000).text;
     expect(fourth).toMatch(
       /\d+ more parts? of these rules come in full with your first tool call/u,
     );

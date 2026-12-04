@@ -5,6 +5,7 @@ import { lstat } from "node:fs/promises";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  knowledgeRuleRepositoryWide,
   selectKnowledgeDelivery,
   sha256,
   type KnowledgeDeliveryTrigger,
@@ -28,7 +29,7 @@ import {
 } from "./terminal-knowledge-enforcement.js";
 import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
-import { recordCarriedParts } from "./terminal-carried-rule-parts.js";
+import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
 
 import {
   readTerminalKnowledgeSession,
@@ -84,10 +85,13 @@ export async function deliverTerminalKnowledge(input: {
    */
   repositoryWideCharacterLimit?: number;
   /**
-   * At a session start, the part handlers that carry the rules that apply to every action, and
-   * the provider limit their parts are cut by: those rules count as delivered here (ADR-0719).
+   * At a session start whose part handlers carry the rules that apply to every action: the start
+   * leaves those rules to them. They count as delivered only by the evidence each part leaves,
+   * which the session's next delivery takes (ADR-0719).
    */
-  carriedParts?: { count: number; characterLimit: number };
+  partHandlersCarry?: boolean;
+  /** The largest answer the provider takes whole; a longer rule for every action is named. */
+  answerCharacterLimit?: number;
   /** Names the turn or tool call in the record; only its digest is kept. */
   occasion: string;
   agentId: string | null;
@@ -121,8 +125,8 @@ export async function deliverTerminalKnowledge(input: {
     );
     let session = withSessionEnforcementState(input.session?.(stored) ?? stored, rules, triggers);
     const record = recorder(storage, rules, input);
-    if (input.carriedParts !== undefined)
-      session = await recordCarriedParts(input.carriedParts, rules, session, record);
+    if (!input.calls.some((call) => call.kind === "session_start"))
+      session = await recordCarriedRuleParts({ ...input, rules, session, record });
     const texts: string[] = [];
     let denied = false;
     // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
@@ -158,12 +162,18 @@ export async function deliverTerminalKnowledge(input: {
       const callTrigger = triggers[index]!;
       const selection = selectKnowledgeDelivery({
         header: versionLine,
-        rules: rules.rules,
+        rules:
+          input.partHandlersCarry === true && callTrigger.kind === "session_start"
+            ? rules.rules.filter((rule) => !knowledgeRuleRepositoryWide(rule))
+            : rules.rules,
         trigger: callTrigger,
         actor: { role: null, phase: null },
         session,
         characterLimit: input.characterLimit,
         repositoryWideCharacterLimit: input.repositoryWideCharacterLimit ?? input.characterLimit,
+        ...(input.answerCharacterLimit === undefined
+          ? {}
+          : { answerCharacterLimit: input.answerCharacterLimit }),
       });
       session = { ...session, ...selection.session };
       // A deny reason carries rules only; memory rides on the next allowed call.
@@ -313,6 +323,8 @@ export type TerminalDeliveryRecord = Pick<
   session: TerminalKnowledgeSession;
   /** Loaded memory with each entry's content hash, observed in the transcript as rules are. */
   observedMemory?: NonNullable<PendingKnowledgeObservation["memory"]>;
+  /** Where the transcript stood when the text was given, when an earlier hook gave it. */
+  transcriptOffset?: number;
 };
 
 /**
@@ -340,7 +352,7 @@ function recorder(
           (stats) => stats.size,
           () => 0,
         );
-  return async ({ session, observedMemory = [], ...delivery }) => {
+  return async ({ session, observedMemory = [], transcriptOffset: at, ...delivery }) => {
     if (
       delivery.selectedRuleIds.length === 0 &&
       (delivery.memory?.selectedMemoryIds.length ?? 0) === 0
@@ -360,7 +372,8 @@ function recorder(
         },
         input.now,
       );
-    const offset = await transcriptOffset;
+    // Only a hook that knows the transcript queues an observation, whoever gave the text.
+    const offset = input.transcriptPath === undefined ? null : (at ?? (await transcriptOffset));
     if (offset === null || delivery.decision !== "context") return session;
     return withPendingObservation(session, {
       provider: input.provider,

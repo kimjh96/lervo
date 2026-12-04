@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
@@ -118,6 +118,27 @@ export async function writeTerminalContextEpoch(
     await rm(temporary, { force: true });
   }
   await pruneEpochs(directory, basename(target), Date.now());
+}
+
+/**
+ * The transcript size the session's current epoch started at, or null when it has no epoch file
+ * that reads. Only a file of this shape counts, never a link.
+ */
+export async function terminalContextEpochOffset(
+  root: string,
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+): Promise<number | null> {
+  try {
+    if ((await epochDirectory(root, false)) === null) return null;
+    const path = terminalEpochPath(root, provider, providerSessionId);
+    const stats = await lstat(path);
+    if (!stats.isFile() || stats.size > 4096) return null;
+    const epoch = JSON.parse(await readFile(path, "utf8")) as Partial<TerminalContextEpoch>;
+    return Number.isSafeInteger(epoch.transcriptOffset) ? epoch.transcriptOffset! : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function removeTerminalContextEpoch(

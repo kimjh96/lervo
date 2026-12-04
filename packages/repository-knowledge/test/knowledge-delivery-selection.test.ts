@@ -185,6 +185,39 @@ describe("knowledge delivery selection", () => {
     expect(select([first], read, EMPTY_KNOWLEDGE_DELIVERY_SESSION).loadedRuleIds).toHaveLength(1);
   });
 
+  it("names a rule for every action that no hook answer holds whole, once, never sent cut off", () => {
+    // Bora's review of #1145: a rule past one part of a 9,000-character answer would reach the
+    // model only as a preview, so it is named by ID and not counted as loaded.
+    const long = rule("l1", "", "q".repeat(12_000));
+    const short = rule("s1", "");
+    const read = { kind: "read", paths: ["apps/a.ts"] } as const;
+    const delivery = selectKnowledgeDelivery({
+      header: HEADER,
+      rules: [long, short],
+      trigger: read,
+      actor: anyone,
+      session: EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      repositoryWideCharacterLimit: 4000,
+      answerCharacterLimit: 9000,
+    });
+    expect(delivery.loadedRuleIds).toEqual([short.ruleId]);
+    expect(delivery.omittedRules).toEqual([{ itemId: long.ruleId, reason: "character_limit" }]);
+    expect(delivery.text).toContain(`too long for one hook answer`);
+    expect(delivery.text).toContain(long.ruleId);
+    expect(delivery.text.length).toBeLessThanOrEqual(9000);
+    const again = selectKnowledgeDelivery({
+      header: HEADER,
+      rules: [long, short],
+      trigger: read,
+      actor: anyone,
+      session: delivery.session,
+      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      answerCharacterLimit: 9000,
+    });
+    expect(again).toMatchObject({ decision: "none", alreadyDelivered: 2 });
+  });
+
   it("orders by weight, then narrowness, and names what does not fit within the budget", () => {
     const long = "x".repeat(450);
     const broad = rule("b1", "scope:\n  paths: [apps/**]", long);

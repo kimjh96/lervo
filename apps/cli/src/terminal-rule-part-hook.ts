@@ -2,21 +2,26 @@
 // action. A provider takes each hook answer into the model's context whole only up to its own
 // limit, Claude Code's being 10,000 characters per handler, so the set is split into whole-rule
 // parts and each part has its own handler. A handler reads only the built set; it calls no model,
-// asks no context server, and runs under no deadline that could drop its part.
+// asks no context server, and runs under no deadline that could drop its part. It leaves the rules
+// it printed as evidence, and only that evidence counts them as delivered.
 import {
   REPOSITORY_RULE_PART_HANDLERS,
   repositoryRulePartCharacters,
   repositoryRulePartHeading,
-  repositoryRuleSetParts,
+  repositoryRuleSetSplit,
+  repositoryRuleTooLongLine,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
+import { terminalTranscriptPosition } from "@lervo/repository-knowledge-runtime";
 
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
+import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { knowledgeReading } from "./terminal-knowledge-hooks.js";
 import {
   loadRepositoryRuleSet,
   type LoadedRepositoryRuleSet,
 } from "./terminal-repository-rule-set.js";
+import { writeRulePartEvidence, type RulePartEvidenceRule } from "./terminal-rule-part-evidence.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -39,22 +44,34 @@ function notDelivered(reason: string): string {
   return `Lervo could not deliver the owner rules that apply to every action (${reason}). Read them all with \`lervo knowledge rules\` and \`lervo knowledge rules show <rule-id>\` before you act.`;
 }
 
+/** What one part prints, and the rules it carries in full or names by ID. */
+export interface RulePart {
+  text: string | null;
+  rules: RulePartEvidenceRule[];
+}
+
 /**
- * The text of part `part` (1-based) of the set, or null when the set has fewer parts. Part 1 also
- * names rules that could not be read and a set Lervo could not check against the store; the last
- * handler's part says how many parts the session's first tool call brings instead.
+ * Part `part` (1-based) of the set, or no text when the set has fewer parts. Part 1 also names the
+ * rules no hook answer holds whole, rules that could not be read, and a set Lervo could not check
+ * against the store; the last handler's part says how many parts the first tool call brings.
  */
-export function repositoryRulePartText(
+export function repositoryRulePart(
   loaded: LoadedRepositoryRuleSet,
   part: number,
   characterLimit: number,
-): string | null {
+): RulePart {
   const { set } = loaded;
-  if (set === null) return part === 1 ? notDelivered(loaded.miss ?? "unbuildable") : null;
-  const parts = repositoryRuleSetParts(set.rules, repositoryRulePartCharacters(characterLimit));
+  if (set === null)
+    return { text: part === 1 ? notDelivered(loaded.miss ?? "unbuildable") : null, rules: [] };
+  const { parts, tooLong } = repositoryRuleSetSplit(
+    set.rules,
+    repositoryRulePartCharacters(characterLimit),
+  );
   const rules = parts[part - 1];
   const first = part === 1;
+  const named = first ? tooLong : [];
   const notes = [
+    repositoryRuleTooLongLine(named.map((rule) => rule.ruleId)),
     first && set.unreadable.length > 0
       ? `Owner rules Lervo could not read, so not shown here: ${set.unreadable.join(", ")}; \`lervo knowledge rules show <rule-id>\` tries again.`
       : "",
@@ -65,23 +82,36 @@ export function repositoryRulePartText(
       ? `${parts.length - part} more part${parts.length - part === 1 ? "" : "s"} of these rules come in full with your first tool call.`
       : "",
   ].filter((note) => note !== "");
-  if (rules === undefined && notes.length === 0) return null;
-  return [
-    knowledgeVersionLine(set),
-    ...(rules === undefined
-      ? []
-      : [repositoryRulePartHeading(part, parts.length), ...rules.map((rule) => rule.block)]),
-    ...notes,
-  ].join("\n\n");
+  if (rules === undefined && notes.length === 0) return { text: null, rules: [] };
+  const evidence = (entry: { ruleId: string; contentHash: string }, isNamed: boolean) => ({
+    ruleId: entry.ruleId,
+    contentHash: entry.contentHash,
+    named: isNamed,
+  });
+  return {
+    text: [
+      knowledgeVersionLine(set),
+      ...(rules === undefined
+        ? []
+        : [repositoryRulePartHeading(part, parts.length), ...rules.map((rule) => rule.block)]),
+      ...notes,
+    ].join("\n\n"),
+    rules: [
+      ...(rules ?? []).map((rule) => evidence(rule, false)),
+      ...named.map((rule) => evidence(rule, true)),
+    ],
+  };
 }
 
 /**
- * Answers one part handler of a session start. Only part 1 records a miss, since every handler of
- * the start finds the same one. A handler that fails says so in the session when it is part 1.
+ * Answers one part handler of a session start, then leaves what it printed as evidence. Only part
+ * 1 records a miss, since every handler of the start finds the same one. A handler that fails says
+ * so in the session when it is part 1, and leaves no evidence, so a later call sends its rules.
  */
 export async function answerRulePart(
   io: Pick<CliIo, "cwd" | "stdout">,
   provider: TerminalIntegrationProvider,
+  input: Pick<ParsedSessionStartInput, "providerSessionId" | "transcriptPath">,
   part: number,
   now: Date = new Date(),
 ): Promise<void> {
@@ -90,19 +120,36 @@ export async function answerRulePart(
     io.stdout("{}\n");
     return;
   }
-  let text: string | null;
+  // Read first, as the base block's handler reads it: the transcript size names the start. Without
+  // it no evidence is left, and later calls send the rules again.
+  const position = await terminalTranscriptPosition(provider, input.transcriptPath).catch(
+    () => null,
+  );
+  let answer: RulePart;
+  let evidenceRoot: string | null = null;
   try {
-    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(io.cwd);
+    const roots = await resolveTerminalRoots(io.cwd);
+    evidenceRoot = roots.evidenceRoot;
     const loaded = await loadRepositoryRuleSet({
-      evidenceRoot,
-      executionRoot,
+      evidenceRoot: roots.evidenceRoot,
+      executionRoot: roots.executionRoot,
       hook: "SessionStart",
       now,
       record: part === 1,
     });
-    text = repositoryRulePartText(loaded, part, reading.contextCharacterLimit);
+    answer = repositoryRulePart(loaded, part, reading.contextCharacterLimit);
   } catch {
-    text = part === 1 ? notDelivered("hook_failed") : null;
+    answer = { text: part === 1 ? notDelivered("hook_failed") : null, rules: [] };
   }
-  io.stdout(answerOf(text));
+  io.stdout(answerOf(answer.text));
+  if (evidenceRoot !== null && position !== null)
+    await writeRulePartEvidence({
+      evidenceRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      transcriptOffset: position.offset,
+      part,
+      rules: answer.rules,
+      now,
+    }).catch(() => undefined);
 }

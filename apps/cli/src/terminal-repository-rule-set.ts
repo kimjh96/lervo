@@ -5,6 +5,7 @@
 // miss is recorded where the attention report shows it.
 import {
   knowledgeStoreDirectoryOf,
+  openKnowledgeStoreStorage,
   openReadOnlyKnowledgeStoreStorage,
   type KnowledgeStoreStorage,
 } from "@lervo/project-storage";
@@ -35,7 +36,12 @@ export interface RepositoryRuleSetPorts {
 
 const defaultPorts: RepositoryRuleSetPorts = {
   storeDirectory: (evidenceRoot) => knowledgeStoreDirectoryOf(evidenceRoot),
-  openStore: (evidenceRoot) => openReadOnlyKnowledgeStoreStorage(evidenceRoot),
+  // Read-only first; a store this host never created is created, as the base block's hook does,
+  // so a repository whose rules are still its own files builds its set all the same.
+  openStore: (evidenceRoot) =>
+    openReadOnlyKnowledgeStoreStorage(evidenceRoot).catch(() =>
+      openKnowledgeStoreStorage(evidenceRoot),
+    ),
 };
 
 async function foundSet(storeDirectory: string | null) {

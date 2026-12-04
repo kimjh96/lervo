@@ -84,24 +84,26 @@ export function repositoryWideAnswerCharacters(contextCharacterLimit: number): n
 }
 
 /**
- * How many part handlers carry the rules that apply to every action at this start, from the
+ * Whether part handlers carry the rules that apply to every action at this start, from the
  * settings files the provider merges into the session. A resume keeps what the session held, and
  * a provider without a reading has no part handlers.
  */
-async function carriedRuleParts(
+async function partHandlersCarry(
   provider: TerminalIntegrationProvider,
   executionRoot: string,
   source: KnowledgeSessionStartSource,
-): Promise<{ count: number; characterLimit: number } | undefined> {
-  const reading = knowledgeReading(provider);
-  if (reading === null || source === "resume") return undefined;
+): Promise<boolean> {
+  if (knowledgeReading(provider) === null || source === "resume") return false;
   const files = providerHookSettingsFiles(provider, executionRoot);
   const settings = (await Promise.all(files.map(settingsText))).filter(
     (text): text is string => text !== null,
   );
-  const count = installedRuleParts(provider, settings, source);
-  return count === 0 ? undefined : { count, characterLimit: reading.contextCharacterLimit };
+  return installedRuleParts(provider, settings, source) > 0;
 }
+
+/** The largest answer a provider takes into the model's context whole. */
+const answerLimit = (provider: TerminalIntegrationProvider) =>
+  knowledgeReading(provider)?.contextCharacterLimit ?? KNOWLEDGE_ACTION_CHARACTERS;
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
@@ -194,6 +196,7 @@ async function knowledgeHookAnswer(
       calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
       repositoryWideCharacterLimit: repositoryWideAnswerCharacters(reading.contextCharacterLimit),
+      answerCharacterLimit: reading.contextCharacterLimit,
       occasion: input.toolUseId ?? now.toISOString(),
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
       now,
@@ -265,11 +268,11 @@ export async function sessionStartKnowledge(input: {
   now: Date;
 }): Promise<string | null> {
   const answer = await withinTerminalDeadline(input.deadline, async () => {
-    const carried = await carriedRuleParts(
+    const carry = await partHandlersCarry(
       input.provider,
       input.executionRoot,
       input.session.source,
-    ).catch(() => undefined);
+    ).catch(() => false);
     return deliverTerminalKnowledge({
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
@@ -277,7 +280,8 @@ export async function sessionStartKnowledge(input: {
       providerSessionId: input.session.providerSessionId,
       calls: [{ kind: "session_start" }],
       characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
-      ...(carried === undefined ? {} : { carriedParts: carried }),
+      partHandlersCarry: carry,
+      answerCharacterLimit: answerLimit(input.provider),
       occasion: `session_start:${input.now.toISOString()}`,
       agentId: input.agentId,
       conversationId: input.conversationId ?? null,
@@ -338,9 +342,8 @@ export async function promptKnowledge(input: {
       providerSessionId: input.providerSessionId,
       calls: [{ kind: "prompt" }],
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(
-        knowledgeReading(input.provider)?.contextCharacterLimit ?? KNOWLEDGE_ACTION_CHARACTERS,
-      ),
+      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(answerLimit(input.provider)),
+      answerCharacterLimit: answerLimit(input.provider),
       occasion: `prompt:${input.now.toISOString()}`,
       agentId: input.agentId,
       now: input.now,

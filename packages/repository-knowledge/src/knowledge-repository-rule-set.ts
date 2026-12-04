@@ -112,6 +112,24 @@ export function repositoryRuleSetParts<Rule extends Pick<RepositoryRuleSetRule, 
   return parts;
 }
 
+/**
+ * The set split for part handlers: whole-rule parts of at most `partCharacters`, and the rules
+ * longer than one part. Those cannot reach the model whole in any hook answer, so they are named
+ * by ID with the command that reads them, never sent as a cut-off preview counted as delivered.
+ */
+export function repositoryRuleSetSplit<Rule extends Pick<RepositoryRuleSetRule, "block">>(
+  rules: readonly Rule[],
+  partCharacters: number,
+): { parts: Rule[][]; tooLong: Rule[] } {
+  return {
+    parts: repositoryRuleSetParts(
+      rules.filter((rule) => rule.block.length <= partCharacters),
+      partCharacters,
+    ),
+    tooLong: rules.filter((rule) => rule.block.length > partCharacters),
+  };
+}
+
 /** The part size for a provider whose hook answers reach the model whole up to `characterLimit`. */
 export function repositoryRulePartCharacters(characterLimit: number): number {
   return characterLimit - REPOSITORY_RULE_PART_HEADING_CHARACTERS;

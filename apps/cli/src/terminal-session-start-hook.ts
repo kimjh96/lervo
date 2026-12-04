@@ -150,7 +150,7 @@ export async function answerAnySessionStart(
   input: ParsedSessionStartInput,
   startedAt: number,
 ): Promise<number> {
-  if (rulePart !== null) await answerRulePart(io, provider, rulePart);
+  if (rulePart !== null) await answerRulePart(io, provider, input, rulePart);
   else await answerSessionStart(io, provider, input, startedAt);
   return 0;
 }
