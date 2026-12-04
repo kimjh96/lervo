@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5f40cbf026b201a06dcc77b3"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Add lervo knowledge store status --plan <plan-id> --backup and lervo knowledge rules restore <rule-id> --text-from-backup <plan-id>, the store-side undo of a knowledge store move."
