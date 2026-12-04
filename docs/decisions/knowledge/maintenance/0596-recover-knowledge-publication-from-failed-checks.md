@@ -1,6 +1,6 @@
 # ADR-0596: Recover knowledge publication from failed checks
 
-Status: `accepted`
+Status: `superseded` by [ADR-0708](../store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (knowledge publication is retired)
 Decision date: 2026-11-20
 Amends: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) (the publication settings gain `checks.ignore`, and the publication state gains `checksRetry`), [ADR-0594](0594-keep-knowledge-publication-moving-and-apply-owner-rules-on-every-host.md) (a failed check on an unchanged head is now recovered or backed off, not only a replay conflict)
 Amended by: [ADR-0603](0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md)

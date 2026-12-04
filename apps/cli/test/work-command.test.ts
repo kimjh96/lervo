@@ -462,6 +462,75 @@ describe("lervo work (ADR-0700)", () => {
     }
   });
 
+  // pli_9d2c82ed: #1112 was approved at its head, took main twice, and landed by a merge commit.
+  describe("a merge commit that lands an approved head with main merged on top", () => {
+    /** Juno's own work, reviewed by Orin, who approves its head on branch `feature`. */
+    async function approvedHead() {
+      const at = await setup();
+      await at.owner(at.juno);
+      const ask = ["--title", "Write it", "--done-when", "It is written"];
+      const own = await at.run(at.juno, "assign", "--to", at.juno, ...ask);
+      expect(own.code, own.text).toBe(0);
+      const reviews = await at.run(
+        at.juno,
+        ...["assign", "--to", at.orin, "--title", "Review it", "--done-when", "A verdict"],
+        ...["--reviews", own.record!.itemId, "--parent", ROOT],
+      );
+      expect(reviews.code, reviews.text).toBe(0);
+      await at.git("checkout", "-q", "-b", "feature");
+      const approved = await at.committed("a\nb\nc\n");
+      await at.turn(at.orin, reviews.record!);
+      expect((await at.run(at.orin, "done", "--approve", "--commit", approved)).code).toBe(0);
+      await at.turn(at.juno, own.record!);
+      /** A commit on main, then back on the feature branch. */
+      const onMain = async (file: string, text: string) => {
+        await at.git("checkout", "-q", "main");
+        await writeFile(resolve(at.root, file), text);
+        await at.git("add", ".");
+        await at.git("commit", "-q", "-m", `main: ${file}`);
+        await at.git("checkout", "-q", "feature");
+      };
+      const land = async () => {
+        await at.git("checkout", "-q", "main");
+        await at.git("merge", "-q", "--no-ff", "-m", "Merge pull request", "feature");
+        return at.git("rev-parse", "HEAD");
+      };
+      return { at, onMain, land };
+    }
+
+    it("closes the work when each merge of main is Git's own merge", async () => {
+      const { at, onMain, land } = await approvedHead();
+      await onMain("other.txt", "theirs");
+      await at.git("merge", "-q", "--no-edit", "main");
+      await onMain("more.txt", "more");
+      await at.git("merge", "-q", "--no-edit", "main");
+      await onMain("last.txt", "last");
+      expect(await at.run(at.juno, "done", "--commit", await land())).toMatchObject({
+        code: 0,
+        record: { state: "done" },
+      });
+    });
+
+    it("refuses, naming the merge and its code, when a conflict was resolved by hand", async () => {
+      const { at, onMain, land } = await approvedHead();
+      await onMain("work.txt", "a\nb\nZ\n");
+      await at.git("merge", "-q", "--no-edit", "main").catch(() => "");
+      await writeFile(resolve(at.root, "work.txt"), "a\nb\nc and Z\n");
+      await at.git("commit", "-q", "-am", "resolved by hand");
+      const resolved = await at.git("rev-parse", "HEAD");
+      const refused = await at.run(at.juno, "done", "--commit", await land());
+      expect(refused).toMatchObject({
+        code: 1,
+        error: {
+          code: "work_not_approved",
+          merges: [{ merge: resolved, code: "merge_resolved_by_hand" }],
+        },
+      });
+      expect(refused.error!.message).toContain(`merge ${resolved}`);
+      expect(refused.error!.message).toContain("(merge_resolved_by_hand)");
+    });
+  });
+
   it("keeps a plan close in an agent's session as that agent's decision, and none outside one", async () => {
     const at = await setup();
     const add = (title: string) =>

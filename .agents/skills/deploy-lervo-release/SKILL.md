@@ -1,6 +1,6 @@
 ---
 name: deploy-lervo-release
-description: Deploy a published Lervo CLI release to the whole fleet in one pass. Use whenever the owner asks to release, deploy, roll out, upgrade, or migrate Lervo, or after a `v<version>` tag and its CLI release matrix succeed. Covers the Hub, the global lervo CLI on every host, knowledge host services, delegations, and `lervo upgrade` on every registered repository.
+description: Deploy a published Lervo CLI release to the whole fleet in one pass. Use whenever the owner asks to release, deploy, roll out, upgrade, or migrate Lervo, or after a `v<version>` tag and its CLI release matrix succeed. Covers the global lervo CLI, the knowledge host service, delegations, and `lervo upgrade` on every registered repository. Lervo runs on one Mac; the Hub, workers, and the WSL host are retired (ADR-0694).
 ---
 
 # Deploy a Lervo release to the whole fleet
@@ -18,12 +18,12 @@ Releases are batched (owner rule: batch releases, never one per change). A train
 5. **Merge and tag.** `gh pr merge <number> --merge --match-head-commit <sha>`, then `scripts/wait-release.sh tag <version>`.
 6. **Install** on every host with `lervo host upgrade --from-release v<version> --repository kimjh96/lervo --apply`, and keep the printed activation id for a rollback.
 7. **Upgrade repositories** from each host's registry with `scripts/upgrade-all.sh` (under "Order across hosts").
-8. **Verify.** Hub health on the always-on host (`curl http://127.0.0.1:8787/v1/health/live` and `/ready`), `systemctl --user --failed` empty there, and each `lervo_debt` reason read. On every host, first read `cliResidents` in one receipt that step 7's `scripts/upgrade-all.sh` wrote, and the `cli_resident_stale` items in `lervo application attention` ([ADR-0685](../../../docs/decisions/distribution/0685-name-residents-that-run-an-older-cli.md)). The observation covers the whole host, so every repository's receipt repeats it: report it once per host. Report each entry in `cliResidents.stale` with its running and installed versions. When `cliResidents.status` is `"unavailable"` or `unknownCount` is above 0, report those residents as unknown, not current. Then, on every host with the ADE, check which install the resident `lervo application serve` and `lervo-session-host serve` loaded (`lsof -p <pid> | grep runtimes/cli/installs/`). This covers residents started by a CLI before ADR-0685, which have no record, and `lervo-session-host`, which never writes one. A new CLI and a restarted Lervo window leave them on the old build, which then records no owner turns (2026-11-29: v0.72.0 serve under a v0.73.0 CLI). Report an old one and ask the owner when to restart it; never stop it yourself.
+8. **Verify.** Read each `lervo_debt` reason. On every host, first read `cliResidents` in one receipt that step 7's `scripts/upgrade-all.sh` wrote, and the `cli_resident_stale` items in `lervo application attention` ([ADR-0685](../../../docs/decisions/distribution/0685-name-residents-that-run-an-older-cli.md)). The observation covers the whole host, so every repository's receipt repeats it: report it once per host. Report each entry in `cliResidents.stale` with its running and installed versions. When `cliResidents.status` is `"unavailable"` or `unknownCount` is above 0, report those residents as unknown, not current. Then, on every host with the ADE, check which install the resident `lervo application serve` and `lervo-session-host serve` loaded (`lsof -p <pid> | grep runtimes/cli/installs/`). This covers residents started by a CLI before ADR-0685, which have no record, and `lervo-session-host`, which never writes one. A new CLI and a restarted Lervo window leave them on the old build, which then records no owner turns (2026-11-29: v0.72.0 serve under a v0.73.0 CLI). Report an old one and ask the owner when to restart it; never stop it yourself.
    - When the release adds or changes a terminal hook, check every registered repository. From the release that carries #844 ([ADR-0687 delivery](../../../docs/specifications/knowledge/knowledge-store/delivery.md)), that hook is the knowledge pre-tool hook. It turns on per repository only when `lervo upgrade` applies the `terminal_integration` stage and commits it; there is no other switch. For each repository:
      - its receipt lists `terminal_integration` as applied with a commit;
      - `git log -1 --format='%h %s' -- .claude/settings.json` shows that commit;
      - `.claude/settings.json` holds a `PreToolUse` group whose command ends in `--knowledge`, for example `jq '.hooks.PreToolUse[]?.hooks[]?.command | select(endswith("--knowledge"))' .claude/settings.json`;
-     - `lervo event-contract status --json` shows `selectedEventSchemaVersion` 20, which records deliveries, their use, and what reached the model. Below 20, the receipt's `event_writer` stage reports `event_writer_activation_blocked`, and its blockers name the reader that held it, such as a Hub or follower on an earlier release. Report that repository as delivering without records, with the reader that held it, never as recording.
+     - `lervo event-contract status --json` shows `selectedEventSchemaVersion` 20, which records deliveries, their use, and what reached the model. Below 20, the receipt's `event_writer` stage reports `event_writer_activation_blocked`, and its blockers name the reader that held it, such as a Node or follower on an earlier release. Report that repository as delivering without records, with the reader that held it, never as recording.
 
      A repository where the stage was held, such as `not_on_base` or `paths_uncommitted`, still delivers owner rules with its prompts only. Report it as a hook that is not on yet, with its reason, never as on. Claude Code reads hooks when a session starts, so the hook reaches new sessions only. A session that was open before `.claude/settings.json` changed keeps its earlier hooks until it restarts.
 9. **Resume.** `lervo host upgrade --follow --resume` on every host, then send teammates the tag line ("v<version> is tagged and installed; merges are open").
@@ -34,7 +34,6 @@ Report to the owner in short status lines: what runs now and when it should fini
 
 - **Registries.** Each host's `repositories.json` lists its repositories: `~/Library/Application Support/Lervo/repositories.json` on macOS and `~/.local/state/lervo/repositories.json` on Linux.
 - **The owner's workstation** runs only focused tests, never the full suite. Its shell may be zsh, where an unquoted `$var` never splits words: run loops and file lists through `bash -c`. An empty vitest file list runs every test, so guard computed lists.
-- **The always-on host** runs the Hub, the Node services, and the follower, and may share memory with the owner's other work. Run only small inspection commands there: no tests, builds, large copies, host restarts, or touching processes that are not Lervo's.
 
 ### Expected debt that is not a bug
 
@@ -56,7 +55,7 @@ Verify every feature pull request before opening it, so CI is a confirmation rat
 1. Finish review fixes first, then run the full suite once: `pnpm test` with `TMPDIR` set to a real path (`python3 -c "import os,tempfile;print(os.path.realpath(tempfile.gettempdir()))"`). A failure that also fails on unmodified `main` on the same host is reported, not ignored.
 2. Run `pnpm quality:check`, `pnpm typecheck`, `pnpm architecture:check`, and `pnpm release:completion:check --base <task-base>`. CI runs the same typecheck against the supported Node minimum, so a passing focused test run does not prove it.
 3. Do not regenerate or commit `apps/cli/release-artifact-manifest.json` or `apps/cli/release-sbom.cdx.json`. CI generates them for an ordinary pull request and lists the changes in the run summary; release preparation commits them. A run checks the committed files exactly only for an unreleased CLI version or an edit to the files, and a new platform package family also fails generation ([ADR-0572](../../../docs/decisions/release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md)). If a run reports `release_artifact_mismatch`, `release_sbom_mismatch`, or `release_artifact_platform_dependency_unexpected`, commit the files from that run's `lervo-cli-release-metadata` artifact.
-4. Run `pnpm release:metadata:check`, which checks the manifest, SBOM, and release statement while the CLI version is unreleased and explains its skip otherwise, and the seven distribution smokes (`smoke:built-cli`, `smoke:built-hub`, `smoke:hub-distribution`, `smoke:built-node`, `smoke:node-distribution`, `smoke:packed-cli`, `smoke:registry-publish`).
+4. Run `pnpm release:metadata:check`, which checks the manifest, SBOM, and release statement while the CLI version is unreleased and explains its skip otherwise, and the five distribution smokes (`smoke:built-cli`, `smoke:built-node`, `smoke:node-distribution`, `smoke:packed-cli`, `smoke:registry-publish`).
 5. Get an adversarial review and re-judge each finding before fixing it.
 
 ## Wait for each release stage with the bundled script
@@ -82,26 +81,25 @@ Once a host's installed CLI has `lervo host upgrade --follow` ([ADR-0575](../../
 
 Within about 6 minutes of publication, each follower installs the newest published release through the verified `--from-release` path. It then upgrades every registered repository, and restarts itself on the new CLI. A failed health gate or Node readiness rolls that host back by activation id and marks the tag failed there. Hold one host with `--follow --pause` or `--follow --pin v<version>`, and release it with `--follow --resume`. To retry a failed tag, run `lervo host upgrade --from-release <tag> --repository kimjh96/lervo --apply` on that host.
 
-After publication, check `--follow --status` on every host and report it like a manual deployment. Repositories that the pass reports as `blocked` or `failed` still need the actor named under "Report". The steps below remain the fallback for a host without the follower, a paused host, and the Hub, which the follower does not upgrade yet.
+After publication, check `--follow --status` on every host and report it like a manual deployment. Repositories that the pass reports as `blocked` or `failed` still need the actor named under "Report". The steps below remain the fallback for a host without the follower and a paused host.
 
 ## Preconditions
 
 1. The release tag `v<version>` exists, and the CLI release matrix and GitHub Release for that tag succeeded. The release carries `lervo-cli-<version>.tgz`, `release-artifact-manifest.json`, `release-sbom.cdx.json`, and `release-subjects.json`.
 2. No open Lervo pull request is meant for this release.
-3. Resolve hosts from `.lervo/environment-targets/` with `lervo environment query --target <target-id> --json`. The always-on host runs the Hub. Every host with a registered repository is in scope.
+3. Resolve hosts from `.lervo/environment-targets/` with `lervo environment query --target <target-id> --json`. Every host with a registered repository is in scope; since ADR-0694 that is the owner's Mac.
 
 ## Build the artifacts once, from the tag commit
 
 1. Create a clean worktree at the tag commit, then install, build, and run `pnpm release:manifest:check` and `pnpm release:sbom:check`.
 2. Download the verified CLI files into a release directory named for the version and short commit: `gh release download v<version> --dir <release-dir>`. From the tag worktree, run `node scripts/release/commands/cli-release-subjects.mjs verify <release-dir> --expected-tag v<version>`, and use the tarball only after it passes. These are the exact bytes the matrix verified, darwin native files included, so no host packs the CLI. Only for a release without these assets, pack with `packCliArtifact(<release-dir>, <version>)` from `scripts/distribution/lib/packed-cli-artifact.mjs` and keep the tarball, `apps/cli/release-artifact-manifest.json`, and `apps/cli/release-sbom.cdx.json` together.
-3. Build the Hub for each Hub host platform: `pnpm hub:distribution:build -- --output <release-dir>/lervo-hub-<version>-<platform>.tar.gz --platform <platform> --write`. Record the printed SHA-256.
-4. Copy the release directory to every other host and compare SHA-256 values before use.
+3. Copy the release directory to every other host and compare SHA-256 values before use.
 
 ## Readers before writers
 
-When a release starts writing a field that older readers reject, such as the model selection in Hub host records (ADR-0612 M3), ship the reader release first. Deploy the writer only after the Hub and every host run the reader release, and never roll the Hub back below it afterwards.
+When a release starts writing a field that older readers reject, ship the reader release first. Deploy the writer only after every host and every registered Node run the reader release.
 
-A release that raises the event writer target, such as 0.77.0 to schema 20 (ADR-0692), is its own writer. Followers install a public release and run `lervo upgrade` at once, so switch the Hub before the Release is public. Build it from the tagged commit and back up its database first. A repository upgraded before the Hub moves holds with `event_writer_activation_blocked`. That is expected; run `lervo upgrade` there again after the Hub moves. Before deploying, record each repository's `selectedEventSchemaVersion`. A repository at 1 has no saved coordinate to roll back to.
+A release that raises the event writer target, such as 0.77.0 to schema 20 (ADR-0692), is its own writer. Followers install a public release and run `lervo upgrade` at once. A repository whose registered Node has not moved yet holds with `event_writer_activation_blocked`; run `lervo upgrade` there again once its Node runs the release. Before deploying, record each repository's `selectedEventSchemaVersion`. A repository at 1 has no saved coordinate to roll back to.
 
 Rollback after a raised target: once any repository writes 20, the rollback floor is 0.77.0, because a 0.76.0 reader refuses that history. Never run `lervo event-contract rollback`: it drops the writer to 1, and the host resident activates 20 again over the backup. Follow ADR-0692's "Rollback". Each repository takes one of three paths. A writer-1 repository is one whose `schema-20/backup.json` shows `coordinate: absent`.
 
@@ -116,39 +114,33 @@ To go below 0.77.0 from a repository that had writer 16 or later:
 
 1. Take the four steps above.
 2. Replace `events.sqlite` from the `schema-20/` copy.
-3. Move the host's knowledge store directory aside, and restore the Hub from the database backup taken before its 0.77 switch.
-4. Lower the CLI and the Hub last: the CLI with `lervo host upgrade --rollback <activation-id> --apply`, the Hub by switching back to its previous unit.
+3. Move the host's knowledge store directory aside.
+4. Lower the CLI last with `lervo host upgrade --rollback <activation-id> --apply`.
 
 A writer-1 repository has no saved coordinate, so it cannot stay on 0.77.x with writing stopped. Only on a local-only checkout does a resident restarted before the CLI goes down activate 20 again. A Node-served checkout's resident holds instead with `event_writer_distributed_activation_required`, but its Node keeps writing at the version it opened, so stop it as well. Its only path:
 
-1. Run `lervo host upgrade --follow --pause`, and stop the knowledge resident that serves the repository before anything else. A checkout without a Node is served by the host resident: `launchctl bootout gui/$(id -u)/com.lervo.knowledge.host` on macOS, or `systemctl --user stop lervo-knowledge-host.service` where that unit exists. A checkout with a Node runs its knowledge worker inside the Node's unit: `launchctl bootout gui/$(id -u)/com.lervo.node.<id>`, or `systemctl --user stop lervo-node-<id>.service` (on WSL every followed repository is served this way). Find the unit with `launchctl list | grep lervo` or `systemctl --user list-units 'lervo-node-*'`, and match it to the repository by the worker process's cgroup or launchd label before stopping it. Stopping a Node unit stops that whole Node, Hub sync included, until step 4.
+1. Run `lervo host upgrade --follow --pause`, and stop the knowledge resident that serves the repository before anything else. A checkout without a Node is served by the host resident: `launchctl bootout gui/$(id -u)/com.lervo.knowledge.host` on macOS, or `systemctl --user stop lervo-knowledge-host.service` where that unit exists. A checkout with a Node runs its knowledge worker inside the Node's unit: `launchctl bootout gui/$(id -u)/com.lervo.node.<id>`, or `systemctl --user stop lervo-node-<id>.service`. Find the unit with `launchctl list | grep lervo` or `systemctl --user list-units 'lervo-node-*'`, and match it to the repository by the worker process's cgroup or launchd label before stopping it. Stopping a Node unit stops that whole Node until step 4.
 2. Replace `events.sqlite` from the `schema-20/` copy, and remove `.lervo/data/event-contract.json`.
-3. Move the host's knowledge store directory aside, and restore the Hub from its pre-0.77 backup.
-4. Lower the CLI and the Hub last, as above. Then start the same unit again: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist` on macOS, because `bootout` removed its registration, or `systemctl --user start <unit>` on WSL. On a local-only checkout, 0.76.0's resident then activates its own target, 16. A Node-served checkout's resident never activates a writer, so run `lervo upgrade` there, or resume the follower with `lervo host upgrade --follow --resume`, to reach 16.
+3. Move the host's knowledge store directory aside.
+4. Lower the CLI last, as above. Then start the same unit again: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist` on macOS, because `bootout` removed its registration. On a local-only checkout, 0.76.0's resident then activates its own target, 16. A Node-served checkout's resident never activates a writer, so run `lervo upgrade` there, or resume the follower with `lervo host upgrade --follow --resume`, to reach 16.
 
 ## Order across hosts
 
 Readers update before writers, because `lervo upgrade` activates new event schema versions only after every configured reader supports them.
 
-1. **Hub.**
-   - Back up the Hub database with `python3 -I scripts/hub-backup.py <version>-<date>` on the Hub host. It makes an online SQLite backup and fails unless the integrity check is `ok`.
-   - Install with `scripts/distribution/install-hub-runtime-distribution.mjs --archive --artifact --expected-sha256 --target <new-directory> --write`. Its scripts need only `packages/runtime-security/dist` from the tag build.
-   - Render the service with `scripts/distribution/render-runtime-service.mjs` (runtime `hub`, same Node and config). Copy the current unit as the previous definition.
-   - Switch with `scripts/distribution/manage-runtime-service.mjs --action upgrade ... --write`.
-   - Verify `/v1/health/live`, `/v1/health/ready`, and that `/v1/health/capabilities` lists the new readable event schema versions. On failure, upgrade back to the previous definition.
-2. **Global CLI on every host.**
+1. **Global CLI on every host.**
    - Use `lervo host upgrade` ([ADR-0571](../../../docs/decisions/distribution/0571-install-the-verified-cli-on-each-host-and-roll-back-by-activation-id.md)) only when the installed CLI has it and `lervo host upgrade --from-release v<version> --repository kimjh96/lervo --json` (the plan) succeeds; until the first ADR-0569 release passes that plan, use the three manual steps below. After a successful plan, run the same command with `--apply` on each host and keep its output as `<release-dir>/<host>-host-upgrade.json`. It verifies the release assets, installs side by side, switches both links, runs `lervo --version` and a `node --check` parse check of `lervo-node` (not runtime health), and prints the activation id. Fix any PATH warning in the plan first. Roll back with `lervo host upgrade --rollback <activation-id> --apply`.
    - Install the tarball side by side in a new versioned directory, using the previous install's `package.json` dependency set with `@lervo/cli` pointing at the new tarball. The `file:` path must be the tarball's absolute path; check it with `grep -o 'file:[^"]*' package.json` before installing, because a shell-expanded home directory has been doubled before.
    - Atomically relink `lervo` and `lervo-node` to the new `dist/bin.js` and `dist/node-runtime.js`.
    - Record the previous and new targets in `<host>-global-cli-activation.json` in the release directory.
-3. **Registered repositories on every host.**
+2. **Registered repositories on every host.**
    - Read each host's registry (`repositories.json` in the Lervo state directory), not a remembered list.
    - Run `scripts/upgrade-all.sh <release-dir>/<host>-upgrade-receipts` on each host; it implements the steps below.
    - For each repository, run `lervo upgrade --json`, then `lervo upgrade --apply --json`, and repeat until the status is `current` or `lervo_debt`. `--apply` plans again inside the exclusive window, so a background cycle cannot make it stale. No stage takes an approval (ADR-0561).
    - `lervo_debt` means Lervo holds a stage itself, for example a reviewed plan whose cross-check disagreed or had no admitted provider. Report it with its reason; it is not owner work.
    - Each receipt's `notices` name what changed and the one command that undoes it. Keep receipts under `<release-dir>/<host>-upgrade-receipts/`.
    - Never commit generated outputs into an owner's working branch. Report which repositories have uncommitted generated changes.
-4. **Services and policy.**
+3. **Services and policy.**
    - Confirm the knowledge host service on each host runs the new CLI and is not burning CPU.
    - Keep delegation provider order identical across hosts.
 

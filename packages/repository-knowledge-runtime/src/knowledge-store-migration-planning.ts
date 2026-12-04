@@ -20,7 +20,10 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { KnowledgeStoreIdentityKey } from "./knowledge-store-identity.js";
-import type { KnowledgeStoreMigrationForge } from "./knowledge-store-migration-forge.js";
+import {
+  KNOWLEDGE_PUBLICATION_BRANCH,
+  type KnowledgeStoreMigrationForge,
+} from "./knowledge-store-migration-forge.js";
 import {
   changedPaths,
   fetchBaseRevision,
@@ -31,7 +34,6 @@ import {
   treeEntries,
   type GitTreeEntry,
 } from "./knowledge-store-migration-git.js";
-import { DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH } from "./knowledge-publication-readiness.js";
 import { readPracticeState } from "./practice-store.js";
 
 const MAXIMUM_ITEM_BYTES = 64 * 1024;
@@ -174,7 +176,7 @@ async function publicationChanges(
   located: Located[];
   deleted: Set<string>;
 }> {
-  const pullRequests = await input.forge.openPullRequests(DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH);
+  const pullRequests = await input.forge.openPullRequests(KNOWLEDGE_PUBLICATION_BRANCH);
   const located: Located[] = [];
   const deleted = new Set<string>();
   for (const pull of pullRequests) {

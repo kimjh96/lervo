@@ -6,7 +6,7 @@ export const runtimeServiceStopTimeoutMs = 120_000;
 
 // `knowledge-host` is the ADR-0470 host knowledge resident and `host-follow` the ADR-0575 release
 // follower: one per user each, no instance.
-const runtimes = new Set(["hub", "node", "knowledge-host", "repository-replica", "host-follow"]);
+const runtimes = new Set(["node", "knowledge-host", "repository-replica", "host-follow"]);
 
 function fail(message) {
   throw new Error(message);
@@ -55,7 +55,7 @@ function parse(args) {
       values.has(key)
     ) {
       fail(
-        "Usage: --manager <systemd|launchd> --runtime <hub|node|knowledge-host|repository-replica|host-follow> [--instance <nfi-id>] --executable <absolute-path> [--node-executable <absolute-path>] [--path-directories <dir:dir>] [--log-file <absolute-path>] --config <absolute-path> --output <new-absolute-path>",
+        "Usage: --manager <systemd|launchd> --runtime <node|knowledge-host|repository-replica|host-follow> [--instance <nfi-id>] --executable <absolute-path> [--node-executable <absolute-path>] [--path-directories <dir:dir>] [--log-file <absolute-path>] --config <absolute-path> --output <new-absolute-path>",
       );
     }
     values.set(key, value);
@@ -218,7 +218,6 @@ function runtimeArguments(input) {
 }
 
 function title(input) {
-  if (input.runtime === "hub") return "Lervo Hub";
   if (input.runtime === "knowledge-host") return "Lervo host knowledge resident";
   if (input.runtime === "repository-replica") return "Lervo repository replica coordinator";
   if (input.runtime === "host-follow") return "Lervo host release follower";

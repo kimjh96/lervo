@@ -28,7 +28,7 @@ Version 5 enables the evidence-recovery and independently reviewed freshness-ass
 
 Activation requires exactly one of `--from` and `--stdin`. File paths resolve from the CLI working directory; stdin must be available. The command rejects UTF-8 content above 64 KiB, invalid JSON, and evidence rejected by the project evidence reader.
 
-For a Hub-sync-enabled project or an activation target of 3 or higher, the command collects current authoritative evidence and compares it with supplied evidence using `eventWriterActivationObservationHash`. A mismatch fails with `event_writer_plan_stale` before planning. For sync-disabled activation targeting 2, the command does not collect this additional observation.
+Since [ADR-0694](../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md), the command always collects current authoritative evidence from the Node registry and compares it with supplied evidence using `eventWriterActivationObservationHash`. A mismatch fails with `event_writer_plan_stale` before planning. For sync-disabled activation targeting 2, the command does not collect this additional observation.
 
 ## Planning, application, and recovery
 

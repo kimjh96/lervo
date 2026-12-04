@@ -32,7 +32,6 @@ import { checkoutConversationId } from "./workstream-conversation-scope.js";
 import { explainMissingWorkstream } from "./workstream-missing-explanation.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import { runWorkstreamHubCommand, workstreamHubUsage } from "./workstream-hub-command.js";
 
 const currentUsage = "  lervo workstream current [--root <path>] [--context|--json]";
 const startUsage =
@@ -40,9 +39,11 @@ const startUsage =
 const updateUsage =
   "  lervo workstream update (--patch <json>|--stdin-patch|--from <json-path>|--stdin) [--actor <user|agent>] [--provider <codex|claude>] [--root <path>] [--apply <plan-id>|--apply-now] [--json]";
 
-export const workstreamUsage = [currentUsage, startUsage, updateUsage, workstreamHubUsage].join(
-  "\n",
-);
+export const workstreamUsage = [currentUsage, startUsage, updateUsage].join("\n");
+
+/** ADR-0694: the Hub copies of a workstream are retired; the local workstream is the only one. */
+const RETIRED_HUB_SUBCOMMANDS =
+  "lervo workstream sync and reconcile copied workstreams through the Hub, which is retired (ADR-0694). The local workstream is the only one; read it with lervo workstream current.";
 
 const applyDetails = `Notes keep the newest 32; droppedNoteCount records the rest.
 Without --apply or --apply-now the command only plans and changes nothing. --apply <plan-id> applies
@@ -279,13 +280,8 @@ export async function runWorkstreamCommand(args: string[], io: CliIo): Promise<n
     return subcommand === undefined ? 1 : 0;
   }
   try {
-    if (subcommand === "sync" || subcommand === "reconcile") {
-      if (wantsHelp(args)) {
-        io.stdout(`Usage:\n${workstreamHubUsage}\n`);
-        return 0;
-      }
-      return await runWorkstreamHubCommand(args, io);
-    }
+    if (subcommand === "sync" || subcommand === "reconcile")
+      throw new Error(RETIRED_HUB_SUBCOMMANDS);
     if (
       (subcommand === "current" || subcommand === "start" || subcommand === "update") &&
       wantsHelp(args.slice(1))

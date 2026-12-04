@@ -95,10 +95,9 @@ it(
   },
 );
 
-it("runs only the Hub exchange on a non-owner with nothing queued", async () => {
+it("does no owner-turn work on a non-owner with nothing queued (ADR-0694)", async () => {
   const f = await fixture(true);
   fixtures.push(f);
-  let exchanges = 0;
   const result = await runAutonomousKnowledgeWorker({
     storage: f.storage,
     workerId: "non-owner",
@@ -106,21 +105,9 @@ it("runs only the Hub exchange on a non-owner with nothing queued", async () => 
     executable: f.executable,
     admissionDirectory: f.admissionDirectory,
     owner: async () => waiting,
-    instructionCandidateTransport: async () => {
-      exchanges += 1;
-      return { publish: async () => "inserted" as never, list: async () => [] };
-    },
   });
-  // No owner turn is queued, so capture stays idle and only the exchange runs; this fixture has
-  // no Hub coordination, so the exchange keeps candidates local without opening the transport.
-  expect(result).toMatchObject({
-    status: "waiting_owner",
-    ownerTurns: {
-      instructionCapture: { status: "idle" },
-      candidateExchange: { status: "standalone" },
-    },
-  });
-  expect(exchanges).toBe(0);
+  // No owner turn is queued, and no Hub exchange is left to run, so nothing runs.
+  expect(result).toMatchObject({ status: "waiting_owner", ownerTurns: null });
 });
 
 it("counts every practice state the practice stage still acts on", async () => {

@@ -8,34 +8,15 @@ import { resolveAdmittedProviderCli } from "./provider-cli-admission.js";
 import { readProviderCliProjection, providerCliFindings } from "./provider-cli-findings.js";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
-import {
-  calculateProjectIdentityHash,
-  knowledgeConvergenceHostRecordFacts,
-  knowledgeConvergenceOwnerFailureOf,
-  type KnowledgeConvergenceHostListing,
-  type KnowledgeConvergenceHostPublishStatus,
-  type KnowledgeConvergenceHostRecord,
-} from "@lervo/sync-contract";
 
 import { continuityNextDeadline } from "./continuity-deadline.js";
-import {
-  continuityHostPort,
-  listContinuityHosts,
-  probeOwnerHub,
-  reconciledProject,
-} from "./continuity-hub-port.js";
-import {
-  hostModelSelectionDirectory,
-  publishedModelSelection,
-  readHostModelSelection,
-} from "./model-selection-host.js";
+import { hostModelSelectionDirectory } from "./model-selection-host.js";
 import { modelSelectionPath } from "@lervo/execution-contract";
 import type { ContinuityTurnOutcome } from "./continuity-turn-outcome.js";
 import { continuityInputFingerprint } from "./continuity-inputs.js";
 
 import { continuityFindings } from "./continuity-findings.js";
 import { ownerHostObservation } from "./continuity-owner-host-observation.js";
-import { continuityHostRecord, continuityPeerSummary } from "./continuity-host-record.js";
 import {
   nextContinuationFailure,
   readConvergenceContinuityState,
@@ -43,59 +24,26 @@ import {
   type ConvergenceContinuityState,
 } from "./continuity-state.js";
 import { readConvergenceOwnerFence } from "./convergence-owner-fence.js";
-import {
-  CONVERGENCE_OWNER_HOST_PATH,
-  readConvergenceOwnerHost,
-  type ConvergenceOwnerHubCoordinates,
-} from "./convergence-owner-host.js";
-import {
-  deriveConvergenceOwnerHost,
-  type ConvergenceOwnerHubCandidate,
-} from "./convergence-owner-host-derivation.js";
+import { CONVERGENCE_OWNER_HOST_PATH, readConvergenceOwnerHost } from "./convergence-owner-host.js";
+import { deriveConvergenceOwnerHost } from "./convergence-owner-host-derivation.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { continueConvergenceDelegation } from "./delegation-continuity.js";
 import { observeDelegationWriter } from "./delegation-writer.js";
-import {
-  definitionExchangeFailureCode,
-  hubDefinitionSource,
-  publishBoundDefinitions,
-  type ConvergenceDefinitionPort,
-  type DefinitionExchangeObservation,
-} from "./delegation-definition-exchange.js";
-import type { KnowledgePublicationSettings } from "./knowledge-publication-settings.js";
-import { readKnowledgePublicationState } from "./knowledge-publication-state.js";
-import { inspectKnowledgeResidentHealth } from "./resident-health.js";
 
 export {
   CONTINUITY_RETRY_MILLISECONDS,
   type ContinuityTurnOutcome,
 } from "./continuity-turn-outcome.js";
 
-/** The Hub operations continuity needs; `@lervo/sync` provides the HTTP adapter. */
-export interface ConvergenceHostRecordPort {
-  publish(
-    record: KnowledgeConvergenceHostRecord,
-    signal?: AbortSignal,
-  ): Promise<KnowledgeConvergenceHostPublishStatus>;
-  /** ADR-0602: listings may carry each host's Hub presence. */
-  list(signal?: AbortSignal): Promise<KnowledgeConvergenceHostListing[]>;
-  /** ADR-0477 delegation-bound definitions through the same Hub; absent in older adapters. */
-  definitions?: ConvergenceDefinitionPort;
-}
-
-export type ConvergenceHostRecordTransport = (
-  target: ConvergenceOwnerHubCoordinates & { projectId: string; repositoryIdentityHash: string },
-) => Promise<ConvergenceHostRecordPort>;
-
 export interface ConvergenceContinuityInput {
   storage: ProjectStorage;
   /** The host continuity policy file; null when this host has no user state directory. */
   policyPath: string | null;
-  /** Hub coordinates this host already uses for sync, most specific first. */
-  hubCandidates: () => Promise<ConvergenceOwnerHubCandidate[]>;
-  transport?: ConvergenceHostRecordTransport;
-  /** Publication settings the host's own `gh` session can serve, or null. */
-  publication: () => Promise<KnowledgePublicationSettings | null>;
+  /**
+   * ADR-0694: Hub settings an earlier release left on this host for this project, by path. Lervo
+   * never reads them for a connection; each one is reported once as `hub_settings_unused`.
+   */
+  retiredHubSettings?: () => Promise<string[]>;
   hostLabel: string;
   now?: () => number;
   providerAdmission?: () => Promise<ProviderCliAdmissionProjection | null>;
@@ -103,9 +51,9 @@ export interface ConvergenceContinuityInput {
 
 /**
  * ADR-0469 continuity for one checkout: derive the owner-host configuration, keep the delegation
- * continuous under the host policy, exchange host records through the Hub, and persist the
- * findings attention and the doctor read. It runs before the ownership observation of a resident
- * cycle, off every developer path, and never throws into the resident.
+ * continuous under the host policy, and persist the findings attention and the doctor read. Since
+ * ADR-0694 it runs on one host with no Hub. It runs before the ownership observation of a
+ * resident cycle, off every developer path, and never throws into the resident.
  */
 export class ConvergenceContinuity {
   private queue: Promise<unknown> = Promise.resolve();
@@ -153,20 +101,20 @@ export class ConvergenceContinuity {
   }
 
   /**
-   * ADR-0602: a reconciliation runs when forced (a Hub change), when its host-local inputs differ
-   * from the ones the last one recorded, or once its own next deadline has passed; otherwise the
-   * last state stands, however old it is.
+   * ADR-0602: a reconciliation runs when forced, when its host-local inputs differ from the ones
+   * the last one recorded, or once its own next deadline has passed; otherwise the last state
+   * stands, however old it is.
    */
   private async reconcileNow(options: {
     signal?: AbortSignal;
     force?: boolean;
   }): Promise<ContinuityTurnOutcome> {
     const previous = await readConvergenceContinuityState(this.root);
-    const candidates = await this.input.hubCandidates().catch(() => []);
+    const retired = await this.retiredHubSettings();
     const inputs = await continuityInputFingerprint({
       root: this.root,
       policyPath: this.input.policyPath,
-      hubCandidates: candidates,
+      retiredHubSettings: retired,
       now: new Date(this.now()),
     });
     const recorded = previous?.nextReconcileAt ?? null;
@@ -179,80 +127,56 @@ export class ConvergenceContinuity {
     )
       return { status: "current", state: previous };
     const locked = await withRepositoryKnowledgeWorkerLock(this.root, () =>
-      this.reconcileLocked(previous, candidates, options.signal),
+      this.reconcileLocked(previous, retired),
     );
     return locked.status === "busy"
       ? { status: "busy", state: previous }
       : { status: "reconciled", state: locked.result };
   }
 
+  private async retiredHubSettings(): Promise<string[]> {
+    const paths = await (this.input.retiredHubSettings?.() ?? Promise.resolve([])).catch(() => []);
+    return [...new Set(paths)].sort().slice(0, 8);
+  }
+
   private async reconcileLocked(
     previous: ConvergenceContinuityState | null,
-    candidates: ConvergenceOwnerHubCandidate[],
-    signal: AbortSignal | undefined,
+    retiredHubSettings: readonly string[],
   ): Promise<ConvergenceContinuityState> {
     const startedAt = new Date(this.now());
-    const identity = {
-      projectId: this.input.storage.manifest.projectId,
-      repositoryIdentityHash: calculateProjectIdentityHash(this.input.storage.manifest),
-    };
     const ownerHost = await deriveConvergenceOwnerHost({
       root: this.root,
-      candidates,
-      probe: (hub) => probeOwnerHub(this.input.transport, hub, identity, signal),
-      publication: this.input.publication,
       hostLabel: this.input.hostLabel,
       now: startedAt,
-      project: await reconciledProject(this.root, this.input.storage.manifest),
     }).catch(() => null);
     const host = await readConvergenceOwnerHost(this.root).catch(() => null);
-    const { port, failureCode: portFailure } = await continuityHostPort(
-      host,
-      this.input.transport,
-      this.input.storage,
-    );
-    const listing = await listContinuityHosts(port, host?.hostHash ?? null, signal);
-    const { peers, ownListed, presenceHub } = listing;
-    let hubFailure = portFailure ?? listing.failureCode;
-    const exchange: DefinitionExchangeObservation = { failureCode: null };
-    const definitionPort = hubFailure === null ? (port?.definitions ?? null) : null;
     const writer = await observeDelegationWriter(this.root, startedAt.getTime());
+    // ADR-0694: one host, so no peer scopes or exchanged definitions to seed from.
     const continuity = await continueConvergenceDelegation({
       storage: this.input.storage,
       policyPath: this.input.policyPath,
-      peers,
+      peers: [],
       hostHash: host?.hostHash ?? null,
       writer,
-      definitions:
-        definitionPort === null ? null : hubDefinitionSource(definitionPort, exchange, signal),
+      definitions: null,
       now: startedAt,
     });
-    const [current, fence, publication, health] = await Promise.all([
+    const [current, fence] = await Promise.all([
       loadConvergenceDelegation(this.root).then(
         (loaded) => loaded?.delegation ?? null,
         () => null,
       ),
       readConvergenceOwnerFence(this.root),
-      readKnowledgePublicationState(this.root).catch(() => null),
-      inspectKnowledgeResidentHealth(this.root).catch(() => null),
     ]);
-    if (definitionPort !== null && host !== null)
-      await publishBoundDefinitions({
-        storage: this.input.storage,
-        delegation: current,
-        port: definitionPort,
-        hostHash: host.hostHash,
-        now: startedAt,
-        ...(signal === undefined ? {} : { signal }),
-      }).catch((error: unknown) => {
-        exchange.failureCode ??= definitionExchangeFailureCode(error);
-      });
     const verdict =
       fence === null
         ? null
-        : { role: fence.verdict.role, failureCode: fence.verdict.failureCode ?? null };
+        : {
+            role: fence.verdict.role,
+            reason: fence.verdict.reason,
+            failureCode: fence.verdict.failureCode ?? null,
+          };
     const ownerHostState = ownerHostObservation(ownerHost, host);
-    const peerSummaries = peers.map(continuityPeerSummary);
     const pauses = await readKnowledgeProviderPauseStates({ now: startedAt });
     const providerAdmission =
       this.input.providerAdmission !== undefined
@@ -282,48 +206,14 @@ export class ConvergenceContinuity {
         continuationFailure: continuity.failureCode,
         ownerHost: ownerHostState,
         verdict,
-        publicationStatus: publication?.status ?? null,
-        hubFailure,
-        definitionExchangeFailure: exchange.failureCode,
-        peers: peerSummaries,
+        retiredHubSettings,
       }),
     ].slice(0, 32);
-    const record =
-      host === null
-        ? null
-        : continuityHostRecord({
-            ...identity,
-            host,
-            observedAt: startedAt.toISOString(),
-            continuity,
-            delegation: current,
-            verdict: fence?.verdict ?? null,
-            publicationConfigured: host.config.publication !== undefined,
-            publicationStatus: publication?.status ?? null,
-            health,
-            findings,
-            providerAdmission,
-            // ADR-0612 M3: peers adopt a newer selection from this record.
-            modelSelection: publishedModelSelection((await readHostModelSelection()).selection),
-          });
-    // ADR-0602: a record whose facts the Hub already holds is not published again, so two hosts
-    // never wake each other with records that differ only in when they were observed. A Hub older
-    // than ADR-0602 judges a peer by its record's age, so there it is published every time.
-    const unchanged =
-      presenceHub &&
-      record !== null &&
-      ownListed !== null &&
-      knowledgeConvergenceHostRecordFacts(ownListed) ===
-        knowledgeConvergenceHostRecordFacts(record);
-    if (port !== null && record !== null && !unchanged)
-      await port.publish(record, signal).catch((error: unknown) => {
-        hubFailure ??= knowledgeConvergenceOwnerFailureOf(error).failureCode;
-      });
     // ADR-0602: no cadence. A failure retries with exponential backoff; a due renewal this host
-    // may not write (ADR-0478) waits for the ownership change that lets it, which the fence and
-    // the Hub's change token both deliver; time-based decisions and findings set the deadline.
-    const failed = continuity.failureCode !== null || hubFailure !== null;
-    const failures = failed ? Math.min((previous?.failureStreak ?? 0) + 1, 64) : 0;
+    // may not write (ADR-0478) waits for the ownership change that lets it, which the fence
+    // delivers; time-based decisions and findings set the deadline.
+    const failures =
+      continuity.failureCode !== null ? Math.min((previous?.failureStreak ?? 0) + 1, 64) : 0;
     const policy = continuity.policy;
     const nextReconcileAt = continuityNextDeadline({
       now: startedAt.getTime(),
@@ -331,14 +221,14 @@ export class ConvergenceContinuity {
       renewAt: continuity.renewal?.kind === "current" ? continuity.renewal.renewAt : null,
       delegationExpiresAt: current?.expiresAt ?? null,
       policyHorizonAt: policy.status === "loaded" ? policy.policy.horizonAt : null,
-      peers: peerSummaries,
+      peers: [],
       pauses,
     });
     // Recorded after the reconciliation's own writes, so they never read as a new input.
     const inputFingerprint = await continuityInputFingerprint({
       root: this.root,
       policyPath: this.input.policyPath,
-      hubCandidates: candidates,
+      retiredHubSettings,
       now: startedAt,
     });
     const state: ConvergenceContinuityState = {
@@ -373,16 +263,9 @@ export class ConvergenceContinuity {
         continuity.failureCode,
         startedAt.toISOString(),
       ),
-      hub: {
-        status:
-          port === null && portFailure === null
-            ? "not_configured"
-            : hubFailure === null
-              ? "ok"
-              : "unavailable",
-        failureCode: hubFailure,
-      },
-      peers: peerSummaries,
+      // The state file keeps its shape, so older readers still accept it (ADR-0694).
+      hub: { status: "not_configured", failureCode: null },
+      peers: [],
       findings,
     };
     await writeConvergenceContinuityState(this.root, state);

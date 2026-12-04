@@ -14,9 +14,9 @@ import {
 import { smokeNativeCas } from "../../shared/native-cas-smoke.mjs";
 
 const run = promisify(execFile);
-const { build } = createRequire(new URL("../../../apps/hub-runtime/package.json", import.meta.url))(
-  "esbuild",
-);
+const { build } = createRequire(
+  new URL("../../../apps/node-runtime/package.json", import.meta.url),
+)("esbuild");
 
 it.skipIf(process.platform !== "darwin")(
   "executes native CAS in a four-file bundled consumer and preserves the ordinary fallback",

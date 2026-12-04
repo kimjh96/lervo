@@ -85,7 +85,6 @@ export async function applyNodeFleetOnboarding(input: {
   homeDirectory?: string;
   ports?: NodeFleetApplyPorts;
   transitionLegacy?: boolean;
-  allowHubUnavailableReadiness?: boolean;
   /**
    * ADR-0470 tool directories for the service PATH, as the reviewed upgrade plan resolved them;
    * absent resolves them now from this shell's PATH.
@@ -296,7 +295,6 @@ export async function applyNodeFleetOnboarding(input: {
       path: current.desired.healthPath,
       notBefore: service.change === "unchanged" ? new Date(0) : appliedAt,
       ports,
-      allowHubUnavailable: input.allowHubUnavailableReadiness === true,
       baseline,
       ...(input.participant === undefined ? {} : { limitMs: input.participant.readinessLimitMs }),
     });
