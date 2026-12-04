@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 
@@ -671,4 +671,23 @@ it("starts the CLI release matrix only after verifying a release-preparation com
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+// ADR-0718: actions/setup-node reads its version manifest from the GitHub API with the token it is
+// given, once per job. With the default `github.token` that came to about 350 of the repository's
+// 1,000 Actions requests an hour on 2026-12-04, and reuse lookups on main were refused.
+describe("Actions token budget", () => {
+  it("never lets actions/setup-node spend the Actions token", async () => {
+    const directory = resolve(repositoryRoot, ".github/workflows");
+    const steps = [];
+    for (const name of (await readdir(directory)).filter((file) => file.endsWith(".yml"))) {
+      const workflow = parse(await readFile(resolve(directory, name), "utf8"));
+      for (const [job, definition] of Object.entries(workflow.jobs ?? {}))
+        for (const step of definition.steps ?? [])
+          if (String(step.uses ?? "").startsWith("actions/setup-node@"))
+            steps.push({ at: `${name} ${job}`, token: step.with?.token });
+    }
+    assert.ok(steps.length >= 20, `found only ${steps.length} setup-node steps`);
+    for (const { at, token } of steps) assert.equal(token, "", at);
+  });
 });
