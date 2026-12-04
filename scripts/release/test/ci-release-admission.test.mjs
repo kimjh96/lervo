@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { evaluateReleaseCi } from "../lib/ci-release-admission.mjs";
-import { observeReleaseCi } from "../lib/ci-release-observation.mjs";
+import { mainContains, observeReleaseCi } from "../lib/ci-release-observation.mjs";
 import { renderReleasePrBody } from "../lib/release-pr-body.mjs";
 
 const revision = "a".repeat(40);
@@ -78,49 +78,81 @@ describe("release effect CI admission", () => {
     ).toBe("ready");
   });
 
-  it("stops before querying runs when main has moved", () => {
+  it("admits a dispatched preparation run only for the tag of a contained preparation", () => {
+    const dispatched = { ...run, head_branch: "lervo/release-cli", event: "workflow_dispatch" };
+    expect(evaluateReleaseCi({ ...input, run: dispatched, prepared: true })).toMatchObject({
+      status: "ready",
+      reason: "exact_preparation_ci_passed",
+    });
+    // Without `prepared`, or for a source admission without full coverage, main is still required.
+    expect(evaluateReleaseCi({ ...input, run: dispatched }).status).toBe("blocked");
+    expect(
+      evaluateReleaseCi({ ...input, run: dispatched, prepared: true, requireFull: false }).status,
+    ).toBe("blocked");
+    // A push run on another branch never admits, prepared or not.
+    expect(
+      evaluateReleaseCi({ ...input, run: { ...run, head_branch: "feature" }, prepared: true })
+        .status,
+    ).toBe("blocked");
+  });
+
+  it("refuses a revision main does not contain before querying runs", () => {
     const requested = [];
     expect(
       observeReleaseCi({
         repository,
         revision,
+        contains: () => false,
         request: (path) => {
           requested.push(path);
-          return { object: { sha: "b".repeat(40) } };
+          return {};
         },
       }).reason,
-    ).toBe("release_main_superseded");
-    expect(requested).toHaveLength(1);
+    ).toBe("release_revision_not_on_main");
+    expect(requested).toHaveLength(0);
   });
-  it("loads the exact run and latest job attempt rather than assuming success from a name", () => {
+
+  it("admits a contained verified revision after main moved, reading main once", () => {
+    // A later merge no longer supersedes a verified commit (ADR-0712).
+    const requested = [];
+    let containsCalls = 0;
     const request = (path) => {
-      if (path.endsWith("git/ref/heads/main")) return { object: { sha: revision } };
+      requested.push(path);
       if (path.endsWith("workflows/code-quality.yml")) return { id: 3 };
       if (path.endsWith("runs/7")) return run;
       expect(path).toContain("filter=latest");
       return { jobs, total_count: jobs.length };
     };
-    expect(
-      observeReleaseCi({ repository, revision, runId: 7, requireFull: true, request }).status,
-    ).toBe("ready");
-    expect(() => observeReleaseCi({ repository, revision, runId: "../8", request })).toThrow(
-      "release_ci_run_invalid",
-    );
-  });
-  it("refuses a ready run when main moved while the runs were read", () => {
-    // A rate-limited read can wait minutes between the first main read and admission.
-    let mainReads = 0;
-    const request = (path) => {
-      if (path.endsWith("git/ref/heads/main"))
-        return { object: { sha: (mainReads += 1) === 1 ? revision : "b".repeat(40) } };
-      if (path.endsWith("workflows/code-quality.yml")) return { id: 3 };
-      if (path.endsWith("runs/7")) return run;
-      return { jobs, total_count: jobs.length };
+    const contains = (candidate) => {
+      containsCalls += 1;
+      return candidate === revision;
     };
     expect(
-      observeReleaseCi({ repository, revision, runId: 7, requireFull: true, request }).reason,
-    ).toBe("release_main_superseded");
-    expect(mainReads).toBe(2);
+      observeReleaseCi({ repository, revision, runId: 7, requireFull: true, request, contains })
+        .status,
+    ).toBe("ready");
+    expect(containsCalls).toBe(1);
+    expect(requested).toHaveLength(3);
+    expect(() =>
+      observeReleaseCi({ repository, revision, runId: "../8", request, contains }),
+    ).toThrow("release_ci_run_invalid");
+  });
+
+  it("reads containment from Git and never passes a Git failure", () => {
+    const calls = [];
+    const git = (status) => (args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "merge-base" && status !== 0)
+        throw Object.assign(new Error("git failed"), { status });
+      return "";
+    };
+    expect(mainContains(revision, { git: git(0) })).toBe(true);
+    expect(calls).toEqual([
+      "fetch --quiet --no-tags origin refs/heads/main",
+      `merge-base --is-ancestor ${revision} FETCH_HEAD`,
+    ]);
+    expect(mainContains(revision, { git: git(1) })).toBe(false);
+    expect(() => mainContains(revision, { git: git(128) })).toThrow("git failed");
   });
 });
 

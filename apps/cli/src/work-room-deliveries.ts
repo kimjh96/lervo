@@ -17,6 +17,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { JoinFailure } from "./room-join-failures.js";
+import type { LandedReading } from "./work-landed.js";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
@@ -43,8 +44,8 @@ export interface WorkRoomPorts {
   runs(sessionId: string): boolean;
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
-  /** Of each merge commit among these, the commits it merged in, as the repository's Git says. */
-  landed(root: string, commits: readonly (string | null)[]): Promise<WorkLanded>;
+  /** Of each merge commit among these, the commits it lands, as the repository's Git says. */
+  landed(root: string, commits: readonly (string | null)[]): Promise<LandedReading>;
   /**
    * The last message of the session's agent, from its transcript: of the turn that ran at `since`,
    * or of its last turn when `since` is null.
@@ -92,7 +93,8 @@ export async function landedOf(
 ): Promise<WorkLanded> {
   if (itemIds.length === 0) return new Map();
   const { records } = await ports.ledger(root);
-  return ports.landed(root, resultCommits(itemIds.flatMap((itemId) => records.get(itemId) ?? [])));
+  const commits = resultCommits(itemIds.flatMap((itemId) => records.get(itemId) ?? []));
+  return (await ports.landed(root, commits)).landed;
 }
 
 /** Each repository's records. One that cannot be read is reported and stops no other. */

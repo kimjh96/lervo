@@ -4,9 +4,6 @@ import { resolve } from "node:path";
 
 import { createEventReaderCapabilities } from "@lervo/event-contract";
 import { holdProcessPresence, type HeldProcessPresence } from "@lervo/project-storage";
-import type { SyncCycleResult, WorkstreamReplicationCycleResult } from "@lervo/sync";
-
-import type { RemoteControlCycleResult } from "./control-loop.js";
 import { NodeRuntimeError } from "./errors.js";
 import type {
   NodeRuntimeComponentHealth,
@@ -29,15 +26,18 @@ export interface NodeRuntimeHealthPublisherOptions {
   holdPresence?: () => HeldProcessPresence | null;
 }
 
+/**
+ * ADR-0694: why the Node's local loop is `unavailable` in the `sync` component. The Node then
+ * exits with an error, and its service manager starts it again after about 5 seconds.
+ */
+export type NodeLocalLoopFailureCode = "local_loop_failed" | "knowledge_loop_start_failed";
+
 export interface NodeRuntimeHealthPublisher {
   readonly path: string;
   initialize(): Promise<void>;
-  observeSync(result: SyncCycleResult): Promise<void>;
-  observeWorkstreamReplication(result: WorkstreamReplicationCycleResult): Promise<void>;
-  observeWorkstreamReplicationFailure(code: string): Promise<void>;
-  observeWorkspaceCoordination(): Promise<void>;
-  observeWorkspaceCoordinationFailure(code: string): Promise<void>;
-  observeRemoteControl(result: RemoteControlCycleResult): Promise<void>;
+  /** ADR-0694: the local loop finished its first pass; `sync` reports this loop since the Hub retired. */
+  observeLocalLoopReady(): Promise<void>;
+  observeLocalLoopFailure(code: NodeLocalLoopFailureCode): Promise<void>;
   observeConversationReady(): Promise<void>;
   observeSupervision(health: NodeRuntimeComponentHealth): Promise<void>;
   observeConversationFailure(code: string): Promise<void>;
@@ -60,8 +60,10 @@ function aggregate(snapshot: NodeRuntimeHealthSnapshot): NodeRuntimeHealthSnapsh
   }
   if (
     snapshot.sync.status === "ready" &&
+    // ADR-0694: a Node without the Hub reports workstream replication `disabled`.
     (snapshot.workstreamReplication.status === "ready" ||
-      snapshot.workstreamReplication.status === "lervo_debt") &&
+      snapshot.workstreamReplication.status === "lervo_debt" ||
+      snapshot.workstreamReplication.status === "disabled") &&
     (snapshot.workspaceCoordination.status === "ready" ||
       snapshot.workspaceCoordination.status === "disabled") &&
     (snapshot.remoteControl.status === "ready" || snapshot.remoteControl.status === "disabled") &&
@@ -92,25 +94,6 @@ function withDebtSince(
       ? prior.since
       : now.toISOString();
   return { status: "lervo_debt", reasonCode: next.reasonCode, since };
-}
-
-function syncHealth(result: SyncCycleResult): NodeRuntimeComponentHealth {
-  return result.status === "idle" || result.status === "synchronized"
-    ? { status: "ready" }
-    : { status: "unavailable", failureCode: result.failureCode };
-}
-
-function remoteControlHealth(result: RemoteControlCycleResult): NodeRuntimeComponentHealth {
-  if (result.status === "policy_rejected") {
-    return { status: "unavailable", failureCode: result.failureCode };
-  }
-  if (result.status === "policy_unavailable") {
-    return { status: "unavailable", failureCode: result.policy.failureCode };
-  }
-  const command = result.command;
-  return command.status === "idle" || command.status === "processed"
-    ? { status: "ready" }
-    : { status: "unavailable", failureCode: command.failureCode };
 }
 
 async function assertStateDirectory(path: string): Promise<void> {
@@ -154,8 +137,6 @@ class FileNodeRuntimeHealthPublisher implements NodeRuntimeHealthPublisher {
 
   constructor(
     stateDirectory: string,
-    remoteControlConfigured: boolean,
-    workspaceCoordinationConfigured: boolean,
     eventReaderIdentity: NodeRuntimeEventReaderIdentity | undefined,
     conversationConfigured: boolean,
     supervisionConfigured: boolean,
@@ -173,12 +154,11 @@ class FileNodeRuntimeHealthPublisher implements NodeRuntimeHealthPublisher {
       ...(eventReaderIdentity === undefined
         ? {}
         : { eventReaderIdentity: structuredClone(eventReaderIdentity) }),
+      // ADR-0694: `sync` reports the local loop; the three Hub components stay disabled.
       sync: { status: "pending" },
-      workstreamReplication: { status: "pending" },
-      workspaceCoordination: workspaceCoordinationConfigured
-        ? { status: "pending" }
-        : { status: "disabled" },
-      remoteControl: remoteControlConfigured ? { status: "pending" } : { status: "disabled" },
+      workstreamReplication: { status: "disabled" },
+      workspaceCoordination: { status: "disabled" },
+      remoteControl: { status: "disabled" },
       conversation: conversationConfigured ? { status: "pending" } : { status: "disabled" },
       ...(supervisionConfigured ? { supervision: { status: "pending" as const } } : {}),
     };
@@ -204,46 +184,15 @@ class FileNodeRuntimeHealthPublisher implements NodeRuntimeHealthPublisher {
     });
   }
 
-  observeSync(result: SyncCycleResult): Promise<void> {
+  observeLocalLoopReady(): Promise<void> {
     return this.publish(() => {
-      this.snapshot.sync = syncHealth(result);
+      this.snapshot.sync = { status: "ready" };
     });
   }
 
-  observeWorkstreamReplication(result: WorkstreamReplicationCycleResult): Promise<void> {
+  observeLocalLoopFailure(code: NodeLocalLoopFailureCode): Promise<void> {
     return this.publish(() => {
-      // ADR-0561: divergent heads Lervo could not reconcile yet are its own debt.
-      this.snapshot.workstreamReplication = withDebtSince(
-        this.snapshot.workstreamReplication,
-        result.status === "divergent"
-          ? { status: "lervo_debt", reasonCode: "divergent_heads" }
-          : { status: "ready" },
-        this.now(),
-      );
-    });
-  }
-
-  observeWorkstreamReplicationFailure(code: string): Promise<void> {
-    return this.publish(() => {
-      this.snapshot.workstreamReplication = { status: "unavailable", failureCode: code };
-    });
-  }
-
-  observeWorkspaceCoordination(): Promise<void> {
-    return this.publish(() => {
-      this.snapshot.workspaceCoordination = { status: "ready" };
-    });
-  }
-
-  observeWorkspaceCoordinationFailure(code: string): Promise<void> {
-    return this.publish(() => {
-      this.snapshot.workspaceCoordination = { status: "unavailable", failureCode: code };
-    });
-  }
-
-  observeRemoteControl(result: RemoteControlCycleResult): Promise<void> {
-    return this.publish(() => {
-      this.snapshot.remoteControl = remoteControlHealth(result);
+      this.snapshot.sync = { status: "unavailable", failureCode: code };
     });
   }
 
@@ -348,8 +297,6 @@ class FileNodeRuntimeHealthPublisher implements NodeRuntimeHealthPublisher {
 
 export function createNodeRuntimeHealthPublisher(
   stateDirectory: string,
-  remoteControlConfigured: boolean,
-  workspaceCoordinationConfigured = false,
   eventReaderIdentity?: NodeRuntimeEventReaderIdentity,
   conversationConfigured = false,
   supervisionConfigured = false,
@@ -357,8 +304,6 @@ export function createNodeRuntimeHealthPublisher(
 ): NodeRuntimeHealthPublisher {
   return new FileNodeRuntimeHealthPublisher(
     stateDirectory,
-    remoteControlConfigured,
-    workspaceCoordinationConfigured,
     eventReaderIdentity,
     conversationConfigured,
     supervisionConfigured,

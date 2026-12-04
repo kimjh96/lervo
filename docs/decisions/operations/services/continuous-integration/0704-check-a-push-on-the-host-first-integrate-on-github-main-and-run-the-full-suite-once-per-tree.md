@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-03
+Amended by: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (step 4)
 Amends: [ADR-0687](../../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (Lervo's Git hooks run the repository's own hook), [ADR-0610](../../../knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md) (Lervo keeps local `main` at `origin/main` plus its unpublished commits)
 Related: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), owner rule `rule_0336b0ee4538fd7f38960406`
 
@@ -47,7 +48,7 @@ The owner named CI/CD as the team's bottleneck on 2026-12-03. Three causes stood
   | docs, brand, natural-language evaluation          | whole repository (each under 1 s)                                                                              |
   | `release:completion:check --base <base>`          | the branch's change                                                                                            |
 
-- **Measured time.** On the owner's Mac on 2026-12-03, for this branch's 24 paths, the whole check takes 5 to 11 s with a warm TypeScript build cache. In a fresh worktree right after `pnpm install`, as every agent task starts, it took 23.4 s, 19.0 s of it typecheck (Bora's run). Over the whole repository, Prettier takes 77 to 85 s and a cold ESLint 40 to 51 s. A change to `package.json` or the lockfile runs both whole, about 85 s. The aim was 1 to 2 minutes.
+- **Measured time.** On the owner's Mac on 2026-12-03, for this branch's 24 paths, the whole check takes 5 to 11 s with a warm TypeScript build cache. In a fresh worktree right after `pnpm install`, as every agent task starts, it took 23.4 s, 19.0 s of it typecheck (Bora's run). A change to `package.json` or the lockfile runs Prettier and ESLint whole, about 85 s. The aim was 1 to 2 minutes.
 - **What it refuses.** The checks read the worktree's files, so the worktree must be the pushed commit. The check refuses a pushed branch that is not the checked-out commit, and a worktree with any modified, staged, or untracked file, which it lists. It also refuses a branch with no installed dependencies, or no history shared with the default branch. Each refusal names its reason (`rule_71ba2fb394f82b0827829cd2`). A tag push carries no commits to check and passes with a line saying so.
 - **Its record.** Each run appends one JSON line to `lervo/pre-push-checks.jsonl` under the worktree's Git directory, which is not repository content. The file keeps the newest 200 runs. Required fields:
   - `schemaVersion` (1), `at`, `outcome` (`passed`, `failed`, or `refused`), and `durationMs`.

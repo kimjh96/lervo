@@ -52,6 +52,15 @@ export function menuPlacement(
 }
 
 /**
+ * Where a placed menu scales from (ADE motion, principle 13): the edge it hangs from, at its
+ * control's leading edge, so a menu moved inward at the window's side still rises from its control
+ * instead of its own corner. As a `transform-origin`, in the menu's own coordinates.
+ */
+export function menuOrigin(anchor: MenuAnchor, placed: MenuPlacement): string {
+  return `${Math.max(0, anchor.left - placed.left)}px ${placed.above ? "100%" : "0"}`;
+}
+
+/**
  * Scrolls `list` so `row` shows with half a row to spare above and below, so the next row shows
  * under the edge's fade; a row already in view stays where it is.
  */

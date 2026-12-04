@@ -1,7 +1,7 @@
 name: ADE release
 
-# Tags a prepared ADE release on main as `ade-v<version>` (ADR-0615) and publishes its notes as a
-# GitHub Release that is never marked "Latest" (ADR-0630). It runs only when the ADE's release
+# Tags a prepared ADE release at its preparation commit as `ade-v<version>` (ADR-0615, ADR-0712)
+# and publishes its notes as a GitHub Release that is never marked "Latest" (ADR-0630). It runs only when the ADE's release
 # notes change, which only ADE release preparation does, and it has its own concurrency group, so
 # it never cancels or delays a CLI run.
 on:
@@ -26,8 +26,31 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          fetch-depth: 0
           fetch-tags: true
           persist-credentials: true
+      # The tag names the commit that prepared the release, not the pushed head (ADR-0712): the
+      # newest `chore(ade): prepare release` commit that sets the ADE version on main (ADR-0615).
+      # Preparation consumed every ADE intent there, so intent merged after it waits for the next
+      # release, and a later edit of the notes cannot take its place. A version that no preparation
+      # sets fails visibly.
+      - name: Check out the preparation commit
+        shell: bash
+        run: |
+          subject='chore(ade): prepare release'
+          version="$(git show HEAD:apps/ade/package.json | jq -r '.version')"
+          preparation=''
+          while IFS=$'\x1f' read -r candidate found; do
+            if [ "${found}" = "${subject}" ] && [ "$(git show "${candidate}:apps/ade/package.json" | jq -r '.version')" = "${version}" ]; then
+              preparation="${candidate}"
+              break
+            fi
+          done < <(git log --max-count=8 --fixed-strings --grep="${subject}" --format='%H%x1f%s' HEAD -- apps/ade/package.json)
+          if [ -z "${preparation}" ]; then
+            echo "::error title=ADE tag blocked::No '${subject}' commit on main sets ADE version ${version}."
+            exit 1
+          fi
+          git checkout --quiet --detach "${preparation}"
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

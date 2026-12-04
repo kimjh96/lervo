@@ -147,6 +147,11 @@
   --shadow-menu: 0 6px 20px rgba(40,52,80,0.14), 0 1px 3px rgba(40,52,80,0.08), 0 0 0 1px rgba(20,30,50,0.06);
   --shadow-raised: 0 8px 24px rgba(40,52,80,0.08);
   --shadow-selected: 0 1px 2px rgba(20,30,50,0.08);
+  --stack-dock: 1;
+  --stack-overlay: 2;
+  --stack-dialog: 3;
+  --stack-overlay-in-dialog: 4;
+  --stack-launch: 5;
   --motion-duration-change: 120ms;
   --motion-duration-color: 120ms;
   --motion-duration-enter: 200ms;

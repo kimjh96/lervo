@@ -114,7 +114,7 @@ describe("runtime readiness preflight", () => {
       nodeSnapshot({ workstreamReplication: { status: "ready" } }),
       currentNodeSnapshot({ unexpected: true }),
       currentNodeSnapshot({ presenceToken: "Not A Token" }),
-      currentNodeSnapshot({ sync: { status: "unavailable", failureCode: "hub_unavailable" } }),
+      currentNodeSnapshot({ sync: { status: "unavailable", failureCode: "local_loop_failed" } }),
       currentNodeSnapshot({ supervision: { status: "dormant", reasonCode: "wrong_reason" } }),
       currentNodeSnapshot({
         supervision: {
@@ -146,7 +146,7 @@ describe("runtime readiness preflight", () => {
     const path = await ownerSnapshot(
       nodeSnapshot({
         status: "degraded",
-        sync: { status: "unavailable", failureCode: "hub_unavailable" },
+        sync: { status: "unavailable", failureCode: "local_loop_failed" },
       }),
     );
     assert.deepEqual(
@@ -170,28 +170,34 @@ describe("runtime readiness preflight", () => {
     );
   });
 
-  it("verifies the Hub identity and fixed readiness response", async () => {
-    const identity = `sha256:${"7".repeat(64)}`;
-    const args = ["--runtime", "hub", "--url", "https://hub.example/", "--hub-identity", identity];
-    assert.deepEqual(
-      await checkRuntimeReadiness(args, {
-        hubRequest: async () => ({
-          statusCode: 200,
-          identity,
-          body: JSON.stringify({ schemaVersion: 1, status: "ready" }),
-        }),
+  it("accepts a Node without the Hub, whose replication and coordination are disabled", async () => {
+    // ADR-0694: `sync` reports the local loop, and the Hub components stay disabled.
+    const path = await ownerSnapshot(
+      currentNodeSnapshot({
+        workstreamReplication: { status: "disabled" },
+        workspaceCoordination: { status: "disabled" },
       }),
-      { runtime: "hub", status: "ready" },
     );
     assert.deepEqual(
-      await checkRuntimeReadiness(args, {
-        hubRequest: async () => ({
-          statusCode: 200,
-          identity: `sha256:${"6".repeat(64)}`,
-          body: JSON.stringify({ schemaVersion: 1, status: "ready" }),
-        }),
+      await checkRuntimeReadiness(["--runtime", "node", "--snapshot", path], {
+        processProbe: () => undefined,
       }),
-      { runtime: "hub", status: "not_ready", failureCode: "peer_identity_mismatch" },
+      { runtime: "node", status: "ready" },
+    );
+  });
+
+  it("refuses the retired Hub runtime", async () => {
+    const identity = `sha256:${"7".repeat(64)}`;
+    await assert.rejects(
+      checkRuntimeReadiness([
+        "--runtime",
+        "hub",
+        "--url",
+        "https://hub.example/",
+        "--hub-identity",
+        identity,
+      ]),
+      (error) => error instanceof RuntimeReadinessError && error.code === "invalid_arguments",
     );
   });
 });

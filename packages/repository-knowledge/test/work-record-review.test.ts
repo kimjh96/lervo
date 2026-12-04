@@ -263,10 +263,15 @@ describe("the owner is always heard", () => {
     const root = room.owner(yuna);
     const work = room.given(yuna, juno, root);
     room.ask(juno, work, OWNER);
-    expect(room.answeredByOwner(juno, work, work)).toMatchObject({ code: "work_not_yours" });
     const message = room.owner(juno);
     expect(room.answeredByOwner(haru, work, message)).toMatchObject({ code: "work_not_yours" });
     expect(room.answeredByOwner(juno, work, message).ok).toBe(true);
+    // pli_293d7c2c: outside that turn the asker takes its own question back; others still may not.
+    const later = room.given(yuna, juno, root);
+    room.ask(juno, later, OWNER);
+    expect(room.answeredByOwner(haru, later, later)).toMatchObject({ code: "work_not_yours" });
+    expect(room.answeredByOwner(juno, later, later).ok).toBe(true);
+    expect(room.record(later)).toMatchObject({ with: juno, question: false });
   });
 
   it("never restarts stopped work for a message about something else", () => {

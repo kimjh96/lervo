@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_65fd9969720f0d1dd189f289"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn whose last message names an agent with @ but gave that agent no work on a record is sent back once at Stop, to hand the work over with lervo work assign, ask, or return, or to remove the @."

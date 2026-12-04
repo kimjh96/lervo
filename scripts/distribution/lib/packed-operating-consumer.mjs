@@ -57,7 +57,7 @@ export async function verifyPackedOperatingConsumer(consumerRoot, runCli) {
     objective: "Prove workforce, attention, and handoff commands through the installed CLI only.",
     nextActions: ["Inspect the operating attention report."],
     blockers: [],
-    notes: ["The fixture grants no provider, Hub, or connector authority."],
+    notes: ["The fixture grants no provider or connector authority."],
     references: [],
     pendingDecisions: [],
     pendingApprovals: [],

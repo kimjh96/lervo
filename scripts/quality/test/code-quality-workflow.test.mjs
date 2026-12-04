@@ -11,15 +11,36 @@ const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
 
 describe("code-quality workflow", () => {
-  it("keeps the scheduled run out of the push run's cancellation group", async () => {
-    // A daily run on main once cancelled the push run that release preparation admits.
+  it("never cancels a main push run and keeps the scheduled run in its own group", async () => {
+    // A daily run on main once cancelled the push run that release preparation admits, and each
+    // merge cancelled the check of the commit before it (ADR-0712).
     const workflow = parse(await readFile(workflowPath, "utf8"));
     assert.ok(workflow.on.schedule);
-    assert.equal(workflow.concurrency["cancel-in-progress"], true);
-    assert.match(
+    assert.equal(workflow.concurrency["cancel-in-progress"], "${{ github.event_name != 'push' }}");
+    assert.equal(
       workflow.concurrency.group,
-      /^code-quality-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\$\{\{ github\.event_name == 'schedule' && '-schedule' \|\| '' \}\}$/u,
+      "code-quality-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}${{ github.event_name == 'schedule' && '-schedule' || '' }}",
     );
+  });
+
+  it("groups the other main push checks by commit and never cancels them", async () => {
+    for (const [file, prefix] of [
+      ["commit-convention.yml", "commit-convention-${{ github.workflow }}-"],
+      ["ade.yml", "ade-"],
+    ]) {
+      const workflow = parse(
+        await readFile(resolve(repositoryRoot, ".github/workflows", file), "utf8"),
+      );
+      assert.equal(
+        workflow.concurrency.group,
+        `${prefix}\${{ github.event_name == 'push' && github.sha || github.ref }}`,
+        file,
+      );
+      assert.equal(
+        workflow.concurrency["cancel-in-progress"],
+        "${{ github.event_name != 'push' }}",
+      );
+    }
   });
 
   it("checks pull requests and direct main pushes against their exact base", async () => {
@@ -177,9 +198,10 @@ it("verifies a pull request again when its base changes, and only then", async (
     caller.concurrency.group,
     "${{ github.event.changes.base != null && format('code-quality-Code quality-{0}', github.ref) || format('code-quality-edit-{0}', github.run_id) }}",
   );
+  // A pull request run, called or not, takes the group of its ref.
   assert.match(
     workflow.concurrency.group,
-    /^code-quality-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}/u,
+    /^code-quality-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event_name == 'push' && github\.sha \|\| github\.ref \}\}/u,
   );
   assert.equal(workflow.name, "Code quality");
   assert.equal(caller.concurrency["cancel-in-progress"], true);

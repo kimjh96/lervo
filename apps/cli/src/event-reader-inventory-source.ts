@@ -75,8 +75,8 @@ export interface AbsentRepositoryNodeObservation {
 }
 
 /**
- * Proves that no Node on this host is registered for the repository, by project or by root. Only
- * a Node synchronizes repository events to the Hub, so the local runtime is then the only reader.
+ * Proves that no Node on this host is registered for the repository, by project or by root, so
+ * the local runtime is the only reader (ADR-0694: no Hub reads it).
  * Null means a registration exists and the fleet authority must be used instead.
  */
 export async function observeAbsentRepositoryNode(input: {
@@ -127,12 +127,6 @@ export async function resolveDistributedReaderInventorySource(input: {
 }): Promise<DistributedReaderInventorySource> {
   const repositoryRoot = await realpath(resolve(input.repositoryRoot));
   const manifest = await loadProjectManifest(repositoryRoot);
-  if (!manifest.dataPolicy.hubSyncEnabled) {
-    fail(
-      "reader_inventory_fleet_unavailable",
-      "Distributed reader inventory is available only when Hub synchronization is enabled.",
-    );
-  }
   const repositoryIdentityHash = calculateProjectIdentityHash(manifest);
   const registryPath = input.registryPath ?? defaultNodeFleetRegistryPath();
   let registration: NodeFleetInstanceRegistration;
@@ -197,13 +191,10 @@ export async function resolveDistributedReaderInventorySource(input: {
       error,
     );
   }
-  if (
-    configuredRepositoryRoot !== repositoryRoot ||
-    nodeConfig.hub.destinationId !== registration.destinationId
-  ) {
+  if (configuredRepositoryRoot !== repositoryRoot) {
     fail(
       "reader_inventory_config_invalid",
-      "The registered Node, repository, and Hub destination coordinates do not match.",
+      "The registered Node and repository coordinates do not match.",
     );
   }
   const inventoryHash = sha256(
@@ -221,11 +212,6 @@ export async function resolveDistributedReaderInventorySource(input: {
       },
       serviceDefinitionHash,
       nodeConfigHash: nodeConfigObservation.hash,
-      hub: {
-        baseUrl: nodeConfig.hub.baseUrl,
-        destinationId: nodeConfig.hub.destinationId,
-        identityHash: nodeConfig.hub.hubIdentityHash,
-      },
     }),
   );
   return {

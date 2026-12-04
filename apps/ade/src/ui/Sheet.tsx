@@ -87,6 +87,8 @@ export function Sheet(props: {
   return createPortal(
     <div
       className={styles.backdrop}
+      // A menu opened inside stacks over this layer (ADE design system, "Layers").
+      data-dialog-layer=""
       data-closing={leaving ? "" : undefined}
       onPointerDown={(event) => {
         if (!(event.target instanceof Node) || !window_.current?.contains(event.target)) close();
