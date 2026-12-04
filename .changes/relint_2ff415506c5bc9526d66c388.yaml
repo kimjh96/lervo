@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2ff415506c5bc9526d66c388"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn end the work room could not save no longer keeps the agent's room session from new work, and a reviewer can give its verdict on its own review from any of its sessions."
