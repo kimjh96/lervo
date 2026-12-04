@@ -26,10 +26,6 @@ apps/ade/src/i18n/generated/
 /AGENTS.md
 # sha256:734caedbc45974ccc3dd027b13e5977d73c95905466292919c705c9cf1426622
 /CLAUDE.md
-# sha256:1729326a9f59d3b7d52c98874eaf890fff349e7c4e542576e8f5512f9d3aa706
-/README.md
-# sha256:83937ae705e94ef14f624da3f70da715fad32ef3e453ff9e06f74129ced45642
-/apps/cli/README.md
 # sha256:8a8c89e751c9fb5735a6fa98dd655d6e472911cb7e6131a2e873c2ba76364668
 /apps/cli/README/first-use.md
 # sha256:77df5de0d84e83ea7bcc1750f12abbb62e4b97bd5e48ebf2c1ce938d6d8d5b62
@@ -1590,8 +1586,6 @@ apps/ade/src/i18n/generated/
 /docs/instructions/evidence-bound-improvement-observations.md
 # sha256:9d6fc5aeda6c700ec20729b84c67b5a478b90e29cddad41d5c56d33c3445e3cd
 /docs/instructions/evidence-bound-repository-changes.md
-# sha256:ba9d3e61e2bb7c7ab239c4217995fd5ff195f021b30c7ca422f4f990e04e04dc
-/docs/product/vision.md
 # sha256:76c7764bf7f623e96ade66cdcc78c9f873e861053c15ec640b52c1b85721c924
 /docs/product/vision/coordination.md
 # sha256:4d5ef938c0a8700edd838f9a907b5faba7f626b778046f9b30009cce8fd104b8
