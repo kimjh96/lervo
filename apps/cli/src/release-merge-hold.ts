@@ -37,8 +37,11 @@ export interface ReleaseHoldTarget {
 }
 
 class ReleaseHoldGitError extends Error {
-  constructor(readonly exitCode: number | null) {
-    super("Release hold Git read failed.");
+  constructor(
+    readonly exitCode: number | null,
+    options?: ErrorOptions,
+  ) {
+    super("Release hold Git read failed.", options);
   }
 }
 
@@ -52,7 +55,7 @@ async function git(root: string, args: string[]): Promise<string> {
     return stdout;
   } catch (error) {
     const code = (error as { code?: unknown }).code;
-    throw new ReleaseHoldGitError(typeof code === "number" ? code : null);
+    throw new ReleaseHoldGitError(typeof code === "number" ? code : null, { cause: error });
   }
 }
 
