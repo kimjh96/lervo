@@ -50,4 +50,24 @@ export interface KnowledgeDeliveryReading {
   contextAnswer(context: string): string;
   /** The hook output that refuses the call with `reason`, which the model reads. */
   denyAnswer(reason: string): string;
+  /**
+   * How the pre-tool hook replaces a shell command before it runs (ADR-0717). Absent for a
+   * provider that cannot replace one without skipping its own approval.
+   */
+  readonly shellRewrite?: ShellCommandRewrite;
+}
+
+/** A provider's way to run another shell command in place of the one a call asked for. */
+export interface ShellCommandRewrite {
+  /**
+   * The shell command a call runs and how long the provider lets it run, or null for a call that
+   * runs no shell command. `timeoutMs` is null for a call with no timeout, such as one in the
+   * background.
+   */
+  shellCall(toolName: string, input: unknown): { command: string; timeoutMs: number | null } | null;
+  /**
+   * The hook output that runs `command` in place of the call's own, adding `context` to the
+   * model's context when it is not null, and leaving the permission decision to the provider.
+   */
+  rewriteAnswer(input: unknown, command: string, context: string | null): string;
 }

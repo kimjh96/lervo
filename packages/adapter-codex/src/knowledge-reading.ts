@@ -77,7 +77,11 @@ export function codexKnowledgeToolCalls(
 const answer = (hookSpecificOutput: Record<string, string>) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", ...hookSpecificOutput } })}\n`;
 
-/** Codex's knowledge reading, for the terminal hook runtime. */
+/**
+ * Codex's knowledge reading, for the terminal hook runtime. It has no `shellRewrite`: Codex takes
+ * a replaced command only with `permissionDecision: "allow"`, which would skip its own approval
+ * policy (ADR-0717).
+ */
 export const codexKnowledge: KnowledgeDeliveryReading = {
   contextCharacterLimit: CODEX_CONTEXT_CHARACTER_LIMIT,
   knowledgeTools: CODEX_KNOWLEDGE_TOOLS,

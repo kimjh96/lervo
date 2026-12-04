@@ -1,0 +1,87 @@
+# ADR-0717: Cap concurrent heavy checks on one host
+
+Status: `accepted`
+Decision date: 2026-12-04
+Related: [ADR-0675](../../knowledge/maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md)
+
+## Context
+
+On 2026-12-04 about 37 agent sessions ran builds, type checks, lint, and tests at once on the owner's 10-core Mac. The load average reached 35, and was about 21 at 17:26 local time. At that load the core's decode deadlines and the hooks' deadlines time out, so the checks also slow down the coordination that should keep sessions apart. Nothing limited how many heavy checks ran across sessions.
+
+Three facts set where a limit can sit:
+
+- **The pre-tool hook returns before the command runs.** It cannot hold anything for the command's duration.
+- **Claude Code lets the hook replace the command.** A `PreToolUse` answer may carry `hookSpecificOutput.updatedInput`, and Claude Code then runs and permission-checks the replaced input. On 2026-12-04 a hook that answered `updatedInput` with no `permissionDecision` had its replaced `Bash` command run, both under `--permission-mode bypassPermissions` and in the default mode with `--allowedTools "Bash(echo:*)"`. Inside the replaced command, `$$` was the shell's own process.
+- **Codex takes `updatedInput` only with `permissionDecision: "allow"`.** That would skip Codex's own approval policy. Codex also runs a repository's hooks only in a path its owner trusted, and Lervo never asks for that trust.
+
+## Decision
+
+### Where the gate sits
+
+- **The knowledge pre-tool hook rewrites a heavy shell command.** This is the `PreToolUse` handler Lervo installs for every integrated repository, in terminal and hosted sessions. It prefixes the command with `lervo host check-slots acquire --shell-pid $$ --max-wait-seconds <n>` and groups the original after `&&`. The acquire step takes a host slot, hands it to a detached holder that watches the shell, and exits. The shell then runs the original command unchanged, with its working directory, functions, and exit status. When the shell exits, for any reason, the holder releases the slot within about a second.
+- **The hook decides the rewrite before any deadline.** Classifying the command is a pure parse. Every answer the hook gives for the call carries the rewrite, including an answer whose knowledge work ran out of time. A deny answer needs no rewrite.
+- **The answer carries no permission decision.** Claude Code checks the replaced command against the owner's permission rules. In a mode that asks, the owner is asked about the replaced command.
+- **The answer tells the agent why the command changed.** It adds one line of context naming the host slot.
+- **Repository scripts do not take a slot themselves.** The hook already covers every repository with Lervo integration. The acquire command is public, so a repository or a person can opt in by prefixing a command the same way.
+
+### What counts as heavy
+
+The hook judges each statement of the command by its words. It never guesses from timing or names it does not list. A statement is heavy when it is one of these:
+
+- **A package manager's script:** `pnpm`, `npm`, `yarn`, or `bun` running a script whose name, before its first `:` or after its last, is `build`, `check`, `lint`, `test`, or `typecheck`. This covers `pnpm test`, `pnpm run build`, `pnpm -r --filter <x> typecheck`, `npm test`, `npm run lint:fix`, `pnpm quality:check`, `yarn test`, and `bun run check`.
+- **A heavy tool, run directly or through a package manager:** `tsc`, `vitest`, `jest`, or `eslint`, run by name or path, or through `pnpm exec`, `pnpm dlx`, `pnpm <tool>`, `npx`, `yarn <tool>`, `bunx`, or `bun test`.
+- **A compiler's build or test:** `cargo build`, `cargo test`, `cargo check`, `cargo clippy`, `go build`, or `go test`.
+
+These stay unwrapped:
+
+- A watch run: a `--watch` or `-w` option, `vitest watch` or `vitest dev`, or a script whose name contains `watch`. It never ends, so it would pin a slot.
+- A version or help request: `--version`, `-v`, `--help`, or `-h`.
+- A command that already contains `check-slots acquire`.
+
+The whole command holds the slot while it runs, because the shell runs it as one unit.
+
+### The slot
+
+- **One SQLite database per host:** `~/.lervo/state/check-slots/slots.sqlite`. The directory is `0700` and the file `0600`. Every decision runs in one `BEGIN IMMEDIATE` transaction, as the knowledge provider admission does (ADR-0675), so two processes never decide on the same snapshot.
+- **Tickets.** A waiting or holding process has one row: a random ticket, its owner's process ID, when it asked, when it was last seen, and when it was admitted. A row stores no command, path, repository, or session.
+- **Admission.** Each transaction first removes rows whose owner is dead or has not been seen for two minutes. A ticket is admitted when fewer than the cap hold and it is among the first waiting tickets that fill the free slots, oldest first.
+- **A dead holder never pins a slot.** A waiting process refreshes its row on each poll, about once a second. A holder refreshes its row every 20 seconds and checks the shell every second. A holder killed without a chance to clean up leaves a row whose owner is dead, and the next transaction removes it. A reused process ID cannot keep a row alive, because the reused process does not refresh it.
+- **The cap.** By default it is a third of the host's available parallelism, rounded down, and at least one: 3 on a 10-core Mac. `lervo host check-slots cap <n>` sets it for the host, and `lervo host check-slots cap auto` returns to the default.
+
+### Waiting, giving up, and visibility
+
+- **A waiting session sees why.** When a ticket is not admitted at once, the acquire step prints to standard error, so the agent reads it in the tool output: how many hold of the cap, its place in line, how the cap was set, and how long it will wait. It prints again every 15 seconds. When it is admitted after a wait, it prints how long it waited. An immediate admission prints nothing.
+- **A wait that gives up says so and runs nothing.** The longest wait is half the tool call's timeout (Claude Code's default is two minutes), and 30 minutes for a call that runs in the background. Past it, the acquire step removes its ticket, prints that the command did not run and why, and exits with status 75. The shell's `&&` then skips the original command. It never runs the command as if it were gated. Interrupted or timed out while waiting, it removes its ticket and records the wait as abandoned.
+- **Slots that cannot be used say so.** When the database cannot be opened or stays locked past its five-second wait, or the holder does not start, the acquire step prints that the command runs without a slot, and the command runs. The cap is a throttle, not a safety check, so a broken slot store must not stop every heavy check on the host; the line keeps the miss visible.
+- **Each wait is recorded by its numbers.** A wait's end, its length, and its outcome (`admitted`, `gave_up`, or `abandoned`) are kept for 24 hours, at most 2,000 rows. No command text, path, or session is recorded.
+- **Status.** `lervo host check-slots status [--json]` shows the cap and its source, how many hold and wait now, the longest current wait, and over the last hour the waits, the longest one, and the waits that gave up.
+- **Attention.** `lervo application attention` adds one informational, non-blocking `heavy_check_queue` item while a ticket waits now or a wait in the last hour lasted at least 5 seconds or gave up. It carries the same counts and durations.
+
+### Where it does not reach
+
+- **Codex sessions.** Codex replaces a command only with `allow`, which would skip its approval policy, and runs Lervo's hook only in a trusted path. Codex's heavy checks run without a slot.
+- **A hook that never answered.** If Claude Code's own hook timeout passes, or the session has no Lervo hooks, the command runs without a slot. Nothing claims that it was gated.
+- **A session without the `lervo` CLI.** The hook finds `lervo` on its `PATH`, then in `~/.local/bin`, where the host upgrade links it. A served hook runs in the context server, whose `PATH` may differ from the session's. When neither has it, the command runs without a slot, and the hook's context says so.
+- **Heavy work a command starts indirectly.** A `git push` whose pre-push hook runs checks, a script whose name is not listed, `bash -c "…"`, and a job the command sends to the background with `&` are not seen or outlive the slot.
+- **Processes outside agent sessions.** CI runners and a person's own terminal take no slot unless they prefix the command.
+
+## Rejected alternatives
+
+- **Repository scripts take the slot.** It reaches only repositories that adopt it, and nesting the script under a rewritten command would need a re-entry rule.
+- **A wrapper that runs the command in a new shell.** It loses the session shell's working directory and functions. The acquire step plus a holder keeps the original shell.
+- **Running the command unslotted after a long wait.** The cap would stop holding exactly when the host is loaded.
+- **A file per slot with rename-based recovery.** Recovering a dead holder's file races with a new holder. SQLite transactions already give the exact count.
+
+## Consequences
+
+- At most the cap of rewritten heavy commands run at once on the host. A session waits in line and sees why, or gives up with a visible reason.
+- A heavy command costs one more short process and, while it holds the slot, one idle holder process.
+- An agent sees a longer command in its tool output, with a context line that explains it.
+
+## Verification
+
+- `apps/cli/test/check-slot-admission.test.ts`: the cap, the oldest-first order, and removal of dead and silent holders, with fake holders.
+- `apps/cli/test/check-slot-store.test.ts`: two stores on one database never admit past the cap, a waiting ticket learns its place, a gave-up wait leaves no row, and wait records keep only counts and durations.
+- `apps/cli/test/heavy-check-shape.test.ts`: every listed shape is heavy, and the exclusions are not.
+- `apps/cli/test/heavy-check-rewrite.test.ts` and `packages/adapter-claude/test/knowledge-reading.test.ts`: the replaced command, the wait budget from the tool's timeout, and Claude Code's answer shape.
+- No load test runs. The owner's Mac runs every session, so the cap is shown with fake holders, not by starting heavy processes.
