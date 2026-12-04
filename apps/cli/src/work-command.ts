@@ -143,9 +143,18 @@ async function resultCommit(context: Context): Promise<string | null> {
       "work_commit_unknown",
       `${commit} is not a commit of this repository.`,
     );
-  if (branch !== undefined && !(await context.caller.branchHolds(branch, found)))
-    throw new CommandFailure("work_branch_without_commit", `${branch} does not hold ${found}.`);
-  return found;
+  if (branch === undefined) return found;
+  const holding = await context.caller.branchHolds(branch, found);
+  if (holding.held) return found;
+  // The remote copy is as old as the last fetch; a merge made since is missing until fetched.
+  const fetch =
+    holding.remoteCopy === null
+      ? ""
+      : ` ${holding.remoteCopy.remote}/${holding.remoteCopy.branch} is read as of the last fetch; if it was merged since, run \`git fetch ${holding.remoteCopy.remote} ${holding.remoteCopy.branch}\` and try again.`;
+  throw new CommandFailure(
+    "work_branch_without_commit",
+    `${branch} does not hold ${found}.${fetch}`,
+  );
 }
 
 const done: Action = async (context, ledger) => {

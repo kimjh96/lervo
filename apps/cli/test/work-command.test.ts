@@ -397,6 +397,28 @@ describe("lervo work (ADR-0700)", () => {
     expect(branchRefs("origin/main")).toContain("refs/remotes/origin/main");
   });
 
+  it("says to fetch when the remote's copy is older than the merge it is asked about", async () => {
+    const at = await setup();
+    await given(at);
+    const base = await at.committed("base");
+    const merged = await at.committed("merged with gh, not fetched yet");
+    // The remote's copy was fetched before the merge; local main has moved off it too.
+    await at.git("update-ref", "refs/remotes/origin/main", base);
+    await at.git("reset", "-q", "--hard", "HEAD~1");
+    const stale = await at.run(at.orin, "done", "--commit", merged, "--branch", "main");
+    expect(stale).toMatchObject({
+      code: 1,
+      error: {
+        code: "work_branch_without_commit",
+        message: expect.stringContaining("run `git fetch origin main` and try again"),
+      },
+    });
+    // A branch without a remote copy has nothing to fetch, so nothing is suggested.
+    const elsewhere = await at.run(at.orin, "done", "--commit", merged, "--branch", "elsewhere");
+    expect(elsewhere).toMatchObject({ code: 1, error: { code: "work_branch_without_commit" } });
+    expect(JSON.stringify(elsewhere)).not.toContain("git fetch");
+  });
+
   it("ties an approval to the commit the reviewer names", async () => {
     const at = await setup();
     await at.owner(at.juno);
