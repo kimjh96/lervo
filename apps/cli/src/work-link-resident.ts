@@ -15,6 +15,7 @@ import { moveOldRecordsAtStart } from "./work-move-resident.js";
 import { raiseRepositoriesAtStart, type RepositoryNotRaised } from "./work-raise.js";
 import { WorkRoom } from "./work-room.js";
 import { messageInTranscript, newWorkItemId, workRoomPorts } from "./work-room-ports.js";
+import type { RoomJoinFailures } from "./room-join-failures.js";
 
 /** The longest delay a timer takes; a later reset is armed again when this one fires. */
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
@@ -67,6 +68,7 @@ async function watchRecords(
 export function residentWorkLink(
   report: (message: string) => void,
   notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
+  joinFailures?: RoomJoinFailures,
 ): WorkLink {
   let link: WorkLink | undefined;
   let notRaised: readonly RepositoryNotRaised[] = [];
@@ -76,6 +78,7 @@ export function residentWorkLink(
       runs,
       () => report("work_records_unreadable"),
       (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
+      (workspaceId, agentId) => joinFailures?.take(workspaceId, agentId) ?? null,
     ),
   );
   // Before anything is recorded or given out, every repository gets records, and the old ones become

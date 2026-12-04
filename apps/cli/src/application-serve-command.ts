@@ -35,6 +35,7 @@ import { roomAnswers } from "./room-answers.js";
 import { readWork } from "./work-read.js";
 import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
 import { residentWorkLink } from "./work-link-resident.js";
+import { RoomJoinFailures } from "./room-join-failures.js";
 
 const transcripts = new WorkspaceTranscripts();
 
@@ -115,16 +116,29 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
   const commands = new Set(
     cliCommandCatalog(cliUsage).map((command) => command.slice("lervo ".length)),
   );
+  // A refused join keeps its stage and cause for the call's delivery report (pli_4754061d).
+  const joinFailures = new RoomJoinFailures();
   const handlers: CoreLinkHandlers = {
     ...coreLinkHandlers,
+    joinRoom: (arguments_, room) =>
+      joinWorkspaceRoom(arguments_, room).catch((error: unknown) => {
+        const { workspaceId, agentId } = arguments_;
+        if (typeof workspaceId === "string" && typeof agentId === "string")
+          joinFailures.note(workspaceId, agentId, error);
+        throw error;
+      }),
     annotate: (content) => withLervoCall(content, commands),
     keepOwnerWords,
     settleOwnerWords,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
     workLink: (notice) =>
-      residentWorkLink((message) => {
-        process.stderr.write(`${message}\n`);
-      }, notice),
+      residentWorkLink(
+        (message) => {
+          process.stderr.write(`${message}\n`);
+        },
+        notice,
+        joinFailures,
+      ),
     // Only the resident process watches: it lives as long as its session host listens.
     watchListChanges: (report) => watchListChanges(report),
   };

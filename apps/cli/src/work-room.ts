@@ -337,12 +337,8 @@ export class WorkRoom {
         await this.record(root, call, await this.ports.sessionDigest(report.sessionId!));
         return true;
       }
-      await callMissed(
-        this.ports,
-        root,
-        call,
-        report.outcome === "unknown" ? "unknown" : report.code!,
-      );
+      const code = report.outcome === "unknown" ? "unknown" : report.code!;
+      await callMissed(this.ports, root, call, code, record.with);
       return true;
     }
     return false;

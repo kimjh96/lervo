@@ -1,6 +1,7 @@
 // The turns the records hold as given out that no session runs any more (ADR-0700).
 import {
   endWorkTurn,
+  type WorkAgent,
   type WorkCall,
   type WorkLedger,
   type WorkRecord,
@@ -11,17 +12,27 @@ import type { WorkRoomPorts } from "./work-room-deliveries.js";
 
 type Ports = Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "move" | "sessionDigest">;
 
-/** A call no session took, for the owner's list. */
+/**
+ * A call no session took, for the owner's list. When the core refused to start the session of the
+ * party it was for, the stage that failed and its cause go with it.
+ */
 export async function callMissed(
-  ports: Pick<WorkRoomPorts, "move">,
+  ports: Pick<WorkRoomPorts, "move"> & Partial<Pick<WorkRoomPorts, "joinFailure">>,
   root: string,
   { itemId, revision }: Pick<WorkCall, "itemId" | "revision">,
   code: string,
+  party?: WorkRecord["with"],
 ): Promise<void> {
+  const agent = party?.kind === "agent" ? (party as WorkAgent) : null;
+  const failure = agent === null ? null : ports.joinFailure?.(agent.workspaceId, agent.agentId);
+  const why = {
+    ...(failure?.stage == null ? {} : { stage: failure.stage }),
+    ...(failure?.cause == null ? {} : { cause: failure.cause }),
+  };
   await ports.move(root, () => ({
     ok: true,
     itemId,
-    events: [{ type: "plan.work.undelivered", payload: { itemId, revision, code } }],
+    events: [{ type: "plan.work.undelivered", payload: { itemId, revision, code, ...why } }],
   }));
 }
 

@@ -180,6 +180,10 @@ export const planWorkUndeliveredEventPayloadSchema = {
     itemId,
     revision,
     code: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
+    /** pli_4754061d: the stage of the agent's start that failed, when the core refused it. */
+    stage: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
+    /** The code of that stage's cause. */
+    cause: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
     occurredAt: timestampSchema,
   },
   required: ["itemId", "revision", "code", "occurredAt"],

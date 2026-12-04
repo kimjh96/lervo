@@ -187,6 +187,9 @@ export type WorkLedgerEvent =
         readonly itemId: string;
         readonly revision: number;
         readonly code: string;
+        /** The stage of the agent's start that failed, and its cause, when the core refused it. */
+        readonly stage?: string;
+        readonly cause?: string;
       };
     }
   | {
