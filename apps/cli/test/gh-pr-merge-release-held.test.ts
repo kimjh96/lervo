@@ -167,6 +167,20 @@ describe("a merge while a CLI release is in flight (ADR-0712)", () => {
     expect(await readGhPrMergeReleaseHeld(root, now)).toEqual([]);
   });
 
+  it("fetches the release tags first, so a release tagged after the last fetch is seen", async () => {
+    const { root, remote } = await releaseInFlight();
+    // The release is tagged from another clone after this checkout's last fetch.
+    const other = resolve(await mkdtemp(resolve(tmpdir(), "lervo-merge-held-")), "clone");
+    await execute("git", ["clone", "-q", remote, other]);
+    await execute("git", ["-C", other, "tag", "-a", "v0.2.0", "-m", "Release", "HEAD"], {
+      env: { ...process.env, ...bot },
+    });
+    await execute("git", ["-C", other, "push", "-q", "origin", "v0.2.0"]);
+    const allowed = await answer(root, "claude", "gh pr merge 1098 --merge");
+    expect(allowed.hookSpecificOutput?.permissionDecisionReason ?? "").not.toContain("CLI release");
+    expect(await readGhPrMergeReleaseHeld(root, now)).toEqual([]);
+  });
+
   it("refuses even when the record cannot be written, and says so", async () => {
     const { root } = await releaseInFlight();
     // A directory where the record goes: the atomic rename onto it fails.

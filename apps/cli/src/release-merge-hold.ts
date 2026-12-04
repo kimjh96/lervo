@@ -1,5 +1,5 @@
 // ADR-0712, decision 5: whether a merged CLI release still lacks its tag, read from local Git alone
-// so it costs no GitHub request. This is ADR-0686's first signal, the markers the release tooling
+// so it costs no GitHub request and asks no forge (ADR-0700). This is ADR-0686's first signal, the markers the release tooling
 // writes (ADR-0221): the release bot's newest `chore(cli): prepare release` commit on the fetched
 // base that no `v*` release tag contains. A test pins the markers to scripts/release.
 import { execFile } from "node:child_process";
@@ -15,8 +15,8 @@ export const RELEASE_WORKFLOWS = [
   ".github/workflows/release-preparation.yml",
   ".github/workflows/release-pull-request.yml",
 ] as const;
-/** The CLI release tags. */
-const RELEASE_TAGS = "refs/tags/v*";
+/** The CLI release tags; the caller's fetch brings them in with the base, so they are read locally. */
+export const RELEASE_TAGS = "refs/tags/v*";
 /** Preparation commits read from the base, newest first, to find one whose subject is exact. */
 const PREPARATION_LOOKBACK = 8;
 /** Release tags compared, newest version first. */
@@ -102,26 +102,22 @@ async function newestPreparation(root: string, target: ReleaseHoldTarget): Promi
   return null;
 }
 
-/** The commits of the remote's newest release tags; an annotated tag counts by its commit. */
-async function releaseTagCommits(root: string, target: ReleaseHoldTarget): Promise<string[]> {
+/** The commits of the newest fetched release tags; an annotated tag counts by its commit. */
+async function releaseTagCommits(root: string): Promise<string[]> {
   const output = await git(root, [
-    "ls-remote",
-    "--tags",
+    "for-each-ref",
     "--sort=-v:refname",
-    target.remote,
+    `--count=${COMPARED_TAGS}`,
+    "--format=%(objectname)%00%(*objectname)",
     RELEASE_TAGS,
   ]);
-  const order: string[] = [];
-  const commits = new Map<string, string>();
+  const commits: string[] = [];
   for (const line of output.split("\n")) {
-    const [sha, ref] = line.split("\t");
-    if (sha === undefined || ref === undefined || !COMMIT.test(sha)) continue;
-    const peeled = ref.endsWith("^{}");
-    const name = peeled ? ref.slice(0, -3) : ref;
-    if (!commits.has(name)) order.push(name);
-    if (peeled || !commits.has(name)) commits.set(name, sha);
+    const [object, peeled] = line.split("\0");
+    const commit = peeled === undefined || peeled === "" ? object : peeled;
+    if (commit !== undefined && COMMIT.test(commit)) commits.push(commit);
   }
-  return order.slice(0, COMPARED_TAGS).map((name) => commits.get(name)!);
+  return commits;
 }
 
 /** Git exits 1 when `ancestor` is not one; a tag commit missing locally is not on the base. */
@@ -149,7 +145,7 @@ export async function readReleaseMergeHold(input: {
     if (!(await releaseTooling(input.root, input.target))) return "clear";
     const preparation = await newestPreparation(input.root, input.target);
     if (preparation === null) return "clear";
-    for (const tagged of await releaseTagCommits(input.root, input.target))
+    for (const tagged of await releaseTagCommits(input.root))
       if (await contains(input.root, preparation, tagged)) return "clear";
     return "release_in_flight";
   } catch (error) {

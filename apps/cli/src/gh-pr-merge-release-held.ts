@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
-import { readReleaseMergeHold, type ReleaseMergeHold } from "./release-merge-hold.js";
+import { readReleaseMergeHold, RELEASE_TAGS, type ReleaseMergeHold } from "./release-merge-hold.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
@@ -113,7 +113,8 @@ async function remoteBase(directory: string): Promise<string> {
 
 /**
  * ADR-0686's first signal for the checkout at `directory`, after fetching the base into its
- * remote-tracking ref, so a release merged since the last fetch is seen. The fetch and the read
+ * remote-tracking ref and the release tags, so a release merged or tagged since the last fetch is
+ * seen. The fetch and the read
  * share the budget; a fetch that fails or a timeout reads as unreadable. A checkout without an
  * `origin` reads clear.
  */
@@ -138,6 +139,8 @@ export async function readCheckoutReleaseHold(directory: string): Promise<Releas
         "--no-tags",
         REMOTE,
         `+refs/heads/${baseBranch}:refs/remotes/${REMOTE}/${baseBranch}`,
+        // The release tags too, so a release tagged since the last fetch reads as tagged.
+        `${RELEASE_TAGS}:${RELEASE_TAGS}`,
       ],
       { cwd: directory, timeout: Math.max(1, Math.floor(deadline - performance.now())) },
     ).then(

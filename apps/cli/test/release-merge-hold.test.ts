@@ -12,6 +12,7 @@ import {
   readReleaseMergeHold,
   RELEASE_PREPARATION_AUTHOR,
   RELEASE_PREPARATION_SUBJECT,
+  RELEASE_TAGS,
   RELEASE_WORKFLOWS,
 } from "../src/release-merge-hold.js";
 
@@ -84,6 +85,9 @@ describe("release merge hold (ADR-0712)", () => {
     await expect(readReleaseMergeHold({ root, target })).resolves.toBe("release_in_flight");
     await git(other, ["tag", "-a", "v9.9.9", "-m", "Release", "HEAD"]);
     await git(other, ["push", "-q", "origin", "v9.9.9"]);
+    // The tag is read locally (ADR-0700), so it counts once a fetch brings it in.
+    await expect(readReleaseMergeHold({ root, target })).resolves.toBe("release_in_flight");
+    await git(root, ["fetch", "-q", "origin", `${RELEASE_TAGS}:${RELEASE_TAGS}`]);
     await expect(readReleaseMergeHold({ root, target })).resolves.toBe("clear");
   });
 
@@ -105,8 +109,9 @@ describe("release merge hold (ADR-0712)", () => {
   it("reads a Git failure as unreadable", async () => {
     const { root, remote } = await setup(true);
     await landPreparation(root, remote);
-    // The tags cannot be listed, so whether the preparation is tagged is unknown.
-    await git(root, ["remote", "set-url", "origin", resolve(root, "gone.git")]);
+    // A release tag names an object Git does not have, so whether the preparation is tagged is
+    // unknown.
+    await writeFile(resolve(root, ".git/refs/tags/v1.0.0"), `${"1".repeat(40)}\n`);
     await expect(readReleaseMergeHold({ root, target })).resolves.toBe("release_unreadable");
   });
 
