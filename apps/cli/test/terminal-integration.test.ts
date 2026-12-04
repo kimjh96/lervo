@@ -45,6 +45,7 @@ import { agreeingCrossCheck } from "./plan-cross-check-fixture.js";
 import { holdEffect } from "../src/held-effect-debt.js";
 import {
   inspectTerminalIntegration,
+  NEEDS_FOREGROUND_UPGRADE,
   terminalIntegrationHoldSubject,
 } from "../src/upgrade-terminal-inspection.js";
 import { terminalTurnDeclarationRequired } from "../src/terminal-lifecycle-inspection.js";
@@ -832,17 +833,40 @@ describe("terminal integration CLI", () => {
       reason: "owner_restored",
     });
     expect(await runCli(["repository", "release", "--root", root], io), errors.join("")).toBe(0);
-    // ADR-0610: the merge landed as a commit, so the restored file is the owner's uncommitted
-    // change; Lervo waits over it and applies again once the owner commits it.
-    expect((await inspectTerminalIntegration(root)).stage).toMatchObject({
-      disposition: "lervo_debt",
-      reason: "paths_uncommitted",
-    });
-    commitRepository(root);
+    // ADR-0708: nothing was committed, so the released merge applies again at once.
     expect((await inspectTerminalIntegration(root)).stage).toMatchObject({
       disposition: "safe_apply",
     });
   }, 15_000);
+
+  it("leaves a refresh in the working tree, and the host follower leaves it for a foreground upgrade", async () => {
+    const root = await initializedRepository();
+    await writeFile(resolve(root, ".claude/settings.json"), '{"permissions":{"deny":["Bash"]}}\n');
+    commitRepository(root);
+    const head = async () =>
+      (await execute("git", ["-C", root, "rev-parse", "HEAD"])).stdout.trim();
+    const before = await head();
+    // ADR-0708: the follower writes no repository byte; it reports the stage as pending.
+    expect((await inspectTerminalIntegration(root, "host_follower")).stage).toMatchObject({
+      disposition: "lervo_debt",
+      reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+    const { stage, prepared } = await inspectTerminalIntegration(root);
+    expect(stage.disposition).toBe("safe_apply");
+    const applied = await applyTerminalIntegrationStage({
+      repositoryRoot: root,
+      prepared,
+      now: new Date(),
+    });
+    expect(applied.changedPaths).toContain(".claude/settings.json");
+    // The change stays for whoever ran the command to commit; Lervo made no commit.
+    expect(await head()).toBe(before);
+    const { stdout } = await execute("git", ["-C", root, "status", "--porcelain"]);
+    expect(stdout).toContain(".claude/settings.json");
+    // The settings the owner wrote stay as they were.
+    const settings = JSON.parse(await readFile(resolve(root, ".claude/settings.json"), "utf8"));
+    expect(settings.permissions).toEqual({ deny: ["Bash"] });
+  });
 
   it("restores the provider hook files from the backup when the applied integration does not verify", async () => {
     const root = await initializedRepository();

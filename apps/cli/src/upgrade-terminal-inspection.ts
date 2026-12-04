@@ -1,18 +1,20 @@
 import { createHash } from "node:crypto";
 
-import { gitVisiblePaths, knowledgeEffectPreflight } from "@lervo/repository-knowledge-runtime";
-
 import { heldTerminalIntegrationReason } from "./held-effect-debt.js";
-import {
-  knowledgeEffectHoldBlockers,
-  knowledgeEffectHoldReason,
-} from "./upgrade-knowledge-gate.js";
 import {
   planTerminalIntegrationStage,
   type PreparedTerminalIntegration,
 } from "./terminal-integration-stage.js";
 import type { TerminalIntegrationStage } from "./upgrade-stage-inspection.js";
 import type { StageDisposition } from "./upgrade-stage-policy.js";
+import type { UpgradeActor } from "./upgrade-actor.js";
+
+/**
+ * ADR-0708: the reason a stage that changes repository bytes waits when the host follower runs the
+ * upgrade. The follower writes no repository byte; a foreground `lervo upgrade --apply` by an
+ * owner or agent writes it into the working tree for them to commit.
+ */
+export const NEEDS_FOREGROUND_UPGRADE = "needs_foreground_upgrade";
 
 /**
  * What a failed verification holds: the exact provider hook bytes the plan writes, or the plan
@@ -34,10 +36,14 @@ export function terminalIntegrationHoldSubject(plan: {
 }
 
 /**
- * The terminal integration stage of `lervo upgrade`: generated runtime updates, and provider hook
- * merges that are backed up, applied, verified, and restored on failure (ADR-0561).
+ * The terminal integration stage of `lervo upgrade`: tracked launcher updates, and provider hook
+ * merges that are backed up, applied, verified, and restored on failure (ADR-0561). The change
+ * stays in the working tree; the host follower leaves it for a foreground upgrade (ADR-0708).
  */
-export async function inspectTerminalIntegration(root: string): Promise<{
+export async function inspectTerminalIntegration(
+  root: string,
+  actor: UpgradeActor = "foreground",
+): Promise<{
   stage: TerminalIntegrationStage;
   prepared: PreparedTerminalIntegration;
 }> {
@@ -51,20 +57,9 @@ export async function inspectTerminalIntegration(root: string): Promise<{
           (reason) => (reason === "owner_restored" && plan.approvalHash === null ? null : reason),
         )
       : null;
-  // ADR-0610: the launcher and hook files Git would carry land as one commit on the base branch
-  // over clean files; ignored host-local hook files need none. Otherwise the stage is Lervo debt.
-  const committed =
-    plan.status === "ready" && held === null
-      ? await gitVisiblePaths(
-          root,
-          plan.operations.map((operation) => operation.path),
-        )
-      : [];
-  const preflight =
-    committed.length === 0
-      ? null
-      : await knowledgeEffectPreflight(root, committed, { generated: true });
-  const waiting = held ?? (preflight === null ? null : knowledgeEffectHoldReason(preflight));
+  const waiting =
+    held ??
+    (plan.status === "ready" && actor === "host_follower" ? NEEDS_FOREGROUND_UPGRADE : null);
   const disposition: StageDisposition =
     waiting !== null
       ? "lervo_debt"
@@ -94,7 +89,6 @@ export async function inspectTerminalIntegration(root: string): Promise<{
           path: item.path,
           message: `${item.provider} terminal integration is blocked by ${item.code}.`,
         })),
-        ...(held === null && preflight !== null ? knowledgeEffectHoldBlockers(preflight) : []),
       ],
     },
     prepared,
