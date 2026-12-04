@@ -22,7 +22,7 @@ The repository keeps what you review: code, documents, skill definitions, verifi
 2. Hire a Product Owner first, from the Agents section in the sidebar, then the other roles you need.
 3. Start a conversation with the agents you need, and say what you want done.
 
-Projects, agents, conversations, work, and knowledge are also `lervo` commands you can run in a terminal. The [CLI guide](apps/cli/README.md) covers them.
+Projects, agents, conversations, work, and knowledge are also `lervo` commands you can run in a terminal; `lervo --help` lists them. The [CLI guide](apps/cli/README.md) covers the first run.
 
 ## Contributing
 
