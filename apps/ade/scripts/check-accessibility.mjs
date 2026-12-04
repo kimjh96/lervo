@@ -43,32 +43,64 @@ async function axeViolations(page) {
 }
 
 /**
- * Every text of a section and its box: an element with words of its own, shown at full opacity,
- * not disabled, and not under an edge fade, which dims rows on purpose.
+ * Every text of a section and its box, and how many it skips and why: a disabled control, which
+ * WCAG exempts; a text below full opacity, which only a fade or a dimmed control draws; a text in
+ * the fade at a scrolling list's edge (`--scroll-edge-top` and `--scroll-edge-bottom`), which dims
+ * rows on purpose; a text under another mask, such as a folded message's last line; and a hidden
+ * one. A row of a scrolling list outside its fades is measured.
  */
 const textsOf = (section) =>
   section.evaluate((root) => {
     const origin = root.getBoundingClientRect();
     const texts = [];
+    const skipped = { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0 };
+    /** Whether a box crosses the fade a scrolling list draws at an edge that hides rows. */
+    const inFade = (list, box) => {
+      const style = getComputedStyle(list);
+      const edge = list.getBoundingClientRect();
+      const top = Number.parseFloat(style.getPropertyValue("--scroll-edge-top")) || 0;
+      const bottom = Number.parseFloat(style.getPropertyValue("--scroll-edge-bottom")) || 0;
+      return (
+        (list.hasAttribute("data-hidden-above") && box.top < edge.top + top) ||
+        (list.hasAttribute("data-hidden-below") && box.bottom > edge.bottom - bottom)
+      );
+    };
     for (const element of root.querySelectorAll("*")) {
       const own = [...element.childNodes].filter(
         (node) => node.nodeType === 3 && node.textContent.trim() !== "",
       );
-      if (own.length === 0 || element.closest("svg, :disabled, [aria-disabled='true']")) continue;
-      let opacity = 1;
-      let masked = false;
-      for (let box = element; box !== null && box !== root.parentElement; box = box.parentElement) {
-        const style = getComputedStyle(box);
-        opacity *= Number(style.opacity);
-        if (style.maskImage !== "none" || style.webkitMaskImage !== "none") masked = true;
+      if (own.length === 0 || element.closest("svg")) continue;
+      if (element.closest(":disabled, [aria-disabled='true']")) {
+        skipped.disabled += 1;
+        continue;
       }
-      const style = getComputedStyle(element);
-      if (opacity < 0.99 || masked || style.visibility !== "visible") continue;
       const range = document.createRange();
       range.setStartBefore(own[0]);
       range.setEndAfter(own.at(-1));
       const box = range.getBoundingClientRect();
-      if (box.width < 1 || box.height < 1) continue;
+      const style = getComputedStyle(element);
+      if (box.width < 1 || box.height < 1 || style.visibility !== "visible") {
+        skipped.hidden += 1;
+        continue;
+      }
+      let opacity = 1;
+      let reason = null;
+      for (let up = element; up !== null && up !== root.parentElement; up = up.parentElement) {
+        const look = getComputedStyle(up);
+        opacity *= Number(look.opacity);
+        if (look.maskImage === "none" && look.webkitMaskImage === "none") continue;
+        const scrolls =
+          up.hasAttribute("data-hidden-above") || up.hasAttribute("data-hidden-below");
+        const edges = look.getPropertyValue("--scroll-edge-top") !== "";
+        if (scrolls || edges) {
+          if (inFade(up, box)) reason ??= "faded";
+        } else reason ??= "masked";
+      }
+      if (opacity < 0.99) reason ??= "faint";
+      if (reason !== null) {
+        skipped[reason] += 1;
+        continue;
+      }
       const size = Number.parseFloat(style.fontSize);
       texts.push({
         words: own
@@ -82,12 +114,13 @@ const textsOf = (section) =>
         height: Math.ceil(box.height),
       });
     }
-    return texts;
+    return { texts, skipped };
   });
 
 /**
- * The contrast of each text as WebKit drew it: the background is the most common color in its box,
- * and the text the drawn color farthest from it, so anti-aliased edges never lower the ratio.
+ * The contrast of each text as WebKit drew it: the background is the most common color in the
+ * text's own box, and the text the drawn color farthest from it, so anti-aliased edges never lower
+ * the ratio.
  */
 const renderedRatios = (page, png, texts) =>
   page.evaluate(
@@ -107,10 +140,11 @@ const renderedRatios = (page, png, texts) =>
       const luminance = (r, g, b) =>
         0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
       return boxes.map((box) => {
-        const x = Math.max(0, box.x - 2);
-        const y = Math.max(0, box.y - 2);
-        const width = Math.min(canvas.width - x, box.width + 4);
-        const height = Math.min(canvas.height - y, box.height + 4);
+        // The text's own box: a wider one could take in an edge or an icon darker than the words.
+        const x = Math.max(0, box.x);
+        const y = Math.max(0, box.y);
+        const width = Math.min(canvas.width - x, box.width);
+        const height = Math.min(canvas.height - y, box.height);
         if (width < 1 || height < 1) return { ...box, ratio: null };
         const { data } = context.getImageData(x, y, width, height);
         const counts = new Map();
@@ -133,13 +167,16 @@ const renderedRatios = (page, png, texts) =>
 
 /** How much each check covered, so a check that saw nothing never passes in silence. */
 const covered = { texts: 0, stops: 0 };
+/** How many texts the contrast check skipped in both modes, by why. */
+const skippedTexts = { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0 };
 
 /** Every text under 4.5:1, or 3:1 for large text, as rendered in each section. */
 async function contrastFailures(page) {
   const failures = [];
   for (const section of await page.locator("section").all()) {
-    const texts = await textsOf(section);
+    const { texts, skipped } = await textsOf(section);
     covered.texts += texts.length;
+    for (const [reason, count] of Object.entries(skipped)) skippedTexts[reason] += count;
     if (texts.length === 0) continue;
     const name = await section.getAttribute("id");
     const png = await section.screenshot({ animations: "disabled" });
@@ -337,7 +374,11 @@ if (covered.texts === 0) failures.push("contrast: no text was measured");
 if (covered.stops === 0) failures.push("keyboard: Tab reached no control");
 for (const line of failures) process.stdout.write(`FAILED  ${line}\n`);
 process.stdout.write(
-  `measured ${covered.texts} texts in both modes and ${covered.stops} keyboard stops\n`,
+  `measured ${covered.texts} texts in both modes and ${covered.stops} keyboard stops; skipped ${Object.entries(
+    skippedTexts,
+  )
+    .map(([reason, count]) => `${count} ${reason}`)
+    .join(", ")}\n`,
 );
 process.stdout.write(`accessibility pass: ${failures.length} finding(s)\n`);
 process.exitCode = failures.length === 0 ? 0 : 1;
