@@ -122,7 +122,7 @@ On 2026-11-30 the owner said a streaming reply clattered. Text arrived by charac
   - durations and easings that do not come from the motion tokens, in every `transition` and `animation`;
   - an arrival on a shared keyframe (`lervo-*`) that does not take `enter`, or a leaving that does not take `leave`, on the fade easing;
   - transitions of anything but opacity, transform, control colors, and the scroll edges' fade lengths (`--scroll-edge-top`, `--scroll-edge-bottom`);
-  - keyframes that animate anything but opacity and transform, apart from `background-position` for a highlight of work in progress and `backdrop-filter`, which it accepts in any file, though only a dialog's backdrop, the image viewer, and a closing glass surface may animate it;
+  - keyframes that animate anything but opacity and transform, apart from `background-position` for a highlight of work in progress and `backdrop-filter`, which it accepts in any file, though only a dialog's backdrop, the image viewer, a closing glass surface, and glass that opens with an arriving view may animate it;
   - a fading element with a backdrop blur, when the fade and the blur sit in one rule.
   - glass drawn inside a view without `data-glass`: an element of a component that does not portal it out, styled with a class whose rule blurs the backdrop.
 
