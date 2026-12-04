@@ -431,7 +431,8 @@ describe("lervo upgrade", () => {
     expect(receipt.appliedStages).toEqual(
       expect.arrayContaining(["capabilities", "terminal_integration"]),
     );
-    expect(receipt.knowledgeLint).toEqual({ valid: true, issueCount: 0 });
+    // ADR-0716: the migrated skill names no code, so lint reports one document_unconnected warning.
+    expect(receipt.knowledgeLint).toEqual({ valid: true, issueCount: 1 });
     // No provider is admitted here, so the reviewed plan is held rather than asked of the owner;
     // a plan that overwrites a user-owned file is held without a cross-check (invariant 5).
     const held = [

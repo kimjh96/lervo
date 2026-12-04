@@ -175,7 +175,7 @@ describe("never-tracked reference targets (ADR-0558)", () => {
         documentPath: "AGENTS.md",
         documentHash: `sha256:${"a".repeat(64)}`,
         currentRevision: "b".repeat(40),
-        staleness: null,
+        suspicion: null,
         sources: ["entrypoint_reference_missing"],
         connectedPathChanges: [],
         references: documentFreshnessReferences({

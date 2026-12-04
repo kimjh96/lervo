@@ -200,6 +200,10 @@ export async function writeFreshnessHold(root: string, hold: DocumentFreshnessHo
   await writeAtomically(root, holdPath(hold.findingDigest), hold);
 }
 
+export async function removeFreshnessHold(root: string, findingDigest: string): Promise<void> {
+  await rm(resolve(root, holdPath(findingDigest)), { force: true });
+}
+
 export async function listFreshnessHolds(root: string): Promise<DocumentFreshnessHold[]> {
   const base = resolve(root, FRESHNESS_HOLD_ROOT);
   let names: string[];

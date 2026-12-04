@@ -13,6 +13,7 @@ import {
   observeRepositoryDocumentStaleness,
   type DocumentStalenessObservationMode,
 } from "./document-staleness-state.js";
+import { lintUnconnectedDocuments } from "./document-unconnected-lint.js";
 import { scanRetentionDigest } from "./scan-retention.js";
 import type {
   KnowledgeLintIssue,
@@ -65,7 +66,10 @@ export function documentStalenessLintIssues(report: DocumentStalenessReport): Kn
   return issues;
 }
 
-/** Document drift findings for `lervo knowledge lint`: references, role targets, and staleness. */
+/**
+ * Document drift findings for `lervo knowledge lint`: references, role targets, unconnected
+ * living documents, and staleness.
+ */
 export async function lintDocumentDrift(input: {
   root: string;
   scan: RepositoryKnowledgeScan;
@@ -81,6 +85,8 @@ export async function lintDocumentDrift(input: {
 }> {
   const issues = await lintDocumentReferences(input);
   if (input.staleness === "skip") return { issues, documentStaleness: undefined };
+  // ADR-0716: one aggregate finding, skipped with staleness for transaction-bound checks.
+  issues.push(...(await lintUnconnectedDocuments({ root: input.root, policy: input.policy })));
   const oracle = repositoryPathOracle(input.root, input.scan);
   const report = await observeRepositoryDocumentStaleness({
     root: input.root,

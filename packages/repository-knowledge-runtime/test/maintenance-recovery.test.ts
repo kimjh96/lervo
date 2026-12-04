@@ -15,7 +15,10 @@ import {
   readFreshnessCycleState,
   writeFreshnessCycleState,
   writeFreshnessCandidate,
+  listFreshnessHolds,
+  writeFreshnessHold,
 } from "../src/freshness-state-store.js";
+import { nextFreshnessDebt } from "../src/freshness-debt-state.js";
 import { applyVerifiedFreshness } from "../src/freshness-auto-apply.js";
 import { recoverFreshnessCandidates } from "../src/freshness-candidate-recovery.js";
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
@@ -54,6 +57,11 @@ async function history(f: FreshnessFixture, directory = false) {
   await f.commit("document the runtime");
   await f.write("src/runtime.ts", "export const alive = true;\nexport const count = 2;\n");
   await f.commit("add a counter without changing the documented claim");
+  await f.queueSuspicion(
+    "docs/specs/runtime.md",
+    directory ? "src" : "src/runtime.ts",
+    directory ? "src/runtime.ts" : null,
+  );
   const observed = await observeDocumentFreshnessFindings({
     repositoryRoot: f.root,
     now: new Date(),
@@ -148,6 +156,7 @@ it(
       current.status === "observed" &&
         current.findings.some((item) => item.documentPath === "docs/specs/runtime.md"),
     ).toBe(false);
+    // ADR-0716: an uncommitted edit belongs to its turn; only a checked change queues a suspicion.
     await f.write("src/runtime.ts", "export const alive = false;\n");
     const dirty = await observeDocumentFreshnessFindings({
       repositoryRoot: f.root,
@@ -156,8 +165,9 @@ it(
     expect(
       dirty.status === "observed" &&
         dirty.findings.some((item) => item.documentPath === "docs/specs/runtime.md"),
-    ).toBe(true);
+    ).toBe(false);
     await f.commit("change the documented behavior");
+    await f.queueSuspicion("docs/specs/runtime.md", "src/runtime.ts");
     const stale = await observeDocumentFreshnessFindings({
       repositoryRoot: f.root,
       now: new Date(),
@@ -169,34 +179,39 @@ it(
   },
 );
 
-it("keeps the stage closed while today's budget cannot pay for a pending no-change review", async () => {
-  const f = await setup(5);
-  await history(f);
-  await f.plan({ "docs/specs/runtime.md": { operation: "no_change_needed" } });
-  const now = new Date();
-  await f.cycle(now);
-  expect((await listFreshnessCandidates(f.root))[0]!.state).toBe("generated");
-  const spent = await readFreshnessCycleState(f.root);
-  await writeFreshnessCycleState(f.root, {
-    ...spent,
-    budget: { ...spent.budget, day: now.toISOString().slice(0, 10), tokensUsed: 5_000_000 },
-  });
-  const events = f.eventsOf("document.freshness.cycle.completed").length;
-  const calls = (await f.providerCalls()).length;
-  // ADR-0580: no review can run, so the cycle neither observes again nor appends an event.
-  expect(await f.cycle(now)).toEqual({ status: "unchanged" });
-  expect(await f.cycle(now)).toEqual({ status: "unchanged" });
-  expect(f.eventsOf("document.freshness.cycle.completed")).toHaveLength(events);
-  // Once the budget can pay for the review, the stage reopens and the review runs at once.
-  await writeFreshnessCycleState(f.root, {
-    ...(await readFreshnessCycleState(f.root)),
-    budget: { ...spent.budget, day: now.toISOString().slice(0, 10), tokensUsed: 0 },
-  });
-  expect(await f.cycle(now)).toMatchObject({ status: "completed" });
-  expect((await f.providerCalls()).slice(calls).map((call) => call.task)).toEqual([
-    "document_freshness_assessment_review",
-  ]);
-});
+// Three worker runs and a queued suspicion approach the 5-second default under parallel load.
+it(
+  "keeps the stage closed while today's budget cannot pay for a pending no-change review",
+  { timeout: 60_000 },
+  async () => {
+    const f = await setup(5);
+    await history(f);
+    await f.plan({ "docs/specs/runtime.md": { operation: "no_change_needed" } });
+    const now = new Date();
+    await f.cycle(now);
+    expect((await listFreshnessCandidates(f.root))[0]!.state).toBe("generated");
+    const spent = await readFreshnessCycleState(f.root);
+    await writeFreshnessCycleState(f.root, {
+      ...spent,
+      budget: { ...spent.budget, day: now.toISOString().slice(0, 10), tokensUsed: 5_000_000 },
+    });
+    const events = f.eventsOf("document.freshness.cycle.completed").length;
+    const calls = (await f.providerCalls()).length;
+    // ADR-0580: no review can run, so the cycle neither observes again nor appends an event.
+    expect(await f.cycle(now)).toEqual({ status: "unchanged" });
+    expect(await f.cycle(now)).toEqual({ status: "unchanged" });
+    expect(f.eventsOf("document.freshness.cycle.completed")).toHaveLength(events);
+    // Once the budget can pay for the review, the stage reopens and the review runs at once.
+    await writeFreshnessCycleState(f.root, {
+      ...(await readFreshnessCycleState(f.root)),
+      budget: { ...spent.budget, day: now.toISOString().slice(0, 10), tokensUsed: 0 },
+    });
+    expect(await f.cycle(now)).toMatchObject({ status: "completed" });
+    expect((await f.providerCalls()).slice(calls).map((call) => call.task)).toEqual([
+      "document_freshness_assessment_review",
+    ]);
+  },
+);
 
 it("records no cycle event for a review deferred without progress", async () => {
   const f = await setup(5);
@@ -350,4 +365,107 @@ it("refuses Lervo's apply when the exact reviewed source changed without a docum
   ).rejects.toMatchObject({ code: "source_changed" });
   expect(await f.read(candidate!.documentPath)).toBe(before);
   expect(f.eventsOf("document.freshness.candidate.applied")).toHaveLength(0);
+});
+
+it("retires record candidates, debt, and holds when change-time freshness activates (ADR-0716)", async () => {
+  const f = await setup();
+  await history(f);
+  await f.plan({ "docs/specs/runtime.md": { operation: "no_change_needed" } });
+  await f.cycle();
+  const [living] = await listFreshnessCandidates(f.root);
+  expect(living).toBeDefined();
+  const suggested = {
+    ...living!,
+    candidateId: "kfresh_0000000000000000000000aa",
+    findingDigest: `sha256:${"a".repeat(64)}`,
+    documentPath: "docs/decisions/0001-a.md",
+    state: "suggested" as const,
+  };
+  const rejected = {
+    ...suggested,
+    candidateId: "kfresh_0000000000000000000000bb",
+    findingDigest: `sha256:${"b".repeat(64)}`,
+    state: "rejected" as const,
+    rejection: {
+      reasonCode: "freshness_budget_exhausted" as const,
+      rejectorKind: "budget" as const,
+      contestedHunkIds: [],
+    },
+  };
+  await writeFreshnessCandidate(f.root, suggested);
+  await writeFreshnessCandidate(f.root, rejected);
+  await writeFreshnessHold(f.root, {
+    schemaVersion: 1,
+    findingDigest: `sha256:${"e".repeat(64)}`,
+    documentPath: "docs/decisions/0001-a.md",
+    candidateId: suggested.candidateId,
+    reason: "reverted",
+    until: "2099-01-01T00:00:00.000Z",
+  });
+  const context = {
+    storage: f.storage,
+    provider: "claude" as const,
+    signal: new AbortController().signal,
+    liveWorkPending: async () => false,
+    now: () => new Date(),
+  };
+  const recovered = await recoverFreshnessCandidates(
+    context,
+    await listFreshnessCandidates(f.root),
+  );
+  for (const id of [suggested.candidateId, rejected.candidateId])
+    expect(recovered.find((item) => item.candidateId === id)).toMatchObject({
+      state: "superseded",
+      rejection: { reasonCode: "document_kind_record", rejectorKind: "deterministic" },
+    });
+  expect(recovered.find((item) => item.candidateId === living!.candidateId)?.state).toBe(
+    living!.state,
+  );
+  expect(await listFreshnessHolds(f.root)).toEqual([]);
+  const debt = {
+    findingDigest: rejected.findingDigest,
+    documentPath: rejected.documentPath,
+    candidateId: rejected.candidateId,
+    reason: "budget_exceeded" as const,
+    since: "2026-12-01T00:00:00.000Z",
+    attempts: 1,
+    retryAt: "2026-12-02T00:00:00.000Z",
+  };
+  const state = { ...(await readFreshnessCycleState(f.root)), debt: [debt] };
+  expect(nextFreshnessDebt(state, [rejected], new Date())).toEqual([debt]);
+  expect(nextFreshnessDebt(state, recovered, new Date())).toEqual([]);
+});
+
+it("reads findings from the suspicion queue only, and never for a record (ADR-0716)", async () => {
+  const f = await setup();
+  await f.write("src/runtime.ts", "export const alive = true;\n");
+  await f.write(
+    "docs/specs/runtime.md",
+    "# Runtime\n\nThe runtime stays alive. See `src/runtime.ts`.\n",
+  );
+  await f.write(
+    "docs/decisions/0001-a.md",
+    "# ADR-0001: A\n\nStatus: `accepted`\n\nSee `src/runtime.ts`.\n",
+  );
+  await f.commit("document the runtime");
+  await f.write("src/runtime.ts", "export const alive = false;\n");
+  await f.commit("change the runtime");
+  const before = await observeDocumentFreshnessFindings({
+    repositoryRoot: f.root,
+    now: new Date(),
+  });
+  expect(before.findings.map((item) => item.documentPath)).toEqual([]);
+  await f.queueSuspicion("docs/decisions/0001-a.md", "src/runtime.ts");
+  await f.queueSuspicion("docs/specs/runtime.md", "src/runtime.ts");
+  const after = await observeDocumentFreshnessFindings({ repositoryRoot: f.root, now: new Date() });
+  expect(after.queuedSuspicions).toBe(1);
+  expect(after.findings).toMatchObject([
+    {
+      documentPath: "docs/specs/runtime.md",
+      sources: ["document_suspect"],
+      reasons: ["connected_path_changed"],
+      suspicions: [{ reason: "path_changed", target: "path:src/runtime.ts", line: 3, via: null }],
+      connectedPathChanges: [{ path: "src/runtime.ts", disposition: "modified" }],
+    },
+  ]);
 });

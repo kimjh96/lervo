@@ -12,7 +12,11 @@ import {
 } from "@lervo/project";
 
 import { archiveScopes } from "./historical-documents.js";
-import type { RelationLineageRecord, RelationWorkspacePackage } from "./relation-web-model.js";
+import {
+  RELATION_WEB_EXTRACTOR_VERSION,
+  type RelationLineageRecord,
+  type RelationWorkspacePackage,
+} from "./relation-web-model.js";
 import {
   readRelationWebStore,
   RELATION_WEB_STATE_PATH,
@@ -237,6 +241,25 @@ export async function buildRepositoryRelationWeb(
     previous?.documents,
   );
   return { web: build.web, previous, extracted: build.extracted, reused: build.reused };
+}
+
+/**
+ * The relation web that describes HEAD without writing: the stored web when it was built at HEAD
+ * under this extractor version, otherwise one built from the checkout.
+ */
+export async function readCurrentRelationWeb(root: string): Promise<RelationWeb> {
+  const stored = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
+  const head = await headRevision(root);
+  if (
+    stored !== null &&
+    head !== null &&
+    stored.observedRevision === head &&
+    [...stored.documents.values()].every(
+      (document) => document.extractorVersion === RELATION_WEB_EXTRACTOR_VERSION,
+    )
+  )
+    return stored;
+  return (await buildRepositoryRelationWeb(root, { commands: "stored" })).web;
 }
 
 /**

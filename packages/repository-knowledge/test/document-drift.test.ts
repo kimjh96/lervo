@@ -353,15 +353,16 @@ it("keeps complete staleness state across partial observations and restores comp
     current: 0,
   });
   expect(await readFile(statePath, "utf8")).toBe(recorded);
+  // ADR-0716: the staleness projection is no source of freshness findings, partial or complete.
   expect(
     (
       await observeDocumentFreshnessFindings({
         repositoryRoot: root,
         now: new Date(),
-        lint: partial,
+        lint: complete,
       })
-    ).stalenessReportCurrent,
-  ).toBe(false);
+    ).findings.filter((item) => item.sources.includes("document_stale")),
+  ).toEqual([]);
   expect(await lintRepositoryKnowledge(root, options)).toEqual(complete);
   expect((await readRecordedDocumentStalenessReport(root))?.coverage).toBe("complete");
 });
