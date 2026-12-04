@@ -68,6 +68,8 @@ export function ImageViewer(props: {
     <div
       ref={viewer}
       className={styles.viewer}
+      // A menu opened inside stacks over this layer (ADE design system, "Layers").
+      data-dialog-layer=""
       role="dialog"
       aria-modal="true"
       aria-label={props.labels.dialog}

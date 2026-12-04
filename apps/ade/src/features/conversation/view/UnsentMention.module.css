@@ -33,6 +33,7 @@
    draws it over the conversation. */
 .place {
   position: fixed;
+  z-index: var(--stack-overlay);
   /* As wide as its popover wherever it hangs, so the window's edge never wraps its words; the
      placement keeps it inside the window instead. */
   width: max-content;

@@ -5,6 +5,7 @@
    items fade. */
 .menu {
   position: fixed;
+  z-index: var(--stack-overlay);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -19,6 +20,12 @@
   outline: none;
   transform-origin: top center;
   animation: menu-rise var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+/* A menu opened from inside a dialog comes after the dialog's layer in the window's body, and
+   stacks over that dialog (ADE design system, "Layers"). */
+[data-dialog-layer] ~ .menu {
+  z-index: var(--stack-overlay-in-dialog);
 }
 
 /* A list that hangs above the caret, such as mention suggestions, rises from its bottom edge. */
