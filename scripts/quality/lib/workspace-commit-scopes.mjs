@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
 
+import { trackedPackages } from "./tracked-packages.mjs";
+
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 function packageScope(name) {
@@ -19,13 +21,19 @@ function packageDirectories(root) {
   if (!Array.isArray(workspace?.packages) || workspace.packages.length === 0) {
     throw new Error("pnpm-workspace.yaml has no package patterns.");
   }
-  return workspace.packages.flatMap((pattern) => {
+  const parents = workspace.packages.map((pattern) => {
     const match = /^([^/*]+)\/\*$/u.exec(pattern);
     if (match === null)
       throw new Error(`Unsupported workspace package pattern: ${String(pattern)}`);
-    const parent = resolve(root, match[1]);
+    return match[1];
+  });
+  // A folder a removed package left behind is not a package (`tracked-packages.mjs`).
+  const tracked = trackedPackages(root, parents);
+  return parents.flatMap((name) => {
+    const parent = resolve(root, name);
     return readdirSync(parent, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink())
+      .filter((entry) => tracked === null || tracked.has(`${name}/${entry.name}`))
       .map((entry) => resolve(parent, entry.name));
   });
 }
