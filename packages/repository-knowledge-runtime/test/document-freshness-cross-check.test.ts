@@ -18,6 +18,7 @@ import {
   type FreshnessFixture,
   type FreshnessPlanEntry,
 } from "./freshness-fixture.js";
+import { testNow } from "./utc-day-clock.js";
 
 const fixtures: FreshnessFixture[] = [];
 afterEach(async () => {
@@ -87,7 +88,7 @@ function usageRecords(f: FreshnessFixture) {
     .filter((payload) => payload.stage === "document_freshness");
 }
 
-const minutes = (count: number) => new Date(Date.now() + count * 60_000);
+const minutes = (count: number) => new Date(testNow() + count * 60_000);
 
 describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
   it(

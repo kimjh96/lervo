@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4816f0276e2555d437440528"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo agent instructions finds the owner's messages from a linked worktree, and gives every agent the same verdict for an instruction the owner gave to all of them."

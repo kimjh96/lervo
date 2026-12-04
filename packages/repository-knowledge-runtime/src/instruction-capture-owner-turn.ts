@@ -4,6 +4,7 @@
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { listAgents } from "@lervo/agent-workforce";
 import {
   MAXIMUM_CAPTURED_AGENT_TURN_BYTES,
   MAXIMUM_CAPTURED_OWNER_TURN_BYTES,
@@ -91,8 +92,18 @@ function ownerTurn(value: unknown): OwnerTurn | null {
 }
 
 /**
+ * The names of the project's team agents, which a message the owner starts with `@Name` is
+ * addressed to. Lervo's own agents are not the owner's addressees; an unreadable registry gives none.
+ */
+export async function teamAgentNames(root: string): Promise<string[]> {
+  const agents = await listAgents(root, { readOnly: true }).catch(() => []);
+  return agents.filter((agent) => agent.origin !== "lervo").map((agent) => agent.displayName);
+}
+
+/**
  * The owner's turns that say every quote, as whole sentences or a whole turn, oldest first; `null`
- * when the owner said one of them in no kept turn. The newest turn with a quote answers it.
+ * when the owner said one of them in no kept turn. The newest turn with a quote answers it. The
+ * team agents' @names a turn starts with do not count.
  */
 export async function findOwnerTurns(
   root: string,
@@ -101,12 +112,13 @@ export async function findOwnerTurns(
 ): Promise<OwnerTurn[] | null> {
   const wanted = new Set(quotes);
   if (wanted.size === 0) return null;
+  const addressees = await teamAgentNames(root);
   const found: OwnerTurn[] = [];
   for (const name of (await names(root)).reverse()) {
     if (expired(name, now)) break;
     const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
     if (turn === null) continue;
-    const here = [...wanted].filter((quote) => ownerSaid(turn.turn, quote));
+    const here = [...wanted].filter((quote) => ownerSaid(turn.turn, quote, addressees));
     if (here.length === 0) continue;
     for (const quote of here) wanted.delete(quote);
     found.unshift(turn);

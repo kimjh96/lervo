@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_823cd646f35a016dd3045700"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A review sent back with the reviewee's fix commit now counts that fix as new, so a second round of review problem and fix stays between reviewer and reviewee instead of climbing to the owner's list."

@@ -91,7 +91,35 @@ describe("canonicalization outcomes", () => {
         },
         now: new Date("2026-09-04T00:00:00.000Z"),
       }),
-    ).rejects.toMatchObject({ code: "knowledge_approval_required" });
+    ).rejects.toMatchObject({
+      code: "knowledge_approval_required",
+      message: expect.stringContaining("Not bound: apps/example/src/value.ts."),
+    });
+  });
+
+  it("names a source bound but not changed by the turn (pli_a833ba95)", async () => {
+    const root = await repository();
+    const changed = "apps/example/src/value.ts";
+    const unchanged = "apps/example/src/other.ts";
+    const result = assessCanonicalization({
+      repositoryRoot: root,
+      beforeRevision: sha256("before"),
+      afterRevision: sha256("after"),
+      beforeFiles: { [changed]: sha256("before source"), [unchanged]: sha256("other") },
+      afterFiles: { [changed]: sha256("after source"), [unchanged]: sha256("other") },
+      disposition: "canonical_sources_current",
+      outcome: {
+        schemaVersion: 1,
+        kind: "no_durable_change",
+        summary: "A mismatched outcome names its paths.",
+        reasonCode: "implementation_only",
+        sourcePaths: [changed, unchanged],
+      },
+      now: new Date("2026-09-04T00:00:00.000Z"),
+    });
+    await expect(result).rejects.toThrow(
+      `exactly once. Bound but not changed by this turn: ${unchanged}.`,
+    );
   });
 
   it("stores a bounded review draft as candidate state without promoting it", async () => {

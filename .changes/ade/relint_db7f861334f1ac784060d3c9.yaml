@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_db7f861334f1ac784060d3c9"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Increased contrast and reduced transparency now take effect in dark mode, reduced transparency makes every glass layer opaque, and reduced motion stops every fade while control colors keep their time"

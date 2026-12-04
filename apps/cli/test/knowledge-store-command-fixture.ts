@@ -38,7 +38,7 @@ export function storeCommandIo(root: string, stdin = "") {
 export async function storeCommandRepository(
   roots: string[],
   text: string,
-  schema: 18 | 19 | 20 = 20,
+  schema: 18 | 19 | 20 | 21 = 20,
 ): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-store-command-"));
   roots.push(root);

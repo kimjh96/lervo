@@ -14,6 +14,7 @@ This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/s
 - [Commitment events](knowledge-store/commitment-events.md): the five ADR-0696 events at schema 21, their fields, privacy, and failure meaning.
 - [Migration](knowledge-store/migration.md): the inventory, migration phases, authority precedence, repository checks, and rollback.
 - [Rollout](knowledge-store/rollout.md): the implementation pull requests and the documents each one updates.
+- [Pre-store code removal](knowledge-store/pre-store-removal.md): what ADR-0708 removes, what the migration keeps, and how each removal step is verified.
 - [The baseline](../../evidence/quality/knowledge-store-baseline.md): the numbers before the change and the checks that end it.
 
 ## Stores and writers

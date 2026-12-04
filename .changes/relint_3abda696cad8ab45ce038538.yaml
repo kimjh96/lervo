@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3abda696cad8ab45ce038538"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read each knowledge store object once on the pre-tool hook's path instead of twice."
