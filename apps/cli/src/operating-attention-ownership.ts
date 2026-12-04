@@ -6,6 +6,7 @@ import type {
 import { checkSlotStep } from "./check-slot-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
+import { hookStep } from "./hook-attention-step.js";
 import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { workStep } from "./work-attention-items.js";
@@ -94,19 +95,9 @@ export function attributeOperatingAttention(
       break;
     case "git_hook_skipped_user_owned":
     case "git_push_verify_skipped":
-      ({ actor, waitingSince, recommendation } = gitHookStep(item));
-      break;
     case "gh_pr_merge_release_held":
-      // ADR-0712: the provider hook refused each merge before it ran; only who tried is shown.
-      actor = "provider hook";
-      waitingSince = item.since;
-      recommendation = "None: merge again once the release is tagged";
-      break;
     case "repository_rule_set_missed":
-      // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
-      actor = "knowledge hook";
-      waitingSince = item.since;
-      recommendation = "None: the next hook rebuilds the set from the store";
+      ({ actor, waitingSince, recommendation } = hookStep(item));
       break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
@@ -279,28 +270,6 @@ function structuralConceptStep(
     actor: "knowledge compiler",
     waitingSince: null,
     recommendation: `Before the concept reaches ${item.boundBytes} bytes, rework ${item.documentPath ?? "its document"} or what its concept lists; at the bound the compile refuses it, naming it`,
-  };
-}
-
-/** Where a Git hook did not run: nothing waits on the owner, and the provider hook holds agents. */
-function gitHookStep(
-  item: Extract<
-    OperatingAttentionItemV1,
-    { kind: "git_hook_skipped_user_owned" | "git_push_verify_skipped" }
-  >,
-) {
-  // ADR-0704: the provider hook refused each push before it ran; only who tried is shown.
-  if (item.kind === "git_push_verify_skipped")
-    return {
-      actor: "provider hook",
-      waitingSince: item.since,
-      recommendation: "None: push again without skipping Git's hooks",
-    };
-  // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
-  return {
-    actor: "repository upgrade",
-    waitingSince: null,
-    recommendation: `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`,
   };
 }
 
