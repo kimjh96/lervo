@@ -48,7 +48,7 @@ The first scan counted 67 files that mention `hub-runtime`. Most only contain th
 
 ## Skill
 
-| Path                                                        | Decision                                                                            |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `.agents/skills/deploy-lervo-release/SKILL.md`              | Change. Remove the Hub build, switch, backup and "Hub first" steps. Sena reviews it |
-| `.agents/skills/deploy-lervo-release/scripts/hub-backup.py` | Keep until the undo no longer needs it. Sena decides                                |
+| Path                                                        | Decision                                                                                                   |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `.agents/skills/deploy-lervo-release/SKILL.md`              | Change. Remove the Hub build, switch, backup and "Hub first" steps. Sena reviews it                        |
+| `.agents/skills/deploy-lervo-release/scripts/hub-backup.py` | Keep until the undo no longer needs it. Each run keeps only its newest three backups and any retire backup |
