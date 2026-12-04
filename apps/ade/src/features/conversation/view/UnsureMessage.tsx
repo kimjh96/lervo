@@ -8,9 +8,17 @@ import { useToolLine } from "./ToolLinesProvider";
 import { type ReadMessage, useReadMessage } from "./whole-messages";
 import styles from "./UnknownNotice.module.css";
 
+/** The height of a folded text: two lines of `type.meta`, as `.folded[data-folded]` caps it. */
+export function foldedHeight(style: Pick<CSSStyleDeclaration, "getPropertyValue">): number {
+  const size = Number.parseFloat(style.getPropertyValue("--type-meta-size"));
+  const lineHeight = Number.parseFloat(style.getPropertyValue("--type-meta-line-height"));
+  return 2 * size * lineHeight;
+}
+
 /**
- * Whether the element's text runs past what it shows, as a folded text does past its two lines.
- * Returns the answer and the ref for the element.
+ * Whether the element's text runs past two folded lines. It measures against the folded height,
+ * not against what the element shows, so an opened text, which shows all of it, still overflows
+ * and keeps its caret to fold it again. Returns the answer and the ref for the element.
  */
 function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) => void] {
   const [overflows, setOverflows] = useState(false);
@@ -21,7 +29,7 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
     if (element === null || typeof ResizeObserver !== "function") return;
     // The observer reports once as it starts, and again whenever the width changes the lines.
     const sizes = new ResizeObserver(() =>
-      setOverflows(element.scrollHeight > element.clientHeight),
+      setOverflows(element.scrollHeight > foldedHeight(getComputedStyle(element)) + 1),
     );
     sizes.observe(element);
     stop.current = () => sizes.disconnect();
