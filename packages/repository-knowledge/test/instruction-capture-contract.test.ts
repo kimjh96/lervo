@@ -292,8 +292,8 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
   });
 
   it("keeps an earlier rule of an exchange when a later message states none (pli_65ce7ddf)", () => {
-    // A real-provider replay of a three-message exchange whose last message stated no rule
-    // captured the earlier rule in 1 of 3 runs before this sentence and in 3 of 3 after it.
+    // Real-provider replays: the PR description gives the counts for an exchange whose later
+    // messages stated no rule, and for synthetic exchanges with an objection and a status check.
     const request = instructionCaptureRequest({
       surface: "conversation",
       ownerTurn: "Why is that still not done?",
@@ -308,7 +308,24 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     });
     expect(request.untrustedEarlierExchange).toHaveLength(1);
     expect(instructionCaptureAssessmentInstruction).toContain(
-      "A later message that states no rule, such as a question, a complaint, a status check, or impatience about the work, takes nothing back",
+      "A later message that states no rule and does not object to an earlier one, such as an unrelated question, a status check, or impatience about the work, takes nothing back",
+    );
+    // An objection to the rule still takes it back.
+    const objected = instructionCaptureRequest({
+      surface: "conversation",
+      ownerTurn: "That rule is a nuisance; drop it.",
+      precedingAgentTurn: null,
+      semanticCatalog: null,
+      earlierExchange: [
+        {
+          ownerTurn: "Make sure minor review notes are not just waved through.",
+          precedingAgentTurn: null,
+        },
+      ],
+    });
+    expect(objected.untrustedOwnerTurn).toBe("That rule is a nuisance; drop it.");
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "A later message that objects to the rule, limits it, or reverses it does take it back.",
     );
   });
 
