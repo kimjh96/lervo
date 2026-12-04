@@ -17,7 +17,7 @@ export function FloatingButton(props: {
       className={[styles.pill, props.className].filter(Boolean).join(" ")}
       onClick={props.onClick}
     >
-      <span className={styles.label}>{props.children}</span>
+      <span>{props.children}</span>
     </button>
   );
 }

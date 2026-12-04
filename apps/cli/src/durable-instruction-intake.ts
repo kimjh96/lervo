@@ -15,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   clearHeldOwnerRule,
+  heldOwnerRuleClosure,
   holdOwnerRule,
   proposedOwnerRule,
   type ProposedOwnerRule,
@@ -94,9 +95,13 @@ async function holdUnconfirmed(input: {
 }): Promise<DurableInstructionIntakeResult> {
   const captureId = await holdOwnerRule(input.repositoryRoot, input);
   const reasonIds = [...new Set(input.reasonIds)].sort();
-  return captureId === null
-    ? { ...EMPTY, status: "not_stored", reasonIds: [...reasonIds, "held_rules_full"] }
-    : { ...EMPTY, status: "held", reasonIds, captureId };
+  if (captureId === null)
+    return { ...EMPTY, status: "not_stored", reasonIds: [...reasonIds, "held_rules_full"] };
+  // ADR-0710: a review closed this rule before, such as one a stored rule covers; it is not held again.
+  const closed = await heldOwnerRuleClosure(input.repositoryRoot, input.proposed);
+  return closed === null
+    ? { ...EMPTY, status: "held", reasonIds, captureId }
+    : { ...EMPTY, status: "not_stored", reasonIds: [...reasonIds, closed.reasonId], captureId };
 }
 
 /** When the owner said the newest of the words a rule rests on; null when it is not known. */
