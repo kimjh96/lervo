@@ -1,10 +1,12 @@
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
-import { basename } from "node:path";
+import { lstat, open } from "node:fs/promises";
+import { basename, resolve } from "node:path";
 
 import { parse } from "yaml";
 
+import { listKnowledgeArtifactPaths } from "./artifact-paths.js";
 import { sha256 } from "./integrity.js";
+import { structuralConceptDirectory } from "./structural-projection.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
 /**
@@ -14,6 +16,62 @@ import { RepositoryKnowledgeError } from "./types.js";
  * `lervo upgrade` from planning its knowledge stage. Every reader of the registry uses this one.
  */
 export const KNOWLEDGE_CONCEPT_MAXIMUM_BYTES = 1024 * 1024;
+
+/**
+ * Past this, a concept is named in the attention report while it is still written and read, so
+ * the document can be reworked before the compiler refuses it at the bound.
+ */
+export const KNOWLEDGE_CONCEPT_WARNING_BYTES = Math.floor(KNOWLEDGE_CONCEPT_MAXIMUM_BYTES * 0.75);
+
+export interface StructuralConceptNearBound {
+  conceptId: string;
+  /** The document the concept is of, as its file says; null when its head does not say. */
+  documentPath: string | null;
+  bytes: number;
+}
+
+const HEAD_BYTES = 4096;
+
+/** The `path:` field near the top of a concept file; its keys are sorted, so it is in the head. */
+async function documentPathOf(path: string): Promise<string | null> {
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0);
+    const line = /^path: (.+)$/mu.exec(buffer.subarray(0, bytesRead).toString("utf8"))?.[1];
+    return line === undefined ? null : line.replace(/^["']|["']$/gu, "");
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * The structural concepts past the warning bound, largest first. It sizes each file without
+ * reading it, and reads only the head of one past the bound to name its document. A file that
+ * cannot be sized is left out: the registry's readers refuse it with their own named conflict.
+ */
+export async function structuralConceptsNearBound(
+  root: string,
+): Promise<StructuralConceptNearBound[]> {
+  const paths = await listKnowledgeArtifactPaths({
+    root,
+    directory: structuralConceptDirectory,
+    extension: "yaml",
+    maximumFiles: 20_000,
+  });
+  const found: StructuralConceptNearBound[] = [];
+  for (const path of paths) {
+    const absolute = resolve(root, path);
+    const stats = await lstat(absolute).catch(() => null);
+    if (stats === null || !stats.isFile() || stats.size <= KNOWLEDGE_CONCEPT_WARNING_BYTES)
+      continue;
+    found.push({
+      conceptId: basename(path, ".yaml"),
+      documentPath: await documentPathOf(absolute).catch(() => null),
+      bytes: stats.size,
+    });
+  }
+  return found.sort((left, right) => right.bytes - left.bytes);
+}
 
 /** Why a concept registry file was refused, named in the conflict it raises. */
 type RefusalReason =
