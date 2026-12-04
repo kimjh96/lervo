@@ -19,6 +19,7 @@ import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import {
   queuedLivingSuspicions,
+  type DocumentFreshnessQueueReading,
   suspicionChangedPaths,
   suspicionInput,
   suspicionSettled,
@@ -57,6 +58,8 @@ export interface DocumentFreshnessObservation {
   currentRevision: string | null;
   /** ADR-0716: queued suspicions read from the suspicion queue, records excluded. */
   queuedSuspicions: number;
+  /** ADR-0716: the resident check and capacity drops behind the queue; null when unobserved. */
+  suspicionQueue: Pick<DocumentFreshnessQueueReading, "resident" | "droppedSetCount"> | null;
   findings: DocumentFreshnessFindingV1[];
   truncated: number;
 }
@@ -196,6 +199,7 @@ export async function observeDocumentFreshnessFindings(input: {
       status: "unavailable",
       currentRevision: null,
       queuedSuspicions: 0,
+      suspicionQueue: null,
       findings: [],
       truncated: 0,
     };
@@ -214,7 +218,8 @@ export async function observeDocumentFreshnessFindings(input: {
     if (!documentFreshnessRecord(path, recordRoots))
       sources.set(path, (sources.get(path) ?? new Set()).add(source));
   };
-  const queued = await queuedLivingSuspicions(root, input.now, recordRoots);
+  const reading = await queuedLivingSuspicions(root, head, input.now, recordRoots);
+  const queued = reading.queued;
   for (const path of queued.keys()) add(path, "document_suspect");
   for (const issue of lint.issues) {
     const source = findingCodes.get(issue.code);
@@ -322,6 +327,7 @@ export async function observeDocumentFreshnessFindings(input: {
     status: "observed",
     currentRevision: head,
     queuedSuspicions: queued.size,
+    suspicionQueue: { resident: reading.resident, droppedSetCount: reading.droppedSetCount },
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
   };

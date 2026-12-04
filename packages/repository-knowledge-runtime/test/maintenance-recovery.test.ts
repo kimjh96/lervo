@@ -494,3 +494,23 @@ it("settles a queued suspicion once the document is updated after the change (AD
   });
   expect(updated.findings).toEqual([]);
 });
+
+it("finds the document a commit's path change makes suspect at the next cycle (ADR-0716 resident)", async () => {
+  const f = await setup();
+  await f.write("src/runtime.ts", "export const alive = true;\n");
+  await f.write(
+    "docs/specs/runtime.md",
+    "# Runtime\n\nThe runtime stays alive. See `src/runtime.ts`.\n",
+  );
+  await f.commit("document the runtime");
+  const first = await observeDocumentFreshnessFindings({ repositoryRoot: f.root, now: new Date() });
+  expect(first.suspicionQueue?.resident).toEqual({ status: "initialized" });
+  expect(first.findings).toEqual([]);
+  await f.write("src/runtime.ts", "export const alive = false;\n");
+  await f.commit("change the runtime");
+  await f.plan({ "docs/specs/runtime.md": { operation: "no_change_needed" } });
+  const cycle = await f.cycle();
+  expect(cycle).toMatchObject({ status: "completed", findingCount: 1 });
+  const [candidate] = await listFreshnessCandidates(f.root);
+  expect(candidate).toMatchObject({ documentPath: "docs/specs/runtime.md" });
+});

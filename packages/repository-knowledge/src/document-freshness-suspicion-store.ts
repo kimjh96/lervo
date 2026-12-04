@@ -2,9 +2,12 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { withSqliteFileLock } from "@lervo/sqlite-connection";
+
 import {
   DOCUMENT_FRESHNESS_SUSPICION_SET_ID,
   MAXIMUM_SUSPECT_DOCUMENTS,
+  type DocumentFreshnessEnforcementPoint,
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 import { canonicalJson } from "./integrity.js";
@@ -16,6 +19,8 @@ const MAXIMUM_BYTES = 8 * 1024 * 1024;
 /** Bounded retention: at most this many sets, and fully settled sets only for this long. */
 const MAXIMUM_SUSPICION_SETS = 512;
 const SETTLED_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60 * 1000;
+/** Short, because the commit gate has 500 ms in all. */
+const STORE_LOCK_WAIT_MS = 200;
 const enforcementPoints = new Set(["commit_gate", "turn_end", "resident"]);
 const settlements = new Set(["updated", "confirmed", "unresolved", "queued", "superseded"]);
 
@@ -89,23 +94,43 @@ function validDocumentFreshnessSuspicionSet(
   );
 }
 
-/** Every valid stored set; an unreadable store holds none, and invalid sets prove nothing. */
-export async function readDocumentFreshnessSuspicionSets(
+/**
+ * The stored sets and what retention had to drop to stay bounded. An unreadable store holds none,
+ * and invalid sets prove nothing.
+ */
+export interface DocumentFreshnessSuspicionStore {
+  sets: DocumentFreshnessSuspicionSetV1[];
+  /** Sets dropped for capacity since the store began; expired settled sets are not counted. */
+  droppedSetCount: number;
+  lastDroppedAt: string | null;
+}
+
+export async function readDocumentFreshnessSuspicionStore(
   root: string,
-): Promise<DocumentFreshnessSuspicionSetV1[]> {
+): Promise<DocumentFreshnessSuspicionStore> {
+  const empty = { sets: [], droppedSetCount: 0, lastDroppedAt: null };
   try {
     const path = resolve(root, SETS_PATH);
     const stat = await lstat(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return [];
-    const value = JSON.parse(await readFile(path, "utf8")) as {
-      schemaVersion?: unknown;
-      sets?: unknown;
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return empty;
+    const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+    if (value.schemaVersion !== 1 || !Array.isArray(value.sets)) return empty;
+    return {
+      sets: value.sets.filter(validDocumentFreshnessSuspicionSet),
+      droppedSetCount: Number.isSafeInteger(value.droppedSetCount)
+        ? (value.droppedSetCount as number)
+        : 0,
+      lastDroppedAt: validTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
     };
-    if (value.schemaVersion !== 1 || !Array.isArray(value.sets)) return [];
-    return value.sets.filter(validDocumentFreshnessSuspicionSet);
   } catch {
-    return [];
+    return empty;
   }
+}
+
+export async function readDocumentFreshnessSuspicionSets(
+  root: string,
+): Promise<DocumentFreshnessSuspicionSetV1[]> {
+  return (await readDocumentFreshnessSuspicionStore(root)).sets;
 }
 
 function fullySettled(set: DocumentFreshnessSuspicionSetV1): boolean {
@@ -117,43 +142,83 @@ function fullySettled(set: DocumentFreshnessSuspicionSetV1): boolean {
   );
 }
 
-/** Newest first: sets still open are kept, settled sets expire, and the store stays bounded. */
+/**
+ * Newest first: settled sets expire after their retention, and the store keeps at most
+ * `MAXIMUM_SUSPICION_SETS`. Past the bound, the oldest settled sets go before any open one, and
+ * every set dropped for capacity is counted, never lost silently.
+ */
 export function retainDocumentFreshnessSuspicionSets(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
   now: Date,
-): DocumentFreshnessSuspicionSetV1[] {
-  return [...sets]
+): { kept: DocumentFreshnessSuspicionSetV1[]; dropped: number } {
+  const live = [...sets]
     .sort((left, right) => (left.occurredAt < right.occurredAt ? 1 : -1))
     .filter(
       (set) =>
         !fullySettled(set) ||
         now.getTime() - Date.parse(set.occurredAt) <= SETTLED_RETENTION_MILLISECONDS,
-    )
-    .slice(0, MAXIMUM_SUSPICION_SETS);
+    );
+  if (live.length <= MAXIMUM_SUSPICION_SETS) return { kept: live, dropped: 0 };
+  const open = live.filter((set) => !fullySettled(set));
+  const settled = live.filter(fullySettled);
+  const keptOpen = open.slice(0, MAXIMUM_SUSPICION_SETS);
+  const keptSettled = settled.slice(0, MAXIMUM_SUSPICION_SETS - keptOpen.length);
+  const kept = [...keptOpen, ...keptSettled].sort((left, right) =>
+    left.occurredAt < right.occurredAt ? 1 : -1,
+  );
+  return { kept, dropped: live.length - kept.length };
 }
 
 /**
- * Replaces the stored sets with `update(current)`, bounded by retention. Writers are the commit
- * gate, the turn end, and the resident; the store is rebuildable, so a lost race loses a
- * projection, never a canonical fact.
+ * Replaces the stored sets with `update(current)`, bounded by retention, under the store lock.
+ * Returns the kept sets and how many this write dropped for capacity.
  */
 export async function updateDocumentFreshnessSuspicionSets(
   root: string,
   now: Date,
-  update: (sets: DocumentFreshnessSuspicionSetV1[]) => DocumentFreshnessSuspicionSetV1[],
-): Promise<DocumentFreshnessSuspicionSetV1[]> {
-  const sets = retainDocumentFreshnessSuspicionSets(
-    update(await readDocumentFreshnessSuspicionSets(root)).filter(
-      validDocumentFreshnessSuspicionSet,
-    ),
-    now,
+  update: (
+    sets: DocumentFreshnessSuspicionSetV1[],
+  ) => DocumentFreshnessSuspicionSetV1[] | Promise<DocumentFreshnessSuspicionSetV1[]>,
+): Promise<{ sets: DocumentFreshnessSuspicionSetV1[]; dropped: number }> {
+  return withSuspicionStoreLock(root, async () => {
+    const store = await readDocumentFreshnessSuspicionStore(root);
+    const { kept, dropped } = retainDocumentFreshnessSuspicionSets(
+      (await update(store.sets)).filter(validDocumentFreshnessSuspicionSet),
+      now,
+    );
+    await writeBounded(root, SETS_PATH, {
+      schemaVersion: 1,
+      sets: kept,
+      droppedSetCount: store.droppedSetCount + dropped,
+      lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
+    });
+    return { sets: kept, dropped };
+  });
+}
+
+/**
+ * Every read, change, and write of the store holds one lock, so the commit gate, the turn end,
+ * `confirm`, and the resident never lose each other's sets. A wait that runs out throws, and the
+ * caller reports the check as unchecked (`store_unavailable`).
+ */
+async function withSuspicionStoreLock<T>(root: string, update: () => Promise<T>): Promise<T> {
+  await mkdir(resolve(root, DOCUMENT_FRESHNESS_SUSPICION_ROOT), { recursive: true, mode: 0o700 });
+  return withSqliteFileLock(
+    resolve(root, `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/store.lock`),
+    update,
+    {
+      waitMs: STORE_LOCK_WAIT_MS,
+    },
   );
-  const bytes = canonicalJson({ schemaVersion: 1, sets });
+}
+
+async function writeBounded(root: string, relative: string, value: unknown): Promise<void> {
+  const bytes = canonicalJson(value);
   if (Buffer.byteLength(bytes) > MAXIMUM_BYTES)
     throw Object.assign(new Error("Freshness suspicion capacity exceeded."), {
       code: "freshness_suspicion_capacity",
     });
-  const path = resolve(root, SETS_PATH);
+  const path = resolve(root, relative);
   const temporary = `${path}.${randomUUID()}.tmp`;
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   try {
@@ -162,5 +227,73 @@ export async function updateDocumentFreshnessSuspicionSets(
   } finally {
     await rm(temporary, { force: true });
   }
-  return sets;
+}
+
+/** Adds one suspicion set. */
+export async function recordDocumentFreshnessSuspicionSet(
+  root: string,
+  now: Date,
+  set: DocumentFreshnessSuspicionSetV1,
+): Promise<void> {
+  await updateDocumentFreshnessSuspicionSets(root, now, (sets) => [
+    ...sets.filter((item) => item.suspicionSetId !== set.suspicionSetId),
+    set,
+  ]);
+}
+
+/**
+ * ADR-0716 section 6: a change a gate could not check (`document.freshness.gate.unchecked`, kept in
+ * private state until the event joins the next schema). The turn end, else the resident, checks it.
+ */
+export interface DocumentFreshnessUncheckedChange {
+  enforcementPoint: DocumentFreshnessEnforcementPoint;
+  changeDigest: string;
+  reasonCode:
+    "relation_web_missing" | "relation_web_stale" | "deadline_exceeded" | "store_unavailable";
+  occurredAt: string;
+}
+
+const UNCHECKED_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/unchecked.json`;
+const MAXIMUM_UNCHECKED_CHANGES = 256;
+const reasonCodes = new Set([
+  "relation_web_missing",
+  "relation_web_stale",
+  "deadline_exceeded",
+  "store_unavailable",
+]);
+
+export async function readDocumentFreshnessUncheckedChanges(
+  root: string,
+): Promise<DocumentFreshnessUncheckedChange[]> {
+  try {
+    const path = resolve(root, UNCHECKED_PATH);
+    const stat = await lstat(path);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return [];
+    const value = JSON.parse(await readFile(path, "utf8")) as { changes?: unknown };
+    if (!Array.isArray(value.changes)) return [];
+    return value.changes.filter(
+      (item: unknown): item is DocumentFreshnessUncheckedChange =>
+        typeof item === "object" &&
+        item !== null &&
+        enforcementPoints.has((item as Record<string, unknown>).enforcementPoint as string) &&
+        typeof (item as Record<string, unknown>).changeDigest === "string" &&
+        reasonCodes.has((item as Record<string, unknown>).reasonCode as string) &&
+        validTime((item as Record<string, unknown>).occurredAt),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Adds one unchecked change, keeping the newest `MAXIMUM_UNCHECKED_CHANGES`. */
+export async function recordDocumentFreshnessUncheckedChange(
+  root: string,
+  change: DocumentFreshnessUncheckedChange,
+): Promise<void> {
+  await withSuspicionStoreLock(root, async () => {
+    const changes = [...(await readDocumentFreshnessUncheckedChanges(root)), change].slice(
+      -MAXIMUM_UNCHECKED_CHANGES,
+    );
+    await writeBounded(root, UNCHECKED_PATH, { schemaVersion: 1, changes });
+  });
 }

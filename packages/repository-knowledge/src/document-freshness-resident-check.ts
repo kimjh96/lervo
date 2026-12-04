@@ -1,0 +1,233 @@
+import { execFile } from "node:child_process";
+import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { promisify } from "node:util";
+import { randomUUID } from "node:crypto";
+
+import { documentFreshnessKind } from "./document-freshness-kind.js";
+import { documentFreshnessPolicy } from "./document-freshness-policy.js";
+import {
+  MAXIMUM_SUSPECT_DOCUMENTS,
+  type DocumentFreshnessSuspicionSetV1,
+} from "./document-freshness-suspicion-queue.js";
+import {
+  recordDocumentFreshnessSuspicionSet,
+  recordDocumentFreshnessUncheckedChange,
+} from "./document-freshness-suspicion-store.js";
+import { documentFreshnessSuspicionsFor } from "./document-freshness-suspicion.js";
+import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
+import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { extractRelationDocument } from "./relation-web-extraction.js";
+import type { RelationDocumentExtraction } from "./relation-web-model.js";
+import { readCurrentRelationWeb } from "./relation-web-refresh.js";
+
+const execute = promisify(execFile);
+const RESIDENT_PATH = ".lervo/state/knowledge/freshness-suspicions/resident.json";
+const MAXIMUM_CHANGED_PATHS = 4096;
+const MAXIMUM_PREVIOUS_DOCUMENTS = 256;
+const MAXIMUM_DOCUMENT_BYTES = 1024 * 1024;
+const markdownPattern = /\.mdx?$/iu;
+
+/**
+ * - `initialized`: no revision was checked before, so this one becomes the start; history before
+ *   it is never scanned.
+ * - `unchanged`: HEAD is the revision already checked.
+ * - `checked`: the commits since the checked revision were checked; `suspicionSetIds` are the sets
+ *   recorded, none when they made no living document suspect. Suspicions past one set's bound go
+ *   into further sets, so none is dropped.
+ * - `reset`: the checked revision is not an ancestor of HEAD (history was rewritten or the branch
+ *   changed), so HEAD becomes the start and the gap is recorded as unchecked
+ *   (`relation_web_stale`: the web cannot describe a range that is not history).
+ * - `unchecked`: the check could not run; the revision is not advanced, so the next cycle retries.
+ */
+export type ResidentFreshnessCheck =
+  | { status: "initialized" | "unchanged" | "reset" }
+  | { status: "checked"; suspicionSetIds: string[] }
+  | { status: "unchecked"; reasonCode: "relation_web_stale" | "store_unavailable" };
+
+async function git(root: string, args: string[]): Promise<string> {
+  const { stdout } = await execute("git", ["--no-optional-locks", "-C", root, ...args], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
+    timeout: 60_000,
+    windowsHide: true,
+  });
+  return stdout;
+}
+
+async function readCheckedRevision(root: string): Promise<string | null> {
+  try {
+    const path = resolve(root, RESIDENT_PATH);
+    if (!(await lstat(path)).isFile()) return null;
+    const value = JSON.parse(await readFile(path, "utf8")) as { checkedRevision?: unknown };
+    return typeof value.checkedRevision === "string" &&
+      /^[a-f0-9]{40,64}$/u.test(value.checkedRevision)
+      ? value.checkedRevision
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCheckedRevision(root: string, checkedRevision: string): Promise<void> {
+  const path = resolve(root, RESIDENT_PATH);
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  try {
+    await writeFile(temporary, canonicalJson({ schemaVersion: 1, checkedRevision }), {
+      mode: 0o600,
+      flag: "wx",
+    });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+/** The added, modified, and deleted paths between two revisions, renames as delete and add. */
+async function changedPaths(
+  root: string,
+  base: string,
+  head: string,
+): Promise<{ changed: string[]; deleted: string[] }> {
+  const records = (
+    await git(root, ["diff", "--name-status", "--no-renames", "-z", base, head])
+  ).split("\0");
+  const changed: string[] = [];
+  const deleted: string[] = [];
+  for (let index = 0; index + 1 < records.length; index += 2) {
+    const status = records[index]!;
+    const path = records[index + 1]!;
+    if (status === "" || path === "") continue;
+    (status.startsWith("D") ? deleted : changed).push(path);
+  }
+  return {
+    changed: changed.slice(0, MAXIMUM_CHANGED_PATHS),
+    deleted: deleted.slice(0, MAXIMUM_CHANGED_PATHS),
+  };
+}
+
+/** The extractions of changed documents at the checked revision, so old headers are not new. */
+async function previousExtractions(
+  root: string,
+  base: string,
+  paths: readonly string[],
+): Promise<Map<string, RelationDocumentExtraction>> {
+  const previous = new Map<string, RelationDocumentExtraction>();
+  for (const path of paths
+    .filter((item) => markdownPattern.test(item))
+    .slice(0, MAXIMUM_PREVIOUS_DOCUMENTS)) {
+    try {
+      const content = await git(root, ["show", `${base}:${path}`]);
+      if (Buffer.byteLength(content) <= MAXIMUM_DOCUMENT_BYTES)
+        previous.set(path, extractRelationDocument({ path, content, observedRevision: base }));
+    } catch {
+      // Added in the range: every declaration in it is new.
+    }
+  }
+  return previous;
+}
+
+/**
+ * ADR-0716 section 4: the resident computes suspicions when HEAD advances with commits no turn end
+ * checked, and they enter the queue at once. Until turn ends record the commits they check, every
+ * commit since the checked revision is one no turn end checked.
+ */
+export async function recordResidentDocumentFreshnessSuspicions(input: {
+  root: string;
+  head: string;
+  now: Date;
+}): Promise<ResidentFreshnessCheck> {
+  const { root, head, now } = input;
+  const checked = await readCheckedRevision(root);
+  if (checked === head) return { status: "unchanged" };
+  if (checked === null) {
+    await writeCheckedRevision(root, head);
+    return { status: "initialized" };
+  }
+  const changeDigest = sha256(canonicalJson({ base: checked, head }));
+  const ancestor = await git(root, ["merge-base", "--is-ancestor", checked, head]).then(
+    () => true,
+    () => false,
+  );
+  if (!ancestor) {
+    await recordDocumentFreshnessUncheckedChange(root, {
+      enforcementPoint: "resident",
+      changeDigest,
+      reasonCode: "relation_web_stale",
+      occurredAt: now.toISOString(),
+    }).catch(() => undefined);
+    await writeCheckedRevision(root, head);
+    return { status: "reset" };
+  }
+  let sets: DocumentFreshnessSuspicionSetV1[];
+  try {
+    sets = await residentSets({ root, base: checked, head, changeDigest, now });
+  } catch {
+    await recordDocumentFreshnessUncheckedChange(root, {
+      enforcementPoint: "resident",
+      changeDigest,
+      reasonCode: "relation_web_stale",
+      occurredAt: now.toISOString(),
+    }).catch(() => undefined);
+    return { status: "unchecked", reasonCode: "relation_web_stale" };
+  }
+  try {
+    for (const set of sets) await recordDocumentFreshnessSuspicionSet(root, now, set);
+    await writeCheckedRevision(root, head);
+  } catch {
+    return { status: "unchecked", reasonCode: "store_unavailable" };
+  }
+  return { status: "checked", suspicionSetIds: sets.map((set) => set.suspicionSetId) };
+}
+
+async function residentSets(input: {
+  root: string;
+  base: string;
+  head: string;
+  changeDigest: string;
+  now: Date;
+}): Promise<DocumentFreshnessSuspicionSetV1[]> {
+  const { changed, deleted } = await changedPaths(input.root, input.base, input.head);
+  const web = await readCurrentRelationWeb(input.root);
+  const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
+    await loadRepositoryKnowledgePolicy(input.root),
+  );
+  const { suspicions } = documentFreshnessSuspicionsFor({
+    web,
+    change: {
+      changedPaths: changed,
+      deletedPaths: deleted,
+      previousExtractions: await previousExtractions(input.root, input.base, changed),
+    },
+    kindOf: (path) =>
+      documentFreshnessKind({
+        path,
+        recordRoots,
+        historical: web.documents.get(path)?.historical ?? false,
+        toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
+      }),
+    summaryMinimumAreas,
+  });
+  const occurredAt = input.now.toISOString();
+  const sets: DocumentFreshnessSuspicionSetV1[] = [];
+  for (let offset = 0; offset < suspicions.length; offset += MAXIMUM_SUSPECT_DOCUMENTS)
+    sets.push({
+      schemaVersion: 1,
+      suspicionSetId: stableId("kfsus", { changeDigest: input.changeDigest, occurredAt, offset }),
+      enforcementPoint: "resident",
+      changeDigest: input.changeDigest,
+      baseRevision: input.base,
+      headRevision: input.head,
+      workId: null,
+      occurredAt,
+      documents: suspicions.slice(offset, offset + MAXIMUM_SUSPECT_DOCUMENTS).map((suspicion) => ({
+        ...suspicion,
+        settlement: { settlement: "queued", documentHash: null, occurredAt },
+      })),
+      truncatedCount: 0,
+    });
+  return sets;
+}

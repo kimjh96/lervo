@@ -69,11 +69,24 @@ function queuedAt(document: DocumentFreshnessSuspectDocument, now: Date): boolea
 }
 
 /**
+ * Whether an entry decides its document for the queue. An entry with only informational reasons
+ * (`target_amended`) makes no claim that the document needs action, so it must not hide an older
+ * actionable suspicion. A commit gate leaves its entries open for the turn end to settle; when no
+ * turn end does, as when a turn never reaches `Stop`, such an entry must not hide one either.
+ */
+function decides(
+  set: DocumentFreshnessSuspicionSetV1,
+  document: DocumentFreshnessSuspectDocument,
+): boolean {
+  if (!documentFreshnessSuspicionActionable(document)) return false;
+  return document.settlement !== null || set.enforcementPoint !== "commit_gate";
+}
+
+/**
  * ADR-0716 section 5: the suspicions the freshness stage reads, one per document: those queued at
  * once (commits no turn end checked) and those a turn left unresolved after their work's grace
- * period. The newest set that names a document decides it, so a later update, confirmation, or
- * open turn keeps an older suspicion away from the provider. Informational-only suspicions never
- * reach a provider.
+ * period. The newest entry that decides a document wins, so a later update, confirmation, or open
+ * turn keeps an older suspicion away from the provider.
  */
 export function queuedDocumentFreshnessSuspicions(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
@@ -86,9 +99,9 @@ export function queuedDocumentFreshnessSuspicions(
   );
   for (const set of newestFirst)
     for (const document of set.documents) {
-      if (decided.has(document.documentPath)) continue;
+      if (decided.has(document.documentPath) || !decides(set, document)) continue;
       decided.add(document.documentPath);
-      if (!queuedAt(document, now) || !documentFreshnessSuspicionActionable(document)) continue;
+      if (!queuedAt(document, now)) continue;
       queued.push({
         suspicionSetId: set.suspicionSetId,
         occurredAt: set.occurredAt,

@@ -25,6 +25,7 @@ import {
 } from "../src/document-freshness-suspicion-queue.js";
 import {
   readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessSuspicionStore,
   retainDocumentFreshnessSuspicionSets,
   updateDocumentFreshnessSuspicionSets,
 } from "../src/document-freshness-suspicion-store.js";
@@ -117,16 +118,66 @@ describe("ADR-0716 suspicion queue", () => {
     expect(
       (await readDocumentFreshnessSuspicionSets(root)).map((item) => item.suspicionSetId),
     ).toEqual([recent.suspicionSetId, open.suspicionSetId]);
+  });
+
+  it("lets an older actionable suspicion through a newer informational one (25 hours later)", () => {
+    const sets = [
+      set("1", "2026-12-03T10:00:00.000Z", [
+        document("docs/a.md", settled("unresolved", "2026-12-03T10:00:00.000Z"), "path_removed"),
+      ]),
+      set("2", "2026-12-04T11:00:00.000Z", [
+        document("docs/a.md", settled("unresolved", "2026-12-04T11:00:00.000Z"), "target_amended"),
+      ]),
+    ];
+    const queued = queuedDocumentFreshnessSuspicions(sets, new Date("2026-12-04T11:00:00.000Z"));
+    expect(queued.map((item) => [item.document.documentPath, item.suspicionSetId])).toEqual([
+      ["docs/a.md", sets[0]!.suspicionSetId],
+    ]);
+    expect(queued[0]!.document.reasons[0]!.reason).toBe("path_removed");
+  });
+
+  it("keeps two overlapping writers' sets", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
+    directories.push(root);
+    const first = set("31", "2026-12-04T00:00:01.000Z", [document("docs/a.md", null)]);
+    const second = set("32", "2026-12-04T00:00:02.000Z", [document("docs/b.md", null)]);
+    await Promise.all([
+      updateDocumentFreshnessSuspicionSets(root, now, async (sets) => {
+        await new Promise((done) => setTimeout(done, 50));
+        return [...sets, first];
+      }),
+      updateDocumentFreshnessSuspicionSets(root, now, (sets) => [...sets, second]),
+    ]);
     expect(
-      retainDocumentFreshnessSuspicionSets(
-        Array.from({ length: 600 }, (_, index) =>
-          set(String(index), `2026-12-04T00:00:${String(index % 60).padStart(2, "0")}.000Z`, [
-            document("docs/a.md", null),
-          ]),
-        ),
-        now,
+      (await readDocumentFreshnessSuspicionSets(root)).map((item) => item.suspicionSetId).sort(),
+    ).toEqual([first.suspicionSetId, second.suspicionSetId]);
+  });
+
+  it("counts the sets past 512 it drops, keeping open sets before settled ones", async () => {
+    const at = (index: number) =>
+      new Date(Date.parse("2026-12-04T00:00:00.000Z") + index * 1000).toISOString();
+    const many = Array.from({ length: 600 }, (_, index) =>
+      set(
+        String(index + 100),
+        at(index),
+        index < 100
+          ? [document("docs/open.md", null)]
+          : [document("docs/done.md", settled("updated", at(index)))],
       ),
-    ).toHaveLength(512);
+    );
+    const retained = retainDocumentFreshnessSuspicionSets(many, now);
+    expect(retained.kept).toHaveLength(512);
+    expect(retained.dropped).toBe(88);
+    expect(retained.kept.filter((item) => item.documents[0]!.settlement === null)).toHaveLength(
+      100,
+    );
+    const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
+    directories.push(root);
+    expect((await updateDocumentFreshnessSuspicionSets(root, now, () => many)).dropped).toBe(88);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      droppedSetCount: 88,
+      lastDroppedAt: now.toISOString(),
+    });
   });
 });
 

@@ -8,7 +8,11 @@ import {
   queuedDocumentFreshnessSuspicions,
   type QueuedDocumentFreshnessSuspicion,
 } from "./document-freshness-suspicion-queue.js";
-import { readDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-store.js";
+import {
+  recordResidentDocumentFreshnessSuspicions,
+  type ResidentFreshnessCheck,
+} from "./document-freshness-resident-check.js";
+import { readDocumentFreshnessSuspicionStore } from "./document-freshness-suspicion-store.js";
 import { sha256 } from "./integrity.js";
 
 /**
@@ -39,18 +43,34 @@ export function suspicionChangedPaths(
   return [...paths].sort();
 }
 
-/** ADR-0716 section 5: queued suspicions by document; a record never reaches a provider. */
+/** The queue as the freshness stage reads it, with what kept it complete or could not. */
+export interface DocumentFreshnessQueueReading {
+  queued: Map<string, QueuedDocumentFreshnessSuspicion>;
+  /** This cycle's resident check of commits no turn end checked. */
+  resident: ResidentFreshnessCheck;
+  /** Sets the store dropped for capacity since it began; none is dropped silently. */
+  droppedSetCount: number;
+}
+
+/**
+ * ADR-0716 section 5: first the resident check records the commits since the last checked
+ * revision, then the queued suspicions are read by document; a record never reaches a provider.
+ */
 export async function queuedLivingSuspicions(
   root: string,
+  head: string,
   now: Date,
   recordRoots: readonly string[],
-): Promise<Map<string, QueuedDocumentFreshnessSuspicion>> {
+): Promise<DocumentFreshnessQueueReading> {
+  const resident = await recordResidentDocumentFreshnessSuspicions({ root, head, now }).catch(
+    (): ResidentFreshnessCheck => ({ status: "unchecked", reasonCode: "store_unavailable" }),
+  );
+  const store = await readDocumentFreshnessSuspicionStore(root);
   const queued = new Map<string, QueuedDocumentFreshnessSuspicion>();
-  const sets = await readDocumentFreshnessSuspicionSets(root);
-  for (const item of queuedDocumentFreshnessSuspicions(sets, now))
+  for (const item of queuedDocumentFreshnessSuspicions(store.sets, now))
     if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
       queued.set(item.document.documentPath, item);
-  return queued;
+  return { queued, resident, droppedSetCount: store.droppedSetCount };
 }
 
 /** `sha256` of a document's bytes at a revision, or null when Git cannot read them there. */
