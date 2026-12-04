@@ -1241,6 +1241,20 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     });
   });
 
+  it("never lets a turn a deferral stopped at expire, nor the turns after it (pli_7f93d728)", async () => {
+    const f = await captureFixture(false);
+    await f.plan([]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    await f.enqueue({ ownerTurn: KOREAN_RULE });
+    const today = new Date();
+    expect(await f.cycle(today)).toMatchObject({ deferred: "knowledge_authority_unavailable" });
+    const reset = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+    const waiting = await listQueuedInstructionCaptures(f.root);
+    expect(waiting).toHaveLength(2);
+    for (const capture of waiting)
+      expect(Date.parse(capture.expiresAt)).toBe(reset + 24 * 3_600_000);
+  });
+
   it("drops a turn after three failed assessments and expires stale queue records", async () => {
     const f = await captureFixture();
     await f.plan([{ ownerTurn: ENGLISH_RULE, fail: true }]);
