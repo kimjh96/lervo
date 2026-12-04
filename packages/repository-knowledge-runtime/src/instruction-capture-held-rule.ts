@@ -1,7 +1,7 @@
 // Owner rules an agent submitted that the owner's words did not confirm. Nothing is in force, and
 // nothing is dropped without a word: each stays visible in attention and in
 // `lervo knowledge instruction capture` until it is stored, dismissed, or closed by a review
-// (ADR-0707). One private file each, so a capture cycle that rewrites its own state never loses one.
+// (ADR-0710). One private file each, so a capture cycle that rewrites its own state never loses one.
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -109,7 +109,7 @@ function heldText(proposed: ProposedOwnerRule): ProposedOwnerRule & { captureId:
 /**
  * Holds one unconfirmed rule; the same text again is the same item. `null` when 64 are held, so the
  * caller says it was not kept instead of one being dropped for it. A rule a review closed stays
- * closed: submitting the same text again is not held again (ADR-0707).
+ * closed: submitting the same text again is not held again (ADR-0710).
  */
 export async function holdOwnerRule(
   root: string,
@@ -234,7 +234,7 @@ export function readHeldOwnerRules(root: string): Promise<HeldCapture[]> {
   return heldRules(root);
 }
 
-/** What reviews closed, newest first: no Lervo debt, kept 30 days as the record of why (ADR-0707). */
+/** What reviews closed, newest first: no Lervo debt, kept 30 days as the record of why (ADR-0710). */
 export async function readClosedHeldCaptures(root: string): Promise<HeldCapture[]> {
   const [state, files] = await Promise.all([
     readInstructionCaptureState(root),
@@ -319,7 +319,7 @@ export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
 }
 
 /**
- * ADR-0707: brings back an item a review closed, so a wrong close is never final. It is held again
+ * ADR-0710: brings back an item a review closed, so a wrong close is never final. It is held again
  * from `now`, for another 30 days, and no review closes it again. `false` when none was closed.
  */
 export async function reopenClosedHeldCapture(

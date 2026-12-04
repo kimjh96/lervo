@@ -4,7 +4,7 @@ import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-ins
 import { reviewReferences, type ReviewReferenceSet } from "./review-references.js";
 
 /**
- * ADR-0707: one independent review of held capture items against the rules in force. A held item
+ * ADR-0710: one independent review of held capture items against the rules in force. A held item
  * that says what a rule in force already says closes `covered_by:<rule>`; one that only settles how
  * one feature, screen, document, or piece of work looks or behaves closes
  * `feature_decision_not_rule` (ADR-0702 decision 2). Anything else stays held. Meaning decides,

@@ -1,4 +1,4 @@
-// ADR-0707: held capture items that say what a rule in force already says, or only settle one piece
+// ADR-0710: held capture items that say what a rule in force already says, or only settle one piece
 // of work's choice (ADR-0702 decision 2), close with a named reason after one governed review, and
 // are never held or reviewed again. The held texts mirror lervo's of 2026-12-03: three rephrasings
 // of one stored rule and the color of one mention pill.
@@ -117,7 +117,7 @@ async function holdLervosItems(root: string) {
   );
 }
 
-describe("held-capture review (ADR-0707)", () => {
+describe("held-capture review (ADR-0710)", () => {
   it(
     "closes rephrasings of a stored rule and a feature choice with a named reason, once",
     { timeout: 60_000 },

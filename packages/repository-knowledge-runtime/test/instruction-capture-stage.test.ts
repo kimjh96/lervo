@@ -968,7 +968,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ).toBeNull();
   });
 
-  // Each cycle also reviews the 64 held rules, eight per call (ADR-0707), so it runs longer.
+  // Each cycle also reviews the 64 held rules, eight per call (ADR-0710), so it runs longer.
   it(
     "keeps a submitted rule queued while no more rules can be held",
     { timeout: 60_000 },
@@ -1013,7 +1013,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       expect(titles).toContainEqual(expect.stringContaining("no room"));
       expect(titles).toContain("Hide maintenance agents");
       // It is settled already: while it waits, no cycle asks a model again, and none is started for it.
-      // The held rules' own review (ADR-0707) is not about it, so it is not counted.
+      // The held rules' own review (ADR-0710) is not about it, so it is not counted.
       const turnCalls = async () =>
         (await f.calls()).filter((call) => call.task !== "held_capture_review");
       const calls = (await turnCalls()).length;

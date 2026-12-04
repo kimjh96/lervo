@@ -54,17 +54,17 @@ export interface HeldCapture {
   /** When an unconfirmed rule is removed unless it is stored or dismissed; set seven days before. */
   removeAfter?: string;
   /**
-   * ADR-0707: the last held-capture review that left it held, against which rule catalog. `failed`:
+   * ADR-0710: the last held-capture review that left it held, against which rule catalog. `failed`:
    * the review could not finish, so the item stays held and is reviewed again after an hour.
    */
   reviewed?: { at: string; catalogDigest: string; verdict: "open" | "failed" };
   /**
-   * ADR-0707: why it is no longer held: `covered_by:<rule-id>` or `feature_decision_not_rule`. A
+   * ADR-0710: why it is no longer held: `covered_by:<rule-id>` or `feature_decision_not_rule`. A
    * closed item is no Lervo debt, is never reviewed or held again, and is kept 30 days as the record.
    */
   closed?: { at: string; reasonId: string };
   /**
-   * ADR-0707: when someone brought a closed item back with `--reopen`. It is held again as it was,
+   * ADR-0710: when someone brought a closed item back with `--reopen`. It is held again as it was,
    * for another 30 days, and no review closes it again: the one who reopened it decided.
    */
   reopenedAt?: string;
@@ -81,7 +81,7 @@ export interface InstructionCaptureState {
   };
   assessed: Array<{ captureId: string; at: string }>;
   held: HeldCapture[];
-  /** ADR-0707: held items a review closed, each with `closed`; 64 for 30 days. */
+  /** ADR-0710: held items a review closed, each with `closed`; 64 for 30 days. */
   closed?: HeldCapture[];
   lastCycleAt: string | null;
   /**

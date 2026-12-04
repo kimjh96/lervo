@@ -16,7 +16,7 @@ const rules = [
   { path: "docs/instructions/generated/rule_8180771a54e835cb613c5e2e.md", excerpt: "# Craft" },
 ];
 
-describe("held-capture review contract (ADR-0707)", () => {
+describe("held-capture review contract (ADR-0710)", () => {
   it("cites held items and rules by reference, never by identifier", () => {
     const plan = heldCaptureReviewRequest({ held, rules });
     expect(plan.request).toMatchObject({

@@ -1,4 +1,4 @@
-# ADR-0707: Close held captures a stored rule covers, or that only settle one piece of work
+# ADR-0710: Close held captures a stored rule covers, or that only settle one piece of work
 
 Status: `proposed`
 Decision date: 2026-12-04

@@ -55,7 +55,7 @@ export type InstructionCaptureCycleResult =
       assessedCount: number;
       instructionCandidateCount: number;
       decisionCount: number;
-      /** ADR-0707: held items this cycle's review closed. */
+      /** ADR-0710: held items this cycle's review closed. */
       heldClosedCount: number;
       deferred: string | null;
     };
@@ -355,7 +355,7 @@ export async function runInstructionCaptureCycle(
   if (stoppedAt !== null)
     for (const capture of queue.slice(stoppedAt))
       await renewQueuedInstructionCapture(root, capture, now);
-  // ADR-0707: held items are reviewed after the owner's words, with what the budget leaves.
+  // ADR-0710: held items are reviewed after the owner's words, with what the budget leaves.
   const review =
     deferred === null && attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE
       ? await reviewHeldWithinBudget(context, state, now, catalog)

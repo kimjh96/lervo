@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // Fixture Claude provider for ADR-0467 owner-turn capture, the ADR-0561 cross-check, and the
-// ADR-0707 held-capture review. It answers
+// ADR-0710 held-capture review. It answers
 // the no-capability JSON contract from `instruction-capture-plan.json` beside this script, keyed by
 // the sha256 digest of the owner turn, so a test decides the semantic classification instead of a model and never
 // relies on words in the turn. It logs only digests and whether context arrived.
@@ -67,7 +67,7 @@ function answer(response) {
     }),
   );
 }
-// ADR-0707: `held-capture-review-plan.json` maps a held item's title to `{ verdict, coveredBy }`,
+// ADR-0710: `held-capture-review-plan.json` maps a held item's title to `{ verdict, coveredBy }`,
 // `coveredBy` naming a rule by its path; an item the plan does not name stays open.
 if (request.task === "held_capture_review") {
   const reviewPlanPath = resolve(directory, "held-capture-review-plan.json");
