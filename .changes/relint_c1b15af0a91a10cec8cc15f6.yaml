@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c1b15af0a91a10cec8cc15f6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Publishing the host terminal runtime keeps every runtime directory when the pointer it reads back names a directory that is gone."

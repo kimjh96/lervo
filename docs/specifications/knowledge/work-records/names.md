@@ -55,11 +55,12 @@ The ADE keeps a backed name as today's pill, and pressing it opens the work it w
 
 ## Failure meaning
 
-A turn end whose names could not be saved is not saved at all, so it is tried again. Its `reached` stays until a saved end clears it, so the retry judges the same changes. When the records cannot be read, the turn says no name is unbacked, because it read nothing (rule_71ba2fb3). Such a turn sends no `work_mentions`, so the ADE draws its names as plain mentions, neither linked nor warned.
+A turn end whose names could not be saved is not saved at all, so it is tried again. A held end (a turn that ended while what it started still runs) stays held after a failed save, so a later try is the same turn's, but it no longer holds its session's calls (pli_809926fe). Before this, a held end whose names and then whose watcher's end could not be saved held them for as long as the process ran: on 2026-12-04 from about 10:30Z the room sessions of Haru, Orin, and Bora sat idle with new records and got none, while the owner saw only `work_turn_unrecorded`. Its `reached` stays until a saved end clears it, so the retry judges the same changes. When the records cannot be read, the turn says no name is unbacked, because it read nothing (rule_71ba2fb3). Such a turn sends no `work_mentions`, so the ADE draws its names as plain mentions, neither linked nor warned.
 
 ## Tests
 
 - Mira's 23:47Z case: a turn that names `@Yuna` and gave her nothing is kept open once with her name and ID. Its second `Stop` ends it, and once the turn gives Yuna work on a record, the `Stop` lets the turn end. Sena's 17:52Z case: her turn gave Juno work and names `@Juno` and `@Haru`, so only `@Haru` is named. Work given before the turn started backs no name, a name in code or the agent's own stops nothing, and a check that cannot read or runs out of time says so (`text-handoff-stop.test.ts`, `terminal-stop-decision.test.ts`).
+- The pli_809926fe case: an idle agent whose held end, and then its watcher's end, could not be saved still gets its next work (`work-room.test.ts`).
 - Today's case: a turn that hands a record to Bora and names `@Bora` and `@Yuna`, where Yuna is only the requester above. `@Bora` is backed with the review; `@Yuna` is unbacked and gets the "called nobody" notice. The test runs on the ledger and on the room's turn end, which feeds the ADE (`work-record-names.test.ts`, `work-room.test.ts`).
 - A record that only links the two backs nothing, and a change of an earlier turn backs no name of a later one.
 - A question asked of the agent, an answer returned to it, and a result given to it each back its name. A result the sender's `done` closes does not.

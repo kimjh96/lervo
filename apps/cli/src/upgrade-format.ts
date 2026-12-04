@@ -3,6 +3,7 @@ import { repositoryReplicaPerCallLauncherGuidance } from "@lervo/sync";
 
 import { documentRouteDeferralLines } from "./document-route-deferral-attention.js";
 import { layoutCapacityLines } from "./layout-capacity-lines.js";
+import { heldRegistryItemLines } from "./registry-hold-lines.js";
 import type { EventWriterBackupRetentionOutcome } from "./event-writer-backup-retention.js";
 import {
   eventWriterBackupRetentionLines,
@@ -167,6 +168,11 @@ export function formatUpgradePlan(plan: RepositoryUpgradePlan): string {
       plan.stages.knowledge.layoutCapacity ?? [],
       "  ",
       plan.stages.knowledge.layoutCapacityCount,
+    ),
+    ...heldRegistryItemLines(
+      plan.stages.knowledge.heldRegistryItems ?? [],
+      "  ",
+      plan.stages.knowledge.heldRegistryItemCount,
     ),
     `repository Node: ${plan.stages.node.disposition} (${plan.stages.node.reason})`,
     ...nodeConfigExecutableLines(plan.stages.node.configExecutables),

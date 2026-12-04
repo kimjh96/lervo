@@ -424,11 +424,14 @@ async function previousGenerated(root: string): Promise<{
   structuralPaths: Set<string>;
   hashes: Map<string, Set<string>>;
   structuralManifestPaths: Set<string>;
+  /** Each output the current structural manifest records, with the hash it records. */
+  currentStructuralOutputs: Map<string, string>;
 }> {
   const paths = new Set<string>();
   const structuralPaths = new Set<string>();
   const hashes = new Map<string, Set<string>>();
   const structuralManifestPaths = new Set<string>();
+  const currentStructuralOutputs = new Map<string, string>();
   for (const relativeDirectory of [
     legacyStructuralManifestDirectory,
     structuralManifestDirectory,
@@ -481,6 +484,8 @@ async function previousGenerated(root: string): Promise<{
         }
         for (const output of value.outputs) {
           if (typeof output?.path !== "string" || typeof output.contentHash !== "string") continue;
+          if (manifestPath === structuralManifestPath)
+            currentStructuralOutputs.set(output.path, output.contentHash);
           const recordedPaths = new Set([output.path, canonicalGeneratedArtifactPath(output.path)]);
           for (const recordedPath of recordedPaths) {
             paths.add(recordedPath);
@@ -499,7 +504,7 @@ async function previousGenerated(root: string): Promise<{
       }
     }
   }
-  return { paths, structuralPaths, hashes, structuralManifestPaths };
+  return { paths, structuralPaths, hashes, structuralManifestPaths, currentStructuralOutputs };
 }
 
 const generatedArtifactRegistries = [
@@ -1014,8 +1019,11 @@ async function buildKnowledgeMigrationPlan(input: {
   mode: "migrate" | "refresh";
   repairMode: KnowledgeMigrationPlan["repairMode"];
   reconciliationMode: KnowledgeMigrationPlan["reconciliation"]["strategy"];
+  /** ADR-0713: held registry files this plan neither reads, writes, deletes, nor re-records. */
+  heldOutputPaths?: ReadonlySet<string>;
 }): Promise<KnowledgeMigrationPlan> {
   const { root, manifest, policy, scan, previous } = input;
+  const held = input.heldOutputPaths ?? new Set<string>();
   assertCompleteRepositoryKnowledgeScan(root, scan);
   const layout = await loadDocumentLayoutContract(root);
   const compilation = desiredOutputs({
@@ -1036,8 +1044,15 @@ async function buildKnowledgeMigrationPlan(input: {
   const structuralOutputs: DesiredOutput[] = [
     ...compilation.outputs,
     ...currentKnowledgeProjectionOutputs(scan, impact),
-  ];
-  const generationOutputs = structuralOutputs;
+  ].filter((output) => !held.has(output.path));
+  // A held output keeps the hash the current manifest records for it: Lervo wrote nothing new.
+  const generationOutputs: Array<Pick<DesiredOutput, "path" | "contentHash">> = [
+    ...structuralOutputs,
+    ...[...held].flatMap((path) => {
+      const contentHash = previous.currentStructuralOutputs.get(path);
+      return contentHash === undefined ? [] : [{ path, contentHash }];
+    }),
+  ].sort((left, right) => left.path.localeCompare(right.path));
   const publicationSnapshotId = repositoryKnowledgePublicationSnapshotId(scan);
   const generationId = stableId("gen", {
     projectId: manifest.projectId,
@@ -1063,7 +1078,7 @@ async function buildKnowledgeMigrationPlan(input: {
       contentHash: sha256(manifestContent),
     },
   ];
-  const desiredPaths = new Set(generationOutputs.map((output) => output.path));
+  const desiredPaths = new Set([...generationOutputs.map((output) => output.path), ...held]);
   const staleOperations = (
     await Promise.all(
       [...previous.structuralPaths]
@@ -1142,6 +1157,8 @@ export async function createKnowledgeMigrationPlanForScan(input: {
   repositoryRoot: string;
   scan: RepositoryKnowledgeScan;
   mode?: "migrate" | "refresh";
+  /** ADR-0713: held concept files the recompile leaves untouched and its manifest re-records. */
+  heldOutputPaths?: ReadonlySet<string>;
 }): Promise<KnowledgeMigrationPlan> {
   const root = resolve(input.repositoryRoot);
   await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root });
@@ -1165,6 +1182,7 @@ export async function createKnowledgeMigrationPlanForScan(input: {
     mode: input.mode ?? "refresh",
     repairMode: "none",
     reconciliationMode: "full",
+    ...(input.heldOutputPaths === undefined ? {} : { heldOutputPaths: input.heldOutputPaths }),
   });
 }
 

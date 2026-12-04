@@ -3,6 +3,11 @@ import { resolve } from "node:path";
 import { loadProjectManifest } from "@lervo/project";
 import { stringify } from "yaml";
 
+import {
+  assertDocumentConceptsReadable,
+  conceptRegistryDigests,
+  heldConceptRegistryItems,
+} from "./concept-registry-holds.js";
 import { readConceptRegistryObject } from "./concept-registry-read.js";
 import { scanCompleteConfiguredRepositoryKnowledge } from "./compiler.js";
 import {
@@ -109,12 +114,12 @@ export async function createKnowledgeDocumentDeletionPlan(input: {
       "The delete target must be a regular Markdown document in the current snapshot.",
     );
   }
-  const invalidRegistry = storedConcepts.some((item) => item.value === null);
-  if (invalidRegistry)
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "Document deletion cannot be planned because the knowledge concept registry is incomplete.",
-    );
+  // A held concept of another document binds its reason into the digest; only its own holds this.
+  assertDocumentConceptsReadable(
+    await heldConceptRegistryItems(root, storedConcepts),
+    [{ projectId: scan.projectId, sourceId: source.sourceId, path }],
+    "The deletion of",
+  );
   const related = storedConcepts.filter((item) => item.value?.path === path);
   if (
     related.length === 0 ||
@@ -132,19 +137,14 @@ export async function createKnowledgeDocumentDeletionPlan(input: {
       "knowledge_source_limit_exceeded",
       "The number of concepts linked to one document exceeds the structural-change limit.",
     );
+  // Only the deleted document's concepts are rewritten, so only their sidecars are read as objects.
   const registrySidecars = new Map(
     await Promise.all(
-      storedConcepts.map(
+      related.map(
         async ({ file }) => [file, await readConceptRegistryObject(resolve(root, file))] as const,
       ),
     ),
   );
-  const registryMaterials = [...registrySidecars].map(([file, loaded]) => ({
-    file,
-    contentHash: sha256(loaded.bytes),
-  }));
-  registryMaterials.sort((left, right) => left.file.localeCompare(right.file));
-  const registryDigest = sha256(canonicalJson(registryMaterials));
   const operationId = stableId("kdocop", {
     projectId: project.projectId,
     path,
@@ -211,16 +211,10 @@ export async function createKnowledgeDocumentDeletionPlan(input: {
           ];
         })();
   const normalizationRecords = await normalizationRecordRetirementOperations(root, path);
-  const nextHashByPath = new Map(
-    sidecarOperations.map((operation) => [operation.path, operation.desiredHash]),
-  );
-  const afterRegistryDigest = sha256(
-    canonicalJson(
-      registryMaterials.map((item) => ({
-        ...item,
-        contentHash: nextHashByPath.get(item.file) ?? item.contentHash,
-      })),
-    ),
+  const { registryDigest, afterRegistryDigest } = await conceptRegistryDigests(
+    root,
+    storedConcepts,
+    sidecarOperations,
   );
   const operationBindings: Array<
     Omit<KnowledgeFileOperation, "content"> | DurableKnowledgeDeleteOperation

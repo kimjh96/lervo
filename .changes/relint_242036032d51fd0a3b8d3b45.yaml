@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_242036032d51fd0a3b8d3b45"
-"package": "@lervo/cli"
-"impact": "major"
-"summary": "Lervo no longer talks to a Hub (ADR-0694): a Node runs locally and ignores old Hub settings with a warning, lervo workstream sync and reconcile are removed, and old Hub settings on the Mac are reported, never read."

@@ -116,7 +116,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:5537d08f6ed5149972df3c8502d714521964bc1edca4bd4a927387c3aef0c9c0",
+      "contentHash": "sha256:6fda2c2398cacc1eff47d2e76125ed9a513da7fa6e1c78a385395246434bacb9",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
       "disposition": "cohesive"
@@ -130,23 +130,23 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-merge.ts",
-      "contentHash": "sha256:8886c9d29362de8ca1309101a2d8779f17377e89c6958c61b9930c3c4085f991",
+      "contentHash": "sha256:dda8a68981e737c0eec77cf12f95f6a0ff1d1831f1ee85bdc1f82625b3b04c3f",
       "responsibility": "Exact-approved document merge operation",
-      "rationale": "Plan serialization, safe source inspection, merge planning, lineage updates, and apply are one atomic document-merge responsibility. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
+      "rationale": "One exact-approved merge binds source and destination validation, byte composition, lineage, normalization records, source concept deprecation and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own two documents for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:d32e98ac862a2c31ba06524a9a8a1407f6a730f84d6837579154f0522eedef80",
+      "contentHash": "sha256:0c6b22e29f1ce2200fc4b833a57925094b1555713a858cb52083ea551296b54d",
       "responsibility": "Exact-approved document move operation",
-      "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Complete scan admission delegates to the configured scanner before planning; no new independent responsibility is introduced.",
+      "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:95bbbe82c4af569a51877b585232658124c920ac8ca98cd29f355f3ed1a03b85",
+      "contentHash": "sha256:04986a378f4e5ef9872d4c72e0481b01bd38d4c1f28d168a0cf6c8f8019fa00f",
       "responsibility": "Exact-approved document split operation",
-      "rationale": "Heading extraction, destination safety, plan serialization, lineage preservation, and apply are one atomic document-split responsibility. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
+      "rationale": "One exact-approved split binds source and destination validation, byte-preserving partition, lineage, structural refresh and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
@@ -158,9 +158,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:eb399e22e1bdccd07669cdf88bb38bafb3f948da219cb22e09d3bfebc4321a98",
+      "contentHash": "sha256:163084cff12301f3894a14fded8105822cce6c533a7188ff2ef496e693498eca",
       "responsibility": "Provider instruction bridge lifecycle",
-      "rationale": "Profile resolution, registry binding, structural refresh, plan creation, and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
+      "rationale": "Profile resolution, registry binding, structural refresh, plan creation, and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module reads no concept, so a held one binds only its digest part. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
     },
     {

@@ -1,6 +1,7 @@
 import type { RepositoryLayoutMigrationPlan } from "@lervo/repository-knowledge";
 
 import { documentRouteDeferralLines } from "./document-route-deferral-attention.js";
+import { heldRegistryItemLines } from "./registry-hold-lines.js";
 import type { CliIo } from "./types.js";
 
 /** Later migration stages keep layout debt visible without turning a deferral into a gate. */
@@ -9,13 +10,23 @@ export function migrationDeferralOutput(
   layout: RepositoryLayoutMigrationPlan | null,
   json: boolean,
 ): CliIo {
-  if (layout === null || layout.deferredDocumentCount === 0) return io;
+  const held = layout?.heldRegistryItems ?? [];
+  if (layout === null || (layout.deferredDocumentCount === 0 && held.length === 0)) return io;
   return {
     ...io,
     stdout: (message) => {
       if (!json) {
         io.stdout(
-          `Deferred documents: ${layout.deferredDocumentCount}\n${documentRouteDeferralLines(layout.deferredDocuments, "  ").join("\n")}\n${message}`,
+          [
+            ...(layout.deferredDocumentCount === 0
+              ? []
+              : [
+                  `Deferred documents: ${layout.deferredDocumentCount}`,
+                  ...documentRouteDeferralLines(layout.deferredDocuments, "  "),
+                ]),
+            ...heldRegistryItemLines(held, ""),
+            message,
+          ].join("\n"),
         );
         return;
       }
@@ -30,6 +41,7 @@ export function migrationDeferralOutput(
             },
             deferredDocuments: layout.deferredDocuments,
             deferredDocumentCount: layout.deferredDocumentCount,
+            ...(held.length === 0 ? {} : { heldRegistryItems: held }),
           },
           null,
           2,
