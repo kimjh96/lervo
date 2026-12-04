@@ -30,11 +30,12 @@
     var(--view-delay, 0s) backwards;
 }
 
-/* Glass only the new view shows arrives as a floating surface: whole from its first frame, rising
-   from `motion.scale` as the change starts, since an early frame of glass cannot wait unseen; what
-   it holds fades in with the rest of the view (ADE motion, principle 13). */
+/* Glass only the new view shows opens with its view, halfway through the old view's leaving: it
+   gains its glass from nothing while what it holds fades in, so no empty glass waits over the old
+   view and the blur is never under a fading layer (ADE motion, principle 13). */
 .view[data-enter]:not([data-leaving]) [data-glass]:not([data-shared]) {
-  animation: global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard);
+  animation: global(lervo-glass-open) var(--motion-duration-enter) var(--motion-easing-fade)
+    var(--view-delay, 0s) backwards;
 }
 
 .view[data-enter]:not([data-leaving]) [data-glass] > * {
