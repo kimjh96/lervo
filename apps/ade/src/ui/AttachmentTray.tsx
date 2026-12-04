@@ -24,7 +24,6 @@ export interface TrayFile {
   readonly detail: string;
   readonly badge: string;
   readonly folder: boolean;
-  readonly label: string;
   readonly removeLabel: string;
 }
 
@@ -96,7 +95,6 @@ export function AttachmentTray(props: {
             detail={file.detail}
             badge={file.badge}
             folder={file.folder}
-            label={file.label}
             onOpen={() => props.onOpenFile(file.key)}
             removeLabel={file.removeLabel}
             onRemove={() => props.onRemove(file.key)}

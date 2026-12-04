@@ -116,7 +116,6 @@ export function AttachmentTrayDemo() {
       detail: "Downloads · 1.2 MB",
       badge: "PDF",
       folder: false,
-      label: "report.pdf, in Downloads",
       removeLabel: "Remove report.pdf",
     },
     {
@@ -125,7 +124,6 @@ export function AttachmentTrayDemo() {
       detail: "Documents · Folder",
       badge: "",
       folder: true,
-      label: "design-handoff, in Documents",
       removeLabel: "Remove design-handoff",
     },
   ]);
@@ -153,7 +151,6 @@ export function FileChipDemo(props: { size: "tray" | "message"; missing?: boolea
       detail={props.missing ? "Moved or deleted" : "Desktop"}
       badge="CSV"
       missing={props.missing}
-      label="signups-2026-11.csv, in Desktop"
       onOpen={() => undefined}
     />
   );

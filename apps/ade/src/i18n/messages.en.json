@@ -311,10 +311,6 @@
     "defaultMessage": "Folder",
     "description": "In the line under an attached folder, in place of a file's size."
   },
-  "conversation.files.label": {
-    "defaultMessage": "{name}, in {folder}",
-    "description": "The accessible name of an attached file's chip: its name and the folder it is in. It shows the file in Finder."
-  },
   "conversation.files.missing": {
     "defaultMessage": "Moved or deleted",
     "description": "Under the name of a file a sent message named, when no file is at its path anymore."

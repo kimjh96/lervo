@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0b4a71a8f351d81906d92772"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A file chip is named by the words it shows, its name and the line under it, so a screen reader or voice control names it as it is shown."
