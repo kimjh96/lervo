@@ -236,17 +236,17 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
   try {
     for (const set of sets) await recordDocumentFreshnessSuspicionSet(root, now, set);
     await writeCheckedRevision(root, head);
-    // This check covered every range that starts at `checked`, so their records are settled.
-    await clearDocumentFreshnessUncheckedChanges(
-      root,
-      (change) =>
-        change.enforcementPoint === "resident" &&
-        change.baseRevision === checked &&
-        change.failedStep !== HISTORY_REWRITTEN,
-    );
   } catch {
     return { status: "unchecked", reasonCode: "store_unavailable" };
   }
+  // A resident failure is recorded under the start it failed from, and the start moves only when
+  // a check succeeds or history is rewritten. So this success covers every resident record but a
+  // rewritten history's. A clear that fails leaves them for the next success; the range itself
+  // was checked, so the result is not unchecked.
+  await clearDocumentFreshnessUncheckedChanges(
+    root,
+    (change) => change.enforcementPoint === "resident" && change.failedStep !== HISTORY_REWRITTEN,
+  ).catch(() => undefined);
   return { status: "checked", suspicionSetIds: sets.map((set) => set.suspicionSetId) };
 }
 

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { withSqliteFileLock } from "@lervo/sqlite-connection";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { recordResidentDocumentFreshnessSuspicions } from "../src/document-freshness-resident-check.js";
@@ -114,6 +115,34 @@ describe("ADR-0716 resident check", () => {
     await writeFile(policyPath, policy);
     expect(await repo.check()).toMatchObject({ status: "checked" });
     expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toEqual([]);
+  });
+
+  it("reports a checked range as checked when clearing its record fails, and clears it next time", async () => {
+    const repo = await repository({ "docs/a.md": "# A\n" });
+    repo.commit("start");
+    await repo.check();
+    await repo.write("notes.txt", "one\n");
+    repo.commit("an unrelated change");
+    const policyPath = resolve(repo.root, ".lervo/knowledge/policy.yaml");
+    const policy = await readFile(policyPath, "utf8");
+    await rm(policyPath);
+    expect(await repo.check()).toMatchObject({ status: "unchecked", failedStep: "policy" });
+    await writeFile(policyPath, policy);
+    // Another writer holds the store lock past the clear's wait, so only the clear fails.
+    let release!: () => void;
+    const held = withSqliteFileLock(
+      resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/store.lock"),
+      () => new Promise<void>((done) => (release = done)),
+    );
+    await new Promise((done) => setTimeout(done, 50));
+    expect(await repo.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+    release();
+    await held;
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(1);
+    await repo.write("notes.txt", "two\n");
+    repo.commit("another unrelated change");
+    expect(await repo.check()).toMatchObject({ status: "checked" });
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toEqual([]);
   });
 
