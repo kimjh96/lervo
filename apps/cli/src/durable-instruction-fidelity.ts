@@ -53,7 +53,8 @@ export async function checkFidelity(input: {
       verdict = await ask(owner.text, false);
     if (verdict.verdict === "agree") return { fidelity: "cross_checked" };
     // The check's own reasons are kept with the refusal (pli_63203b82), marked as the check's, so
-    // whoever submitted the rule sees what to correct, such as an obligation given to another actor.
+    // whoever submitted the rule sees what to correct, such as an obligation given to another
+    // actor.
     const checkReasonIds = verdict.reasonIds.map((id) => `${CHECK_REASON_PREFIX}${id}`);
     // The owner's later words win, so the rule is held as such, not as a wrong restatement.
     return verdict.reasonIds.includes(LATER_WORDS_CONFLICT)
