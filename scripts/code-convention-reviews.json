@@ -165,21 +165,21 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-merge.ts",
-      "contentHash": "sha256:e57aa43b9e7d60927fd5268f08aa2e0b0ed0880a231b1a713db1cb33038ac567",
+      "contentHash": "sha256:8886c9d29362de8ca1309101a2d8779f17377e89c6958c61b9930c3c4085f991",
       "responsibility": "Exact-approved document merge operation",
       "rationale": "Plan serialization, safe source inspection, merge planning, lineage updates, and apply are one atomic document-merge responsibility. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:c0ceb11d01f2046b52566102ff6aab35bdac5a05c72f1ec2a86bbef97d52249f",
+      "contentHash": "sha256:d32e98ac862a2c31ba06524a9a8a1407f6a730f84d6837579154f0522eedef80",
       "responsibility": "Exact-approved document move operation",
       "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Complete scan admission delegates to the configured scanner before planning; no new independent responsibility is introduced.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:29f47e9c065b3ef40ac05cd5ee1579ce4eaf15968303cc3e25890bb58af2e6fc",
+      "contentHash": "sha256:95bbbe82c4af569a51877b585232658124c920ac8ca98cd29f355f3ed1a03b85",
       "responsibility": "Exact-approved document split operation",
       "rationale": "Heading extraction, destination safety, plan serialization, lineage preservation, and apply are one atomic document-split responsibility. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:246cc3a094915eef071207f78a851e6197efbadb0230893daf3feb8370b8d50e",
+      "contentHash": "sha256:eb399e22e1bdccd07669cdf88bb38bafb3f948da219cb22e09d3bfebc4321a98",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Profile resolution, registry binding, structural refresh, plan creation, and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Complete-scan admission is delegated to the shared configured scanner before this lifecycle operation; aggregate inventory fields retain their existing contract. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"

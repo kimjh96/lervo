@@ -4,6 +4,10 @@ import { resolve } from "node:path";
 
 import { stringify } from "yaml";
 
+import {
+  conceptRegistryFileHash,
+  KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
+} from "./concept-registry-read.js";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import type { DurableKnowledgeMoveOperation } from "./durable-apply.js";
 import { canonicalJson, sha256 } from "./integrity.js";
@@ -61,7 +65,7 @@ async function machineArtifactMoves(root: string): Promise<RepositoryLayoutMachi
       directory: ".lervo/knowledge/concepts",
       extension: "yaml" as const,
       registry: "concepts" as const,
-      maximumBytes: 1024 * 1024,
+      maximumBytes: KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
     },
     {
       directory: ".lervo/knowledge/claims",
@@ -171,7 +175,7 @@ export async function repositoryLayoutRegistryDigest(
   const registryMaterials = await Promise.all(
     storedConcepts.map(async (item) => ({
       file: item.file,
-      contentHash: (await safeFile(resolve(root, item.file))).contentHash,
+      contentHash: await conceptRegistryFileHash(resolve(root, item.file)),
     })),
   );
   registryMaterials.sort((left, right) => left.file.localeCompare(right.file));

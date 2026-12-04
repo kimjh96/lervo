@@ -1,9 +1,9 @@
-import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 
 import { parse } from "yaml";
 
+import { conceptRegistryFileHash } from "./concept-registry-read.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { normalizationRecordMoveOperations } from "./document-normalization-record-move.js";
 import {
@@ -85,35 +85,6 @@ export interface KnowledgeDocumentMoveReceipt {
 }
 
 const HASH = /^sha256:[a-f0-9]{64}$/;
-
-async function safeHash(path: string): Promise<string> {
-  let handle;
-  try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const before = await handle.stat();
-    if (!before.isFile() || before.size > 256 * 1024) throw new Error("unsafe sidecar");
-    const bytes = await handle.readFile();
-    const after = await handle.stat();
-    if (
-      before.dev !== after.dev ||
-      before.ino !== after.ino ||
-      before.size !== after.size ||
-      before.mtimeMs !== after.mtimeMs ||
-      bytes.byteLength !== before.size
-    )
-      throw new Error("sidecar changed");
-    return sha256(bytes);
-  } catch (error) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The knowledge registry cannot be read safely.",
-      undefined,
-      { cause: error },
-    );
-  } finally {
-    await handle?.close();
-  }
-}
 
 async function assertDestinationAbsent(path: string): Promise<void> {
   try {
@@ -315,7 +286,7 @@ export async function createKnowledgeDocumentMovePlan(input: {
   const registryMaterials = await Promise.all(
     storedConcepts.map(async (item) => ({
       file: item.file,
-      contentHash: await safeHash(resolve(root, item.file)),
+      contentHash: await conceptRegistryFileHash(resolve(root, item.file)),
     })),
   );
   registryMaterials.sort((left, right) => left.file.localeCompare(right.file));
