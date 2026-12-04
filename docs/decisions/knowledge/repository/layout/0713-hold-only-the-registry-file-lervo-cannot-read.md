@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0658](../../../operations/storage/0658-name-what-stops-cas-retention-and-tombstone-what-it-prunes.md) (the reference walk enters only the store view's own `.lervo`)
-Related: [ADR-0583](0583-hold-moves-that-overfill-a-directory-and-report-existing-overflow.md), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)
+Related: [ADR-0583](0583-hold-moves-that-overfill-a-directory-and-report-existing-overflow.md), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0625](../../../execution/verification/0625-prepare-isolated-candidate-verification-workspaces.md)
 
 ## Context
 
@@ -41,7 +41,7 @@ A reader that must see every entry keeps failing as a whole: `listKnowledgeArtif
 
 ### Verification stays in the view, and the walk leaves the view's source tree
 
-Verification keeps running at the view root. Its result is evidence about the exact bytes of the view, and the view already keeps ignored state across moves (`git clean -fd`). Running the suite in another worktree would need a copy of the view's uncommitted effects and a second binding argument that the copy holds the same bytes. A gap in that argument would let verification pass bytes it never ran on. A suite that installs or builds leaves its ignored outputs in the view tree, as it does in any linked worktree.
+Verification keeps running at the view root. Its result is evidence about the exact bytes of the view, and the view already keeps ignored state across moves (`git clean -fd`). Running the suite in another worktree would need a copy of the view's uncommitted effects and a second binding argument that the copy holds the same bytes. A gap in that argument would let verification pass bytes it never ran on. A suite that installs or builds leaves its ignored outputs in the view tree, as it does in any linked worktree. That is by design: [ADR-0625](../../../execution/verification/0625-prepare-isolated-candidate-verification-workspaces.md) makes `repository.default.v9` install the frozen dependency graph and build in an isolated Git worktree before its checks.
 
 The CAS reference walk therefore enters only the view's own `.lervo`, never its source tree, with the same exclusions as the checkout's: its `convergence-workspaces` and `indexes`. The checkout's own source tree was never a reference root, and the view's source tree is the same tree at the view's base. A link inside the view's `.lervo` still stops the pass, by name, because an unreadable reference source could name any object. For a collector, holding one item means deleting nothing while that stop is named.
 
