@@ -186,7 +186,6 @@ export async function processFreshnessFindings(input: {
   autoApply: boolean;
 }) {
   const { context, candidates, contents, ownershipOf, policy, state, now, autoApply } = input;
-  const storage = context.storage;
   const admission = { admitted: input.admitted };
   let candidateCount = 0;
   let verifiedCount = 0;
