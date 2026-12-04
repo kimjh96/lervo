@@ -284,7 +284,8 @@ describe("held-capture review (ADR-0710)", () => {
     expect(held.map((entry) => entry.title).sort()).toEqual([OPEN, PILL, REPHRASINGS[0]].sort());
     expect(held.find((entry) => entry.title === PILL)).toMatchObject({
       reopenedAt: at("02:00").toISOString(),
-      capturedAt: at("02:00").toISOString(),
+      // When the owner's words were first captured stays; the 30 days start again at 02:00.
+      capturedAt: decision.capturedAt,
     });
     expect(held.find((entry) => entry.title === PILL)).not.toHaveProperty("closed");
     // The review still says covered and work_decision, but never sees the reopened two again.

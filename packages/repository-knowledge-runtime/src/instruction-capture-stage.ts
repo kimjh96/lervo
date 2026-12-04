@@ -41,9 +41,8 @@ import {
   captureBudgetAvailable,
   currentCaptureBudget,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
-  readInstructionCaptureState,
-  writeInstructionCaptureState,
 } from "./instruction-capture-state.js";
+import { readCycleState, writeCycleState } from "./instruction-capture-state-edits.js";
 
 const MAXIMUM_ATTEMPTS = 3;
 
@@ -249,7 +248,7 @@ export async function runInstructionCaptureCycle(
     usageObserved: 0,
   };
   const queue = await assessableCaptures(storage, now);
-  const state = await readInstructionCaptureState(root);
+  const { state, base } = await readCycleState(root);
   const idle = queue.length === 0 && counts.expiredCount === 0;
   if (idle && !(await heldCaptureReviewDue(root, state, now))) return { status: "idle" };
   state.budget = currentCaptureBudget(state, now);
@@ -368,7 +367,7 @@ export async function runInstructionCaptureCycle(
     queue.length - counts.assessedCount - counts.failedCount,
     now,
   );
-  await writeInstructionCaptureState(root, state, now);
+  await writeCycleState(root, base, state, now);
   const cycleId = stableId("kccy", {
     at: now.toISOString(),
     queue: queue.map((capture) => capture.captureId),
