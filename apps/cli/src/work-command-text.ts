@@ -32,6 +32,8 @@ export function changeAnswer(input: {
   record: WorkRecord;
   /** The requester took the worker's result with `done`. */
   accepted: boolean;
+  /** The record is a question for the owner, which work can wait for (pli_98646d07). */
+  question: boolean;
   /** Why the change's memory was not kept; text callers are told on stderr instead. */
   memoryMiss: string | null;
   warnings: readonly string[];
@@ -43,6 +45,8 @@ export function changeAnswer(input: {
   }
   if (!changed)
     return `${record.itemId} "${record.title}" is already open; no second one was made.\n`;
+  if (action === "ask" && input.question)
+    return `Asked the owner ${record.itemId} "${record.title}". Assign work that waits for the answer with --after ${record.itemId}.\n`;
   const said = input.accepted ? "Accepted the result of" : SAID[action];
   return `${said} ${record.itemId} "${record.title}".\n`;
 }
