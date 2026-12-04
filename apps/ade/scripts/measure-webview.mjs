@@ -4,8 +4,8 @@
 // runs in. It needs the release builds first:
 //
 //   pnpm build
-//   cargo build --release --locked -p lervo-session-host --example interface
-//   cargo build --release --locked -p lervo-ade --features tauri/custom-protocol
+//   node scripts/shared-target.mjs cargo build --release --locked -p lervo-session-host --example interface
+//   node scripts/shared-target.mjs cargo build --release --locked -p lervo-ade --features tauri/custom-protocol
 //
 // Usage: node scripts/measure-webview.mjs [scenario...] > results.json
 // It opens a window on the screen for each scenario, so run it while nobody is using the Mac.
@@ -17,9 +17,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { targetDir } from "./shared-target.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const shell = join(root, "target/release/Lervo");
-const scriptedCore = join(root, "target/release/examples/interface");
+// Cargo builds into the shared target in a linked worktree (`shared-target.mjs`).
+const shell = join(targetDir(root), "release/Lervo");
+const scriptedCore = join(targetDir(root), "release/examples/interface");
 const scenarios = [
   "cold-start",
   "idle-visible",
