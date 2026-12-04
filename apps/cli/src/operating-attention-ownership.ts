@@ -106,6 +106,9 @@ export function attributeOperatingAttention(
     case "git_push_verify_skipped":
       ({ actor, waitingSince, recommendation } = gitHookStep(item));
       break;
+    case "structural_concept_near_bound":
+      ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
+      break;
     case "git_index_lock_stale":
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
@@ -266,6 +269,17 @@ function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_ef
         : `Retry ${item.subject} once its plan or provider changes`,
     inspectCommand:
       item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
+  };
+}
+
+/** A concept nearing the registry's bound: Lervo still writes and reads it; nothing waits. */
+function structuralConceptStep(
+  item: Extract<OperatingAttentionItemV1, { kind: "structural_concept_near_bound" }>,
+) {
+  return {
+    actor: "knowledge compiler",
+    waitingSince: null,
+    recommendation: `Before the concept reaches ${item.boundBytes} bytes, rework ${item.documentPath ?? "its document"} or what its concept lists; at the bound the compile refuses it, naming it`,
   };
 }
 

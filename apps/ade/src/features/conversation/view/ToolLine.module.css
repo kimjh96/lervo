@@ -128,18 +128,18 @@
   color: var(--color-text-primary);
 }
 
+/* A path truncates in the middle (MiddleTruncate), so its file name stays whole. */
 .hitPath {
-  overflow: hidden;
   color: var(--color-text-tertiary);
   font-family: var(--font-family-mono);
   font-size: var(--type-mono-size);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
+/* A stale hit needs nothing from the person, so it reads quietly, not in the needs-you amber
+   (ADE craft rules, 21). */
 .stale {
   margin-inline-start: var(--space-8);
-  color: var(--color-status-needs-you);
+  color: var(--color-text-tertiary);
 }
 
 /* The result's place sits at the line's end; the result inside it keeps one line. */
@@ -152,6 +152,7 @@
   display: inline-flex;
   gap: var(--space-6);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .result[data-status="failed"] {
@@ -176,7 +177,7 @@
   color: var(--color-text-secondary);
   font-family: var(--font-family-mono);
   font-size: var(--type-mono-size);
-  line-height: var(--type-meta-line-height);
+  line-height: var(--type-mono-line-height);
   white-space: pre;
   background: var(--color-surface-code);
 }

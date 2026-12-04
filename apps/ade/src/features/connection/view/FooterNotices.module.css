@@ -124,6 +124,7 @@ button.summary {
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line-height);
   background: var(--color-surface-hover-filled);
+  font-variant-numeric: tabular-nums;
 }
 
 .action {

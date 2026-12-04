@@ -50,8 +50,12 @@ export interface KnowledgeWorkerCycleInput {
 export type KnowledgeWorkerCycleOutcome =
   | {
       status: "busy";
+      /** ADR-0610 and ADR-0704 name the two base-branch reasons. */
       reason?:
-        "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold" | "repository_not_on_base";
+        | "knowledge_cycle_yielded_to_upgrade"
+        | "repository_owner_hold"
+        | "repository_not_on_base"
+        | "repository_base_has_other_commits";
     }
   | {
       status: "waiting_owner";

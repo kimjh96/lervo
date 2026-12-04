@@ -21,6 +21,7 @@ import {
 } from "./knowledge-convergence-owner-remediation.js";
 import { readConvergenceStageHoldDebt } from "./convergence-stage-hold-debt.js";
 import { continuityAttentionItems } from "./knowledge-continuity-attention.js";
+import { localBaseAttentionItems } from "./knowledge-publication-local-base-attention.js";
 
 /** ADR-0466 private state the attention projection reads; absent files mean nothing to report. */
 export interface KnowledgeConvergenceAttentionInput {
@@ -346,6 +347,7 @@ function publicationProgressItems(
         "The publication branch's pull request history no longer fits the local cache, so every cycle that asks GitHub reads it whole, which costs more GitHub requests. Nothing is published wrongly; delete merged publication branches you no longer need, or report it to Lervo.",
       ),
     );
+  items.push(...localBaseAttentionItems(publication, acknowledged ?? null, item));
   const changed = publication.baseChanged;
   if (changed !== undefined && changed.key !== acknowledged?.baseChange)
     items.push(

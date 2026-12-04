@@ -98,6 +98,8 @@ export interface KnowledgePublicationAcknowledged {
   baseChange: string | null;
   /** Closed pull requests whose decision was acknowledged. */
   declined: number[];
+  /** ADR-0704: the `to` of the acknowledged rewrite of the local base; absent in older files. */
+  localBaseMove?: string | null;
 }
 
 export async function readKnowledgePublicationAcknowledged(
@@ -113,7 +115,10 @@ export async function readKnowledgePublicationAcknowledged(
         (typeof value.baseChange === "string" &&
           /^sha256:[0-9a-f]{64}$/u.test(value.baseChange))) &&
       Array.isArray(value.declined) &&
-      value.declined.every((number) => Number.isSafeInteger(number))
+      value.declined.every((number) => Number.isSafeInteger(number)) &&
+      (value.localBaseMove === undefined ||
+        value.localBaseMove === null ||
+        (typeof value.localBaseMove === "string" && /^[0-9a-f]{40,64}$/u.test(value.localBaseMove)))
       ? value
       : null;
   } catch {
@@ -125,6 +130,7 @@ export async function readKnowledgePublicationAcknowledged(
  * ADR-0603: acknowledges the publication attention that is an owner's decision: the current base
  * change and the pull requests closed without merge. Lervo still never publishes those commits;
  * the attention ends until the base's bytes change again or another pull request is closed.
+ * ADR-0704: it also acknowledges the notice of the last rewrite of the local base.
  */
 export async function acknowledgeKnowledgePublicationAttention(
   root: string,
@@ -137,6 +143,7 @@ export async function acknowledgeKnowledgePublicationAttention(
     baseChange: state?.baseChanged?.key ?? previous?.baseChange ?? null,
     // Only closed pull requests that still hold back commits stay, so the list stays bounded.
     declined: [...new Set(declined)].sort((left, right) => left - right),
+    localBaseMove: state?.localBaseMove?.to ?? previous?.localBaseMove ?? null,
   };
   const directory = await knowledgeStateDirectory(root);
   const temporary = resolve(directory, `.knowledge-publication-acknowledged-${randomUUID()}.tmp`);

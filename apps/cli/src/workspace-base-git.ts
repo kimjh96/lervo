@@ -1,4 +1,4 @@
-// Runs Git for a workspace's base and its replayed commits. Git never asks for anything: a
+// Runs Git for a workspace's base and the workspaces Lervo hosts. Git never asks for anything: a
 // credential or host-key prompt fails at once instead of holding a terminal, and a timeout ends
 // Git with every helper it started (Lervo ADE sessions, "The workspace's base").
 import { spawn } from "node:child_process";

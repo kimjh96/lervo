@@ -15,7 +15,7 @@
 
 @keyframes lervo-rise {
   from {
-    transform: scale(0.98);
+    transform: scale(var(--motion-scale));
   }
 }
 

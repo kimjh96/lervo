@@ -8,6 +8,7 @@ import { Fragment, type KeyboardEvent, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
+import { MiddleTruncate } from "../../../ui/MiddleTruncate";
 import { Presence } from "../../../ui/Presence";
 import { useScrollFocus } from "../../../ui/scroll-focus";
 import { commandSummary } from "./command-summary";
@@ -40,7 +41,15 @@ function Subject({ subject }: { subject: ToolDetail["subject"] }) {
   const quoted = QUOTED.has(subject.kind);
   return (
     <span className={styles.subject} data-mono={MONO.has(subject.kind) ? "true" : undefined}>
-      {quoted ? `"${subject.text}"` : (shortCommand(subject) ?? subject.text)}
+      {/* A path truncates in the middle, so the file's own name stays whole. */}
+      {/* motion: Fixed parts */}
+      {subject.kind === "path" ? (
+        <MiddleTruncate text={subject.text} />
+      ) : quoted ? (
+        `"${subject.text}"`
+      ) : (
+        (shortCommand(subject) ?? subject.text)
+      )}
     </span>
   );
 }
@@ -146,7 +155,7 @@ function SearchHits(props: { hits: Hits; found: number }) {
               </span>
             ) : null}
           </span>
-          <span className={styles.hitPath}>{hit.path}</span>
+          <MiddleTruncate text={hit.path} className={styles.hitPath} />
         </li>
       ))}
       {/* motion: Disclosure: tool activity, details */}

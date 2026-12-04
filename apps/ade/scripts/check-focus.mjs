@@ -2,7 +2,9 @@
 // 19): every control a key can reach draws a focus ring, and every region that scrolls can take
 // the focus, so the arrow keys scroll it. WebKit never focuses a scrolling region by itself.
 import { readFile, readdir } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
+
+import { controls, stylesheetsOf } from "./jsx-controls.mjs";
 
 /**
  * Scrolling regions that need no focus of their own, each with why: every row in them is a
@@ -14,48 +16,7 @@ const SCROLLS_THROUGH_ITS_CONTROLS = new Set([
 
 const SCROLLS = /(?:^|[;{\s])overflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b/u;
 
-/** The opening tags of the controls in a component, braces balanced, so a prop's arrow body never ends a tag early. */
-function* controls(source) {
-  for (const start of source.matchAll(/<(button|select|input|textarea)\b/gu)) {
-    let depth = 0;
-    let quote = null;
-    for (let index = start.index + start[0].length; index < source.length; index += 1) {
-      const character = source[index];
-      if (quote !== null) {
-        if (character === quote) quote = null;
-      } else if (character === '"' || character === "'" || character === "`") quote = character;
-      else if (character === "{") depth += 1;
-      else if (character === "}") depth -= 1;
-      else if (character === ">" && depth === 0) {
-        yield [start[1], source.slice(start.index + start[0].length, index)];
-        break;
-      }
-    }
-  }
-}
-
 const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//gu, "");
-
-/** The stylesheet modules a component imports, by the name it reads them with. */
-function stylesheetsOf(source, file, sourceOf = () => undefined) {
-  const found = new Map(
-    [...source.matchAll(/import (\w+) from "(\.[^"]+\.module\.css)"/gu)].map(([, name, path]) => [
-      name,
-      resolve(dirname(file), path),
-    ]),
-  );
-  // A stylesheet another module passes on, such as `sheetStyles` from `ui/Sheet`.
-  for (const [, names, path] of source.matchAll(/import \{([^}]*)\} from "(\.[^"]+)"/gu)) {
-    const module = resolve(dirname(file), path);
-    const passed = sourceOf(module);
-    if (passed === undefined) continue;
-    const own = stylesheetsOf(passed, module);
-    for (const [, inner, outer] of passed.matchAll(/export \{\s*(\w+) as (\w+)\s*\}/gu))
-      for (const imported of names.split(","))
-        if (imported.trim() === outer && own.has(inner)) found.set(outer, own.get(inner));
-  }
-  return found;
-}
 
 /**
  * Whether `css` draws a ring when the element of `className` has the focus: an outline that is not

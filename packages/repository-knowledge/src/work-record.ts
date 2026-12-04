@@ -262,6 +262,15 @@ export interface WorkLedger {
   readonly reached: ReadonlyMap<string, readonly WorkReach[]>;
   /** By record: its last wait, held or ended (work-record-waits.ts). */
   readonly waits: ReadonlyMap<string, WorkWait>;
+  /**
+   * The questions for the owner that are records of their own: those first written `asked`. The
+   * answer ends them (work-record-questions.ts). Item IDs only.
+   */
+  readonly questions: ReadonlySet<string>;
+  /** How many changes the fold has applied, in the store's order. */
+  readonly changes: number;
+  /** By record: the place of its last change in that order, so readers never compare clocks. */
+  readonly changedOrder: ReadonlyMap<string, number>;
 }
 
 /** A change that called an agent: the agent, the record, and when it was written. IDs only. */
@@ -288,6 +297,9 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   unbacked: new Map(),
   reached: new Map(),
   waits: new Map(),
+  questions: new Set<string>(),
+  changes: 0,
+  changedOrder: new Map(),
 });
 
 export function partyKey(party: WorkParty): string {
@@ -323,6 +335,9 @@ export function foldWorkLedger(
   const unbacked = new Map(base.unbacked);
   const reached = new Map(base.reached);
   const waits = new Map(base.waits);
+  const questions = new Set(base.questions);
+  const changedOrder = new Map(base.changedOrder);
+  let changes = base.changes;
   for (const event of events) {
     // What a turn's names went with; a surface reads it, and no record changes.
     if (event.type === "plan.work.backed") continue;
@@ -393,6 +408,9 @@ export function foldWorkLedger(
       continue;
     if (current !== undefined && current.state !== "open") continue;
     records.set(record.itemId, record);
+    if (current === undefined && event.payload.cause === "asked") questions.add(record.itemId);
+    changes += 1;
+    changedOrder.set(record.itemId, changes);
     const wait = waits.get(record.itemId);
     if (wait?.ended === null && !withWorker(record, wait.agent))
       waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
@@ -435,6 +453,9 @@ export function foldWorkLedger(
     unbacked,
     reached,
     waits,
+    questions,
+    changes,
+    changedOrder,
   };
 }
 
