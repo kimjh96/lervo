@@ -48,6 +48,7 @@ import {
 } from "../src/instruction-candidate-exchange.js";
 import { recordInstructionCandidateResolution } from "../src/instruction-candidate-exchange-state.js";
 import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
+import { classifyResidentCycle } from "../src/resident-cycle.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 
@@ -1459,6 +1460,37 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
     // Nothing reached the owner's branch.
     expect((await execute("git", ["-C", f.root, "rev-parse", "HEAD"])).stdout).toBe(head);
     expect((await execute("git", ["-C", f.root, "status", "--porcelain"])).stdout).toBe(status);
+  }, 60_000);
+
+  it("waits the same way while the base branch holds the owner's own commit (ADR-0704)", async () => {
+    const f = await captureFixture();
+    const git = (...args: string[]) => execute("git", ["-C", f.root, ...args]);
+    await git("update-ref", "refs/remotes/origin/main", "HEAD");
+    await git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    await writeFile(resolve(f.root, "owner-notes.md"), "mine\n");
+    await git("add", "owner-notes.md");
+    await git(
+      "-c",
+      "user.name=Owner",
+      "-c",
+      "user.email=owner@example.invalid",
+      "commit",
+      "-q",
+      "-m",
+      "docs: owner notes",
+    );
+    const head = (await git("rev-parse", "HEAD")).stdout;
+    const cycle = await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "owner-commit-on-base",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      liveWorkPending: async () => false,
+    });
+    expect(cycle).toEqual({ status: "busy", reason: "repository_base_has_other_commits" });
+    expect(classifyResidentCycle(cycle, Date.now())).toBe("waiting");
+    expect((await git("rev-parse", "HEAD")).stdout).toBe(head);
   }, 60_000);
 });
 

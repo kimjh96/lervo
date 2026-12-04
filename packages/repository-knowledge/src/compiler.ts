@@ -25,6 +25,7 @@ import type {
   RepositoryEntrypointDisposition,
 } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
+import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
 import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
 import { summarizeRepositoryAgentArtifacts } from "./agent-artifact-summary.js";
 import {
@@ -576,6 +577,22 @@ function instructionRouteBlockOf(scan: RepositoryKnowledgeScan, rulesInStore: bo
   });
 }
 
+/**
+ * A concept's YAML, refused here when it would pass the concept registry's bound, which every
+ * reader of the registry holds. Written, it would block each later plan with a conflict about a
+ * file no reader takes; refused here, the compile names the concept and its document instead.
+ */
+function boundedConceptContent(concept: ConceptSidecar): string {
+  const content = yaml(concept);
+  const bytes = Buffer.byteLength(content);
+  if (bytes > KNOWLEDGE_CONCEPT_MAXIMUM_BYTES)
+    throw new RepositoryKnowledgeError(
+      "knowledge_source_limit_exceeded",
+      `The structural concept ${concept.conceptId} of ${concept.path} would be ${bytes} bytes, past the ${KNOWLEDGE_CONCEPT_MAXIMUM_BYTES}-byte concept registry bound; it was not written.`,
+    );
+  return content;
+}
+
 function desiredOutputs(input: {
   scan: RepositoryKnowledgeScan;
   projectName: string;
@@ -814,7 +831,7 @@ function desiredOutputs(input: {
     ...concepts.map((concept) => ({
       path: shardedKnowledgeArtifactPath(structuralConceptDirectory, concept.conceptId, "yaml"),
       mediaType: "application/yaml" as const,
-      content: yaml(concept),
+      content: boundedConceptContent(concept),
     })),
   ];
   const outputs = base.map((output) => ({ ...output, contentHash: sha256(output.content) }));

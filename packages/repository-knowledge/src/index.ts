@@ -317,6 +317,12 @@ export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export * from "./knowledge-rule-scope-lifecycle.js";
+export {
+  KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
+  KNOWLEDGE_CONCEPT_WARNING_BYTES,
+  structuralConceptsNearBound,
+  type StructuralConceptNearBound,
+} from "./concept-registry-read.js";
 export * from "./knowledge-store-items.js";
 export * from "./knowledge-use-measurement.js";
 export * from "./knowledge-store-ledger.js";
@@ -334,12 +340,14 @@ export * from "./work-record-approval.js";
 export * from "./work-record-calls.js";
 export * from "./work-record-circle.js";
 export * from "./work-record-draft.js";
+export * from "./work-record-elsewhere.js";
 export * from "./work-record-lines.js";
 export * from "./work-record-links.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-names.js";
 export * from "./work-record-shown.js";
 export * from "./work-record-owner.js";
+export * from "./work-record-questions.js";
 export * from "./work-record-turns.js";
 export * from "./work-record-waits.js";
 export * from "./plan-item-capture-contract.js";

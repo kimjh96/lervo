@@ -50,19 +50,6 @@ export interface WorkspacePlacement {
   readonly branch: string;
   readonly workspacePath: string;
   readonly baseCommit: string;
-  /** Unpublished knowledge commits to replay on the new branch, oldest first. */
-  readonly replay?: readonly string[];
-}
-
-/** What replaying knowledge commits on a new branch did: all of them, or none. */
-export interface EffectReplay {
-  readonly replayed: readonly string[];
-  /** Every commit, when the replay was dropped; the workspace starts without them. */
-  readonly skipped: readonly string[];
-  /** Commits whose change the branch already held, so the pick added nothing. */
-  readonly carried: readonly string[];
-  /** False when the replay was dropped and the branch returned to its base. */
-  readonly complete: boolean;
 }
 
 /** The effects `startWorkspace` composes. Each is undone by a later stage's failure. */
@@ -86,8 +73,6 @@ export interface WorkspaceStartPorts {
    */
   warmRepositorySnapshot?(workspacePath: string): Promise<void>;
   provisionWorkspace(placement: WorkspacePlacement): Promise<void>;
-  /** Replays the placement's effect commits on its new branch; absent where none can exist. */
-  replayEffects?(placement: WorkspacePlacement): Promise<EffectReplay>;
   /** Removes the worktree and its branch. Throws when either remains. */
   removeWorkspace(placement: WorkspacePlacement): Promise<void>;
   /** Starts the workstream in the new worktree and returns its ID. */
@@ -168,10 +153,14 @@ export interface WorkspaceStartResult {
 export interface WorkspaceStartBase {
   source: "upstream" | "local";
   upstream: string | null;
-  notice: WorkspaceBaseNotice | "replay_incomplete" | null;
-  replayed: number;
-  skipped: number;
-  carried: number;
+  notice: WorkspaceBaseNotice | null;
+  /**
+   * ADR-0704: a start replays no knowledge commits, so these are 0. The session host contract
+   * still requires them, so an ADE released before it accepts the result.
+   */
+  replayed: 0;
+  skipped: 0;
+  carried: 0;
 }
 
 /** The workstream title: the workspace title the interface also shows while the workspace starts. */
@@ -257,7 +246,6 @@ export async function startWorkspace(
           commit: request.baseCommit,
           source: "local",
           upstream: null,
-          replay: [],
           notice: "base_unresolved",
         }));
   const placement: WorkspacePlacement = {
@@ -267,13 +255,9 @@ export async function startWorkspace(
     branch,
     workspacePath,
     baseCommit: base?.commit ?? request.baseCommit,
-    replay: base?.replay ?? [],
   };
-  let replay: EffectReplay = { replayed: [], skipped: [], carried: [], complete: true };
   try {
     await ports.provisionWorkspace(placement);
-    if ((placement.replay?.length ?? 0) > 0 && ports.replayEffects !== undefined)
-      replay = await ports.replayEffects(placement);
   } catch (error) {
     throw stageFailure("workspace", error, await undo(ports, placement));
   }
@@ -321,7 +305,7 @@ export async function startWorkspace(
           }),
       ...(request.startedBy === undefined ? {} : { startedBy: request.startedBy }),
       ...conversationLinks(request),
-      ...(base === undefined ? {} : { base: recordedBase(base, replay) }),
+      ...(base === undefined ? {} : { base: recordedBase(base) }),
     };
     await ports.recordLaunch(record);
     const hostedEvents = await ports.recordEvents([
@@ -349,28 +333,20 @@ export async function startWorkspace(
   }
 }
 
-/** Where the workspace began, as its launch record keeps it, with what the replay carried. */
-function recordedBase(base: WorkspaceBase, replay: EffectReplay): HostedWorkspaceBase {
-  return {
-    commit: base.commit,
-    source: base.source,
-    upstream: base.upstream,
-    replayed: [...replay.replayed],
-    skipped: [...replay.skipped],
-    carried: [...replay.carried],
-    notice: replay.complete ? base.notice : "replay_incomplete",
-  };
+/** Where the workspace began, as its launch record keeps it. */
+function recordedBase(base: WorkspaceBase): HostedWorkspaceBase {
+  return { commit: base.commit, source: base.source, upstream: base.upstream, notice: base.notice };
 }
 
-/** The recorded base as the start answers it: the replay's commits as counts. */
-function baseSummary(base: HostedWorkspaceBase) {
+/** The recorded base as the start answers it. */
+function baseSummary(base: HostedWorkspaceBase): WorkspaceStartBase {
   return {
     source: base.source,
     upstream: base.upstream,
     notice: base.notice,
-    replayed: base.replayed.length,
-    skipped: base.skipped.length,
-    carried: base.carried.length,
+    replayed: 0,
+    skipped: 0,
+    carried: 0,
   };
 }
 

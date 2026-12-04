@@ -74,7 +74,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:9ea41cf7c9f7416b5f81a413ba6a70b91d2e8975371c9d20b7f61767698e2036",
+      "contentHash": "sha256:003b340e8bf643e088f5eb4ba579f2ad002a2aecd61e722b9cd4b520825c75cd",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -137,21 +137,21 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:172296ea5d30ed49ef65181e2a52ce6e599f283acc6ec6550b699daefb398a78",
+      "contentHash": "sha256:43e11882204ed4a743b01a4d6bb3587a20c5ab40606fa2a73ce45652187b29ab",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge-runtime/src/knowledge-publication.ts",
-      "contentHash": "sha256:2c25e1152b9850c0a4d5fb5d39af7e62823d642379184016eb1e23d3cc31b6d6",
+      "contentHash": "sha256:8010b71b52db945e3d8eadd38d5df6934b52ce69ba0e7ef1dda4224d4f51b6a7",
       "responsibility": "Knowledge publication orchestration",
-      "rationale": "The module sequences one owner publication (standing, repair, scope, policy plan, head, merge, supersession, catch-up) into one durable state, failure code and wait. GitHub-derived standing and history, pull patches, the head and pull request, waits, base-change tracking, check recovery, policy, failure, merge gate, release hold (ADR-0686), Git inventory, forge transport, body, tip and state are sibling modules (ADR-0596, ADR-0603, ADR-0607).",
+      "rationale": "The module sequences one owner publication (base alignment, standing, repair, scope, policy plan, head, merge, supersession, catch-up) into one durable state, failure code and wait. GitHub-derived standing and history, pull patches, the head and pull request, waits, base-change tracking, check recovery, policy, failure, merge gate, release hold (ADR-0686), Git inventory, base alignment (ADR-0704), forge transport, body, tip and state are sibling modules (ADR-0596, ADR-0603, ADR-0607).",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:45a8d7eb1a6cc54744e0d76432266d8f3c6460af5daca1d16dd5d9100ed598b4",
+      "contentHash": "sha256:5537d08f6ed5149972df3c8502d714521964bc1edca4bd4a927387c3aef0c9c0",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
       "disposition": "cohesive"
@@ -221,9 +221,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:df3d3de4c772497c0137ccec54a894a11678811753930e893559325da8b4f43c",
+      "contentHash": "sha256:9f2f14b88027b14c7d92bf31e9f35a56a910d309c20f4594e4527969685a0ab9",
       "responsibility": "Work record ledger model and its fold",
-      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map change together with the fold. It decides nothing: turn ends, moves, answers, calls, names, and waits on pull request checks are decided in their own work-record modules, and persistence is in the runtime store.",
+      "rationale": "The module declares the work record, the ledger events, the ledger state, and the one fold that applies events to that state; each event type and each ledger map, set, or count (such as question records and the store order of changes) changes together with the fold. It decides nothing: turn ends, moves, answers, questions, calls, names, changes told elsewhere, and waits are decided in their own work-record modules, and persistence is in the runtime store.",
       "disposition": "cohesive"
     },
     {

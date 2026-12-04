@@ -29,6 +29,12 @@
     var(--color-surface-input);
 }
 
+/* While the project is added, the location cannot change, and it dims as a disabled button does. */
+.where:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
 .where:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);

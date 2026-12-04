@@ -84,12 +84,13 @@
   gap: var(--space-4);
 }
 
+/* A sheet's title is a dialog's title (ADE design system, `type.title`). */
 .title {
   margin: 0;
   color: var(--color-text-primary);
-  font-size: var(--type-body-size);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--type-body-line-height);
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  line-height: var(--type-title-line-height);
 }
 
 .subtitle {
@@ -127,6 +128,11 @@
   color: var(--color-text-primary);
   background: var(--color-surface-input);
   box-shadow: inset 0 0 0 1px var(--color-border-subtle);
+}
+
+/* While the sheet acts, its fields and choices cannot change, and they dim with its buttons. */
+.input:disabled {
+  opacity: var(--opacity-disabled);
 }
 
 /* The focus ring sits inside the field, at the ring's width, in place of its faint edge. */
@@ -169,8 +175,15 @@
   background: var(--color-surface-hover);
 }
 
-.secondary:hover {
+.secondary:hover:not(:disabled) {
   background: var(--color-surface-selected);
+}
+
+/* A disabled button dims, whichever its fill, and no longer changes under the pointer (ADE craft
+   rules, 6). */
+.secondary:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
 }
 
 .primary:focus-visible,
@@ -220,7 +233,7 @@
 
 @keyframes sheet-rise {
   from {
-    transform: scale(0.98);
+    transform: scale(var(--motion-scale));
   }
 }
 
@@ -229,7 +242,7 @@
 @keyframes sheet-sink {
   to {
     opacity: 0;
-    transform: scale(0.98);
+    transform: scale(var(--motion-scale));
   }
 }
 

@@ -45,7 +45,11 @@
    accent tint, and one line in place of what waits. */
 .card[data-dropping] {
   border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 5%, var(--color-surface-input));
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
+    var(--color-surface-input)
+  );
 }
 
 .dropHint {
@@ -141,7 +145,11 @@
 
 .field[data-decorated]::selection {
   color: transparent;
-  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-selection) * 100%),
+    transparent
+  );
 }
 
 .placeholder {
