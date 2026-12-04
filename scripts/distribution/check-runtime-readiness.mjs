@@ -1,13 +1,9 @@
-import { request as httpRequest } from "node:http";
-import { request as httpsRequest } from "node:https";
 import { lstat, readFile } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 
 import { validNodeRuntimeHealthSnapshot } from "./runtime-readiness-contract.mjs";
 
 const MAXIMUM_HEALTH_BYTES = 4_096;
-const MAXIMUM_CA_BYTES = 64 * 1_024;
-const HASH_PATTERN = /^sha256:[a-f0-9]{64}$/u;
 
 export class RuntimeReadinessError extends Error {
   constructor(code, message, options) {
@@ -37,64 +33,6 @@ function parse(args) {
     values.set(key, value);
   }
   const runtime = values.get("--runtime");
-  if (runtime === "hub") {
-    const allowed = new Set([
-      "--runtime",
-      "--url",
-      "--hub-identity",
-      "--ca-certificate",
-      "--timeout-ms",
-    ]);
-    if ([...values.keys()].some((key) => !allowed.has(key))) {
-      fail("invalid_arguments", "An unknown Hub preflight argument was provided.");
-    }
-    const url = values.get("--url");
-    const hubIdentityHash = values.get("--hub-identity");
-    if (url === undefined || !HASH_PATTERN.test(hubIdentityHash ?? "")) {
-      fail("invalid_arguments", "A Hub URL and identity hash are required.");
-    }
-    let parsed;
-    try {
-      parsed = new URL(url);
-    } catch {
-      fail("invalid_arguments", "The Hub URL is invalid.");
-    }
-    const loopback =
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "[::1]";
-    if (
-      (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) ||
-      parsed.username !== "" ||
-      parsed.password !== "" ||
-      parsed.search !== "" ||
-      parsed.hash !== "" ||
-      parsed.pathname !== "/"
-    ) {
-      fail(
-        "invalid_arguments",
-        "The Hub URL must be an HTTPS root URL without credentials or a query.",
-      );
-    }
-    const timeoutMs = values.has("--timeout-ms") ? Number(values.get("--timeout-ms")) : 5_000;
-    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 300_000) {
-      fail("invalid_arguments", "The Hub preflight timeout is invalid.");
-    }
-    const caCertificate = values.get("--ca-certificate");
-    if (
-      caCertificate !== undefined &&
-      (!isAbsolute(caCertificate) || caCertificate.includes("\0"))
-    ) {
-      fail("invalid_arguments", "The CA certificate must use an absolute path.");
-    }
-    return {
-      runtime,
-      url: parsed,
-      hubIdentityHash,
-      timeoutMs,
-      ...(caCertificate === undefined ? {} : { caCertificate: resolve(caCertificate) }),
-    };
-  }
   if (runtime === "node") {
     if ([...values.keys()].some((key) => key !== "--runtime" && key !== "--snapshot")) {
       fail("invalid_arguments", "An unknown Node preflight argument was provided.");
@@ -105,7 +43,8 @@ function parse(args) {
     }
     return { runtime, snapshot: resolve(snapshot) };
   }
-  fail("invalid_arguments", "The runtime must be hub or node.");
+  // ADR-0694: the Hub is retired, so the Node is the only runtime with a readiness snapshot.
+  fail("invalid_arguments", "The runtime must be node.");
 }
 
 async function boundedRegularFile(path, maximumBytes, ownerOnly) {
@@ -166,91 +105,9 @@ async function checkNode(input, options) {
   return { runtime: "node", status: "ready" };
 }
 
-function performHubRequest(input, ca) {
-  return new Promise((resolvePromise, reject) => {
-    const request = (input.url.protocol === "https:" ? httpsRequest : httpRequest)(
-      {
-        protocol: input.url.protocol,
-        hostname: input.url.hostname.startsWith("[")
-          ? input.url.hostname.slice(1, -1)
-          : input.url.hostname,
-        port: input.url.port,
-        path: "/v1/health/ready",
-        method: "GET",
-        headers: { accept: "application/json" },
-        ...(ca === undefined ? {} : { ca }),
-        timeout: input.timeoutMs,
-      },
-      (response) => {
-        const chunks = [];
-        let size = 0;
-        response.on("data", (chunk) => {
-          size += chunk.length;
-          if (size > MAXIMUM_HEALTH_BYTES) request.destroy(new Error("response too large"));
-          else chunks.push(chunk);
-        });
-        response.once("end", () =>
-          resolvePromise({
-            statusCode: response.statusCode,
-            identity: response.headers["x-lervo-hub-identity"],
-            body: Buffer.concat(chunks).toString("utf8"),
-          }),
-        );
-      },
-    );
-    request.once("timeout", () => request.destroy(new Error("timeout")));
-    request.once("error", reject);
-    request.end();
-  });
-}
-
-async function checkHub(input, options) {
-  const ca =
-    input.caCertificate === undefined
-      ? undefined
-      : await boundedRegularFile(input.caCertificate, MAXIMUM_CA_BYTES, false);
-  let response;
-  try {
-    response = await (options.hubRequest ?? performHubRequest)(input, ca);
-  } catch {
-    return { runtime: "hub", status: "not_ready", failureCode: "hub_unavailable" };
-  }
-  if (response.identity !== input.hubIdentityHash) {
-    return { runtime: "hub", status: "not_ready", failureCode: "peer_identity_mismatch" };
-  }
-  let body;
-  try {
-    body = JSON.parse(response.body);
-  } catch {
-    return { runtime: "hub", status: "not_ready", failureCode: "invalid_health_response" };
-  }
-  const bodyKeys =
-    typeof body === "object" && body !== null && !Array.isArray(body)
-      ? Object.keys(body).sort()
-      : [];
-  if (
-    response.statusCode === 200 &&
-    body?.schemaVersion === 1 &&
-    body?.status === "ready" &&
-    JSON.stringify(bodyKeys) === JSON.stringify(["schemaVersion", "status"])
-  ) {
-    return { runtime: "hub", status: "ready" };
-  }
-  if (
-    response.statusCode === 503 &&
-    body?.schemaVersion === 1 &&
-    body?.status === "not_ready" &&
-    body?.failureCode === "storage_unavailable" &&
-    JSON.stringify(bodyKeys) === JSON.stringify(["failureCode", "schemaVersion", "status"])
-  ) {
-    return { runtime: "hub", status: "not_ready", failureCode: "runtime_degraded" };
-  }
-  return { runtime: "hub", status: "not_ready", failureCode: "invalid_health_response" };
-}
-
 export async function checkRuntimeReadiness(args, options = {}) {
   const input = parse(args[0] === "--" ? args.slice(1) : args);
-  return input.runtime === "hub" ? checkHub(input, options) : checkNode(input, options);
+  return checkNode(input, options);
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(import.meta.filename)) {

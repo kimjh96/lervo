@@ -9,11 +9,7 @@ import {
   verificationBuildInputDigest,
 } from "./lib/verification-build-cache.mjs";
 
-const builtOutputs = [
-  "apps/cli/dist/bin.js",
-  "apps/node-runtime/dist/bin.js",
-  "apps/hub-runtime/dist/bin.js",
-];
+const builtOutputs = ["apps/cli/dist/bin.js", "apps/node-runtime/dist/bin.js"];
 const gitMetadata = lstatSync(".git");
 const run = (label, args, timeout) => {
   const result = spawnSync("pnpm", args, { stdio: "inherit", timeout });

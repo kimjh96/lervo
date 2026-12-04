@@ -12,7 +12,7 @@ Candidate states:
 - `drafted`
 - `reviewed_accepted`, `reviewed_rejected`
 - `materialized`
-- `published`
+- `published`: set only before [ADR-0708](../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) retired knowledge publication; a skill now goes from `materialized` to `exposed`.
 - `exposed`
 - `used`
 - `retired`
@@ -52,7 +52,7 @@ Materialization and publication reuse existing knowledge materialization and pub
 
 ## Funnel measurement
 
-The resident records daily counts and drop reasons at each step: observed, assessed with practice, drafted, accepted, materialized, published, exposed, used. A month with no skill then shows where the funnel stopped.
+The resident records daily counts and drop reasons at each step: observed, assessed with practice, drafted, accepted, materialized, exposed, used. A month with no skill then shows where the funnel stopped.
 
 ## Source implementation
 

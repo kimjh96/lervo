@@ -25,7 +25,7 @@ export class ConversationDeliberationResponder {
         event: input.event,
       }),
     );
-    if (command === null || "deliveryId" in command) {
+    if (command === null) {
       throw new ConversationControlError(
         "control_command_invalid",
         "This is not an explicit Lervo deliberation command.",

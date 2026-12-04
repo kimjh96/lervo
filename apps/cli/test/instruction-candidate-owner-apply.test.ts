@@ -17,7 +17,6 @@ import {
 import {
   instructionHeldAtIntake,
   readInstructionApplyFailures,
-  readInstructionCandidateExchangeState,
   restoreUncommittedRuleDeletions,
 } from "@lervo/repository-knowledge-runtime";
 import { MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
@@ -207,7 +206,7 @@ describe("applying captured owner rules under the convergence owner lease (ADR-0
         now: new Date(),
       }),
     ).rejects.toThrow(
-      "The convergence owner host (wsl) receives this rule through the Hub exchange and applies it automatically",
+      "The rule stays stored, and the knowledge resident applies it here once this host owns convergence again",
     );
     expect(await listDurableInstructionCandidates(mac.root)).toHaveLength(1);
     const lines = instructionCaptureCompactLines(await readInstructionCaptureAttention(mac.root));
@@ -232,12 +231,8 @@ describe("applying captured owner rules under the convergence owner lease (ADR-0
     expect(await readFile(resolve(wsl.root, wsl.candidate.targetPath), "utf8")).toContain(
       instruction.statement!,
     );
-    expect((await readInstructionCandidateExchangeState(wsl.root)).pendingResolutions).toEqual([
-      expect.objectContaining({
-        proposedContentHash: wsl.candidate.proposedContentHash,
-        resolution: "applied",
-      }),
-    ]);
+    // ADR-0694: the applied candidate leaves the queue; no Hub exchange records it.
+    expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
   });
 
   it("commits a replacement and the replaced rule's deletion together", async () => {
@@ -348,9 +343,7 @@ describe("applying owner-stated rules without a review command (ADR-0545)", () =
     } finally {
       await storage.close();
     }
-    expect((await readInstructionCandidateExchangeState(wsl.root)).pendingResolutions).toEqual([
-      expect.objectContaining({ resolution: "applied" }),
-    ]);
+    expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
     // A second cycle finds nothing left to apply.
     expect(
       await applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => now }),
@@ -489,22 +482,8 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
       "1 held, not in force, because the owner-rule folder is at its limit of 64",
     );
 
-    // A Hub-coordinated project keeps a copy of the candidate on every host, so a withdrawal here
-    // would not reach the others: it is refused and changes nothing.
-    const refused: string[] = [];
-    expect(
-      await runCli(["knowledge", "instruction", "withdraw", candidateId], {
-        cwd: wsl.root,
-        stdout: () => undefined,
-        stderr: (message) => refused.push(message),
-      }),
-    ).toBe(1);
-    expect(refused.join("")).toContain("through the Hub exchange");
-    expect(refused.join("")).toContain("Nothing was changed");
-    expect(await listDurableInstructionCandidates(wsl.root)).toHaveLength(1);
-    await singleHost(wsl.root);
-
-    // On a single host, withdrawing takes it out of the queue, keeps its bytes, and is undone.
+    // ADR-0694: one host keeps the only copy, so withdrawing works whatever the owner file names:
+    // it takes the candidate out of the queue, keeps its bytes, and is undone.
     const quiet = { cwd: wsl.root, stdout: () => undefined, stderr: () => undefined };
     expect(await runCli(["knowledge", "instruction", "withdraw", candidateId], quiet)).toBe(0);
     expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
@@ -728,7 +707,6 @@ describe("owner-stated rules that arrive together or meet a failed commit (ADR-0
       }),
     ).toEqual({ applied: 0, deferred: 1 });
     expect(await listDurableInstructionCandidates(wsl.root)).toHaveLength(1);
-    expect((await readInstructionCandidateExchangeState(wsl.root)).pendingResolutions).toEqual([]);
     await rm(lock);
     expect(
       await applyStoredInstructionCandidates({
@@ -739,8 +717,5 @@ describe("owner-stated rules that arrive together or meet a failed commit (ADR-0
     expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
     const { stdout: log } = await wsl.git("log", "-1", "--format=%an%n%B");
     expect(log).toContain(`Lervo-Instruction-Candidate: ${wsl.candidate.candidateId}`);
-    expect((await readInstructionCandidateExchangeState(wsl.root)).pendingResolutions).toEqual([
-      expect.objectContaining({ resolution: "applied" }),
-    ]);
   });
 });

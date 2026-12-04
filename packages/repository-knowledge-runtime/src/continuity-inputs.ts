@@ -6,7 +6,6 @@ import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 import { readConvergenceOwnerFence } from "./convergence-owner-fence.js";
 import { CONVERGENCE_OWNER_HOST_PATH } from "./convergence-owner-host.js";
 import { loadConvergenceDelegation } from "./delegation.js";
-import { readKnowledgePublicationState } from "./knowledge-publication-state.js";
 import { readKnowledgeProviderPauseStates } from "./provider-admission-inspection.js";
 import { readProviderCliProjection } from "./provider-cli-projection.js";
 import { repositoryHeadIdentity } from "./repository-head-identity.js";
@@ -35,14 +34,14 @@ function settled<T>(work: () => Promise<T> | T): Promise<T | "unreadable"> {
  * ADR-0602: a digest of every host-local input a continuity reconciliation reads, by the facts it
  * acts on rather than by observation times: the owner-host coordinates, the host policy, the
  * delegation and the history that decides who writes it, this host's verdict, publication and
- * resident state, provider pauses and CLI admission, and the Hub candidates. A reconciliation is
- * due when it differs from the one the last reconciliation recorded; Hub inputs arrive through
- * the Hub's `knowledge` change token instead, and time-based ones as continuity's own deadline.
+ * resident state, provider pauses and CLI admission, and the Hub settings an earlier release left
+ * (ADR-0694). A reconciliation is due when it differs from the one the last reconciliation
+ * recorded; time-based inputs arrive as continuity's own deadline.
  */
 export async function continuityInputFingerprint(input: {
   root: string;
   policyPath: string | null;
-  hubCandidates: unknown;
+  retiredHubSettings: readonly string[];
   now: Date;
 }): Promise<string> {
   const { root } = input;
@@ -52,7 +51,6 @@ export async function continuityInputFingerprint(input: {
     delegation,
     head,
     fence,
-    publication,
     resident,
     pauses,
     provider,
@@ -74,7 +72,6 @@ export async function continuityInputFingerprint(input: {
             failureCode: verdict.failureCode ?? null,
           };
     }),
-    settled(async () => (await readKnowledgePublicationState(root))?.status ?? null),
     settled(async () => {
       const health = await inspectKnowledgeResidentHealth(root, input.now);
       return { status: health.status, state: health.state, reason: health.reason };
@@ -107,13 +104,12 @@ export async function continuityInputFingerprint(input: {
       delegation,
       head,
       fence,
-      publication,
       resident,
       pauses,
       provider,
       modelSelection,
       project,
-      hubCandidates: input.hubCandidates,
+      retiredHubSettings: input.retiredHubSettings,
     }),
   );
 }
