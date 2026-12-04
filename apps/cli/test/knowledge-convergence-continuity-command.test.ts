@@ -242,6 +242,7 @@ describe("continuity attention", () => {
     "lease_unverifiable",
     "lease_contended",
     "hub_unavailable",
+    "hub_settings_unused",
     "peer_delegation_missing",
     "peer_delegation_expiring",
     "peer_unreported",
@@ -264,7 +265,7 @@ describe("continuity attention", () => {
         severity: "attention",
         detail: "hub_forbidden",
       }),
-    ).toContain("sync.write");
+    ).toContain("The Hub is retired (ADR-0694)");
   });
 
   it("projects non-blocking items and never requires the user, holding Lervo debt instead", () => {

@@ -33,8 +33,8 @@ describe("changed runtime verification plan", () => {
     ["scripts/quality/check-docs.mjs", "repository_execution_script"],
     [".github/workflows/check.yml", "workflow_runtime_definition"],
     ["packages/schemas/test/fixtures/valid.json", "runtime_loaded_asset_or_fixture"],
-    ["apps/hub/public/index.html", "runtime_loaded_non_source_file"],
-    ["apps/hub/assets/client.js", "runtime_loaded_asset_or_fixture"],
+    ["apps/node-runtime/public/index.html", "runtime_loaded_non_source_file"],
+    ["apps/node-runtime/assets/client.js", "runtime_loaded_asset_or_fixture"],
   ])("escalates %s because its runtime relationship is opaque", (path, reason) => {
     const plan = createChangedRuntimeVerificationPlan([path]);
     expect(plan).toMatchObject({

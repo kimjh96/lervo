@@ -172,35 +172,39 @@ it("collects every debt source into one line with count, oldest age, and top rea
 });
 
 it("reports a missing credential as a notice beside the debt, never as an approval", () => {
+  // ADR-0694 and ADR-0708 retired the Hub token and the forge login, so no producer emits a
+  // credential today; the health measure still shows one as a notice, never as an approval.
   const attention = createOperatingAttentionReport({
     projectId: "prj_health",
     workstream: null,
     workstreamFreshness: null,
     canonicalization: { coverage: "complete", candidates: [] },
     knowledgeLifecycle: { coverage: "complete", issues: [] },
-    knowledgeConvergence: {
-      owner: {
-        verdict: {
-          role: "unverifiable",
-          reason: "convergence_owner_unverifiable",
-          failureCode: "hub_unauthorized",
-          httpStatus: 401,
-          observedAt: healthNow.toISOString(),
-        },
-      } as never,
-    },
+    knowledgeConvergence: { owner: null },
     observedAt: healthNow,
   });
+  const credential = {
+    actor: "knowledge resident",
+    requiresUserAction: true,
+    consequence: "credentials",
+    waitingSince: healthNow.toISOString(),
+    recommendation: "Log in to the tool this host needs",
+    inspectCommand: null,
+  };
+  const withCredential = {
+    ...attention,
+    items: [{ itemId: "credential", attribution: credential }],
+  } as never;
   const projection = healthyProjection();
   projection.measures.lervoDebt = projectHealthLervoDebt({
     now: healthNow,
-    attention,
+    attention: withCredential,
     maintenance: null,
     continuity: null,
   } as never);
   expect(projection.measures.lervoDebt.value).toMatchObject({ count: 0 });
   expect(projection.measures.lervoDebt.value!.credentials).toHaveLength(1);
   expect(formatRepositoryHealth(projection, healthNow)).toContain(
-    "notice, 1 credential missing: Replace the rejected Hub token",
+    "notice, 1 credential missing: Log in to the tool this host needs",
   );
 });

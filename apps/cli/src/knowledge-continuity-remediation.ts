@@ -37,23 +37,9 @@ const SEED_FAILURES: Record<string, string> = {
     "The continuity policy horizon has ended; the resident rolls it forward within the same limits on its next cycle",
 };
 
-const HUB_FAILURES: Record<string, string> = {
-  hub_credential_absent:
-    "This host's own Hub configuration for this project names a token that does not exist, and another project's token is never used. On the Hub host, add a principal whose projects list {destinationId, projectId} for this project with sync.write, reload the Hub (SIGHUP), and put its token at nodes/<projectId>/secrets/hub-sync.token, mode 0600, in the Lervo user state directory (or ~/.config/lervo/nodes on Linux); the resident uses it on its next reconciliation. To maintain this project on this host without the Hub instead, move nodes/<projectId>/ out of that directory; the resident converges standalone at its next reconciliation, without a restart (ADR-0694)",
-  hub_forbidden:
-    "The Hub refused this project's own credential. Hub credentials are scoped per project: on the Hub host, add {destinationId, projectId} for this project with sync.write to that credential's principal, or issue a principal of its own, then reload the Hub (SIGHUP)",
-  hub_unauthorized:
-    "The Hub did not accept the token in this host's Node configuration. Replace it with a current credential",
-  hub_unreachable: "The Hub did not answer. Check that it runs and is reachable from this host",
-  hub_identity_mismatch:
-    "The answering service is not the configured Hub. Compare hubIdentityHash with the Hub's identity",
-  hub_response_invalid:
-    "The Hub answered unexpectedly. Upgrade it to a version with ADR-0469 host records",
-  hub_configuration_invalid: "The Hub coordinates or token cannot form a request. Fix them",
-  hub_definitions_unsupported:
-    "The Hub predates ADR-0477 and cannot carry delegation-bound definitions. Upgrade the Hub; host records keep working meanwhile",
-  token_file_unreadable: "Make the Hub bearer token file an owner-only (0600) regular file",
-};
+/** ADR-0694: the one advice for every Hub cause an earlier release recorded. */
+const HUB_RETIRED =
+  "The Hub is retired (ADR-0694), so this cause no longer applies. The resident clears it at its next reconciliation; nothing is needed";
 
 /** ADR-0470: the next step for a checkout no resident has reconciled, by who should host it. */
 const RESIDENT_HOSTS: Record<string, string> = {
@@ -67,10 +53,6 @@ const RESIDENT_HOSTS: Record<string, string> = {
 
 function residentHost(detail: string | null, fallback: string): string {
   return (detail === null ? undefined : RESIDENT_HOSTS[detail]) ?? fallback;
-}
-
-function hubFailure(detail: string | null): string {
-  return (detail === null ? undefined : HUB_FAILURES[detail]) ?? "Check the Hub configuration";
 }
 
 /** The exact next step for one continuity finding; the system retries everything else itself. */
@@ -115,21 +97,24 @@ export function continuityRemediation(finding: ContinuityFinding): string {
     case "policy_horizon_near":
       return "The host continuity policy horizon ends soon. The resident rolls it forward within the same limits on its next reconciliation.";
     case "owner_host_standalone":
-      return "This repository converges standalone on this host: this host has no Hub credential of its own for its project, so it maintains the project locally and publishes its knowledge commits itself (ADR-0694). For one owner across hosts, issue each host its own Hub credential.";
+      return "This repository converges standalone on this host: it maintains the project locally and publishes its knowledge commits itself (ADR-0694).";
     case "standalone_peer_active":
-      return "Another host also maintains this project's knowledge: its knowledge commits reached this branch or its upstream's last fetch within the last week, while this host converges standalone. A standalone host yields only for 30 minutes after it sees such a commit, so both hosts keep producing knowledge commits, and they can conflict when the branches meet; each is its own revertible commit. This includes a host that coordinates the project through the Hub with its own credential while this host has none. For one owner, stop knowledge maintenance on the other host, or issue every host that runs the project its own Hub credential (on the Hub host, a principal for {destinationId, projectId} with sync.write, then a SIGHUP reload, and the token at nodes/<projectId>/secrets/hub-sync.token, mode 0600).";
+      return "Another host also maintains this project's knowledge: its knowledge commits reached this branch or its upstream's last fetch within the last week, while this host converges standalone. A standalone host yields only for 30 minutes after it sees such a commit, so both hosts keep producing knowledge commits, and they can conflict when the branches meet; each is its own revertible commit. Lervo runs on one host (ADR-0694): stop knowledge maintenance on the other host.";
     case "owner_host_hub_unusable":
-      return `This host has Hub coordinates but they cannot coordinate this project, so it stays read-only: it never owns standalone while another host may hold the Hub lease. ${hubFailure(finding.detail)}. The resident re-probes on every reconciliation and resumes as soon as coordination works.`;
+      return `${HUB_RETIRED}.`;
+    case "hub_settings_unused":
+      return "Hub settings an earlier release left for this project are still on this host: nodes/<projectId>/config.json or nodes/<projectId>/secrets/hub-sync.token in the Lervo state folder. Lervo no longer reads or deletes them (ADR-0694). Back them up, then remove that project's nodes/ folder.";
     case "owner_host_invalid":
       return "The owner-host configuration is invalid. Fix .lervo/state/knowledge/convergence-owner-host.json, or delete it and the resident derives it again.";
     case "lease_unverifiable":
-      return `This host cannot prove convergence ownership. ${hubFailure(finding.detail)}, then run lervo knowledge convergence owner status.`;
+      return finding.detail === "convergence_owner_hub_retired"
+        ? "This host's owner configuration was written by hand and still names the retired Hub (ADR-0694), so background knowledge here is read-only. Lervo never rewrites a hand-written file: remove .lervo/state/knowledge/convergence-owner-host.json, and the resident writes a standalone one at its next reconciliation."
+        : "This host cannot prove convergence ownership. Run lervo knowledge convergence owner status.";
     case "lease_contended":
-      return "Two standalone hosts commit background knowledge. Register a Node for this repository on both hosts so they coordinate through the Hub.";
+      return "Another host commits background knowledge for this repository too. Lervo runs on one host (ADR-0694): stop knowledge maintenance on the other host.";
     case "hub_unavailable":
-      return `Exchanging host records with the Hub failed. ${hubFailure(finding.detail)}.`;
     case "definition_exchange_unavailable":
-      return `Sharing the definitions a delegation binds through the Hub failed, so a host that lacks a bound suite or role cannot seed. ${hubFailure(finding.detail)}. The resident retries on every reconciliation.`;
+      return `${HUB_RETIRED}.`;
     case "peer_delegation_missing":
       return `Host ${finding.detail} has no active delegation. Its resident seeds one from this host's scope on its next cycle; run ${DOCTOR} there if it persists.`;
     case "peer_delegation_expiring":

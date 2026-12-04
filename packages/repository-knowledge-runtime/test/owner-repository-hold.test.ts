@@ -9,7 +9,7 @@ import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import { ConvergenceOwnership } from "../src/convergence-owner.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { FakeConvergenceOwnerHub, writeHostConfig } from "./convergence-owner-hosts.js";
+import { writeHostConfig } from "./convergence-owner-hosts.js";
 import { fixture } from "./fixture.js";
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
@@ -58,13 +58,12 @@ it("publishes nothing and reconciles no continuity while the owner holds the rep
   const f = await fixture(true);
   fixtures.push(f);
   await holdRepository({ repositoryRoot: f.root, reason: "later" });
-  const lease = new FakeConvergenceOwnerHub(Date.now);
-  await writeHostConfig(f.root, { hostId: `hst_${"3".repeat(32)}`, label: "mac", mode: "hub" });
-  const ownership = new ConvergenceOwnership({
-    storage: f.storage,
-    provider: "claude",
-    transport: async () => lease.port(),
+  await writeHostConfig(f.root, {
+    hostId: `hst_${"3".repeat(32)}`,
+    label: "mac",
+    mode: "standalone",
   });
+  const ownership = new ConvergenceOwnership({ storage: f.storage, provider: "claude" });
   // This host owns convergence, so only the hold keeps publication from running.
   expect(await ownership.observe()).toMatchObject({ role: "owner" });
   const calls = { continuity: 0, keepLocalBase: 0 };

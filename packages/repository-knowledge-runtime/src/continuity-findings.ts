@@ -39,6 +39,8 @@ export type ContinuityFindingCode =
   // ADR-0656: another host's knowledge commits show it maintains this project too.
   | "standalone_peer_active"
   | "owner_host_hub_unusable"
+  /** ADR-0694: Hub settings an earlier release left on this host; nothing reads them. */
+  | "hub_settings_unused"
   | "owner_host_invalid"
   | "lease_unverifiable"
   | "lease_contended"
@@ -82,7 +84,7 @@ export type ContinuityDelegationObservation =
 /** The owner-host outcome of the last reconciliation, as the continuity state records it. */
 export interface ContinuityOwnerHostObservation {
   state: "hub" | "standalone" | "operator" | "invalid";
-  /** Why candidate Hub coordinates were not used; null when none failed. */
+  /** Why candidate Hub coordinates were not used. Null since ADR-0694; older states may carry it. */
   hubFailureCode: string | null;
 }
 
@@ -114,12 +116,12 @@ export interface ContinuityFindingsInput {
   renewal: DelegationRenewalDecision | null;
   continuationFailure: string | null;
   ownerHost: ContinuityOwnerHostObservation | null;
-  /** The latest ADR-0466 verdict role and Hub cause from the fence. */
-  verdict: { role: string; failureCode: string | null } | null;
-  hubFailure: string | null;
-  /** ADR-0477: why exchanging delegation-bound definitions failed, if it did. */
-  definitionExchangeFailure?: string | null;
-  peers: readonly ContinuityPeerObservation[];
+  /** The latest ADR-0466 verdict role, reason, and recorded Hub cause from the fence. */
+  verdict: { role: string; reason?: string; failureCode: string | null } | null;
+  /** ADR-0694: Hub settings an earlier release left for this project; never read for a connection. */
+  retiredHubSettings?: readonly string[];
+  /** Peer hosts; none since ADR-0694 retired the Hub. */
+  peers?: readonly ContinuityPeerObservation[];
 }
 
 function delegationFindings(input: ContinuityFindingsInput): ContinuityFinding[] {
@@ -137,7 +139,7 @@ function delegationFindings(input: ContinuityFindingsInput): ContinuityFinding[]
         code: "delegation_missing",
         severity: active
           ? "attention"
-          : input.peers.some((peer) => peer.delegationState === "active")
+          : (input.peers ?? []).some((peer) => peer.delegationState === "active")
             ? "lervo_debt"
             : "info",
         detail: input.continuationFailure,
@@ -185,38 +187,24 @@ function hostFindings(input: ContinuityFindingsInput): ContinuityFinding[] {
   const host = input.ownerHost;
   if (host?.state === "invalid")
     findings.push({ code: "owner_host_invalid", severity: "attention", detail: null });
-  // ADR-0470: Hub coordinates written unproven keep this host read-only until they work.
-  else if (host?.state === "hub" && host.hubFailureCode !== null)
-    findings.push({
-      code: "owner_host_hub_unusable",
-      severity: "attention",
-      detail: host.hubFailureCode,
-    });
   else if (host?.state === "standalone")
-    findings.push(
-      host.hubFailureCode === null
-        ? { code: "owner_host_standalone", severity: "info", detail: null }
-        : { code: "owner_host_hub_unusable", severity: "attention", detail: host.hubFailureCode },
-    );
+    findings.push({ code: "owner_host_standalone", severity: "info", detail: null });
+  // ADR-0694: an operator-written Hub configuration names its own cause, the retired Hub.
   if (input.verdict?.role === "unverifiable")
     findings.push({
       code: "lease_unverifiable",
       severity: "attention",
-      detail: input.verdict.failureCode,
+      detail:
+        input.verdict.reason === "convergence_owner_hub_retired"
+          ? "convergence_owner_hub_retired"
+          : input.verdict.failureCode,
     });
   if (input.verdict?.role === "contended")
     findings.push({ code: "lease_contended", severity: "attention", detail: null });
-  // ADR-0656: unusable owner-host coordinates already explain why the host-record exchange
-  // through the same Hub failed, so one cause is reported once.
-  const unusable = findings.some((finding) => finding.code === "owner_host_hub_unusable");
-  if (input.hubFailure !== null && !unusable)
-    findings.push({ code: "hub_unavailable", severity: "attention", detail: input.hubFailure });
-  else if ((input.definitionExchangeFailure ?? null) !== null)
-    findings.push({
-      code: "definition_exchange_unavailable",
-      severity: "attention",
-      detail: input.definitionExchangeFailure!,
-    });
+  // ADR-0694: old Hub settings are reported, never read and never deleted; the detail stays a
+  // closed code, so no path or credential location leaves this host.
+  if ((input.retiredHubSettings ?? []).length > 0)
+    findings.push({ code: "hub_settings_unused", severity: "attention", detail: null });
   return findings;
 }
 
@@ -257,7 +245,7 @@ export function continuityFindings(input: ContinuityFindingsInput): ContinuityFi
       : []),
     ...policyFindings(input),
     ...hostFindings(input),
-    ...continuityPeerFindings(input.peers, input.now),
+    ...continuityPeerFindings(input.peers ?? [], input.now),
   ];
   return findings.slice(0, 32);
 }

@@ -35,7 +35,7 @@ export interface ConvergenceContinuityInspection {
 
 /**
  * Read-only ADR-0469 inspection of one checkout without contacting the Hub. Delegation, policy,
- * lease, and publication facts are read live; owner-host, Hub, and peer facts come from the last
+ * and lease facts are read live; owner-host, Hub, and peer facts come from the last
  * resident reconciliation. Callers add what only they can observe, such as hook freshness.
  */
 export async function inspectConvergenceContinuity(input: {
@@ -97,10 +97,14 @@ export async function inspectConvergenceContinuity(input: {
       verdict:
         fence === null
           ? null
-          : { role: fence.verdict.role, failureCode: fence.verdict.failureCode ?? null },
-      hubFailure: state?.hub.failureCode ?? null,
-      peers: state?.peers ?? [],
+          : {
+              role: fence.verdict.role,
+              reason: fence.verdict.reason,
+              failureCode: fence.verdict.failureCode ?? null,
+            },
     }),
+    // ADR-0694: the resident found old Hub settings; their paths stay in its own process.
+    ...(state?.findings.filter((finding) => finding.code === "hub_settings_unused") ?? []),
     ...(await standalonePeerFindings(root, state?.ownerHost.state ?? null, fence?.verdict, now)),
     ...localContinuityFindings({
       now,

@@ -1,4 +1,3 @@
-import { createServer } from "node:net";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -17,6 +16,8 @@ export const nodeRuntimeDestinationId = "hub:node-runtime-test";
 export const nodeRuntimeProjectId = "prj_node_runtime_01";
 export const nodeRuntimeHubIdentityHash = `sha256:${"9".repeat(64)}`;
 export const nodeRuntimeToken = "node-runtime-token-aaaaaaaaaaaaaaaaaaaaaaaaaa";
+/** A reserved name (RFC 6761) that no resolver answers; nothing ever contacts it. */
+export const retiredHubBaseUrl = "https://hub.invalid/";
 
 export async function temporaryRoot(): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-node-runtime-"));
@@ -26,20 +27,6 @@ export async function temporaryRoot(): Promise<string> {
 
 export async function removeTemporaryRoots(): Promise<void> {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-}
-
-export async function availablePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("test port unavailable");
-  await new Promise<void>((resolve, reject) =>
-    server.close((error) => (error === undefined ? resolve() : reject(error))),
-  );
-  return address.port;
 }
 
 export async function ownerFile(path: string, value: string): Promise<void> {
@@ -66,10 +53,19 @@ function eventDraft(): EventDraft {
   };
 }
 
+/**
+ * A repository Node checkout. ADR-0694: its configuration names no Hub; `legacyHub` adds the
+ * `hub` and `sync` blocks an earlier release wrote, which the Node now ignores. `hubBaseUrl`
+ * points that old block at a server the test controls.
+ */
 export async function nodeRuntimeFixture(
   root: string,
-  hubPort: number,
-  options: { hubSyncEnabled?: boolean; eventSchemaVersion?: 2 | 3 } = {},
+  options: {
+    hubSyncEnabled?: boolean;
+    eventSchemaVersion?: 2 | 3;
+    legacyHub?: boolean;
+    hubBaseUrl?: string;
+  } = {},
 ): Promise<{
   configPath: string;
   databasePath: string;
@@ -175,23 +171,17 @@ export async function nodeRuntimeFixture(
     });
   });
   events.close();
-  const tokenPath = resolve(root, "hub.token");
-  await ownerFile(tokenPath, `${nodeRuntimeToken}\n`);
-  const value = {
-    schemaVersion: 1,
-    repositoryRoot: "repository",
-    hub: {
-      baseUrl: `https://127.0.0.1:${hubPort}/`,
+  const value: Record<string, unknown> = { schemaVersion: 1, repositoryRoot: "repository" };
+  if (options.legacyHub === true) {
+    await ownerFile(resolve(root, "hub.token"), `${nodeRuntimeToken}\n`);
+    value.hub = {
+      baseUrl: options.hubBaseUrl ?? retiredHubBaseUrl,
       bearerTokenFile: "hub.token",
       destinationId: nodeRuntimeDestinationId,
       hubIdentityHash: nodeRuntimeHubIdentityHash,
-    },
-    sync: {
-      workerId: "node:runtime-test",
-      idlePollIntervalMs: 100,
-      retryDelayMs: 100,
-    },
-  };
+    };
+    value.sync = { workerId: "node:runtime-test", idlePollIntervalMs: 100, retryDelayMs: 100 };
+  }
   const configPath = resolve(root, "node-runtime.json");
   await ownerFile(configPath, JSON.stringify(value));
   return { configPath, databasePath, repositoryRoot, value };

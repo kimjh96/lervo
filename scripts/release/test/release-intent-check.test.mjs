@@ -20,7 +20,7 @@ async function fixture(withIntent) {
   roots.push(root);
   for (const directory of [
     "apps/cli",
-    "apps/hub-runtime",
+    "apps/node-runtime",
     "apps/private-app",
     "packages/bundled",
     "packages/runtime-shared",
@@ -41,9 +41,9 @@ async function fixture(withIntent) {
     JSON.stringify({ name: "@lervo/private-app", version: "0.1.0", private: true }),
   );
   await writeFile(
-    resolve(root, "apps/hub-runtime/package.json"),
+    resolve(root, "apps/node-runtime/package.json"),
     JSON.stringify({
-      name: "@lervo/hub-runtime",
+      name: "@lervo/node-runtime",
       version: "0.1.0",
       private: true,
       dependencies: { "@lervo/runtime-shared": "workspace:*" },
@@ -91,9 +91,7 @@ describe("release intent change classification", () => {
     "scripts/shared/native-runtime-artifact.mjs",
     "scripts/shared/native-runtime-contract.mjs",
     "apps/cli/scripts/build-bundle.mjs",
-    "apps/hub-runtime/scripts/build-bundle.mjs",
     "apps/node-runtime/scripts/build-bundle.mjs",
-    "scripts/distribution/lib/hub-runtime-distribution-contract.mjs",
     "scripts/distribution/lib/node-runtime-distribution-contract.mjs",
     "scripts/distribution/lib/runtime-distribution-sbom.mjs",
     "scripts/shared/cli-release-files.mjs",
@@ -222,10 +220,9 @@ describe("release intent change classification", () => {
       "scripts/distribution/manage-runtime-service.mjs",
       "scripts/distribution/lib/runtime-service-management.mjs",
       "scripts/distribution/lib/node-cli-configuration-transition.mjs",
-      "scripts/distribution/build-hub-runtime-distribution.mjs",
+      "scripts/distribution/build-node-runtime-distribution.mjs",
       "scripts/distribution/lib/product-release-version.mjs",
-      "apps/hub/assets/trace.js",
-      "apps/hub-runtime/src/bin.ts",
+      "apps/node-runtime/src/bin.ts",
       "packages/runtime-shared/src/index.ts",
     ]) {
       await expect(

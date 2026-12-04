@@ -62,32 +62,6 @@ async function safeServiceCoordinates(
   }
 }
 
-type NodeFleetInstanceStatus = Awaited<
-  ReturnType<typeof inspectNodeFleetStatus>
->["instances"][number];
-
-/** An active service whose only unready components wait on an unavailable Hub. */
-export function waitsOnlyForHub(status: NodeFleetInstanceStatus | undefined): boolean {
-  if (
-    status === undefined ||
-    !status.service.managerAvailable ||
-    !status.service.installed ||
-    !status.service.active ||
-    status.service.enabled === false
-  )
-    return false;
-  const components = [
-    status.runtime.sync,
-    status.runtime.workstreamReplication,
-    status.runtime.remoteControl,
-  ];
-  return (
-    components.every((value) =>
-      ["ready", "disabled", "unavailable:hub_unavailable"].includes(value),
-    ) && components.some((value) => value === "unavailable:hub_unavailable")
-  );
-}
-
 /**
  * A move is safe to apply only when the configuration still names the root it leaves and the new
  * root's store already holds every event record of the old one. A refusal blocks this repository's
@@ -341,14 +315,6 @@ export async function inspectRegisteredNodeUpgrade(
   if (deploymentCurrent && status?.recoveryAction === "none")
     return deployed(
       stage({ ...deploymentFields, disposition: "current", reason: "exact_runtime_ready" }),
-    );
-  if (deploymentCurrent && waitsOnlyForHub(status))
-    return deployed(
-      stage({
-        ...deploymentFields,
-        disposition: "current",
-        reason: "exact_runtime_deployed_hub_unavailable",
-      }),
     );
   if (
     deploymentCurrent &&

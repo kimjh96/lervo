@@ -4,8 +4,6 @@ import {
   type DurableInstructionCandidateInspection,
 } from "@lervo/repository-knowledge";
 
-import { recordInstructionCandidateResolution } from "./instruction-candidate-exchange-state.js";
-
 export interface AppliedDurableInstruction {
   schemaVersion: 1;
   status: "applied" | "current";
@@ -21,23 +19,12 @@ export interface AppliedDurableInstruction {
   commitHash: string | null;
 }
 
-function plainCandidate(candidate: DurableInstructionCandidateInspection) {
-  const { candidateHash: _hash, artifactPath: _path, ...plain } = candidate;
-  return plain;
-}
-
-/** Records the candidate as applied for the Hub exchange and removes it from the queue. */
+/** Removes an applied candidate from the queue; `now` is kept for callers that record the time. */
 export async function resolveAppliedCandidate(input: {
   repositoryRoot: string;
   candidate: DurableInstructionCandidateInspection;
   now: Date;
 }): Promise<void> {
-  await recordInstructionCandidateResolution({
-    repositoryRoot: input.repositoryRoot,
-    candidate: plainCandidate(input.candidate),
-    resolution: "applied",
-    resolvedAt: input.now,
-  });
   await removeDurableInstructionCandidate({
     repositoryRoot: input.repositoryRoot,
     candidateId: input.candidate.candidateId,

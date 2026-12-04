@@ -32,8 +32,6 @@ import {
 import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
-  instructionCandidateTransport,
-  knowledgeHubChangeTransport,
 } from "./knowledge-convergence-ownership.js";
 import {
   hostResidentCandidates,
@@ -129,19 +127,17 @@ export function startHostKnowledgeResidents(input: {
     // A stale web keeps its previous catalog; the lifecycle never treats it as a failure.
     void refreshRelationWebWithCatalog(root, now()).catch(() => undefined);
     const stop = startAutonomousKnowledgeWorker({
-      keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
       storage,
       workerId,
       provider,
       ownership: createKnowledgeConvergenceOwnership(storage, provider),
       continuity: createKnowledgeConvergenceContinuity(storage),
-      instructionCandidateTransport,
-      hubChanges: knowledgeHubChangeTransport,
       applyOwnerStatedInstructions: () =>
         applyStoredInstructionCandidates({
           repositoryRoot: storage.paths.repositoryRoot,
           now: () => new Date(),
         }),
+      keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
       refreshHealth: () => prefetchResidentProjections(root),
       onCycle: (result, cost) => input.onCycle?.(root, result, cost),
       onFailure: (error) => input.onFailure(root, error),
@@ -153,8 +149,8 @@ export function startHostKnowledgeResidents(input: {
     const current = held.get(root);
     const attempts = (current?.attempts ?? 0) + 1;
     // ADR-0602: a blocker with a local signal (the writer coordinate, the runtime pointer, the
-    // fleet registry, all watched) waits for it; one only a remote reader can clear (a Node or
-    // Hub on an earlier release) is retried with backoff from the activation retry bound.
+    // fleet registry, all watched) waits for it; one only another reader can clear (a Node on an
+    // earlier release) is retried with backoff from the activation retry bound.
     const retryAt = activationRetryAt(detail, attempts, now().getTime());
     if (current !== undefined) {
       current.detail = detail;

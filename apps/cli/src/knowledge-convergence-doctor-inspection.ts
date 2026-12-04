@@ -1,20 +1,12 @@
 import { loadProjectManifest } from "@lervo/project";
 import {
-  continuityPeerFindings,
-  continuityPeerSummary,
   defaultConvergenceContinuityPolicyPath,
   inspectConvergenceContinuity,
   readConvergenceContinuityPolicy,
-  readConvergenceOwnerHost,
   type ContinuityFinding,
   type ConvergenceContinuityInspection,
   type ContinuityPeerSummary,
 } from "@lervo/repository-knowledge-runtime";
-import { createHubKnowledgeConvergenceHostClient } from "@lervo/sync";
-import {
-  calculateProjectIdentityHash,
-  knowledgeConvergenceOwnerFailureOf,
-} from "@lervo/sync-contract";
 
 import { continuityRemediation } from "./knowledge-continuity-remediation.js";
 import { hostRepositoryRoots } from "./knowledge-host-repositories.js";
@@ -38,7 +30,8 @@ export interface ContinuityDoctorRepository {
   verdict: { role: string; holderLabel: string | null } | null;
   resident: string | null;
   lastFailure: ConvergenceContinuityInspection["lastFailure"];
-  peers: { source: "hub" | "cached"; hosts: ContinuityPeerSummary[] };
+  /** Peers an earlier release recorded; none are listed live since ADR-0694 retired the Hub. */
+  peers: { source: "cached"; hosts: ContinuityPeerSummary[] };
   findings: ContinuityDoctorFinding[];
 }
 
@@ -51,28 +44,6 @@ export interface ContinuityDoctorReport {
   policy: { state: string; horizonAt: string | null; authority: string | null };
   repositories: ContinuityDoctorRepository[];
   summary: { repositories: number; lervoDebt: number; attention: number; info: number };
-}
-
-/** Live peers through the Hub when this checkout is Hub-coordinated; null keeps cached peers. */
-async function livePeers(
-  root: string,
-): Promise<{ peers: ContinuityPeerSummary[] } | { failureCode: string } | null> {
-  const host = await readConvergenceOwnerHost(root).catch(() => null);
-  if (host?.config.coordination.mode !== "hub") return null;
-  try {
-    const manifest = await loadProjectManifest(root);
-    const client = await createHubKnowledgeConvergenceHostClient({
-      ...host.config.coordination.hub,
-      projectId: manifest.projectId,
-      repositoryIdentityHash: calculateProjectIdentityHash(manifest),
-    });
-    const records = await client.list(AbortSignal.timeout(15_000));
-    return {
-      peers: records.filter((item) => item.hostHash !== host.hostHash).map(continuityPeerSummary),
-    };
-  } catch (error) {
-    return { failureCode: knowledgeConvergenceOwnerFailureOf(error).failureCode };
-  }
 }
 
 async function inspectRepository(
@@ -89,23 +60,11 @@ async function inspectRepository(
     hookRuntime: await inspectHostTerminalRuntime(terminalHookRuntimeStorePath()),
     replicaDiverged: replica?.status === "observed" && replica.divergence !== null,
   });
-  const live = await livePeers(root);
-  let findings = inspection.findings;
-  let peers: ContinuityDoctorRepository["peers"] = {
+  const findings = inspection.findings;
+  const peers: ContinuityDoctorRepository["peers"] = {
     source: "cached",
     hosts: inspection.state?.peers ?? [],
   };
-  if (live !== null && "peers" in live) {
-    peers = { source: "hub", hosts: live.peers };
-    findings = [
-      ...findings.filter((finding) => !finding.code.startsWith("peer_")),
-      ...continuityPeerFindings(live.peers, now.getTime()),
-    ];
-  } else if (live !== null)
-    findings = [
-      ...findings.filter((finding) => finding.code !== "hub_unavailable"),
-      { code: "hub_unavailable", severity: "attention", detail: live.failureCode },
-    ];
   const delegation = inspection.delegation;
   return {
     repositoryRoot: root,
@@ -134,7 +93,7 @@ async function inspectRepository(
 /**
  * ADR-0469 fleet doctor for this host: every registered repository (plus the current one),
  * each with live delegation, policy, ownership, resident, hook, and replica facts,
- * and its peers as the Hub reports them. Read-only: it changes no file and claims no lease.
+ * and the peers an earlier release recorded. Read-only: it changes no file and claims no lease.
  */
 export async function inspectContinuityDoctor(input: {
   currentRoot: string | null;

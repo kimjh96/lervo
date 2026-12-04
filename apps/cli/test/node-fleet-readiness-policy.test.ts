@@ -37,11 +37,9 @@ describe("Node readiness regression policy", () => {
     const evaluation = evaluateNodeReadiness(
       snapshot({ status: "degraded", supervision: supervisionAttention }),
       baseline,
-      false,
     );
     expect(evaluation).toEqual({
       complete: true,
-      offline: false,
       acceptedCount: 6,
       carried: [
         {
@@ -61,7 +59,6 @@ describe("Node readiness regression policy", () => {
       evaluateNodeReadiness(
         snapshot({ status: "degraded", supervision: supervisionAttention }),
         readyBaseline,
-        false,
       ),
     ).toMatchObject({
       complete: false,
@@ -86,7 +83,6 @@ describe("Node readiness regression policy", () => {
           conversation: { status: "unavailable", failureCode: "response_provider_unavailable" },
         }),
         changedBaseline,
-        false,
       ).blockers,
     ).toEqual([
       {
@@ -109,7 +105,6 @@ describe("Node readiness regression policy", () => {
       evaluateNodeReadiness(
         snapshot({ status: "degraded", workstreamReplication: divergent }),
         baseline,
-        false,
       ).blockers,
     ).toEqual([
       {
@@ -120,11 +115,9 @@ describe("Node readiness regression policy", () => {
     ]);
     for (const status of ["not_applicable", "unavailable", "stale"] as const) {
       expect(
-        evaluateNodeReadiness(
-          snapshot({ status: "degraded", supervision: supervisionAttention }),
-          { status },
-          false,
-        ).blockers,
+        evaluateNodeReadiness(snapshot({ status: "degraded", supervision: supervisionAttention }), {
+          status,
+        }).blockers,
       ).toEqual([
         {
           component: "supervision",
@@ -139,7 +132,6 @@ describe("Node readiness regression policy", () => {
     const evaluation = evaluateNodeReadiness(
       snapshot({ status: "starting", sync: { status: "pending" } }),
       { status: "not_applicable" },
-      false,
     );
     expect(evaluation.complete).toBe(false);
     expect(evaluation.acceptedCount).toBe(5);
@@ -148,19 +140,44 @@ describe("Node readiness regression policy", () => {
     ]);
   });
 
-  it("accepts exact Hub unavailability only when the replacement allows it", () => {
+  it("accepts a Node without the Hub: workstream replication disabled is healthy (ADR-0694)", () => {
+    const local = snapshot({
+      workstreamReplication: { status: "disabled" },
+      remoteControl: { status: "disabled" },
+    });
+    expect(evaluateNodeReadiness(local, { status: "not_applicable" })).toEqual({
+      complete: true,
+      acceptedCount: 6,
+      carried: [],
+      blockers: [],
+    });
+  });
+
+  it("never accepts a Hub outage, even when the predecessor had one (ADR-0694)", () => {
     const offline = snapshot({
       status: "degraded",
       sync: { status: "unavailable", failureCode: "hub_unavailable" },
     });
-    expect(evaluateNodeReadiness(offline, { status: "not_applicable" }, true)).toMatchObject({
-      complete: true,
-      offline: true,
-    });
-    expect(evaluateNodeReadiness(offline, { status: "not_applicable" }, false)).toMatchObject({
-      complete: false,
-      offline: false,
-    });
+    const evaluation = evaluateNodeReadiness(offline, nodeReadinessBaselineFrom(offline));
+    expect(evaluation.complete).toBe(false);
+    expect(evaluation.blockers).toEqual([
+      {
+        component: "sync",
+        observed: "unavailable:hub_unavailable",
+        baseline: "unavailable:hub_unavailable",
+      },
+    ]);
+    expect(
+      nodeRuntimeHasOnlyAuxiliaryConditions({
+        status: "degraded",
+        sync: "unavailable:hub_unavailable",
+        workstreamReplication: "ready",
+        workspaceCoordination: "disabled",
+        remoteControl: "disabled",
+        conversation: "ready",
+        supervision: "unavailable:supervision_attention_required",
+      }),
+    ).toBe(false);
   });
 
   it("identifies a deployed runtime whose only non-ready conditions are auxiliary", () => {
@@ -182,5 +199,8 @@ describe("Node readiness regression policy", () => {
     );
     expect(nodeRuntimeHasOnlyAuxiliaryConditions({ ...runtime, status: "stale" })).toBe(false);
     expect(nodeRuntimeHasOnlyAuxiliaryConditions({ ...runtime, supervision: "ready" })).toBe(false);
+    expect(
+      nodeRuntimeHasOnlyAuxiliaryConditions({ ...runtime, workstreamReplication: "disabled" }),
+    ).toBe(true);
   });
 });

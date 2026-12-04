@@ -12,8 +12,6 @@ import {
 import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
-  instructionCandidateTransport,
-  knowledgeHubChangeTransport,
 } from "./knowledge-convergence-ownership.js";
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
@@ -50,7 +48,6 @@ export async function runKnowledgeWorker(input: {
       return await runAutonomousKnowledgeWorker({
         storage,
         owner: () => ownership.observe(),
-        instructionCandidateTransport,
         applyOwnerStatedInstructions: () =>
           applyStoredInstructionCandidates({
             repositoryRoot: storage.paths.repositoryRoot,
@@ -111,19 +108,17 @@ export async function runKnowledgeWorkerCommand(
     if (args.includes("--watch")) {
       const storage = await openProjectStorage(io.cwd);
       const stop = startAutonomousKnowledgeWorker({
-        keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
         storage,
         workerId: `cli-${process.pid}`,
         provider,
         ownership: createKnowledgeConvergenceOwnership(storage, provider),
         continuity: createKnowledgeConvergenceContinuity(storage),
-        instructionCandidateTransport,
-        hubChanges: knowledgeHubChangeTransport,
         applyOwnerStatedInstructions: () =>
           applyStoredInstructionCandidates({
             repositoryRoot: storage.paths.repositoryRoot,
             now: () => new Date(),
           }),
+        keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
         ...(options.refreshHealth === undefined
           ? {}
           : { refreshHealth: () => options.refreshHealth!(storage.paths.repositoryRoot) }),
