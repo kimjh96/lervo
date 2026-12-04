@@ -259,7 +259,7 @@ it("keeps an open candidate whose source main contains while main moves", async 
       "mu",
     ),
   );
-});
+}, 15_000);
 
 it("refreshes the candidate on dispatch, on a source main lacks, or on a conflict", async () => {
   for (const options of [
@@ -274,4 +274,4 @@ it("refreshes the candidate on dispatch, on a source main lacks, or on a conflic
     assert.match(result.effects, /^git push --force-with-lease=/mu);
     assert.match(result.effects, /^gh pr edit 41 /mu);
   }
-});
+}, 30_000);

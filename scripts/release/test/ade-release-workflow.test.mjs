@@ -36,16 +36,36 @@ describe("ADE release workflow", () => {
         },
       }).trim();
     git("init", "--quiet", "--initial-branch=main");
-    await mkdir(resolve(root, ".changes/ade"), { recursive: true });
-    await writeFile(resolve(root, ".changes/ade/current-release.md"), "# 0.1.0\n");
-    git("add", ".");
-    git("commit", "--quiet", "-m", "chore(ade): prepare release");
-    const preparation = git("rev-parse", "HEAD");
-    await writeFile(resolve(root, ".changes/ade/relint_later.yaml"), "impact: patch\n");
-    git("add", ".");
-    git("commit", "--quiet", "-m", "feat(ade): later change");
+    const write = async (path, text) => {
+      await mkdir(resolve(root, path, ".."), { recursive: true });
+      await writeFile(resolve(root, path), text);
+    };
+    const commit = (message) => {
+      git("add", ".");
+      git("commit", "--quiet", "-m", message);
+      return git("rev-parse", "HEAD");
+    };
+    const checkOut = () =>
+      execFileSync("bash", ["-c", preparationStep.run], { cwd: root, encoding: "utf8" });
+    await write("apps/ade/package.json", '{"version":"0.1.0"}\n');
+    await write(".changes/ade/current-release.md", "# 0.1.0\n");
+    commit("chore(ade): prepare release");
+    await write("apps/ade/package.json", '{"version":"0.2.0"}\n');
+    await write(".changes/ade/current-release.md", "# 0.2.0\n");
+    const preparation = commit("chore(ade): prepare release");
+    // After it: ADE intent, and someone's edit of the notes; neither is the preparation.
+    await write(".changes/ade/relint_later.yaml", "impact: patch\n");
+    commit("feat(ade): later change");
+    await write(".changes/ade/current-release.md", "# 0.2.0, fixed\n");
+    commit("docs(ade): fix a typo in the notes");
 
-    execFileSync("bash", ["-c", preparationStep.run], { cwd: root });
+    checkOut();
     expect(git("rev-parse", "HEAD")).toBe(preparation);
+
+    // A version that no preparation sets fails instead of tagging another commit.
+    git("checkout", "--quiet", "main");
+    await write("apps/ade/package.json", '{"version":"0.3.0"}\n');
+    commit("chore(ade): bump without preparing");
+    expect(checkOut).toThrow();
   });
 });

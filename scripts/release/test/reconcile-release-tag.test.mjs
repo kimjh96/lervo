@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it } from "vitest";
 const scriptPath = resolve(import.meta.dirname, "../lib/reconcile-release-tag.sh");
 const source = "a".repeat(40);
 const preparation = "p".repeat(40);
-const preparationLine = `${preparation}\x1flervo-release[bot]\x1fchore(cli): prepare release`;
+const older = "o".repeat(40);
+const prepared = (sha, author = "lervo-release[bot]") =>
+  `${sha}\x1f${author}\x1fchore(cli): prepare release`;
 const roots = [];
 afterEach(async () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
@@ -17,7 +19,12 @@ afterEach(async () =>
 // Stubs record every call. Git answers the preparation lookup, the version, and the remote tag;
 // the admission exits ADMIT_EXIT; the tag plan prints PLAN_JSON and exits 1 when it is blocked.
 const stub = (name, body) => `#!/usr/bin/env bash\necho "${name} $*" >>"$CALLS"\n${body}\n`;
-async function run({ plan = { status: "ready", planId: "reltag_x" }, line, tags = "", admit = 0 }) {
+async function run({
+  plan = { status: "ready", planId: "reltag_x" },
+  lines = [prepared(preparation)],
+  tags = "",
+  admit = 0,
+}) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-reconcile-tag-"));
   roots.push(root);
   const bin = resolve(root, "bin");
@@ -29,8 +36,8 @@ async function run({ plan = { status: "ready", planId: "reltag_x" }, line, tags 
 esac`,
     pnpm: "",
     git: `case "$1" in
-  log) printf '%s\\n' "$PREP_LINE";;
-  show) printf '{"version":"0.2.0"}\\n';;
+  log) [ -n "$PREP_LINES" ] && printf '%s\\n' "$PREP_LINES";;
+  show) case "$2" in "$OLDER":*) printf '{"version":"0.1.0"}\\n';; *) printf '{"version":"0.2.0"}\\n';; esac;;
   ls-remote) [ -n "$TAGS" ] && printf '%b' "$TAGS";;
 esac
 exit 0`,
@@ -50,7 +57,8 @@ exit 0`,
       CALLS: calls,
       PLAN_JSON: JSON.stringify({ tag: "v0.2.0", blockers: [], ...plan }),
       PLAN_EXIT: plan.status === "blocked" ? "1" : "0",
-      PREP_LINE: line ?? preparationLine,
+      PREP_LINES: lines.join("\n"),
+      OLDER: older,
       TAGS: tags,
       ADMIT_EXIT: String(admit),
       GITHUB_REPOSITORY: "owner/repo",
@@ -67,7 +75,7 @@ describe("release tag reconciliation", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.calls).toMatch(
       new RegExp(
-        `^git log -1 --format=%H%x1f%an%x1f%s ${source} -- \\.changes/current-release\\.md$`,
+        `^git log --max-count=8 --fixed-strings .* ${source} -- apps/cli/package\\.json$`,
         "mu",
       ),
     );
@@ -87,11 +95,23 @@ describe("release tag reconciliation", () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
-  it("tags nothing when main carries no preparation by the release bot", async () => {
-    for (const line of ["", `${preparation}\x1fsomeone\x1fchore(cli): prepare release`]) {
-      const result = await run({ line });
-      expect(result.status).toBe(0);
-      expect(result.stdout).toMatch(/No CLI release preparation on main/u);
+  it("tags the bot's preparation of the version even when the notes changed after it", async () => {
+    // A later edit by someone else, or the bot's preparation of an older version, is not it.
+    const result = await run({
+      lines: [prepared("h".repeat(40), "someone"), prepared(older), prepared(preparation)],
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toMatch(new RegExp(`^admission ${preparation} run=\\[\\]$`, "mu"));
+    expect(result.calls).toMatch(new RegExp(`^git switch --quiet -C main ${preparation}$`, "mu"));
+  });
+
+  it("fails visibly when no preparation sets an untagged version", async () => {
+    for (const lines of [[], [prepared(older)], [prepared(preparation, "someone")]]) {
+      const result = await run({ lines });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toMatch(
+        /no lervo-release\[bot\] preparation on main sets version 0\.2\.0/u,
+      );
       expect(result.calls).not.toMatch(/^admission|^pnpm release:tag|^gh /mu);
     }
   });

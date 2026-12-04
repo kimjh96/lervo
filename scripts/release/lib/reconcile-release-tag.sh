@@ -3,25 +3,36 @@ set -euo pipefail
 # shellcheck source=release-preparation-commit.sh
 source "$(dirname "${BASH_SOURCE[0]}")/release-preparation-commit.sh"
 
-# A release tag names the commit that prepared it, not the merge into main (ADR-0712). That commit
-# is the last one on main to change the CLI release notes; only preparation writes them. Its bytes
+# A release tag names the commit that prepared it, not the merge into main (ADR-0712). Its bytes
 # are the bytes its dispatched Code quality run verified, even when main moved before or after the
-# release merge.
+# release merge. The version comes from the source; the preparation is the release bot's newest
+# `chore(cli): prepare release` commit on main that sets that version, so a later edit of the
+# release notes by anyone else cannot take its place. Release pull requests merge with a merge
+# commit, which keeps the bot's commit and subject on main.
 source_sha="${RELEASE_SOURCE_SHA}"
-IFS=$'\x1f' read -r preparation author subject < <(
-  git log -1 --format='%H%x1f%an%x1f%s' "${source_sha}" -- .changes/current-release.md
-) || true
-if [ -z "${preparation:-}" ] || [ "${author}" != "${release_bot_name}" ] || [ "${subject}" != "${release_prepare_subject}" ]; then
-  echo "No CLI release preparation on main; nothing is tagged."
-  exit 0
-fi
-version="$(git show "${preparation}:apps/cli/package.json" | jq -r '.version')"
+version="$(git show "${source_sha}:apps/cli/package.json" | jq -r '.version')"
 tag="v${version}"
 # An annotated tag lists its commit on the peeled line; a lightweight one only on its own line.
 tagged="$(git ls-remote --tags origin "refs/tags/${tag}" "refs/tags/${tag}^{}" | awk '{ commit = $1 } $2 ~ /\^\{\}$/ { peeled = $1 } END { print peeled ? peeled : commit }')"
+preparation=''
+while IFS=$'\x1f' read -r candidate author subject; do
+  if [ "${author}" = "${release_bot_name}" ] && [ "${subject}" = "${release_prepare_subject}" ] &&
+    [ "$(git show "${candidate}:apps/cli/package.json" | jq -r '.version')" = "${version}" ]; then
+    preparation="${candidate}"
+    break
+  fi
+done < <(
+  git log --max-count=8 --fixed-strings --author="${release_bot_name}" \
+    --grep="${release_prepare_subject}" --format='%H%x1f%an%x1f%s' "${source_sha}" -- apps/cli/package.json
+)
 if [ -n "${tagged}" ] && [ "${tagged}" != "${preparation}" ]; then
   echo "Release tag ${tag} already names ${tagged}; nothing is tagged."
   exit 0
+fi
+if [ -z "${preparation}" ]; then
+  # An untagged version that no preparation set is never passed silently (rule_71ba2fb3).
+  echo "::error title=Release tag blocked::Release tag ${tag}: no ${release_bot_name} preparation on main sets version ${version}."
+  exit 1
 fi
 if [ -z "${tagged}" ]; then
   RELEASE_SOURCE_SHA="${preparation}" RELEASE_CI_RUN_ID='' \
