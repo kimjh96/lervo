@@ -568,8 +568,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0464-report-document-drift-and-historical-documents.md
 # sha256:262ba524cd2cae46fd224271c72f2b0f8e666253902f5e7f7d9df9c1f4a2aa0b
 /docs/decisions/knowledge/documents/0465-commit-settled-knowledge-documents-at-batch-boundaries.md
-# sha256:cc8ae300e2eb48d10c35a352d0319ef617131b654a3fa993fba7e6717aa5b6cc
-/docs/decisions/knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md
 # sha256:5a22e7e4b47d256a36c1408e7ad3fe7dcec6dfbde282a090dcb288fd1273d4ae
 /docs/decisions/knowledge/documents/0472-start-absent-integration-refs-and-bound-untyped-stage-failures.md
 # sha256:dc4f3b1e8e7005559701b0fbc8d63056bf08309065dbea42e0af701e43bbab4c
@@ -2952,8 +2950,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/canonical-sources-and-projections.md
 # sha256:3fbaa5ec2ca2221b2c6659e8dfb05d66d67fe5ab40724765ca7c239039c6c88d
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/ordered-stage-convergence.md
-# sha256:05303012435694c774e22210db7347807a3856ed4726d394cf96f61205329bc4
-/docs/specs/repository-knowledge-lifecycle-convergence/canonicalization-assessment.md
 # sha256:5f39482ce2d22a66be3dd65432cc4840894fa047f01654b91e88d2f4890ce6ed
 /docs/specs/repository-knowledge-lifecycle-convergence/rewrite-ownership.md
 # sha256:4ee6f449ce97236d66a98d1c700d538dc193116bc9c745c1d1b4db99be205b46
