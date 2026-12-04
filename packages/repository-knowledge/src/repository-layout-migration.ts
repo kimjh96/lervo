@@ -11,7 +11,7 @@ import {
 import {
   conceptRegistryDigest,
   heldConceptRegistryItems,
-  withoutHeldConceptOperations,
+  heldConceptFiles,
   type HeldConceptRegistryItem,
 } from "./concept-registry-holds.js";
 import type { ConceptSidecarCache } from "./concept-sidecar-cache.js";
@@ -108,6 +108,7 @@ async function planStructuralRefresh(input: {
   moves: RepositoryLayoutMove[];
   userUpdates: RepositoryLayoutUserUpdate[];
   publicationIgnoreOperationCount: number;
+  heldConcepts: ReadonlyArray<HeldConceptRegistryItem>;
 }): Promise<{
   normalizationOwnershipOperations: KnowledgeFileOperation[];
   normalizationOwnershipHeld: RepositoryLayoutHeldRegistryItem[];
@@ -134,6 +135,7 @@ async function planStructuralRefresh(input: {
           repositoryRoot: input.root,
           scan: input.virtualScan,
           mode: "migrate",
+          heldOutputPaths: heldConceptFiles(input.heldConcepts),
         });
   return {
     normalizationOwnershipOperations,
@@ -266,13 +268,10 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     moves,
     userUpdates,
     publicationIgnoreOperationCount: publicationIgnore.operations.length,
-  });
-  // A held concept file is neither read nor written here; its output waits with it instead of
-  // conflicting with every other operation or being rebuilt from bytes not read safely.
-  const structuralOperations = withoutHeldConceptOperations(
-    structural?.operations ?? [],
     heldConcepts,
-  );
+  });
+  // The recompile leaves each held concept file alone (ADR-0713).
+  const structuralOperations = structural?.operations ?? [];
   if (structuralOperations.some((operation) => operation.action === "conflict"))
     blockers.push({ code: "destination_exists", pathDigest: sha256("structural-output-conflict") });
   const bridgeOperations = await planInstructionBridgeRecordOperations({

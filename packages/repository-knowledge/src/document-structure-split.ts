@@ -18,7 +18,7 @@ import {
   assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
-  withoutHeldConceptOperations,
+  heldConceptFiles,
 } from "./concept-registry-holds.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { splitMarkdownHeadingSubtree } from "./markdown-split.js";
@@ -266,12 +266,11 @@ export async function createKnowledgeDocumentSplitPlan(input: {
     repositoryRoot: root,
     scan: virtualScan,
     mode: "refresh",
+    heldOutputPaths: heldConceptFiles(held),
   });
-  // The compile reads "blocked" for any conflict, so readiness is judged without held files.
-  const structuralOperations = withoutHeldConceptOperations(structural.operations, held);
   if (
-    structural.blockers.length > 0 ||
-    structuralOperations.some((item) => item.action === "conflict")
+    structural.status !== "ready" ||
+    structural.operations.some((item) => item.action === "conflict")
   ) {
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
@@ -304,12 +303,12 @@ export async function createKnowledgeDocumentSplitPlan(input: {
     desiredHash: destinationHash,
   };
   const operations: Array<KnowledgeFileOperation | DurableKnowledgeUserFileOperation> = [
-    ...structuralOperations,
+    ...structural.operations,
     lineageOperation,
     sourceOperation,
     destinationOperation,
   ];
-  const conceptOperations = structuralOperations.filter(
+  const conceptOperations = structural.operations.filter(
     (operation) =>
       operation.path.startsWith(`${structuralConceptDirectory}/`) &&
       operation.action !== "conflict",

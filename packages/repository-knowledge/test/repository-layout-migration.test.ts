@@ -34,7 +34,10 @@ import {
   stableId,
   KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
 } from "../src/index.js";
-import { structuralConceptDirectory } from "../src/structural-projection.js";
+import {
+  structuralConceptDirectory,
+  structuralManifestPath,
+} from "../src/structural-projection.js";
 
 const roots: string[] = [];
 
@@ -1660,6 +1663,38 @@ describe("a registry file Lervo cannot read safely holds only its own item", () 
     expect(plan.operations.some((operation) => operation.path === file)).toBe(false);
     // The held file binds its reason into the digest in place of its bytes.
     expect(plan.registryDigest).not.toBe(before.registryDigest);
+    // The manifest records no hash Lervo did not write: it keeps the current record, if any.
+    const recorded = async () =>
+      (
+        JSON.parse(
+          await readFile(resolve(root, structuralManifestPath), "utf8").catch(
+            () => '{"outputs":[]}',
+          ),
+        ) as { outputs: Array<{ path: string; contentHash: string }> }
+      ).outputs.find((output) => output.path === file);
+    const recordedBefore = await recorded();
+    const manifest = plan.operations.find(
+      (operation) => operation.path === structuralManifestPath,
+    ) as { content: string } | undefined;
+    expect(manifest).toBeDefined();
+    const planned = (
+      JSON.parse(manifest!.content) as { outputs: Array<{ path: string; contentHash: string }> }
+    ).outputs.find((output) => output.path === file);
+    expect(planned).toEqual(recordedBefore);
+    // Applying the plan adds no lint finding about the held file.
+    const findings = async () =>
+      (await lintRepositoryKnowledge(root)).issues
+        .filter((issue) => issue.path === file)
+        .map((issue) => issue.code)
+        .sort();
+    const findingsBefore = await findings();
+    await applyRepositoryLayoutMigrationPlan({
+      plan,
+      itemBindings: repositoryLayoutItemBindings(plan),
+      now: new Date("2026-08-23T00:01:00.000Z"),
+      recordApplied: () => undefined,
+    });
+    expect(await findings()).toEqual(findingsBefore);
   });
 
   it("holds a linked concept file and lets every move go on", async () => {

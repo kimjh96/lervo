@@ -8,7 +8,7 @@ import {
   assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
-  withoutHeldConceptOperations,
+  heldConceptFiles,
   type HeldConceptRegistryItem,
 } from "./concept-registry-holds.js";
 import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
@@ -247,16 +247,14 @@ async function heldBridgeConcepts(
   return held;
 }
 
-/**
- * The structural recompile's operations, refused on any blocker or conflict. The compile reads
- * "blocked" for any conflict, so readiness is judged without held concept files.
- */
+/** The structural recompile's operations, refused when the recompile is not ready. */
 function safeBridgeStructuralOperations(
   structural: KnowledgeMigrationPlan,
-  held: readonly HeldConceptRegistryItem[],
 ): KnowledgeMigrationPlan["operations"] {
-  const operations = withoutHeldConceptOperations(structural.operations, held);
-  if (structural.blockers.length > 0 || operations.some((item) => item.action === "conflict"))
+  if (
+    structural.status !== "ready" ||
+    structural.operations.some((item) => item.action === "conflict")
+  )
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
       "Generated publications cannot be updated safely after the instruction bridge change.",
@@ -266,7 +264,7 @@ function safeBridgeStructuralOperations(
           "Generated publications cannot be updated safely after the instruction bridge change.",
       },
     );
-  return operations;
+  return structural.operations;
 }
 
 export async function createKnowledgeInstructionBridgePlan(input: {
@@ -394,8 +392,9 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     repositoryRoot: root,
     scan: virtualScan,
     mode: "refresh",
+    heldOutputPaths: heldConceptFiles(held),
   });
-  const structuralOperations = safeBridgeStructuralOperations(structural, held);
+  const structuralOperations = safeBridgeStructuralOperations(structural);
   const bridgeId = stableId("kbridge", {
     projectId: scan.projectId,
     provider: profile.provider,

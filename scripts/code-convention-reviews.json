@@ -151,7 +151,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:5537d08f6ed5149972df3c8502d714521964bc1edca4bd4a927387c3aef0c9c0",
+      "contentHash": "sha256:6fda2c2398cacc1eff47d2e76125ed9a513da7fa6e1c78a385395246434bacb9",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
       "disposition": "cohesive"
@@ -165,21 +165,21 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-merge.ts",
-      "contentHash": "sha256:69c416ec83c589b2af750d61315642d5f43711e6f3749f95912763b13c78cf9b",
+      "contentHash": "sha256:dda8a68981e737c0eec77cf12f95f6a0ff1d1831f1ee85bdc1f82625b3b04c3f",
       "responsibility": "Exact-approved document merge operation",
       "rationale": "One exact-approved merge binds source and destination validation, byte composition, lineage, normalization records, source concept deprecation and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own two documents for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:a10a7de3c25c0ee1ac831ae886fe17fa7863dd7fea9b00bea6556688aaf38e60",
+      "contentHash": "sha256:0c6b22e29f1ce2200fc4b833a57925094b1555713a858cb52083ea551296b54d",
       "responsibility": "Exact-approved document move operation",
       "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:953b25feaf0618da28cf3ed37c044f6baa0bb9c2314d69fc471f6b54c14dfbb8",
+      "contentHash": "sha256:04986a378f4e5ef9872d4c72e0481b01bd38d4c1f28d168a0cf6c8f8019fa00f",
       "responsibility": "Exact-approved document split operation",
       "rationale": "One exact-approved split binds source and destination validation, byte-preserving partition, lineage, structural refresh and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
@@ -193,7 +193,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:24750d21296c7507269732ada8d387a7f1035cef406d5893a7956bab8f67f751",
+      "contentHash": "sha256:143a0b4232e6bbbb0ba8762ab9604a62a6fc5e42272e6e8bb47eef254fbb34c4",
       "responsibility": "Provider instruction bridge lifecycle",
       "rationale": "Profile resolution, registry binding, structural refresh, plan creation, and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own target for that check. No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"

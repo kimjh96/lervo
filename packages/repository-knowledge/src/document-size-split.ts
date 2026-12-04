@@ -29,10 +29,7 @@ import {
   unreadDocuments,
   withoutHeldConceptSources,
 } from "./document-size-split-sources.js";
-import {
-  heldConceptRegistryItems,
-  withoutHeldConceptOperations,
-} from "./concept-registry-holds.js";
+import { heldConceptRegistryItems, heldConceptFiles } from "./concept-registry-holds.js";
 import { RepositoryKnowledgeError, type RepositoryKnowledgeScanOptions } from "./types.js";
 
 /**
@@ -131,24 +128,23 @@ export async function createDocumentSizeSplitPlan(input: {
     );
   const structural =
     planned.length === 0
-      ? { blockers: [], operations: [] }
+      ? { status: "ready" as const, operations: [] }
       : await createKnowledgeMigrationPlanForScan({
           repositoryRoot: root,
           scan: virtualScan,
           mode: "refresh",
+          heldOutputPaths: heldConceptFiles(held),
         });
-  // The compile reads "blocked" for any conflict, so readiness is judged without held files.
-  const structuralOperations = withoutHeldConceptOperations(structural.operations, held);
   if (
-    structural.blockers.length > 0 ||
-    structuralOperations.some((item) => item.action === "conflict")
+    structural.status !== "ready" ||
+    structural.operations.some((item) => item.action === "conflict")
   )
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
       "Generated publications cannot be updated safely after the document split.",
     );
   const operations: DocumentSizeSplitPlan["operations"] = [
-    ...structuralOperations,
+    ...structural.operations,
     ...planned.flatMap((item) => item.lineageOperations),
     ...planned.flatMap((item) => item.userOperations),
     ...references.map((reference): DurableKnowledgeUserFileOperation => ({
@@ -161,7 +157,7 @@ export async function createDocumentSizeSplitPlan(input: {
       desiredHash: reference.afterHash,
     })),
   ];
-  const registry = await registryChange(root, storedConcepts, structuralOperations);
+  const registry = await registryChange(root, storedConcepts, structural.operations);
   const documents = planned.map((item) => item.document);
   const operationId = stableId("kdocop", {
     projectId: scan.projectId,

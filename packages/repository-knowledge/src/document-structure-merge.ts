@@ -18,7 +18,7 @@ import {
   assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
-  withoutHeldConceptOperations,
+  heldConceptFiles,
 } from "./concept-registry-holds.js";
 import { readConceptRegistryObject } from "./concept-registry-read.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
@@ -261,12 +261,11 @@ export async function createKnowledgeDocumentMergePlan(input: {
     repositoryRoot: root,
     scan: virtualScan,
     mode: "refresh",
+    heldOutputPaths: heldConceptFiles(held),
   });
-  // The compile reads "blocked" for any conflict, so readiness is judged without held files.
-  const recompiledOperations = withoutHeldConceptOperations(structural.operations, held);
   if (
-    structural.blockers.length > 0 ||
-    recompiledOperations.some((item) => item.action === "conflict")
+    structural.status !== "ready" ||
+    structural.operations.some((item) => item.action === "conflict")
   ) {
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
@@ -299,7 +298,7 @@ export async function createKnowledgeDocumentMergePlan(input: {
     expectedCurrentHash: sha256(sourceConceptSidecar.bytes),
     desiredHash: sha256(sourceConceptContent),
   };
-  const structuralOperations = recompiledOperations.filter(
+  const structuralOperations = structural.operations.filter(
     (item) => item.path !== sourceConceptFile,
   );
   const lineageOperation: KnowledgeFileOperation = {
