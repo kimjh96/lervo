@@ -10,6 +10,8 @@ import {
   readConvergenceOwnerFence,
   readConvergenceOwnerHost,
   readKnowledgeSupersessionLedger,
+  readLocalBaseRecord,
+  type LocalBaseRecord,
 } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -18,6 +20,7 @@ import {
 } from "./knowledge-convergence-owner-remediation.js";
 import { readConvergenceStageHoldDebt } from "./convergence-stage-hold-debt.js";
 import { continuityAttentionItems } from "./knowledge-continuity-attention.js";
+import { localBaseAttentionItems } from "./local-base-attention.js";
 
 /** ADR-0466 private state the attention projection reads; absent files mean nothing to report. */
 export interface KnowledgeConvergenceAttentionInput {
@@ -30,6 +33,8 @@ export interface KnowledgeConvergenceAttentionInput {
   continuity?: Awaited<ReturnType<typeof inspectConvergenceContinuity>> | null;
   /** Convergence stages a conversation has held for more than a day; absent means none. */
   stageHolds?: readonly KnowledgeConvergenceContinuityAttentionItemV1[];
+  /** ADR-0704: the base branch record the resident keeps; absent means nothing to report. */
+  localBase?: LocalBaseRecord;
 }
 
 /** Reads the Hub destination of a Hub-mode host; any other host has no Hub scope. */
@@ -47,7 +52,7 @@ export async function readKnowledgeConvergenceAttention(
   root: string,
   projectId: string,
 ): Promise<KnowledgeConvergenceAttentionInput> {
-  const [owner, hubScope, supersession, continuity, stageHolds] = await Promise.all([
+  const [owner, hubScope, supersession, continuity, stageHolds, localBase] = await Promise.all([
     readConvergenceOwnerFence(root),
     readConvergenceOwnerHubScope(root, projectId),
     readKnowledgeSupersessionLedger(root),
@@ -56,6 +61,7 @@ export async function readKnowledgeConvergenceAttention(
       policyPath: defaultConvergenceContinuityPolicyPath(),
     }).catch(() => null),
     readConvergenceStageHoldDebt(root).catch(() => []),
+    readLocalBaseRecord(root),
   ]);
   return {
     owner,
@@ -63,6 +69,7 @@ export async function readKnowledgeConvergenceAttention(
     supersession,
     continuity,
     stageHolds,
+    localBase,
   };
 }
 
@@ -80,8 +87,8 @@ const SUPERSESSION_HELD_INSTRUCTIONS: Record<string, string> = {
 const CREDENTIAL_FAILURES = new Set(["hub_unauthorized", "token_file_unreadable", "hub_forbidden"]);
 
 /**
- * At most one ownership item, one held-supersession item, and the bounded ADR-0469 continuity
- * items. ADR-0708 retired knowledge publication and its items.
+ * At most one ownership item, the ADR-0704 local base items, one held-supersession item, and the
+ * bounded ADR-0469 continuity items. ADR-0708 retired knowledge publication and its items.
  */
 export function knowledgeConvergenceAttentionItems(
   input: KnowledgeConvergenceAttentionInput,
@@ -116,6 +123,7 @@ export function knowledgeConvergenceAttentionItems(
     };
     items.push(item);
   }
+  items.push(...localBaseAttentionItems(input.localBase ?? {}));
   const held = input.supersession?.held ?? null;
   if (held !== null) {
     const item: KnowledgePublicationAttentionItemV1 = {

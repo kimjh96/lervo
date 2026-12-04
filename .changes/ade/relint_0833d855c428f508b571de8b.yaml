@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0833d855c428f508b571de8b"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "File paths keep their file name and shorten their folders, disabled buttons dim and stop lighting up, sheet titles and code blocks take their type roles, and every tint, scale, and filter comes from a token"

@@ -25,5 +25,16 @@ export const sizes = {
     "single": 280,
     "singleHeight": 200,
     "tile": 112
+  },
+  "line": {
+    "display": 35,
+    "title": 24.3,
+    "input": 23.25,
+    "body": 24.65,
+    "list": 18.9,
+    "note": 20.8,
+    "meta": 17.5,
+    "caption": 16.1,
+    "mono": 22.75
   }
 } as const;

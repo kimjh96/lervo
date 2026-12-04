@@ -2,28 +2,25 @@
 // that is no longer its own. When somebody else drops, puts aside, closes, hands on, or stops the
 // record a turn is for, the agent's next tool call says so, once, beside the rules it brings. A
 // change that leaves the record with the agent, such as an answer or a result from below, comes as
-// a call after the turn and is not said here.
-import { dirname, resolve } from "node:path";
-
+// a call after the turn and is not said here. A change to the agent's other records, in any
+// conversation, is said beside it (pli_98646d07, terminal-work-elsewhere.ts).
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
   sameParty,
+  workChangedElsewhere,
   type TerminalIntegrationProvider,
+  type WorkReadFrom,
   type WorkAgent,
   type WorkLedger,
-  type WorkParty,
 } from "@lervo/repository-knowledge";
-import {
-  readPrivateJsonFile,
-  readWorkLedger,
-  writePrivateJsonFile,
-} from "@lervo/repository-knowledge-runtime";
+import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
-import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { hostedLaunchOfSession, hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
-import { withPrivateFileLock } from "./private-file-lock.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workLine } from "./work-command-text.js";
+import { became, who, workElsewhereText } from "./terminal-work-elsewhere.js";
+import { readSince, tellOnce, workToldPath } from "./terminal-work-told.js";
 
 /** A change somebody else made to the record a session's turn is for, not told yet. */
 export interface ChangedWork {
@@ -32,21 +29,18 @@ export interface ChangedWork {
   readonly text: string;
 }
 
-const who = (party: WorkParty): string => (party.kind === "owner" ? "the owner" : party.agentId);
-
 /** What became of the record, said to the agent whose turn is for it; null when nothing left it. */
 function whatBecame(ledger: WorkLedger, itemId: string, agent: WorkAgent): string | null {
   const record = ledger.records.get(itemId)!;
-  const by = who(ledger.causedBy.get(itemId) ?? { kind: "owner" });
-  if (record.state === "cancelled") return `${by} dropped it; stop working on it.`;
-  if (record.state === "aside")
-    return `${by} put it aside; stop working on it until it comes back.`;
-  if (record.state === "done") return `${by} closed it; nothing more is asked of it.`;
-  if (record.stopped !== null) return "the owner stopped it; start nothing more for it.";
+  const by = ledger.causedBy.get(itemId) ?? { kind: "owner" };
+  if (record.state === "cancelled") return became.dropped(by);
+  if (record.state === "aside") return became.aside(by);
+  if (record.state === "done") return `${who(by)} closed it; nothing more is asked of it.`;
+  if (record.stopped !== null) return became.stopped();
   const worker = record.worker.agentId;
   // A turn for a result is its requester's; only the worker's turn loses the work to another.
   if (!sameParty(record.worker, agent) && !sameParty(record.requester, agent))
-    return `${by} handed it to ${worker}; leave it to them.`;
+    return `${who(by)} handed it to ${worker}; leave it to them.`;
   if (!sameParty(record.with, agent)) return `it is with ${who(record.with)} now.`;
   return null;
 }
@@ -72,45 +66,38 @@ export function workChangeOf(
       };
 }
 
-interface ToldFile {
-  /** By session digest, the last change told: `<itemId>@<revision>`. */
-  readonly told: Readonly<Record<string, string>>;
+/** The session and what it was told: its digest, where its launch left the records, and the file. */
+interface Told {
+  readonly digest: string;
+  /**
+   * Before its first read, a session is told what changed after its launch: after the change count
+   * its launch record holds, or, for a record without one, after its time (pli_e0cb9916).
+   */
+  readonly launched: WorkReadFrom | null;
+  readonly path: string;
 }
 
-const MAX_FILE_BYTES = 1024 * 1024;
-const MAX_TOLD = 256;
-
-export function workToldPath(environment: NodeJS.ProcessEnv = process.env): string {
-  return resolve(dirname(hostedLaunchRecordsPath(environment)), "work-told.json");
-}
-
-async function readTold(path: string): Promise<Record<string, string>> {
-  const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
-  if (file.status !== "read") return {};
-  const told = (file.value as Partial<ToldFile> | null)?.told;
-  return told !== null && typeof told === "object" ? { ...told } : {};
-}
-
-/** True once for each change: the first tool call after it says it, and no later one. */
-async function tellOnce(
-  path: string,
-  sessionDigest: string,
-  change: ChangedWork,
-): Promise<boolean> {
-  const key = `${change.itemId}@${change.revision}`;
-  return withPrivateFileLock(path, async () => {
-    const told = await readTold(path);
-    if (told[sessionDigest] === key) return false;
-    delete told[sessionDigest];
-    told[sessionDigest] = key;
-    const kept = Object.entries(told).slice(-MAX_TOLD);
-    await writePrivateJsonFile(path, { schemaVersion: 1, told: Object.fromEntries(kept) });
-    return true;
+/** The lines for the turn's own record and for the agent's other records, each told once. */
+async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise<string | null> {
+  const { digest, path } = told;
+  const change = workChangeOf(ledger, digest, self);
+  const own =
+    change !== null && (await tellOnce(path, digest, `${change.itemId}@${change.revision}`))
+      ? change.text
+      : null;
+  const turnItemId = ledger.sessions.get(digest)?.itemId ?? null;
+  // pli_98646d07: read by the store's order, never by clock; before the first read, by launch time.
+  const elsewhere = await readSince(path, digest, ledger.changes, (after) => {
+    const from = after === undefined ? told.launched : { after };
+    if (from === null) return [];
+    return workChangedElsewhere(ledger, { agent: self, turnItemId, from });
   });
+  const lines = [own, workElsewhereText(elsewhere, self)].filter((text) => text !== null);
+  return lines.length === 0 ? null : lines.join("\n\n");
 }
 
 /**
- * The line a pre-tool hook adds for the session, or null. Never a tool call's failure: a ledger or
+ * The lines a pre-tool hook adds for the session, or null. Never a tool call's failure: a ledger or
  * file that does not read tells nothing, and the change is still shown with the agent's next turn.
  */
 export async function workChangeBeforeTool(input: {
@@ -130,14 +117,25 @@ export async function workChangeBeforeTool(input: {
   const digest = providerSessionDigest(input.provider, input.providerSessionId);
   try {
     const storage = await openReadOnlyProjectStorage(input.evidenceRoot);
-    let change: ChangedWork | null;
+    let ledger: WorkLedger;
     try {
-      change = workChangeOf(readWorkLedger(storage), digest, self);
+      ledger = readWorkLedger(storage);
     } finally {
       await storage.close();
     }
-    if (change === null) return null;
-    return (await tellOnce(input.toldPath ?? workToldPath(), digest, change)) ? change.text : null;
+    const launch = await hostedLaunchOfSession(
+      hostedLaunchRecordsPath(),
+      input.provider,
+      input.providerSessionId,
+    );
+    const path = input.toldPath ?? workToldPath();
+    const launched =
+      launch === null
+        ? null
+        : launch.workChanges === undefined
+          ? { since: launch.preparedAt }
+          : { after: launch.workChanges };
+    return await linesOf(ledger, self, { digest, launched, path });
   } catch {
     return null;
   }

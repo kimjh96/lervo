@@ -3,6 +3,7 @@ import { EventStoreError } from "@lervo/project-storage";
 import type { ExecutionStageId } from "@lervo/execution-contract";
 import type { TerminalHookFailureReason } from "@lervo/schemas";
 
+import { abandonTerminalWork } from "./terminal-abandoned-work.js";
 import { TerminalWorkspaceIsolationError } from "./terminal-workspace-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 
@@ -35,11 +36,16 @@ export async function withinTerminalDeadline<T>(
   const remaining = deadlineMs - performance.now();
   if (remaining <= 0) throw new TerminalHookFailure(reason);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const work = operation();
   try {
     return await Promise.race([
-      operation(),
+      work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new TerminalHookFailure(reason)), remaining);
+        timer = setTimeout(() => {
+          // The operation keeps running; a context server waits for it before the next hook.
+          abandonTerminalWork(work);
+          reject(new TerminalHookFailure(reason));
+        }, remaining);
       }),
     ]);
   } finally {

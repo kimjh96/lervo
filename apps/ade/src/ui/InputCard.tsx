@@ -28,6 +28,8 @@ export function InputCard(props: {
     <form
       className={styles.card}
       data-surface={props.surface}
+      // Glass, which a view never fades as a whole (ADE motion, "Changing views").
+      data-glass={props.surface === "floating" ? "" : undefined}
       data-layout={props.layout}
       data-dropping={props.dropHint === undefined ? undefined : ""}
       onSubmit={(event) => {

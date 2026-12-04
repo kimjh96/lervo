@@ -19,6 +19,8 @@ import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
 import { readEnvelope } from "../src/room-envelope.js";
 import { callOf } from "../src/work-room-deliveries.js";
 import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
+import { CommandFailure } from "../src/command-error-output.js";
+import { RoomJoinFailures } from "../src/room-join-failures.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -79,6 +81,10 @@ class Host {
   readonly openings = new Map<string, string>();
   /** The type of every event the room wrote, in order. */
   readonly written: string[] = [];
+  /** Every `plan.work.undelivered` payload the room wrote, in order. */
+  readonly undelivered: unknown[] = [];
+  /** Why the core refused to start a session, as the resident core keeps it. */
+  readonly joinFailures = new RoomJoinFailures();
   private next = 1;
   room = this.start();
 
@@ -111,6 +117,8 @@ class Host {
         );
         this.ledger = foldWorkLedger(events, this.ledger);
         this.written.push(...events.map(({ type }) => type));
+        for (const event of events)
+          if (event.type === "plan.work.undelivered") this.undelivered.push(event.payload);
         return move;
       },
       contextOf: async (workspaceId) => ({
@@ -121,8 +129,11 @@ class Host {
       opening: async (workspaceId, agentId) =>
         this.openings.get(`${workspaceId}/${agentId}`) ?? null,
       runs: (sessionId) => this.running.has(sessionId),
+      joinFailure: (workspaceId, agentId, code) =>
+        this.joinFailures.take(workspaceId, agentId, code),
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
-      lastMessage: async (sessionId) => `(read back) ${sessionId}`,
+      lastMessage: async (sessionId, since) =>
+        `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
       note: (_root, { agentId }, itemId, text) => this.notes.push([agentId, itemId, text]),
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
       newItemId: () => id(this.next++),
@@ -343,20 +354,19 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     ]);
   });
 
-  it("sends nothing to an agent whose turn still runs, or whose command does", async () => {
+  // pli_98646d07: while the records hold the wait of a turn whose command still runs, rule 2 does
+  // not judge that end, so a call reaches the session where its agent works now.
+  // work-room-reach.test.ts keeps calls held for an end the records do not hold as a wait.
+  it("sends nothing to an agent whose turn still runs, and calls one whose command runs at once", async () => {
     const host = new Host();
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
     await host.owner("juno");
-    host.assign("yuna", "juno", root);
+    const work = host.assign("yuna", "juno", root);
     expect(await host.end("yuna")).toEqual([]);
     host.background.add(session("juno"));
-    expect(await host.end("juno")).toEqual([]);
-    const own = [...host.ledger.records.values()].find(
-      ({ worker, requester }) => requester.kind === "owner" && worker.agentId === "agt_juno",
-    )!;
-    host.done("juno", own.itemId);
-    expect(of(await host.room.backgroundEnded(context("juno"), session("juno")))).toEqual(["juno"]);
+    const turns = await host.end("juno");
+    expect(turns.map(({ deliveryId }) => callOf(deliveryId)?.itemId)).toEqual([work]);
   });
 
   it("judges the turn by the record it was for, also after the core restarted", async () => {
@@ -381,6 +391,134 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     const turns = await host.room.due();
     expect(of(turns)).toEqual(["juno"]);
     expect(turns[0]!.text).toContain(`(read back) ${session("yuna")}`);
+  });
+
+  /**
+   * pli_51776478: Noel asked Yuna on pli_e63d7814 whether ADR-0702 was accepted. Yuna answered with
+   * `lervo work return` and "Accepted" as the turn's last words, while Noel was busy. Before Noel was
+   * free, Yuna's later turns said other things, and Noel's call carried those instead of the answer.
+   */
+  describe("an answer that waits for a busy asker (pli_51776478)", () => {
+    /** What the record waited for ended, by Noel: the record turns ready, and calls Noel again. */
+    function ready(host: Host, work: string): number {
+      const record = host.ledger.records.get(work)!;
+      const revision = record.revision + 1;
+      host.apply({
+        ok: true,
+        itemId: work,
+        events: [
+          {
+            type: "plan.work.changed",
+            payload: {
+              record: { ...record, revision, callRevision: revision },
+              cause: "ready",
+              by: agent("noel"),
+              occurredAt: at,
+            },
+          },
+        ],
+      } as WorkMove);
+      return revision;
+    }
+
+    /** Noel asks, and Yuna returns the question; `meanwhile` runs before Yuna's turn ends. */
+    async function asked(
+      host: Host,
+      { busy = true, meanwhile = () => {} }: { busy?: boolean; meanwhile?: (work: string) => void },
+    ): Promise<string> {
+      await host.owner("yuna");
+      const root = [...host.ledger.records.keys()][0]!;
+      const work = host.assign("yuna", "noel", root);
+      await host.deliver(await host.end("yuna", "Noel, please write the ADR."));
+      host.apply(askWork(host.ledger, { itemId: work, by: agent("noel"), to: agent("yuna") }));
+      const turns = await host.end("noel", "Yuna, is ADR-0702 accepted?");
+      expect(of(turns)).toEqual(["yuna"]);
+      await host.deliver(turns);
+      // Noel is busy with the owner's words when the answer comes.
+      if (busy) await host.owner("noel");
+      const move = host.apply(
+        returnWork(host.ledger, { itemId: work, by: agent("yuna"), turnItemId: work }),
+      );
+      expect(move.ok).toBe(true);
+      meanwhile(work);
+      return work;
+    }
+
+    async function answered(host: Host): Promise<string> {
+      const work = await asked(host, {});
+      expect(await host.end("yuna", "Accepted. ADR-0702 stands as written.")).toEqual([]);
+      // Yuna's later turns say other things before Noel is free.
+      for (const words of ["I reviewed the roadmap.", "Juno, the release can wait."]) {
+        await host.owner("yuna");
+        await host.end("yuna", words);
+      }
+      return work;
+    }
+
+    it("carries the words of the turn that answered, not the answerer's latest", async () => {
+      const host = new Host();
+      const work = await answered(host);
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call?.agentId).toBe("agt_noel");
+      expect(call!.text).toContain("From Yuna");
+      expect(call!.text).toContain("Accepted. ADR-0702 stands as written.");
+      expect(call!.text).not.toContain("Juno, the release can wait.");
+    });
+
+    it("keeps the answer when the asker's own change comes before the call (rev 11 and 12)", async () => {
+      const host = new Host();
+      const work = await answered(host);
+      const revision = ready(host, work);
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call).toMatchObject({ deliveryId: deliveryIdOf({ itemId: work, revision }) });
+      expect(call!.text).toContain("From Yuna");
+      expect(call!.text).toContain("Accepted. ADR-0702 stands as written.");
+      expect(call!.text).not.toContain("Lervo gives you this work again.");
+    });
+
+    it("keeps the answer when the asker's own change comes before the answering turn ends (Bora, #1074)", async () => {
+      const host = new Host();
+      const work = await asked(host, { meanwhile: (item) => ready(host, item) });
+      await host.end("yuna", "Accepted. ADR-0702 stands as written.");
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call!.text).toContain("From Yuna");
+      expect(call!.text).toContain("Accepted. ADR-0702 stands as written.");
+    });
+
+    it("waits for the answering turn when the asker is free and its own change calls it", async () => {
+      const host = new Host();
+      const work = await asked(host, { busy: false, meanwhile: (item) => ready(host, item) });
+      // Yuna still writes the answer: nothing goes to Noel yet.
+      expect(of(await host.room.due())).toEqual([]);
+      const turns = await host.end("yuna", "Accepted. ADR-0702 stands as written.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call?.agentId).toBe("agt_noel");
+      expect(call!.text).toContain("Accepted. ADR-0702 stands as written.");
+    });
+
+    it("does not wait for a later turn of the answerer once the answer's words are kept", async () => {
+      const host = new Host();
+      const work = await answered(host);
+      // Yuna is busy again with the owner's words when Noel is free.
+      await host.owner("yuna");
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call!.text).toContain("Accepted. ADR-0702 stands as written.");
+    });
+
+    it("reads back the answering turn, not the last one, after the core restarted", async () => {
+      const host = new Host();
+      const work = await answered(host);
+      host.restart();
+      const turns = await host.end("noel", "Done with the owner's words.");
+      const call = turns.find(({ deliveryId }) => callOf(deliveryId)?.itemId === work);
+      expect(call!.text).toContain(
+        `(read back) ${session("yuna")}, the turn at ${host.ledger.changedAt.get(work)}`,
+      );
+    });
   });
 
   it("does not judge a turn while its command or subagent still runs, and wakes it after", async () => {
@@ -751,6 +889,54 @@ describe("calls that do not arrive (ADR-0700)", () => {
     expect(await host.room.reported(report)).toBe(true);
     host.restart();
     expect(await host.room.due()).toEqual([]);
+  });
+
+  it("say which stage of the agent's start failed, and why, when the core refused it", async () => {
+    const { host, work, turn } = await called();
+    const party = host.ledger.records.get(work)!.with as { workspaceId: string; agentId: string };
+    const refused = new CommandFailure("workspace_start_failed", "The workstream stage failed.", {
+      stage: "workstream",
+      cause: "knowledge_reconciliation_conflict",
+      rolledBack: true,
+    });
+    host.joinFailures.note(party.workspaceId, party.agentId, refused);
+    const report = {
+      deliveryId: turn.deliveryId,
+      outcome: "returned",
+      sessionId: null,
+      code: "workspace_start_failed",
+    } as const;
+    await host.room.reported(report);
+    // A second report finds nothing kept, so it claims no stage.
+    await host.room.reported(report);
+    expect(host.undelivered).toMatchObject([
+      {
+        code: "workspace_start_failed",
+        stage: "workstream",
+        cause: "knowledge_reconciliation_conflict",
+      },
+      { code: "workspace_start_failed" },
+    ]);
+    expect(host.undelivered[1]).not.toHaveProperty("stage");
+  });
+
+  it("claim no stage of a refusal for a delivery that failed for another reason", async () => {
+    const { host, work, turn } = await called();
+    const party = host.ledger.records.get(work)!.with as { workspaceId: string; agentId: string };
+    const refused = new CommandFailure("workspace_start_failed", "The workstream stage failed.", {
+      stage: "workstream",
+      cause: "knowledge_reconciliation_conflict",
+    });
+    host.joinFailures.note(party.workspaceId, party.agentId, refused);
+    // The join succeeded on a later try, and the provider then failed to start.
+    await host.room.reported({
+      deliveryId: turn.deliveryId,
+      outcome: "returned",
+      sessionId: null,
+      code: "session_failed",
+    });
+    expect(host.undelivered).toEqual([expect.objectContaining({ code: "session_failed" })]);
+    expect(host.undelivered[0]).not.toHaveProperty("stage");
   });
 
   it("are offered once more when returned, and never when that is not certain", async () => {

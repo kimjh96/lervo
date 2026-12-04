@@ -1,11 +1,11 @@
 /* The sidebar footer's notices (owner-confirmed mockup, 2026-11-30): one line, one shape for every
-   kind. The footer sits under the list, never over it: its top border cuts the list, and it keeps
-   the sidebar's own surface. */
+   kind. The footer sits under the list, never over it, on the sidebar's own surface. No line
+   divides them: the list's bottom fade ends where the footer starts (owner's choice B,
+   2026-12-04). */
 .footer {
   display: flex;
   flex-direction: column;
   padding: var(--space-6) var(--space-10) var(--space-10);
-  border-block-start: 1px solid var(--color-border-subtle);
 }
 
 /* A status dot, a short sentence, at most "+N", then one action or the caret. A line whose
@@ -77,6 +77,10 @@ button.summary {
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
+.dot[data-tone="failed"] {
+  background: var(--color-status-failed);
+}
+
 .dot[data-tone="attention"] {
   background: var(--color-status-needs-you);
 }
@@ -124,6 +128,7 @@ button.summary {
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line-height);
   background: var(--color-surface-hover-filled);
+  font-variant-numeric: tabular-nums;
 }
 
 .action {
@@ -133,18 +138,20 @@ button.summary {
   align-items: center;
   height: var(--size-control-sm);
   padding-inline: var(--space-8);
-  border: 1px solid var(--color-border-default);
+  border: 0;
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   font: inherit;
   font-size: var(--type-meta-size);
-  background: transparent;
+  /* The secondary fill, without an outline (ADE craft rules, 6); the filled tint, as the "+N"
+     beside it takes, shows on the sidebar in light mode too. */
+  background: var(--color-surface-hover-filled);
   cursor: pointer;
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .action:hover {
-  background: var(--color-surface-hover);
+  background: var(--color-surface-selected-filled);
 }
 
 /* The caret marks that the line opens; the whole line is the press target, so its box is only the

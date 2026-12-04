@@ -88,9 +88,29 @@ it("reports host identity and verdict without exposing Hub coordinates", async (
   expect(await run(root, ["owner", "claim"])).toMatchObject({ code: 1 });
 });
 
-it("has no publish or acknowledge action once publication is retired (ADR-0708)", async () => {
+it("has no publish action once publication is retired, and acknowledges a local base move (ADR-0708)", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-command-"));
   roots.push(root);
   expect((await run(root, ["owner", "publish"])).code).toBe(1);
-  expect((await run(root, ["owner", "acknowledge"])).code).toBe(1);
+  await mkdir(resolve(root, ".lervo/state/knowledge"), { recursive: true });
+  // ADR-0704: the last rewrite of the local base, whose notice `acknowledge` ends.
+  await writeFile(
+    resolve(root, ".lervo/state/knowledge/local-base.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      localBaseMove: {
+        from: "c".repeat(40),
+        to: "d".repeat(40),
+        replayed: 1,
+        at: "2026-11-21T00:00:00.000Z",
+      },
+    }),
+  );
+  const acknowledged = await run(root, ["owner", "acknowledge"]);
+  expect(acknowledged.code).toBe(0);
+  expect(JSON.parse(acknowledged.stdout)).toEqual({
+    schemaVersion: 1,
+    localBaseMove: "d".repeat(40),
+  });
+  expect((await run(root, ["owner", "acknowledge", "--bogus"])).code).toBe(1);
 });

@@ -3,6 +3,7 @@
 Status: `superseded` by [ADR-0708](../store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (knowledge publication is retired)
 Decision date: 2026-11-21
 Amends: [ADR-0603](0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md) (how published commits are recognized)
+Amended by: [ADR-0704](../../operations/services/continuous-integration/0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (the record also keeps each commit's patch id)
 Related: [ADR-0602](0602-wait-on-change-tokens-and-guard-idle-timers.md), [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md)
 
 ## Context
@@ -29,6 +30,7 @@ A local record of what merged breaks on another host, after lost state, beyond a
 - Local patch ids are streamed through `git patch-id` in batches of 256 commits, so a large backlog needs no large buffer. A failure there is `knowledge_publication_inspect_failed`. A merge GitHub reports as `MERGED` counts as soon as its head is read, even before it reports the merge commit, and it is read again until it does.
 - There is no cap. The 64-commit limit of one pull request applies only to what is pushed, never to what is matched.
 - Each pull request body still ends with an HTML comment that records the pushed head and the commits it carries (`Lervo-Publication-Head`, `Lervo-Publication-Commit`). The body is updated before any merge, and a failed update fails the step. The record is for people and for Lervo's own closure mark; it never makes a commit published.
+- **ADR-0704: the record keeps each commit's zero-context patch id** (`Lervo-Publication-Patch`). Since ADR-0704 the local base replays a declined commit onto the moved base under a new id, and Git may later prune the old commit. A closed head GitHub no longer serves then still holds back the replayed commit by patch, with no local object or cache needed. The patch ids are cached as that pull request's carried patches, together with the patches of any named commit this repository still holds, which covers records written before the field. Like the commits, they can only withhold, never publish. A CLI from before the field reads such a record as malformed, as it reads any unknown line. That lasts only from a release until its install on the single host.
 - The local `knowledge-publication-history.json` keeps the repository's history and, separately, the derived set for one host, base and head. Only cycles that ask nothing read it, any cycle that asks GitHub rebuilds it, and every publication re-keys it to where the local branch ended up. A missing, invalid or foreign cache costs one GitHub read.
 
 A knowledge commit is upstream when its patch is in the base or a merged pull request carried it. After a merge, the local base resets with `reset --keep` when no work can be lost: every local-only commit is published, or is a non-merge commit whose paths hold the same bytes on both sides. A Git error there is an error, never bytes that differ.

@@ -50,20 +50,25 @@ function failedRunAnswer(kind: TerminalContextKind): string {
 }
 
 /**
- * Why a process exits after a served hook instead of serving the next: the hook ran past half the
- * budget (`overran`), its stages' work did not settle within the drain wait (`undrained`), the
- * work after it drained left work running (`left_running`), it failed (`failed`), or it did not
- * settle within the run limit (`run_limit`).
+ * Why a process exits after a served hook instead of serving the next: work the hook left running,
+ * its stages' own or work a deadline abandoned, did not settle within the drain wait
+ * (`undrained`), the work after it drained left work running (`left_running`), it failed
+ * (`failed`), or it did not settle within the run limit (`run_limit`).
  */
-export type TerminalContextOverrunReason =
-  "overran" | "undrained" | "left_running" | "failed" | "run_limit";
+export type TerminalContextOverrunReason = "undrained" | "left_running" | "failed" | "run_limit";
 
 /** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
 export interface TerminalContextRunner {
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
   /** The process must exit, for `reason`, after the hook of `kind`. */
   onOverrun?: (reason: TerminalContextOverrunReason, kind: TerminalContextKind) => void;
+  /** How long the hook and its drain may take before the process exits. */
   runLimitMs?: number;
+  /**
+   * How long the work after the drain may take, timed on its own: its own waits are bounded, and
+   * a hook that used most of `runLimitMs` must not be ended for the time alone while it runs.
+   */
+  afterDrainLimitMs?: number;
   /**
    * Notes how long a served hook took to answer, from the client's start to the answer leaving
    * the server, records excluded (ADR-0636).
@@ -92,9 +97,9 @@ export interface TerminalContextLanes {
 /**
  * Serves a request that passed every check: answers `A`, runs the hook once the client commits
  * with `G`, answers, and drains. `settled` runs once, when nothing of the request remains: after
- * a client that left before committing, or once the run drained. It says whether the run overran,
- * in which case `onOverrun` follows at once and the process is about to exit. After an answer that `overran`,
- * or a run that has not settled within `runLimitMs`, `onOverrun` lets the caller exit, so
+ * a client that left before committing, or once the run drained. It says whether the process must
+ * exit, in which case `onOverrun` follows at once. After a run that left work running past its
+ * drain, failed, or has not settled within `runLimitMs`, `onOverrun` lets the caller exit, so
  * abandoned work never runs into the next request.
  */
 export function serveAcceptedTerminalContext(
@@ -135,7 +140,7 @@ export function serveAcceptedTerminalContext(
     const committedAt = performance.now();
     const current = request;
     // A run that never settles would keep the server busy forever; the caller exits instead.
-    const watchdog = setTimeout(
+    let watchdog = setTimeout(
       () => input.onOverrun?.("run_limit", current.kind),
       input.runLimitMs ?? 30_000,
     );
@@ -161,9 +166,14 @@ export function serveAcceptedTerminalContext(
           // The relay that holds the connection now starts what the records asked for.
           if (relayed && !socket.destroyed)
             socket.end(`${JSON.stringify({ launches: answer.laterLaunches?.() ?? [] })}\n`);
-          if (answer.overran) return "overran" as const;
           if (!drained) return "undrained" as const;
-          return (await answer.afterDrain?.().catch(() => true)) === false
+          if (answer.afterDrain === undefined) return null;
+          clearTimeout(watchdog);
+          watchdog = setTimeout(
+            () => input.onOverrun?.("run_limit", current.kind),
+            input.afterDrainLimitMs ?? 10_000,
+          );
+          return (await answer.afterDrain().catch(() => true)) === false
             ? ("left_running" as const)
             : null;
         },

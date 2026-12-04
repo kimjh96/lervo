@@ -1,6 +1,7 @@
 import { loadProjectManifest } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
+  acknowledgeLocalBaseMove,
   readConvergenceOwnerFence,
   readConvergenceOwnerHost,
 } from "@lervo/repository-knowledge-runtime";
@@ -9,13 +10,14 @@ import { convergenceOwnerRemediation } from "./knowledge-convergence-owner-remed
 import { createKnowledgeConvergenceOwnership } from "./knowledge-convergence-ownership.js";
 import type { CliIo } from "./types.js";
 
-const usage = "Usage: lervo knowledge convergence owner <status|release> [--json]\n";
-const ACTIONS = new Set(["status", "release"]);
+const usage = "Usage: lervo knowledge convergence owner <status|release|acknowledge> [--json]\n";
+const ACTIONS = new Set(["status", "release", "acknowledge"]);
 
 /**
  * `status` reports this host's identity and latest ownership verdict without contacting the Hub.
- * `release` hands a held Hub lease to a peer: this host yields for one lease lifetime. ADR-0708
- * retired knowledge publication with its `publish` and `acknowledge` actions.
+ * `release` hands a held Hub lease to a peer: this host yields for one lease lifetime.
+ * `acknowledge` ends the notice of the last move that rewrote the base branch (ADR-0704). ADR-0708
+ * retired knowledge publication with its `publish` action.
  */
 export async function runKnowledgeConvergenceOwnerCommand(
   args: readonly string[],
@@ -60,6 +62,11 @@ export async function runKnowledgeConvergenceOwnerCommand(
                   : null,
               ),
       });
+      return 0;
+    }
+    if (action === "acknowledge") {
+      const record = await acknowledgeLocalBaseMove(io.cwd);
+      print({ schemaVersion: 1, localBaseMove: record.acknowledgedMove ?? null });
       return 0;
     }
     const storage = await openProjectStorage(io.cwd);

@@ -130,6 +130,33 @@ function sameMembers(left: string[], right: string[]): boolean {
   );
 }
 
+const MISMATCH_PATHS = 8;
+
+function namedPaths(label: string, paths: string[]): string {
+  if (paths.length === 0) return "";
+  const shown = paths.slice(0, MISMATCH_PATHS).join(", ");
+  const more = paths.length > MISMATCH_PATHS ? ` and ${paths.length - MISMATCH_PATHS} more` : "";
+  return ` ${label}: ${shown}${more}.`;
+}
+
+/** Which changed sources the outcome left out, named but not changed, or named twice (pli_a833ba95). */
+function sourceMismatch(bound: string[], expected: string[]): string {
+  const boundSet = new Set(bound);
+  const expectedSet = new Set(expected);
+  const twice = [...new Set(bound.filter((path, index) => bound.indexOf(path) !== index))];
+  return [
+    namedPaths(
+      "Not bound",
+      expected.filter((path) => !boundSet.has(path)),
+    ),
+    namedPaths(
+      "Bound but not changed by this turn",
+      [...boundSet].filter((path) => !expectedSet.has(path)).toSorted(),
+    ),
+    namedPaths("Bound more than once", twice.toSorted()),
+  ].join("");
+}
+
 export function validateCanonicalizationOutcomeForChange(input: {
   outcome: CanonicalizationOutcome;
   disposition: "canonical_sources_current" | "canonical_sources_updated" | "pending_user_approval";
@@ -169,7 +196,7 @@ export function validateCanonicalizationOutcomeForChange(input: {
   )
     throw new RepositoryKnowledgeError(
       "knowledge_approval_required",
-      "The canonicalization outcome must bind every changed noncanonical source exactly once.",
+      `The canonicalization outcome must bind every changed noncanonical source exactly once.${sourceMismatch(boundSources, expectedSources)}`,
     );
   if (outcome.kind === "canonical_update") {
     for (const target of outcome.targets) {

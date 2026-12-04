@@ -53,6 +53,11 @@ const INVENTORY: readonly InventoryRow[] = [
   { root: ".lervo/deliberations/", decision: "stays" },
   { root: ".lervo/research/", decision: "stays" },
   { root: ".lervo/documents/", decision: "stays" },
+  // Tracked in flemo, shiflo, or plen's working branch on 2026-12-04 (ADR-0708).
+  { root: ".lervo/capabilities/", decision: "stays" },
+  { root: ".lervo/capabilities.lock", decision: "stays" },
+  { root: ".lervo/knowledge/convergence-asset-dispositions.json", decision: "stays" },
+  { root: ".lervo/knowledge/convergence-delegation.json", decision: "stays" },
 ];
 
 /** The roots whose every file moves; CI in store mode fails when a file appears under one. */

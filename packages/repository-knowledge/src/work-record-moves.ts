@@ -1,3 +1,4 @@
+import { askingSession, waitsForOwnerAnswer } from "./work-record-asker.js";
 import { workCircle } from "./work-record-circle.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { parentOfNewWork } from "./work-record-parent.js";
@@ -248,7 +249,10 @@ export function finishWork(
   if (refused(record)) return record;
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
   if (heldResult(record, input.by)) return acceptResult(ledger, record, input);
-  if (!sameParty(record.worker, input.by) || !sameParty(record.with, input.by))
+  // pli_293d7c2c: a worker that asked the owner may end the work without the answer.
+  const as = askingSession(record, input.by);
+  if (stoppedAgent(ledger, as)) return refuseWork("work_you_are_stopped", record.itemId);
+  if (!sameParty(record.worker, as) || !(waitsForOwnerAnswer(record) || sameParty(record.with, as)))
     return refuseWork("work_not_yours", record.itemId);
   // A review says nothing by ending: only its verdict does.
   if (record.reviews !== null && input.result.verdict === null)
@@ -261,7 +265,7 @@ export function finishWork(
       waits.map(({ itemId }) => itemId),
     );
   const results = childrenOf(ledger, record.itemId).filter(
-    (item) => item.state === "open" && sameParty(item.with, input.by),
+    (item) => item.state === "open" && sameParty(item.with, as),
   );
   const unapproved = results.filter(
     (item) => unapprovedBy(ledger, item, item.result?.commit ?? null, input.landed).length > 0,
@@ -357,8 +361,10 @@ export function dropWork(
   const record = openWork(ledger, input.itemId);
   if (refused(record)) return record;
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
-  const mayDrop = partiesAbove(ledger, record).some((party) => sameParty(party, input.by));
-  const own = sameParty(record.worker, input.by) && sameParty(record.requester, input.by);
+  const as = askingSession(record, input.by);
+  if (stoppedAgent(ledger, as)) return refuseWork("work_you_are_stopped", record.itemId);
+  const mayDrop = partiesAbove(ledger, record).some((party) => sameParty(party, as));
+  const own = sameParty(record.worker, as) && sameParty(record.requester, as);
   if (!mayDrop && !own) return refuseWork("work_not_yours", record.itemId);
   const draft = new WorkDraft(ledger, input.by);
   const end = (item: WorkRecord): void => {

@@ -10,22 +10,30 @@ lervo work list
 lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>]
 lervo work assign <item-id> --to <agent-id> [--in <workspace-id>]
 lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem]
-lervo work ask [<item-id>] [--to <agent-id|owner>]
+lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>]
 lervo work return <item-id> [--commit <sha> [--branch <name>]]
 lervo work drop <item-id> [--aside]
 ```
 
 Each also takes `--root <path>` and `--json`.
 
-**Refusals.** Every refused command exits with 1. With `--json`, stdout holds exactly one JSON object, `{"schemaVersion": 1, "status": "failed", "error": {"code": ..., "message": ...}}`, and stderr stays empty. Its `code` is stable, and a refusal from the records may add `itemId` and `involves`. A command line the action does not take is `work_usage`: an unknown option, an option without its value, a `--title` or `--done-when` that is not one line of 1 to 240 characters, or a malformed ID. Without `--json`, the message goes to stderr, followed by the usage for `work_usage`. Every refusal leaves through one writer, so a new one gets the same shape. Before this, `work_usage` printed plain text even with `--json`, and scripts that read stdout missed the refusal (pli_2c43deb9). `lervo workspace start` and `lervo workspace open` refuse their own command lines the same way, with `launch_intent_invalid`.
+**Refusals.** Every refused command exits with 1. With `--json`, stdout holds exactly one JSON object, `{"schemaVersion": 1, "status": "failed", "error": {"code": ..., "message": ...}}`, and stderr stays empty. Its `code` is stable, and a refusal from the records may add `itemId` and `involves`. A command line the action does not take is `work_usage`: an unknown option, an option without its value, a `--title` or `--done-when` that is not one line of 1 to 240 characters, or a malformed ID. Without `--json`, the message goes to stderr, followed by the usage for `work_usage`. Every refusal leaves through one writer, so a new one gets the same shape. Before this, `work_usage` printed plain text even with `--json`, and scripts that read stdout missed the refusal (pli_2c43deb9). `lervo workspace start` and `lervo workspace open` refuse their own command lines the same way, with `launch_intent_invalid`; as text, that message is followed by their usage.
+
+**Notices.** With `--json`, stderr stays empty on success and on refusal alike. What a text caller is told on stderr goes into the answer instead (pli_b8a1cd3b):
+
+- **The worktree warning.** In a linked worktree whose main checkout is not registered and keeps no Lervo store, a command warns that the worktree keeps its own evidence, which is deleted with it. A successful answer carries it in `warnings`, a list of lines. A refusal changed nothing, so it leaves the warning out.
+- **A memory not kept.** When `done` makes a memory that cannot be written ([ADR-0701](../../../decisions/knowledge/store/0701-take-agent-memory-from-work-records-not-from-reading-turns.md)), the change still stands. The answer carries `"memory": {"kept": false, "reason": "<code>"}`; as text, stderr says `Lervo kept no agent memory of this change (<code>).`
+
+Each field appears only when it has something to say.
 
 - **Who acts.** The agent and the conversation of the provider session the command runs in, as its hosted launch record names them. `LERVO_AGENT_ID` must name the same agent. Anything else is refused with `agent_not_caller`. Launch records that do not read are refused with `launch_records_unreadable`.
 - **The session that really ran it.** Each change's event carries the session of the nearest process above the command that Lervo launched, as terminal events name it. An environment can name another session of the same user; the event then shows which one ran. It refuses nothing. When no such process is found, the event names no session.
 - **The turn.** Which record a turn is for comes from the ledger, by the session. Without `<item-id>`, `done` and `ask` mean that record.
 - **`list`** shows only the caller's own: its move, what it waits for, what waits for the owner, and what it gave away.
 - **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own. New work goes under `--parent`, or under the caller's record that `--reviews` or `--after` names; otherwise it is a record of its own ([where new work goes](../work-records.md)). The turn's record never decides it.
-- **`ask`** without `--to` asks the next one above the caller.
+- **`ask`** without `--to` asks the next one above the caller. `--to owner` by the record's worker makes a question record that the owner's answer closes, so work assigned `--after` it starts by itself ([reach](reach.md)); `--title` and `--done-when` name it and are taken only with `--to owner`.
 - **`return`** answers a question, sends a result back, or takes up what waited for the owner.
+- **An owner question.** While a record waits for the owner's answer, the agent that asked runs `done`, `return`, and `drop` on it from any of its conversations, as the session that asked ([the asker takes its question back](reach.md#the-asker-takes-its-question-back)).
 
 ## Commits
 

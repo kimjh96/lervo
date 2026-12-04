@@ -1,17 +1,29 @@
-<!-- lervo-release package="@lervo/cli" version="0.82.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.84.0" schema="1" -->
 
 ## What's changed
 
-- Add lervo work wait --pr <number>: a worker that ends its turn while a background watch runs on its own pull request's checks stays with its work, shows as waiting for PR #n checks, is woken when the watch ends, and follows rule 2 only after a deadline of at most 60 minutes.
-- After a sleep or an app restart, turns cut off while the work records could not be read are ended and given again once they can be, and the sessions the app says run are known to run before anything can fail, so calls no longer wait until the app is connected
-- Back a turn's `@Name` only when a work change of that turn reached that agent, and judge the names of a turn that ends while its command still runs as its words go out, so naming the requester above one's work shows as not sent.
-- Close again also carries out a package's untagged dist from before builds tagged it, when the default branch holds the worktree's commit; it stays restorable for 30 days.
-- Close again, each time the resident core starts, a finished conversation whose worktrees were left, once every left worktree would go by the same close rules.
-- Give each team agent the owner's own instructions (persona, focus, habit) with lervo agent instructions add|list|retire, checked against the owner's words and sent with its room at every start and compaction.
-- Let the agent that asked for work take its result at once with lervo work done, under the same review approvals as the end of its turn.
-- Owner-rule capture reads one work record's messages as one exchange, so a correction wins, and a choice for one feature makes no rule
-- Read an open knowledge pull request against its own base in a store plan from the checkout's own main, so rules the owner retired locally stay retired.
-- Recognize a mention when a Korean particle is written right after the teammate's name, so the core judges it and the ADE shows it.
-- Remove a finished conversation's worktree when only Lervo's own files, pnpm package folders, or commits only its reflog reaches kept it; Lervo's files and those commits stay restorable for 30 days.
-- Show a knowledge write that is still running as in progress in status and health, without advising lervo knowledge materialize --recover; only an interrupted write asks for recovery.
-- The core answers work.read, which tells the ADE what work a backed `@Name` in an agent's message went with and how that work stands now
+- A person's decline of a knowledge publication now holds after its commits are replayed and pruned, because the pull request record keeps each commit's patch id
+- A turn whose last message names an agent with @ but gave that agent no work on a record is sent back once at Stop, to hand the work over with lervo work assign, ask, or return, or to remove the @.
+- Add lervo knowledge store status --plan <plan-id> --backup and lervo knowledge rules restore <rule-id> --text-from-backup <plan-id>, the store-side undo of a knowledge store move.
+- An owner rule's quoted words are found when they are one sentence of a message that starts with team agents' `@names`, or differ only in spacing or line breaks.
+- Carry the answering turn's words with a work answer that waits for a busy asker.
+- Dismissing or reopening a held capture while a capture cycle runs is no longer undone by the cycle, and a reopened item keeps when it was first captured.
+- Hold a rule scope proposal whose check could not run, so the next resident cycle checks it instead of proposing again; rules that need a check now finish.
+- lervo agent memory with no action, or an unknown one, names every memory action and its usage, not record's alone.
+- lervo init no longer hires a developer; a new project starts with no agents, and its first conversation offers a Product Owner.
+- Lervo keeps a checkout's main at origin/main plus its own unpublished commits, holds its changes while main has commits of yours that origin lacks, and new workspaces no longer replay those commits
+- lervo terminal declare no longer counts other agents' work merged to main during a turn as the turn's, so merging main no longer refuses the declaration, and a refusal names the mismatched files.
+- Let flemo, shiflo, and plen plan their knowledge store move, and say a moved repository has no owner rules instead of calling the host empty.
+- Let lervo upgrade read a structural concept up to the concept registry's 1 MiB bound, so a large index concept no longer blocks the knowledge stage.
+- Let the agent that asked the owner withdraw its question, or close the work with a commit, from any of its conversations.
+- Name a structural concept past 75% of the 1 MiB concept registry bound in lervo application attention, while it is still written and read.
+- Owner-turn capture keeps queued owner messages while the store is too old for its events, so they wait for the upgrade instead of expiring.
+- Owner-turn capture renews a queued owner message when an assessment is deferred, as it does when the budget is spent, so a deferral never lets one expire unassessed.
+- Read each knowledge store object once on the pre-tool hook's path instead of twice.
+- Record the failed stage and its cause on a work call that could not start its agent's session, so the owner's records say why instead of only workspace_start_failed.
+- Record the work-record change count in each launch record, so a session's first read of its agent's other records compares no clock.
+- Refuse to write a structural concept past the concept registry's 1 MiB bound, naming it, instead of leaving a file every reader refuses.
+- Review held instruction captures once against the rules in force, and close those a stored rule covers or that only settle one piece of work with a named reason.
+- Send a call at once to a session whose ended turn waits for its own background command, when the work records hold that wait.
+- Stop context server processes from exiting after slow hooks: exit only when work a deadline abandoned still runs after a two-second drain, so hooks are no longer left without a server.
+- Tell every session of an agent when somebody else drops, puts aside, stops, or gives it work in another conversation, and make lervo work ask --to owner a question record that work assigned --after it waits for.

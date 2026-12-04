@@ -234,6 +234,18 @@ describe("attention authority at consequential effects", () => {
       path: "/home/owner/lervo/app/.git/hooks/pre-commit",
       reason: "user_owned_hook",
     },
+    structural_concept_near_bound: {
+      ...base,
+      actionOwner: "unassigned",
+      requiresUserAction: false,
+      kind: "structural_concept_near_bound",
+      state: "observed",
+      itemId: "structural_concept_near_bound_concept_af1498caa261a7030abb2e56",
+      conceptId: "concept_af1498caa261a7030abb2e56",
+      documentPath: "docs/knowledge/index.md",
+      bytes: 800_000,
+      boundBytes: 1_048_576,
+    },
     git_push_verify_skipped: {
       ...base,
       actionOwner: "agent",

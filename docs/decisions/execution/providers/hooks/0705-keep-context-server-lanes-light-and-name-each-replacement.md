@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0645](0645-answer-an-unserved-prompt-from-the-cached-base.md), [ADR-0677](0677-serve-concurrent-hooks-in-context-server-lanes.md), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md)
 Related: [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Amended by: [ADR-0711](0711-exit-a-context-server-process-only-for-work-still-running.md) (no exit for time alone; `overran` is no longer a reason)
 
 ## Context
 

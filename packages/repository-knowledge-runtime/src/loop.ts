@@ -32,6 +32,7 @@ import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { RESIDENT_OWNER_HEARTBEAT_MILLISECONDS } from "./resident-ownership.js";
 import { residentOwnershipWakes } from "./resident-ownership-wakes.js";
+import { alignAndRecordLocalBase } from "./local-base-alignment.js";
 
 /**
  * The standalone host needs no Hub. Startup, event and repository wakeups, and an adaptive
@@ -205,6 +206,9 @@ export function startAutonomousKnowledgeWorker(
     if (cycle.outcome.kind === "completed") input.onCycle?.(cycle.outcome.result, cost);
     else if (cycle.outcome.kind === "failed" && !signal.aborted)
       input.onFailure(cycle.outcome.error);
+    // ADR-0704: the owner keeps the checkout's base branch at its remote copy after each cycle.
+    if (verdict?.role === "owner" && !signal.aborted && !(await repositoryHeld()))
+      await alignAndRecordLocalBase(root, new Date().toISOString()).catch(input.onFailure);
     await health.settled();
     await refreshProjection();
     const now = Date.now();

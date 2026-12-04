@@ -10,7 +10,7 @@ import {
   transparencyViolations,
 } from "../scripts/check-settings.mjs";
 
-const instant = new Set(["change", "enter", "exit", "leave"]);
+const instant = new Set(["change", "enter", "leave"]);
 
 describe("the OS settings check", () => {
   it("finds no violation in the interface's stylesheets", async () => {

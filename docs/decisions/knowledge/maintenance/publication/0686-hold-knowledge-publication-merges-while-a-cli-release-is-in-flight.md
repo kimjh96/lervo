@@ -2,6 +2,7 @@
 
 Status: `superseded` by [ADR-0708](../../store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (knowledge publication is retired)
 Decision date: 2026-11-30
+Amended by: [ADR-0712](../../../operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (the tag names the preparation commit, so intent merged before it no longer leaves a version untagged; an agent's `gh pr merge` reads the same signals)
 Amends: [ADR-0603](../0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md) (what stands before a merge)
 Applies: [ADR-0615](../../../release/packaging/0615-version-the-ade-apart-from-the-cli.md) (nothing merges between a prepared CLI merge and its `v` tag), [ADR-0221](../../../release/packaging/0221-reviewed-cli-release-preparation.md) (reviewed release preparation)
 Related: [cross-host ownership](../../../../specs/background-knowledge-convergence/runtime/ownership-and-activation/cross-host-ownership.md) (the `release_train` follower hold)

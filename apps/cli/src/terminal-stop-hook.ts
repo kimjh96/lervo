@@ -80,7 +80,7 @@ export async function completeTerminalHookTurn({
   io: CliIo;
   /** ADR-0636: called once the turn's repository is captured; a served Stop may answer then. */
   onRepositoryCaptured?: () => void;
-  /** Why the conversation's reconciliation refuses the end of the turn, if it does. */
+  /** Why the first `Stop` refuses the end of the turn, if it does: reconciliation or unbacked names. */
   reconciliationBlock?: string | null;
 }): Promise<number> {
   const lifecycle = await timing.measure("lifecycle_inspection", () =>
