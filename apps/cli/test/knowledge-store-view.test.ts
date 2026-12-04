@@ -394,6 +394,56 @@ describe("convergence under store authority", () => {
     expect(await readFile(join(root, "docs/guide.md"), "utf8")).toBe(GUIDE);
   });
 
+  it("applies a layout effect in the view once: later turns find it current and add no proposal", async () => {
+    const root = await moved();
+    const storage = await openProjectStorage(root);
+    let applied = 0;
+    // One lifecycle turn: the layout plan is current once the guide sits at its new path, as the
+    // view's base holds it after harvest; otherwise the move applies through the effect guard.
+    const layoutTurn = () =>
+      runConvergenceInKnowledgeStoreView(
+        storage,
+        async (viewStorage) => {
+          const view = viewStorage.paths.repositoryRoot;
+          if (!(await exists(join(view, "docs/guide.md")))) return { state: "idle" } as never;
+          const paths = ["docs/guide.md", LAYOUT_MOVED];
+          expect(await knowledgeEffectPreflight(view, paths)).toBeNull();
+          await applyCommittedKnowledgeEffect({
+            repositoryRoot: view,
+            paths,
+            generated: true,
+            notice: {
+              effect: "repository_layout",
+              planId: "klayout_view",
+              reason: "moved 1 document",
+              crossCheck: "not required",
+            },
+            apply: async () => {
+              applied += 1;
+              await mkdir(join(view, "docs/guides"), { recursive: true });
+              await rename(join(view, "docs/guide.md"), join(view, LAYOUT_MOVED));
+            },
+          });
+          return { state: "idle" } as never;
+        },
+        now,
+      );
+    try {
+      expect((await layoutTurn())?.harvest).toMatchObject({ status: "stored", proposals: 2 });
+      const first = (await proposals(root)).map((proposal) => proposal.itemId).sort();
+      expect(first).toHaveLength(2);
+      // The view moved to the store's base, which applies the pending proposals: the layout is
+      // current there, so neither of the next two turns applies it again or adds a proposal.
+      expect((await layoutTurn())?.harvest).toEqual({ status: "unchanged" });
+      expect((await layoutTurn())?.harvest).toEqual({ status: "unchanged" });
+      expect(applied).toBe(1);
+      expect((await proposals(root)).map((proposal) => proposal.itemId).sort()).toEqual(first);
+      expect(await readFile(join(root, "docs/guide.md"), "utf8")).toBe(GUIDE);
+    } finally {
+      await storage.close();
+    }
+  });
+
   it("replaces this checkout's proposal when a commit moves the document's base", async () => {
     const root = await moved();
     let location = await sync(root);
