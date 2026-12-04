@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2ab9e59a6e1e313ef8497eb3"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The sidebar footer notice's action drops its outline for the secondary fill, and every floating surface keeps the shadow of its layer, which a check now holds"
