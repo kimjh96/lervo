@@ -255,6 +255,7 @@ export * from "./repository-knowledge-worker.js";
 export * from "./repository-knowledge-job-admission.js";
 export * from "./repository-layout-apply.js";
 export * from "./repository-layout-migration.js";
+export { heldConceptOutputPlanItem } from "./repository-layout-registry-holds.js";
 export type { RepositoryLayoutCapacityFinding } from "./repository-layout-capacity.js";
 export * from "./repository-layout-revert.js";
 export * from "./scanner.js";

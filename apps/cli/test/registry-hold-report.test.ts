@@ -81,3 +81,30 @@ describe("held registry files in upgrade, migration, and attention reports", () 
     ).toContain("its move waits on that one file");
   });
 });
+
+// ADR-0713 follow-up: a concept the compile would write past 1 MiB is held alone and named.
+describe("a structural concept held past the bound", () => {
+  it("is named with its document, and its advisory says the rest compiles", async () => {
+    const { heldStructuralConceptItems } = await import("../src/registry-hold-lines.js");
+    const items = heldStructuralConceptItems({
+      heldConcepts: [
+        {
+          path: ".lervo/state/knowledge/current/structural/concepts/af/concept_af1498caa261a7030abb2e56.yaml",
+          conceptId: "concept_af1498caa261a7030abb2e56",
+          documentPath: "docs/knowledge/index.md",
+          bytes: 1_200_000,
+          reason: "over the 1 MiB concept bound",
+        },
+      ],
+    });
+    expect(heldRegistryItemLines(items, "")[1]).toBe(
+      "  .lervo/state/knowledge/current/structural/concepts/af/concept_af1498caa261a7030abb2e56.yaml: over the 1 MiB concept bound (its new version is not written; the file keeps the bytes Lervo last generated, and every other output compiles)",
+    );
+    const [advisory] = heldRegistryItemAdvisories(items);
+    expect(advisory!.command).toContain(
+      "of docs/knowledge/index.md would be past the 1 MiB concept bound",
+    );
+    expect(advisory!.command).toContain("every other output compiles");
+    expect(heldStructuralConceptItems({})).toEqual([]);
+  });
+});

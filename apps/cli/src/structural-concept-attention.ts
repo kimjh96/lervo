@@ -1,6 +1,6 @@
 // Structural concepts nearing the concept registry's bound (review of #1099): the attention report
 // names each one past 75% while it is still written and read, so its document can be reworked
-// before the knowledge compile refuses it at the bound. Nothing is the owner's to do.
+// before the compile holds it at the bound (ADR-0713). Nothing is the owner's to do.
 import type { StructuralConceptNearBoundAttentionItemV1 } from "@lervo/application-contract";
 import {
   KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
@@ -33,7 +33,7 @@ export function structuralConceptAttentionItems(
       actionOwner: "unassigned",
       requiresUserAction: false,
       blocking: false,
-      instruction: `The structural concept ${conceptId}${of} is ${bytes} bytes, ${share}% of the ${KNOWLEDGE_CONCEPT_MAXIMUM_BYTES}-byte concept registry bound. It is still written and read; at the bound the knowledge compile refuses it. Rework the document, or what its concept lists, before then. Nothing needs doing now.`,
+      instruction: `The structural concept ${conceptId}${of} is ${bytes} bytes, ${share}% of the ${KNOWLEDGE_CONCEPT_MAXIMUM_BYTES}-byte concept registry bound. It is still written and read; past the bound Lervo holds it alone, keeps its last generated file, and compiles everything else. Rework the document, or what its concept lists, before then. Nothing needs doing now.`,
     };
   });
 }

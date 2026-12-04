@@ -1,10 +1,16 @@
-import type { RepositoryLayoutHeldRegistryItem } from "@lervo/repository-knowledge";
+import {
+  heldConceptOutputPlanItem,
+  type KnowledgeMigrationPlan,
+  type RepositoryLayoutHeldRegistryItem,
+} from "@lervo/repository-knowledge";
 
 /** Upgrade, migration, and attention reports name at most this many held registry files. */
 export const MAXIMUM_REGISTRY_HOLD_ITEMS = 16;
 
 const HOLDS: Record<RepositoryLayoutHeldRegistryItem["holds"], string> = {
   concept: "its document's moves wait; its part of the registry digest is its reason",
+  concept_output:
+    "its new version is not written; the file keeps the bytes Lervo last generated, and every other output compiles",
   machine_move: "its move to the sharded path waits",
   ownership_upgrade: "its ownership upgrade waits",
 };
@@ -30,11 +36,20 @@ export function heldRegistryItemLines(
 
 /** What clears one held file; everything else in the plan has already gone on without it. */
 function heldRegistryItemInstruction(item: RepositoryLayoutHeldRegistryItem): string {
+  if (item.holds === "concept_output")
+    return `The structural concept ${item.path}${item.documentPath === undefined ? "" : ` of ${item.documentPath}`} would be past the 1 MiB concept bound, so Lervo did not write its new version. The file keeps the bytes Lervo last generated, and every other output compiles. Rework the document, or what its concept lists, so the concept fits under the bound.`;
   const subject =
     item.holds === "concept" && item.documentPath !== undefined
       ? `${item.path} (the concept of ${item.documentPath})`
       : item.path;
   return `Lervo could not read ${subject} safely: it is ${item.reason}. Only what depends on that file waits; the rest of the knowledge refresh goes on. Lervo reads it again on every refresh and does not rewrite it while it is held; the structural refresh that runs once the layout is current rebuilds a generated concept. If it is a link or a special file, put the regular file there or remove it.`;
+}
+
+/** The concepts a structural plan held past the bound, in the form held registry files take. */
+export function heldStructuralConceptItems(
+  plan: Pick<KnowledgeMigrationPlan, "heldConcepts">,
+): RepositoryLayoutHeldRegistryItem[] {
+  return (plan.heldConcepts ?? []).map(heldConceptOutputPlanItem);
 }
 
 /** Non-gating lifecycle advisories, one per held registry file, for operating attention. */

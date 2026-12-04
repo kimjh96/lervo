@@ -22,6 +22,7 @@ import { sha256 } from "./integrity.js";
 import { accountRepositoryLayoutCandidates } from "./repository-layout-accounting.js";
 import { assembleRepositoryLayoutPlan } from "./repository-layout-plan-assembly.js";
 import {
+  heldConceptOutputPlanItem,
   heldConceptPlanItem,
   repositoryLayoutHeldSources,
 } from "./repository-layout-registry-holds.js";
@@ -324,6 +325,7 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     normalizationOwnershipOperations,
     heldRegistryItems: [
       ...heldConcepts.map(heldConceptPlanItem),
+      ...(structural?.heldConcepts ?? []).map(heldConceptOutputPlanItem),
       ...machine.held,
       ...normalizationOwnershipHeld,
     ],

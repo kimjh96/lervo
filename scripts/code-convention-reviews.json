@@ -116,7 +116,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:6fda2c2398cacc1eff47d2e76125ed9a513da7fa6e1c78a385395246434bacb9",
+      "contentHash": "sha256:32bc99766a51685fb759045e139680ae59bdedeee4ce2b903266a12a22b3622d",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
       "disposition": "cohesive"
@@ -179,7 +179,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:be95852a3c6f75980fb84c06ba776db39e2f51f0e4fd3cbd3f9be8bdc5632085",
+      "contentHash": "sha256:4bffcc8b439bc859b816b7b35f65dcb253f3d56ff67977f818d18c695b184712",
       "responsibility": "Repository knowledge public contract types",
       "rationale": "Declarative repository knowledge contracts share scan, source, projection, query, lint, impact, and migration coordinates without runtime decisions or effects, including coverage summaries, the scan-incomplete reason, the retention marker, the ranker's withheld-concept exclusion, and the policy's ADR-0687 knowledge authority. Evaluation, admission, storage, and rendering stay in their owning modules.",
       "disposition": "cohesive"

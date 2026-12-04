@@ -15,6 +15,7 @@ import {
   legacyKnowledgeProjectionDeleteOperations,
 } from "./state-projections.js";
 import type {
+  HeldStructuralConcept,
   KnowledgeFileOperation,
   KnowledgeMigrationPlan,
   RepositoryKnowledgeScan,
@@ -583,19 +584,45 @@ function instructionRouteBlockOf(scan: RepositoryKnowledgeScan, rulesInStore: bo
 }
 
 /**
- * A concept's YAML, refused here when it would pass the concept registry's bound, which every
- * reader of the registry holds. Written, it would block each later plan with a conflict about a
- * file no reader takes; refused here, the compile names the concept and its document instead.
+ * Each concept's file output, holding by name every concept that would pass the bound, and the
+ * concept IDs the bundle names: a held concept only while an earlier compile wrote its file, so
+ * the bundle never names a concept file that does not exist.
  */
-function boundedConceptContent(concept: ConceptSidecar): string {
-  const content = yaml(concept);
-  const bytes = Buffer.byteLength(content);
-  if (bytes > KNOWLEDGE_CONCEPT_MAXIMUM_BYTES)
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_limit_exceeded",
-      `The structural concept ${concept.conceptId} of ${concept.path} would be ${bytes} bytes, past the ${KNOWLEDGE_CONCEPT_MAXIMUM_BYTES}-byte concept registry bound; it was not written.`,
+function boundedConceptOutputs(
+  concepts: readonly ConceptSidecar[],
+  generatedPaths: ReadonlySet<string>,
+): {
+  conceptOutputs: Array<Omit<DesiredOutput, "contentHash">>;
+  heldConcepts: HeldStructuralConcept[];
+  bundledConceptIds: string[];
+} {
+  const conceptOutputs: Array<Omit<DesiredOutput, "contentHash">> = [];
+  const heldConcepts: HeldStructuralConcept[] = [];
+  for (const concept of concepts) {
+    const path = shardedKnowledgeArtifactPath(
+      structuralConceptDirectory,
+      concept.conceptId,
+      "yaml",
     );
-  return content;
+    const content = yaml(concept);
+    const bytes = Buffer.byteLength(content);
+    if (bytes > KNOWLEDGE_CONCEPT_MAXIMUM_BYTES)
+      heldConcepts.push({
+        path,
+        conceptId: concept.conceptId,
+        documentPath: concept.path,
+        bytes,
+        reason: "over the 1 MiB concept bound",
+      });
+    else conceptOutputs.push({ path, mediaType: "application/yaml", content });
+  }
+  const heldWithoutFile = new Set(
+    heldConcepts.filter((held) => !generatedPaths.has(held.path)).map((held) => held.conceptId),
+  );
+  const bundledConceptIds = concepts
+    .map((concept) => concept.conceptId)
+    .filter((conceptId) => !heldWithoutFile.has(conceptId));
+  return { conceptOutputs, heldConcepts, bundledConceptIds };
 }
 
 function desiredOutputs(input: {
@@ -613,6 +640,7 @@ function desiredOutputs(input: {
   rulesInStore: boolean;
 }): {
   outputs: DesiredOutput[];
+  heldConcepts: HeldStructuralConcept[];
   registeredUserDocuments: number;
   generatedConcepts: number;
   entrypoints: KnowledgeMigrationPlan["entrypoints"];
@@ -771,6 +799,7 @@ function desiredOutputs(input: {
     });
   }
 
+  const conceptFiles = boundedConceptOutputs(concepts, input.generatedPaths);
   const base: Array<Omit<DesiredOutput, "contentHash">> = [
     ...(entrypoints.readme.action === "create_generated"
       ? [
@@ -828,20 +857,17 @@ function desiredOutputs(input: {
         publicationLanguage: input.publication.language,
         entryPath: indexPath,
         publicationRoot: input.publicationRoot,
-        conceptIds: concepts.map((concept) => concept.conceptId),
+        conceptIds: conceptFiles.bundledConceptIds,
         sourceSnapshotId: publicationSnapshotId,
         assurance: "unreviewed",
       }),
     },
-    ...concepts.map((concept) => ({
-      path: shardedKnowledgeArtifactPath(structuralConceptDirectory, concept.conceptId, "yaml"),
-      mediaType: "application/yaml" as const,
-      content: boundedConceptContent(concept),
-    })),
+    ...conceptFiles.conceptOutputs,
   ];
   const outputs = base.map((output) => ({ ...output, contentHash: sha256(output.content) }));
   return {
     outputs,
+    heldConcepts: conceptFiles.heldConcepts,
     registeredUserDocuments: documents.length,
     generatedConcepts: 1 + activeCategoryCount,
     entrypoints,
@@ -1023,7 +1049,6 @@ async function buildKnowledgeMigrationPlan(input: {
   heldOutputPaths?: ReadonlySet<string>;
 }): Promise<KnowledgeMigrationPlan> {
   const { root, manifest, policy, scan, previous } = input;
-  const held = input.heldOutputPaths ?? new Set<string>();
   assertCompleteRepositoryKnowledgeScan(root, scan);
   const layout = await loadDocumentLayoutContract(root);
   const compilation = desiredOutputs({
@@ -1035,6 +1060,11 @@ async function buildKnowledgeMigrationPlan(input: {
     archiveScopes: archiveScopes(layout.taxonomy),
     rulesInStore: policy.knowledge?.authority === "store",
   });
+  // A concept past the bound is held like a held registry file: not written, deleted, or re-recorded.
+  const held = new Set([
+    ...(input.heldOutputPaths ?? []),
+    ...compilation.heldConcepts.map((concept) => concept.path),
+  ]);
   const impact = await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
   const reconciliation = await summarizeIncrementalReconciliation({
     repositoryRoot: root,
@@ -1125,6 +1155,8 @@ async function buildKnowledgeMigrationPlan(input: {
         : (({ content: _content, ...value }) => value)(operation),
     ),
     blockers,
+    // Only a plan that holds a concept names it, so a plan holding none keeps its ID.
+    ...(compilation.heldConcepts.length === 0 ? {} : { heldConcepts: compilation.heldConcepts }),
   };
   return {
     schemaVersion: 1,
@@ -1150,6 +1182,7 @@ async function buildKnowledgeMigrationPlan(input: {
     generatedConcepts: compilation.generatedConcepts,
     entrypoints: compilation.entrypoints,
     agentArtifacts: summarizeRepositoryAgentArtifacts(scan),
+    ...(compilation.heldConcepts.length === 0 ? {} : { heldConcepts: compilation.heldConcepts }),
   };
 }
 

@@ -5,7 +5,7 @@ import type {
 
 import { documentRouteDeferralLines } from "./document-route-deferral-attention.js";
 import { layoutCapacityLines } from "./layout-capacity-lines.js";
-import { heldRegistryItemLines } from "./registry-hold-lines.js";
+import { heldRegistryItemLines, heldStructuralConceptItems } from "./registry-hold-lines.js";
 
 export function printableKnowledgeMigrationPlan(plan: KnowledgeMigrationPlan): unknown {
   return {
@@ -111,6 +111,7 @@ export function formatKnowledgeMigrationPlan(plan: KnowledgeMigrationPlan): stri
     `File plan: create ${counts.get("create") ?? 0}, update ${counts.get("update") ?? 0}, delete ${counts.get("delete") ?? 0}, unchanged ${counts.get("unchanged") ?? 0}, conflict ${counts.get("conflict") ?? 0}`,
   ];
   lines.push(...formatKnowledgeMigrationBlockers(plan));
+  lines.push(...heldRegistryItemLines(heldStructuralConceptItems(plan), ""));
   for (const operation of plan.operations.filter(
     (item) => item.reason === "regenerate_edited_generated_publication",
   ))

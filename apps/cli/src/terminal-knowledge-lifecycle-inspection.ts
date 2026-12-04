@@ -18,7 +18,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { terminalHookKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { documentRouteDeferralAdvisories } from "./document-route-deferral-attention.js";
-import { heldRegistryItemAdvisories } from "./registry-hold-lines.js";
+import { heldRegistryItemAdvisories, heldStructuralConceptItems } from "./registry-hold-lines.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
@@ -138,6 +138,8 @@ async function inspectStructuralLifecycle(input: {
         ...sharedScan(input.preparedScan),
       });
       structuralCurrent = structural.operations.every((item) => item.action === "unchanged");
+      // ADR-0713: a concept past the bound is held alone; it is attention, never a gate.
+      advisories.push(...heldRegistryItemAdvisories(heldStructuralConceptItems(structural)));
       if (!structuralCurrent) {
         issues.push({
           code: `repository_knowledge_${structural.status}`,

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_42d53bdcbc5b4d80ca93afc3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A structural concept that would pass the 1 MiB concept bound, such as a growing index, is now held alone and named in reports while every other knowledge output compiles, instead of stopping the whole knowledge refresh"

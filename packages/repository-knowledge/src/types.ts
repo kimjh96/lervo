@@ -208,6 +208,22 @@ export interface KnowledgeMigrationBlocker {
   issues: import("@lervo/project").DecisionTaxonomyIssue[];
 }
 
+/**
+ * A concept the compile would write past the concept registry's bound, which every reader of the
+ * registry holds (ADR-0713). Written, it would be a file no reader takes; held, only that concept
+ * waits, named with its document, and every other output compiles.
+ */
+export interface HeldStructuralConcept {
+  /** Repository-relative path of the concept file that was not written. */
+  path: string;
+  conceptId: string;
+  /** The document the concept is of. */
+  documentPath: string;
+  /** The size the concept would have had. */
+  bytes: number;
+  reason: "over the 1 MiB concept bound";
+}
+
 export interface KnowledgeMigrationPlan {
   schemaVersion: 1;
   planId: string;
@@ -232,6 +248,8 @@ export interface KnowledgeMigrationPlan {
   blockers: KnowledgeMigrationBlocker[];
   registeredUserDocuments: number;
   generatedConcepts: number;
+  /** ADR-0713: concepts past the 1 MiB bound, held by name while every other output compiles. */
+  heldConcepts?: HeldStructuralConcept[];
   entrypoints: {
     readme: RepositoryEntrypointDisposition;
     agents: RepositoryEntrypointDisposition;

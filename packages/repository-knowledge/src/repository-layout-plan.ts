@@ -91,9 +91,10 @@ export interface RepositoryLayoutHeldRegistryItem {
   reason: string;
   /**
    * What it holds: a concept holds its document's moves and binds its reason into the registry
-   * digest; a legacy flat artifact holds its one move; a normalization record holds its upgrade.
+   * digest; a concept output past the bound is not written and keeps its last generated file; a
+   * legacy flat artifact holds its one move; a normalization record holds its upgrade.
    */
-  holds: "concept" | "machine_move" | "ownership_upgrade";
+  holds: "concept" | "concept_output" | "machine_move" | "ownership_upgrade";
   /** For a concept: the document whose moves it holds, when the head of its file names one. */
   documentPath?: string;
 }

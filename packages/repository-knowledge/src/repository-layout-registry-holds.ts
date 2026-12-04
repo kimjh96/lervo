@@ -3,6 +3,7 @@
 import { heldConceptOfDocument, type HeldConceptRegistryItem } from "./concept-registry-holds.js";
 import type { RepositoryLayoutCandidates } from "./repository-layout-candidates.js";
 import type { RepositoryLayoutHeldRegistryItem } from "./repository-layout-plan.js";
+import type { HeldStructuralConcept } from "./types.js";
 
 /** A held concept as the plan names it: it holds its document's moves and its digest part. */
 export function heldConceptPlanItem(
@@ -14,6 +15,19 @@ export function heldConceptPlanItem(
     reason: item.reason,
     holds: "concept",
     ...(item.documentPath === null ? {} : { documentPath: item.documentPath }),
+  };
+}
+
+/** A concept the recompile would write past the bound, as the plan names it: only it waits. */
+export function heldConceptOutputPlanItem(
+  concept: HeldStructuralConcept,
+): RepositoryLayoutHeldRegistryItem {
+  return {
+    registry: "concepts",
+    path: concept.path,
+    reason: concept.reason,
+    holds: "concept_output",
+    documentPath: concept.documentPath,
   };
 }
 
