@@ -85,3 +85,28 @@ export interface RefusedRestatement {
 
 export const ruleText = (rule: GroundedDurableInstruction) =>
   JSON.stringify([rule.title, rule.statement, rule.exceptions]);
+
+/**
+ * As capture does (ADR-0561), owner words whose restatement the check refused are restated once
+ * more, with the check's reasons, before the rule is held. A refusal that says the words state no
+ * rule is held at once: grounding again would only be pushed to write one.
+ */
+export function restateAgain(
+  firstQuotedAttempt: boolean,
+  fidelity: { reasonId: string; checkReasonIds?: string[] },
+  refused: Omit<RefusedRestatement, "refusedFor">,
+): RefusedRestatement | null {
+  const reasons = fidelity.checkReasonIds ?? [];
+  return firstQuotedAttempt && fidelity.reasonId === "cross_check_disagreed" && !saysNoRule(reasons)
+    ? { ...refused, refusedFor: reasons }
+    : null;
+}
+
+/**
+ * Whether the check refused a rule because the owner's words state no rule at all, such as
+ * `feature_decision_not_rule` (ADR-0702) or `owner_words_state_no_rule`, rather than because the
+ * restatement is wrong. Such a refusal is not restated again.
+ */
+function saysNoRule(checkReasonIds: readonly string[]): boolean {
+  return checkReasonIds.some((id) => /(?:not_a_rule|not_rule|no_rule|states_no_rule)$/u.test(id));
+}

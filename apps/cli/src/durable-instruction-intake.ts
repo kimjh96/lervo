@@ -29,6 +29,7 @@ import {
   checkFidelity,
   laterRuleTexts,
   ownerSaidAt,
+  restateAgain,
   ruleText,
   type RefusedRestatement,
 } from "./durable-instruction-fidelity.js";
@@ -270,17 +271,12 @@ async function groundPlanAndCheck(ctx: IntakeAttemptContext, refused: RefusedRes
   });
   if (!("reasonId" in fidelity)) return { grounding, plan, proposed, fidelity };
   const reasonIds = [...plan.reasonIds, fidelity.reasonId, ...(fidelity.checkReasonIds ?? [])];
-  // As capture does (ADR-0561), owner words restated with what the check refused are restated
-  // once more, with the check's reasons, before the rule is held.
-  if (quoted && refused === null && fidelity.reasonId === "cross_check_disagreed")
-    return {
-      refused: {
-        refusedFor: fidelity.checkReasonIds ?? [],
-        text: ruleText(grounding.durableInstruction),
-        proposed,
-        reasonIds,
-      },
-    };
+  const again = restateAgain(quoted && refused === null, fidelity, {
+    text: ruleText(grounding.durableInstruction),
+    proposed,
+    reasonIds,
+  });
+  if (again !== null) return { refused: again };
   return fidelity.reasonId === "cross_check_disagreed" ||
     fidelity.reasonId === "later_owner_words_kept"
     ? { result: await holdUnconfirmed({ ...input, proposed, reasonIds }) }

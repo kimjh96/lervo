@@ -650,6 +650,26 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(await heldTitles(root)).toEqual([canonicalInstruction.title]);
   });
 
+  it("holds the rule at once when the check says the words state no rule", async () => {
+    const root = await repository();
+    let checks = 0;
+    const held = await intake(
+      root,
+      "Use Conventional Commits for every repository commit.",
+      canonicalInstruction,
+      async () => {
+        checks += 1;
+        return { verdict: "disagree", reasonIds: ["feature_decision_not_rule"] };
+      },
+    );
+    // No second grounding pushed to write a rule the check says is none.
+    expect(checks).toBe(1);
+    expect(held.result).toMatchObject({
+      status: "held",
+      reasonIds: expect.arrayContaining(["cross_check.feature_decision_not_rule"]),
+    });
+  });
+
   it("holds the rule without a second check when the restatement comes back the same", async () => {
     const root = await repository();
     let calls = 0;
