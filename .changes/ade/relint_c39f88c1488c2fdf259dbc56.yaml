@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c39f88c1488c2fdf259dbc56"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Menus and mention suggestions stay inside the window: a long menu scrolls with faded edges, opens above its control when too little fits below, and the hire menu groups roles On the team and Other roles"

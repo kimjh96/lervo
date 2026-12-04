@@ -60,11 +60,16 @@ describe("the focus check", () => {
   });
 
   it("rejects an overlay that takes the focus and never gives it back", () => {
+    const placed = 'import { menuPlacement } from "./menu-place";\n';
     const menu = 'createPortal(<div role="menu" tabIndex={-1} />, document.body)';
-    expect(overlayViolations(menu, "Menu.tsx")).toEqual([
+    expect(overlayViolations(`${placed}${menu}`, "Menu.tsx")).toEqual([
       "Menu.tsx: an overlay that takes the focus never gives it back",
     ]);
-    expect(overlayViolations(`useFocusReturn(menu); ${menu}`, "Menu.tsx")).toEqual([]);
+    expect(overlayViolations(`${placed}useFocusReturn(menu); ${menu}`, "Menu.tsx")).toEqual([]);
+    // A menu placed by hand can run past the window, as the hire menu did.
+    expect(overlayViolations(`useFocusReturn(menu); ${menu}`, "Menu.tsx")).toEqual([
+      "Menu.tsx: a menu places itself without the menu rule that keeps it in the window",
+    ]);
   });
 
   it("rejects a dialog that never takes the focus and a menu that never names its item", () => {
@@ -73,7 +78,7 @@ describe("the focus check", () => {
       "Dialog.tsx: a dialog never takes the focus as it opens",
     ]);
     const menu =
-      'useFocusReturn(box); box.current?.focus(); createPortal(<div role="menu"><b data-active="" /></div>, document.body)';
+      'import { menuPlacement } from "./menu-place";\nuseFocusReturn(box); box.current?.focus(); createPortal(<div role="menu"><b data-active="" /></div>, document.body)';
     expect(overlayViolations(menu, "Menu.tsx")).toEqual([
       "Menu.tsx: a menu never names its chosen item as its active descendant",
     ]);
