@@ -80,7 +80,13 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
     lines.push("How: not derived yet; the scope is what the rule's text names.");
   else if (derivation.outcome === "derived") {
     lines.push(
-      `How: derived by ${derivation.by === "owner" ? "the owner" : "Lervo"} from the rule's words and cross-checked, ${derivation.decidedAt.slice(0, 16).replace("T", " ")}Z · ${undo}`,
+      `How: derived by ${derivation.by === "owner" ? "the owner" : "Lervo"} from the rule's words, ${
+        // A check's response is the second evidence digest; a repository-wide proposal naming no
+        // documents changes nothing and is not checked.
+        derivation.evidenceRefs.length > 1
+          ? "and cross-checked"
+          : "as repository-wide with no documents, which needs no check"
+      }, ${derivation.decidedAt.slice(0, 16).replace("T", " ")}Z · ${undo}`,
     );
     for (const ground of derivation.grounds) lines.push(`  ${ground.target}: "${ground.quote}"`);
   } else if (derivation.outcome === "unsure")
