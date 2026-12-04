@@ -9,12 +9,12 @@ Related: [ADR-0700](../../../coordination/work-records/0700-call-agents-only-whe
 
 On 2026-12-03 the owner chose a color for unsent mentions in one short exchange with Yuna, Lervo's product owner agent:
 
-| Time (UTC) | The owner said                                      | What capture made                  |
-| ---------- | --------------------------------------------------- | ---------------------------------- |
-| 04:29:52   | Use the warning color, since mentions are blue      | `rule_8e563629`, a repository rule |
-| 04:30:32   | Then suggest another color, using the design system | nothing                            |
-| 04:32:37   | Make it amber                                       | `rule_1a8964b6`, a repository rule |
-| 04:32:57   | No, not amber; the color you meant to use first     | still queued, never assessed       |
+| Time (UTC) | What the owner asked for                             | What capture made                  |
+| ---------- | ---------------------------------------------------- | ---------------------------------- |
+| 04:29:52   | The warning color, because mentions are already blue | `rule_8e563629`, a repository rule |
+| 04:30:32   | A proposal for another color from the design system  | nothing                            |
+| 04:32:37   | Amber                                                | `rule_1a8964b6`, a repository rule |
+| 04:32:57   | Not amber after all, but the color first proposed    | still queued, never assessed       |
 
 All four messages joined the same open work record (`pli_c9fdfb64`, ADR-0700 rule 1). Two things went wrong.
 
