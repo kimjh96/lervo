@@ -2244,8 +2244,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/terminal-observations.md
 # sha256:cf711f1180be1d6ebe045ed294d9a502fbe477438de9469c13238babfbe72a69
 /docs/specifications/execution/events-and-privacy/terminal-observations/additive-evolution.md
-# sha256:2dca2d328e08f3a58f50c7ebc3eead00850a880e6fe668da1c3d5f202d050050
-/docs/specifications/execution/events-and-privacy/terminal-observations/commit-ordering-and-hook-failures.md
 # sha256:ff94a869df182f848800971078ab38450112136cd33cf30d6297e757d9077cdf
 /docs/specifications/execution/events-and-privacy/terminal-observations/context-reference-and-turn-evidence.md
 # sha256:b85d42a91508ad8a2e3301c732fa4fb613309aefc91047501f10dd53b36ba8ef

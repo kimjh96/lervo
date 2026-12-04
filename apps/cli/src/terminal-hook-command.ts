@@ -23,6 +23,7 @@ import {
   answerReenteredStop,
   answerStopWithoutContext,
   reconcileStop,
+  withTextHandoffBlock,
 } from "./terminal-stop-decision.js";
 import {
   budgetTerminalStages,
@@ -284,14 +285,14 @@ async function executeTerminalHookCommand(
         if (!answered) io.stdout(promptAnswer(additionalContext));
         return 0;
       }
-      // A conversation reconciles its claims before its workspace is inspected, and its first
-      // `Stop` blocks once on a conflict (Lervo ADE coordination, "Reconciliation").
-      const blockReason = await timing.measure("lifecycle_inspection", () =>
+      // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
+      const claims = await timing.measure("lifecycle_inspection", () =>
         reconcileStop(input, provider, io.cwd, startedAt, false),
       );
       const expectation = await timing.measure("lifecycle_inspection", () =>
         preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
       );
+      const blockReason = await withTextHandoffBlock(claims, root, provider, input, expectation);
       if (expectation === null)
         return answerStopWithoutContext(timing, io, blockReason, {
           root,
