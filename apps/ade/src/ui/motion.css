@@ -38,6 +38,19 @@
   }
 }
 
+/* Glass that opens with a view starts from nothing and gains its tint, its blur, its edge, and its
+   shadow, rising from `motion.scale`, so it waits for its view unseen and arrives together with
+   what it holds (ADE motion, "Changing views"). */
+@keyframes lervo-glass-open {
+  from {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+    backdrop-filter: blur(0) saturate(1);
+    transform: scale(var(--motion-scale));
+  }
+}
+
 /* A hidden, minimized, or occluded window runs no animation (ADE performance, "Work only for
    what the user sees"); `platform/visibility` sets the attribute. */
 :root[data-visibility="hidden"] *,

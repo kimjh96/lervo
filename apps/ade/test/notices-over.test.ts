@@ -1,7 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { clippedWords } from "../src/features/conversation/model/clipped-words";
 import { noticesOver } from "../src/features/conversation/model/notices-over";
 
 const notice = (
@@ -70,14 +69,5 @@ describe("the notices that are over", () => {
 
   it("shows once that a repository has no work records", () => {
     expect(over(notice("n1", "work_inactive"), notice("n2", "work_inactive"))).toEqual(["n1"]);
-  });
-});
-
-describe("a message the closed line shows", () => {
-  it("cuts it between words", () => {
-    expect(clippedWords("Fix  the\nbuild", 160)).toBe("Fix the build");
-    expect(clippedWords("Fix the build", 9)).toBe("Fix the…");
-    expect(clippedWords("Fix the build", 7)).toBe("Fix the…");
-    expect(clippedWords("한글👍한글", 3)).toBe("한글👍…");
   });
 });

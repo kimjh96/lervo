@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d16c0408b0abc4858d1a5c8e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Hold a rule scope proposal whose check could not run, so the next resident cycle checks it instead of proposing again; rules that need a check now finish."

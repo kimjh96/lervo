@@ -77,6 +77,10 @@ button.summary {
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
+.dot[data-tone="failed"] {
+  background: var(--color-status-failed);
+}
+
 .dot[data-tone="attention"] {
   background: var(--color-status-needs-you);
 }

@@ -902,7 +902,7 @@
   "start.firstRun.clone.title": [
     {
       "type": 0,
-      "value": "Clone Repository"
+      "value": "Clone repository"
     }
   ],
   "start.firstRun.drop": [
@@ -934,7 +934,7 @@
   "start.firstRun.folder.title": [
     {
       "type": 0,
-      "value": "Open Folder"
+      "value": "Open folder"
     }
   ],
   "start.firstRun.new.detail": [
@@ -946,7 +946,7 @@
   "start.firstRun.new.title": [
     {
       "type": 0,
-      "value": "New Project"
+      "value": "New project"
     }
   ],
   "start.firstRun.subtitle": [
