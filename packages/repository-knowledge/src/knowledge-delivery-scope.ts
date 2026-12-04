@@ -79,7 +79,7 @@ function actorMatches(rule: KnowledgeRuleProfile, actor: KnowledgeDeliveryActor)
  * Whether `rule`'s scope selects it for `trigger`, and how narrowly: a higher number is a closer
  * match, 0 is a rule with no narrower scope, and null does not apply.
  *
- * - A session start selects only `required` rules with no narrower scope.
+ * - A session start selects every rule with no narrower scope, whatever its weight (ADR-0719).
  * - A prompt without tool hooks selects every rule its role and phase allow: no tool call will.
  * - A read or write selects the rules for its paths, and rules for editing without paths.
  * - An action selects the rules that name it, with or without paths, since the hook does not
@@ -91,8 +91,7 @@ export function knowledgeScopeMatch(
   trigger: KnowledgeDeliveryTrigger,
   actor: KnowledgeDeliveryActor,
 ): number | null {
-  if (trigger.kind === "session_start")
-    return rule.weight === "required" && knowledgeRuleUnscoped(rule.scope) ? 0 : null;
+  if (trigger.kind === "session_start") return knowledgeRuleUnscoped(rule.scope) ? 0 : null;
   if (!actorMatches(rule, actor)) return null;
   const { paths, actions } = rule.scope;
   if (trigger.kind === "prompt") return paths.length + actions.length > 0 ? 1 : 0;

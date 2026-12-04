@@ -5,7 +5,7 @@ Decision date: 2026-11-28
 Amended by: [ADR-0666](0666-let-a-conversation-hold-sub-conversations.md) (a conversation an agent starts is its parent's sub-conversation), [ADR-0670](0670-let-a-lead-send-work-between-its-own-conversations.md) (a lead sends work between its own conversations), [ADR-0698](0698-hold-sends-over-a-limit-and-never-lose-one.md) (proposed: hold over a limit, never refuse or lose a send)
 Amends: [ADR-0644](0644-keep-agent-coordination-in-conversations.md) (agent-started conversations), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) slice 2
 Amended by: [ADR-0661](0661-let-every-member-of-a-conversation-work-in-it-from-its-own-worktree.md)
-Related: [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md), [ADR-0646](0646-lead-conversations-with-a-product-owner.md), [ADR-0222](../../../execution/orchestration/0222-isolated-agent-workspace-lifecycle.md)
+Related: [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md), [ADR-0646](team-staffing/0646-lead-conversations-with-a-product-owner.md), [ADR-0222](../../../execution/orchestration/0222-isolated-agent-workspace-lifecycle.md)
 
 ## Context
 

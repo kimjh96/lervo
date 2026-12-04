@@ -40,6 +40,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Plan exact release verification or reuse
@@ -67,6 +69,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Check the pinned darwin toolchain
@@ -104,6 +108,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Set up pnpm
@@ -178,6 +184,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Set up pnpm
@@ -258,6 +266,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Verify exact current release notes

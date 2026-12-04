@@ -9,7 +9,10 @@ import { replaceFile } from "@lervo/filesystem-durability";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { capContextBytes, MAXIMUM_COMPACT_CONTEXT_BYTES } from "./terminal-context-budget.js";
-import { prepareTerminalBaseParts } from "./terminal-degraded-context.js";
+import {
+  DEGRADED_OWNER_RULES_LINE,
+  prepareTerminalBaseParts,
+} from "./terminal-degraded-context.js";
 import {
   baseDeliveryMarkerNames,
   recordBaseDeliveries,
@@ -54,7 +57,9 @@ export function formatTerminalCachedBase(lines: readonly string[], preparedAt: D
   const [pointer, ...rest] = lines;
   const notice = `Lervo cached base context, prepared ${preparedAt.toISOString()}: the context server could not take this prompt, so no documents, repository state, or knowledge health were inspected and this turn records no context.`;
   const additionalContext = capContextBytes(
-    [pointer, notice, ...rest].filter((line) => line !== undefined).join("\n\n"),
+    [pointer, notice, DEGRADED_OWNER_RULES_LINE, ...rest]
+      .filter((line) => line !== undefined)
+      .join("\n\n"),
     MAXIMUM_COMPACT_CONTEXT_BYTES,
   );
   return `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
@@ -120,7 +125,7 @@ const defaultPorts: TerminalCachedBasePorts = {
   },
   prepare: (evidenceRoot, executionRoot, deadline) =>
     // ADR-0687: a prompt's rules come from knowledge delivery, per session, not the shared base.
-    prepareTerminalBaseParts(evidenceRoot, deadline, 0, executionRoot),
+    prepareTerminalBaseParts(evidenceRoot, deadline, executionRoot),
   openStorage: openProjectStorage,
 };
 

@@ -43,6 +43,13 @@ export function storeOwnerRuleSources(
   );
 }
 
+/**
+ * ADR-0719: the byte room that holds every applicable owner rule in full, so preparation for an
+ * agent never leaves a rule out by a byte budget or in path order. The packer accepts at most 64
+ * rules; 512 KiB leaves room for evidence under the 1 MiB preparation bound.
+ */
+export const APPLIED_OWNER_RULES_MAXIMUM_BYTES = 512 * 1024;
+
 /** Fresh bounded owner-rule reads; no full repository scan, model, or task-text authority inference. */
 export async function prepareAppliedInstructionContext(input: {
   repositoryRoot: string;
