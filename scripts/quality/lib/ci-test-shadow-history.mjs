@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
 import { readCiTestInputIndex } from "./ci-test-shadow-index.mjs";
+import { readGitHubApiBudget, spendableGitHubApi } from "./github-api-budget.mjs";
 
 /**
  * Loads earlier Code quality runs for the shadow predictor (ADR-0565, Stage 2) through the
@@ -21,6 +22,11 @@ const SHARD_JOBS = [1, 2, 3, 4].map((shard) => `Tests (shard ${shard}/4)`);
 export const CI_TEST_INPUT_INDEX_ARTIFACT = "lervo-ci-test-input-index";
 const ledgerArtifact = /^lervo-ci-test-ledger-\d+$/u;
 const defaultMaximumPages = 10;
+/**
+ * The most requests one run of the window costs: its artifacts, its jobs, and `gh run download`,
+ * which lists the run's artifacts and fetches each of at most four ledgers and the index.
+ */
+export const CI_TEST_HISTORY_REQUESTS_PER_RUN = 8;
 /** Runs read at once; the window holds over a hundred runs, each a few seconds to fetch. */
 const defaultConcurrency = 8;
 // A server error or a rate limit is worth one more try; anything else fails the run at once.
@@ -179,7 +185,8 @@ function shardsThatRanTests(jobs) {
  * a shard that ran tests without a ledger, or more than `maximumPages` pages of runs makes the
  * history incomplete, because the missing run could hold a failure. Runs load `concurrency` at
  * a time. A problem found while listing what runs published returns before any download, with
- * no entries. Returns `{ complete, entries, problems }`.
+ * no entries. So does a token whose budget, less the release reserve, cannot pay for listing and
+ * loading every run. Returns `{ complete, entries, problems }`.
  */
 export async function loadCiTestShadowHistory({
   repository,
@@ -190,9 +197,18 @@ export async function loadCiTestShadowHistory({
   concurrency = defaultConcurrency,
   request = readCiTestHistoryApi,
   download = downloadCiTestHistoryArtifacts,
+  budget = readGitHubApiBudget,
 }) {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository))
     throw new Error("ci_test_history_repository_invalid");
+  // The shadow only observes, so it never spends the requests that release approval and tagging
+  // need (ADR-0704). Without them the history is incomplete, which reruns every file.
+  const outOfBudget = {
+    complete: false,
+    entries: [],
+    problems: [{ run: null, code: "ci_test_history_api_budget" }],
+  };
+  if (spendableGitHubApi(budget()) < maximumPages) return outOfBudget;
   const created = encodeURIComponent(`>=${new Date(since).toISOString()}`);
   const problems = [];
   const runs = [];
@@ -214,6 +230,8 @@ export async function loadCiTestShadowHistory({
     // A fork or another workflow is not this repository's verification at all.
     .filter((run) => classifyCiTestHistoryRun({ run, jobs: [], repository }).use)
     .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+  if (spendableGitHubApi(budget()) < candidates.length * CI_TEST_HISTORY_REQUESTS_PER_RUN)
+    return outOfBudget;
   // First learn what every run published. An incomplete history reruns every file whatever the
   // other runs hold, so one run that cannot load ends loading before any download.
   const inspected = await mapBounded(candidates, concurrency, async (run) => {

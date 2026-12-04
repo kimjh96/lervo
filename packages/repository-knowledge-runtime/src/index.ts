@@ -470,3 +470,10 @@ export {
   noteOwnerRuleWrites,
   withOwnerRuleWatchLock,
 } from "./owner-rule-restore.js";
+export {
+  buildRepositoryRuleSetFromStore,
+  readRepositoryRuleSetFile,
+  repositoryRuleSetPath,
+  repositoryRuleSetStale,
+  type RepositoryRuleSetFile,
+} from "./repository-rule-set-file.js";

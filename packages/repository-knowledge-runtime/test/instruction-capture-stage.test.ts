@@ -4,6 +4,7 @@ import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { registerAgent } from "@lervo/agent-workforce";
 import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -156,6 +157,8 @@ async function captureFixture(authorized = true, writableEventSchemaVersion: 4 |
       conversationEventId?: string;
       /** The app's number; null for a turn an earlier release queued without one. */
       messageId?: string | null;
+      /** The team agent the message was delivered to. */
+      addressedAgentId?: string;
     }) {
       const messageId =
         input.messageId === undefined
@@ -172,6 +175,9 @@ async function captureFixture(authorized = true, writableEventSchemaVersion: 4 |
             ? null
             : { conversationEventId: input.conversationEventId, agentId: null },
         ...(messageId === null ? {} : { messageId }),
+        ...(input.addressedAgentId === undefined
+          ? {}
+          : { addressedAgentId: input.addressedAgentId }),
         now: new Date(),
       });
     },
@@ -264,6 +270,29 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
     },
   );
+
+  it("names the agent a message was delivered to in the capture request (Bora's #1129 review)", async () => {
+    const f = await captureFixture();
+    await f.plan([]);
+    const agent = await registerAgent({
+      repositoryRoot: f.root,
+      roleId: "developer",
+      displayName: "Mina",
+    });
+    await f.enqueue({
+      ownerTurn: "Mina, keep your replies short.",
+      addressedAgentId: agent.agentId,
+    });
+    await f.cycle();
+    const [call] = (await f.calls()).filter(
+      (entry) => entry.task === "instruction_capture_assessment",
+    );
+    expect(call?.addressedAgent).toEqual({
+      agentId: agent.agentId,
+      displayName: "Mina",
+      roleId: "developer",
+    });
+  });
 
   it("never stores owner or agent turn text in events, and keeps queue files private", async () => {
     const f = await captureFixture();
@@ -963,7 +992,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     { timeout: 60_000 },
     async () => {
       const f = await captureFixture();
-      const ownerTurn = "권장대로해";
+      const ownerTurn = "그대로진행해요";
       await f.plan([
         {
           ownerTurn,
@@ -1041,11 +1070,11 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       reasonIds: [],
     };
     await f.plan([
-      { ownerTurn: "권장대로해", response },
+      { ownerTurn: "그대로진행해요", response },
       { ownerTurn: "진행해", response },
     ]);
     const ids: string[] = [];
-    for (const ownerTurn of ["권장대로해", "진행해"]) {
+    for (const ownerTurn of ["그대로진행해요", "진행해"]) {
       const queued = await enqueueInstructionCapture({
         repositoryRoot: f.root,
         source: "terminal_prompt",
@@ -1067,13 +1096,13 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     await dismissHeldCapture(f.root, held[0]!, new Date());
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
     const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
-    expect(titles).toContain("Waits: 권장대로해");
+    expect(titles).toContain("Waits: 그대로진행해요");
     expect(titles).not.toContain("Waits: 진행해");
   });
 
   it("keeps a submitted rule apart from the same words captured and assessed before", async () => {
     const f = await captureFixture();
-    const ownerTurn = "권장대로해";
+    const ownerTurn = "그대로진행해요";
     const response = {
       schemaVersion: 1,
       captureClass: "none",
@@ -1149,7 +1178,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
 
   it("holds a retained rule visibly when the owner's words alone state no rule", async () => {
     const f = await captureFixture();
-    const ownerTurn = "권장대로해";
+    const ownerTurn = "그대로진행해요";
     await f.plan([
       {
         ownerTurn,

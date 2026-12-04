@@ -26,8 +26,9 @@ export const durableInstructionCrossCheckResponseSchema = providerOutputSchema({
         pattern: "^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$",
       },
     },
+    statesNoRule: { type: "boolean" },
   },
-  required: ["schemaVersion", "verdict", "reasonIds"],
+  required: ["schemaVersion", "verdict", "reasonIds", "statesNoRule"],
 } as const);
 
 export const durableInstructionCrossCheckInstruction = [
@@ -45,13 +46,19 @@ export const durableInstructionCrossCheckInstruction = [
   "When proposedRule.authority is inferred, also agree only when the owner text, read with the preceding agent turn, clearly establishes this rule for future work in the repository rather than for the current task alone.",
   "Broad, policy, removal, or authority-changing rules are judged the same way: you check fidelity, not whether the rule is wise.",
   "Disagree, with reasonId feature_decision_not_rule, when proposedRule only fixes how one feature, screen, document, or piece of work looks or behaves: that is a decision for that work, not a rule for future work across the repository.",
-  "Return verdict agree, disagree, or unclear, with reasonIds naming why, as exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
+  "Set statesNoRule true only when the owner's words, read whole, state no rule for future work at all, such as a decision for one piece of work, a question, or a complaint, so that no restatement of them could be agreed. Set it false when they state a rule that proposedRule only restates wrongly, and whenever you agree.",
+  "Return verdict agree, disagree, or unclear, with reasonIds naming why, and statesNoRule, as exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
 
 export interface DurableInstructionCrossCheckVerdict {
   /** `unclear`: text left out of the owner's message could change what the quotes mean. */
   verdict: "agree" | "disagree" | "unclear";
   reasonIds: string[];
+  /**
+   * The owner's words state no rule at all, so no restatement could be agreed; a refusal with it
+   * is not restated again. Absent from a verdict a caller made itself, and then false.
+   */
+  statesNoRule?: boolean;
 }
 
 /** An older rule that storing the new one deletes, or a later one it must not contradict. */
@@ -150,8 +157,9 @@ export function parseDurableInstructionCrossCheckResponse(
     body === null ||
     typeof body !== "object" ||
     Array.isArray(body) ||
-    Object.keys(body).length !== 3 ||
+    Object.keys(body).length !== 4 ||
     body.schemaVersion !== 1 ||
+    typeof body.statesNoRule !== "boolean" ||
     (body.verdict !== "agree" && body.verdict !== "disagree" && body.verdict !== "unclear") ||
     !Array.isArray(body.reasonIds) ||
     body.reasonIds.length > 8 ||
@@ -161,5 +169,9 @@ export function parseDurableInstructionCrossCheckResponse(
     new Set(body.reasonIds).size !== body.reasonIds.length
   )
     throw new TypeError("The durable-instruction cross-check response is invalid.");
-  return { verdict: body.verdict, reasonIds: body.reasonIds as string[] };
+  return {
+    verdict: body.verdict,
+    reasonIds: body.reasonIds as string[],
+    statesNoRule: body.statesNoRule,
+  };
 }

@@ -1,0 +1,64 @@
+// The knowledge pre-tool hook's part in capping heavy checks (ADR-0717): it decides the rewrite
+// before any deadline, from the call alone, and every answer that lets the call run carries it.
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+
+import {
+  type CheckSlotRuntime,
+  type HeavyCheckRewrite,
+  heavyCheckRewrite,
+} from "./heavy-check-rewrite.js";
+
+/**
+ * The hook runtime that answers this call, which takes the slot in the replaced command: the same
+ * build as the hook, so it always knows `check-slots`. Null outside the runtime.
+ */
+function hookRuntime(environment: NodeJS.ProcessEnv): CheckSlotRuntime | null {
+  const entry =
+    environment.LERVO_TERMINAL_HOOK_RUNTIME ?? process.env.LERVO_TERMINAL_HOOK_RUNTIME ?? "";
+  return entry.startsWith("/") ? { node: process.execPath, entry } : null;
+}
+
+/**
+ * The rewrite for one call: none for a provider without `shellRewrite`, a call that runs no shell
+ * command, or a light one. A call the provider's reading cannot read is left as it is.
+ */
+export function heavyCheckHookRewrite(
+  reading: KnowledgeDeliveryReading,
+  input: { toolName: string; toolInput: unknown; permissionMode?: string },
+  environment: NodeJS.ProcessEnv,
+): HeavyCheckRewrite {
+  try {
+    const rewrite = reading.shellRewrite;
+    const call = rewrite?.shellCall(input.toolName, input.toolInput) ?? null;
+    if (rewrite === undefined || call === null) return { kind: "none" };
+    return heavyCheckRewrite({
+      ...call,
+      permissionRefusal: rewrite.permissionRefusal(input.permissionMode ?? null),
+      locateRuntime: () => hookRuntime(environment),
+    });
+  } catch {
+    return { kind: "none" };
+  }
+}
+
+/**
+ * The hook's answer for a call it lets run: the replaced command with the contexts and the
+ * rewrite's own line, or the contexts alone, or nothing.
+ */
+export function answerWithHeavyCheck(
+  reading: KnowledgeDeliveryReading,
+  toolInput: unknown,
+  rewrite: HeavyCheckRewrite,
+  contexts: readonly string[],
+): string {
+  const all = rewrite.kind === "none" ? contexts : [...contexts, rewrite.context];
+  const context = all.length === 0 ? null : all.join("\n\n");
+  if (rewrite.kind === "rewrite" && reading.shellRewrite !== undefined)
+    return reading.shellRewrite.rewriteAnswer(
+      toolInput,
+      rewrite.command,
+      context,
+      rewrite.waitSeconds * 1000,
+    );
+  return context === null ? "{}\n" : reading.contextAnswer(context);
+}

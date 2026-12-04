@@ -1,5 +1,6 @@
 import { withRetrievalPreparationBudget } from "./retrieval-preparation-budget.js";
 import { prepareRepositoryQualityContext } from "./repository-quality-context.js";
+import { APPLIED_OWNER_RULES_MAXIMUM_BYTES } from "./applied-instruction-context.js";
 import type { ContextQualityPreparationResult } from "./context-quality-preparation.js";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -213,7 +214,7 @@ export async function prepareManagedSearchContext(input: {
       publicationLocale: null,
       retrievalLanguages: ["en"],
     },
-    instructionMaximumBytes: 12 * 1024,
+    instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
     evidenceMaximumBytes: 12 * 1024,
     retrieval: "completed",
     candidates: knowledge.hits.slice(0, 5),

@@ -6,8 +6,8 @@ This runbook records the procedure in `.agents/skills/deploy-lervo-release/SKILL
 
 Before opening a feature pull request:
 
-1. Finish review fixes, then run the full `pnpm test` suite once with `TMPDIR` set to a real path. Resolve that path with `python3 -c "import os,tempfile;print(os.path.realpath(tempfile.gettempdir()))"`. Report failures that also reproduce on unmodified `main` on the same host.
-2. Run `pnpm quality:check`, `pnpm typecheck`, `pnpm architecture:check`, and `pnpm release:completion:check --base <task-base>`. Focused tests do not establish minimum-supported-Node typecheck success.
+1. Finish review fixes. On the host, run only the tests you touched and the pre-push check, `node scripts/quality/pre-push-check.mjs`, which scopes ESLint and Prettier to the change and includes typecheck, architecture, and release completion ([ADR-0718](../decisions/operations/services/continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md)).
+2. The pull request's Code quality run is the evidence for the full suite, `pnpm quality:check`, and minimum-supported-Node typecheck; do not run them whole on the host. Report failures there that also reproduce on unmodified `main`.
 3. Do not regenerate or commit the CLI release manifest or SBOM. CI generates them for an ordinary pull request, and release preparation commits them. A run checks the committed files exactly only for an unreleased CLI version or an edit to the files, and a new platform package family fails generation. On such a failure, commit the files from the run's `lervo-cli-release-metadata` artifact ([ADR-0572](../decisions/release/packaging/0572-commit-cli-release-metadata-only-when-a-release-is-prepared.md)).
 4. Run `pnpm release:metadata:check` and all five distribution smokes. The metadata check runs the manifest, SBOM, and release statement checks while the CLI version is unreleased and explains its skip otherwise. The smokes are `smoke:built-cli`, `smoke:built-node`, `smoke:node-distribution`, `smoke:packed-cli`, and `smoke:registry-publish`.
 5. Obtain an adversarial review and assess each finding before applying fixes.

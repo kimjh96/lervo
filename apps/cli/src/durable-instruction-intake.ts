@@ -5,13 +5,10 @@ import {
   durableInstructionCatalogDigest,
   catalogRuleTexts,
   generatedRuleReader,
-  replacedRuleTexts,
   sha256,
   storeDurableInstructionCandidate,
   wholeReplacedRuleTexts,
   type DurableInstructionCandidateInspection,
-  type GroundedDurableInstruction,
-  type ReplacedRuleText,
 } from "@lervo/repository-knowledge";
 import {
   clearHeldOwnerRule,
@@ -23,14 +20,19 @@ import {
   enqueueInstructionCapture,
   instructionCandidateApplyAuthority,
   readStoreInstructionPlanning,
-  LATER_WORDS_CONFLICT,
-  newestSaidAt,
   recordRuleSource,
-  rulePathsSaidAfter,
   rulesSaidLater,
 } from "@lervo/repository-knowledge-runtime";
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
+import {
+  checkFidelity,
+  laterRuleTexts,
+  ownerSaidAt,
+  restateAgain,
+  ruleText,
+  type RefusedRestatement,
+} from "./durable-instruction-fidelity.js";
 import type { OwnerRuleWords } from "./durable-instruction-owner-words.js";
 import { groundDurableInstructionRequest } from "./durable-instruction-grounding.js";
 import { inspectInstructionCatalog } from "./instruction-catalog.js";
@@ -104,20 +106,6 @@ async function holdUnconfirmed(input: {
     : { ...EMPTY, status: "not_stored", reasonIds: [...reasonIds, closed.reasonId], captureId };
 }
 
-/** When the owner said the newest of the words a rule rests on; null when it is not known. */
-function ownerSaidAt(owner: OwnerRuleWords): string | null {
-  return newestSaidAt(owner.turns);
-}
-
-/** The text of each rule the owner stated after these words, for the check to compare. */
-async function laterRuleTexts(
-  input: { repositoryRoot: string; owner: OwnerRuleWords },
-  catalog: ReadonlyArray<{ path: string; excerpt: string }>,
-): Promise<ReplacedRuleText[]> {
-  const paths = await rulePathsSaidAfter(input.repositoryRoot, ownerSaidAt(input.owner));
-  return replacedRuleTexts(paths, catalog).filter((rule) => rule.text !== null);
-}
-
 /**
  * Later words win by when the owner said them: a rule from older words never replaces a rule the
  * owner stated since, nor stays in force beside it. It is held instead.
@@ -188,44 +176,111 @@ async function queueForBackground(input: {
   };
 }
 
+/** What one grounding of the rule needs, the same for both attempts. */
+interface IntakeAttemptContext {
+  input: Parameters<typeof intakeDurableInstruction>[0];
+  catalog: Awaited<ReturnType<typeof inspectInstructionCatalog>>;
+  projectId: string;
+  store: Awaited<ReturnType<typeof readStoreInstructionPlanning>>;
+  currentWorkstream: { workstreamId: string; revision: number } | null;
+  quoted: boolean;
+}
+
 /**
- * Every rule needs an independent agreeing check, whatever its wording: a title or an exception can
- * say what the owner never did, and the owner's words can be a question. The check sees the quoted sentences and what can change their meaning. Only when
- * it says the rest could matter too does it see the whole turn.
+ * Grounds, plans, and checks the rule once: either a final result, what to store, or the check's
+ * reasons for one more grounding of the owner's words.
  */
-async function checkFidelity(input: {
-  provider: "codex" | "claude";
-  owner: OwnerRuleWords;
-  instruction: GroundedDurableInstruction;
-  replaces: readonly ReplacedRuleText[];
-  /** Rules the owner stated after these words; the rule must not contradict them. */
-  laterRules: readonly ReplacedRuleText[];
-  services: IntakeServices;
-}): Promise<{ fidelity: "cross_checked" } | { reasonId: string }> {
-  const { owner } = input;
-  const ask = (ownerText: string, ownerTextOmitted: boolean) =>
-    input.services.crossCheckDurableInstruction({
-      provider: input.provider,
-      ownerText,
-      ownerTextOmitted,
-      precedingAgentTurn: owner.precedingAgentTurn,
-      ...(owner.quotes.length === 0 ? {} : { ownerQuotes: owner.quotes }),
-      instruction: input.instruction,
-      replaces: input.replaces,
-      laterRules: input.laterRules,
-    });
+async function groundPlanAndCheck(ctx: IntakeAttemptContext, refused: RefusedRestatement | null) {
+  const { input, catalog, store, currentWorkstream, quoted } = ctx;
+  const refusedFor = refused?.refusedFor ?? null;
+  const grounding = await groundDurableInstructionRequest({
+    request: quoted ? input.owner.quotes.join("\n") : input.request,
+    ...(quoted ? { precedingAgentTurn: input.owner.precedingAgentTurn } : {}),
+    ...(refusedFor === null ? {} : { refusedFor }),
+    provider: input.provider,
+    currentWorkstream:
+      currentWorkstream === null
+        ? null
+        : {
+            workstreamId: currentWorkstream.workstreamId,
+            revision: currentWorkstream.revision,
+          },
+    semanticCatalog: catalog.semanticCatalog,
+    services: input.services,
+  });
+  const { title, statement } = grounding.durableInstruction;
+  const proposed: ProposedOwnerRule =
+    title === null || statement === null ? proposedOwnerRule(input.request) : { title, statement };
+  const background = async (reasonIds: string[]) => ({
+    result: await queueForBackground({
+      ...input,
+      proposed,
+      reasonIds: [...new Set(reasonIds)].sort(),
+    }),
+  });
+  // The same text again would get the same answer, and words the first grounding called a rule do
+  // not stop being one on the second: either way it is held as the check refused it, never dropped.
+  if (
+    refused !== null &&
+    (grounding.failed ||
+      grounding.durableInstruction.disposition !== "canonical" ||
+      ruleText(grounding.durableInstruction) === refused.text)
+  )
+    return {
+      result: await holdUnconfirmed({
+        ...input,
+        proposed: refused.proposed,
+        reasonIds: refused.reasonIds,
+      }),
+    };
+  if (grounding.failed) return await background(grounding.durableInstruction.reasonIds);
+  let plan: Awaited<ReturnType<typeof createDurableInstructionPlan>>;
   try {
-    let verdict = await ask(owner.excerpt ?? owner.text, owner.excerpt !== null);
-    if (verdict.verdict === "unclear" && owner.excerpt !== null)
-      verdict = await ask(owner.text, false);
-    if (verdict.verdict === "agree") return { fidelity: "cross_checked" };
-    // The owner's later words win, so the rule is held as such, not as a wrong restatement.
-    return verdict.reasonIds.includes(LATER_WORDS_CONFLICT)
-      ? { reasonId: "later_owner_words_kept" }
-      : { reasonId: "cross_check_disagreed" };
-  } catch {
-    return { reasonId: "cross_check_unavailable" };
+    plan = await createDurableInstructionPlan({
+      repositoryRoot: input.repositoryRoot,
+      projectId: ctx.projectId,
+      requestDigest: sha256(input.request),
+      resolverResultDigest: grounding.resolverResultDigest,
+      instruction: grounding.durableInstruction,
+      // A restated inactive rule plans as ready, so it is stored and reactivated, not current.
+      ...(store === null ? {} : { readRule: store.readRule, readTarget: store.readTarget }),
+    });
+  } catch (error) {
+    // Unusable rule text is retried in the background instead of dropping the owner's rule.
+    if (!(error instanceof TypeError)) throw error;
+    return await background([...grounding.durableInstruction.reasonIds, "rule_text_invalid"]);
   }
+  if (plan.status === "ignored" || plan.status === "workstream")
+    return {
+      result: { ...EMPTY, status: plan.status, planId: plan.planId, reasonIds: plan.reasonIds },
+    };
+  if (plan.status === "ungrounded") return await background(plan.reasonIds);
+  const later = await laterWordsKept({ ...input, proposed }, plan);
+  if (later !== null) return { result: later };
+  const fidelity = await checkFidelity({
+    provider: input.provider,
+    owner: input.owner,
+    instruction: grounding.durableInstruction,
+    replaces: await wholeReplacedRuleTexts(
+      plan.replacedPaths,
+      store?.readRule ?? generatedRuleReader(input.repositoryRoot),
+      catalogRuleTexts(catalog),
+    ),
+    laterRules: await laterRuleTexts(input, catalogRuleTexts(catalog)),
+    services: input.services,
+  });
+  if (!("reasonId" in fidelity)) return { grounding, plan, proposed, fidelity };
+  const reasonIds = [...plan.reasonIds, fidelity.reasonId, ...(fidelity.checkReasonIds ?? [])];
+  const again = restateAgain(quoted && refused === null, fidelity, {
+    text: ruleText(grounding.durableInstruction),
+    proposed,
+    reasonIds,
+  });
+  if (again !== null) return { refused: again };
+  return fidelity.reasonId === "cross_check_disagreed" ||
+    fidelity.reasonId === "later_owner_words_kept"
+    ? { result: await holdUnconfirmed({ ...input, proposed, reasonIds }) }
+    : await background(reasonIds);
 }
 
 /**
@@ -253,69 +308,29 @@ export async function intakeDurableInstruction(input: {
   let stored: DurableInstructionIntakeResult;
   try {
     const currentWorkstream = await verifiedCurrentWorkstream(storage);
-    const grounding = await groundDurableInstructionRequest({
-      request: input.request,
-      provider: input.provider,
+    // An agent's request is never the owner's words, so the rule is classified and written from
+    // the sentences it quotes, with the reply they answered (pli_63203b82). An agent's report of
+    // them ("the owner wants …") was refused as a description, and its rewording carried into the
+    // rule. A person at a terminal states the rule as the request itself.
+    const quoted = input.owner.quotes.length > 0;
+    // ADR-0687: once the store holds the owner rules, the statement is planned against them.
+    const store = await readStoreInstructionPlanning(input.repositoryRoot);
+    const context: IntakeAttemptContext = {
+      input,
+      catalog,
+      projectId: storage.manifest.projectId,
+      store,
       currentWorkstream:
         currentWorkstream === null
           ? null
-          : {
-              workstreamId: currentWorkstream.workstreamId,
-              revision: currentWorkstream.revision,
-            },
-      semanticCatalog: catalog.semanticCatalog,
-      services: input.services,
-    });
-    const { title, statement } = grounding.durableInstruction;
-    const proposed: ProposedOwnerRule =
-      title === null || statement === null
-        ? proposedOwnerRule(input.request)
-        : { title, statement };
-    const background = (reasonIds: string[]) =>
-      queueForBackground({ ...input, proposed, reasonIds: [...new Set(reasonIds)].sort() });
-    if (grounding.failed) return await background(grounding.durableInstruction.reasonIds);
-    let plan: Awaited<ReturnType<typeof createDurableInstructionPlan>>;
-    // ADR-0687: once the store holds the owner rules, the statement is planned against them.
-    const store = await readStoreInstructionPlanning(input.repositoryRoot);
-    try {
-      plan = await createDurableInstructionPlan({
-        repositoryRoot: input.repositoryRoot,
-        projectId: storage.manifest.projectId,
-        requestDigest: sha256(input.request),
-        resolverResultDigest: grounding.resolverResultDigest,
-        instruction: grounding.durableInstruction,
-        // A restated inactive rule plans as ready, so it is stored and reactivated, not current.
-        ...(store === null ? {} : { readRule: store.readRule, readTarget: store.readTarget }),
-      });
-    } catch (error) {
-      // Unusable rule text is retried in the background instead of dropping the owner's rule.
-      if (!(error instanceof TypeError)) throw error;
-      return await background([...grounding.durableInstruction.reasonIds, "rule_text_invalid"]);
-    }
-    if (plan.status === "ignored" || plan.status === "workstream")
-      return { ...EMPTY, status: plan.status, planId: plan.planId, reasonIds: plan.reasonIds };
-    if (plan.status === "ungrounded") return await background(plan.reasonIds);
-    const later = await laterWordsKept({ ...input, proposed }, plan);
-    if (later !== null) return later;
-    const fidelity = await checkFidelity({
-      provider: input.provider,
-      owner: input.owner,
-      instruction: grounding.durableInstruction,
-      replaces: await wholeReplacedRuleTexts(
-        plan.replacedPaths,
-        store?.readRule ?? generatedRuleReader(input.repositoryRoot),
-        catalogRuleTexts(catalog),
-      ),
-      laterRules: await laterRuleTexts(input, catalogRuleTexts(catalog)),
-      services: input.services,
-    });
-    if ("reasonId" in fidelity) {
-      const reasonIds = [...plan.reasonIds, fidelity.reasonId];
-      return fidelity.reasonId === "cross_check_disagreed" ||
-        fidelity.reasonId === "later_owner_words_kept"
-        ? await holdUnconfirmed({ ...input, proposed, reasonIds })
-        : await background(reasonIds);
-    }
+          : { workstreamId: currentWorkstream.workstreamId, revision: currentWorkstream.revision },
+      quoted,
+    };
+    let step = await groundPlanAndCheck(context, null);
+    if ("refused" in step) step = await groundPlanAndCheck(context, step.refused);
+    if ("result" in step) return step.result;
+    if ("refused" in step) throw new Error("A restated owner rule is checked at most twice.");
+    const { grounding, plan, proposed, fidelity } = step;
     stored = {
       ...EMPTY,
       status: "stored",

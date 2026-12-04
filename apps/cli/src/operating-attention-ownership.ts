@@ -3,8 +3,11 @@ import type {
   RepositoryHealthAttentionV1,
 } from "@lervo/application-contract";
 
+import { checkSlotStep } from "./check-slot-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
+import { hookStep } from "./hook-attention-step.js";
+import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { workStep } from "./work-attention-items.js";
 
@@ -70,14 +73,11 @@ export function attributeOperatingAttention(
       inspectCommand = "lervo knowledge instruction capture";
       break;
     case "terminal_texts_unread":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "None: rules come from what the owner writes in the app";
-      break;
     case "owner_words_dropped":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "None: the owner writes a rule again in the app if it still holds";
+      ({ actor, waitingSince, recommendation } = instructionNoticeStep(item));
+      break;
+    case "heavy_check_queue":
+      ({ actor, waitingSince, recommendation, inspectCommand } = checkSlotStep(item));
       break;
     case "instruction_capture_blocked":
       actor = "knowledge resident";
@@ -95,7 +95,9 @@ export function attributeOperatingAttention(
       break;
     case "git_hook_skipped_user_owned":
     case "git_push_verify_skipped":
-      ({ actor, waitingSince, recommendation } = gitHookStep(item));
+    case "gh_pr_merge_release_held":
+    case "repository_rule_set_missed":
+      ({ actor, waitingSince, recommendation } = hookStep(item));
       break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
@@ -268,28 +270,6 @@ function structuralConceptStep(
     actor: "knowledge compiler",
     waitingSince: null,
     recommendation: `Before the concept reaches ${item.boundBytes} bytes, rework ${item.documentPath ?? "its document"} or what its concept lists; at the bound the compile refuses it, naming it`,
-  };
-}
-
-/** Where a Git hook did not run: nothing waits on the owner, and the provider hook holds agents. */
-function gitHookStep(
-  item: Extract<
-    OperatingAttentionItemV1,
-    { kind: "git_hook_skipped_user_owned" | "git_push_verify_skipped" }
-  >,
-) {
-  // ADR-0704: the provider hook refused each push before it ran; only who tried is shown.
-  if (item.kind === "git_push_verify_skipped")
-    return {
-      actor: "provider hook",
-      waitingSince: item.since,
-      recommendation: "None: push again without skipping Git's hooks",
-    };
-  // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
-  return {
-    actor: "repository upgrade",
-    waitingSince: null,
-    recommendation: `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`,
   };
 }
 

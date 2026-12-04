@@ -12,6 +12,7 @@ import {
 } from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
+import { claudeShellRewrite } from "./shell-rewrite.js";
 
 /**
  * Claude Code takes up to 10,000 characters of hook `additionalContext` into the model's context;
@@ -150,4 +151,5 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
         permissionDecisionReason: reason.slice(0, MAXIMUM_REASON_CHARACTERS),
       },
     })}\n`,
+  shellRewrite: claudeShellRewrite,
 };

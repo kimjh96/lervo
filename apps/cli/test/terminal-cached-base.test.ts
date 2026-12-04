@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { DEGRADED_OWNER_RULES_LINE } from "../src/terminal-degraded-context.js";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
@@ -302,6 +303,16 @@ it("tells a Stop when the session's latest prompt was answered from the cached b
   const earlier = new Date(since - 60_000);
   await utimes(marker, earlier, earlier);
   expect(await answeredFromCachedBaseSince("session-1", since, directory)).toBe(false);
+});
+
+it("says a prompt the context server could not take carries no owner rule, never part (ADR-0719)", () => {
+  const answer = JSON.parse(
+    formatTerminalCachedBase(["Read AGENTS.md.", "Lervo workstream: W (revision 1)."], new Date(0)),
+  );
+  const context = answer.hookSpecificOutput.additionalContext as string;
+  expect(context).toContain("the context server could not take this prompt");
+  expect(context).toContain(DEGRADED_OWNER_RULES_LINE);
+  expect(context).not.toContain("complete clauses prepared");
 });
 
 it("caps the cached context like any compact context", () => {

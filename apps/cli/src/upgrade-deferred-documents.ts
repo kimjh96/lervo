@@ -19,6 +19,7 @@ const DEFERRAL_REASONS: readonly DocumentRouteDeferralReason[] = [
   "semantic_classification_uncertain",
   "destination_conflict",
   "destination_capacity",
+  "registry_unreadable",
 ];
 const DEFERRAL_RESOLUTIONS: readonly DocumentRouteDeferralResolution[] = [
   "background_classification",
@@ -27,6 +28,7 @@ const DEFERRAL_RESOLUTIONS: readonly DocumentRouteDeferralResolution[] = [
   "provider_unavailable",
   "destination_conflict",
   "destination_capacity",
+  "registry_unreadable",
 ];
 
 function deferredDocuments(value: unknown): NonNullable<KnowledgeStage["deferredDocuments"]> {

@@ -1,7 +1,7 @@
 # Applied instruction preparation
 
 Status: `active`
-As of: 2026-12-01
+As of: 2026-12-04
 
 This implementation of [ADR-0501](../../../decisions/execution/grounding/0501-share-context-quality-contracts-across-product-surfaces.md) connects exact applied owner-rule preparation to managed context discovery, both terminal providers, and the knowledge-query command. It extends the existing canonical instruction authority; retrieved prose and pending instruction candidates do not become rules.
 
@@ -23,7 +23,7 @@ The shared repository-context operation enumerates, reads, packs, and revalidate
 
 Since [ADR-0687 delivery](../../knowledge/knowledge-store/delivery.md), compact terminal prompts no longer pack owner rules: the session start, the pre-tool hook, and the prompts of a session without one deliver each rule once per session, and the compact prompt's preparation report says the prompt itself prepared none. Retrieval hooks place complete owner-rule bodies ahead of optional workstream or retrieved-document context. Compact output retains its 4,096-byte envelope and retrieval output its 28 KiB envelope. The existing preamble and bookkeeping contract retain priority; a rule that cannot fit is explicitly omitted. Hooks reserve room for one line, at most 600 bytes, that names every omitted rule by its reviewed title and states that it still applies. A crowded prompt, such as one carrying the synchronous turn-declaration contract, therefore never drops a rule silently. Compact hooks still perform no retrieval or provider query projection. Both providers run the same operation and preserve unmanaged preparation evidence.
 
-`lervo knowledge query <query>` also returns applied owner clauses separately from ranked recommendations. Repeat `--path <repository-relative-target>` to supply up to 64 known targets. The command reserves a 12 KiB owner-rule context budget. JSON includes `instructions.context` and `instructions.report`; text output labels prepared clauses, unresolved scope, omissions, and unobserved delivery. Existing hit ordering, scores, corpus processing, and retrieval limits are unchanged. An empty recommendation list does not suppress global rules.
+`lervo knowledge query <query>` also returns applied owner clauses separately from ranked recommendations. Repeat `--path <repository-relative-target>` to supply up to 64 known targets. The command prepares every applicable owner rule in full, within 512 KiB, which the packer's bound of 64 rules keeps well below, so no rule is left out by a byte budget or in path order ([ADR-0719](../../../decisions/knowledge/store/0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md)). Managed-run context prepares rules with the same room. JSON includes `instructions.context` and `instructions.report`; text output labels prepared clauses, unresolved scope, omissions, and unobserved delivery. Existing hit ordering, scores, corpus processing, and retrieval limits are unchanged. An empty recommendation list does not suppress global rules.
 
 Example:
 

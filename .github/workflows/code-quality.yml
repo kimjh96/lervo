@@ -52,6 +52,7 @@ jobs:
       reuseBuild: ${{ steps.reuse.outputs.reuseBuild }}
       reuseTests: ${{ steps.reuse.outputs.reuseTests }}
       reuseDistribution: ${{ steps.reuse.outputs.reuseDistribution }}
+      reuseLookup: ${{ steps.reuse.outputs.reuseLookup }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -63,6 +64,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Verify the pull request against its base as it is now
@@ -120,6 +123,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Set up pnpm
@@ -202,6 +207,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Find a verified build of identical native inputs
@@ -274,6 +281,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Check the pinned darwin toolchain
@@ -387,6 +396,8 @@ jobs:
         if: env.REUSED_RUN == ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Set up pnpm
@@ -502,6 +513,8 @@ jobs:
         if: env.REUSED_RUN == ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Set up pnpm
@@ -576,6 +589,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Set up pnpm
@@ -647,6 +662,8 @@ jobs:
         if: env.REUSED_RUN == ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Set up pnpm
@@ -696,6 +713,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Unauthenticated manifest read, not the Actions token (ADR-0718).
+          token: ""
           node-version: 22.13.0
           package-manager-cache: false
       - name: Record complete verification disposition

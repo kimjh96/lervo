@@ -13,6 +13,7 @@ import {
 import { knowledgeOutputCommitGrant } from "./convergence-owner-fence.js";
 import { commitKnowledgeEffect, type KnowledgeEffectNotice } from "./knowledge-effect-commit.js";
 import { knowledgeOutputCommitSafe } from "./knowledge-output-commit.js";
+import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { convergenceManagedKnowledgePath } from "./managed-knowledge-scope.js";
 import { staleGitIndexLock, type StaleGitIndexLock } from "./git-index-lock.js";
 
@@ -79,6 +80,7 @@ export async function knowledgeEffectPreflight(
   } = {},
 ): Promise<KnowledgeEffectHold | null> {
   if ((await readRepositoryHold(repositoryRoot)) !== null) return { reason: "owner_hold" };
+  if (await inKnowledgeStoreView(repositoryRoot)) return null;
   if (options.generated === true && !(await repositoryCommittable(repositoryRoot))) return null;
   // ADR-0610: Lervo's effect never lands in the owner's feature-branch or detached work, and
   // ADR-0704: never on top of the owner's own commits on the base branch.
@@ -176,10 +178,42 @@ export class KnowledgeEffectUncommittedError extends Error {
   }
 }
 
-/** The commit an applied effect landed as, or `nothing_to_commit` when it left Git unchanged. */
+/**
+ * The commit an applied effect landed as, `nothing_to_commit` when it left Git unchanged, or
+ * `store_view` when it applied in a knowledge store view, where harvest carries it instead.
+ */
 export type CommittedKnowledgeEffect =
   | { status: "committed"; before: string; after: string }
-  | { status: "not_committed"; reason: "nothing_to_commit" };
+  | { status: "not_committed"; reason: "nothing_to_commit" | "store_view" };
+
+const STORE_VIEW_EFFECT = { status: "not_committed", reason: "store_view" } as const;
+
+/**
+ * ADR-0687: a checkout's knowledge store view is Lervo's own detached worktree, rebuilt from the
+ * checkout's committed HEAD on each move. It holds no owner work and no branch, and its undo point
+ * is its base: harvest compares the working tree with that base and stores the result as store
+ * items and document proposals. So an effect there applies without the base-branch rule of
+ * ADR-0610 and without a commit; held to them, every lifecycle effect under store authority would
+ * wait as `not_on_base` forever.
+ */
+async function inKnowledgeStoreView(repositoryRoot: string): Promise<boolean> {
+  return (await knowledgeStoreViewOf(repositoryRoot)) !== null;
+}
+
+/** Applies an effect in a store view, restoring its paths when the apply throws part-way. */
+async function applyRestoringOnError<T>(input: {
+  repositoryRoot: string;
+  paths: readonly string[];
+  apply: () => Promise<T>;
+}): Promise<T> {
+  const snapshot = await snapshotPaths(input.repositoryRoot, input.paths);
+  try {
+    return await input.apply();
+  } catch (error) {
+    await restorePaths(input.repositoryRoot, snapshot);
+    throw error;
+  }
+}
 
 /**
  * ADR-0561: applies an effect and commits it as the undo point. When the commit does not land,
@@ -200,6 +234,8 @@ export async function applyCommittedKnowledgeEffect<T>(input: {
 }): Promise<{ receipt: T; commit: CommittedKnowledgeEffect }> {
   if ((await readRepositoryHold(input.repositoryRoot)) !== null)
     throw new KnowledgeEffectOwnerHoldError();
+  if (await inKnowledgeStoreView(input.repositoryRoot))
+    return { receipt: await applyRestoringOnError(input), commit: STORE_VIEW_EFFECT };
   if (input.generated === true && !(await repositoryCommittable(input.repositoryRoot)))
     return {
       receipt: await input.apply(),

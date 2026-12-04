@@ -175,6 +175,38 @@ it("finishes retention after interruption following pointer publication", async 
   expect((await readdir(root)).filter((name) => /^[a-f0-9]{16}$/u.test(name))).toHaveLength(2);
   expect(await hostTerminalRuntimeNeedsMaterialization(root, sha256(runtime(2)))).toBe(false);
 });
+it("keeps every runtime directory when the pointer read back names one that is gone", async () => {
+  const root = await store();
+  for (const n of [0, 1])
+    await materializeHostTerminalRuntime({ store: root, runtimeContent: runtime(n), assets: [] });
+  const before = (await readdir(root)).filter((name) => /^[a-f0-9]{16}$/u.test(name));
+  const gone = sha256(runtime(9));
+  const written = sha256(runtime(2)).slice(7, 23);
+  await materializeHostTerminalRuntime({
+    store: root,
+    runtimeContent: runtime(2),
+    assets: [],
+    // Another writer replaces the pointer with a well-formed one naming a missing directory.
+    failureInjector: async (at) => {
+      if (at !== "pointed") return;
+      await writeFile(
+        resolve(root, "current.json"),
+        `${JSON.stringify({
+          schemaVersion: 1,
+          directory: gone.slice(7, 23),
+          contentHash: gone,
+          publisher: process.execPath,
+          predecessor: null,
+        })}\n`,
+        { mode: 0o600 },
+      );
+    },
+  });
+  expect((await readTerminalRuntimePointer(root))!.directory).toBe(gone.slice(7, 23));
+  expect((await readdir(root)).filter((name) => /^[a-f0-9]{16}$/u.test(name)).sort()).toEqual(
+    [...before, written].sort(),
+  );
+});
 it("restores tampered bytes through a fresh directory and preserves the old directory until switching", async () => {
   const root = await store();
   await materializeHostTerminalRuntime({ store: root, runtimeContent: runtime(0), assets: [] });

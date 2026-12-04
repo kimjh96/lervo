@@ -31,7 +31,7 @@ The checklist must establish that:
 - Repository-authored state remains bounded, without an append-only file or a one-file-per-operation archive.
 - Lervo-managed, generated, and user-owned bytes retain distinct owners.
 - Affected documentation and roadmap completion criteria are current.
-- Relevant tests, `pnpm quality:check`, and required Lervo migration and lint checks pass.
+- Relevant tests and required Lervo migration and lint checks pass, and the pull request's Code quality run passed `pnpm quality:check`.
 - The change includes no secret, mutable credential, or unsupported authority.
 
 Follow [repository agent instructions](../../AGENTS.md) for applicable checks and [reviewed CLI release preparation](../decisions/release/packaging/0221-reviewed-cli-release-preparation.md) for release intent and authority boundaries. Recording this contract does not establish that a particular pull request satisfies it.

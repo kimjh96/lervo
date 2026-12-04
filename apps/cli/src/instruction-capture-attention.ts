@@ -217,6 +217,20 @@ function terminalTextsItem(texts: UnreadTerminalTexts): TerminalTextsUnreadAtten
   };
 }
 
+/** Who stands behind a notice of owner words read for no rule: no one waits on it. */
+export function instructionNoticeStep(
+  item: TerminalTextsUnreadAttentionItemV1 | OwnerWordsDroppedAttentionItemV1,
+) {
+  return {
+    actor: "knowledge resident",
+    waitingSince: item.since,
+    recommendation:
+      item.kind === "terminal_texts_unread"
+        ? "None: rules come from what the owner writes in the app"
+        : "None: the owner writes a rule again in the app if it still holds",
+  };
+}
+
 /** Maps candidates, held items, and a missing delegation to the ADR-0467 attention kinds. */
 export function instructionCaptureAttentionItems(
   input: InstructionCaptureAttentionInput,

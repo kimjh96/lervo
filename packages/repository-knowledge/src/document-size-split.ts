@@ -27,7 +27,9 @@ import {
   registryChange,
   requestedDocuments,
   unreadDocuments,
+  withoutHeldConceptSources,
 } from "./document-size-split-sources.js";
+import { heldConceptRegistryItems, heldConceptFiles } from "./concept-registry-holds.js";
 import { RepositoryKnowledgeError, type RepositoryKnowledgeScanOptions } from "./types.js";
 
 /**
@@ -87,16 +89,14 @@ export async function createDocumentSizeSplitPlan(input: {
     loadStoredConcepts(root),
     recordedGeneratedKnowledgePaths(root),
   ]);
-  if (storedConcepts.some((item) => item.value === null))
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "Documents cannot be split because the knowledge concept registry is incomplete.",
-    );
   const requested = requestedDocuments(scan, input.sourcePaths, boundBytes);
-  const sources = [
-    ...requested,
-    ...(await unreadDocuments(root, scan, policy, generatedPaths, requested)),
-  ].sort((left, right) => left.path.localeCompare(right.path));
+  // A document whose own concept file is held stays whole, named; the others still split.
+  const held = await heldConceptRegistryItems(root, storedConcepts);
+  const unheld = withoutHeldConceptSources(
+    [...requested, ...(await unreadDocuments(root, scan, policy, generatedPaths, requested))],
+    held,
+    scan.projectId,
+  );
   const userConcept = (path: string) =>
     storedConcepts.filter(
       (item) =>
@@ -109,12 +109,13 @@ export async function createDocumentSizeSplitPlan(input: {
     scan,
     policy,
     generatedPaths,
-    sources,
+    sources: unheld.sources,
     boundBytes,
     registered: userConcept,
   });
   let virtualScan = splitting.virtualScan;
-  const { planned, deferred, unsplittable, failed } = splitting;
+  const { planned, deferred, unsplittable } = splitting;
+  const failed = [...unheld.failed, ...splitting.failed];
   const linked = await checkedReferences(
     root,
     splitReferenceUpdates(scan, splitting.anchors, splitting.writes),
@@ -132,6 +133,7 @@ export async function createDocumentSizeSplitPlan(input: {
           repositoryRoot: root,
           scan: virtualScan,
           mode: "refresh",
+          heldOutputPaths: heldConceptFiles(held),
         });
   if (
     structural.status !== "ready" ||
@@ -204,7 +206,7 @@ export async function createDocumentSizeSplitPlan(input: {
       reference.unkeptLinks.map((url) => ({ path: reference.path, url })),
     ),
     unsplittable: [...unsplittable, ...planned.flatMap((item) => item.unsplittable)],
-    data: sources
+    data: unheld.sources
       .filter((source) => source.data)
       .map((source) => ({ path: source.path, byteCount: source.byteCount })),
     deferred,
