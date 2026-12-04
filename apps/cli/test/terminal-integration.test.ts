@@ -621,7 +621,8 @@ describe("terminal integration CLI", () => {
     );
   });
 
-  it("keeps lifecycle planning failures observable without blocking unmanaged completion", async () => {
+  // ADR-0713: an invalid concept is held by name; it neither fails the layout inspection nor blocks.
+  it("keeps an unreadable concept observable without failing planning or blocking completion", async () => {
     const root = await initializedRepository();
     await runCli(["terminal", "hook", "--provider", "claude", "--contract", "2"], {
       cwd: root,
@@ -664,14 +665,25 @@ describe("terminal integration CLI", () => {
 
     messages.length = 0;
     expect(
-      await runCli(["terminal", "status"], {
+      await runCli(["terminal", "status", "--json"], {
         cwd: root,
         stdout: (message) => messages.push(message),
         stderr: (message) => errors.push(message),
       }),
     ).toBe(1);
-    expect(messages.join("")).toContain("repository_layout_inspection_failed");
-    expect(messages.join("")).toContain("The knowledge concept registry is incomplete");
+    const status = JSON.parse(messages.join("")) as {
+      issues: Array<{ code: string }>;
+      knowledgeAdvisories: Array<{ code: string; detail?: string }>;
+    };
+    expect(status.issues.map((issue) => issue.code)).not.toContain(
+      "repository_layout_inspection_failed",
+    );
+    expect(status.knowledgeAdvisories).toContainEqual(
+      expect.objectContaining({
+        code: "knowledge_registry_item_held",
+        detail: `${conceptPath}: not a valid concept`,
+      }),
+    );
     expect(errors).toEqual([]);
   });
 
