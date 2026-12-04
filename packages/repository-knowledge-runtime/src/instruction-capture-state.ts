@@ -65,7 +65,8 @@ export interface HeldCapture {
   closed?: { at: string; reasonId: string };
   /**
    * ADR-0710: when someone brought a closed item back with `--reopen`. It is held again as it was,
-   * for another 30 days, and no review closes it again: the one who reopened it decided.
+   * for another 30 days counted from here (`capturedAt` is kept), and no review closes it again:
+   * the one who reopened it decided.
    */
   reopenedAt?: string;
 }
@@ -122,6 +123,14 @@ export async function readInstructionCaptureState(root: string): Promise<Instruc
   }
 }
 
+/**
+ * When an item's 30 days as held began: when it was reopened, or else when it was captured. Its
+ * `capturedAt` always stays when the owner's words were first captured.
+ */
+export function heldSince(entry: HeldCapture): string {
+  return entry.reopenedAt ?? entry.capturedAt;
+}
+
 /** Applies retention bounds before every write so the file cannot grow with operation count. */
 export function compactInstructionCaptureState(
   state: InstructionCaptureState,
@@ -134,7 +143,7 @@ export function compactInstructionCaptureState(
       .filter((entry) => at - Date.parse(entry.at) < TOMBSTONE_RETENTION_MILLISECONDS)
       .slice(-MAXIMUM_TOMBSTONES),
     held: state.held
-      .filter((entry) => at - Date.parse(entry.capturedAt) < HELD_RETENTION_MILLISECONDS)
+      .filter((entry) => at - Date.parse(heldSince(entry)) < HELD_RETENTION_MILLISECONDS)
       .slice(-MAXIMUM_HELD_ITEMS),
     ...(state.closed === undefined
       ? {}
@@ -200,31 +209,6 @@ export function captureBudgetAvailable(budget: InstructionCaptureState["budget"]
   );
 }
 
-/** Brings back one item a review closed, held again from `now`; false when none was closed. */
-export async function reopenClosedStateCapture(
-  root: string,
-  captureId: string,
-  now: Date,
-): Promise<boolean> {
-  const state = await readInstructionCaptureState(root);
-  const entry = (state.closed ?? []).find((item) => item.captureId === captureId);
-  if (entry === undefined) return false;
-  const { closed: _closed, reviewed: _reviewed, ...rest } = entry;
-  await writeInstructionCaptureState(
-    root,
-    {
-      ...state,
-      closed: (state.closed ?? []).filter((item) => item.captureId !== captureId),
-      held: [
-        ...state.held,
-        { ...rest, capturedAt: now.toISOString(), reopenedAt: now.toISOString() },
-      ],
-    },
-    now,
-  );
-  return true;
-}
-
 /** One attention record, not silent holding, when this host may not spend on assessment. */
 export function authorityBlocked(
   state: InstructionCaptureState,
@@ -235,17 +219,4 @@ export function authorityBlocked(
   return deferred === "knowledge_authority_unavailable" && remaining > 0
     ? { since: state.authorityBlocked?.since ?? now.toISOString(), queuedCount: remaining }
     : null;
-}
-
-/** Removes one held item; returns false when it was not held. */
-export async function dismissHeldCapture(
-  root: string,
-  captureId: string,
-  now: Date,
-): Promise<boolean> {
-  const state = await readInstructionCaptureState(root);
-  const held = state.held.filter((entry) => entry.captureId !== captureId);
-  if (held.length === state.held.length) return false;
-  await writeInstructionCaptureState(root, { ...state, held }, now);
-  return true;
 }

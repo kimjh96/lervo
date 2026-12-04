@@ -3,6 +3,7 @@
    before any script runs. */
 .launch {
   position: fixed;
+  z-index: var(--stack-launch);
   inset: 0;
   display: grid;
   place-items: center;

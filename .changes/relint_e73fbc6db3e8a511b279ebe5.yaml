@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e73fbc6db3e8a511b279ebe5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Dismissing or reopening a held capture while a capture cycle runs is no longer undone by the cycle, and a reopened item keeps when it was first captured."

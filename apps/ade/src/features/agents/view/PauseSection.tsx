@@ -15,7 +15,7 @@ export function PauseSection(props: { agent: AgentSummary; onChange: (paused: bo
   return (
     <section className={styles.section}>
       <div className={styles.actions}>
-        <Button variant="outlined" onClick={() => props.onChange(!paused)}>
+        <Button variant="secondary" onClick={() => props.onChange(!paused)}>
           <Presence as="span" className={styles.label} contentKey={paused ? "resume" : "pause"}>
             {paused ? (
               <FormattedMessage id="agents.profile.resume" />

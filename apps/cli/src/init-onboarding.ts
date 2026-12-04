@@ -1,11 +1,8 @@
-import { listAgents, registerAgent, type WorkforceEvent } from "@lervo/agent-workforce";
 import { applyCapabilityMigration, createCapabilityMigrationPlan } from "@lervo/capabilities";
-import { openProjectStorage } from "@lervo/project-storage";
 
 import { heldKnowledgeEffectReason, holdEffect } from "./held-effect-debt.js";
 import { knowledgeBackgroundOwner } from "./knowledge-background-owner.js";
 import { runKnowledgeMigration } from "./knowledge-command.js";
-import { recordWorkforceEvent } from "./workforce-events.js";
 
 export interface OnboardingResult {
   /**
@@ -14,7 +11,6 @@ export interface OnboardingResult {
    * retried by `lervo upgrade --apply`; nothing waits for the owner.
    */
   status: "lervo_debt" | "provider_ready" | "background_owned" | "blocked";
-  initialAgentId: string;
   completedStages: string[];
   pendingStage: string | null;
   pendingPlan: Record<string, unknown> | null;
@@ -32,35 +28,13 @@ function commandErrorCode(output: string[]): string | null {
 }
 
 /**
- * `lervo init --onboard`: registers the initial agent, packages repository skills, and applies the
- * knowledge stages in order. A reviewed plan is cross-checked by `--apply`; a stage Lervo cannot
+ * `lervo init --onboard`: packages repository skills and applies the knowledge stages in order. It
+ * hires no agent (ADR-0709): no stage needs one, and the project's first conversation proposes a
+ * Product Owner (ADR-0646). A reviewed plan is cross-checked by `--apply`; a stage Lervo cannot
  * apply yet is Lervo debt (ADR-0561), never an owner decision.
  */
 export async function bootstrapOnboarding(root: string): Promise<OnboardingResult> {
-  let agents = await listAgents(root);
-  if (agents.length === 0) {
-    const storage = await openProjectStorage(root);
-    try {
-      const agent = await registerAgent({
-        repositoryRoot: root,
-        roleId: "developer",
-        provider: "any",
-        responsibilityPaths: ["*"],
-        // The project's first developer is the team's (ADR-0643).
-        origin: "team",
-        recordEvent: (event: WorkforceEvent) => recordWorkforceEvent(storage, event),
-      });
-      agents = [agent];
-    } finally {
-      await storage.close();
-    }
-  }
-  const initialAgent =
-    agents.find((agent) => agent.status === "active" && agent.roleId === "developer") ??
-    agents.find((agent) => agent.status === "active");
-  if (initialAgent === undefined)
-    throw new Error("Onboarding requires one active repository agent.");
-  const completedStages = ["project_identity", "initial_agent"];
+  const completedStages = ["project_identity"];
   const capabilityPlan = await createCapabilityMigrationPlan(root);
   if (capabilityPlan.status === "ready") await applyCapabilityMigration(capabilityPlan);
   completedStages.push("capability_repository_migration");
@@ -82,7 +56,6 @@ export async function bootstrapOnboarding(root: string): Promise<OnboardingResul
     } catch {
       return {
         status: "blocked",
-        initialAgentId: initialAgent.agentId,
         completedStages,
         pendingStage: "knowledge",
         pendingPlan: {
@@ -121,7 +94,6 @@ export async function bootstrapOnboarding(root: string): Promise<OnboardingResul
         });
         return {
           status: "lervo_debt",
-          initialAgentId: initialAgent.agentId,
           completedStages,
           pendingStage: String(plan.planKind ?? "knowledge"),
           pendingPlan: { planId: plan.planId },
@@ -131,7 +103,6 @@ export async function bootstrapOnboarding(root: string): Promise<OnboardingResul
       if (applied !== 0)
         return {
           status: "blocked",
-          initialAgentId: initialAgent.agentId,
           completedStages,
           pendingStage: "knowledge",
           pendingPlan: { failure: applyError.join("").trim() || "safe_stage_apply_failed" },
@@ -143,7 +114,6 @@ export async function bootstrapOnboarding(root: string): Promise<OnboardingResul
       completedStages.push(String(plan.planKind ?? "knowledge"));
       return {
         status: "provider_ready",
-        initialAgentId: initialAgent.agentId,
         completedStages,
         pendingStage: null,
         pendingPlan: null,
@@ -153,7 +123,6 @@ export async function bootstrapOnboarding(root: string): Promise<OnboardingResul
     if (plan.status === "provider_required" && (await knowledgeBackgroundOwner(root)) !== null)
       return {
         status: "background_owned",
-        initialAgentId: initialAgent.agentId,
         completedStages: [...completedStages, "knowledge_continuity"],
         pendingStage: null,
         pendingPlan: null,
@@ -165,7 +134,6 @@ export async function bootstrapOnboarding(root: string): Promise<OnboardingResul
     // A provider-required stage waits for a provider or delegation Lervo admits itself.
     return {
       status: plan.status === "blocked" ? "blocked" : "lervo_debt",
-      initialAgentId: initialAgent.agentId,
       completedStages,
       pendingStage,
       pendingPlan: plan,
@@ -181,7 +149,6 @@ export async function bootstrapOnboarding(root: string): Promise<OnboardingResul
   }
   return {
     status: "blocked",
-    initialAgentId: initialAgent.agentId,
     completedStages,
     pendingStage: "onboarding_iteration_limit",
     pendingPlan: null,

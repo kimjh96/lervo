@@ -3,11 +3,11 @@
 import { dirname, resolve } from "node:path";
 
 /**
- * The opening tags of the controls in a component, as `[tag, attributes]`, with braces and quotes
+ * The opening tags of the elements a pattern names, as `[tag, attributes]`, with braces and quotes
  * balanced, so a prop's arrow body never ends a tag early.
  */
-export function* controls(source) {
-  for (const start of source.matchAll(/<(button|select|input|textarea)\b/gu)) {
+export function* openingTags(source, names) {
+  for (const start of source.matchAll(new RegExp(`<(${names})\\b`, "gu"))) {
     let depth = 0;
     let quote = null;
     for (let index = start.index + start[0].length; index < source.length; index += 1) {
@@ -24,6 +24,9 @@ export function* controls(source) {
     }
   }
 }
+
+/** The opening tags of the controls in a component, as `[tag, attributes]`. */
+export const controls = (source) => openingTags(source, "button|select|input|textarea");
 
 /**
  * The stylesheet modules a component imports, by the name it reads them with, including one

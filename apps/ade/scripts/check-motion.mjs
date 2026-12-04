@@ -1,9 +1,13 @@
 // The stylesheet check for the ADE motion principles: durations and easings come from the motion
 // tokens, only opacity, transform, and control colors move, keyframes animate only opacity,
 // transform, the working line's background position, and backdrop blurs, and no element with a
-// backdrop blur fades in (ADE motion, "Verification"; ADE craft rules, 19).
+// backdrop blur fades in (ADE motion, "Verification"; ADE craft rules, 19). It also reads the
+// components, so glass drawn inside a view carries the mark the view's crossing keeps whole.
+import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
+
+import { openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 
 const MOVING = new Set([
   "opacity",
@@ -156,18 +160,74 @@ export function motionViolations(css, file) {
   return violations;
 }
 
-async function* stylesheets(directory) {
+/** The classes a stylesheet draws glass on: a rule whose subject is the class blurs the backdrop. */
+export function glassClasses(css) {
+  const classes = new Set();
+  for (const { selector, body } of rulesOf(css)) {
+    if (!/backdrop-filter\s*:\s*blur\(var\(/u.test(body)) continue;
+    for (const part of selector.split(",")) {
+      const subject = /\.([\w-]+)[^\s>+~.]*$/u.exec(
+        part
+          .trim()
+          .split(/[\s>+~]+/u)
+          .at(-1) ?? "",
+      );
+      if (subject !== null) classes.add(subject[1]);
+    }
+  }
+  return classes;
+}
+
+/**
+ * Glass drawn inside a view carries `data-glass` (ADE motion, "Changing views"): a view never fades
+ * as a whole, only its parts without glass, so unmarked glass would fade with a part and lose its
+ * blur. Glass a component portals out of the view, such as a menu or a sheet, needs no mark.
+ * `cssOf` reads a stylesheet by its path, `sourceOf` a module by its path without extension, and
+ * `shown` names the file in a violation.
+ */
+export function glassMarkViolations(source, file, cssOf, sourceOf = () => undefined, shown = file) {
+  if (/\bcreatePortal\(/u.test(source)) return [];
+  const violations = [];
+  for (const [name, path] of stylesheetsOf(source, file, sourceOf)) {
+    const glass = glassClasses(cssOf(path) ?? "");
+    for (const [tag, attributes] of openingTags(source, "[a-z][a-z0-9]*"))
+      for (const [, reader, used] of attributes.matchAll(/\b(\w+)\.([\w]+)/gu))
+        if (reader === name && glass.has(used) && !/\bdata-glass\b/u.test(attributes))
+          violations.push(`${shown}: <${tag}> styled .${used} draws glass without data-glass`);
+  }
+  return violations;
+}
+
+async function* files(directory, extension) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) yield* stylesheets(path);
-    else if (entry.name.endsWith(".css") && !path.includes("/generated/")) yield path;
+    if (entry.isDirectory()) yield* files(path, extension);
+    else if (extension.test(entry.name) && !path.includes("/generated/")) yield path;
   }
 }
 
-/** Every violation in the interface's stylesheets. */
+const readIfThere = async (path) => (existsSync(path) ? await readFile(path, "utf8") : undefined);
+
+/** Every violation in the interface's stylesheets and in the glass its components draw. */
 export async function checkMotion(root) {
   const violations = [];
-  for await (const path of stylesheets(join(root, "src")))
-    violations.push(...motionViolations(await readFile(path, "utf8"), relative(root, path)));
+  const css = new Map();
+  for await (const path of files(join(root, "src"), /\.css$/u)) {
+    css.set(path, await readFile(path, "utf8"));
+    violations.push(...motionViolations(css.get(path), relative(root, path)));
+  }
+  const sources = new Map();
+  for await (const path of files(join(root, "src"), /\.tsx$/u))
+    sources.set(path.replace(/\.tsx$/u, ""), await readIfThere(path));
+  for (const [module, source] of sources)
+    violations.push(
+      ...glassMarkViolations(
+        source,
+        `${module}.tsx`,
+        (path) => css.get(path),
+        (other) => sources.get(other),
+        relative(root, `${module}.tsx`),
+      ),
+    );
   return violations;
 }

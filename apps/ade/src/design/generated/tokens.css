@@ -147,10 +147,14 @@
   --shadow-menu: 0 6px 20px rgba(40,52,80,0.14), 0 1px 3px rgba(40,52,80,0.08), 0 0 0 1px rgba(20,30,50,0.06);
   --shadow-raised: 0 8px 24px rgba(40,52,80,0.08);
   --shadow-selected: 0 1px 2px rgba(20,30,50,0.08);
+  --stack-dock: 1;
+  --stack-overlay: 2;
+  --stack-dialog: 3;
+  --stack-overlay-in-dialog: 4;
+  --stack-launch: 5;
   --motion-duration-change: 120ms;
   --motion-duration-color: 120ms;
   --motion-duration-enter: 200ms;
-  --motion-duration-exit: 100ms;
   --motion-duration-breathe: 2400ms;
   --motion-duration-shimmer: 1800ms;
   --motion-duration-pace: 120ms;
@@ -159,7 +163,6 @@
   --motion-duration-leave: 200ms;
   --motion-duration-settle: 3000ms;
   --motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
-  --motion-easing-exit: cubic-bezier(0.4, 0, 1, 1);
   --motion-easing-breathe: cubic-bezier(0.42, 0, 0.58, 1);
   --motion-easing-shimmer: cubic-bezier(0.45, 0, 0.55, 1);
   --motion-easing-fade: cubic-bezier(0.33, 0, 0.67, 1);
@@ -296,7 +299,6 @@
   :root:not([data-theme="light"]) {
     --motion-duration-change: 0ms;
     --motion-duration-enter: 0ms;
-    --motion-duration-exit: 0ms;
     --motion-duration-leave: 0ms;
   }
 }

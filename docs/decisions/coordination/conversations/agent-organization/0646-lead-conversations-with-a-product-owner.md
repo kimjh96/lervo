@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-27
 Amends: [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md) (a conversation's default agent is a product owner, hired when the team has none)
+Amended by: [ADR-0709](../../../execution/applications/0709-let-onboarding-hire-no-agent.md) (onboarding hires no agent)
 Related: [ADR-0643](../../../execution/orchestration/0643-record-which-agents-are-lervos-own.md), [ADR-0644](0644-keep-agent-coordination-in-conversations.md)
 
 ## Context

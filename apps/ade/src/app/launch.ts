@@ -33,7 +33,7 @@ export function launchReady(progress: LaunchProgress): boolean {
 
 /**
  * Whether the first screen shows. Until it does, the launch view in `index.html` stays; then it
- * fades out over `motion.duration.exit` and leaves the document, and the answer stays true.
+ * fades out over `motion.duration.leave` and leaves the document, and the answer stays true.
  */
 export function useLaunched(): boolean {
   const connection = useConnectionStore((store) => store.state);
