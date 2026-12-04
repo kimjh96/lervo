@@ -9,12 +9,12 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Builds the working tree's page of `harness/<name>` into a directory. */
-export async function buildPage(name, directory) {
+/** Builds a page of the working tree, from its folder under the package, into a directory. */
+async function buildFolder(folder, directory) {
   const { build: viteBuild } = await import("vite");
   const { default: react } = await import("@vitejs/plugin-react");
   await viteBuild({
-    root: join(root, "harness", name),
+    root: join(root, folder),
     configFile: false,
     base: "./",
     logLevel: "warn",
@@ -25,11 +25,23 @@ export async function buildPage(name, directory) {
           find: /^@formatjs\/icu-messageformat-parser$/u,
           replacement: "@formatjs/icu-messageformat-parser/no-parser.js",
         },
+        // The catalog reaches the session host's contract, whose package exports only built
+        // files; the source builds without the package being built first.
+        {
+          find: /^@lervo\/session-host-contract$/u,
+          replacement: join(root, "../../packages/session-host-contract/src/index.ts"),
+        },
       ],
     },
     build: { target: "safari16", outDir: resolve(directory), emptyOutDir: true },
   });
 }
+
+/** Builds the working tree's page of `harness/<name>` into a directory. */
+export const buildPage = (name, directory) => buildFolder(join("harness", name), directory);
+
+/** Builds the working tree's component catalog into a directory. */
+export const buildCatalog = (directory) => buildFolder("catalog", directory);
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
