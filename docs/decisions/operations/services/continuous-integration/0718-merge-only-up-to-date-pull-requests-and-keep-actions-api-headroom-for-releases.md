@@ -19,16 +19,20 @@ In the same days, agents ran the whole-repository `pnpm quality:check` before fi
 
 ## Decision
 
-1. **Merge only an up-to-date pull request.** Branch protection on `main` sets `required_status_checks` to `strict: true` with no required context. A pull request whose head does not contain `main` cannot merge until it is updated. Its run then tests the tree that lands, so the main push finds that tree's receipts. The product owner asked for this on 2026-12-04, ahead of ADR-0704's measurement. That day's main pushes are the measurement: each one that ran the full suite cost 17 to 21 minutes, against one update and rerun of the pull request. ADR-0704's required `CI verification (lervo-ci-v1)` check with `enforce_admins: true` stays with its step 4, because the release pull request's merge path must be checked first. Until then `enforce_admins` is false, so `gh pr merge --admin` remains a visible way past the rule if a release merge is stuck. Undo: `gh api -X DELETE repos/kimjh96/lervo/branches/main/protection`, which restores the unprotected `main` of before.
+1. **Merge only an up-to-date pull request.** Branch protection on `main` sets `required_status_checks` to `strict: true` with no required context. A pull request whose head does not contain `main` cannot merge until it is updated. Its run then tests the tree that lands, so the main push finds that tree's receipts. The product owner asked for this on 2026-12-04, ahead of ADR-0704's measurement. That day's main pushes are the measurement: each one that ran the full suite cost 17 to 21 minutes, against one update and rerun of the pull request. ADR-0704's required `CI verification (lervo-ci-v1)` check with `enforce_admins: true` stays with its step 4, because the release pull request's merge path must be checked first. Until then `enforce_admins` is false, so `gh pr merge --admin` remains a visible way past the rule if a release merge is stuck. Undo: `gh api -X DELETE repos/kimjh96/lervo/branches/main/protection`, which restores the unprotected `main` of before. Once step 4 adds its required check, the same call would remove that too; undo then means `PUT` with `strict: false`.
+
+   GitHub documents up-to-date branches as an option of required status checks, so whether it blocks a merge with no required context must be observed, not assumed. If a probe pull request behind `main` still merges without `--admin`, that merge is reverted, and the rule waits for ADR-0704 step 4's required `CI verification (lervo-ci-v1)` context instead.
+
 2. **Optional API spending leaves 250 requests for releases.** `scripts/quality/lib/github-api-budget.mjs` reads the token's remaining requests from `rate_limit`, which GitHub does not count. One release path, from admission through candidate, tag and matrix publication, makes under 100 requests, so the reserve covers a few in one hour. The test reuse shadow loads its history only when the requests left after the reserve pay for the run list and 8 requests per run. Otherwise it records `ci_test_history_api_budget` and reports an incomplete history, which already means every file reruns. It never fails a run. Release admission, candidate and tag steps, the reuse lookups, and the native-runtime lookup do not check the budget. Each of them spends a few requests, and those requests decide whether a release ships or a full suite runs.
 3. **A refused reuse lookup is reported, not taken for a missing receipt.** One plan reads each API path once, since the tests, build and distribution receipts of one tree usually name the same run. With one receipt for each component, that cuts its reads from 9 to 5. The plan output and the CI receipt carry `reuseLookup`:
    - `read`: every lookup was answered, so a null in `reusedRuns` means no verified run was found.
+   - `skipped`: the plan sent no request, as on the daily audit or a scope below full, so a null says nothing about earlier runs.
    - `refused`: GitHub refused at least one request, so a null may hide a verified run. The plan also writes a `CI reuse lookup` warning.
    - `unknown`: an older plan without the field.
 
    The field holds no path, message or token. The run still verifies everything itself, as before.
 
-4. **The host runs checks scaled to the change.** AGENTS.md points completion at the pre-push check, which runs ESLint and Prettier on the changed files only. It tells agents not to run whole-repository `pnpm quality:check`, `pnpm lint`, or the full test suite on the host, because CI runs them on every pull request. Agents run the tests they touched.
+4. **The host runs checks scaled to the change.** AGENTS.md points completion at the pre-push check, which runs ESLint and Prettier on the changed files only. It tells agents not to run whole-repository `pnpm quality:check`, `pnpm lint`, or the full test suite on the host, because CI runs them on every pull request. Agents run the tests they touched. The code convention, pull request contract and template, repository-scripts guide, fleet release guide, and release skill say the same.
 
 ## Consequences
 
@@ -40,10 +44,11 @@ In the same days, agents ran the whole-repository `pnpm quality:check` before fi
 
 - The reserve holds only while the other spenders stay small. `actions/setup-node` still reads its manifest with the token once per job, and falls back to nodejs.org when refused.
 - With no required context, protection does not yet require a passing check. That stays in ADR-0704 step 4.
+- At 2026-12-04's volume the shadow never loads its history. Above the reserve at most 750 requests are left, which pay for 93 runs at 8 each, and 249 Code quality runs fell in that day's 30-hour window. So ADR-0565 Stage 2's 14-day comparison cannot start until one shadow run costs far less. That is follow-up work pli_26f915f5.
 
 ## Verification
 
-- `scripts/quality/test/ci-test-shadow-run.test.mjs`: with an unreadable budget or nothing above the reserve, the shadow reads no run list. With too little to load every run, it stops after the list. With exactly enough, it loads the whole history.
-- `scripts/quality/test/ci-content-reuse.test.mjs`: a second component's lookup reads nothing again, and a rate-limited read is listed as refused.
-- `scripts/quality/test/pre-push-plan.test.mjs`: AGENTS.md points at the pre-push check and not at a whole-repository `pnpm quality:check`, and that check lints only the changed source.
-- After the change, `gh api repos/kimjh96/lervo/branches/main/protection` shows `strict: true`, and a pull request behind `main` reports `mergeStateStatus: BEHIND`.
+- `scripts/quality/test/ci-test-shadow-run.test.mjs`: with an unreadable budget or nothing above the reserve, the shadow reads no run list. With too little to load every run, it stops after the list. With exactly enough, it loads the whole history. With 249 runs and the token's whole hour, it stops with `ci_test_history_api_budget`.
+- `scripts/quality/test/ci-content-reuse.test.mjs`: a second component's lookup reads nothing again, a rate-limited read is listed as refused, and the daily audit and a scope below full report `skipped`.
+- `scripts/quality/test/pre-push-plan.test.mjs`: AGENTS.md points at the pre-push check and not at a whole-repository `pnpm quality:check`, and that check lints only the changed source. The code convention, repository-scripts guide, fleet release guide, and release skill send agents to the pre-push check. The pull request template and contract take the Code quality run as the evidence for `pnpm quality:check`.
+- After the change, `gh api repos/kimjh96/lervo/branches/main/protection` shows `strict: true`. A probe pull request behind `main` reports `mergeStateStatus: BEHIND`, and `gh pr merge` without `--admin` is refused for it.

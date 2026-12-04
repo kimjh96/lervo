@@ -39,7 +39,7 @@ const outputs = {
   reuseBuild: reuse.build ?? "",
   reuseTests: reuse.tests ?? "",
   reuseDistribution: reuse.distribution ?? "",
-  reuseLookup: lookup.refused.length > 0 ? "refused" : "read",
+  reuseLookup: lookup.outcome(),
 };
 await appendFile(
   process.env.GITHUB_OUTPUT,

@@ -91,6 +91,29 @@ describe("the agents' completion instruction", () => {
     const checks = plan(["scripts/quality/ci-reuse.mjs", "AGENTS.md"]);
     assert.deepEqual(command(checks, "eslint")?.slice(-1), ["scripts/quality/ci-reuse.mjs"]);
   });
+
+  it("leaves whole-repository checks to CI in every document that tells agents what to run", async () => {
+    const read = (path) => readFile(resolve(import.meta.dirname, "../../..", path), "utf8");
+    for (const path of [
+      "docs/foundation/code-convention.md",
+      "docs/architecture/repository-scripts.md",
+      "docs/distribution/fleet-release-deployment.md",
+      ".agents/skills/deploy-lervo-release/SKILL.md",
+    ]) {
+      const text = await read(path);
+      assert.doesNotMatch(
+        text,
+        /Run `pnpm quality:check`|run the full (?:`pnpm test` )?suite/iu,
+        path,
+      );
+      assert.match(text, /pre-push check/u, path);
+    }
+    for (const path of [
+      ".github/PULL_REQUEST_TEMPLATE.md",
+      "docs/foundation/pull-request-contract.md",
+    ])
+      assert.match(await read(path), /Code quality run passed `pnpm quality:check`/u, path);
+  });
 });
 
 describe("the pre-push ledger", () => {

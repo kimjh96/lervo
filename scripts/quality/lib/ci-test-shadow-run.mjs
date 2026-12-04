@@ -48,7 +48,8 @@ async function writeJson(directory, name, value) {
 
 /**
  * `request(path)` reads the Actions API, `download` fetches artifacts, and `budget` reads the
- * token's remaining requests (all injected for tests). Returns the report; writes `index/input-index.json` and `report/shadow-report.json`.
+ * token's remaining requests (all injected for tests). Returns the report; writes
+ * `index/input-index.json` and `report/shadow-report.json`.
  */
 export async function runCiTestShadow({
   repositoryRoot,

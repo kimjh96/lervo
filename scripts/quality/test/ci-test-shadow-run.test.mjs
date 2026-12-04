@@ -164,6 +164,26 @@ describe("history loading", () => {
     });
   });
 
+  it("cannot load a day like 2026-12-04 even with the token's whole hour", async () => {
+    // 249 Code quality runs in the window need 1,992 requests; 750 are above the reserve.
+    const request = (path) =>
+      path.includes("/workflows/")
+        ? { workflow_runs: Array.from({ length: 249 }, (_, index) => runOf(1000 + index)) }
+        : { artifacts: [], jobs: shardJobs() };
+    const pages = [];
+    const listed = (path) => {
+      pages.push(path);
+      const { workflow_runs: runs } = request(path);
+      const page = Number(new URL(`https://x/${path}`).searchParams.get("page"));
+      return { workflow_runs: runs.slice((page - 1) * 100, page * 100) };
+    };
+    expect(await load(listed)).toMatchObject({
+      complete: false,
+      problems: [{ code: "ci_test_history_api_budget" }],
+    });
+    expect(pages).toHaveLength(3);
+  });
+
   it("fails closed when the run list cannot be read or has more pages than allowed", async () => {
     expect(
       await load(() => {

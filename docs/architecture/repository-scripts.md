@@ -59,6 +59,6 @@ When adding repository automation:
 2. Put the stable command adapter at an owned entrypoint and its implementation beside the owner.
 3. Keep tests with that domain. Use `shared` only after two current domains need the same dependency-free contract.
 4. Update `package.json`, workflows, documentation, release-impact classification, and focused tests in the same change.
-5. Run `pnpm repository-scripts:check`, `pnpm quality:check`, relevant tests, and the exact-base release-completion check.
+5. Run `pnpm repository-scripts:check`, relevant tests, and the pre-push check, which includes the exact-base release-completion check. The pull request's Code quality run executes `pnpm quality:check` whole.
 
 Scripts entering the CLI, Hub, Node, standalone distribution, or service-management closure retain the release-intent rules in [CLI version and release management](../distribution/cli-version-management.md).

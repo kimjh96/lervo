@@ -4,9 +4,9 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
-import { readGitHubApiBudget, spendableGitHubApi } from "./github-api-budget.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
 import { readCiTestInputIndex } from "./ci-test-shadow-index.mjs";
+import { readGitHubApiBudget, spendableGitHubApi } from "./github-api-budget.mjs";
 
 /**
  * Loads earlier Code quality runs for the shadow predictor (ADR-0565, Stage 2) through the

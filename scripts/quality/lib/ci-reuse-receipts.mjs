@@ -25,7 +25,8 @@ function githubApi(path) {
 
 /**
  * One plan's reader. Each path is read once, since the tests, build and distribution receipts of
- * one tree usually name the same run, and `refused` lists the paths whose read failed. A refused
+ * one tree usually name the same run, `refused` lists the paths whose read failed, and
+ * `outcome()` gives the plan's `reuseLookup`. A refused
  * read means the plan could not look, not that no run verified the content (ADR-0704): on
  * 2026-12-04 an exhausted Actions token made main run the full suite again on a tree its pull
  * request had verified.
@@ -33,8 +34,10 @@ function githubApi(path) {
 export function createReuseLookup(request = githubApi) {
   const answers = new Map();
   const refused = [];
+  let sent = 0;
   const read = (path) => {
     if (!answers.has(path)) {
+      sent += 1;
       try {
         answers.set(path, request(path));
       } catch (error) {
@@ -44,7 +47,10 @@ export function createReuseLookup(request = githubApi) {
     }
     return answers.get(path);
   };
-  return { read, refused };
+  // `skipped` when the plan sent no request (the daily audit, a scope below full): a null in
+  // `reusedRuns` then says nothing about earlier runs. `read` means every request was answered.
+  const outcome = () => (refused.length > 0 ? "refused" : sent > 0 ? "read" : "skipped");
+  return { read, refused, outcome };
 }
 
 /**
