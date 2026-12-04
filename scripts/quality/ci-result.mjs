@@ -26,6 +26,8 @@ const receipt = {
     tests: plan.reuseTests || null,
     distribution: plan.reuseDistribution || null,
   },
+  // `refused` when GitHub refused a reuse lookup, so a null above may hide a verified run.
+  reuseLookup: plan.reuseLookup || "unknown",
   status,
   jobs: Object.fromEntries(Object.entries(jobs).map(([name, job]) => [name, job.result])),
 };

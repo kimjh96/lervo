@@ -238,7 +238,11 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] Lervo's hook v2 runs the repository's `.lervo/hooks/pre-push` where `lervo.repositoryHooks` is set, and lervo's pre-push check passes its tests (Sena). Done when the pull request merges, the next batched CLI release carries hook v2 to the host, `lervo.repositoryHooks` is set there, and the interim AGENTS.md clause is gone.
 - [x] Where `lervo.repositoryHooks` is `true`, the provider hook refuses an agent session's `git push` that skips Git's hooks and records it as `git_push_verify_skipped` (Noel, #1048).
 - [ ] Lervo keeps local `main` at `origin/main` plus its unpublished commits, new worktrees start from `origin/main`, and the owner's checkout is reset once (Juno).
-- [ ] Branch protection on `main` requires the CI verification check, admins included; an up-to-date branch is required only once one release cycle shows its reruns are fewer than the main-push runs they replace; release preparation refreshes the candidate only when its inputs change, and the release pull request reuses quality by content (Sena). Done when one release cycle shows no main push and no candidate refresh running the full suite for a tree that already passed.
+- [ ] Branch protection on `main` requires the CI verification check, admins included; an up-to-date branch is required (ADR-0718); release preparation refreshes the candidate only when its inputs change, and the release pull request reuses quality by content (Sena). Done when one release cycle shows no main push and no candidate refresh running the full suite for a tree that already passed.
+
+[ADR-0718](../../decisions/operations/services/continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md) takes the up-to-date half of step 4 first:
+
+- [ ] Branch protection on `main` requires an up-to-date branch, the test reuse shadow leaves 250 Actions API requests an hour for release approval and tagging, a refused reuse lookup is reported as `reuseLookup: refused`, and AGENTS.md points completion at the scoped pre-push check (Haru). Done when the pull request merges, Bora reviewed it, a main push of an up-to-date pull request's merge reuses its runs, and release tagging passes without hitting the limit.
 
 [ADR-0712](../../decisions/operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) takes the release half of step 4 first:
 

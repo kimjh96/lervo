@@ -24,6 +24,30 @@ function githubApi(path) {
 }
 
 /**
+ * One plan's reader. Each path is read once, since the tests, build and distribution receipts of
+ * one tree usually name the same run, and `refused` lists the paths whose read failed. A refused
+ * read means the plan could not look, not that no run verified the content (ADR-0704): on
+ * 2026-12-04 an exhausted Actions token made main run the full suite again on a tree its pull
+ * request had verified.
+ */
+export function createReuseLookup(request = githubApi) {
+  const answers = new Map();
+  const refused = [];
+  const read = (path) => {
+    if (!answers.has(path)) {
+      try {
+        answers.set(path, request(path));
+      } catch (error) {
+        refused.push(path);
+        throw error;
+      }
+    }
+    return answers.get(path);
+  };
+  return { read, refused };
+}
+
+/**
  * Finds a completed, successful Code quality run in this repository whose own jobs executed the
  * component for the same content digest. A receipt artifact only points at that run: the run's
  * conclusion and the exact job results are what establish the earlier verification. Forks,

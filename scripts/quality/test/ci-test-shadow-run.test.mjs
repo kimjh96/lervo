@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  CI_TEST_HISTORY_REQUESTS_PER_RUN,
   classifyCiTestHistoryRun,
   downloadCiTestHistoryArtifacts,
   loadCiTestShadowHistory,
@@ -16,6 +17,7 @@ import { createCiTestInputIndex } from "../lib/ci-test-shadow-index.mjs";
 import { createCiTestInputSnapshot } from "../lib/ci-test-shadow-inputs.mjs";
 import { readCiTestLedgerFiles } from "../lib/ci-test-ledger-read.mjs";
 import { runCiTestShadow } from "../lib/ci-test-shadow-run.mjs";
+import { GITHUB_API_RELEASE_RESERVE } from "../lib/github-api-budget.mjs";
 import {
   SHADOW_TOOLCHAIN,
   shadowLedger,
@@ -109,6 +111,9 @@ describe("history trust", () => {
   });
 });
 
+// A token with every request of its hour left.
+const fullBudget = () => ({ remaining: 1000, limit: 1000, reset: 0 });
+
 describe("history loading", () => {
   const load = (request, options = {}) =>
     loadCiTestShadowHistory({
@@ -118,8 +123,46 @@ describe("history loading", () => {
       directory: tmpdir(),
       request,
       download: () => {},
+      budget: fullBudget,
       ...options,
     });
+
+  it("leaves the release reserve unspent and says the history is incomplete", async () => {
+    const requested = [];
+    const request = (path) => {
+      requested.push(path);
+      if (path.includes("/workflows/"))
+        return { workflow_runs: Array.from({ length: 80 }, (_, index) => runOf(100 + index)) };
+      if (path.includes("/artifacts")) return { artifacts: [] };
+      return { jobs: shardJobs() };
+    };
+    const incomplete = {
+      complete: false,
+      entries: [],
+      problems: [{ run: null, code: "ci_test_history_api_budget" }],
+    };
+    // Unreadable, or nothing left above the reserve: not even the run list is read.
+    expect(await load(request, { budget: () => null })).toEqual(incomplete);
+    expect(
+      await load(request, {
+        budget: () => ({ remaining: GITHUB_API_RELEASE_RESERVE + 5, limit: 1000, reset: 0 }),
+      }),
+    ).toEqual(incomplete);
+    expect(requested).toEqual([]);
+    // Enough to list, not enough to load all 80 runs above the reserve.
+    const remaining = GITHUB_API_RELEASE_RESERVE + 80 * CI_TEST_HISTORY_REQUESTS_PER_RUN - 1;
+    expect(await load(request, { budget: () => ({ remaining, limit: 1000, reset: 0 }) })).toEqual(
+      incomplete,
+    );
+    expect(requested).toHaveLength(1);
+    // One more request of headroom loads them all.
+    const enough = () => ({ remaining: remaining + 1, limit: 1000, reset: 0 });
+    expect(await load(request, { budget: enough })).toEqual({
+      complete: true,
+      entries: [],
+      problems: [],
+    });
+  });
 
   it("fails closed when the run list cannot be read or has more pages than allowed", async () => {
     expect(
@@ -342,6 +385,7 @@ describe("shadow comparison", () => {
         outputDirectory: output,
         request,
         download,
+        budget: fullBudget,
         log: (line) => logged.push(line),
       });
       const written = JSON.parse(await readFile(resolve(output, "index/input-index.json"), "utf8"));
@@ -428,6 +472,7 @@ describe("shadow comparison", () => {
         outputDirectory: `${current}-output`,
         request: () => ({}),
         download: () => {},
+        budget: fullBudget,
       }),
     ).rejects.toThrow("ci_test_shadow_revision_mismatch");
     await rm(current, { recursive: true, force: true });

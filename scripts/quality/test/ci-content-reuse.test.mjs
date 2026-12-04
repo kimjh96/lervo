@@ -8,6 +8,7 @@ import { computeCiContentDigests } from "../lib/ci-content-digest.mjs";
 import {
   ciBuildComponent,
   ciReuseArtifactName,
+  createReuseLookup,
   findReusableRun,
   planCiReuse,
 } from "../lib/ci-reuse-receipts.mjs";
@@ -139,6 +140,28 @@ describe("CI reuse receipts", () => {
         request: api({ artifacts: [artifact()] }),
       }),
     ).toBeNull();
+  });
+
+  it("reads a run once for every component and reports a refused lookup", () => {
+    const paths = [];
+    const answer = api({ artifacts: [artifact()] });
+    const lookup = createReuseLookup((path) => {
+      paths.push(path);
+      return answer(path);
+    });
+    expect(find(lookup.read)).toBe(7);
+    expect(find(lookup.read)).toBe(7);
+    // The second lookup read nothing new: the receipt list, the run and its jobs were each read once.
+    expect(paths).toHaveLength(3);
+    expect(lookup.refused).toEqual([]);
+
+    const limited = createReuseLookup(() => {
+      throw new Error("gh: API rate limit exceeded for installation (HTTP 403)");
+    });
+    expect(find(limited.read)).toBeNull();
+    expect(limited.refused).toEqual([
+      `repos/${repositoryName}/actions/artifacts?name=lervo-ci-tests-${digest}&per_page=20`,
+    ]);
   });
 
   it("reuses build and quality only with tests and any required distribution", () => {

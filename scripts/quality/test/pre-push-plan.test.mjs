@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { afterEach, describe, it } from "vitest";
 
@@ -77,6 +77,19 @@ describe("the checks planned for a pushed branch", () => {
     assert.deepEqual(command(checks, "commit-lint").slice(-4), ["--from", A, "--to", B]);
     assert.deepEqual(command(checks, "prettier").slice(-2), ["--base", A]);
     assert.deepEqual(command(checks, "release-completion").slice(-2), ["--base", A]);
+  });
+});
+
+// pli_7d0e90c8: the completion instruction sent every agent through whole-repository lint and
+// formatting, and with many agents at once the owner's Mac reached a load average of 35.
+describe("the agents' completion instruction", () => {
+  it("points at the pre-push check, whose cost follows the change, not the repository", async () => {
+    const agents = await readFile(resolve(import.meta.dirname, "../../../AGENTS.md"), "utf8");
+    assert.match(agents, /run `node scripts\/quality\/pre-push-check\.mjs` before each push/u);
+    assert.match(agents, /Do not run whole-repository `pnpm quality:check`/u);
+    assert.doesNotMatch(agents, /changes, run `pnpm quality:check`/u);
+    const checks = plan(["scripts/quality/ci-reuse.mjs", "AGENTS.md"]);
+    assert.deepEqual(command(checks, "eslint")?.slice(-1), ["scripts/quality/ci-reuse.mjs"]);
   });
 });
 

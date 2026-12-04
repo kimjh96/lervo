@@ -22,7 +22,7 @@ apps/ade/src/i18n/generated/
 # Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.
 # sha256:15c5693bb33332b4d3b5e8e65c82b59f65c0121be10f383c31ebaa70cbce084d
 /.agents/skills/deploy-lervo-release/SKILL.md
-# sha256:5bd5ddb1e65b897278887e9bf09369bb0f578f1f64272efc39fcd6eb15133134
+# sha256:13250a1c1e05a4a47a25f6b6715cd9fb31829c23fafcb916d78f84127125cfce
 /AGENTS.md
 # sha256:734caedbc45974ccc3dd027b13e5977d73c95905466292919c705c9cf1426622
 /CLAUDE.md
