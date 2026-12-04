@@ -16,6 +16,9 @@ import {
 /** Shown wherever this host holds none of a moved repository's knowledge (ADR-0687, "A fresh host"). */
 export const EMPTY_KNOWLEDGE_STORE_NOTICE = KNOWLEDGE_STORE_EMPTY_HOST_NOTICE;
 
+/** A repository that moved to the store with no owner rule, as flemo, shiflo, and plen do. */
+export const NO_OWNER_RULES_NOTICE = "This repository has no owner rules in the Lervo store.";
+
 function versionLine(listing: KnowledgeRuleListing): string {
   return listing.authority === "repository"
     ? "Lervo knowledge: this repository still holds its owner rules (not migrated to the store)."
@@ -24,11 +27,13 @@ function versionLine(listing: KnowledgeRuleListing): string {
 
 export function formatKnowledgeRules(listing: KnowledgeRuleListing): string {
   const lines = [versionLine(listing)];
-  if (
-    listing.emptyHost ||
-    (listing.authority === "store" && listing.rules.length === 0 && listing.unreadable.length === 0)
+  if (listing.emptyHost) lines.push(EMPTY_KNOWLEDGE_STORE_NOTICE);
+  else if (
+    listing.authority === "store" &&
+    listing.rules.length === 0 &&
+    listing.unreadable.length === 0
   )
-    lines.push(EMPTY_KNOWLEDGE_STORE_NOTICE);
+    lines.push(NO_OWNER_RULES_NOTICE);
   for (const rule of listing.rules)
     lines.push(
       `  ${rule.ruleId}  ${rule.title}${rule.pendingOwnerChoice ? "  (being replaced by a later owner statement)" : ""}`,
