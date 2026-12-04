@@ -146,6 +146,30 @@ describe("ADR-0716 resident check", () => {
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toEqual([]);
   });
 
+  it("keeps a lasting record when the checkpoint is lost after a failure", async () => {
+    const repo = await repository({
+      "src/runtime.ts": "export const alive = true;\n",
+      "docs/specs/runtime.md": "# Runtime\n\nSee `src/runtime.ts`.\n",
+    });
+    repo.commit("start");
+    await repo.check();
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("change the runtime");
+    const policyPath = resolve(repo.root, ".lervo/knowledge/policy.yaml");
+    const policy = await readFile(policyPath, "utf8");
+    await rm(policyPath);
+    expect(await repo.check()).toMatchObject({ status: "unchecked", failedStep: "policy" });
+    await writeFile(policyPath, policy);
+    await rm(resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/resident.json"));
+    expect(await repo.check()).toEqual({ status: "reset" });
+    await repo.write("notes.txt", "unrelated\n");
+    repo.commit("an unrelated change");
+    expect(await repo.check()).toMatchObject({ status: "checked" });
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
+      { enforcementPoint: "resident", failedStep: "checkpoint_lost" },
+    ]);
+  });
+
   it("keeps the old start when the gap of a rewritten history cannot be recorded", async () => {
     const repo = await repository({ "docs/a.md": "# A\n" });
     repo.commit("start");

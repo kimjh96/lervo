@@ -12,6 +12,8 @@ import {
 } from "./document-freshness-suspicion-queue.js";
 import {
   clearDocumentFreshnessUncheckedChanges,
+  readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessUncheckedChanges,
   recordDocumentFreshnessSuspicionSet,
   recordDocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
@@ -31,8 +33,10 @@ const markdownPattern = /\.mdx?$/iu;
 const declarationKinds = new Set(["supersedes", "supersedes_part", "amends"]);
 
 /**
- * - `initialized`: no revision was checked before, so this one becomes the start; history before
- *   it is never scanned.
+ * - `initialized`: no revision was checked before and no resident state exists, so this one
+ *   becomes the start; history before it is never scanned. When the checked revision is missing
+ *   or unreadable but resident sets or records remain, the checkpoint was lost: the gap is
+ *   recorded as a lasting unchecked record (`checkpoint_lost`) and the result is `reset`.
  * - `unchanged`: HEAD is the revision already checked.
  * - `checked`: the commits since the checked revision were checked; `suspicionSetIds` are the sets
  *   recorded, none when they made no living document suspect. Suspicions past one set's bound go
@@ -74,6 +78,9 @@ async function step<T>(name: ResidentStep, run: () => Promise<T>): Promise<T> {
 
 /** A gap of rewritten history; no later check covers it, so its record stays. */
 const HISTORY_REWRITTEN = "history_rewritten";
+/** A gap after the checked revision was lost while resident state remained; its record stays. */
+const CHECKPOINT_LOST = "checkpoint_lost";
+const lastingSteps = new Set([HISTORY_REWRITTEN, CHECKPOINT_LOST]);
 
 async function git(root: string, args: string[]): Promise<string> {
   const { stdout } = await execute("git", ["--no-optional-locks", "-C", root, ...args], {
@@ -84,6 +91,18 @@ async function git(root: string, args: string[]): Promise<string> {
     windowsHide: true,
   });
   return stdout;
+}
+
+/** Whether the resident left sets or unchecked records, so a missing checkpoint was lost. */
+async function residentStateExists(root: string): Promise<boolean> {
+  const [sets, unchecked] = await Promise.all([
+    readDocumentFreshnessSuspicionSets(root),
+    readDocumentFreshnessUncheckedChanges(root),
+  ]);
+  return (
+    sets.some((set) => set.enforcementPoint === "resident") ||
+    unchecked.some((change) => change.enforcementPoint === "resident")
+  );
 }
 
 async function readCheckedRevision(root: string): Promise<string | null> {
@@ -186,8 +205,23 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
   const checked = await readCheckedRevision(root);
   if (checked === head) return { status: "unchanged" };
   if (checked === null) {
+    if (!(await residentStateExists(root))) {
+      await writeCheckedRevision(root, head);
+      return { status: "initialized" };
+    }
+    try {
+      await recordDocumentFreshnessUncheckedChange(root, {
+        enforcementPoint: "resident",
+        changeDigest: sha256(canonicalJson({ lost: true, head })),
+        reasonCode: "relation_web_stale",
+        occurredAt: now.toISOString(),
+        failedStep: CHECKPOINT_LOST,
+      });
+    } catch {
+      return { status: "unchecked", reasonCode: "store_unavailable" };
+    }
     await writeCheckedRevision(root, head);
-    return { status: "initialized" };
+    return { status: "reset" };
   }
   const changeDigest = sha256(canonicalJson({ base: checked, head }));
   const ancestor = await git(root, ["merge-base", "--is-ancestor", checked, head]).then(
@@ -240,12 +274,13 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
     return { status: "unchecked", reasonCode: "store_unavailable" };
   }
   // A resident failure is recorded under the start it failed from, and the start moves only when
-  // a check succeeds or history is rewritten. So this success covers every resident record but a
-  // rewritten history's. A clear that fails leaves them for the next success; the range itself
+  // a check succeeds or after a lasting record of the gap (rewritten history, lost checkpoint). So
+  // this success covers every resident record but the lasting ones. A clear that fails leaves them for the next success; the range itself
   // was checked, so the result is not unchecked.
   await clearDocumentFreshnessUncheckedChanges(
     root,
-    (change) => change.enforcementPoint === "resident" && change.failedStep !== HISTORY_REWRITTEN,
+    (change) =>
+      change.enforcementPoint === "resident" && !lastingSteps.has(change.failedStep ?? ""),
   ).catch(() => undefined);
   return { status: "checked", suspicionSetIds: sets.map((set) => set.suspicionSetId) };
 }
