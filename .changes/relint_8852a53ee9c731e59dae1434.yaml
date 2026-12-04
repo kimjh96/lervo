@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8852a53ee9c731e59dae1434"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent's next turn shows, once, text that named it without giving it work: who wrote it, when, and its first line. The name still calls nobody."
