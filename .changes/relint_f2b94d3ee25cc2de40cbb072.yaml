@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f2b94d3ee25cc2de40cbb072"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let a waiting knowledge resident reuse its repository observation across cycles instead of scanning the unchanged repository on every wake."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_79e5e211f293cc719c558e1e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An owner's instruction for one agent is quoted without only the team agents' @names a message starts with; any other @word stays part of the sentence."
