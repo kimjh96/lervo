@@ -47,13 +47,18 @@ export class HeldEnds {
   }
 
   /**
-   * A part of the session's held end could not be saved. The end stays, so a later try is the same
-   * turn's, but its calls go out: nothing else would ever let them, and the agent would sit idle
-   * with work while the owner was told only that the end was not saved (pli_809926fe).
+   * Saves a part of the session's held end. When that fails, the end stays, so a later try is the
+   * same turn's, but its calls go out: nothing else would ever let them, and the agent would sit
+   * idle with work while the owner was told only that the end was not saved (pli_809926fe).
    */
-  unsaved(sessionId: string): void {
-    const held = this.ends.get(sessionId);
-    if (held !== undefined) held.unsaved = true;
+  async saving(sessionId: string, save: () => Promise<void>): Promise<void> {
+    try {
+      await save();
+    } catch (error) {
+      const held = this.ends.get(sessionId);
+      if (held !== undefined) held.unsaved = true;
+      throw error;
+    }
   }
 
   /**
