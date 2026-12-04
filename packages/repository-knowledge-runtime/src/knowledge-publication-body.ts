@@ -39,6 +39,8 @@ export function renderKnowledgePublicationBody(input: {
   formattedPathCount?: number;
   /** The head pushed for this publication. */
   head: string;
+  /** ADR-0704: the zero-context patch ids of the commits, which the record keeps. */
+  patches?: readonly string[];
   /** How the publisher merges, from the repository's policy; null when a person merges. */
   method: KnowledgePublicationMergeMethod | "queue" | null;
 }): string {
@@ -117,6 +119,7 @@ export function renderKnowledgePublicationBody(input: {
     renderKnowledgePublicationRecord({
       head: input.head,
       commits: commits.map((commit) => commit.sha),
+      ...(input.patches === undefined ? {} : { patches: input.patches }),
     }),
     "",
   ].join("\n");

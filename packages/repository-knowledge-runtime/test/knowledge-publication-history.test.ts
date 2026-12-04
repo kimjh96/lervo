@@ -133,6 +133,27 @@ describe("the publication record and its derivation", () => {
     expect(parseKnowledgePublicationRecord("no record")).toBeNull();
   });
 
+  it("keeps each commit's patch in the record, and reads a record written before it (ADR-0704)", () => {
+    const written = renderKnowledgePublicationRecord({
+      head: sha("c"),
+      commits: [sha("a"), sha("b")],
+      patches: [sha("1"), sha("2")],
+    });
+    expect(written).toContain(`Lervo-Publication-Patch: ${sha("1")}`);
+    expect(parseKnowledgePublicationRecord(`## Summary\n\n${written}\n`)).toEqual({
+      head: sha("c"),
+      commits: [sha("a"), sha("b")],
+      patches: [sha("1"), sha("2")],
+      closed: null,
+    });
+    const older = renderKnowledgePublicationRecord({ head: sha("c"), commits: [sha("a")] });
+    expect(parseKnowledgePublicationRecord(older)).toMatchObject({ patches: [] });
+    // A patch line that is no id makes the record malformed, as any other bad line does.
+    expect(
+      parseKnowledgePublicationRecord(older.replace("-->", "Lervo-Publication-Patch: nope\n-->")),
+    ).toBeNull();
+  });
+
   it("reads GitHub's close next to a branch deletion as no decision", () => {
     const at = (seconds: number) => new Date(Date.UTC(2026, 10, 21, 0, 0, seconds)).toISOString();
     expect(

@@ -31,6 +31,18 @@
       "value": "A role of this project's own, with its own name and work"
     }
   ],
+  "agents.hire.onTeam": [
+    {
+      "type": 0,
+      "value": "On the team"
+    }
+  ],
+  "agents.hire.otherRoles": [
+    {
+      "type": 0,
+      "value": "Other roles"
+    }
+  ],
   "agents.hireProductOwner": [
     {
       "type": 0,

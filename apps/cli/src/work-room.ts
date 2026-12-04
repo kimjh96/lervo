@@ -73,8 +73,8 @@ export class WorkRoom {
 
   constructor(private readonly ports: WorkRoomPorts) {
     this.cutOffs = new CutOffTurns(ports);
-    this.deliveries = new WorkDeliveries(ports, this.words, (sessionId, ledger) =>
-      this.held.holdsCalls(sessionId, ledger),
+    this.deliveries = new WorkDeliveries(ports, this.words, (sessionId) =>
+      this.held.holdsCalls(sessionId),
     );
   }
 
@@ -337,12 +337,8 @@ export class WorkRoom {
         await this.record(root, call, await this.ports.sessionDigest(report.sessionId!));
         return true;
       }
-      await callMissed(
-        this.ports,
-        root,
-        call,
-        report.outcome === "unknown" ? "unknown" : report.code!,
-      );
+      const code = report.outcome === "unknown" ? "unknown" : report.code!;
+      await callMissed(this.ports, root, call, code, record.with);
       return true;
     }
     return false;
