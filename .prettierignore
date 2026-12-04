@@ -172,7 +172,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/coordination/conversations/agent-organization/0421-separate-real-agent-discussion-from-policy-coverage.md
 # sha256:be255d879fad93da6991bdbdf5768c01de256a17d8b7a7dd8a42ea6eecf2f0fd
 /docs/decisions/coordination/conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md
-# sha256:53624c53245ed158ff9ebebbaa83f8193cd32ea04c61592acd1ec4237eed24ef
+# sha256:9ff85946ee64b272bc0fdcf1a4b15297c5b1cbd4ec67c17e1532302f49140381
 /docs/decisions/coordination/conversations/agent-organization/0454-open-multi-responder-rooms-and-natural-staffing.md
 # sha256:6e3ccf0d01ec954e092b8093072735537792a66c30dbef26970868c31b11b4e7
 /docs/decisions/coordination/conversations/delivery/0424-bound-delivery-uncertainty-and-reconciliation.md
@@ -328,7 +328,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/orchestration/0178-content-bound-project-skill-contract-units.md
 # sha256:8f9151dc88a21bb3854ef0542982778c68a5085415e265dadb164a91771a7a42
 /docs/decisions/execution/orchestration/0205-conflict-safe-repository-agent-workforce.md
-# sha256:2bac76971eff52e4df2b570e58ac661201793e14843f75df78a3a290abf2fa8c
+# sha256:9b10a35d11984d1baa356d0d88984e1095843b9050c1099627477c8ea611c78f
 /docs/decisions/execution/orchestration/0209-versioned-repository-role-contracts.md
 # sha256:e8afde11ac50a8ec5761b7539190a53dd989fa724f85067b95ff28ee5f9bf326
 /docs/decisions/execution/orchestration/0210-local-first-capability-package-supply-chain.md
@@ -2132,7 +2132,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/authority-and-repository/capability-decisions.md
 # sha256:e1b7e63c755f7241a1c61bf9a52f65e8f4e0aab8bb03a3cbbcb38a4375ecdbad
 /docs/specifications/execution/authority-and-repository/capability-decisions/packages-and-evidence.md
-# sha256:390e157a4c7b2122d2428d1be712795658a57af63e03e022affc5a14d55d6733
+# sha256:b77ba0f4ba01f1ed971c8798615c49a94a22dd0d035f4fe20a54e69472637ebf
 /docs/specifications/execution/authority-and-repository/capability-decisions/role-contracts.md
 # sha256:8d4b57166733ca95b5eb21f2ea7d665ae42c2e0cebaff8025e2f98a42b402358
 /docs/specifications/execution/authority-and-repository/capability-decisions/write-approval.md

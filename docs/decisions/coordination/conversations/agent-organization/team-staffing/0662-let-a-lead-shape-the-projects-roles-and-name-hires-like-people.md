@@ -2,9 +2,9 @@
 
 Status: `accepted`
 Decision date: 2026-11-28
-Amends: [ADR-0639](../../../execution/orchestration/0639-manage-roles-in-the-core-with-authority-apart.md) (a role editor in the ADE, edits move the role's agents, roles are removed by command), [ADR-0209](../../../execution/orchestration/0209-versioned-repository-role-contracts.md) (an ended assignment keeps its binding as history after its role is removed)
-Amended by: [ADR-0674](0674-keep-the-team-visible-when-a-role-exists-in-one-worktree.md) (a role change in a linked worktree writes to the main checkout)
-Related: [ADR-0386](../0386-organization-teams-and-agent-identities.md), [ADR-0393](../0393-named-agent-identity-and-installed-organization-effects.md), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0646](0646-lead-conversations-with-a-product-owner.md), [ADR-0657](0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md)
+Amends: [ADR-0639](../../../../execution/orchestration/0639-manage-roles-in-the-core-with-authority-apart.md) (a role editor in the ADE, edits move the role's agents, roles are removed by command), [ADR-0209](../../../../execution/orchestration/0209-versioned-repository-role-contracts.md) (an ended assignment keeps its binding as history after its role is removed)
+Amended by: [ADR-0674](../0674-keep-the-team-visible-when-a-role-exists-in-one-worktree.md) (a role change in a linked worktree writes to the main checkout)
+Related: [ADR-0386](../../0386-organization-teams-and-agent-identities.md), [ADR-0393](../../0393-named-agent-identity-and-installed-organization-effects.md), [ADR-0561](../../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0646](0646-lead-conversations-with-a-product-owner.md), [ADR-0657](../0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md)
 
 ## Context
 
