@@ -67,7 +67,7 @@ it("publishes nothing and reconciles no continuity while the owner holds the rep
   });
   // This host owns convergence, so only the hold keeps publication from running.
   expect(await ownership.observe()).toMatchObject({ role: "owner" });
-  const calls = { continuity: 0 };
+  const calls = { continuity: 0, keepLocalBase: 0 };
   const cycles: unknown[] = [];
   const stop = startAutonomousKnowledgeWorker({
     storage: f.storage,
@@ -81,7 +81,11 @@ it("publishes nothing and reconciles no continuity while the owner holds the rep
     intervalMilliseconds: 100,
     reconcileCeilingMilliseconds: 1_000,
     ownership,
-    // Continuity renews the delegation; a held repository runs none of it.
+    // Continuity renews the delegation and the base branch follows its remote copy (ADR-0704);
+    // a held repository runs none of it.
+    keepLocalBase: async () => {
+      calls.keepLocalBase += 1;
+    },
     continuity: {
       inputPaths: () => [],
       turn: async () => {
@@ -97,7 +101,7 @@ it("publishes nothing and reconciles no continuity while the owner holds the rep
     expect(cycles[0]).toEqual({ status: "busy", reason: "repository_owner_hold" });
     // Several continuity ticks and reconcile delays pass with the hold in place.
     await new Promise((done) => setTimeout(done, 1_500));
-    expect(calls).toEqual({ continuity: 0 });
+    expect(calls).toEqual({ continuity: 0, keepLocalBase: 0 });
   } finally {
     await stop();
   }

@@ -1,6 +1,7 @@
 // ADR-0704: the checkout's base branch is a copy of the remote base that Lervo keeps current, plus
-// any of Lervo's own commits still on it. Lervo moves it after each resident cycle by a
-// fast-forward or `reset --keep`, never by a merge, and never past a commit of the owner's.
+// any of Lervo's own commits still on it. After each resident cycle Lervo fetches that one branch
+// and moves the local branch by a fast-forward or `reset --keep`, never by a merge, and never past
+// a commit of the owner's.
 // ADR-0708 retired knowledge publication, so the move no longer reads publication state: the base
 // branch and its remote copy come from the checkout, and the record is a private file of its own.
 import { execFile } from "node:child_process";
@@ -21,6 +22,8 @@ const REFLOG_ACTION = "lervo: keep the base branch at its remote copy";
 /** Lervo's own Git work never runs the owner's hooks or signing. */
 const QUIET = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false"];
 const REMOTE = "origin";
+/** How long the base branch's fetch may take before the cycle records `fetch_failed`. */
+const FETCH_TIMEOUT_MS = 60_000;
 
 export const LOCAL_BASE_RECORD_PATH = ".lervo/state/knowledge/local-base.json";
 
@@ -34,11 +37,18 @@ export class LocalBaseGitError extends Error {
   }
 }
 
-async function git(root: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+async function git(
+  root: string,
+  args: string[],
+  env?: NodeJS.ProcessEnv,
+  timeout = 120_000,
+): Promise<string> {
   try {
+    // ADR-0602: the limit is an abort signal, not a global timer, so an idle owner's cycle tail
+    // arms no timer while Git runs.
     const { stdout } = await execute("git", ["-C", root, ...args], {
       maxBuffer: 16 * 1024 * 1024,
-      timeout: 120_000,
+      signal: AbortSignal.timeout(timeout),
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
     });
     return stdout;
@@ -49,7 +59,12 @@ async function git(root: string, args: string[], env?: NodeJS.ProcessEnv): Promi
 }
 
 /** Why the base branch stays where it is. */
-export type LocalBaseHoldReason = "other_commits" | "replay_conflict" | "local_changes";
+export type LocalBaseHoldReason =
+  | "other_commits"
+  | "replay_conflict"
+  | "local_changes"
+  /** Fetching the remote base failed, so the remote copy may be stale and the branch stays. */
+  | "fetch_failed";
 
 export interface LocalBaseHold {
   reason: LocalBaseHoldReason;
@@ -157,7 +172,8 @@ async function replayOnto(
  * own commits on top. It fast-forwards when the branch holds nothing else. Otherwise the Lervo
  * commits the remote does not hold by patch are replayed onto the remote base, and the branch moves
  * there by `reset --keep`. A commit of the owner's or a merge leaves the branch as it is, and so
- * does a replay conflict or a refused reset. Throws when Git fails. It never fetches.
+ * does a replay conflict or a refused reset. Throws when Git fails. It reads the last fetch only;
+ * `alignAndRecordLocalBase` fetches first.
  */
 export async function alignLocalBase(root: string): Promise<LocalBaseAlignment> {
   const base = await repositoryBaseBranch(root).catch(() => null);
@@ -254,6 +270,7 @@ const HOLD_REASONS: readonly LocalBaseHoldReason[] = [
   "other_commits",
   "replay_conflict",
   "local_changes",
+  "fetch_failed",
 ];
 const COMMIT = /^[0-9a-f]{40,64}$/u;
 
@@ -295,15 +312,62 @@ async function writeLocalBaseRecord(root: string, record: LocalBaseRecord): Prom
 }
 
 /**
- * Aligns the local base and records a changed record at once. A failed alignment changes nothing
+ * Fetches only the base branch into its remote-tracking ref, as a workspace start does: an
+ * explicit refspec, no tags, no `FETCH_HEAD`, and no Git maintenance in the owner's checkout. Off
+ * the base branch, or without an `origin` remote, there is nothing to fetch.
+ */
+export async function fetchLocalBaseRemote(
+  root: string,
+): Promise<"fetched" | "failed" | "skipped"> {
+  const base = await repositoryBaseBranch(root).catch(() => null);
+  const branch = (
+    await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")
+  ).trim();
+  if (base === null || branch !== base) return "skipped";
+  if ((await git(root, ["remote", "get-url", REMOTE]).catch(() => null)) === null) return "skipped";
+  return git(
+    root,
+    [
+      "-c",
+      "maintenance.auto=false",
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "--no-write-fetch-head",
+      REMOTE,
+      `+refs/heads/${base}:refs/remotes/${REMOTE}/${base}`,
+    ],
+    undefined,
+    FETCH_TIMEOUT_MS,
+  ).then(
+    () => "fetched" as const,
+    () => "failed" as const,
+  );
+}
+
+/**
+ * Fetches the base branch, aligns the local base, and records a changed record at once. A failed
+ * fetch is a visible hold, `fetch_failed`, so a branch that stops following its remote says why. A failed alignment changes nothing
  * and is reported to the caller. Returns the record.
  */
 export async function alignAndRecordLocalBase(root: string, at: string): Promise<LocalBaseRecord> {
   const previous = await readLocalBaseRecord(root);
-  const aligned = await alignLocalBase(root);
+  const aligned: LocalBaseAlignment =
+    (await fetchLocalBaseRemote(root)) === "failed"
+      ? {
+          status: "held",
+          reason: "fetch_failed",
+          head: (await git(root, ["rev-parse", "HEAD"])).trim(),
+        }
+      : await alignLocalBase(root);
   const record = nextLocalBaseRecord(previous, aligned, at);
   if (JSON.stringify(record) !== JSON.stringify(previous)) await writeLocalBaseRecord(root, record);
   return record;
+}
+
+/** A resident's `keepLocalBase` for the checkout at `root`. */
+export function localBaseKeeper(root: string): () => Promise<LocalBaseRecord> {
+  return () => alignAndRecordLocalBase(root, new Date().toISOString());
 }
 
 /** `lervo knowledge convergence owner acknowledge`: ends the notice of the last rewriting move. */

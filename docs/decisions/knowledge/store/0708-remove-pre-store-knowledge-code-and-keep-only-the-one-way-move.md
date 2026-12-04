@@ -86,7 +86,7 @@ Each step is its own pull request with CLI release intent and Bora's review. The
 
 1. #1053 lands first. It keeps local `main` at `origin/main` and holds Lervo's effects on a base with commits of other origin.
 2. Lervo stops committing to the repository on its own (item 4). Background effects become store proposals, the tracked launcher becomes a contract-stable stub, and a hook refresh leaves any change in the working tree.
-3. Publication removed, with `restoreOwnerRulesChangedWithoutWords` and its notices; #1053's local-base alignment moves to the resident cycle. It landed before step 2 at the owner's priority (2026-12-04): publication carried no effect commit after the moves ([the removal map](../../../specifications/knowledge/knowledge-store/pre-store-removal.md)). Meanwhile, Sena moves flemo, shiflo, and plen (#1089 lets their plans run).
+3. Publication removed, with `restoreOwnerRulesChangedWithoutWords` and its notices; #1053's local-base alignment moves to the resident cycle. It landed before step 2 at the owner's priority (2026-12-04); the last publications and what they carried are in [the removal map](../../../specifications/knowledge/knowledge-store/pre-store-removal.md). Meanwhile, Sena moves flemo, shiflo, and plen (#1089 lets their plans run).
 4. Rule-file reading, the file writers, and the gates removed, and the pre-store notice added, once flemo, shiflo, and plen are at `store` authority.
 5. `lervo knowledge store restore` removed, after the backup check and the undo test on a copy have landed (#1088).
 

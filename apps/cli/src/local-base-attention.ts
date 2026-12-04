@@ -63,7 +63,9 @@ const LOCAL_BASE_INSTRUCTIONS = {
   other_commits:
     "The checkout's base branch holds commits that are neither Lervo's nor on its remote copy, such as your own unpushed work or a merge. Lervo commits none of its changes on top of them and does not move the branch. Push them through a pull request, or move them to another branch; once the remote holds them, Lervo brings the branch up to date and its changes resume.",
   replay_conflict:
-    "One of Lervo's own commits on the base branch no longer applies on its remote copy, so Lervo left the branch where it is. Lervo stops committing to the repository on its own (ADR-0708), and convergence derives the change again as a proposal; git reset --keep to the remote copy drops Lervo's commits, and git reflog keeps them.",
+    "One of Lervo's own commits on the base branch no longer applies on its remote copy, so Lervo left the branch where it is, and its later commits land there too. git reset --keep to the remote copy drops Lervo's commits; git reflog keeps them.",
   local_changes:
     "An uncommitted edit or untracked file in the checkout sits at a path that moving the base branch would change, so Lervo left the branch where it is. Commit, move, or discard it, and the next cycle moves the branch.",
+  fetch_failed:
+    "Fetching the base branch from origin failed, so its remote copy may be stale and Lervo left the branch where it is. Lervo fetches again after the next cycle; check the remote and this host's network or Git credentials if this stays.",
 } as const;

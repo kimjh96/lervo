@@ -11,6 +11,7 @@ import {
   defaultRepositoryRegistryPath,
 } from "@lervo/repository-registry";
 import {
+  localBaseKeeper,
   acquireHostKnowledgeResidentLock,
   CONVERGENCE_DELEGATION_PATH,
   defaultConvergenceContinuityPolicyPath,
@@ -128,6 +129,7 @@ export function startHostKnowledgeResidents(input: {
     // A stale web keeps its previous catalog; the lifecycle never treats it as a failure.
     void refreshRelationWebWithCatalog(root, now()).catch(() => undefined);
     const stop = startAutonomousKnowledgeWorker({
+      keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
       storage,
       workerId,
       provider,

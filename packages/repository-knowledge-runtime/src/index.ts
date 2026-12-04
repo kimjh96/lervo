@@ -273,6 +273,7 @@ export type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 export { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
 export {
   acknowledgeLocalBaseMove,
+  localBaseKeeper,
   readLocalBaseRecord,
   type LocalBaseRecord,
 } from "./local-base-alignment.js";

@@ -66,12 +66,12 @@ async function repositories() {
   git(checkout, ["push", "--quiet", "origin", "main"]);
   git(checkout, ["remote", "set-head", "origin", "main"]);
   git(root, ["clone", "--quiet", remote, other]);
-  /** Another commit lands on the remote, and the checkout's last fetch sees it. */
-  const advance = async (path = "b.md", content = "b\n") => {
+  /** Another commit lands on the remote; unless `fetch` is false, the checkout's last fetch sees it. */
+  const advance = async (path = "b.md", content = "b\n", fetch = true) => {
     git(other, ["pull", "--quiet", "--ff-only", "origin", "main"]);
     const sha = await commit(other, path, content);
     git(other, ["push", "--quiet", "origin", "main"]);
-    git(checkout, ["fetch", "--quiet", "origin"]);
+    if (fetch) git(checkout, ["fetch", "--quiet", "origin"]);
     return sha;
   };
   const head = () => git(checkout, ["rev-parse", "HEAD"]);
@@ -160,6 +160,30 @@ describe("keeping the base branch at its remote copy (ADR-0704, ADR-0708)", () =
     git(checkout, ["checkout", "--quiet", "main"]);
     git(checkout, ["update-ref", "-d", "refs/remotes/origin/main"]);
     expect(await alignLocalBase(checkout)).toEqual({ status: "no_remote_base" });
+  });
+
+  it("fetches the base branch itself before it aligns, with no FETCH_HEAD", async () => {
+    const { checkout, advance, head } = await repositories();
+    const tip = await advance("b.md", "b\n", false);
+    expect(git(checkout, ["rev-parse", "refs/remotes/origin/main"])).not.toBe(tip);
+    const record = await alignAndRecordLocalBase(checkout, "2026-12-04T00:00:00.000Z");
+    expect(record.localBase).toBeUndefined();
+    expect(head()).toBe(tip);
+    await expect(readFile(join(checkout, ".git/FETCH_HEAD"), "utf8")).rejects.toThrow();
+  });
+
+  it("records a fetch that fails as a visible hold, and leaves the branch", async () => {
+    const { checkout, head } = await repositories();
+    git(checkout, ["remote", "set-url", "origin", join(checkout, "..", "missing.git")]);
+    const before = head();
+    const record = await alignAndRecordLocalBase(checkout, "2026-12-04T00:00:00.000Z");
+    expect(record.localBase).toEqual({
+      reason: "fetch_failed",
+      head: before,
+      since: "2026-12-04T00:00:00.000Z",
+    });
+    expect(await readLocalBaseRecord(checkout)).toEqual(record);
+    expect(head()).toBe(before);
   });
 
   it("records a hold until the base follows, and the last rewrite until acknowledged", async () => {

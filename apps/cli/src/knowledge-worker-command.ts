@@ -1,5 +1,6 @@
 import { applyStoredInstructionCandidates } from "./durable-instruction-auto-apply.js";
 import {
+  localBaseKeeper,
   runAutonomousKnowledgeWorker,
   createChangeReviewHost,
   admittedBackgroundContext,
@@ -110,6 +111,7 @@ export async function runKnowledgeWorkerCommand(
     if (args.includes("--watch")) {
       const storage = await openProjectStorage(io.cwd);
       const stop = startAutonomousKnowledgeWorker({
+        keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
         storage,
         workerId: `cli-${process.pid}`,
         provider,

@@ -165,7 +165,12 @@ it("projects superseded knowledge commits a checkout could not drop as one atten
 
 it("shows a local base that cannot follow its remote copy, with what to do (ADR-0704)", () => {
   const since = "2026-12-04T00:00:00.000Z";
-  for (const reason of ["other_commits", "replay_conflict", "local_changes"] as const) {
+  for (const reason of [
+    "other_commits",
+    "replay_conflict",
+    "local_changes",
+    "fetch_failed",
+  ] as const) {
     const items = knowledgeConvergenceAttentionItems({
       owner: null,
       localBase: { localBase: { reason, head: "a".repeat(40), since } },
@@ -180,6 +185,22 @@ it("shows a local base that cannot follow its remote copy, with what to do (ADR-
       }),
     ]);
   }
+});
+
+it("says what a replay conflict does today: Lervo still commits there (ADR-0708 step 2 pending)", () => {
+  const [item] = knowledgeConvergenceAttentionItems({
+    owner: null,
+    localBase: {
+      localBase: {
+        reason: "replay_conflict",
+        head: "a".repeat(40),
+        since: "2026-12-04T00:00:00.000Z",
+      },
+    },
+  });
+  expect((item as { instruction: string }).instruction).toBe(
+    "One of Lervo's own commits on the base branch no longer applies on its remote copy, so Lervo left the branch where it is, and its later commits land there too. git reset --keep to the remote copy drops Lervo's commits; git reflog keeps them.",
+  );
 });
 
 it("shows the last rewrite of the local base with its undo until acknowledged (ADR-0704)", () => {

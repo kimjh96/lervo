@@ -2,6 +2,7 @@ import { isAbsolute } from "node:path";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import {
+  localBaseKeeper,
   applyStoredInstructionCandidates,
   knowledgeResidentHoldReason,
   startAutonomousKnowledgeWorker,
@@ -92,6 +93,7 @@ export async function runKnowledgeWorkerCli(args: readonly string[]): Promise<nu
     );
     const opened = storage;
     stop = startAutonomousKnowledgeWorker({
+      keepLocalBase: localBaseKeeper(parsed.root),
       storage,
       subscribe: (notify, owner) => subscribeKnowledgeWakeups(opened, notify, undefined, owner),
       workerId,

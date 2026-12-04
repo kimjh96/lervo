@@ -39,6 +39,11 @@ export interface AutonomousKnowledgeWorkerInput {
   /** ADR-0466 cross-host owner; absent keeps the legacy single-host resident. */
   ownership?: ConvergenceOwnership;
   ownerHeartbeatMilliseconds?: number;
+  /**
+   * ADR-0704: keeps the checkout's base branch at its remote copy after each cycle, only for the
+   * owner; absent leaves the branch as it is.
+   */
+  keepLocalBase?: () => Promise<unknown>;
   /** ADR-0467 Hub adapter for owner-rule candidates; absent keeps them host-local. */
   instructionCandidateTransport?: InstructionCandidateExchangeTransport;
   /** ADR-0545 owner-stated rule application on the convergence owner; absent keeps candidates. */

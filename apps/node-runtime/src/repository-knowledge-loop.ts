@@ -1,4 +1,5 @@
 import {
+  localBaseKeeper,
   applyStoredInstructionCandidates,
   startAutonomousKnowledgeWorker,
   createChangeReviewHost,
@@ -64,6 +65,7 @@ export function startRepositoryKnowledgeLoop(input: {
     });
   if ((input.storage?.writableEventSchemaVersion ?? 1) >= 4 && input.host === undefined)
     return startAutonomousKnowledgeWorker({
+      keepLocalBase: localBaseKeeper(input.repositoryRoot),
       storage: input.storage!,
       workerId: `node-${process.pid}`,
       provider: input.provider,
