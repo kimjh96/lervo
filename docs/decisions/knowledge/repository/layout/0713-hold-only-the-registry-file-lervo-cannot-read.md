@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-04
+Amended by: [ADR-0720](0720-hold-a-structural-concept-past-the-bound-and-compile-the-rest.md)
 Amends: [ADR-0658](../../../operations/storage/0658-name-what-stops-cas-retention-and-tombstone-what-it-prunes.md) (the reference walk enters only the store view's own `.lervo`)
 Related: [ADR-0583](0583-hold-moves-that-overfill-a-directory-and-report-existing-overflow.md), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0625](../../../execution/verification/0625-prepare-isolated-candidate-verification-workspaces.md)
 
@@ -60,7 +61,7 @@ The repository source scan already held one item: it records a link as one `unsu
 
 - One oversized, linked, changing, or invalid registry file no longer stops `lervo migrate knowledge`, the layout plan, or structure operations on other documents.
 - Installs and builds that a delegated suite runs in the view no longer stop CAS retention.
-- The compiler still refuses to write a concept that would pass 1 MiB, and it names that concept and its document. That refusal stops the structural compile as a whole. Holding only that concept's output is a separate change to the compiler and its publication. It is recorded as Lervo work `pli_f40f2e2c`, which starts after the current release. That work is done when one concept past 1 MiB is held alone and named in the plan and in attention, every other output compiles, and the bundle and index stay consistent with the held concept.
+- A concept the compiler would write past 1 MiB is held alone, and every other output compiles ([ADR-0720](0720-hold-a-structural-concept-past-the-bound-and-compile-the-rest.md)).
 
 ## Verification
 
