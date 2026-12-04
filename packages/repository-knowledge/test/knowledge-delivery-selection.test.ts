@@ -95,7 +95,7 @@ describe("delivery scope", () => {
     expect(knowledgeGlobMatch("apps/cli", "apps/cli-two/a.ts")).toBeNull();
   });
 
-  it("selects by trigger: session start takes only unscoped required rules", () => {
+  it("selects by trigger: session start takes every rule that applies to every action", () => {
     const required = rule("r1", "weight: required");
     const requiredScoped = rule("r2", "weight: required\nscope:\n  paths: [apps/**]");
     const normal = rule("n1", "");
@@ -103,7 +103,7 @@ describe("delivery scope", () => {
     const start = { kind: "session_start" } as const;
     expect(knowledgeScopeMatch(required, start, anyone)).toBe(0);
     expect(knowledgeScopeMatch(requiredScoped, start, anyone)).toBeNull();
-    expect(knowledgeScopeMatch(normal, start, anyone)).toBeNull();
+    expect(knowledgeScopeMatch(normal, start, anyone)).toBe(0);
     const read = { kind: "read", paths: ["apps/x.ts"] } as const;
     expect(knowledgeScopeMatch(requiredScoped, read, anyone)).toBeGreaterThan(0);
     expect(knowledgeScopeMatch(commit, read, anyone)).toBeNull();
@@ -117,10 +117,11 @@ describe("delivery scope", () => {
 });
 
 describe("knowledge delivery selection", () => {
-  it("starts a session with the version, unscoped required rules, and counts only", () => {
+  it("starts a session with the version, every rule for every action, and counts the rest", () => {
     const rules = [
       rule("r1", "weight: required"),
       rule("n1", ""),
+      rule("f1", "weight: reference"),
       rule("p1", "scope:\n  paths: [a/**]"),
     ];
     const start = select(
@@ -130,11 +131,44 @@ describe("knowledge delivery selection", () => {
       KNOWLEDGE_SESSION_START_CHARACTERS,
     );
     expect(start.decision).toBe("context");
-    expect(start.loadedRuleIds).toEqual([rules[0]!.ruleId]);
+    // ADR-0719: whatever its weight, in rule ID order, in full.
+    expect(start.loadedRuleIds).toEqual([rules[2]!.ruleId, rules[1]!.ruleId, rules[0]!.ruleId]);
     expect(start.text.startsWith(HEADER)).toBe(true);
-    expect(start.text).toContain("2 more owner rules reach you");
-    expect(start.text).not.toContain("Body of n1");
-    expect(start.text.length).toBeLessThanOrEqual(KNOWLEDGE_SESSION_START_CHARACTERS);
+    expect(start.text).toContain("Body of n1");
+    expect(start.text).toContain("Body of f1");
+    expect(start.text).toContain("1 more owner rule reach you");
+    expect(start.text).not.toContain("Body of p1");
+  });
+
+  it("never leaves out a rule for every action: what does not fit comes next, in full", () => {
+    const rules = Array.from({ length: 12 }, (_, index) =>
+      rule(`w${String(index).padStart(2, "0")}`, "", "z".repeat(400)),
+    );
+    const read = { kind: "read", paths: ["apps/a.ts"] } as const;
+    const first = select(rules, read);
+    expect(first.omittedRules).toEqual([]);
+    expect(first.loadedRuleIds.length).toBeGreaterThan(0);
+    expect(first.deferredRuleIds.length).toBe(12 - first.loadedRuleIds.length);
+    expect(first.text).toContain(
+      `${first.deferredRuleIds.length} more owner rules that apply to every action come in full`,
+    );
+    expect(first.text).not.toContain("not shown for space");
+    // Each later call carries the next ones until the session holds every rule.
+    let session = first.session;
+    const delivered = new Set(first.loadedRuleIds);
+    for (let call = 0; call < 12 && delivered.size < 12; call += 1) {
+      const next = select(rules, read, session);
+      expect(next.omittedRules).toEqual([]);
+      for (const ruleId of next.loadedRuleIds) delivered.add(ruleId);
+      session = next.session;
+    }
+    expect(delivered.size).toBe(12);
+    expect(select(rules, read, session).decision).toBe("none");
+    // One longer than the room still comes whole.
+    const huge = rule("h1", "", "y".repeat(5000));
+    const alone = select([huge], read);
+    expect(alone.loadedRuleIds).toEqual([huge.ruleId]);
+    expect(alone.text).toContain("y".repeat(5000));
   });
 
   it("delivers once per session, and again only when the text changed", () => {
@@ -151,12 +185,45 @@ describe("knowledge delivery selection", () => {
     expect(select([first], read, EMPTY_KNOWLEDGE_DELIVERY_SESSION).loadedRuleIds).toHaveLength(1);
   });
 
+  it("names a rule for every action that no hook answer holds whole, once, never sent cut off", () => {
+    // Bora's review of #1145: a rule past one part of a 9,000-character answer would reach the
+    // model only as a preview, so it is named by ID and not counted as loaded.
+    const long = rule("l1", "", "q".repeat(12_000));
+    const short = rule("s1", "");
+    const read = { kind: "read", paths: ["apps/a.ts"] } as const;
+    const delivery = selectKnowledgeDelivery({
+      header: HEADER,
+      rules: [long, short],
+      trigger: read,
+      actor: anyone,
+      session: EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      repositoryWideCharacterLimit: 4000,
+      answerCharacterLimit: 9000,
+    });
+    expect(delivery.loadedRuleIds).toEqual([short.ruleId]);
+    expect(delivery.omittedRules).toEqual([{ itemId: long.ruleId, reason: "character_limit" }]);
+    expect(delivery.text).toContain(`too long for one hook answer`);
+    expect(delivery.text).toContain(long.ruleId);
+    expect(delivery.text.length).toBeLessThanOrEqual(9000);
+    const again = selectKnowledgeDelivery({
+      header: HEADER,
+      rules: [long, short],
+      trigger: read,
+      actor: anyone,
+      session: delivery.session,
+      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      answerCharacterLimit: 9000,
+    });
+    expect(again).toMatchObject({ decision: "none", alreadyDelivered: 2 });
+  });
+
   it("orders by weight, then narrowness, and names what does not fit within the budget", () => {
     const long = "x".repeat(450);
     const broad = rule("b1", "scope:\n  paths: [apps/**]", long);
     const narrow = rule("n1", "scope:\n  paths: [apps/cli/src/*.ts]", long);
     const required = rule("q1", "weight: required\nscope:\n  paths: [apps/**]", long);
-    const huge = rule("h1", "", "y".repeat(5000));
+    const huge = rule("h1", "scope:\n  paths: [apps/**]", "y".repeat(5000));
     const delivery = select([broad, narrow, huge, required], {
       kind: "read",
       paths: ["apps/cli/src/a.ts"],
@@ -189,10 +256,15 @@ describe("knowledge delivery selection", () => {
       "d1",
       "state: dormant\ndormantBecause: imported\nscope:\n  paths: [apps/**]",
     );
-    const reference = rule("f1", "weight: reference");
+    const reference = rule("f1", "weight: reference\nscope:\n  paths: [apps/**]");
     const retired = rule("t1", "state: retired");
-    const delivery = select([dormant, reference, retired], { kind: "read", paths: ["apps/a.ts"] });
-    expect(delivery.loadedRuleIds).toEqual([]);
+    const everywhere = rule("e1", "weight: reference");
+    const delivery = select([dormant, reference, retired, everywhere], {
+      kind: "read",
+      paths: ["apps/a.ts"],
+    });
+    // A reference rule that applies to every action is delivered in full (ADR-0719).
+    expect(delivery.loadedRuleIds).toEqual([everywhere.ruleId]);
     expect(delivery.titleRuleIds.sort()).toEqual([dormant.ruleId, reference.ruleId].sort());
     expect(delivery.text).toContain("Rule d1 (dormant, imported)");
     expect(delivery.text).not.toContain("Body of d1");
@@ -213,7 +285,9 @@ describe("knowledge delivery selection", () => {
     const changed = rule("c1", "scope:\n  actions: [commit]", "Changed.", "sha256:c2");
     expect(select([changed], action, denied.session).decision).toBe("context");
     // Only reference rules never deny.
-    expect(select([rule("f1", "weight: reference")], action).decision).toBe("context");
+    expect(
+      select([rule("f1", "weight: reference\nscope:\n  actions: [commit]")], action).decision,
+    ).toBe("context");
     // A write of a new file under a path rule is denied once for that pattern.
     const path = rule("p1", "scope:\n  paths: [docs/**]");
     const write = select([path], { kind: "write", paths: ["docs/new.md"] });

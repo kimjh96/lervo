@@ -29,6 +29,8 @@ class Store {
     for (const event of move.events)
       this.envelopes.push({
         seq: this.envelopes.length + 1,
+        eventId: `evt_${this.envelopes.length + 1}`,
+        eventHash: `sha256:${this.envelopes.length + 1}`,
         type: event.type,
         occurredAt,
         payload: { ...event.payload, occurredAt },
@@ -36,6 +38,7 @@ class Store {
   }
   readonly events = {
     latest: () => this.envelopes.at(-1) ?? null,
+    get: (eventId: string) => this.envelopes.find((event) => event.eventId === eventId) ?? null,
     list: ({
       afterSeq = 0,
       limit = 500,
@@ -131,6 +134,20 @@ describe("the work a backed name went with (work.read)", () => {
       kind: "new_work",
       status: "open",
       statusAgentId: "agt_mira",
+    });
+  });
+
+  it("sees a record written after the store was already read twice", () => {
+    // The kept read folds only what is new; a record added between reads must still appear.
+    const store = new Store();
+    assigned(store, "mira", "eren", 1, "2026-12-03T10:00:00.000Z");
+    read(store, 1, "mira", "eren", "2026-12-03T10:00:05.000Z");
+    read(store, 1, "mira", "eren", "2026-12-03T10:00:06.000Z");
+    assigned(store, "mira", "noel", 2, "2026-12-03T10:01:00.000Z");
+    expect(read(store, 2, "mira", "noel", "2026-12-03T10:01:05.000Z")).toMatchObject({
+      itemId: id(2),
+      kind: "new_work",
+      toAgentId: "agt_noel",
     });
   });
 

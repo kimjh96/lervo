@@ -242,7 +242,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 
 [ADR-0718](../../decisions/operations/services/continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md) takes the up-to-date half of step 4 first:
 
-- [ ] Branch protection on `main` requires an up-to-date branch, the test reuse shadow leaves 250 Actions API requests an hour for release approval and tagging, a refused reuse lookup is reported as `reuseLookup: refused`, and AGENTS.md points completion at the scoped pre-push check (Haru). Done when the pull request merges, Bora reviewed it, a main push of an up-to-date pull request's merge reuses its runs, and release tagging passes without hitting the limit.
+- [ ] Branch protection on `main` requires an up-to-date branch, the test reuse shadow leaves 250 Actions API requests an hour for release approval and tagging, no workflow gives `actions/setup-node` the Actions token, a refused reuse lookup is reported as `reuseLookup: refused`, and AGENTS.md points completion at the scoped pre-push check (Haru). Done when the pull request merges, Bora reviewed it, a main push of an up-to-date pull request's merge reuses its runs, and release tagging passes without hitting the limit.
 
 [ADR-0712](../../decisions/operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) takes the release half of step 4 first:
 

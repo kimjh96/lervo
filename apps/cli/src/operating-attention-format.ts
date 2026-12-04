@@ -56,6 +56,10 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.conceptId}${item.documentPath === null ? "" : ` · ${item.documentPath}`} · ${item.bytes} of ${item.boundBytes} bytes · written and read until the bound`,
   gh_pr_merge_release_held: (item) =>
     `${item.count} refused${item.unreadable === 0 ? "" : ` (${item.unreadable} unreadable)`} · ${[...item.agentIds, ...(item.unattributed === 0 ? [] : [`${item.unattributed} unattributed`])].join(", ")} · since ${item.firstAt}`,
+  repository_rule_set_missed: (item) =>
+    `${item.count} missed · ${Object.entries(item.reasons)
+      .map(([reason, count]) => `${reason} ${count}`)
+      .join(", ")} · since ${item.firstAt}`,
   git_push_verify_skipped: (item) =>
     `${item.count} refused · ${[...item.agentIds, ...(item.unattributed === 0 ? [] : [`${item.unattributed} unattributed`])].join(", ")} · since ${item.firstAt}`,
   heavy_check_queue: (item) =>

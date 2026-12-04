@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-04
-Amends: [ADR-0646](../../coordination/conversations/agent-organization/0646-lead-conversations-with-a-product-owner.md) (onboarding hired a developer as a project's first agent)
-Related: [ADR-0643](../orchestration/0643-record-which-agents-are-lervos-own.md), [Lervo ADE projects](../../../specifications/execution/product-surfaces/ade-projects.md)
+Amends: [ADR-0646](0646-lead-conversations-with-a-product-owner.md) (onboarding hired a developer as a project's first agent)
+Related: [ADR-0643](../../../../execution/orchestration/0643-record-which-agents-are-lervos-own.md), [Lervo ADE projects](../../../../../specifications/execution/product-surfaces/ade-projects.md)
 
 ## Context
 

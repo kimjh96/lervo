@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 
@@ -671,4 +671,43 @@ it("starts the CLI release matrix only after verifying a release-preparation com
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+// ADR-0718: actions/setup-node reads its version manifest from the GitHub API with the token it is
+// given, once per job. With the default `github.token` that came to about 350 of the repository's
+// 1,000 Actions requests an hour on 2026-12-04, and reuse lookups on main were refused.
+// Every actions/setup-node step of every workflow in `directory`, `.yml` or `.yaml`.
+async function setupNodeSteps(directory) {
+  const steps = [];
+  for (const name of (await readdir(directory)).filter((file) => /\.ya?ml$/u.test(file))) {
+    const workflow = parse(await readFile(resolve(directory, name), "utf8"));
+    for (const [job, definition] of Object.entries(workflow.jobs ?? {}))
+      for (const step of definition.steps ?? [])
+        if (String(step.uses ?? "").startsWith("actions/setup-node@"))
+          steps.push({ at: `${name} ${job}`, token: step.with?.token });
+  }
+  return steps;
+}
+
+describe("Actions token budget", () => {
+  it("never lets actions/setup-node spend the Actions token", async () => {
+    const steps = await setupNodeSteps(resolve(repositoryRoot, ".github/workflows"));
+    assert.ok(steps.length >= 20, `found only ${steps.length} setup-node steps`);
+    for (const { at, token } of steps) assert.equal(token, "", at);
+  });
+
+  it("reads `.yaml` workflows too, so a step there cannot slip past", async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), "lervo-workflows-"));
+    try {
+      await writeFile(
+        resolve(directory, "extra.yaml"),
+        "jobs:\n  build:\n    steps:\n      - uses: actions/setup-node@v7\n        with:\n          node-version: 22.13.0\n",
+      );
+      assert.deepEqual(await setupNodeSteps(directory), [
+        { at: "extra.yaml build", token: undefined },
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

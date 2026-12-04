@@ -4,14 +4,12 @@ import {
 } from "./knowledge-git-hook-attention.js";
 import { structuralConceptAttentionItems } from "./structural-concept-attention.js";
 import type {
-  CanonicalizationAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
   RepositoryReplicaDivergenceAttentionItemV1,
 } from "@lervo/application-contract";
 import {
-  canonicalizationCandidateHeld,
   canonicalJson,
   sha256,
   STALE_WORKSTREAM_INSTRUCTION,
@@ -35,6 +33,8 @@ import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattribut
 import { ghPrMergeReleaseHeldAttentionItems } from "./gh-pr-merge-release-held-attention.js";
 import type { GhPrMergeReleaseHeldAttempt } from "./gh-pr-merge-release-held.js";
 import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
+import { repositoryRuleSetMissedAttentionItems } from "./repository-rule-set-attention.js";
+import type { RepositoryRuleSetMiss } from "./repository-rule-set-misses.js";
 import type { GitPushVerifySkippedAttempt } from "./push-verify-skipped.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import { workAttentionItems, type WorkAttention } from "./work-attention-items.js";
@@ -58,55 +58,9 @@ import {
 } from "./knowledge-convergence-attention.js";
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import { attributeOperatingAttention } from "./operating-attention-ownership.js";
+import { canonicalizationItem } from "./canonicalization-attention.js";
 
 const MAXIMUM_ATTENTION_ITEMS = 256;
-
-function canonicalizationItem(
-  candidate: CanonicalizationCandidateInspection,
-): CanonicalizationAttentionItemV1 | null {
-  if (
-    candidate.observedState !== "candidate" &&
-    candidate.observedState !== "pending" &&
-    candidate.observedState !== "stale"
-  ) {
-    return null;
-  }
-  return {
-    schemaVersion: 1,
-    kind: "canonicalization_review",
-    itemId: candidate.candidateId,
-    state:
-      candidate.observedState !== "stale" && canonicalizationCandidateHeld(candidate)
-        ? "lervo_debt"
-        : candidate.observedState,
-    candidateId: candidate.candidateId,
-    candidateHash: candidate.contentHash,
-    sourcePaths: candidate.sourceBindings.map((binding) => binding.path).sort(),
-    responsibilities: [
-      ...new Set(candidate.sourceBindings.map((binding) => binding.responsibility)),
-    ].sort(),
-    recommendedRoots: [...candidate.recommendedRoots].sort(),
-    outcomeKind: candidate.outcome?.kind ?? null,
-    proposedTargetPaths:
-      candidate.outcome?.kind === "canonical_update"
-        ? candidate.outcome.targets.map((target) => target.path).sort()
-        : candidate.outcome?.kind === "review_draft"
-          ? candidate.outcome.drafts.map((draft) => draft.targetPath).sort()
-          : [],
-    hasProposedContent: candidate.outcome?.kind === "review_draft",
-    createdAt: candidate.createdAt,
-    // ADR-0561: the background canonical reviewer resolves every candidate; none waits for the owner.
-    actionOwner: "reviewer",
-    requiresUserAction: false,
-    blocking: false,
-    instruction:
-      candidate.observedState === "stale"
-        ? `The background canonical reviewer closes stale candidate ${candidate.candidateId}, because its source bindings changed.`
-        : canonicalizationCandidateHeld(candidate)
-          ? `Lervo debt: the background canonical reviewer deferred candidate ${candidate.candidateId} twice, so it stays held until its sources change. Inspect it with lervo knowledge canonicalization status ${candidate.candidateId} --json.`
-          : `The background canonical reviewer promotes or rejects candidate ${candidate.candidateId} after its independent review. Inspect it with lervo knowledge canonicalization status ${candidate.candidateId} --json.`,
-  };
-}
 
 function replicaDivergenceItem(
   divergence: RepositoryReplicaOpenDivergence,
@@ -262,6 +216,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   gitPushVerifySkipped?: readonly GitPushVerifySkippedAttempt[] | null;
   /** ADR-0712: agents' merges the provider hook refused during a CLI release in the last day. */
   ghPrMergeReleaseHeld?: readonly GhPrMergeReleaseHeldAttempt[] | null;
+  /** ADR-0719: hooks that found the built set of the rules for every action unusable. */
+  repositoryRuleSetMisses?: readonly RepositoryRuleSetMiss[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
@@ -315,6 +271,7 @@ export function createOperatingAttentionReport(
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
         ...ghPrMergeReleaseHeldAttentionItems(input.ghPrMergeReleaseHeld),
+        ...repositoryRuleSetMissedAttentionItems(input.repositoryRuleSetMisses),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,

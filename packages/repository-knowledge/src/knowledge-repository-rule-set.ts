@@ -1,0 +1,141 @@
+// ADR-0719: the owner rules that apply to every action reach every session in full. Lervo builds
+// their delivery text once per rule set, and hooks read that set instead of choosing rules under
+// a character budget or a deadline. This module holds the provider-neutral parts: which rules
+// belong to the set, the text each one is delivered as, and how a set splits into whole-rule parts
+// that each fit one provider hook answer.
+import { knowledgeRuleDeliveredText, knowledgeRuleUnscoped } from "./knowledge-rule-profile.js";
+import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+
+/**
+ * One rule in full: its text without the frontmatter, then the documents it names as one compact
+ * line, so the agent reads them before relying on the rule (delivery, "What is delivered").
+ */
+export function knowledgeRuleBlock(rule: KnowledgeRuleProfile, changed = false): string {
+  const note = changed ? " (changed since this session last received it)" : "";
+  const documents = rule.documents ?? [];
+  const named = documents.length === 0 ? "" : `\nDocuments it names: ${documents.join(" · ")}`;
+  return `Owner rule ${rule.ruleId}${note}:\n${knowledgeRuleDeliveredText(rule.text)}${named}`;
+}
+
+/**
+ * Whether a rule applies to every action: in force, with no path, role, phase, or action scope.
+ * Such a rule is always delivered in full, whatever its weight or dormancy, never as a title line
+ * and never left out for space (ADR-0719).
+ */
+export function knowledgeRuleRepositoryWide(rule: KnowledgeRuleProfile): boolean {
+  return (
+    rule.state !== "superseded" && rule.state !== "retired" && knowledgeRuleUnscoped(rule.scope)
+  );
+}
+
+/** One rule of a built set: what it is, by content hash, and the exact text delivered for it. */
+export interface RepositoryRuleSetRule {
+  ruleId: string;
+  contentHash: string;
+  block: string;
+}
+
+/** The store coordinates a set was built from, which its version line names. */
+export interface RepositoryRuleSetSource {
+  authority: "store" | "repository";
+  emptyHost: boolean;
+  version: number;
+  ruleSetDigest: string;
+  deliverySetDigest: string;
+  /** Rules whose file or item could not be read: named, never guessed at. */
+  unreadable: readonly string[];
+}
+
+/**
+ * The repository-wide rules of one delivery set, in rule ID order, each with its delivered text.
+ * The order only makes parts deterministic: every rule is delivered, so none ranks above another.
+ */
+export interface RepositoryRuleSet extends RepositoryRuleSetSource {
+  schemaVersion: 1;
+  rules: RepositoryRuleSetRule[];
+}
+
+export function buildRepositoryRuleSet(
+  source: RepositoryRuleSetSource,
+  rules: readonly KnowledgeRuleProfile[],
+): RepositoryRuleSet {
+  return {
+    schemaVersion: 1,
+    authority: source.authority,
+    emptyHost: source.emptyHost,
+    version: source.version,
+    ruleSetDigest: source.ruleSetDigest,
+    deliverySetDigest: source.deliverySetDigest,
+    unreadable: [...source.unreadable].sort(),
+    rules: rules
+      .filter(knowledgeRuleRepositoryWide)
+      .sort((left, right) => (left.ruleId < right.ruleId ? -1 : left.ruleId > right.ruleId ? 1 : 0))
+      .map((rule) => ({
+        ruleId: rule.ruleId,
+        contentHash: rule.contentHash,
+        block: knowledgeRuleBlock(rule),
+      })),
+  };
+}
+
+/** Room a part keeps beside its rules for the version line and the part's own heading. */
+export const REPOSITORY_RULE_PART_HEADING_CHARACTERS = 600;
+/**
+ * How many session-start handlers carry parts of the set (ADR-0719). Four parts of a 9,000
+ * character answer hold about 34,000 characters of rules; the 22 rules of 2026-12-04 took 11,300.
+ * A set that needs more parts sends the rest with the session's first tool call.
+ */
+export const REPOSITORY_RULE_PART_HANDLERS = 4;
+
+/**
+ * The set split into parts of whole rules, each at most `partCharacters` long when its blocks are
+ * joined by a blank line. A rule is never cut: one longer than a part fills a part alone.
+ */
+export function repositoryRuleSetParts<Rule extends Pick<RepositoryRuleSetRule, "block">>(
+  rules: readonly Rule[],
+  partCharacters: number,
+): Rule[][] {
+  const parts: Rule[][] = [];
+  let current: Rule[] = [];
+  let length = 0;
+  for (const rule of rules) {
+    const added = (current.length === 0 ? 0 : 2) + rule.block.length;
+    if (current.length > 0 && length + added > partCharacters) {
+      parts.push(current);
+      current = [];
+      length = 0;
+    }
+    length += (current.length === 0 ? 0 : 2) + rule.block.length;
+    current.push(rule);
+  }
+  if (current.length > 0) parts.push(current);
+  return parts;
+}
+
+/**
+ * The set split for part handlers: whole-rule parts of at most `partCharacters`, and the rules
+ * longer than one part. Those cannot reach the model whole in any hook answer, so they are named
+ * by ID with the command that reads them, never sent as a cut-off preview counted as delivered.
+ */
+export function repositoryRuleSetSplit<Rule extends Pick<RepositoryRuleSetRule, "block">>(
+  rules: readonly Rule[],
+  partCharacters: number,
+): { parts: Rule[][]; tooLong: Rule[] } {
+  return {
+    parts: repositoryRuleSetParts(
+      rules.filter((rule) => rule.block.length <= partCharacters),
+      partCharacters,
+    ),
+    tooLong: rules.filter((rule) => rule.block.length > partCharacters),
+  };
+}
+
+/** The part size for a provider whose hook answers reach the model whole up to `characterLimit`. */
+export function repositoryRulePartCharacters(characterLimit: number): number {
+  return characterLimit - REPOSITORY_RULE_PART_HEADING_CHARACTERS;
+}
+
+/** The heading of part `index` (1-based) of `count`, after the version line. */
+export function repositoryRulePartHeading(index: number, count: number): string {
+  return `Owner rules that apply to every action, in full (part ${index} of ${count}):`;
+}

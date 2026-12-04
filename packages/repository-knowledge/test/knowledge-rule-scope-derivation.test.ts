@@ -288,7 +288,11 @@ describe("delivering a derived rule (delivery, What is delivered)", () => {
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
     });
     expect(selection.loadedRuleIds[0]).toBe(craft.ruleId);
-    expect(selection.text.length).toBeLessThanOrEqual(KNOWLEDGE_ACTION_CHARACTERS);
+    // ADR-0719: the rules for every action follow in full in their own room, never cutting the
+    // path rule's budget; the ones that do not fit are deferred, never left out.
+    expect(selection.omittedRules).toEqual([]);
+    expect(selection.loadedRuleIds.length + selection.deferredRuleIds.length).toBe(21);
+    expect(selection.text.length).toBeLessThanOrEqual(2 * KNOWLEDGE_ACTION_CHARACTERS);
     // Elsewhere the path rule stays out of the way.
     const elsewhere = selectKnowledgeDelivery({
       header: "Lervo knowledge v3 (sha256:abc)",
