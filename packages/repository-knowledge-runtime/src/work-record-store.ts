@@ -69,16 +69,32 @@ export class WorkLedgerRead {
 }
 
 const reads = new WeakMap<object, WorkLedgerRead>();
+/**
+ * The read of each store this process opened, by its data directory. Every hook opens a fresh
+ * handle, so a read kept per handle folded the whole ledger again each time: on 2026-12-04 that
+ * took 1.1 to 1.5 s of synchronous work on every tool call. A long-lived context server now reads
+ * only the events written since. Events are append-only and every read starts from what is
+ * committed, so a read kept across handles stays exact.
+ */
+const readsByStore = new Map<string, WorkLedgerRead>();
 
 /** The ledger of this store. */
 export function readWorkLedger(
-  storage: Pick<ProjectStorage, "events">,
+  storage: Pick<ProjectStorage, "events"> & Partial<Pick<ProjectStorage, "paths">>,
   read: WorkLedgerRead = readOf(storage),
 ): WorkLedger {
   return read.of(storage);
 }
 
-function readOf(storage: Pick<ProjectStorage, "events">): WorkLedgerRead {
+function readOf(
+  storage: Pick<ProjectStorage, "events"> & Partial<Pick<ProjectStorage, "paths">>,
+): WorkLedgerRead {
+  const store = storage.paths?.data;
+  if (store !== undefined) {
+    const known = readsByStore.get(store) ?? new WorkLedgerRead();
+    readsByStore.set(store, known);
+    return known;
+  }
   const known = reads.get(storage.events) ?? new WorkLedgerRead();
   reads.set(storage.events, known);
   return known;
