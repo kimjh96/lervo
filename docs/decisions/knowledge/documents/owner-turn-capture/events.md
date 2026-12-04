@@ -1,0 +1,15 @@
+# Owner-turn capture: events, states, and failure meaning
+
+Status: `accepted`
+Part of: [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md). It lists what the capture records and what each failure means.
+
+- `knowledge.instruction_candidate.captured`: `candidateId`, `captureId`, `source` (`terminal_prompt | conversation`), `captureClass` (`durable_instruction | correction_of_agent_behavior | decision`), `turnDigest`, `occurredAt`. Means an exact-review candidate exists, not that the rule is approved or applied.
+- `conversation.knowledge_candidate.recorded` (ADR-0457 fields): `conversationEventId`, `agentId` or null, `kind` (`decision | instruction | fact`), `subjectKeyDigest`, `summaryHash`, `candidateId` (an instruction candidate or a held decision's capture ID), `occurredAt`.
+- `knowledge.instruction_candidate.exchanged`: `candidateId`, `proposedContentHash`, `ruleId`, `direction` (`published | imported | resolved`), `resolution` (`open | applied | rejected`), `sourceHostHash` (the record publisher or resolution-deciding host), `occurredAt`. Contains only hashes and identifiers; rule text and Markdown remain in the candidate store and Hub record. Failed exchanges record nothing, retain local bookkeeping, and retry every step next cycle. Imports failing candidate validation are skipped.
+- Hub `KnowledgeInstructionCandidateRecord` (`@lervo/sync-contract`): typed candidate, proposed Markdown hash and canonical hash, `sourceHostHash`, `resolution`, `resolvedByHostHash`, and timestamps; at most 64 records per repository. Invalid records return `knowledge_instruction_candidate_invalid` (HTTP 400). Hub outages produce `instruction_candidate_hub_unavailable` and only delay exchange. The [specification](../../../../specifications/knowledge/instruction-capture.md) defines the route and merge rule.
+- `knowledge.instruction_capture.cycle.completed`: `cycleId`, `assessedCount`, `instructionCandidateCount`, `decisionCount` (held decisions and held rules), `ignoredCount`, `personalPreferenceCount`, `coveredCount`, `failedCount`, `expiredCount`, `skippedForBudget`, `usageObserved`, `occurredAt`. Recorded only when a cycle assessed, failed, or expired a turn.
+- Queue states: queued; assessed (removed with a tombstone); failed (removed after three attempts and counted in `failedCount`); expired (removed after 24 hours and counted in `expiredCount`). Deferred cycles caused by missing delegation, unavailable capacity, or a paused provider leave turns queued.
+- Held items: `decision` or `rule_needs_clarification`, retained for 30 days or until `lervo knowledge instruction capture --dismiss <capture-id>`; at most 16 items.
+- Attention kinds: `durable_instruction_candidate`, `captured_decision`, and `instruction_capture_blocked`; all user-owned and nonblocking. `instruction_capture_blocked` occurs once per host with reason `knowledge_authority_unavailable`, queued count, and since when.
+- Apply failure `convergence_owner_elsewhere` means a Hub-coordinated non-owner refused to apply and wrote nothing.
+- A failed queue write loses only that capture and never blocks the prompt or conversation turn.

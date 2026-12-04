@@ -99,6 +99,14 @@ describe("knowledge store migration inventory", () => {
       decision: "moves",
       kind: "relation",
     });
+    // Roots flemo, shiflo, and plen track (2026-12-04); each stays, so their plans are not blocked.
+    for (const path of [
+      ".lervo/capabilities/packages/flemo@1.0.0/SKILL.md",
+      ".lervo/capabilities.lock",
+      ".lervo/knowledge/convergence-asset-dispositions.json",
+      ".lervo/knowledge/convergence-delegation.json",
+    ])
+      expect(knowledgeStoreMigrationDecision(path)).toMatchObject({ decision: "stays" });
     expect(knowledgeStoreMigrationDecision(".lervo/knowledge/bundles/c.json")).toEqual({
       decision: "unlisted",
       root: ".lervo/knowledge/bundles/",

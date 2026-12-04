@@ -143,6 +143,13 @@ function renderedInstruction(input: {
   ].join("\n");
 }
 
+/** Reads a generated rule from the repository's rule folder, as planning does by default. */
+export function generatedRuleReader(
+  repositoryRoot: string,
+): (path: string) => Promise<string | null> {
+  return (path) => existingContent(repositoryRoot, path);
+}
+
 async function existingContent(repositoryRoot: string, path: string): Promise<string | null> {
   try {
     return await readFile(resolve(repositoryRoot, path), "utf8");
@@ -206,8 +213,7 @@ export async function createDurableInstructionPlan(input: {
    */
   readTarget?: (path: string) => Promise<string | null>;
 }): Promise<DurableInstructionPlan> {
-  const readRule =
-    input.readRule ?? ((path: string) => existingContent(input.repositoryRoot, path));
+  const readRule = input.readRule ?? generatedRuleReader(input.repositoryRoot);
   if (!HASH.test(input.requestDigest) || !HASH.test(input.resolverResultDigest))
     throw new TypeError("Durable instruction evidence digests are invalid.");
   const reasonIds = [...new Set(input.instruction.reasonIds)].sort();
@@ -257,6 +263,7 @@ export async function createDurableInstructionPlan(input: {
     scopePaths: scope.paths,
     targetPath,
     operation: input.instruction.operation,
+    title,
     text: [title, statement, ...input.instruction.exceptions].join("\n"),
   });
   const replacedPaths = replacements.operations.map((operation) => operation.path);

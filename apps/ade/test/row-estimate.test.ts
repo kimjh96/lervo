@@ -12,8 +12,8 @@ describe("a row's estimated height", () => {
       ...Array.from({ length: 10 }, (_, line) => `const a${line} = 1;`),
       "```",
     ];
-    // A padded block of ten 17.5 px lines, and the row's own padding.
-    expect(estimatedRowHeight(reply(code.join("\n")))).toBe(20 + 24 + 175);
+    // A padded block of ten lines in `type.mono` (13 px on 1.75), and the row's own padding.
+    expect(estimatedRowHeight(reply(code.join("\n")))).toBeCloseTo(20 + 24 + 227.5);
     const table = ["| Step | Tool |", "|---|---|", "| 0 | Read |", "| 1 | Grep |"];
     // Three rendered rows; the rule row renders nothing.
     expect(estimatedRowHeight(reply(table.join("\n")))).toBe(20 + 90);

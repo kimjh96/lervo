@@ -14,12 +14,14 @@ const TILE = sizes.image.tile;
 
 /** The size a lone image shows at: its own shape within the bubble's bound. */
 export function shownSize(mark: ImageMark): { width: number; height: number } {
-  if (mark.width === undefined || mark.height === undefined)
-    return { width: ONE_WIDTH, height: Math.round((ONE_WIDTH * 3) / 4) };
-  const scale = Math.min(1, ONE_WIDTH / mark.width, ONE_HEIGHT / mark.height);
+  // An image of unknown size takes a 4:3 shape within the same bound as any other.
+  const width = mark.width ?? 4 * ONE_WIDTH;
+  const height =
+    mark.width === undefined || mark.height === undefined ? 3 * ONE_WIDTH : mark.height;
+  const scale = Math.min(1, ONE_WIDTH / width, ONE_HEIGHT / height);
   return {
-    width: Math.max(1, Math.round(mark.width * scale)),
-    height: Math.max(1, Math.round(mark.height * scale)),
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
   };
 }
 

@@ -34,6 +34,7 @@ The same day, the owner used the real app and found it choppy: views swapped wit
 | `motion.duration.exit`       | 100 ms                                 | None: retired, since every leaving takes `leave`, the launch mark's included; it leaves the token file                                                      |
 | `motion.easing.standard`     | `cubic-bezier(0.2, 0, 0, 1)`           | Movement, and control color changes                                                                                                                         |
 | `motion.rise`                | 4 px                                   | How far an arriving element rises; no translation moves farther                                                                                             |
+| `motion.scale`               | 0.98                                   | The scale a floating surface rises from and sinks to, and an image grows from; nothing scales smaller                                                       |
 | `motion.easing.exit`         | `cubic-bezier(0.4, 0, 1, 1)`           | None: retired with `motion.duration.exit`; a fade uses `motion.easing.fade`                                                                                 |
 | `motion.easing.fade`         | `cubic-bezier(0.33, 0, 0.67, 1)`       | Every fade in and out: it starts and ends slowly, so nothing pops in during its first frames or drops out in its last                                       |
 | `motion.duration.breathe`    | 2,400 ms                               | One breath of the working ring around an agent's mark                                                                                                       |
@@ -49,7 +50,7 @@ The same day, the owner used the real app and found it choppy: views swapped wit
 
 The ADE uses no springs, bounces, or overshoot.
 
-The 0.98 a floating surface rises from and sinks to has no token yet, so the literal check cannot see it. It joins the tokens with the token fix that follows the 2026-12-04 audit; until then a review checks it.
+The 0.98 a floating surface rises from and sinks to is `motion.scale`, and the literal check rejects any other literal scale.
 
 ## Pattern catalog
 
@@ -126,7 +127,7 @@ On 2026-11-30 the owner said a streaming reply clattered. Text arrived by charac
   - keyframes that animate anything but opacity and transform, apart from `background-position` for a highlight of work in progress and `backdrop-filter`, which it accepts in any file, though only a dialog's backdrop, the image viewer, and a closing glass surface may animate it;
   - a fading element with a backdrop blur, when the fade and the blur sit in one rule.
 
-  It does not yet see: motion in script; which token a module's own keyframe takes, so an arrival there could take `leave`; reduced motion; the 0.98 scale and the 4 px limit; a fade and a blur in different rules or files; or a glass surface that closes by its opacity. It also rejects what a closing glass surface needs, a keyframe or transition of `background-color`, `border-color`, or `box-shadow`, so it must accept those on a closing glass surface before that motion lands. A review checks these by hand until the check does ([craft rules](ade-craft.md), 19).
+  It does not yet see: motion in script; which token a module's own keyframe takes, so an arrival there could take `leave`; reduced motion; the 4 px limit; a fade and a blur in different rules or files; or a glass surface that closes by its opacity. It also rejects what a closing glass surface needs, a keyframe or transition of `background-color`, `border-color`, or `box-shadow`, so it must accept those on a closing glass surface before that motion lands. A review checks these by hand until the check does ([craft rules](ade-craft.md), 19).
 
   Space moves only through `ui/space.ts`, from script, so no stylesheet animates a size.
 

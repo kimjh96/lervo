@@ -1,7 +1,12 @@
+import { openProjectStorage } from "@lervo/project-storage";
+import { assignWork } from "@lervo/repository-knowledge";
+import { moveWork } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { runCli } from "../src/main.js";
+import { teamAgents } from "../src/workspace-participants.js";
 import {
+  CONVERSATION,
   captureCommitment,
   io,
   launchSession,
@@ -35,5 +40,58 @@ describe("a Stop (ADR-0700)", () => {
       expect(await hook({ ...stop, last_assistant_message: "I will go on." })).toEqual({});
     }
     expect(await memory(root, juno)).toEqual(before);
+  });
+});
+
+// pli_e3e1ed02: a turn whose last message names an agent that none of its work reached is sent back
+// once; the second Stop of the turn lets it end, and a hand-over on a record lets the next one end.
+describe("a Stop after a hand-over in text alone (pli_e3e1ed02)", () => {
+  it("keeps the turn open once, and not after the work is given on a record", async () => {
+    const { root, juno, orin } = await repository(22);
+    const name = (await teamAgents(root)).find(({ agentId }) => agentId === orin)!.displayName;
+    const hook = async (input: object) => {
+      const session = io(root, JSON.stringify({ session_id: sessionOf(juno), ...input }));
+      const code = await runCli(
+        ["terminal", "hook", "--provider", "claude", "--contract", "2"],
+        session.value,
+      );
+      expect(code, session.stderr.join("")).toBe(0);
+      return JSON.parse(session.stdout.join("")) as { decision?: string; reason?: string };
+    };
+    const words = `@${name} README progress: the install steps are written.`;
+    const stop = (again: boolean) =>
+      hook({ hook_event_name: "Stop", stop_hook_active: again, last_assistant_message: words });
+
+    await hook({ hook_event_name: "UserPromptSubmit", prompt: "Tell Orin." });
+    const first = await stop(false);
+    expect(first.decision).toBe("block");
+    expect(first.reason).toContain(`names \`@${name}\` (${orin})`);
+    expect(await stop(true)).toEqual({});
+
+    await hook({ hook_event_name: "UserPromptSubmit", prompt: "Give it to Orin." });
+    const storage = await openProjectStorage(root);
+    try {
+      const at = new Date().toISOString();
+      const by = { kind: "agent" as const, agentId: juno, workspaceId: CONVERSATION };
+      const move = moveWork(
+        storage,
+        (ledger) =>
+          assignWork(ledger, {
+            itemId: `pli_${"e".repeat(24)}`,
+            by,
+            to: { ...by, agentId: orin },
+            parentId: null,
+            title: "README review",
+            doneWhen: "reviewed",
+            after: [],
+            now: at,
+          }),
+        { now: at },
+      );
+      expect(move.ok).toBe(true);
+    } finally {
+      await storage.close();
+    }
+    expect(await stop(false)).toEqual({});
   });
 });

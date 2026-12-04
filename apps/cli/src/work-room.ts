@@ -1,12 +1,11 @@
 // Between a conversation's turns and the work records (ADR-0700): an owner's message becomes a
 // record, a turn's end is judged for the record it was for, and the records that call agents become
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
-// only what a turn is for, what it was shown, and the last words of each agent.
+// only what a turn is for, what it was shown, and the last words of the turns that made changes.
 import {
   ownerStopped,
   ownerTookBack,
   ownerWrote,
-  partyKey,
   shownResults,
   type WorkAgent,
   type WorkCall,
@@ -21,6 +20,7 @@ import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
 import { HeldEnds } from "./work-room-held-ends.js";
 import { endWatchedWaits } from "./work-room-waits.js";
+import { TurnWords } from "./work-room-words.js";
 import {
   callOf,
   lastWorked,
@@ -63,7 +63,7 @@ const partyOf = (context: RoomContext): WorkAgent => ({
 export class WorkRoom {
   private readonly turns = new Map<string, Turn>();
   private readonly held = new HeldEnds();
-  private readonly messages = new Map<string, string>();
+  private readonly words = new TurnWords();
 
   /** Settles when everything that arrived before is done: what arrives is handled in order. */
   private last: Promise<unknown> = Promise.resolve();
@@ -73,8 +73,8 @@ export class WorkRoom {
 
   constructor(private readonly ports: WorkRoomPorts) {
     this.cutOffs = new CutOffTurns(ports);
-    this.deliveries = new WorkDeliveries(ports, this.messages, (sessionId, ledger) =>
-      this.held.holdsCalls(sessionId, ledger),
+    this.deliveries = new WorkDeliveries(ports, this.words, (sessionId) =>
+      this.held.holdsCalls(sessionId),
     );
   }
 
@@ -217,7 +217,6 @@ export class WorkRoom {
     sessionId: string,
     ended: EndedWorkTurn,
   ): Promise<RoomDelivery[]> {
-    if (ended.text !== null) this.messages.set(partyKey(partyOf(context)), ended.text);
     // The owner's stop holds at once; a turn whose command still runs goes on by itself. Its words
     // go out with what it called now, so its names are judged now, on the records as its end would
     // leave them: the end may be judged after a later turn began, or be replaced by that turn's end
@@ -272,7 +271,9 @@ export class WorkRoom {
     const turn = await this.turnOf(root, context, sessionId);
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn };
     const input = this.held.inputOf(sessionId, part);
-    const { said, waited } = await saveTurnEnd(this.ports, at, ended, part, input);
+    const { said, waited } = await this.words.saved(this.ports, at, ended.text, part, () =>
+      saveTurnEnd(this.ports, at, ended, part, input),
+    );
     if (part === "names") this.held.namesSaved(sessionId, said, waited);
   }
 

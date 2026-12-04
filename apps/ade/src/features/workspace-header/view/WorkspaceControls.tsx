@@ -140,7 +140,7 @@ export function WorkspaceControls(props: {
                 label={intl.formatMessage({ id: "workspace.retire.action" })}
                 onClick={() => setStep({ kind: "asking", discard: false })}
               >
-                <TrashIcon size="md" />
+                <TrashIcon size="lg" />
               </Button>
             ) : null}
           </Presence>

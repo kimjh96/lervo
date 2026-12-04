@@ -45,7 +45,7 @@ export function BranchControl(props: { branch: string }) {
         label={intl.formatMessage(branchMessage, { branch: props.branch })}
         onClick={copy}
       >
-        <BranchIcon size="md" />
+        <BranchIcon size="lg" />
       </Button>
     </span>
   );

@@ -2,6 +2,8 @@ import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { registerAgent } from "@lervo/agent-workforce";
+import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -42,6 +44,20 @@ describe("the owner's recent turns", () => {
     expect(await findOwnerTurns(root, ["Use Korean.", "Use English."], at(9))).toBeNull();
     expect(await findOwnerTurns(root, [" "], at(9))).toBeNull();
     expect(await findOwnerTurns(root, [], at(9))).toBeNull();
+  });
+
+  it("finds a sentence quoted without the team agent's @name the turn starts with", async () => {
+    const root = await repository();
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_owner_turn_names1" }));
+    await registerAgent({ repositoryRoot: root, roleId: "developer", displayName: "Yuna" });
+    for (const [index, turn] of [
+      "@Yuna  첫 문장이에요. 둘째 문장이에요.",
+      "@types 패키지는 지워.",
+    ].entries())
+      await recordOwnerTurn(root, { turn, precedingAgentTurn: null, now: at(index) });
+    expect(await findOwnerTurns(root, ["첫 문장이에요."], at(2))).toHaveLength(1);
+    // `@types` names no team agent, so it is part of what the owner said.
+    expect(await findOwnerTurns(root, ["패키지는 지워."], at(2))).toBeNull();
   });
 
   it("answers a quote with the newest turn that holds it", async () => {

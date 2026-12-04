@@ -3,6 +3,7 @@ import {
   durableInstructionCrossCheckRequest,
   parseDurableInstructionCrossCheckResponse,
   replacedRuleTexts,
+  wholeReplacedRuleTexts,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 
@@ -47,10 +48,15 @@ export async function crossCheckCapturedInstruction(input: {
   catalogEntries: ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
   /** Each named rule's text, which the catalog may carry by title only (ADR-0702). */
   ruleTexts?: ReadonlyArray<{ path: string; excerpt: string }>;
+  /** Reads a replaced rule's whole text as planning did, for an amendment (ADR-0707). */
+  readRule?: (path: string) => Promise<string | null>;
   sourceRevision: string;
 }): Promise<CapturedInstructionCrossCheck> {
   const texts = input.ruleTexts ?? input.catalogEntries;
-  const replaces = replacedRuleTexts(input.replacedPaths, texts);
+  const replaces =
+    input.readRule === undefined
+      ? replacedRuleTexts(input.replacedPaths, texts)
+      : await wholeReplacedRuleTexts(input.replacedPaths, input.readRule, texts);
   const laterRules = replacedRuleTexts(input.laterPaths ?? [], texts).filter(
     (rule) => rule.text !== null,
   );
