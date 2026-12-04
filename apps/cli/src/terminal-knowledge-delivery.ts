@@ -5,6 +5,7 @@ import { lstat } from "node:fs/promises";
 
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  knowledgeRuleRepositoryWide,
   selectKnowledgeDelivery,
   sha256,
   type KnowledgeDeliveryTrigger,
@@ -28,6 +29,7 @@ import {
 } from "./terminal-knowledge-enforcement.js";
 import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
 
 import {
   readTerminalKnowledgeSession,
@@ -77,6 +79,19 @@ export async function deliverTerminalKnowledge(input: {
   providerSessionId: string;
   calls: readonly TerminalKnowledgeCall[];
   characterLimit: number;
+  /**
+   * Room for the rules that apply to every action, which are never left out for space: what does
+   * not fit comes with the next delivery (ADR-0719). Defaults to `characterLimit`.
+   */
+  repositoryWideCharacterLimit?: number;
+  /**
+   * At a session start whose part handlers carry the rules that apply to every action: the start
+   * leaves those rules to them. They count as delivered only by the evidence each part leaves,
+   * which the session's next delivery takes (ADR-0719).
+   */
+  partHandlersCarry?: boolean;
+  /** The largest answer the provider takes whole; a longer rule for every action is named. */
+  answerCharacterLimit?: number;
   /** Names the turn or tool call in the record; only its digest is kept. */
   occasion: string;
   agentId: string | null;
@@ -110,6 +125,8 @@ export async function deliverTerminalKnowledge(input: {
     );
     let session = withSessionEnforcementState(input.session?.(stored) ?? stored, rules, triggers);
     const record = recorder(storage, rules, input);
+    if (!input.calls.some((call) => call.kind === "session_start"))
+      session = await recordCarriedRuleParts({ ...input, rules, session, record });
     const texts: string[] = [];
     let denied = false;
     // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
@@ -145,11 +162,18 @@ export async function deliverTerminalKnowledge(input: {
       const callTrigger = triggers[index]!;
       const selection = selectKnowledgeDelivery({
         header: versionLine,
-        rules: rules.rules,
+        rules:
+          input.partHandlersCarry === true && callTrigger.kind === "session_start"
+            ? rules.rules.filter((rule) => !knowledgeRuleRepositoryWide(rule))
+            : rules.rules,
         trigger: callTrigger,
         actor: { role: null, phase: null },
         session,
         characterLimit: input.characterLimit,
+        repositoryWideCharacterLimit: input.repositoryWideCharacterLimit ?? input.characterLimit,
+        ...(input.answerCharacterLimit === undefined
+          ? {}
+          : { answerCharacterLimit: input.answerCharacterLimit }),
       });
       session = { ...session, ...selection.session };
       // A deny reason carries rules only; memory rides on the next allowed call.
@@ -174,28 +198,8 @@ export async function deliverTerminalKnowledge(input: {
             ? selection.text
             : selection.text.slice(versionLine.length).trim();
       texts.push([ruleText, memoryText].filter((text) => text !== "").join("\n\n"));
-      const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
-      if (selection.selectedRuleIds.length > 0 || memoryChosen)
-        session = await record({
-          session,
-          trigger:
-            call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
-          decision: selection.decision === "deny" ? "deny" : "context",
-          selectedRuleIds: selection.selectedRuleIds,
-          loadedRuleIds: selection.loadedRuleIds,
-          omittedRules: selection.omittedRules,
-          outputCharacters: selection.text.length + memoryText.length,
-          observedMemory: observedMemoryOf(remembered, memory),
-          ...(remembered === null || !memoryChosen
-            ? {}
-            : {
-                memory: {
-                  selectedMemoryIds: remembered.selectedMemoryIds,
-                  loadedMemory: remembered.loadedMemory,
-                  omittedMemory: remembered.omittedMemory,
-                },
-              }),
-        });
+      const delivery = selectionRecord(call, selection, remembered, memory, memoryText);
+      if (delivery !== null) session = await record({ session, ...delivery });
     }
     if (JSON.stringify(session) !== JSON.stringify(stored))
       await writeTerminalKnowledgeSession(
@@ -212,6 +216,36 @@ export async function deliverTerminalKnowledge(input: {
   } finally {
     await storage.close();
   }
+}
+
+/** What one call's selection records, or null when it chose no rule and no memory. */
+function selectionRecord(
+  call: TerminalKnowledgeCall,
+  selection: ReturnType<typeof selectKnowledgeDelivery>,
+  remembered: ReturnType<typeof memoryForTrigger> | null,
+  memory: Awaited<ReturnType<typeof readSessionMemory>> | null,
+  memoryText: string,
+): Omit<TerminalDeliveryRecord, "session"> | null {
+  const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
+  if (selection.selectedRuleIds.length === 0 && !memoryChosen) return null;
+  return {
+    trigger: call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
+    decision: selection.decision === "deny" ? "deny" : "context",
+    selectedRuleIds: selection.selectedRuleIds,
+    loadedRuleIds: selection.loadedRuleIds,
+    omittedRules: selection.omittedRules,
+    outputCharacters: selection.text.length + memoryText.length,
+    observedMemory: observedMemoryOf(remembered, memory),
+    ...(remembered === null || !memoryChosen
+      ? {}
+      : {
+          memory: {
+            selectedMemoryIds: remembered.selectedMemoryIds,
+            loadedMemory: remembered.loadedMemory,
+            omittedMemory: remembered.omittedMemory,
+          },
+        }),
+  };
 }
 
 /** Memory that reached the model, by content hash, so it is observed as rules are (ADR-0693). */
@@ -276,7 +310,7 @@ async function enforceAndTell(
 }
 
 /** One delivery as `knowledge.delivery.recorded` keeps it, before its session digests are added. */
-type TerminalDeliveryRecord = Pick<
+export type TerminalDeliveryRecord = Pick<
   KnowledgeDeliveryRecord,
   | "trigger"
   | "decision"
@@ -289,6 +323,8 @@ type TerminalDeliveryRecord = Pick<
   session: TerminalKnowledgeSession;
   /** Loaded memory with each entry's content hash, observed in the transcript as rules are. */
   observedMemory?: NonNullable<PendingKnowledgeObservation["memory"]>;
+  /** Where the transcript stood when the text was given, when an earlier hook gave it. */
+  transcriptOffset?: number;
 };
 
 /**
@@ -316,7 +352,7 @@ function recorder(
           (stats) => stats.size,
           () => 0,
         );
-  return async ({ session, observedMemory = [], ...delivery }) => {
+  return async ({ session, observedMemory = [], transcriptOffset: at, ...delivery }) => {
     if (
       delivery.selectedRuleIds.length === 0 &&
       (delivery.memory?.selectedMemoryIds.length ?? 0) === 0
@@ -336,7 +372,8 @@ function recorder(
         },
         input.now,
       );
-    const offset = await transcriptOffset;
+    // Only a hook that knows the transcript queues an observation, whoever gave the text.
+    const offset = input.transcriptPath === undefined ? null : (at ?? (await transcriptOffset));
     if (offset === null || delivery.decision !== "context") return session;
     return withPendingObservation(session, {
       provider: input.provider,

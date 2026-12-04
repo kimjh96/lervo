@@ -33,6 +33,8 @@ import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
+import { repositoryRuleSetMissedAttentionItems } from "./repository-rule-set-attention.js";
+import type { RepositoryRuleSetMiss } from "./repository-rule-set-misses.js";
 import type { GitPushVerifySkippedAttempt } from "./push-verify-skipped.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import { workAttentionItems, type WorkAttention } from "./work-attention-items.js";
@@ -258,6 +260,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   structuralConceptsNearBound?: readonly StructuralConceptNearBound[] | null;
   /** ADR-0704: agents' pushes without Git's hooks that the provider hook refused in the last day. */
   gitPushVerifySkipped?: readonly GitPushVerifySkippedAttempt[] | null;
+  /** ADR-0719: hooks that found the built set of the rules for every action unusable. */
+  repositoryRuleSetMisses?: readonly RepositoryRuleSetMiss[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
@@ -310,6 +314,7 @@ export function createOperatingAttentionReport(
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
+        ...repositoryRuleSetMissedAttentionItems(input.repositoryRuleSetMisses),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,

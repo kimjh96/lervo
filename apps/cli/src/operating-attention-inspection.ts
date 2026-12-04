@@ -1,6 +1,7 @@
 import { readSkippedKnowledgeGitHooks } from "./knowledge-git-hook-attention.js";
 import { readStructuralConceptsNearBound } from "./structural-concept-attention.js";
 import { readGitPushVerifySkipped } from "./push-verify-skipped.js";
+import { readRepositoryRuleSetMisses } from "./repository-rule-set-misses.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
@@ -109,6 +110,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       skippedGitHooks,
       conceptsNearBound,
       gitPushVerifySkipped,
+      repositoryRuleSetMisses,
       agentMemoryUnattributed,
       conversationCleanup,
       knowledgeProposals,
@@ -141,6 +143,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
       readStructuralConceptsNearBound(input.repositoryRoot),
       readGitPushVerifySkipped(input.repositoryRoot, observedAt).catch(() => null),
+      readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
@@ -201,6 +204,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       skippedGitHooks,
       structuralConceptsNearBound: conceptsNearBound,
       gitPushVerifySkipped,
+      repositoryRuleSetMisses,
       agentMemoryUnattributed,
       conversationCleanup,
       cliResidents,

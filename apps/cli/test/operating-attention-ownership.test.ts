@@ -259,6 +259,18 @@ describe("attention authority at consequential effects", () => {
       agentIds: ["agt_0123456789abcdef01234567"],
       unattributed: 1,
     },
+    repository_rule_set_missed: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "repository_rule_set_missed",
+      state: "observed",
+      itemId: "repository_rule_set_missed",
+      count: 2,
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      reasons: { missing: 1, unchecked: 1 },
+    },
     terminal_texts_unread: {
       ...base,
       kind: "terminal_texts_unread",
@@ -445,6 +457,8 @@ describe("attention authority at consequential effects", () => {
     ["git_hook_skipped_user_owned", "repository upgrade", false],
     // ADR-0704: the provider hook refused each push before it ran, so nothing waits on anyone.
     ["git_push_verify_skipped", "provider hook", false],
+    // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
+    ["repository_rule_set_missed", "knowledge hook", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.

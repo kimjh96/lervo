@@ -96,6 +96,12 @@ export function attributeOperatingAttention(
     case "git_push_verify_skipped":
       ({ actor, waitingSince, recommendation } = gitHookStep(item));
       break;
+    case "repository_rule_set_missed":
+      // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
+      actor = "knowledge hook";
+      waitingSince = item.since;
+      recommendation = "None: the next hook rebuilds the set from the store";
+      break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
       break;

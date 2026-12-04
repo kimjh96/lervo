@@ -3,9 +3,17 @@ import {
   type KnowledgeDeliveryActor,
   type KnowledgeDeliveryTrigger,
 } from "./knowledge-delivery-scope.js";
-import { knowledgeRuleDeliveredText, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
+import {
+  knowledgeRuleBlock,
+  knowledgeRuleRepositoryWide,
+  repositoryRulePartCharacters,
+} from "./knowledge-repository-rule-set.js";
+import type { KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
 
-/** Delivery budgets in characters (delivery, "Session start" and "Before an action"). */
+/**
+ * Budgets in characters for rules with a narrower scope (delivery, "Session start" and "Before an
+ * action"). Rules that apply to every action have no such budget (ADR-0719).
+ */
 export const KNOWLEDGE_SESSION_START_CHARACTERS = 2000;
 export const KNOWLEDGE_ACTION_CHARACTERS = 1500;
 
@@ -36,6 +44,11 @@ export interface KnowledgeDeliverySelection {
   /** The rules shown only by a title line: dormant or `reference` rules (delivery, "Before an action"). */
   titleRuleIds: string[];
   omittedRules: KnowledgeOmittedRule[];
+  /**
+   * Rules that apply to every action and this session has not received, beyond what one provider
+   * answer holds. They are never omitted: the next delivery carries them in full (ADR-0719).
+   */
+  deferredRuleIds: string[];
   /** Applicable rules this session received already, so they are left out. */
   alreadyDelivered: number;
   /** The state after this delivery. */
@@ -43,7 +56,9 @@ export interface KnowledgeDeliverySelection {
 }
 
 const WEIGHT_ORDER = { required: 0, normal: 1, reference: 2 } as const;
-const NAMED = "named:";
+/** What a session's delivered set holds for a rule named by ID in place of its text. */
+export const KNOWLEDGE_NAMED_DELIVERY = "named:";
+const NAMED = KNOWLEDGE_NAMED_DELIVERY;
 const MAXIMUM_DELIVERED = 256;
 const MAXIMUM_DENIED_SCOPES = 64;
 
@@ -63,17 +78,6 @@ function byRelevance(usedShare: ReadonlyMap<string, number>) {
 }
 
 const showCommand = (ruleId: string) => `\`lervo knowledge rules show ${ruleId}\``;
-
-/**
- * One rule in full: its text without the frontmatter, then the documents it names as one compact
- * line, so the agent reads them before relying on the rule (delivery, "What is delivered").
- */
-export function knowledgeRuleBlock(rule: KnowledgeRuleProfile, changed = false): string {
-  const note = changed ? " (changed since this session last received it)" : "";
-  const documents = rule.documents ?? [];
-  const named = documents.length === 0 ? "" : `\nDocuments it names: ${documents.join(" · ")}`;
-  return `Owner rule ${rule.ruleId}${note}:\n${knowledgeRuleDeliveredText(rule.text)}${named}`;
-}
 
 const fullBlock = (candidate: Candidate) => knowledgeRuleBlock(candidate.rule, candidate.changed);
 
@@ -109,16 +113,56 @@ function scopeKeys(trigger: KnowledgeDeliveryTrigger, loaded: readonly Candidate
   return [...keys].sort();
 }
 
+function deferredLine(count: number): string {
+  const rules =
+    count === 1
+      ? "rule that applies to every action comes"
+      : "rules that apply to every action come";
+  return `${count} more owner ${rules} in full with the next answer; read all now with \`lervo knowledge rules\`.`;
+}
+
+/** Names the rules for every action that no hook answer can carry whole (ADR-0719). */
+export function repositoryRuleTooLongLine(ruleIds: readonly string[]): string {
+  if (ruleIds.length === 0) return "";
+  return `Owner rules that apply to every action but are too long for one hook answer; read each in full now with \`lervo knowledge rules show <rule-id>\`: ${ruleIds.join(", ")}.`;
+}
+
+const byRuleId = (left: Candidate, right: Candidate) =>
+  left.rule.ruleId < right.rule.ruleId ? -1 : left.rule.ruleId > right.rule.ruleId ? 1 : 0;
+
+/**
+ * The rules that apply to every action and the session has not received, in full, as many as fit
+ * in `limit` and at least one. The rest come with the next delivery, so none is ever left out.
+ */
+function packRepositoryWide(
+  wide: readonly Candidate[],
+  limit: number,
+): { loaded: Candidate[]; deferred: Candidate[] } {
+  const loaded: Candidate[] = [];
+  let length = 0;
+  for (const [index, candidate] of [...wide].sort(byRuleId).entries()) {
+    const added = fullBlock(candidate).length + (loaded.length === 0 ? 0 : 2);
+    if (loaded.length > 0 && length + added > limit)
+      return { loaded, deferred: [...wide].sort(byRuleId).slice(index) };
+    loaded.push(candidate);
+    length += added;
+  }
+  return { loaded, deferred: [] };
+}
+
 function sessionCountLine(remaining: number): string {
   return `${remaining} more owner rule${remaining === 1 ? "" : "s"} reach you before the reads and actions they cover. Read any now with \`lervo knowledge rules show <rule-id>\` (all: \`lervo knowledge rules\`) and learned skills with \`lervo knowledge skills show <name>\`.`;
 }
 
 /**
  * Chooses what one delivery carries (delivery, "What is delivered"). It starts with `header`, the
- * version line, then the applicable rules this session has not received, by relevance, while
- * they fit in `characterLimit`. Dormant and `reference` rules get one title line. Rules that do
- * not fit are named by ID. A write or action whose scope has a `required` or `normal` rule the
- * session has not received is denied once per scope, with the rules as the reason.
+ * version line. Rules with a narrower scope that the session has not received follow by
+ * relevance while they fit in `characterLimit`; dormant and `reference` ones get one title line,
+ * and those that do not fit are named by ID. Then every rule that applies to every action and the
+ * session has not received, in full whatever its weight, within `repositoryWideCharacterLimit`;
+ * the rest are deferred to the next delivery, never left out (ADR-0719). A write or action whose
+ * scope has a rule this delivery loads that the session had not received is denied once per scope,
+ * with the rules as the reason.
  */
 export function selectKnowledgeDelivery(input: {
   header: string;
@@ -127,15 +171,37 @@ export function selectKnowledgeDelivery(input: {
   actor: KnowledgeDeliveryActor;
   session: KnowledgeDeliverySessionState;
   characterLimit: number;
+  /** Room for the rules that apply to every action; defaults to `characterLimit`. */
+  repositoryWideCharacterLimit?: number;
+  /**
+   * The largest answer the provider takes into the model's context whole. A rule for every action
+   * longer than one part of such an answer is named by ID once, never sent cut off (ADR-0719).
+   */
+  answerCharacterLimit?: number;
   usedShare?: ReadonlyMap<string, number>;
 }): KnowledgeDeliverySelection {
   const { trigger, session } = input;
   const full: Candidate[] = [];
   const titles: Candidate[] = [];
+  const wide: Candidate[] = [];
+  const tooLong: Candidate[] = [];
+  const longest =
+    input.answerCharacterLimit === undefined
+      ? Number.POSITIVE_INFINITY
+      : repositoryRulePartCharacters(input.answerCharacterLimit);
   let alreadyDelivered = 0;
   let remaining = 0;
   for (const rule of input.rules) {
     if (rule.state === "superseded" || rule.state === "retired") continue;
+    if (knowledgeRuleRepositoryWide(rule)) {
+      // Only the full text counts as received: such a rule is never named in place of its text.
+      const held = session.delivered[rule.ruleId];
+      const candidate = { rule, narrowness: 0, changed: held !== undefined };
+      const long = fullBlock(candidate).length > longest;
+      if (held === (long ? `${NAMED}${rule.contentHash}` : rule.contentHash)) alreadyDelivered += 1;
+      else (long ? tooLong : wide).push(candidate);
+      continue;
+    }
     const narrowness = knowledgeScopeMatch(rule, trigger, input.actor);
     const received = session.delivered[rule.ruleId];
     if (narrowness === null) {
@@ -195,8 +261,19 @@ export function selectKnowledgeDelivery(input: {
       omitted.map((candidate) => candidate.rule.ruleId),
       room,
     ),
+  );
+  const everywhere = packRepositoryWide(
+    wide,
+    input.repositoryWideCharacterLimit ?? input.characterLimit,
+  );
+  parts.push(
+    ...everywhere.loaded.map(fullBlock),
+    everywhere.deferred.length === 0 ? "" : deferredLine(everywhere.deferred.length),
+    repositoryRuleTooLongLine(tooLong.map((candidate) => candidate.rule.ruleId)),
     countLine,
   );
+  loaded.push(...everywhere.loaded);
+  omitted.push(...tooLong);
 
   // Only a rule whose full text the reason carries is a cause to deny.
   const keys =
@@ -209,7 +286,10 @@ export function selectKnowledgeDelivery(input: {
     delivered[candidate.rule.ruleId] = candidate.rule.contentHash;
   // A rule too long for any delivery is named once; one left out beside others comes next time.
   for (const candidate of omitted)
-    if (`${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit)
+    if (
+      tooLong.includes(candidate) ||
+      `${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit
+    )
       delivered[candidate.rule.ruleId] = `${NAMED}${candidate.rule.contentHash}`;
   const nothing = loaded.length + shown.length + omitted.length === 0;
   const text = parts.filter((part) => part !== "").join("\n\n");
@@ -223,6 +303,7 @@ export function selectKnowledgeDelivery(input: {
       itemId: candidate.rule.ruleId,
       reason: "character_limit",
     })),
+    deferredRuleIds: everywhere.deferred.map((candidate) => candidate.rule.ruleId),
     alreadyDelivered,
     session: {
       delivered: boundedDelivered(delivered),

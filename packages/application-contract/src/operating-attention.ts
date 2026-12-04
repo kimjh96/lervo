@@ -1,5 +1,6 @@
 import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
+import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type {
   ConversationCleanupDegradedAttentionItemV1,
@@ -466,6 +467,7 @@ export type OperatingAttentionItemV1 =
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1
+  | RepositoryRuleSetMissedAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1

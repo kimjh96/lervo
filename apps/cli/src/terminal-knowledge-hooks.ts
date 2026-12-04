@@ -9,8 +9,10 @@ import type {
 } from "@lervo/adapter-contract";
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+  installedRuleParts,
   KNOWLEDGE_ACTION_CHARACTERS,
   KNOWLEDGE_SESSION_START_CHARACTERS,
+  providerHookSettingsFiles,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
@@ -38,6 +40,7 @@ import { memorySessionLookup } from "./memory-session-agent.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
+import { settingsText } from "./hosted-terminal-hooks.js";
 
 /**
  * Each provider's knowledge reading. The hook runtime imports only these light entries, never the
@@ -67,6 +70,40 @@ function contextResets(provider: string, source: KnowledgeSessionStartSource | "
 export function knowledgeReading(provider: string): KnowledgeDeliveryReading | null {
   return readers.get(provider) ?? null;
 }
+
+/**
+ * ADR-0719: room a prompt or tool call answer gives the rules that apply to every action the
+ * session has not received, beside the rules its scope selects and the rest of the answer. What
+ * does not fit comes with the next answer, so a rule is delayed, never left out.
+ */
+export function repositoryWideAnswerCharacters(contextCharacterLimit: number): number {
+  return Math.max(
+    KNOWLEDGE_ACTION_CHARACTERS,
+    Math.min(4000, contextCharacterLimit - KNOWLEDGE_ACTION_CHARACTERS - 1000),
+  );
+}
+
+/**
+ * Whether part handlers carry the rules that apply to every action at this start, from the
+ * settings files the provider merges into the session. A resume keeps what the session held, and
+ * a provider without a reading has no part handlers.
+ */
+async function partHandlersCarry(
+  provider: TerminalIntegrationProvider,
+  executionRoot: string,
+  source: KnowledgeSessionStartSource,
+): Promise<boolean> {
+  if (knowledgeReading(provider) === null || source === "resume") return false;
+  const files = providerHookSettingsFiles(provider, executionRoot);
+  const settings = (await Promise.all(files.map(settingsText))).filter(
+    (text): text is string => text !== null,
+  );
+  return installedRuleParts(provider, settings, source) > 0;
+}
+
+/** The largest answer a provider takes into the model's context whole. */
+const answerLimit = (provider: TerminalIntegrationProvider) =>
+  knowledgeReading(provider)?.contextCharacterLimit ?? KNOWLEDGE_ACTION_CHARACTERS;
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
@@ -158,6 +195,8 @@ async function knowledgeHookAnswer(
       providerSessionId: input.providerSessionId,
       calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(reading.contextCharacterLimit),
+      answerCharacterLimit: reading.contextCharacterLimit,
       occasion: input.toolUseId ?? now.toISOString(),
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
       now,
@@ -213,9 +252,10 @@ function workChangeWithin(
 }
 
 /**
- * A session start's knowledge: the version and the `required` rules with no narrower scope. A
- * source after which the model no longer holds earlier deliveries empties the session's delivered
- * set first; a provider without a reading declares no source, so every start empties it.
+ * A session start's knowledge: the version and the rules that apply to every action that no part
+ * handler of this start carries (ADR-0719), with the count of rules later reads and actions bring.
+ * A source after which the model no longer holds earlier deliveries empties the session's
+ * delivered set first; a provider without a reading declares no source, so every start empties it.
  */
 export async function sessionStartKnowledge(input: {
   evidenceRoot: string;
@@ -227,14 +267,21 @@ export async function sessionStartKnowledge(input: {
   deadline: number;
   now: Date;
 }): Promise<string | null> {
-  const answer = await withinTerminalDeadline(input.deadline, () =>
-    deliverTerminalKnowledge({
+  const answer = await withinTerminalDeadline(input.deadline, async () => {
+    const carry = await partHandlersCarry(
+      input.provider,
+      input.executionRoot,
+      input.session.source,
+    ).catch(() => false);
+    return deliverTerminalKnowledge({
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
       provider: input.provider,
       providerSessionId: input.session.providerSessionId,
       calls: [{ kind: "session_start" }],
       characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
+      partHandlersCarry: carry,
+      answerCharacterLimit: answerLimit(input.provider),
       occasion: `session_start:${input.now.toISOString()}`,
       agentId: input.agentId,
       conversationId: input.conversationId ?? null,
@@ -247,8 +294,8 @@ export async function sessionStartKnowledge(input: {
         contextResets(input.provider, input.session.source)
           ? { ...current, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
           : current,
-    }),
-  ).catch(() => null);
+    });
+  }).catch(() => null);
   return answer === null || answer.decision === "none" ? null : answer.text;
 }
 
@@ -295,6 +342,8 @@ export async function promptKnowledge(input: {
       providerSessionId: input.providerSessionId,
       calls: [{ kind: "prompt" }],
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(answerLimit(input.provider)),
+      answerCharacterLimit: answerLimit(input.provider),
       occasion: `prompt:${input.now.toISOString()}`,
       agentId: input.agentId,
       now: input.now,
