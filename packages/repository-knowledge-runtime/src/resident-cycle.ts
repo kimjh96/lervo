@@ -45,7 +45,9 @@ export function classifyResidentCycle(result: WorkerResult, now: number): Reside
     return result.reason === "repository_owner_hold"
       ? "held"
       : // ADR-0610: off the base branch it waits, so it backs off; a checkout switch wakes it.
-        result.reason === "repository_not_on_base"
+        // ADR-0704: so does a base branch that holds the owner's commits, until they are pushed.
+        result.reason === "repository_not_on_base" ||
+          result.reason === "repository_base_has_other_commits"
         ? "waiting"
         : "processed";
   if (result.outcomes.length > 0) return "processed";
