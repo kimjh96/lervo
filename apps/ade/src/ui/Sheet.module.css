@@ -8,6 +8,7 @@
    fades and the blur eases out. */
 .backdrop {
   position: fixed;
+  z-index: var(--stack-dialog);
   inset: 0;
   display: flex;
   justify-content: center;
