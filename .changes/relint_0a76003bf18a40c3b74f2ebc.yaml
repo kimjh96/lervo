@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0a76003bf18a40c3b74f2ebc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record the work-record change count in each launch record, so a session's first read of its agent's other records compares no clock."

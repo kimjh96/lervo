@@ -36,6 +36,8 @@ export interface HostedLaunchRecord {
   settingsDigest: string | null;
   mcpConfigDigest: string | null;
   preparedAt: string;
+  /** The project's work-record change count at launch, when it could be read (pli_e0cb9916). */
+  workChanges?: number;
   /**
    * The conversation's latest activity the conversation list orders by: when it began, or when an
    * agent joined it. Reopening a conversation, or resuming a joined agent's session, keeps the
@@ -111,6 +113,7 @@ export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecor
     ) &&
     (record.conversationMode === "native" || record.conversationMode === "cli") &&
     (record.listedAt === undefined || typeof record.listedAt === "string") &&
+    (record.workChanges === undefined || Number.isSafeInteger(record.workChanges)) &&
     (record.access === undefined || record.access === "read") &&
     (record.room === undefined || typeof record.room === "string") &&
     (record.parent === undefined || typeof record.parent === "string") &&
