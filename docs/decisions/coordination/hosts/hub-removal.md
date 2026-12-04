@@ -31,6 +31,7 @@ This list says what to do with everything that depends on the Hub. It starts fro
 | [Upgrade from 0.80.0](hub-removal/upgrade.md)                    | lervo, argo, and the proof                                 |
 | [Undo](hub-removal/undo.md)                                      | The order for going back to the Hub                        |
 | [Related work](hub-removal/related-work.md)                      | Open pull requests and plan items                          |
+| [What still names the Hub](hub-removal/remaining.md)             | What the removal keeps, and what is left for later         |
 
 ## How to read a row
 
@@ -50,13 +51,13 @@ This list says what to do with everything that depends on the Hub. It starts fro
 
 **Proof** is a code:
 
-| Code | What proves it                                                                                                                                         |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| P1   | The new CI check finds no removed package name (see "CI check")                                                                                        |
-| P2   | `pnpm typecheck` and `pnpm build` pass with the package gone                                                                                           |
-| P3   | A test starts the real entry point with old Hub settings that point at a local test server. The server must get zero requests                          |
-| P4   | A test reads files and events saved by 0.80.0                                                                                                          |
-| P5   | The built CLI and Node contain none of the Hub routes: `v1/sync/projects`, `v1/commands/projects`, `v1/policy/projects`, `v1/runtime-changes/projects` |
+| Code | What proves it                                                                                                                                                                                                                                                          |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1   | The new CI check finds no removed package name (see "CI check")                                                                                                                                                                                                         |
+| P2   | `pnpm typecheck` and `pnpm build` pass with the package gone                                                                                                                                                                                                            |
+| P3   | A test starts the real entry point with old Hub settings that point at a local test server. The server must get zero requests                                                                                                                                           |
+| P4   | A test reads files and events saved by 0.80.0                                                                                                                                                                                                                           |
+| P5   | The built CLI and Node contain none of the Hub routes: `v1/sync/projects`, `v1/commands/projects`, `v1/policy/projects`, `v1/runtime-changes/projects`. `pnpm smoke:built-cli` and `pnpm smoke:built-node` check it (`scripts/distribution/lib/retired-hub-routes.mjs`) |
 
 ## Decisions for Orin to check
 
@@ -106,7 +107,9 @@ ADR-0694 asks for one pull request. It is split into commits:
 - The same command with `--diff-filter=d` may show only manifest, lock and alias files.
 - For each deleted test of behavior that stays, the pull request names the test that replaces it.
 
-Typecheck and tests run on **every** commit, because CI checks only the last one. If commits 1 to 3 pass 3,000 changed lines, they get their own pull request first, after Sena's report. Then ADR-0694 step 7 and U1 change too, because an undo reverts two pull requests.
+Typecheck and tests run on **every** commit, because CI checks only the last one.
+
+**What the removal did instead (2026-12-04).** Commits 1 to 3 and commit 4 cannot each build alone. The Hub packages import exports that commits 1 to 3 delete from kept packages, such as the sync schemas, and kept packages import the Hub packages. So the pull request has four commits: kept code, whole packages, build, and documents. Typecheck and tests run on the last one. The kept-code commit changes about 7,900 lines, above the 3,000 limit, but a separate first pull request could not build either. U1 stays one revert of one pull request. If commits 1 to 3 pass 3,000 changed lines, they get their own pull request first, after Sena's report. Then ADR-0694 step 7 and U1 change too, because an undo reverts two pull requests.
 
 ## CI check
 

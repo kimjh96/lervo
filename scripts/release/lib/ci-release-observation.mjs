@@ -1,14 +1,47 @@
+import { execFileSync } from "node:child_process";
+
 import { evaluateReleaseCi } from "./ci-release-admission.mjs";
 import { createGitHubApi } from "./github-api-retry.mjs";
 
 const revisionPattern = /^[a-f0-9]{40}$/u;
 
-export function observeReleaseCi({ repository, revision, runId, requireFull = false, request }) {
+/**
+ * Whether the remote's main contains `revision`, read with Git, which costs no API request. Git
+ * exits 1 when it does not; any other failure throws, so admission never passes unread.
+ */
+export function mainContains(revision, { git = gitCommand } = {}) {
+  git(["fetch", "--quiet", "--no-tags", "origin", "refs/heads/main"]);
+  try {
+    git(["merge-base", "--is-ancestor", revision, "FETCH_HEAD"]);
+    return true;
+  } catch (error) {
+    if (error?.status === 1) return false;
+    throw error;
+  }
+}
+
+function gitCommand(args) {
+  return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+}
+
+/**
+ * Admits `revision` for a release effect when main contains it and a Code quality run verified it
+ * (ADR-0712). A later merge into main no longer supersedes a verified commit, so main is read once
+ * and never again: only a rewrite of main could take the revision out of it.
+ */
+export function observeReleaseCi({
+  repository,
+  revision,
+  runId,
+  requireFull = false,
+  prepared = false,
+  request,
+  contains = mainContains,
+}) {
   const api = request ?? createGitHubApi();
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository) || !revisionPattern.test(revision))
     throw new Error("release_ci_coordinates_invalid");
-  const superseded = () => api(`repos/${repository}/git/ref/heads/main`).object?.sha !== revision;
-  if (superseded()) return { status: "blocked", reason: "release_main_superseded" };
+  if (!contains(revision)) return { status: "blocked", reason: "release_revision_not_on_main" };
   const workflow = api(`repos/${repository}/actions/workflows/code-quality.yml`);
   let runs;
   if (runId) {
@@ -32,10 +65,9 @@ export function observeReleaseCi({ repository, revision, runId, requireFull = fa
       run,
       jobs: response.jobs,
       requireFull,
+      prepared,
     });
-    // A rate-limited read can wait minutes, so main is read again before admitting it.
-    if (result.status === "ready")
-      return superseded() ? { status: "blocked", reason: "release_main_superseded" } : result;
+    if (result.status === "ready") return result;
   }
   return { status: "blocked", reason: "release_exact_ci_not_found" };
 }

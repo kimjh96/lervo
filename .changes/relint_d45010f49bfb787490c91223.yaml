@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d45010f49bfb787490c91223"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo terminal declare no longer counts other agents' work merged to main during a turn as the turn's, so merging main no longer refuses the declaration, and a refusal names the mismatched files."

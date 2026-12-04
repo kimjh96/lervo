@@ -12,119 +12,31 @@ import {
   optionalConfigInteger,
 } from "./config-values.js";
 import { NodeRuntimeError } from "./errors.js";
-import { parseRemoteCommandConfig } from "./remote-command-config.js";
 import * as removed from "./discord-config-removal.js";
+import * as retired from "./hub-config-removal.js";
 
 const MAX_CONFIG_BYTES = 1_048_576;
-const DESTINATION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u;
-const HASH_PATTERN = /^sha256:[a-f0-9]{64}$/u;
-const WORKER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/u;
 
-function httpsUrl(value: unknown): string {
-  const raw = configText(value, "hub.baseUrl");
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch (error) {
-    throw new NodeRuntimeError("invalid_config", "hub.baseUrl is invalid.", {
-      cause: error,
-    });
-  }
-  if (
-    url.protocol !== "https:" ||
-    url.username !== "" ||
-    url.password !== "" ||
-    url.search !== "" ||
-    url.hash !== ""
-  ) {
-    throw new NodeRuntimeError(
-      "invalid_config",
-      "hub.baseUrl must be an HTTPS URL without credentials or a query string.",
-    );
-  }
-  return url.href;
-}
-
-/** ADR-0673: fields Lervo removed are ignored, so the exact-key check below never sees them. */
+/**
+ * ADR-0673 and ADR-0694: fields of removed surfaces are ignored, whatever they
+ * hold, so the exact-key check below never sees them.
+ */
 export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): NodeRuntimeConfig {
-  const source = removed.omitRemovedConfigFields(configRecord(value, "Node runtime config"));
+  const source = retired.omitRetiredHubConfigFields(
+    removed.omitRemovedConfigFields(configRecord(value, "Node runtime config")),
+  );
   exactConfigKeys(
     source,
-    [
-      "outcomeSupervision",
-      "schemaVersion",
-      "repositoryRoot",
-      "hub",
-      "sync",
-      "workspaceCoordination",
-      "repositoryReplica",
-      "remoteCommands",
-    ],
+    ["outcomeSupervision", "schemaVersion", "repositoryRoot", "repositoryReplica"],
     "Node runtime config",
   );
   if (source.schemaVersion !== 1) {
     throw new NodeRuntimeError("invalid_config", "Node runtime config schemaVersion must be 1.");
   }
-  const hub = configRecord(source.hub, "hub");
-  exactConfigKeys(hub, ["baseUrl", "bearerTokenFile", "destinationId", "hubIdentityHash"], "hub");
-  const destinationId = configText(hub.destinationId, "hub.destinationId");
-  const hubIdentityHash = configText(hub.hubIdentityHash, "hub.hubIdentityHash");
-  if (!DESTINATION_PATTERN.test(destinationId) || !HASH_PATTERN.test(hubIdentityHash)) {
-    throw new NodeRuntimeError("invalid_config", "The Hub destination or identity is invalid.");
-  }
-  const sync = configRecord(source.sync, "sync");
-  exactConfigKeys(
-    sync,
-    [
-      "workerId",
-      "idlePollIntervalMs",
-      "leaseDurationMs",
-      "retryDelayMs",
-      "batchLimit",
-      "requestTimeoutMs",
-      "maxRequestBytes",
-      "maxResponseBytes",
-    ],
-    "sync",
-  );
-  const workerId = configText(sync.workerId, "sync.workerId");
-  if (!WORKER_PATTERN.test(workerId)) {
-    throw new NodeRuntimeError("invalid_config", "sync.workerId is invalid.");
-  }
-  const integer = (key: string, minimum: number, maximum: number) =>
-    optionalConfigInteger(sync, key, minimum, maximum, "sync");
-  const idlePollIntervalMs = integer("idlePollIntervalMs", 100, 60 * 60_000);
-  const leaseDurationMs = integer("leaseDurationMs", 1, 86_400_000);
-  const retryDelayMs = integer("retryDelayMs", 1, 86_400_000);
-  const batchLimit = integer("batchLimit", 1, 100);
-  const requestTimeoutMs = integer("requestTimeoutMs", 10, 300_000);
-  const maxRequestBytes = integer("maxRequestBytes", 1_024, 16_777_216);
-  const maxResponseBytes = integer("maxResponseBytes", 1_024, 16_777_216);
-  const remoteCommands =
-    source.remoteCommands === undefined
-      ? undefined
-      : parseRemoteCommandConfig(source.remoteCommands, baseDirectory);
   const outcomeSupervision =
     source.outcomeSupervision === undefined
       ? undefined
       : parseSupervisionStartupConfiguration(source.outcomeSupervision);
-  const workspaceCoordination =
-    source.workspaceCoordination === undefined
-      ? undefined
-      : configRecord(source.workspaceCoordination, "workspaceCoordination");
-  if (workspaceCoordination !== undefined) {
-    exactConfigKeys(workspaceCoordination, ["mode", "nodeId"], "workspaceCoordination");
-    if (
-      workspaceCoordination.mode !== "hub_coordinated" ||
-      !/^nod_[A-Za-z0-9_-]{8,128}$/u.test(
-        configText(workspaceCoordination.nodeId, "workspaceCoordination.nodeId"),
-      )
-    )
-      throw new NodeRuntimeError(
-        "invalid_config",
-        "workspaceCoordination must bind hub_coordinated mode and a valid Node ID.",
-      );
-  }
   const repositoryReplica =
     source.repositoryReplica === undefined
       ? undefined
@@ -164,33 +76,6 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
     schemaVersion: 1,
     ...(outcomeSupervision === undefined ? {} : { outcomeSupervision }),
     repositoryRoot: resolve(baseDirectory, configText(source.repositoryRoot, "repositoryRoot")),
-    hub: {
-      baseUrl: httpsUrl(hub.baseUrl),
-      bearerTokenFile: resolve(
-        baseDirectory,
-        configText(hub.bearerTokenFile, "hub.bearerTokenFile"),
-      ),
-      destinationId,
-      hubIdentityHash,
-    },
-    sync: {
-      workerId,
-      ...(idlePollIntervalMs === undefined ? {} : { idlePollIntervalMs }),
-      ...(leaseDurationMs === undefined ? {} : { leaseDurationMs }),
-      ...(retryDelayMs === undefined ? {} : { retryDelayMs }),
-      ...(batchLimit === undefined ? {} : { batchLimit }),
-      ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }),
-      ...(maxRequestBytes === undefined ? {} : { maxRequestBytes }),
-      ...(maxResponseBytes === undefined ? {} : { maxResponseBytes }),
-    },
-    ...(workspaceCoordination === undefined
-      ? {}
-      : {
-          workspaceCoordination: {
-            mode: "hub_coordinated" as const,
-            nodeId: workspaceCoordination.nodeId as string,
-          },
-        }),
     ...(repositoryReplica === undefined
       ? {}
       : {
@@ -201,16 +86,15 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
             pollIntervalMs: replicaPollIntervalMs!,
           },
         }),
-    ...(remoteCommands === undefined ? {} : { remoteCommands }),
   };
 }
 
 export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
   config: NodeRuntimeConfig;
   sourceDigest: string;
-  /** ADR-0673: removed fields the file still sets; the parsed configuration ignores them. */
+  /** ADR-0673, ADR-0694: removed fields the file still sets; the parsed configuration ignores them. */
   ignoredFields: string[];
-  /** One startup-diagnostic line when `ignoredFields` is not empty, for the service log. */
+  /** One startup-diagnostic line per removed surface that `ignoredFields` names. */
   warnings: string[];
 }> {
   const absolutePath = resolve(path);
@@ -234,9 +118,12 @@ export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
       cause: error,
     });
   }
+  const surface = removed.ignoredConfigFields(value);
+  const hub = retired.ignoredHubConfigFields(value);
   return {
     config: parseNodeRuntimeConfig(value, dirname(absolutePath)),
-    ...removed.ignoredConfigFields(value),
+    ignoredFields: [...surface.ignoredFields, ...hub.ignoredFields],
+    warnings: [...surface.warnings, ...hub.warnings],
     sourceDigest: `sha256:${createHash("sha256").update(serialized).digest("hex")}`,
   };
 }

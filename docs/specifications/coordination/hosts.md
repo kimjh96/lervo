@@ -1,9 +1,9 @@
 # Hosts: Hub, workers, and placement
 
-Status: `proposed`
-As of: 2026-11-30
+Status: `superseded`
+As of: 2026-12-03
 
-This contract carries out [ADR-0688](../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md). Nothing in it is built yet.
+This contract carried out [ADR-0688](../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md). Nothing in it was built. [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) superseded ADR-0688 and retired the Hub and workers, so these pages are kept as history. A future Hub starts from a new decision.
 
 - This page: roles, the host registry, readiness, placement, moving the Hub, and what the owner sees.
 - [Checkpoints and continuity](hosts/checkpoints-and-continuity.md): checkpoints, the worker lease, session epochs, sleep, drops, resumption, and the unreachable Hub.

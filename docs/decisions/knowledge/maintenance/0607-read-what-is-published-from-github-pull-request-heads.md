@@ -1,6 +1,6 @@
 # ADR-0607: Read what is published from GitHub's pull request heads
 
-Status: `accepted`
+Status: `superseded` by [ADR-0708](../store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (knowledge publication is retired)
 Decision date: 2026-11-21
 Amends: [ADR-0603](0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md) (how published commits are recognized)
 Amended by: [ADR-0704](../../operations/services/continuous-integration/0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (the record also keeps each commit's patch id)

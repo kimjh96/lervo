@@ -1,7 +1,9 @@
 # Hub and workers delivery
 
-Status: `planned`
-As of: 2026-11-30
+Status: `dropped`
+As of: 2026-12-03
+
+[ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) superseded ADR-0688 and retired the Hub and workers, so none of this is delivered. The page is kept as history; a future Hub starts from a new decision and a new roadmap.
 
 This roadmap delivers [ADR-0688](../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md): one Hub per organization, workers on any environment, automatic placement per agent, a checkpoint at every turn end, and devices paired by QR. [The hosts contract](../../specifications/coordination/hosts.md) governs every increment. Mira's mockup v7 is the UI reference.
 

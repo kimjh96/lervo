@@ -8,9 +8,8 @@ function deployment(overrides: Partial<NodeRuntimeDeployment> = {}): NodeRuntime
   return {
     closed: new Promise(() => undefined),
     start: async () => undefined,
-    reloadBearerToken: async () => undefined,
     reloadRuntimeMaterials: async () => undefined,
-    close: async () => ({ status: "stopped", sync: null, remoteControl: null }),
+    close: async () => ({ status: "stopped" }),
     ...overrides,
   };
 }
@@ -21,8 +20,6 @@ describe("Node runtime process signals", () => {
     const reloadRuntimeMaterials = vi.fn(async () => undefined);
     const close = vi.fn(async () => ({
       status: "stopped" as const,
-      sync: null,
-      remoteControl: null,
     }));
     const binding = attachNodeRuntimeSignalHandlers(
       deployment({ reloadRuntimeMaterials, close }),
@@ -39,8 +36,6 @@ describe("Node runtime process signals", () => {
     const failure = vi.fn();
     const close = vi.fn(async () => ({
       status: "stopped" as const,
-      sync: null,
-      remoteControl: null,
     }));
     const binding = attachNodeRuntimeSignalHandlers(
       deployment({

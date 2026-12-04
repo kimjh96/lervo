@@ -20,21 +20,20 @@ const registration = {
   serviceIdentity: "lervo-node-0123456789abcdef.service",
 };
 
-async function fixture(codex: (home: string) => string) {
+async function fixture(cliBundle: (home: string) => string) {
   const home = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-node-executables-status-")));
   directories.push(home);
   const repository = resolve(home, "repository");
   await mkdir(repository);
   const token = resolve(home, "node.token");
-  const trust = resolve(home, "remote-trust.json");
   const config = resolve(home, "node-runtime.json");
   await writeFile(token, "fixture-token\n", { mode: 0o600 });
-  await writeFile(trust, "{}\n", { mode: 0o600 });
   await writeFile(
     config,
     `${JSON.stringify({
       schemaVersion: 1,
       repositoryRoot: repository,
+      // ADR-0694: Hub settings an earlier release wrote are ignored, never read for executables.
       hub: {
         baseUrl: "https://hub.example.test/",
         bearerTokenFile: token,
@@ -42,15 +41,25 @@ async function fixture(codex: (home: string) => string) {
         hubIdentityHash: `sha256:${"a".repeat(64)}`,
       },
       sync: { workerId: "node:fixture" },
-      remoteCommands: {
-        nodeId: "node_fixture_device_01",
-        trustFile: trust,
-        providerHost: {
-          providers: ["codex"],
-          roles: ["developer"],
-          developerSkills: [],
-          executables: { codex: codex(home) },
+      outcomeSupervision: {
+        binding: {
+          supervisionId: "supervision.local",
+          workstreamId: `wks_${"a".repeat(24)}`,
+          ownerAgentId: `agt_${"b".repeat(24)}`,
+          mandateHash: `sha256:${"c".repeat(64)}`,
         },
+        runtimeReadiness: {
+          providerExecutables: { codex: process.execPath },
+          providerLoginContexts: { codex: { homeDirectory: home, configurationDirectory: home } },
+          verificationTools: {},
+          workerWorkspace: {
+            parentDirectory: resolve(home, "workers"),
+            baseCommit: "a".repeat(40),
+            integrationTargetDigest: `sha256:${"b".repeat(64)}`,
+          },
+        },
+        ownerReasoning: { provider: "codex", reservedTokens: 100 },
+        managedExecution: { nodeExecutable: process.execPath, cliBundle: cliBundle(home) },
       },
     })}\n`,
     { mode: 0o600 },
@@ -82,13 +91,13 @@ describe("repository Node status configured executables (ADR-0488)", () => {
       status: "attention",
       missing: [
         {
-          field: "remoteCommands.providerHost.executables.codex",
+          field: "outcomeSupervision.managedExecution.cliBundle",
           path: pinned(home),
-          kind: "provider",
+          kind: "lervo_cli",
           problem: "missing",
         },
       ],
-      pinnedFields: ["remoteCommands.providerHost.executables.codex"],
+      pinnedFields: ["outcomeSupervision.managedExecution.cliBundle"],
     });
   });
 

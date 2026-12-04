@@ -11,17 +11,17 @@ const SOURCES = [
 ];
 /** What starts `gh` or asks a remote. A type import runs nothing. */
 const ASKS = [
-  /import (?!type)[^;]*from "\.\/knowledge-publication-github-cli\.js"/u,
+  /import (?!type)[^;]*from "\.\/github-cli-runner\.js"/u,
   /"gh"/u,
   /["']ls-remote["']/u,
   /api\.github\.com/u,
 ];
 /**
- * Who may: publishing knowledge and moving it to the store (both go with ADR-0687), and the check
- * for a new version.
+ * Who may: the one `gh` runner and moving knowledge to the store (ADR-0708 retired publication),
+ * and the check for a new version.
  */
 const MAY = [
-  /^packages\/repository-knowledge-runtime\/src\/knowledge-publication-/u,
+  /^packages\/repository-knowledge-runtime\/src\/github-cli-runner\.ts$/u,
   /^packages\/repository-knowledge-runtime\/src\/knowledge-store-migration-/u,
   /^apps\/cli\/src\/service-tool-directories\.ts$/u,
   /^apps\/cli\/src\/host-(?:release-source|follow)/u,

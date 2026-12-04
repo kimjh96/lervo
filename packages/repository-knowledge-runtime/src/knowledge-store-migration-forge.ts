@@ -1,7 +1,13 @@
 // The pull requests the knowledge store migration reads and changes (migration.md "Apply",
 // "Rollback"): open publication pull requests, the cleanup pull request, and a restore's revert.
 // The port keeps GitHub behind one boundary; the `gh` adapter is the only implementation.
-import { ghRunner, type Runner } from "./knowledge-publication-github-cli.js";
+import { ghRunner, type Runner } from "./github-cli-runner.js";
+
+/**
+ * The branch the retired knowledge publication pushed (ADR-0708). The plan imports what its open
+ * pull requests hold, and apply closes them.
+ */
+export const KNOWLEDGE_PUBLICATION_BRANCH = "lervo/knowledge-outputs";
 
 export interface KnowledgeStoreMigrationPullRequest {
   number: number;

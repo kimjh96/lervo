@@ -64,7 +64,8 @@ describe("event writer activation stage", () => {
       reason: "event_writer_activation_ready",
       currentSchemaVersion: 1,
       targetSchemaVersion: 22,
-      authority: "local",
+      // ADR-0694: the Node registry is read every time, so a local-only checkout has authority too.
+      authority: "repository_node_absent",
       blockers: [],
     });
     expect(stage.observationHash).toMatch(/^sha256:/u);
@@ -168,21 +169,21 @@ describe("event writer activation stage", () => {
     });
   });
 
-  it("reports an unreachable Hub reader with its exact remedy and never activates", async () => {
+  it("reports a stale Node reader with its exact remedy and never activates", async () => {
     const root = await repository();
     const blocked = ports({
       collectEvidence: async () => {
-        throw new EventReaderInventoryError("reader_inventory_hub_unavailable", "unreachable");
+        throw new EventReaderInventoryError("reader_inventory_node_health_stale", "stale");
       },
     });
     const stage = await inspectEventWriterStage(root, blocked);
     expect(stage.blockers[0]).toMatchObject({
-      code: "reader_inventory_hub_unavailable",
-      message: expect.stringContaining("Do not disable Hub synchronization"),
+      code: "reader_inventory_node_health_stale",
+      message: expect.stringContaining("lervo repository node status --json"),
     });
     expect(await activateLocalEventWriter(root, blocked)).toEqual({
       status: "held",
-      code: "reader_inventory_hub_unavailable",
+      code: "reader_inventory_node_health_stale",
     });
     expect((await inspectEventWriterCoordinate(root)).coordinate.selectedEventSchemaVersion).toBe(
       1,

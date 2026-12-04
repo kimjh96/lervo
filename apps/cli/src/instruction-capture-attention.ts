@@ -44,8 +44,8 @@ export interface InstructionCaptureAttentionInput {
     unreadable?: boolean;
   };
   /**
-   * Where candidates are applied when this Hub-coordinated host does not own convergence:
-   * the owner's label, or null for an unnamed owner. Undefined when this host may apply.
+   * Set when this host does not own convergence now, as with a hand-written owner file that
+   * still names the retired Hub (ADR-0694): the holder's label, or null. Undefined when it may apply.
    */
   applyElsewhere?: { holderLabel: string | null };
   /** Owner turns this host may not assess because it has no background-work authority. */
@@ -129,7 +129,7 @@ function candidateItem(
         ? `${held}Inspect it with lervo knowledge instruction status ${candidate.candidateId}.`
         : input.applyElsewhere === undefined
           ? `The knowledge resident applies this stored owner rule in its next cycle; inspect it with lervo knowledge instruction status ${candidate.candidateId}.${failure}`
-          : `${ownerHost(input)} applies this stored owner rule after its next Hub exchange; inspect it with lervo knowledge instruction status ${candidate.candidateId}.${failure}`,
+          : `This host does not own knowledge convergence now, so the knowledge resident applies this stored owner rule once it does; inspect it with lervo knowledge instruction status ${candidate.candidateId}.${failure}`,
     ),
   };
 }
