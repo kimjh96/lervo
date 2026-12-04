@@ -10,14 +10,16 @@ import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   knowledgeRuleProfileItemId,
   knowledgeRuleTitle,
+  parseKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
-import { readKnowledgeContent } from "@lervo/repository-knowledge-runtime";
+import { readKnowledgeContent, readKnowledgeStore } from "@lervo/repository-knowledge-runtime";
 
 import { hostKnowledgeAuthority } from "./knowledge-host-authority.js";
 import type { LearnedNoticeEntry, LearnedStoreUnread } from "./learned-notice-state.js";
 
 const PUBLISHED = "knowledge.version.published";
 const STATE_CHANGED = "knowledge.rule.state_changed";
+const WEIGHT_CHANGED = "knowledge.rule.weight_changed";
 const PAGE = 200;
 /** Rule events read per notice; a longer unseen history is reported from its newest events. */
 const MAXIMUM_EVENTS = 4_000;
@@ -65,7 +67,7 @@ export function newRuleEvents(
   let beforeSeq: number | undefined;
   for (;;) {
     const batch = listNewestFirst({
-      types: [PUBLISHED, STATE_CHANGED],
+      types: [PUBLISHED, STATE_CHANGED, WEIGHT_CHANGED],
       limit: PAGE,
       ...(beforeSeq === undefined ? {} : { beforeSeq }),
     });
@@ -102,7 +104,10 @@ async function ruleTitle(
 interface VersionRules {
   /** Rule text the version published, by rule, with the profile items it published. */
   texts: Map<string, unknown>;
-  profiles: Set<string>;
+  /** Profile items the version published, with the content each holds now. */
+  profiles: Map<string, string>;
+  /** Rules whose state or weight the version changed; their profile is no scope decision. */
+  lifecycle: Set<string>;
   /** Rules an owner statement changed the state or weight of, or a restore returned. */
   statements: Set<string>;
   restored: Set<string>;
@@ -114,7 +119,8 @@ interface VersionRules {
 function emptyVersion(): VersionRules {
   return {
     texts: new Map(),
-    profiles: new Set(),
+    profiles: new Map(),
+    lifecycle: new Set(),
     statements: new Set(),
     restored: new Set(),
     imported: new Set(),
@@ -129,13 +135,15 @@ function readPublished(rules: VersionRules, payload: Record<string, unknown>): v
     if (typeof change.itemId !== "string") continue;
     if (change.kind === "owner_rule" && RULE_ID.test(change.itemId))
       rules.texts.set(change.itemId, change.contentHash);
-    if (change.kind === "rule_profile") rules.profiles.add(change.itemId);
+    if (change.kind === "rule_profile" && typeof change.contentHash === "string")
+      rules.profiles.set(change.itemId, change.contentHash);
   }
 }
 
 function readStateChange(rules: VersionRules, payload: Record<string, unknown>): void {
   const ruleId = payload.ruleId;
   if (typeof ruleId !== "string" || !RULE_ID.test(ruleId)) return;
+  rules.lifecycle.add(ruleId);
   if (payload.reason === "imported") rules.imported.add(ruleId);
   if (payload.by === "owner" && payload.reason === "stated") rules.statements.add(ruleId);
   if (payload.toState === "active" && payload.reason === "restored") rules.restored.add(ruleId);
@@ -177,11 +185,51 @@ function statedRules(rules: VersionRules): Map<string, unknown> {
   return stated;
 }
 
-/** Each rule's latest change after the cursor: stored (or back in force) or retired. */
+/**
+ * A scope decision Lervo published for a rule (rule lifecycle, "Deriving scope"): a profile version
+ * with neither new text nor a state or weight event of the rule. A taken-back scope is not one.
+ */
+async function scopeEntry(
+  storage: KnowledgeStoreStorage,
+  ruleId: string,
+  contentHash: string,
+): Promise<LearnedNoticeEntry | null> {
+  const profile = await readKnowledgeContent(storage, contentHash).then(
+    parseKnowledgeRuleProfile,
+    () => null,
+  );
+  const derivation = profile?.scopeDerivation;
+  if (
+    profile === null ||
+    derivation === undefined ||
+    derivation.basedOn !== profile.basedOn ||
+    derivation.outcome === "withdrawn"
+  )
+    return null;
+  return {
+    kind: "owner_rule",
+    path: storeRulePath(ruleId),
+    title: null,
+    links: [],
+    scope: {
+      outcome: derivation.outcome,
+      paths: profile.scope.paths,
+      actions: profile.scope.actions,
+      reasonIds: derivation.reasonIds,
+    },
+  };
+}
+
+/** Each rule's latest change after the cursor: stored (or back in force), retired, or scoped. */
 async function ruleEntries(
   storage: KnowledgeStoreStorage,
   events: RuleEvent[],
 ): Promise<{ entries: LearnedNoticeEntry[]; through?: number }> {
+  const ruleOfProfile = new Map(
+    [...readKnowledgeStore(storage).items.values()]
+      .filter((item) => item.kind === "owner_rule")
+      .map((item) => [knowledgeRuleProfileItemId(item.itemId), item.itemId]),
+  );
   const seen = new Set<string>();
   const entries: LearnedNoticeEntry[] = [];
   let through: number | undefined;
@@ -211,6 +259,16 @@ async function ruleEntries(
         links: [],
         ...(replaced.length > 0 ? { replaced: replaced.sort() } : {}),
       });
+    }
+    for (const [profileId, contentHash] of rules.profiles) {
+      const ruleId = ruleOfProfile.get(profileId);
+      if (ruleId === undefined || seen.has(ruleId) || rules.texts.has(ruleId)) continue;
+      if (rules.lifecycle.has(ruleId)) continue;
+      const entry = await scopeEntry(storage, ruleId, contentHash);
+      if (entry === null) continue;
+      seen.add(ruleId);
+      through ??= version;
+      entries.push(entry);
     }
   }
   return { entries, ...(through === undefined ? {} : { through }) };

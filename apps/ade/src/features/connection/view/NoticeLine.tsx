@@ -82,7 +82,8 @@ export function NoticeLine(props: {
       <span className={styles.text}>
         <FormattedMessage {...sentences[notice.kind]} />
       </span>
-      <Presence as="span">
+      {/* A new count crossfades with the old one in place (ADE motion, "Changing in place"). */}
+      <Presence as="span" contentKey={String(more)}>
         {more > 0 ? (
           <span
             className={styles.more}

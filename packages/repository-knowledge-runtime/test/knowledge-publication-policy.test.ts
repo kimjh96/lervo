@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { KnowledgePublicationForgeError } from "../src/knowledge-publication-forge.js";
 import { failureDetail, transientCause } from "../src/knowledge-publication-failure.js";
-import { sameBytes, KnowledgePublicationGitError } from "../src/knowledge-publication-git.js";
+import { KnowledgePublicationGitError } from "../src/knowledge-publication-git.js";
 import {
   createGitHubKnowledgePublicationForge,
   mergeGate,
@@ -623,15 +623,4 @@ describe("checks and pushes the policy refuses (ADR-0603)", () => {
     });
     expect(transientCause(network)).toBe(true);
   });
-});
-
-it("treats a Git error as an error, never as bytes that differ", { timeout: 60_000 }, async () => {
-  const { root } = await setup();
-  await commit(root, "docs/runtime.md", "# Runtime\n\nFirst.\n", knowledge);
-  const head = await git(root, ["rev-parse", "HEAD"]);
-  // A base Git cannot read: before, the catch-up read it as bytes that differ.
-  await expect(
-    sameBytes(root, "0".repeat(40), head, ["docs/runtime.md"], "inspect"),
-  ).rejects.toBeInstanceOf(KnowledgePublicationGitError);
-  await expect(sameBytes(root, head, head, ["docs/runtime.md"], "inspect")).resolves.toBe(true);
 });

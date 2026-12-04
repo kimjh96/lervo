@@ -1,7 +1,9 @@
 /* The agents section of the sidebar (Lervo ADE agents, "The sidebar"). */
+/* Rows sit 1 px apart, as in every list (ADE design system, "Density"). */
 .rows {
   display: flex;
   flex-direction: column;
+  gap: 1px;
 }
 
 .agent[data-arrived="true"] {

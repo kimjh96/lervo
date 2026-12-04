@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
+  askOwner,
   askWork,
   assignWork,
   childrenOf,
@@ -17,14 +18,8 @@ import {
   type WorkLedger,
   type WorkMove,
   type WorkParty,
-  type WorkRecord,
 } from "@lervo/repository-knowledge";
-import {
-  earlierResultCommits,
-  moveWork,
-  readWorkHistory,
-  readWorkLedger,
-} from "@lervo/repository-knowledge-runtime";
+import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { noteFinishedConversations } from "./conversation-finished.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
@@ -36,6 +31,7 @@ import {
   ITEM_ID,
   lineOf,
   parseWorkArguments,
+  questionOf,
   verdictOf,
   WORKSPACE_ID,
   workUsage,
@@ -43,9 +39,10 @@ import {
   type WorkAction,
   type WorkValues,
 } from "./work-command-arguments.js";
-import { ownWorkText, refusalText } from "./work-command-text.js";
-import { bringsNewWork, commitNamed, committedSince, landedBy } from "./work-commits.js";
-import { rememberWork, workDoneMemory } from "./work-memory.js";
+import { answerJson, changeAnswer, ownWorkText, refusalText } from "./work-command-text.js";
+import { commitNamed, landedBy } from "./work-commits.js";
+import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
+import { keepWorkMemory, memoryMissText, workDoneMemory } from "./work-memory.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { teamAgents } from "./workspace-participants.js";
@@ -97,23 +94,6 @@ async function receiverOf(context: Context): Promise<WorkAgent> {
       `${workspaceId} is not a conversation of this project on this host.`,
     );
   return { kind: "agent", agentId: to, workspaceId };
-}
-
-/** When the caller last asked on this record or handed it over, or took it. */
-function lastTried(context: Context, record: WorkRecord): number {
-  const tried = readWorkHistory(context.storage, record.itemId).findLast(
-    ({ cause, by }) =>
-      (cause === "asked" || cause === "handed" || cause === "up") &&
-      sameParty(by, context.caller.agent),
-  );
-  return Date.parse(tried?.occurredAt ?? record.createdAt);
-}
-
-/** Whether the caller, as the record's worker, committed something since it last tried. */
-async function broughtChanges(context: Context, record: WorkRecord | undefined): Promise<boolean> {
-  if (record === undefined || !sameParty(record.worker, context.caller.agent)) return false;
-  const worktree = await context.caller.worktreeOf(record.worker);
-  return worktree !== null && committedSince(worktree, lastTried(context, record));
 }
 
 const assign: Action = async (context, ledger) => {
@@ -192,13 +172,23 @@ const done: Action = async (context, ledger) => {
 
 const ask: Action = async (context, ledger) => {
   const { to } = context.values;
-  if (to !== undefined && to !== "owner" && !AGENT_ID.test(to))
-    throw new WorkUsageError("--to is `owner` or the ID of an agent above you.");
+  const named = questionOf(context.values);
   const itemId = itemOf(context, ledger);
   const { agent } = context.caller;
   const changedFiles = await broughtChanges(context, ledger.records.get(itemId));
+  // pli_98646d07: the worker's question for the owner is a record that work can wait for.
+  if (to === "owner") {
+    const question = {
+      itemId,
+      questionId: `pli_${randomBytes(12).toString("hex")}`,
+      by: agent,
+      ...named,
+      now: context.now.toISOString(),
+      changedFiles,
+    };
+    return (latest) => askOwner(latest, question);
+  }
   const asked = (latest: WorkLedger): WorkParty => {
-    if (to === "owner") return OWNER;
     if (to !== undefined) return { ...agent, agentId: to };
     const record = latest.records.get(itemId);
     if (record === undefined) return OWNER;
@@ -207,35 +197,6 @@ const ask: Action = async (context, ledger) => {
   };
   return (latest) => askWork(latest, { itemId, by: agent, to: asked(latest), changedFiles });
 };
-
-/**
- * Who makes what a result is sent back for: the record's worker, or for a review, the worker of the
- * work it reviews, whose fix it is (pli_32684804).
- */
-function authorOf(ledger: WorkLedger, record: WorkRecord): WorkAgent {
-  const reviewed = record.reviews === null ? undefined : ledger.records.get(record.reviews);
-  return reviewed?.worker ?? record.worker;
-}
-
-/** Whether a result's commit holds something its author made since the work was taken. */
-async function isNewResult(
-  context: Context,
-  record: WorkRecord,
-  commit: string,
-  author: WorkAgent,
-): Promise<boolean> {
-  const worktree = await context.caller.worktreeOf(author);
-  if (worktree === null) return false;
-  const history = readWorkHistory(context.storage, record.itemId);
-  const before = history.findLastIndex(({ record: was }) => !sameParty(was.worker, record.worker));
-  const taken = history[before + 1]?.occurredAt ?? record.createdAt;
-  return bringsNewWork({
-    worktree,
-    commit,
-    earlier: earlierResultCommits(history),
-    takenMs: Date.parse(taken),
-  });
-}
 
 function namedItem(context: Context): string {
   if (context.item === undefined) throw new WorkUsageError("Name the work with <item-id>.");
@@ -302,14 +263,6 @@ async function change(context: Context, action: WorkAction): Promise<WorkMove> {
   }
 }
 
-const SAID: Readonly<Record<WorkAction, string>> = {
-  assign: "Assigned",
-  done: "Recorded the result of",
-  ask: "Asked about",
-  return: "Gave back",
-  drop: "Dropped",
-};
-
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
   args: string[],
@@ -321,7 +274,11 @@ export async function runWorkCommand(
     const { values, positionals } = parseWorkArguments(args);
     const [action, item] = positionals;
     checkWorkArguments(action, positionals, values);
-    const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
+    // With --json, stderr stays empty: what a text caller is told on stderr, such as that a
+    // worktree keeps its own store, goes into the answer's `warnings` instead.
+    const warnings: string[] = [];
+    const warn = json ? (line: string) => void warnings.push(line.trim()) : io.stderr;
+    const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."), undefined, warn);
     const caller = await callerOfWork(environment, roots);
     const storage = await openProjectStorage(roots.evidenceRoot);
     try {
@@ -336,11 +293,7 @@ export async function runWorkCommand(
       };
       if (action === "list") {
         const own = ownWork(readWorkLedger(storage), caller.agent);
-        io.stdout(
-          json
-            ? `${JSON.stringify({ schemaVersion: 1, ...own }, null, 2)}\n`
-            : ownWorkText(own, caller.agent),
-        );
+        io.stdout(json ? answerJson(own, warnings) : ownWorkText(own, caller.agent));
         return 0;
       }
       const move = await change(context, action as WorkAction);
@@ -361,24 +314,31 @@ export async function runWorkCommand(
         action === "done" && !accepted && move.events.length > 0
           ? workDoneMemory(ledger, move.itemId)
           : null;
-      if (memory !== null)
-        await rememberWork({
-          storage,
-          repositoryRoot: roots.executionRoot,
-          change: memory,
-          io,
-          now: context.now,
-        });
+      const memoryMiss =
+        memory === null
+          ? null
+          : await keepWorkMemory({
+              storage,
+              repositoryRoot: roots.executionRoot,
+              change: memory,
+              now: context.now,
+            });
+      if (memoryMiss !== null && !json) io.stderr(memoryMissText(memoryMiss));
       // A note that fails is made up by the next change; the change itself is written.
       await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
         () => undefined,
       );
       io.stdout(
-        json
-          ? `${JSON.stringify({ schemaVersion: 1, action, changed: move.events.length > 0, record }, null, 2)}\n`
-          : move.events.length === 0
-            ? `${record.itemId} "${record.title}" is already open; no second one was made.\n`
-            : `${accepted ? "Accepted the result of" : SAID[action as WorkAction]} ${record.itemId} "${record.title}".\n`,
+        changeAnswer({
+          json,
+          action: action as WorkAction,
+          changed: move.events.length > 0,
+          record,
+          accepted,
+          question: ledger.questions.has(record.itemId),
+          memoryMiss,
+          warnings,
+        }),
       );
       return 0;
     } finally {

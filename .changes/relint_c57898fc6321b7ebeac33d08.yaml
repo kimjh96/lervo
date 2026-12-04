@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c57898fc6321b7ebeac33d08"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Tell every session of an agent when somebody else drops, puts aside, stops, or gives it work in another conversation, and make lervo work ask --to owner a question record that work assigned --after it waits for."

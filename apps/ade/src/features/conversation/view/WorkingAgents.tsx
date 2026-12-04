@@ -1,12 +1,4 @@
-import {
-  type CSSProperties,
-  type MouseEvent,
-  type ReactNode,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type MouseEvent, useCallback, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { useDismiss } from "../../../ui/dismiss";
@@ -28,6 +20,8 @@ import {
 import { AgentList } from "./AgentList";
 import { BackgroundList } from "./BackgroundList";
 import { BackgroundWork } from "./BackgroundWork";
+import { LinePresence } from "./LinePresence";
+import { Named } from "./NamedAgents";
 import { useFittedStage } from "./fitted-stage";
 import { chipName } from "./messages";
 import styles from "./WorkingAgents.module.css";
@@ -85,23 +79,28 @@ export function WorkingAgents(props: {
         <Announcement agents={props.agents} />
       </span>
       <div ref={row} className={styles.row}>
-        {/* motion: Working status */}
-        {works ? <span className={styles.dot} aria-hidden="true" /> : null}
+        {/* The dot comes and goes with its space, so the words beside it slide instead of
+            jumping when someone starts or stops waiting on the person. */}
+        <Presence as="span" enterOnMount={false}>
+          {works ? <span className={styles.dot} aria-hidden="true" /> : null}
+        </Presence>
         <span ref={parts} className={styles.own}>
-          {/* motion: Working status */}
-          {stage === undefined ? null : (
-            <Form form={stage.form} open={open === "agents"} onToggle={toggle("agents")} />
-          )}
-          {/* motion: Working status */}
-          {background === null || stage === undefined || stage.background === null ? null : (
-            <BackgroundWork
-              line={background}
-              afterTurns={stage.form.named.length > 0 || stage.form.chip !== null}
-              form={stage.background}
-              open={open === "background"}
-              onToggle={toggle("background")}
-            />
-          )}
+          <Presence as="span" enterOnMount={false}>
+            {stage === undefined ? null : (
+              <Form form={stage.form} open={open === "agents"} onToggle={toggle("agents")} />
+            )}
+          </Presence>
+          <Presence as="span" enterOnMount={false}>
+            {background === null || stage === undefined || stage.background === null ? null : (
+              <BackgroundWork
+                line={background}
+                afterTurns={stage.form.named.length > 0 || stage.form.chip !== null}
+                form={stage.background}
+                open={open === "background"}
+                onToggle={toggle("background")}
+              />
+            )}
+          </Presence>
         </span>
         <span ref={measured} className={styles.measure} aria-hidden="true">
           {stages.map((candidate) => (
@@ -153,23 +152,6 @@ const stageKey = (stage: LineStage): string =>
 const groupsKey = (groups: readonly LineGroup[], other: number): string =>
   `${groups.map((group) => `${group.group}${group.count}`).join(",")};${other}`;
 
-/**
- * Words on the line that change while their place stays, such as an agent's activity: new words
- * crossfade with the old in place (ADE motion, "Working status"), while the chip and the entries
- * around them stay put. The fading layers hold the highlighted words whole, since WebKit paints
- * no text that an inner fading layer holds under `background-clip: text`. Words laid out only to
- * measure show at once.
- */
-function Words(props: { wordsKey: string; measuring: boolean; children: ReactNode }) {
-  return props.measuring ? (
-    props.children
-  ) : (
-    <Presence as="span" contentKey={props.wordsKey}>
-      {props.children}
-    </Presence>
-  );
-}
-
 /** Who is on the line, such as "Working: Juno, Orin · Needs you, Yuna"; nothing when no one is. */
 function Announcement(props: { agents: readonly LineAgent[] }) {
   const intl = useIntl();
@@ -200,44 +182,48 @@ function Form(props: {
   const { form } = props;
   const measuring = props.measuring === true;
   const lead = form.named[0];
-  if (form.alone === true && lead !== undefined)
-    return (
-      <Words wordsKey={`${lead.needsYou}${lead.activity}`} measuring={measuring}>
-        <span className={lead.needsYou ? styles.waits : styles.works}>
-          {/* motion: Working status */}
-          {lead.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
-          {lead.activity}
-        </span>
-      </Words>
-    );
+  const alone = form.alone === true && lead !== undefined;
+  // One agent alone reads as its activity; a second one turns the line into names, and the two
+  // forms crossfade in place.
   return (
-    <>
-      <Named agents={form.named} measuring={measuring} />
-      {/* motion: Working status */}
-      {form.chip === null ? null : (
+    <LinePresence measuring={measuring} contentKey={alone ? "alone" : "named"}>
+      {alone ? (
+        <LinePresence measuring={measuring} contentKey={`${lead.needsYou}${lead.activity}`}>
+          <span className={lead.needsYou ? styles.waits : styles.works}>
+            {/* motion: Fixed parts */}
+            {lead.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
+            {lead.activity}
+          </span>
+        </LinePresence>
+      ) : (
         <>
-          {/* motion: Working status */}
-          {form.named.length === 0 ? null : (
-            <span className={styles.separator} aria-hidden="true">
-              <FormattedMessage id="conversation.background.separator" />
-            </span>
-          )}
-          <Chip
-            chip={form.chip}
-            more={form.groups.length === 0}
-            open={props.open}
-            onToggle={props.onToggle}
-            measuring={props.measuring === true}
-          />
-          {/* motion: Working status */}
-          {form.groups.length === 0 ? null : (
-            <Words wordsKey={groupsKey(form.groups, form.other)} measuring={measuring}>
+          <Named agents={form.named} measuring={measuring} />
+          <LinePresence measuring={measuring}>
+            {form.chip === null || form.named.length === 0 ? null : (
+              <span className={styles.separator} aria-hidden="true">
+                <FormattedMessage id="conversation.background.separator" />
+              </span>
+            )}
+          </LinePresence>
+          <LinePresence measuring={measuring}>
+            {form.chip === null ? null : (
+              <Chip
+                chip={form.chip}
+                more={form.groups.length === 0}
+                open={props.open}
+                onToggle={props.onToggle}
+                measuring={measuring}
+              />
+            )}
+          </LinePresence>
+          <LinePresence measuring={measuring} contentKey={groupsKey(form.groups, form.other)}>
+            {form.chip === null || form.groups.length === 0 ? null : (
               <Groups groups={form.groups} other={form.other} />
-            </Words>
-          )}
+            )}
+          </LinePresence>
         </>
       )}
-    </>
+    </LinePresence>
   );
 }
 
@@ -265,7 +251,7 @@ function Groups(props: { groups: readonly LineGroup[]; other: number }) {
     <span className={styles.groups}>
       {parts.map((part, position) => (
         <span key={position}>
-          {/* motion: Working status */}
+          {/* motion: Fixed parts */}
           {position === 0 ? null : (
             <span className={styles.between}>
               <FormattedMessage id="conversation.background.separator" />
@@ -276,29 +262,6 @@ function Groups(props: { groups: readonly LineGroup[]; other: number }) {
       ))}
     </span>
   );
-}
-
-function Named(props: { agents: readonly LineAgent[]; measuring: boolean }) {
-  return props.agents.map((agent, position) => (
-    <span key={agent.agentId} className={styles.entry}>
-      <Words wordsKey={`${agent.needsYou}${agent.activity}`} measuring={props.measuring}>
-        <span className={agent.needsYou ? styles.waits : styles.works}>
-          {/* motion: Working status */}
-          {agent.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
-          <FormattedMessage
-            id="conversation.working.agent"
-            values={{ name: agent.name ?? "", activity: agent.activity }}
-          />
-        </span>
-      </Words>
-      {/* motion: Working status */}
-      {position === props.agents.length - 1 ? null : (
-        <span className={styles.comma}>
-          <FormattedMessage id="conversation.working.comma" />
-        </span>
-      )}
-    </span>
-  ));
 }
 
 function Chip(props: {
@@ -323,15 +286,19 @@ function Chip(props: {
       aria-label={chipName(intl, props.chip, props.more)}
       onClick={props.onToggle}
     >
-      {/* motion: Working status */}
-      {props.chip.waiting ? <span className={styles.attention} aria-hidden="true" /> : null}
+      {/* The amber dot opens its place as someone starts waiting on the person, and the count
+          crossfades in place, so the chip's width moves instead of jumping. */}
+      <LinePresence measuring={props.measuring}>
+        {props.chip.waiting ? <span className={styles.attention} aria-hidden="true" /> : null}
+      </LinePresence>
       <MarkStack agents={marks} />
-      {/* motion: Working status */}
-      {props.more ? (
-        <FormattedMessage id="conversation.working.chipMore" values={{ count }} />
-      ) : (
-        <FormattedMessage id="conversation.working.chipCount" values={{ count }} />
-      )}
+      <LinePresence measuring={props.measuring} contentKey={`${props.more}${count}`}>
+        {props.more ? (
+          <FormattedMessage id="conversation.working.chipMore" values={{ count }} />
+        ) : (
+          <FormattedMessage id="conversation.working.chipCount" values={{ count }} />
+        )}
+      </LinePresence>
       <span className={styles.caret} data-open={props.open ? "true" : undefined} aria-hidden="true">
         <ChevronDownIcon size="sm" />
       </span>

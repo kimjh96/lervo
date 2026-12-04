@@ -97,16 +97,24 @@ export function namedBacked(ledger: WorkLedger, input: NamedInTurn): WorkLedgerE
 }
 
 /**
+ * The names the turn said that no change of it reached, once each, without the sender, at most
+ * {@link MAXIMUM_UNBACKED_NAMES}. A turn's `Stop` asks this before the turn ends (pli_e3e1ed02).
+ */
+export function unbackedNames(ledger: WorkLedger, input: NamedInTurn): string[] {
+  const reached = reachedBy(ledger, input);
+  return othersNamed(input)
+    .filter((agentId) => !reached.has(agentId))
+    .slice(0, MAXIMUM_UNBACKED_NAMES);
+}
+
+/**
  * The event that keeps the sender's unbacked names for its next turn and ends what this turn
  * reached. Every turn end of the sender replaces what an earlier one kept, so an empty list clears
  * it; nothing is written when there is nothing to keep or clear.
  */
 export function namedNobody(ledger: WorkLedger, input: NamedInTurn): WorkLedgerEvent[] {
   const { agent } = input;
-  const reached = reachedBy(ledger, input);
-  const named = othersNamed(input)
-    .filter((agentId) => !reached.has(agentId))
-    .slice(0, MAXIMUM_UNBACKED_NAMES);
+  const named = unbackedNames(ledger, input);
   const key = partyKey(agent);
   if (named.length === 0 && !ledger.unbacked.has(key) && !ledger.reached.has(key)) return [];
   return [

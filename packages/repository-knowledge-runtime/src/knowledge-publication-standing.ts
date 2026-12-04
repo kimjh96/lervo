@@ -9,7 +9,6 @@ import {
 import {
   closedByLervo,
   deriveKnowledgePublicationHistory,
-  parseKnowledgePublicationRecord,
   writeKnowledgePublicationHistoryCache,
   type KnowledgePublicationClosure,
   type KnowledgePublicationDeclined,
@@ -20,6 +19,7 @@ import {
   builtAfterMerges,
   localPatches,
   pullRequestPatchIds,
+  recordedCarried,
 } from "./knowledge-publication-pull-patches.js";
 import type { KnowledgePublicationSettings } from "./knowledge-publication-settings.js";
 import type { KnowledgePublicationState } from "./knowledge-publication-state.js";
@@ -127,7 +127,11 @@ export async function readKnowledgePublicationStanding(input: {
       { transient: true },
     );
   }
-  const carried = new Map([...known, ...scanned.patches]);
+  // A closed head GitHub does not serve still holds back what its record names (`recordedCarried`).
+  const recorded = await step("knowledge_publication_inspect_failed", () =>
+    recordedCarried(root, scanned.missing, byNumber),
+  );
+  const carried = new Map([...known, ...scanned.patches, ...recorded.patches]);
   const patches = new Set([...local.values()].map((item) => item.patch));
   const closures = new Map<number, KnowledgePublicationClosure>();
   for (const entry of entries)
@@ -151,14 +155,7 @@ export async function readKnowledgePublicationStanding(input: {
   const after = await step("knowledge_publication_inspect_failed", () =>
     builtAfterMerges(root, pairs),
   );
-  // A closed head GitHub does not serve still holds back what its record names.
-  const recorded = new Map(
-    scanned.missing.map((number) => [
-      number,
-      parseKnowledgePublicationRecord(byNumber.get(number)?.record ?? "")?.commits ?? [],
-    ]),
-  );
-  for (const number of recorded.keys()) {
+  for (const number of recorded.commits.keys()) {
     const entry = byNumber.get(number);
     if (entry !== undefined && !entry.merged && !closedByLervo(entry) && !closures.has(number))
       closures.set(
@@ -172,7 +169,7 @@ export async function readKnowledgePublicationStanding(input: {
     local,
     after,
     closures,
-    recorded,
+    recorded: recorded.commits,
   });
   for (const sha of history.published) input.published.add(sha);
   const closed = history.declined;

@@ -7,6 +7,11 @@ import {
 import { providerOutputSchema } from "@lervo/schemas";
 
 import {
+  agentInstructionSchema,
+  parseAgentInstruction,
+  type CapturedAgentInstruction,
+} from "./instruction-capture-agent-instruction.js";
+import {
   agentFeedbackSchema,
   parseAgentFeedback,
   type CapturedAgentFeedback,
@@ -65,6 +70,8 @@ export interface InstructionCaptureAssessment {
   closedPlanItemsFailure?: "invalid";
   /** ADR-0693 decision 2: whether a correction is about the addressed agent alone. */
   agentFeedback?: CapturedAgentFeedback | null;
+  /** pli_e80445c3: an instruction for the one agent the owner wrote to; null otherwise. */
+  agentInstruction?: CapturedAgentInstruction | null;
 }
 
 const identifierPattern = "^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$";
@@ -143,6 +150,7 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
   properties: {
     practice: { anyOf: [{ type: "null" }, reusablePracticeSchema] },
     agentFeedback: { anyOf: [{ type: "null" }, agentFeedbackSchema] },
+    agentInstruction: { anyOf: [{ type: "null" }, agentInstructionSchema] },
     planItems: planItemsResponseSchema,
     closedPlanItems: closedPlanItemsResponseSchema,
     schemaVersion: { const: 1 },
@@ -183,6 +191,7 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
     "reasonIds",
     "practice",
     "agentFeedback",
+    "agentInstruction",
     "planItems",
     "closedPlanItems",
   ],
@@ -299,6 +308,7 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
   const {
     practice: _practice,
     agentFeedback: _agentFeedback,
+    agentInstruction: _agentInstruction,
     planItems: _planItems,
     closedPlanItems: _closedPlanItems,
     ...rule
@@ -311,6 +321,7 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
       (key) =>
         key !== "practice" &&
         key !== "agentFeedback" &&
+        key !== "agentInstruction" &&
         key !== "planItems" &&
         key !== "closedPlanItems",
     ),
@@ -340,6 +351,13 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
         : null;
   } catch {
     assessment.agentFeedback = null;
+  }
+  // An instruction for one agent that is unsure or malformed stays on the rule path.
+  try {
+    assessment.agentInstruction =
+      captureClass === "durable_instruction" ? parseAgentInstruction(body.agentInstruction) : null;
+  } catch {
+    assessment.agentInstruction = null;
   }
   try {
     assessment.planItems = parseCapturedPlanItems(body.planItems);

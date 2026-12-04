@@ -4,13 +4,20 @@ import type {
   RuleSource,
 } from "@lervo/repository-knowledge-runtime";
 import {
+  KNOWLEDGE_RULE_SCOPE_GONE,
+  KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS,
   KNOWLEDGE_STORE_EMPTY_HOST_NOTICE,
+  knowledgeRuleUnscoped,
   type KnowledgeUseCount,
   type KnowledgeUseMeasurement,
+  type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 /** Shown wherever this host holds none of a moved repository's knowledge (ADR-0687, "A fresh host"). */
 export const EMPTY_KNOWLEDGE_STORE_NOTICE = KNOWLEDGE_STORE_EMPTY_HOST_NOTICE;
+
+/** A repository that moved to the store with no owner rule, as flemo, shiflo, and plen do. */
+export const NO_OWNER_RULES_NOTICE = "This repository has no owner rules in the Lervo store.";
 
 function versionLine(listing: KnowledgeRuleListing): string {
   return listing.authority === "repository"
@@ -20,11 +27,13 @@ function versionLine(listing: KnowledgeRuleListing): string {
 
 export function formatKnowledgeRules(listing: KnowledgeRuleListing): string {
   const lines = [versionLine(listing)];
-  if (
-    listing.emptyHost ||
-    (listing.authority === "store" && listing.rules.length === 0 && listing.unreadable.length === 0)
+  if (listing.emptyHost) lines.push(EMPTY_KNOWLEDGE_STORE_NOTICE);
+  else if (
+    listing.authority === "store" &&
+    listing.rules.length === 0 &&
+    listing.unreadable.length === 0
   )
-    lines.push(EMPTY_KNOWLEDGE_STORE_NOTICE);
+    lines.push(NO_OWNER_RULES_NOTICE);
   for (const rule of listing.rules)
     lines.push(
       `  ${rule.ruleId}  ${rule.title}${rule.pendingOwnerChoice ? "  (being replaced by a later owner statement)" : ""}`,
@@ -36,8 +45,54 @@ export function formatKnowledgeRules(listing: KnowledgeRuleListing): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** When Lervo derives an unsure rule again (rule lifecycle, "Deriving scope"). */
+function unsureRetry(reasonIds: readonly string[]): string {
+  if (reasonIds.includes(KNOWLEDGE_RULE_SCOPE_GONE))
+    return "Its derived files are gone; Lervo derives it again.";
+  return reasonIds.every((reason) => KNOWLEDGE_RULE_SCOPE_TRANSIENT_REASONS.includes(reason))
+    ? "Lervo tries again after 7 days."
+    : "Lervo derives it again when the rule or the repository changes.";
+}
+
+/**
+ * Where a rule applies, the documents it names, and how Lervo decided them (rule lifecycle,
+ * "Deriving scope"). An unsure derivation says why, so a rule kept repository-wide is visible.
+ */
+export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProfile): string {
+  const { scope } = profile;
+  const where = knowledgeRuleUnscoped(scope)
+    ? "every action (repository-wide)"
+    : [
+        scope.paths.length === 0 ? "" : `paths ${scope.paths.join(", ")}`,
+        scope.actions.length === 0 ? "" : `actions ${scope.actions.join(", ")}`,
+        scope.roles.length === 0 ? "" : `roles ${scope.roles.join(", ")}`,
+        scope.phases.length === 0 ? "" : `phases ${scope.phases.join(", ")}`,
+      ]
+        .filter((part) => part !== "")
+        .join("; ");
+  const lines = ["--- Where it applies ---", `Scope: ${where}.`];
+  if ((profile.documents ?? []).length > 0)
+    lines.push(`Documents it names: ${profile.documents!.join(" · ")}`);
+  const derivation =
+    profile.scopeDerivation?.basedOn === profile.basedOn ? profile.scopeDerivation : undefined;
+  const undo = `undo: \`lervo knowledge rules restore ${ruleId} --scope\``;
+  if (derivation === undefined)
+    lines.push("How: not derived yet; the scope is what the rule's text names.");
+  else if (derivation.outcome === "derived") {
+    lines.push(
+      `How: derived by ${derivation.by === "owner" ? "the owner" : "Lervo"} from the rule's words and cross-checked, ${derivation.decidedAt.slice(0, 16).replace("T", " ")}Z · ${undo}`,
+    );
+    for (const ground of derivation.grounds) lines.push(`  ${ground.target}: "${ground.quote}"`);
+  } else if (derivation.outcome === "unsure")
+    lines.push(
+      `Notice: the derivation was unsure (${derivation.reasonIds.join(", ")}), so the rule keeps the scope its text names. ${unsureRetry(derivation.reasonIds)}`,
+    );
+  else lines.push("How: a derived scope was taken back; this text is not derived again.");
+  return lines.join("\n");
+}
+
 export function formatKnowledgeRule(
-  rule: { text: string; pending: string[] },
+  rule: { text: string; pending: string[]; profile?: StoredKnowledgeRuleProfile },
   source: RuleSource | null,
 ): string {
   const text =
@@ -50,7 +105,9 @@ export function formatKnowledgeRule(
               `--- Pending owner choice ${index + 1}, not in effect ---\n${pending.trimEnd()}`,
           ),
         ].join("\n");
-  return `${text}\n${formatRuleSource(source)}`;
+  const scope =
+    rule.profile === undefined ? "" : `${formatRuleScope(rule.profile.ruleId, rule.profile)}\n`;
+  return `${text}\n${scope}${formatRuleSource(source)}`;
 }
 
 /** Who said each sentence of a rule, as this Mac keeps it; shown only here, never written to Git. */

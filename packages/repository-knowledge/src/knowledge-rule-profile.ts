@@ -33,6 +33,13 @@ export interface KnowledgeRuleProfile {
   /** Whether the rule's own text names its weight, rather than reading as `normal` by default. */
   weightStated?: boolean;
   scope: KnowledgeRuleScope;
+  /** Whether the rule's own text names a scope, which a derived scope never replaces. */
+  scopeStated?: boolean;
+  /**
+   * Repository documents the rule names, as its lifecycle profile records them (rule lifecycle,
+   * "Deriving scope"); delivery lists them after the rule's text. A rule's text names none.
+   */
+  documents?: string[];
   state: KnowledgeRuleState;
   dormantBecause: KnowledgeRuleDormancy | null;
 }
@@ -104,6 +111,15 @@ export function knowledgeRuleProfile(
   const fields = record(record(metadata.lervo)?.durableInstruction) ?? {};
   const scope = record(fields.scope) ?? {};
   const state = oneOf(fields.state, STATES, "active");
+  const ruleScope: KnowledgeRuleScope = {
+    // The top-level `paths` list is the scope applied instruction preparation already reads.
+    paths: [...new Set([...list<string>(metadata.paths), ...list<string>(scope.paths)])]
+      .filter(relativeGlob)
+      .slice(0, MAXIMUM_SCOPE_ENTRIES),
+    roles: list<string>(scope.roles),
+    phases: list(scope.phases, PHASES),
+    actions: list(scope.actions, ACTIONS),
+  };
   return {
     ruleId,
     title,
@@ -111,19 +127,22 @@ export function knowledgeRuleProfile(
     contentHash,
     weight: oneOf(fields.weight, WEIGHTS, "normal"),
     weightStated: WEIGHTS.includes(fields.weight as KnowledgeRuleWeight),
-    scope: {
-      // The top-level `paths` list is the scope applied instruction preparation already reads.
-      paths: [...new Set([...list<string>(metadata.paths), ...list<string>(scope.paths)])]
-        .filter(relativeGlob)
-        .slice(0, MAXIMUM_SCOPE_ENTRIES),
-      roles: list<string>(scope.roles),
-      phases: list(scope.phases, PHASES),
-      actions: list(scope.actions, ACTIONS),
-    },
+    scope: ruleScope,
+    scopeStated: !knowledgeRuleUnscoped(ruleScope),
     state,
     dormantBecause:
       state === "dormant" ? oneOf(fields.dormantBecause, DORMANCY, "scope_unmatched") : null,
   };
+}
+
+/**
+ * The rule as delivery shows it: its Markdown without the frontmatter, whose fields are Lervo's
+ * metadata and cost a third of a delivery's characters (knowledge delivery, "What is delivered").
+ */
+export function knowledgeRuleDeliveredText(text: string): string {
+  const lines = text.split("\n");
+  const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+  return (end < 0 ? text : lines.slice(end + 1).join("\n")).trim();
 }
 
 /** Whether a rule has no narrower scope, so it applies to every action. */

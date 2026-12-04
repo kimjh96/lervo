@@ -80,6 +80,24 @@
   align-items: center;
 }
 
+/* An agent that joins the line fades in as its place opens; one that leaves fades out as its
+   place closes (ADE motion, "Coming and going"). */
+.entry[data-arrived]:not([data-leaving]) {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.entry[data-leaving] {
+  pointer-events: none;
+  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entry[data-arrived]:not([data-leaving]),
+  .entry[data-leaving] {
+    animation: none;
+  }
+}
+
 .comma {
   margin-inline-end: var(--space-6);
   color: var(--color-text-tertiary);
@@ -165,7 +183,7 @@
 /* Opaque: the working line's layers fade, so a glass background would find nothing to blur. A
    long list scrolls within the window's height. */
 .list {
-  max-height: 50vh;
+  max-height: var(--layout-overlay-max-height);
   overflow: auto;
   padding: var(--space-6);
   border: 1px solid var(--color-border-window);

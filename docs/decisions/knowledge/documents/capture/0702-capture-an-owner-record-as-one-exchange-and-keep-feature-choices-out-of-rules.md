@@ -1,6 +1,6 @@
 # ADR-0702: Capture an owner record as one exchange, and keep feature choices out of rules
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-03
 Amends: [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (each owner turn assessed alone)
 Related: [ADR-0700](../../../coordination/work-records/0700-call-agents-only-when-work-changes.md) (rule 1: the owner's message starts or joins a record), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
@@ -33,7 +33,7 @@ The capture catalog has a related limit (`pli_5432d42b`). It holds at most 32 in
 
 2. **A choice for one piece of work is that work's decision, not a rule.** When the owner settles how one feature, screen, document, or piece of work looks or behaves, capture classifies it as `none`. It is no owner rule. It is not a held `decision` either, because ADR-0561 stores a captured decision as a repository-wide rule. The work record it came from, and that work's spec and code, carry it. A rule or decision is what should govern future work across the repository, as ADR-0467 defines it. The independent check applies the same line: it disagrees with a proposed rule that only fixes one piece of work's choice, with reason `feature_decision_not_rule`.
 
-3. **The catalog lists every rule, and quotes as many as fit.** The capture catalog names every instruction source and owner rule by path, title, and content hash, up to 256. It includes each one's text while the texts fit in 64 KiB: the repository's own instructions first, then the owner rules newest first, by the store version their text became current in. Past that, a source is named by its title line. An old rule loses its text before a new one, because a rule named only by its title is the one a new statement is likeliest to repeat. A catalog that names every source is complete even when some texts are left out. Capture can then name any rule as replaced, and planning reads a replaced rule's full text from the store (ADR-0687), not from the catalog.
+3. **The catalog lists every rule, and quotes as many as fit.** The capture catalog names every instruction source and owner rule by path, title, and content hash, up to 256. It includes each one's text while the texts fit in 64 KiB: the repository's own instructions first, then the owner rules newest first, by the store version their text became current in. Past that, a source is named by its title line. An old rule loses its text before a new one, because a rule named only by its title is the one a new statement is likeliest to repeat. A catalog that names every source is complete even when some texts are left out. Capture can then name any rule as replaced. The independent check and the later-words check read each replaced or later rule's catalog excerpt, up to 2 KiB, even when the request names it by title.
 
 ## Consequences
 

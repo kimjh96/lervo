@@ -4,7 +4,11 @@
   border-radius: var(--radius-sm);
   color: var(--color-text-link);
   font-weight: var(--font-weight-medium);
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-mention) * 100%),
+    transparent
+  );
   box-decoration-break: clone;
 }
 
@@ -13,7 +17,11 @@
 .inField {
   border-radius: var(--radius-sm);
   color: var(--color-text-link);
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-mention) * 100%),
+    transparent
+  );
   box-shadow: 0 0 0 var(--border-width-strong)
-    color-mix(in srgb, var(--color-accent) 14%, transparent);
+    color-mix(in srgb, var(--color-accent) calc(var(--opacity-tint-mention) * 100%), transparent);
 }

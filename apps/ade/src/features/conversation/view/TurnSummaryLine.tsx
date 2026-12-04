@@ -4,6 +4,7 @@ import { FormattedMessage, FormattedNumber, type MessageDescriptor } from "react
 
 import { ChevronDownIcon } from "../../../ui/icons";
 import { elapsedOf } from "../model/elapsed";
+import { MiddleTruncate } from "../../../ui/MiddleTruncate";
 import { Presence } from "../../../ui/Presence";
 import styles from "./TurnSummaryLine.module.css";
 import { type TurnWindow, useTurnSummary } from "./TurnSummariesProvider";
@@ -203,9 +204,7 @@ function Card({ summary }: { summary: TurnSummary }) {
                 values={{ count: searched.documents }}
               />
               {searched.paths.map((path) => (
-                <span key={path} className={styles.path}>
-                  {path}
-                </span>
+                <MiddleTruncate key={path} text={path} className={styles.path} />
               ))}
             </>,
           ],
@@ -294,8 +293,11 @@ export function TurnSummaryLine(props: {
   const failed = entry?.state === "failed" ? entry.code : null;
   const shown = summary === null ? [] : facts(summary, props.elapsedMs);
   return (
+    // A summary already read shows at once when its row mounts again; one that arrives later fades
+    // in (ADE motion, principle 8).
     <Presence
       className={styles.turn}
+      enterOnMount={false}
       contentKey={summary !== null ? "summary" : failed !== null ? "failed" : "none"}
     >
       {summary === null ? (

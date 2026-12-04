@@ -106,6 +106,13 @@ it("acknowledges the publication's owner decisions without contacting GitHub (AD
       failure: null,
       declined: [{ pullRequestNumber: 7, commitCount: 2 }],
       baseChanged: { pullRequestNumber: 6, mergeCommit: "b".repeat(40), paths: 3, key },
+      // ADR-0704: the last rewrite of the local base, whose notice ends here too.
+      localBaseMove: {
+        from: "c".repeat(40),
+        to: "d".repeat(40),
+        replayed: 1,
+        at: "2026-11-21T00:00:00.000Z",
+      },
     }),
   );
   const acknowledged = await run(root, ["owner", "acknowledge"]);
@@ -114,6 +121,7 @@ it("acknowledges the publication's owner decisions without contacting GitHub (AD
     schemaVersion: 1,
     baseChange: key,
     declined: [7],
+    localBaseMove: "d".repeat(40),
   });
   expect((await run(root, ["owner", "acknowledge", "--bogus"])).code).toBe(1);
 });

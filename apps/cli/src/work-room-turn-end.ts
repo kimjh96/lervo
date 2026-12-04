@@ -164,11 +164,20 @@ function mention(
   return all;
 }
 
+/** The records the saved end changed itself. */
+const changedBy = (saved: WorkMove): string[] =>
+  saved.ok
+    ? saved.events.flatMap((event) =>
+        event.type === "plan.work.changed" ? [event.payload.record.itemId] : [],
+      )
+    : [];
+
 /**
  * Judges a turn's end and saves the part of it that is due. Answers the backed names its line said,
- * or null when it sent none, and whether a names part recorded that the turn waits for what it
- * started. For a held end, `held.earlier` is what its line said when it arrived, undefined when its
- * names were not saved then, and `held.since` is when it arrived, when that recorded its wait.
+ * or null when it sent none, whether a names part recorded that the turn waits for what it started,
+ * and the records the end changed. For a held end, `held.earlier` is what its line said when it
+ * arrived, undefined when its names were not saved then, and `held.since` is when it arrived, when
+ * that recorded its wait.
  */
 export async function saveTurnEnd(
   ports: TurnEndPorts,
@@ -178,7 +187,11 @@ export async function saveTurnEnd(
   held: { readonly earlier?: readonly BackedName[]; readonly since: string | null } = {
     since: null,
   },
-): Promise<{ readonly said: BackedName[] | null; readonly waited: boolean }> {
+): Promise<{
+  readonly said: BackedName[] | null;
+  readonly waited: boolean;
+  readonly changed: readonly string[];
+}> {
   const changedFiles = turn !== null && (await ports.changedFiles(sessionId, turn.startedMs));
   const gave =
     part !== "names" &&
@@ -212,5 +225,5 @@ export async function saveTurnEnd(
     saved.events.some(
       (event) => event.type === "plan.work.waiting" && event.payload.ended === null,
     );
-  return { said, waited };
+  return { said, waited, changed: changedBy(saved) };
 }

@@ -55,11 +55,14 @@ function grounded(change: InstructionChangeRequest): GroundedDurableInstruction 
     durability: "repository",
     operation: change.operation,
     scope: { kind: "repository", paths: [] },
+    // The owner may give one instruction to several agents at once, such as to every agent. A claim
+    // that read as this agent's alone was judged a narrowed scope for some agents and not others,
+    // so it claims only that the words apply to this agent, alone or among others (pli_b446f34d).
     title: adding
-      ? `${named(change)}'s ${change.kind}`
+      ? `An owner ${change.kind} that applies to ${named(change)}`
       : `Retire ${named(change)}'s ${change.kind}`,
     statement: adding
-      ? `For the agent ${named(change)} alone, as its ${change.kind}: ${change.text}`
+      ? `This owner instruction applies to the agent ${named(change)}, whether the owner gave it to that agent alone or to it among others: ${change.text}`
       : `The agent ${named(change)}'s ${change.kind} instruction no longer applies; retire it.`,
     exceptions: [],
     risk: adding ? "low" : "high",
@@ -96,9 +99,9 @@ async function crossCheck(
     });
   let verdict: string;
   try {
-    verdict = (await ask(owner.excerpt ?? owner.text, owner.excerpt !== null)).verdict;
-    if (verdict === "unclear" && owner.excerpt !== null)
-      verdict = (await ask(owner.text, false)).verdict;
+    // The whole message, never an excerpt, so the same owner words give every agent the same input
+    // and the same verdict (pli_b446f34d).
+    verdict = (await ask(owner.text, false)).verdict;
   } catch {
     throw new CommandFailure(
       "cross_check_unavailable",

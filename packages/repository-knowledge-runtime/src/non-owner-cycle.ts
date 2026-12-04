@@ -110,6 +110,7 @@ export async function runNonOwnerCycle(input: {
       : async (): Promise<OwnerTurnCaptureWorkResult> => ({
           instructionCapture: { status: "idle" },
           agentMemory: { status: "idle" },
+          ruleScope: { status: "idle" },
           candidateExchange: await exchange().catch((): InstructionCandidateExchangeResult => ({
             status: "unavailable",
           })),

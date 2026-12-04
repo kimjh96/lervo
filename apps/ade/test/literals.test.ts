@@ -50,4 +50,33 @@ describe("the design value check", () => {
     ]);
     expect(componentViolations(`<ArrowUpIcon size="lg" />`, "x.tsx")).toEqual([]);
   });
+
+  it("rejects a unitless line height used as a length", () => {
+    const css = `
+      .a { min-height: var(--type-meta-line-height); }
+      .b { min-height: calc(var(--type-meta-size) * var(--type-meta-line-height)); }
+    `;
+    expect(stylesheetViolations(css, "x.css", new Set())).toEqual([
+      "x.css: min-height uses a unitless line height as a length",
+    ]);
+  });
+
+  it("rejects literal mix strengths, viewport lengths, scales, filters, and percent radii", () => {
+    const css = `
+      .a { background: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+      .b { background: color-mix(in srgb, var(--color-accent) calc(var(--opacity-tint-mention) * 100%), transparent); }
+      .c { max-height: 50vh; height: 100vh; }
+      @keyframes rise { from { transform: scale(0.98); } to { transform: scale(1); } }
+      .d { filter: brightness(1.08); backdrop-filter: blur(0) saturate(1); }
+      .e { border-radius: 50%; }
+      .f { transform: scale(var(--motion-scale)); }
+    `;
+    expect(stylesheetViolations(css, "x.css", new Set())).toEqual([
+      "x.css: background mixes a color at a strength that is not a token",
+      "x.css: max-height uses 50vh, which is not a token",
+      "x.css: transform uses scale(0.98), which is not a token",
+      "x.css: filter uses brightness(1.08), which is not a token",
+      "x.css: border-radius uses 50%, which is not a token",
+    ]);
+  });
 });

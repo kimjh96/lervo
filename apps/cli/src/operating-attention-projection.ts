@@ -2,6 +2,7 @@ import {
   skippedGitHookAttentionItems,
   type SkippedKnowledgeGitHook,
 } from "./knowledge-git-hook-attention.js";
+import { structuralConceptAttentionItems } from "./structural-concept-attention.js";
 import type {
   CanonicalizationAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
@@ -16,6 +17,7 @@ import {
   STALE_WORKSTREAM_INSTRUCTION,
   workstreamApprovalConsequence,
   type CanonicalizationCandidateInspection,
+  type StructuralConceptNearBound,
   type WorkstreamFreshness,
 } from "@lervo/repository-knowledge";
 import type { StaleGitIndexLock } from "@lervo/repository-knowledge-runtime";
@@ -250,6 +252,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
   skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
+  /** Structural concepts past 75% of the concept registry's bound, still written and read. */
+  structuralConceptsNearBound?: readonly StructuralConceptNearBound[] | null;
   /** ADR-0704: agents' pushes without Git's hooks that the provider hook refused in the last day. */
   gitPushVerifySkipped?: readonly GitPushVerifySkippedAttempt[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
@@ -300,6 +304,7 @@ export function createOperatingAttentionReport(
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
+        ...structuralConceptAttentionItems(input.structuralConceptsNearBound),
         ...gitPushVerifySkippedAttentionItems(input.gitPushVerifySkipped),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(

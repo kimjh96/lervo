@@ -42,46 +42,6 @@ export async function git(
 export const tracking = (settings: KnowledgePublicationSettings, branch: string) =>
   `refs/remotes/${settings.remote}/${branch}`;
 
-/*
- * ADR-0603: the local base catches up by content, never by ancestry or patch identity alone, so
- * no merge method (a merge commit, a squash, a rebase) can make Lervo drop work it did not publish.
- */
-
-async function pathsOf(
-  root: string,
-  commits: readonly string[],
-  stage: KnowledgePublicationGitError["stage"],
-): Promise<string[]> {
-  const paths = new Set<string>();
-  for (const sha of commits)
-    for (const path of (
-      await git(root, ["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", sha], stage)
-    ).split("\0"))
-      if (path !== "") paths.add(path);
-  return [...paths];
-}
-
-/**
- * Whether `left` and `right` hold the same bytes, or the same absence, at every path. Git exits 1
- * for a difference; any other failure is an error, never an answer.
- */
-export async function sameBytes(
-  root: string,
-  left: string,
-  right: string,
-  paths: readonly string[],
-  stage: KnowledgePublicationGitError["stage"],
-): Promise<boolean> {
-  if (paths.length === 0) return true;
-  return git(root, ["diff", "--quiet", "--no-renames", left, right, "--", ...paths], stage).then(
-    () => true,
-    (error: unknown) => {
-      if (error instanceof KnowledgePublicationGitError && error.exitCode === 1) return false;
-      throw error;
-    },
-  );
-}
-
 /** Fetches the base and publication branches into their remote-tracking refs. */
 export async function fetchKnowledgePublicationRefs(
   root: string,
@@ -263,46 +223,4 @@ export async function pushKnowledgePublicationTip(
     "push",
   );
   await git(root, ["update-ref", tracking(settings, settings.branch), tip], "push");
-}
-
-/**
- * After a merge, brings the local base branch to the remote base when no work can be lost:
- * a fast-forward, or `reset --keep` when every local-only commit is a non-merge commit whose
- * change the base already holds. ADR-0603: that is judged by content, every path the local-only
- * commits touched having the same bytes on both, so a squash or rebase merge resets as cleanly as
- * a merge commit. `reset --keep` also refuses when uncommitted edits touch changed paths.
- */
-export async function syncLocalBaseAfterPublication(
-  root: string,
-  settings: KnowledgePublicationSettings,
-  published: ReadonlySet<string> = new Set(),
-): Promise<"current" | "fast_forwarded" | "reset_to_equivalent" | "diverged" | "not_on_base"> {
-  const branch = (
-    await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"], "sync").catch(() => "")
-  ).trim();
-  if (branch !== settings.baseBranch) return "not_on_base";
-  const base = await remoteTrackingHead(root, settings, settings.baseBranch);
-  if (base === null) return "diverged";
-  const head = (await git(root, ["rev-parse", "HEAD"], "sync")).trim();
-  if (head === base) return "current";
-  const ancestor = await git(root, ["merge-base", "--is-ancestor", head, base], "sync").then(
-    () => true,
-    () => false,
-  );
-  if (ancestor) {
-    await git(root, ["merge", "--ff-only", "--quiet", base], "sync");
-    return "fast_forwarded";
-  }
-  const merges = (await git(root, ["rev-list", "--merges", `${base}..${head}`], "sync")).trim();
-  if (merges !== "") return "diverged";
-  const unique = (await git(root, ["cherry", base, head], "sync"))
-    .split("\n")
-    .filter((line) => line.startsWith("+ "))
-    .map((line) => line.slice(2).trim())
-    // ADR-0603: a commit a merged publication carried is published, whatever the base holds now.
-    .filter((sha) => !published.has(sha));
-  if (!(await sameBytes(root, base, head, await pathsOf(root, unique, "sync"), "sync")))
-    return "diverged";
-  await git(root, ["reset", "--keep", "--quiet", base], "sync");
-  return "reset_to_equivalent";
 }
