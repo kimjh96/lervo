@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0df27867329b81b8ba2856ad"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The sidebar footer's notices sit under the list with no dividing line; the list's bottom fade ends where the footer starts."
