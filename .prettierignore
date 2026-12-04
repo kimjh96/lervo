@@ -696,8 +696,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/semantics/0482-absorb-squash-merged-semantic-candidates-and-type-verification-source-changes.md
 # sha256:03fba155cc835ed073d80c6278d41468a4005427ced80f139bd34e0aba853b9e
 /docs/decisions/knowledge/semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md
-# sha256:dd17ac68d8eda11c6049e5d76cbf3346793e104aa0b8bce38e6dffbe59e4473b
-/docs/decisions/knowledge/semantics/0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md
 # sha256:567f6029c0811208227cc205d2031784cca521c5b4f58be482a4b640955880d0
 /docs/decisions/knowledge/semantics/0490-regenerate-stale-semantic-candidates-before-the-pre-stage-check.md
 # sha256:0dd799695ef49253a46ea9fc8b4ca7a726fe9a31059dbe58bc53de0a41a9b994
