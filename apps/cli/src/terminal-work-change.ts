@@ -9,6 +9,7 @@ import {
   sameParty,
   workChangedElsewhere,
   type TerminalIntegrationProvider,
+  type WorkReadFrom,
   type WorkAgent,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
@@ -65,11 +66,14 @@ export function workChangeOf(
       };
 }
 
-/** The session and what it was told: its digest, when it was launched, and the told file. */
+/** The session and what it was told: its digest, where its launch left the records, and the file. */
 interface Told {
   readonly digest: string;
-  /** Before its first read, a session is told what changed after it was launched. */
-  readonly launchedAt: string | null;
+  /**
+   * Before its first read, a session is told what changed after its launch: after the change count
+   * its launch record holds, or, for a record without one, after its time (pli_e0cb9916).
+   */
+  readonly launched: WorkReadFrom | null;
   readonly path: string;
 }
 
@@ -84,8 +88,8 @@ async function linesOf(ledger: WorkLedger, self: WorkAgent, told: Told): Promise
   const turnItemId = ledger.sessions.get(digest)?.itemId ?? null;
   // pli_98646d07: read by the store's order, never by clock; before the first read, by launch time.
   const elsewhere = await readSince(path, digest, ledger.changes, (after) => {
-    if (after === undefined && told.launchedAt === null) return [];
-    const from = after === undefined ? { since: told.launchedAt! } : { after };
+    const from = after === undefined ? told.launched : { after };
+    if (from === null) return [];
     return workChangedElsewhere(ledger, { agent: self, turnItemId, from });
   });
   const lines = [own, workElsewhereText(elsewhere, self)].filter((text) => text !== null);
@@ -125,7 +129,13 @@ export async function workChangeBeforeTool(input: {
       input.providerSessionId,
     );
     const path = input.toldPath ?? workToldPath();
-    return await linesOf(ledger, self, { digest, launchedAt: launch?.preparedAt ?? null, path });
+    const launched =
+      launch === null
+        ? null
+        : launch.workChanges === undefined
+          ? { since: launch.preparedAt }
+          : { after: launch.workChanges };
+    return await linesOf(ledger, self, { digest, launched, path });
   } catch {
     return null;
   }
