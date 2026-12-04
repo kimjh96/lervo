@@ -67,6 +67,113 @@ export function freshnessRegenerationEvidence(
   return undefined;
 }
 
+/** ADR-0721: how long one cycle keeps paging a finding's evidence before the next cycle resumes it. */
+export const EVIDENCE_PAGING_MILLISECONDS = 20_000;
+
+type EvidenceRecovery = NonNullable<FreshnessCycleState["evidenceRecovery"]>[string];
+
+/** Records one deferred evidence page as the finding's recovery state and its maintenance event. */
+async function recordEvidenceDeferral(input: {
+  storage: FreshnessGenerationContext["storage"];
+  workKey: string;
+  entry: PrioritizedDocumentFreshnessFinding;
+  prior: EvidenceRecovery | undefined;
+  outcome: Extract<
+    Awaited<ReturnType<typeof generateFreshnessCandidate>>,
+    { status: "evidence_deferred" }
+  >;
+  predecessorCandidateId: string | null;
+  now: Date;
+}): Promise<EvidenceRecovery> {
+  const { outcome, entry } = input;
+  const attempts = Math.min(16, (input.prior?.attempts ?? 0) + 1);
+  const record: EvidenceRecovery = {
+    attempts,
+    receiptHash: outcome.receiptHash,
+    nextCursor: attempts >= 8 ? null : outcome.nextCursor,
+    reason:
+      attempts >= 2 && outcome.nextCursor === null
+        ? "freshness_evidence_recovery_exhausted"
+        : outcome.reason,
+  };
+  appendFreshnessMaintenanceEvent({
+    storage: input.storage,
+    type: "document.freshness.evidence.recovered",
+    receiptHash: (
+      await input.storage.artifacts.put(canonicalJson({ workKey: input.workKey, ...record }))
+    ).contentHash,
+    occurredAt: input.now.toISOString(),
+    payload: {
+      findingDigest: entry.finding.findingDigest,
+      documentHash: entry.finding.documentHash,
+      evidenceContractHash: DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
+      outcome:
+        attempts >= 2 && outcome.nextCursor === null
+          ? "exhausted"
+          : outcome.reason === "freshness_evidence_unavailable"
+            ? "unavailable"
+            : "incomplete",
+      predecessorCandidateId: input.predecessorCandidateId,
+      attempt: attempts,
+    },
+  });
+  return record;
+}
+
+type GenerationRequest = Parameters<typeof generateFreshnessCandidate>[0];
+type FinishedGeneration = Exclude<
+  Awaited<ReturnType<typeof generateFreshnessCandidate>>,
+  { status: "evidence_deferred" }
+>;
+
+/**
+ * ADR-0721: generates a finding's candidate, reading each further evidence page in the same cycle
+ * while the recovery has a cursor, so a finding costs one observation of every finding instead of
+ * one per page. Null when this cycle stops: the evidence is exhausted or unavailable, the paging
+ * bound passed, the run was cancelled, or the document changed under the generation.
+ */
+async function generateWithEvidencePaging(input: {
+  context: FreshnessGenerationContext;
+  workKey: string;
+  entry: PrioritizedDocumentFreshnessFinding;
+  prior: EvidenceRecovery | undefined;
+  recovery: NonNullable<FreshnessCycleState["evidenceRecovery"]>;
+  now: Date;
+  request: Omit<GenerationRequest, "evidenceCursor">;
+}): Promise<FinishedGeneration | null> {
+  const startedAt = input.context.now().getTime();
+  let cursor = input.prior;
+  for (;;) {
+    let outcome: Awaited<ReturnType<typeof generateFreshnessCandidate>>;
+    try {
+      outcome = await generateFreshnessCandidate({
+        ...input.request,
+        ...(cursor?.nextCursor == null ? {} : { evidenceCursor: cursor.nextCursor }),
+      });
+    } catch (error) {
+      if (error instanceof DocumentFreshnessOperationError) return null;
+      throw error;
+    }
+    if (outcome.status !== "evidence_deferred") return outcome;
+    cursor = await recordEvidenceDeferral({
+      storage: input.context.storage,
+      workKey: input.workKey,
+      entry: input.entry,
+      prior: cursor,
+      outcome,
+      predecessorCandidateId: input.request.predecessorCandidateId ?? null,
+      now: input.now,
+    });
+    input.recovery[input.workKey] = cursor;
+    if (
+      cursor.nextCursor === null ||
+      input.context.signal.aborted ||
+      input.context.now().getTime() - startedAt >= EVIDENCE_PAGING_MILLISECONDS
+    )
+      return null;
+  }
+}
+
 export async function processFreshnessFindings(input: {
   context: FreshnessGenerationContext;
   admitted: PrioritizedDocumentFreshnessFinding[];
@@ -79,7 +186,6 @@ export async function processFreshnessFindings(input: {
   autoApply: boolean;
 }) {
   const { context, candidates, contents, ownershipOf, policy, state, now, autoApply } = input;
-  const storage = context.storage;
   const admission = { admitted: input.admitted };
   let candidateCount = 0;
   let verifiedCount = 0;
@@ -104,7 +210,6 @@ export async function processFreshnessFindings(input: {
     const attempt = candidates.filter(
       (candidate) => candidate.findingDigest === entry.finding.findingDigest,
     ).length;
-    let outcome: Awaited<ReturnType<typeof generateFreshnessCandidate>>;
     const regeneration = freshnessRegenerationEvidence(candidates, entry.finding.findingDigest);
     const predecessor = candidates.find(
       (candidate) =>
@@ -112,8 +217,14 @@ export async function processFreshnessFindings(input: {
         candidate.state === "superseded" &&
         candidate.rejection?.reasonCode === "candidate_invalid",
     );
-    try {
-      outcome = await generateFreshnessCandidate({
+    const outcome = await generateWithEvidencePaging({
+      context,
+      workKey,
+      entry,
+      prior: priorRecovery,
+      recovery,
+      now,
+      request: {
         context,
         entry,
         content: contents.get(entry.finding.documentPath)!,
@@ -121,47 +232,11 @@ export async function processFreshnessFindings(input: {
         attempt,
         policy,
         autoApply,
-        ...(priorRecovery?.nextCursor == null ? {} : { evidenceCursor: priorRecovery.nextCursor }),
         ...(predecessor === undefined ? {} : { predecessorCandidateId: predecessor.candidateId }),
         ...(regeneration === undefined ? {} : { regeneration }),
-      });
-    } catch (error) {
-      if (error instanceof DocumentFreshnessOperationError) continue;
-      throw error;
-    }
-    if (outcome.status === "evidence_deferred") {
-      const attempts = Math.min(16, (priorRecovery?.attempts ?? 0) + 1);
-      recovery[workKey] = {
-        attempts,
-        receiptHash: outcome.receiptHash,
-        nextCursor: attempts >= 8 ? null : outcome.nextCursor,
-        reason:
-          attempts >= 2 && outcome.nextCursor === null
-            ? "freshness_evidence_recovery_exhausted"
-            : outcome.reason,
-      };
-      appendFreshnessMaintenanceEvent({
-        storage,
-        type: "document.freshness.evidence.recovered",
-        receiptHash: (await storage.artifacts.put(canonicalJson({ workKey, ...recovery[workKey] })))
-          .contentHash,
-        occurredAt: now.toISOString(),
-        payload: {
-          findingDigest: entry.finding.findingDigest,
-          documentHash: entry.finding.documentHash,
-          evidenceContractHash: DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
-          outcome:
-            attempts >= 2 && outcome.nextCursor === null
-              ? "exhausted"
-              : outcome.reason === "freshness_evidence_unavailable"
-                ? "unavailable"
-                : "incomplete",
-          predecessorCandidateId: predecessor?.candidateId ?? null,
-          attempt: attempts,
-        },
-      });
-      continue;
-    }
+      },
+    });
+    if (outcome === null) continue;
     if (outcome.status === "deferred") {
       // ADR-0587: a call abandoned for an upgrade is charged; it may have spent tokens.
       tokensObserved += outcome.tokensObserved ?? 0;
