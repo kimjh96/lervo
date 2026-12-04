@@ -428,5 +428,11 @@ describe("the linked lervo runner", () => {
     });
     expect(upgradeActorFrom({ LERVO_UPGRADE_ACTOR: "host_follower" })).toBe("host_follower");
     expect(upgradeActorFrom({})).toBe("foreground");
+    // A follower of an earlier release sets no actor, but its launchd job's label reaches the
+    // upgrade it runs, so the first pass after this release writes nothing either.
+    expect(upgradeActorFrom({ XPC_SERVICE_NAME: "com.lervo.host.follow" })).toBe("host_follower");
+    expect(upgradeActorFrom({ XPC_SERVICE_NAME: "application.com.apple.Terminal.1" })).toBe(
+      "foreground",
+    );
   });
 });

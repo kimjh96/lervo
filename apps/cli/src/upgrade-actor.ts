@@ -13,9 +13,20 @@ export type UpgradeActor = "foreground" | "host_follower";
  */
 export const UPGRADE_ACTOR_VARIABLE = "LERVO_UPGRADE_ACTOR";
 
-/** The actor the environment names; anything but the follower's value is a foreground run. */
+/**
+ * The launchd label of the host follower service. launchd puts a job's label in its environment as
+ * `XPC_SERVICE_NAME`, and a follower of an earlier release passes its whole environment to each
+ * upgrade it runs without setting `LERVO_UPGRADE_ACTOR`. So the first pass after the release that
+ * brings this rule, which that earlier follower runs, is a follower pass too.
+ */
+const HOST_FOLLOWER_LAUNCHD_LABEL = "com.lervo.host.follow";
+
+/** The actor the environment names; anything but the follower's marks is a foreground run. */
 export function upgradeActorFrom(environment: NodeJS.ProcessEnv): UpgradeActor {
-  return environment[UPGRADE_ACTOR_VARIABLE] === "host_follower" ? "host_follower" : "foreground";
+  return environment[UPGRADE_ACTOR_VARIABLE] === "host_follower" ||
+    environment.XPC_SERVICE_NAME === HOST_FOLLOWER_LAUNCHD_LABEL
+    ? "host_follower"
+    : "foreground";
 }
 
 /**

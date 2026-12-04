@@ -168,6 +168,49 @@ describe("lervo upgrade --apply (ADR-0561)", () => {
     });
   }, 60_000);
 
+  it("leaves the provider hook files and launcher untouched in a pass an earlier release's follower runs", async () => {
+    const root = await repository();
+    await mkdir(resolve(root, ".claude"), { recursive: true });
+    await writeFile(
+      resolve(root, ".claude/settings.json"),
+      '{ "permissions": { "allow": ["Read"] } }\n',
+    );
+    commitRepository(root);
+    const terminalFiles = [
+      ".claude/settings.json",
+      ".codex/hooks.json",
+      ".lervo/generated/terminal-hooks/runtime-v2.mjs",
+      ".lervo/generated/terminal-hooks/runtime-v2.json",
+    ];
+    const read = () =>
+      Promise.all(
+        terminalFiles.map((path) => readFile(resolve(root, path), "utf8").catch(() => null)),
+      );
+    const before = await read();
+    // An earlier follower sets no LERVO_UPGRADE_ACTOR; only its launchd label reaches the upgrade.
+    const saved = { actor: process.env.LERVO_UPGRADE_ACTOR, label: process.env.XPC_SERVICE_NAME };
+    delete process.env.LERVO_UPGRADE_ACTOR;
+    process.env.XPC_SERVICE_NAME = "com.lervo.host.follow";
+    const stdout: string[] = [];
+    try {
+      expect((await presentedPlan(root)).stages.terminalIntegration).toMatchObject({
+        disposition: "lervo_debt",
+        reason: "needs_foreground_upgrade",
+      });
+      await runCli(["upgrade", "--apply", "--json"], io(root, stdout, []), {
+        knowledgeCycleAdmission: { directory: await temporary("lervo-upgrade-safe-admission-") },
+      });
+    } finally {
+      if (saved.actor === undefined) delete process.env.LERVO_UPGRADE_ACTOR;
+      else process.env.LERVO_UPGRADE_ACTOR = saved.actor;
+      if (saved.label === undefined) delete process.env.XPC_SERVICE_NAME;
+      else process.env.XPC_SERVICE_NAME = saved.label;
+    }
+    const receipt = JSON.parse(stdout.join("")) as { appliedStages?: string[] };
+    expect(receipt.appliedStages ?? []).not.toContain("terminal_integration");
+    expect(await read()).toEqual(before);
+  }, 30_000);
+
   it("applies repository role bindings and provider hooks without an owner approval", async () => {
     const root = await repository();
     const roleDirectory = resolve(root, ".lervo/roles");

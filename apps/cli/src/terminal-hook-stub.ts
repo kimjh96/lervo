@@ -8,6 +8,8 @@
  *
  * Its meanings follow the full launcher it replaces:
  * - No store or no host launcher means Lervo is not installed or not materialized on this host.
+ *   Only the launcher's own absence counts; an error raised inside it, such as a module it cannot
+ *   find, fails the hook visibly instead.
  *   The turn proceeds unmanaged (exit 0, no output, ADR-0327), and an existing store gets the
  *   `hook_runtime_unavailable` marker the resident repairs.
  * - A store or launcher that is a link, belongs to another user, or is writable by others fails
@@ -73,16 +75,24 @@ try {
 } catch (error) {
   state = error.code === "ENOENT" ? "unavailable" : "integrity";
 }
-if (state === "run") {
+// Only the host launcher itself going missing is unavailable; an error from inside it surfaces.
+let entry;
+if (state === "run")
   try {
-    decided = true;
-    await import(pathToFileURL(await realpath(launcher)).href);
+    entry = pathToFileURL(await realpath(launcher)).href;
   } catch (error) {
-    decided = false;
-    if (error.code !== "ENOENT" && error.code !== "ERR_MODULE_NOT_FOUND") throw error;
+    if (error.code !== "ENOENT") throw error;
     state = "unavailable";
   }
-}
+if (entry !== undefined)
+  try {
+    decided = true;
+    await import(entry);
+  } catch (error) {
+    decided = false;
+    if (error.code !== "ERR_MODULE_NOT_FOUND" || error.url !== entry) throw error;
+    state = "unavailable";
+  }
 if (state === "unavailable") await unavailable();
 if (state === "integrity") {
   process.stderr.write("Lervo terminal hook runtime integrity verification failed.\\n");

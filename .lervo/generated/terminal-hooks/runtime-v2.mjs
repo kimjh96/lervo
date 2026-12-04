@@ -57,16 +57,24 @@ try {
 } catch (error) {
   state = error.code === "ENOENT" ? "unavailable" : "integrity";
 }
-if (state === "run") {
+// Only the host launcher itself going missing is unavailable; an error from inside it surfaces.
+let entry;
+if (state === "run")
   try {
-    decided = true;
-    await import(pathToFileURL(await realpath(launcher)).href);
+    entry = pathToFileURL(await realpath(launcher)).href;
   } catch (error) {
-    decided = false;
-    if (error.code !== "ENOENT" && error.code !== "ERR_MODULE_NOT_FOUND") throw error;
+    if (error.code !== "ENOENT") throw error;
     state = "unavailable";
   }
-}
+if (entry !== undefined)
+  try {
+    decided = true;
+    await import(entry);
+  } catch (error) {
+    decided = false;
+    if (error.code !== "ERR_MODULE_NOT_FOUND" || error.url !== entry) throw error;
+    state = "unavailable";
+  }
 if (state === "unavailable") await unavailable();
 if (state === "integrity") {
   process.stderr.write("Lervo terminal hook runtime integrity verification failed.\n");

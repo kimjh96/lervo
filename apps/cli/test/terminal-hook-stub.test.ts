@@ -122,6 +122,21 @@ describe("the tracked terminal hook stub (ADR-0708)", () => {
     });
   });
 
+  it("surfaces an error from inside the host launcher instead of calling Lervo unavailable", async () => {
+    const f = await fixture();
+    await writeFile(
+      f.host,
+      'throw Object.assign(new Error("inner module missing"), { code: "ERR_MODULE_NOT_FOUND", url: "file:///elsewhere/runtime.mjs" });\n',
+      { mode: 0o600 },
+    );
+    const result = await run(f, start);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("inner module missing");
+    await expect(access(resolve(f.store, "unavailable.json"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
   it("creates nothing on a host without Lervo", async () => {
     const f = await fixture({ store: false });
     expect(await run(f, start)).toEqual({ code: 0, stdout: "", stderr: "" });
