@@ -112,7 +112,6 @@ it("has no reconcile deadline when nothing is due, and only due times otherwise 
         observedAt: now,
       },
       unverifiable: input.unverifiable ?? false,
-      publicationRetryAfterMs: null,
       baseMilliseconds: 60_000,
       ceilingMilliseconds: 900_000,
     });

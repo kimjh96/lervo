@@ -1,7 +1,7 @@
 # Lervo System Architecture
 
 Status: `active`
-As of: 2026-11-30
+As of: 2026-12-03
 
 ## System shape
 
@@ -13,14 +13,13 @@ user or platform
   -> managed provider adapter (Codex or Claude)
   -> repository change and verification
   -> local event store + CAS
-  -> optional outbox -> Hub -> other authorized nodes (workers and devices under ADR-0688)
 ```
 
-The local project is the execution authority. The Hub coordinates but cannot weaken project policy or replace repository source truth.
+The local project is the execution authority.
 
-## Hub and workers
+## One host
 
-[ADR-0688](../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md) (accepted, not yet built) gives each organization one Hub on an always-on host. A Mac-only setup keeps the Mac as its own Hub, in its local store, so local execution still needs no Hub service. Once built, the Hub holds the canonical conversations, rooms, agents, knowledge (ADR-0687), claims, leases, and turn checkpoints. Workers are the hosts where agents work: this Mac, another Mac, Linux, WSL, or cloud. Lervo places each agent on a worker by itself and moves it only at a turn boundary, from the checkpoint every turn ends with. Devices, including a phone PWA, pair by QR with their own keys and reach the Hub over Tailscale, a direct connection to a cloud Hub, or the end-to-end encrypted Lervo relay. A per-session shim owns each provider process, so restarting or upgrading the session host leaves agents running. A conversation has no host. [The hosts contract](../specifications/coordination/hosts.md) defines placement, checkpoints, devices, states, and events. Direct provider terminals use a narrower native-hook path with separate evidence limits; see [managed execution](system/managed-execution.md).
+[ADR-0694](../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub, the workers, and the WSL host, and superseded ADR-0688. Lervo runs on the owner's Mac: every project's knowledge resident runs there in `standalone` mode, and a repository Node, where one is still registered, is a local resident runtime that talks to no Hub. A second host needs a store export and import, or a Hub rebuilt from a new decision. A per-session shim owns each provider process, so restarting or upgrading the session host leaves agents running. Direct provider terminals use a narrower native-hook path with separate evidence limits; see [managed execution](system/managed-execution.md).
 
 ## Major boundaries
 
@@ -28,7 +27,7 @@ The local project is the execution authority. The Hub coordinates but cannot wea
 - [Managed execution and terminal evidence](system/managed-execution.md)
 - [Agent organization and project teams](system/agent-organization.md)
 - [Repository knowledge, document ownership, and search](system/knowledge-and-context.md)
-- [Hub and node runtimes](system/hub-and-nodes.md), and [hosts](../specifications/coordination/hosts.md) for the planned Hub, workers, and devices
+- [Node runtimes](system/hub-and-nodes.md); its Hub pages are history since ADR-0694
 - [Product surfaces](../specifications/execution/product-surfaces.md): the Lervo ADE as the reference surface and its acceptance over the same application boundary.
 
 ## Data ownership and failure

@@ -69,12 +69,6 @@ const EXECUTABLE_FIELDS: readonly ExecutableFieldRule[] = [
     access: "execute",
     requiredAtStartup: false,
   },
-  {
-    pattern: /^remoteCommands\.providerHost\.executables\.[a-z]+$/u,
-    kind: "provider",
-    access: "execute",
-    requiredAtStartup: false,
-  },
 ];
 
 function collect(value: unknown, field: string, entries: NodeConfiguredExecutable[]): void {

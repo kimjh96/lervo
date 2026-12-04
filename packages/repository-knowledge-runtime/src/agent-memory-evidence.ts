@@ -6,7 +6,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import type { PlanLedger } from "@lervo/repository-knowledge";
 
 import type { AgentMemoryEvidenceCheck, AgentMemoryEvidenceVerdict } from "./agent-memory-store.js";
-import type { Runner } from "./knowledge-publication-github-cli.js";
+import type { Runner } from "./github-cli-runner.js";
 
 /**
  * Checks an agent memory entry's evidence against the repository (ADR-0693): commits and tags

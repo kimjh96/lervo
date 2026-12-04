@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { insideWindow, menuPlacement } from "../src/ui/menu-place";
+import { insideWindow, menuOrigin, menuPlacement } from "../src/ui/menu-place";
 
 const view = { width: 960, height: 600 };
 const menu = { width: 300, height: 760, rowHeight: 46 };
@@ -38,5 +38,14 @@ describe("a menu's placement", () => {
     expect(insideWindow(800, 300, 960)).toBe(652);
     expect(insideWindow(2, 300, 960)).toBe(8);
     expect(insideWindow(100, 300, 960)).toBe(100);
+  });
+
+  it("rises from its control's leading edge, also when it moved inward or opens above", () => {
+    const anchor = { left: 800, top: 40, bottom: 60, width: 20 };
+    expect(menuOrigin(anchor, { top: 64, left: 652, maxHeight: 528, above: false })).toBe(
+      "148px 0",
+    );
+    expect(menuOrigin(anchor, { top: 64, left: 800, maxHeight: 528, above: false })).toBe("0px 0");
+    expect(menuOrigin(anchor, { top: 0, left: 800, maxHeight: 30, above: true })).toBe("0px 100%");
   });
 });

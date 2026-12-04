@@ -55,7 +55,7 @@ function readinessReceipt(
   const text = (component: Parameters<typeof nodeReadinessComponentHealth>[1]): string =>
     nodeReadinessComponentText(nodeReadinessComponentHealth(snapshot, component));
   return {
-    status: evaluation.offline ? "offline_ready" : "ready",
+    status: "ready",
     observations: readyObservations,
     processId: snapshot.processId,
     startedAt: snapshot.startedAt,
@@ -122,7 +122,6 @@ export async function observeNodeFleetReadiness(request: {
   path: string;
   notBefore: Date;
   ports: NodeFleetApplyPorts;
-  allowHubUnavailable: boolean;
   baseline?: NodeReadinessBaseline;
   /** ADR-0681: a shorter bound than 600 seconds, for a transition that holds writers off. */
   limitMs?: number;
@@ -153,7 +152,7 @@ export async function observeNodeFleetReadiness(request: {
       const current = await read(request.path);
       const currentIdentity = `${current.processId}\0${current.startedAt}`;
       const updatedAt = Date.parse(current.updatedAt);
-      const evaluation = evaluateNodeReadiness(current, baseline, request.allowHubUnavailable);
+      const evaluation = evaluateNodeReadiness(current, baseline);
       const fresh = updatedAt >= request.notBefore.getTime();
       if (fresh) {
         last = { snapshot: current, evaluation };

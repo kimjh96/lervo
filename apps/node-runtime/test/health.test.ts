@@ -30,23 +30,6 @@ async function snapshot(path: string): Promise<NodeRuntimeHealthSnapshot> {
   return JSON.parse(await readFile(path, "utf8")) as NodeRuntimeHealthSnapshot;
 }
 
-const idleSync = {
-  status: "idle" as const,
-  registrationStatus: "unchanged" as const,
-  cursor: { seq: 0 as const, eventHash: null },
-  enqueuedCount: 0,
-  claimedCount: 0 as const,
-  acknowledgedCount: 0,
-  rescheduledCount: 0,
-  acknowledgedBatchCount: 0,
-};
-const absentWorkstream = {
-  status: "absent" as const,
-  publishedCount: 0 as const,
-  imported: false as const,
-  headCount: 0 as const,
-};
-
 describe("Node runtime readiness snapshot", () => {
   it("records the presence it holds, which ends when the publisher closes (ADR-0611)", async () => {
     // A short directory keeps the socket path within the local socket bound.
@@ -55,7 +38,7 @@ describe("Node runtime readiness snapshot", () => {
     const previous = process.env.LERVO_USER_STATE_DIRECTORY;
     process.env.LERVO_USER_STATE_DIRECTORY = presenceRoot;
     try {
-      const publisher = createNodeRuntimeHealthPublisher(await stateDirectory(), false);
+      const publisher = createNodeRuntimeHealthPublisher(await stateDirectory());
       await publisher.initialize();
       const token = (await snapshot(publisher.path)).presenceToken;
       expect(token).toMatch(/^[a-z0-9-]+$/u);
@@ -77,8 +60,6 @@ describe("Node runtime readiness snapshot", () => {
   it("records no token when no presence is held, and still starts", async () => {
     const publisher = createNodeRuntimeHealthPublisher(
       await stateDirectory(),
-      false,
-      false,
       undefined,
       false,
       false,
@@ -93,8 +74,6 @@ describe("Node runtime readiness snapshot", () => {
     let settled = 0;
     const publisher = createNodeRuntimeHealthPublisher(
       await stateDirectory(),
-      false,
-      false,
       undefined,
       false,
       false,
@@ -111,14 +90,13 @@ describe("Node runtime readiness snapshot", () => {
     expect(Date.parse(heartbeat.updatedAt)).toBeGreaterThan(Date.parse(first.updatedAt));
     expect(settled).toBe(0);
 
-    await publisher.observeSync(idleSync);
-    await publisher.observeWorkstreamReplication(absentWorkstream);
+    await publisher.observeLocalLoopReady();
     const ready = await snapshot(publisher.path);
     expect(ready.status).toBe("ready");
     expect(settled).toBe(1);
     await new Promise<void>((resolvePromise) => setTimeout(resolvePromise, 1_100));
     expect((await snapshot(publisher.path)).updatedAt).toBe(ready.updatedAt);
-    await publisher.observeWorkstreamReplicationFailure("local_state_invalid");
+    await publisher.observeLocalLoopFailure("local_loop_failed");
     expect(settled).toBe(1);
     publisher.close();
   });
@@ -126,18 +104,19 @@ describe("Node runtime readiness snapshot", () => {
   it("resumes the starting heartbeat after a component was briefly unavailable", async () => {
     const publisher = createNodeRuntimeHealthPublisher(
       await stateDirectory(),
-      false,
-      false,
       undefined,
       false,
-      false,
+      true,
       { startingHeartbeatMs: 20 },
     );
     await publisher.initialize();
-    await publisher.observeWorkstreamReplicationFailure("local_state_invalid");
+    await publisher.observeSupervision({
+      status: "unavailable",
+      failureCode: "supervision_failed",
+    });
     expect((await snapshot(publisher.path)).status).toBe("degraded");
-    // Replication recovers while synchronization is still pending: the Node is starting again.
-    await publisher.observeWorkstreamReplication(absentWorkstream);
+    // Supervision recovers while the local loop is still pending: the Node is starting again.
+    await publisher.observeSupervision({ status: "pending" });
     const starting = await snapshot(publisher.path);
     expect(starting.status).toBe("starting");
     let heartbeat = starting;
@@ -152,9 +131,9 @@ describe("Node runtime readiness snapshot", () => {
     expect(Date.parse(heartbeat.updatedAt)).toBeGreaterThan(Date.parse(starting.updatedAt));
     publisher.close();
     // A closed publisher never starts it again, even when a later change still reads `starting`.
-    await publisher.observeWorkstreamReplication(absentWorkstream);
+    await publisher.observeSupervision({ status: "pending" });
     await new Promise<void>((resolvePromise) => setTimeout(resolvePromise, 1_100));
-    await publisher.observeWorkstreamReplication(absentWorkstream);
+    await publisher.observeSupervision({ status: "pending" });
     const closed = (await snapshot(publisher.path)).updatedAt;
     // Longer than the one-second window in which identical bytes are not written again.
     await new Promise<void>((resolvePromise) => setTimeout(resolvePromise, 1_300));
@@ -162,13 +141,13 @@ describe("Node runtime readiness snapshot", () => {
   });
 
   it("does not replace identical health bytes in one burst but publishes changes immediately", async () => {
-    const publisher = createNodeRuntimeHealthPublisher(await stateDirectory(), false);
+    const publisher = createNodeRuntimeHealthPublisher(await stateDirectory());
     await publisher.initialize();
-    await publisher.observeSync(idleSync);
+    await publisher.observeLocalLoopReady();
     const first = await lstat(publisher.path);
-    await publisher.observeSync(idleSync);
+    await publisher.observeLocalLoopReady();
     expect((await lstat(publisher.path)).ino).toBe(first.ino);
-    await publisher.observeWorkstreamReplicationFailure("local_state_invalid");
+    await publisher.observeLocalLoopFailure("local_loop_failed");
     expect((await snapshot(publisher.path)).status).toBe("degraded");
   });
 
@@ -178,12 +157,7 @@ describe("Node runtime readiness snapshot", () => {
       repositoryIdentityHash: `sha256:${"a".repeat(64)}`,
       destinationId: "hub:health",
     };
-    const publisher = createNodeRuntimeHealthPublisher(
-      await stateDirectory(),
-      false,
-      false,
-      identity,
-    );
+    const publisher = createNodeRuntimeHealthPublisher(await stateDirectory(), identity);
     await publisher.initialize();
     const value = await snapshot(publisher.path);
 
@@ -191,8 +165,8 @@ describe("Node runtime readiness snapshot", () => {
     expect(calculateNodeRuntimeReaderIdentityHash(identity)).toMatch(/^sha256:[a-f0-9]{64}$/u);
   });
 
-  it("publishes an owner-only atomic snapshot and reaches ready after sync", async () => {
-    const publisher = createNodeRuntimeHealthPublisher(await stateDirectory(), false);
+  it("publishes an owner-only atomic snapshot and reaches ready after the local loop", async () => {
+    const publisher = createNodeRuntimeHealthPublisher(await stateDirectory());
     await publisher.initialize();
 
     expect(await snapshot(publisher.path)).toMatchObject({
@@ -206,14 +180,15 @@ describe("Node runtime readiness snapshot", () => {
           1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
         ],
       },
+      // ADR-0694: `sync` reports the local loop; the three Hub components stay disabled.
       sync: { status: "pending" },
-      workstreamReplication: { status: "pending" },
+      workstreamReplication: { status: "disabled" },
+      workspaceCoordination: { status: "disabled" },
       remoteControl: { status: "disabled" },
     });
     expect((await lstat(publisher.path)).mode & 0o777).toBe(0o600);
 
-    await publisher.observeSync(idleSync);
-    await publisher.observeWorkstreamReplication(absentWorkstream);
+    await publisher.observeLocalLoopReady();
     expect(await snapshot(publisher.path)).toMatchObject({
       status: "ready",
       sync: { status: "ready" },
@@ -222,77 +197,39 @@ describe("Node runtime readiness snapshot", () => {
     expect(await snapshot(publisher.path)).toMatchObject({ status: "stopping" });
   });
 
-  it("keeps remote control pending and reports only fixed failure codes when degraded", async () => {
-    const publisher = createNodeRuntimeHealthPublisher(await stateDirectory(), true);
+  it.each(["local_loop_failed", "knowledge_loop_start_failed"] as const)(
+    "reports a failed local loop as degraded with %s (ADR-0694)",
+    async (failureCode) => {
+      const publisher = createNodeRuntimeHealthPublisher(await stateDirectory());
+      await publisher.initialize();
+      await publisher.observeLocalLoopFailure(failureCode);
+      expect(readNodeRuntimeHealthSnapshot(await snapshot(publisher.path))).toMatchObject({
+        status: "degraded",
+        sync: { status: "unavailable", failureCode },
+      });
+      publisher.close();
+    },
+  );
+
+  it("counts disabled workstream replication as healthy, so the local loop alone makes it ready", async () => {
+    const publisher = createNodeRuntimeHealthPublisher(await stateDirectory());
     await publisher.initialize();
-    await publisher.observeSync(idleSync);
-    await publisher.observeWorkstreamReplication(absentWorkstream);
-    expect(await snapshot(publisher.path)).toMatchObject({
-      status: "starting",
-      remoteControl: { status: "pending" },
-    });
-
-    await publisher.observeRemoteControl({
-      status: "policy_unavailable",
-      policy: { status: "offline", failureCode: "hub_unavailable" },
-    });
-    expect(await snapshot(publisher.path)).toMatchObject({
-      status: "degraded",
-      remoteControl: { status: "unavailable", failureCode: "hub_unavailable" },
-    });
-
-    await publisher.observeRemoteControl({
-      status: "policy_rejected",
-      failureCode: "invalid_policy_bundle",
-    });
-    expect(await snapshot(publisher.path)).toMatchObject({
-      status: "degraded",
-      remoteControl: { status: "unavailable", failureCode: "invalid_policy_bundle" },
-    });
-
-    await publisher.observeRemoteControl({
-      status: "command_checked",
-      policy: { status: "unchanged", snapshotId: null },
-      command: { status: "idle", leasedCount: 0, acknowledgedCount: 0 },
-    });
-    expect(await snapshot(publisher.path)).toMatchObject({
+    expect((await snapshot(publisher.path)).status).toBe("starting");
+    await publisher.observeLocalLoopReady();
+    expect(readNodeRuntimeHealthSnapshot(await snapshot(publisher.path))).toMatchObject({
       status: "ready",
-      remoteControl: { status: "ready" },
+      sync: { status: "ready" },
+      workstreamReplication: { status: "disabled" },
+      workspaceCoordination: { status: "disabled" },
+      remoteControl: { status: "disabled" },
     });
-  });
-
-  it("reports optional workspace coordination independently", async () => {
-    const publisher = createNodeRuntimeHealthPublisher(await stateDirectory(), false, true);
-    await publisher.initialize();
-    await publisher.observeSync(idleSync);
-    await publisher.observeWorkstreamReplication(absentWorkstream);
-    expect(await snapshot(publisher.path)).toMatchObject({
-      status: "starting",
-      workspaceCoordination: { status: "pending" },
-    });
-    await publisher.observeWorkspaceCoordinationFailure("hub_unavailable");
-    expect(await snapshot(publisher.path)).toMatchObject({
-      status: "degraded",
-      workspaceCoordination: { status: "unavailable", failureCode: "hub_unavailable" },
-    });
-    await publisher.observeWorkspaceCoordination();
-    expect(await snapshot(publisher.path)).toMatchObject({
-      status: "ready",
-      workspaceCoordination: { status: "ready" },
-    });
+    publisher.close();
   });
 
   it("keeps an enabled conversation pending until Gateway authentication", async () => {
-    const publisher = createNodeRuntimeHealthPublisher(
-      await stateDirectory(),
-      false,
-      false,
-      undefined,
-      true,
-    );
+    const publisher = createNodeRuntimeHealthPublisher(await stateDirectory(), undefined, true);
     await publisher.initialize();
-    await publisher.observeSync(idleSync);
-    await publisher.observeWorkstreamReplication(absentWorkstream);
+    await publisher.observeLocalLoopReady();
     expect(await snapshot(publisher.path)).toMatchObject({
       status: "starting",
       conversation: { status: "pending" },
@@ -313,15 +250,12 @@ describe("Node runtime readiness snapshot", () => {
 it("keeps installed supervision readiness distinct from transport health", async () => {
   const publisher = createNodeRuntimeHealthPublisher(
     await stateDirectory(),
-    false,
-    false,
     undefined,
     false,
     true,
   );
   await publisher.initialize();
-  await publisher.observeSync(idleSync);
-  await publisher.observeWorkstreamReplication(absentWorkstream);
+  await publisher.observeLocalLoopReady();
   expect((await snapshot(publisher.path)).status).toBe("starting");
   await publisher.observeSupervision({
     status: "unavailable",
@@ -335,15 +269,12 @@ it("keeps installed supervision readiness distinct from transport health", async
 it("reports an unrelated current workstream as dormant without hiding supervision failure", async () => {
   const publisher = createNodeRuntimeHealthPublisher(
     await stateDirectory(),
-    false,
-    false,
     undefined,
     false,
     true,
   );
   await publisher.initialize();
-  await publisher.observeSync(idleSync);
-  await publisher.observeWorkstreamReplication(absentWorkstream);
+  await publisher.observeLocalLoopReady();
   expect((await snapshot(publisher.path)).status).toBe("starting");
 
   await publisher.observeSupervision({ status: "dormant", reasonCode: "workstream_inactive" });
@@ -373,15 +304,12 @@ it("reports an unrelated current workstream as dormant without hiding supervisio
 it("keeps a goal budget attention state operational and validates its exact counters", async () => {
   const publisher = createNodeRuntimeHealthPublisher(
     await stateDirectory(),
-    false,
-    false,
     undefined,
     false,
     true,
   );
   await publisher.initialize();
-  await publisher.observeSync(idleSync);
-  await publisher.observeWorkstreamReplication(absentWorkstream);
+  await publisher.observeLocalLoopReady();
   const attention = {
     status: "attention" as const,
     reasonCode: "goal_budget_insufficient" as const,
@@ -412,25 +340,17 @@ it("keeps a goal budget attention state operational and validates its exact coun
   ).toThrow();
 });
 
-it("reports supervision and workstream Lervo debt with its first observation, without degrading", async () => {
+it("reports supervision Lervo debt with its first observation, without degrading", async () => {
   let now = new Date("2026-11-02T00:00:00.000Z");
   const publisher = createNodeRuntimeHealthPublisher(
     await stateDirectory(),
-    false,
-    false,
     undefined,
     false,
     true,
     { now: () => now },
   );
   await publisher.initialize();
-  await publisher.observeSync(idleSync);
-  await publisher.observeWorkstreamReplication({
-    status: "divergent",
-    publishedCount: 0,
-    imported: false,
-    headCount: 2,
-  } as never);
+  await publisher.observeLocalLoopReady();
   await publisher.observeSupervision({
     status: "lervo_debt",
     reasonCode: "principal_scope_exceeded",
@@ -443,11 +363,7 @@ it("reports supervision and workstream Lervo debt with its first observation, wi
   // ADR-0561: held work is Lervo debt; the Node stays ready and keeps when the debt began.
   expect(readNodeRuntimeHealthSnapshot(await snapshot(publisher.path))).toMatchObject({
     status: "ready",
-    workstreamReplication: {
-      status: "lervo_debt",
-      reasonCode: "divergent_heads",
-      since: "2026-11-02T00:00:00.000Z",
-    },
+    workstreamReplication: { status: "disabled" },
     supervision: {
       status: "lervo_debt",
       reasonCode: "principal_scope_exceeded",

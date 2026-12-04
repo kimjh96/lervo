@@ -34,32 +34,6 @@ export const KNOWLEDGE_CONVERGENCE_OWNER_FAILURE_CODES: ReadonlySet<string> =
     "hub_request_failed",
   ]);
 
-/** Privacy-safe: a closed code and an HTTP status, never a message, URL, or token path. */
-export interface KnowledgeConvergenceOwnerFailure {
-  failureCode: KnowledgeConvergenceOwnerFailureCode;
-  /** The Hub's HTTP status when it answered with one, else null. */
-  httpStatus: number | null;
-}
-
 export function isKnowledgeConvergenceOwnerHttpStatus(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 100 && (value as number) <= 599;
-}
-
-/**
- * Reads the failure a lease port attached to a thrown error. An error without a known code is
- * `hub_request_failed`, so an unclassified failure still reads as "not proven".
- */
-export function knowledgeConvergenceOwnerFailureOf(
-  error: unknown,
-): KnowledgeConvergenceOwnerFailure {
-  const value = error as { failureCode?: unknown; httpStatus?: unknown } | null;
-  const failureCode =
-    typeof value?.failureCode === "string" &&
-    KNOWLEDGE_CONVERGENCE_OWNER_FAILURE_CODES.has(value.failureCode)
-      ? (value.failureCode as KnowledgeConvergenceOwnerFailureCode)
-      : "hub_request_failed";
-  return {
-    failureCode,
-    httpStatus: isKnowledgeConvergenceOwnerHttpStatus(value?.httpStatus) ? value.httpStatus : null,
-  };
 }

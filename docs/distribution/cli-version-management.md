@@ -14,7 +14,7 @@ Add one intent when a pull request changes:
 
 - Public CLI behavior.
 - Implementation in a private workspace package bundled into a released artifact.
-- Standalone Hub or Node distribution tooling or copied assets.
+- Standalone Node distribution tooling or copied assets.
 - The runtime service renderer or manager bundled by the CLI.
 
 ```bash
@@ -25,7 +25,7 @@ Summaries may name people, agents, or scoped packages as plain text. Both releas
 
 Use `patch` for a compatible correction, `minor` for compatible new behavior, and `major` for an incompatible public contract. Before 1.0, `minor` and `major` both advance the minor number, while `major` retains the reviewed breaking-change meaning. A Conventional Commit `!` or `BREAKING CHANGE` marker requires matching `major` intent and never replaces it.
 
-Tests, documentation, release-management files, and internal refactors outside every released-artifact closure are exempt. Refactors inside the CLI, Hub, or Node closure require intent because the checker cannot prove packaged behavior is unchanged. CI rejects missing, malformed, content-ID-mismatched, or unnecessary records. Hub and Node use `@lervo/cli` as their sole product release coordinate; their private workspace versions are not independent releases.
+Tests, documentation, release-management files, and internal refactors outside every released-artifact closure are exempt. Refactors inside the CLI or Node closure require intent because the checker cannot prove packaged behavior is unchanged. CI rejects missing, malformed, content-ID-mismatched, or unnecessary records. Hub and Node use `@lervo/cli` as their sole product release coordinate; their private workspace versions are not independent releases.
 
 Before claiming repository completion, bind inspection to the exact task base:
 
@@ -45,7 +45,7 @@ The intent commit and the preparation commit must stay separate, because the com
 
 Intent that reaches `main` unprepared takes the fallback path, for example from an external contribution. On `main`, `.github/workflows/release-preparation.yml` aggregates that pending intent into the fixed `lervo/release-cli` branch. Review the public version, sorted summaries in `.changes/current-release.md`, lockfile, release artifact manifest, SBOM, consumed intent, and exact source revision. New intent updates the same pull request.
 
-Preparation now follows successful verification of the exact current main push, rather than every push immediately. It generates a reviewable candidate and explicitly dispatches full CI for that exact candidate. The PR leaves verification pending until those checks pass. Generation no longer repeats `pnpm check`; source-main success does not prove the generated candidate passed. Manual preparation retries require current main and exact successful CI evidence. See [ADR-0496](../decisions/operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md).
+Preparation follows a successful Code quality run of a push to main, from that verified commit, even when main has moved since ([ADR-0712](../decisions/operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md)). An open candidate stays until it merges; intent merged meanwhile goes into the next release. The tag names the candidate's preparation commit, not the merge. It generates a reviewable candidate and explicitly dispatches full CI for that exact candidate. The PR leaves verification pending until those checks pass. Generation no longer repeats `pnpm check`; source-main success does not prove the generated candidate passed. Manual preparation retries require a commit that main contains and exact successful CI evidence, and refresh an open candidate. See [ADR-0496](../decisions/operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md).
 
 Preparation consumes every pending item. Creation and loading fail closed above the 128-item bound. The queue is transient, not history. The current release-note projection is replaced, never appended. No cumulative changelog or directory receives one file per release; immutable Git revisions and GitHub Releases retain historical notes.
 

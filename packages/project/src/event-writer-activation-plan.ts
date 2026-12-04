@@ -42,6 +42,7 @@ export interface EventWriterActivationPlan {
 export function createEventWriterActivationPlan(input: {
   repositoryRoot: string;
   projectId: string;
+  /** Kept only in the configuration hash, so coordinates written before ADR-0694 still match. */
   hubSyncEnabled: boolean;
   currentCoordinate: EventWriterCoordinate;
   currentContentHash: string | null;
@@ -91,37 +92,33 @@ export function createEventWriterActivationPlan(input: {
     };
   }
 
+  // ADR-0694: the readers are this host's local runtime and, when the Node registry holds one, the
+  // repository's Node; the Hub reads nothing. The CLI gathers the evidence from the registry every
+  // time, whatever `hubSyncEnabled` says, because this package cannot read the registry itself.
   const distributedKinds = evidence.readers.map((reader) => reader.readerKind).sort();
-  const blockers = input.hubSyncEnabled
-    ? evidence.schemaVersion !== 2
-      ? [
-          {
-            code: "reader_inventory_authority_unavailable",
-            message: "Hub synchronization requires repository Node fleet inventory authority.",
-          },
-        ]
+  const blockers =
+    evidence.schemaVersion !== 2
+      ? evidence.readers.some((reader) => reader.readerKind !== "local")
+        ? [
+            {
+              code: "unexpected_remote_reader",
+              message:
+                "Reader evidence without inventory authority may name only the local runtime.",
+            },
+          ]
+        : []
       : distributedKinds.join(",") !==
-          (evidence.authority.kind === "repository_node_absent_v1" ? "local" : "hub,local,node")
+          (evidence.authority.kind === "repository_node_absent_v1" ? "local" : "local,node")
         ? [
             {
               code: "reader_inventory_incomplete",
               message:
                 evidence.authority.kind === "repository_node_absent_v1"
                   ? "A repository without a registered Node has exactly the local runtime reader."
-                  : "Distributed activation requires exactly the local runtime, configured Node, and configured Hub readers.",
+                  : "A repository with a registered Node has exactly the local runtime and Node readers.",
             },
           ]
-        : []
-    : evidence.schemaVersion === 2 ||
-        evidence.readers.some((reader) => reader.readerKind !== "local")
-      ? [
-          {
-            code: "unexpected_remote_reader",
-            message:
-              "A local-only repository cannot activate from distributed inventory authority or remote reader evidence.",
-          },
-        ]
-      : [];
+        : [];
   const configurationHash = eventWriterActivationConfigurationHash({
     evidence,
     hubSyncEnabled: input.hubSyncEnabled,

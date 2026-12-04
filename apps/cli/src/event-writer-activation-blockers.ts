@@ -18,13 +18,12 @@ const remedies = (target: number): Record<string, string> => ({
   reader_inventory_fleet_unavailable: NODE_REGISTRATION,
   reader_inventory_service_unavailable: NODE_REGISTRATION,
   reader_inventory_config_invalid: NODE_REGISTRATION,
-  reader_inventory_hub_unavailable: `Start the configured Hub, or make it reachable from this host, on a release that reads event schema ${target}, then rerun \`lervo upgrade\`. Do not disable Hub synchronization to bypass this gate.`,
   reader_inventory_incomplete:
-    "The reader inventory must be exactly the local runtime, the registered Node, and the configured Hub. Reconcile the Node registration, then rerun `lervo upgrade`.",
+    "The reader inventory must be exactly the local runtime and, when one is registered, the repository Node. Reconcile the Node registration, then rerun `lervo upgrade`.",
   reader_inventory_authority_unavailable: NODE_REGISTRATION,
   unexpected_remote_reader:
-    "A local-only checkout reported remote readers. Check `.lervo/project.json` dataPolicy.hubSyncEnabled, then rerun `lervo upgrade`.",
-  event_writer_activation_blocked: `A configured reader cannot read event schema ${target}. Upgrade that Hub or Node to this CLI's release, then rerun \`lervo upgrade\`.`,
+    "Reader evidence without inventory authority named a reader other than the local runtime. Rerun `lervo upgrade`, which gathers the readers from the Node registry.",
+  event_writer_activation_blocked: `A configured reader cannot read event schema ${target}. Upgrade that Node to this CLI's release, then rerun \`lervo upgrade\`.`,
   event_writer_recovery_required:
     "An earlier activation was interrupted. Run `lervo event-contract recover`, then rerun `lervo upgrade`.",
   event_writer_activation_running:

@@ -4,13 +4,14 @@
 import {
   approvalsBeside,
   unapprovedBy,
-  type WorkLanded,
   type WorkLedger,
   type WorkParty,
   type WorkRecord,
   type WorkWait,
   MAXIMUM_WAIT_MINUTES,
 } from "@lervo/repository-knowledge";
+
+import { type LandedReading, landedMissText } from "./work-landed.js";
 
 const MARK = "[Lervo room]";
 
@@ -31,7 +32,7 @@ export type NameOf = (party: WorkParty) => string;
 function result(
   ledger: WorkLedger,
   record: WorkRecord,
-  landed: WorkLanded,
+  { landed, misses }: LandedReading,
   nameOf: NameOf,
 ): string {
   const { verdict, commit } = record.result!;
@@ -46,6 +47,8 @@ function result(
   if (held.length > 0)
     reviews.push(
       `it does not close until ${held.length === 1 ? "review" : "reviews"} ${held.join(", ")} ${held.length === 1 ? "approves" : "approve"} this commit`,
+      // pli_9d2c82ed: a merge Git would not count is never a silent reason the result stays open.
+      ...landedMissText(misses.get(commit ?? "") ?? []),
     );
   const line = `- ${record.itemId} "${record.title}": ${nameOf(record.worker)} ${said}${commit === null ? "" : ` (${commit})`}`;
   return reviews.length === 0 ? line : `${line}; ${reviews.join("; ")}`;
@@ -96,8 +99,8 @@ export function workCallText(input: {
   readonly ledger: WorkLedger;
   readonly record: WorkRecord;
   readonly shown: readonly WorkRecord[];
-  /** What the merge commits of the shown results landed. */
-  readonly landed: WorkLanded;
+  /** What the merge commits of the shown results landed, and the merges Git would not count. */
+  readonly landed: LandedReading;
   readonly message: WorkCallMessage;
   readonly nameOf: NameOf;
 }): string {
