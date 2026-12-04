@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
-import { afterEach, expect, it, vi } from "vitest";
+import { appendFile, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
 
 import { cycleScopedConvergenceDiscovery } from "../src/baseline.js";
+import { RETAINED_OBSERVATION_MAXIMUM_AGE_MILLISECONDS } from "../src/repository-observation-retention.js";
 import { fixture } from "./fixture.js";
 
 const scan = vi.hoisted(() => ({ concurrentChanges: 0, calls: 0 }));
@@ -94,3 +96,59 @@ it(
     expect(scan.calls).toBe(afterFirst);
   },
 );
+
+describe("repository observation kept across cycles (ADR-0715)", () => {
+  it(
+    "lets the next cycle reuse the observation while the repository fence holds",
+    {
+      timeout: 60_000,
+    },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+      const afterFirst = scan.calls;
+      // A new discovery is a new cycle; the team's events change no repository byte.
+      const baseline = await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+      expect(scan.calls).toBe(afterFirst);
+      expect(baseline.sourceSnapshotHash).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    },
+  );
+
+  it(
+    "observes again in a later cycle after a repository edit",
+    {
+      timeout: 60_000,
+    },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const first = await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+      const afterFirst = scan.calls;
+      await appendFile(resolve(f.root, "docs/specs/runtime.md"), "\nAn edit between cycles.\n");
+      const second = await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+      expect(scan.calls).toBeGreaterThan(afterFirst);
+      expect(second.sourceSnapshotHash).not.toBe(first.sourceSnapshotHash);
+    },
+  );
+
+  it(
+    "observes again once the kept observation reaches the retention bound",
+    {
+      timeout: 60_000,
+    },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const startedAt = Date.now();
+      await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts, () => startedAt)();
+      const afterFirst = scan.calls;
+      const at = (offset: number) =>
+        cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts, () => startedAt + offset)();
+      await at(RETAINED_OBSERVATION_MAXIMUM_AGE_MILLISECONDS - 1);
+      expect(scan.calls).toBe(afterFirst);
+      await at(RETAINED_OBSERVATION_MAXIMUM_AGE_MILLISECONDS);
+      expect(scan.calls).toBeGreaterThan(afterFirst);
+    },
+  );
+});

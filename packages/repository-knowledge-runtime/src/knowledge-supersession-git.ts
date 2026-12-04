@@ -1,7 +1,59 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 
 import { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
-import { git } from "./knowledge-publication-git.js";
+
+const execute = promisify(execFile);
+
+/** Backup refs keep superseded knowledge commits reachable; only the newest few are retained. */
+const KNOWLEDGE_SUPERSEDED_REF_PREFIX = "refs/lervo/knowledge-superseded/";
+const RETAINED_BACKUP_REFS = 8;
+
+export class KnowledgeSupersessionGitError extends Error {
+  constructor(
+    readonly exitCode: number | null,
+    options?: ErrorOptions,
+  ) {
+    super("Knowledge supersession Git failed.", options);
+    this.name = "KnowledgeSupersessionGitError";
+  }
+}
+
+/** Runs Git in `root` with no terminal prompt; a nonzero exit rejects without its stderr. */
+export async function supersessionGit(root: string, args: string[]): Promise<string> {
+  try {
+    const { stdout } = await execute("git", ["-C", root, ...args], {
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 120_000,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+    return stdout;
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    throw new KnowledgeSupersessionGitError(typeof code === "number" ? code : null, {
+      cause: error,
+    });
+  }
+}
+
+/** Keeps `head` reachable under a backup ref before superseded commits leave a branch. */
+export async function retainKnowledgeSupersededHead(root: string, head: string): Promise<string> {
+  const backupRef = `${KNOWLEDGE_SUPERSEDED_REF_PREFIX}${head.slice(0, 12)}`;
+  await supersessionGit(root, ["update-ref", backupRef, head]);
+  const refs = (
+    await supersessionGit(root, [
+      "for-each-ref",
+      "--sort=-committerdate",
+      "--format=%(refname)",
+      KNOWLEDGE_SUPERSEDED_REF_PREFIX,
+    ])
+  )
+    .split("\n")
+    .filter((ref) => ref !== "");
+  for (const ref of refs.slice(RETAINED_BACKUP_REFS))
+    await supersessionGit(root, ["update-ref", "-d", ref]);
+  return backupRef;
+}
 
 /** At most this many tip commits are inspected; a ledger never holds more superseded commits. */
 const MAXIMUM_TIP_COMMITS = 64;
@@ -55,17 +107,13 @@ export interface TipKnowledgeCommit {
  * ends at the first merge, root, or commit with another author or committer.
  */
 export async function tipKnowledgeCommits(root: string): Promise<TipKnowledgeCommit[]> {
-  const log = await git(
-    root,
-    [
-      "log",
-      "--first-parent",
-      `--max-count=${MAXIMUM_TIP_COMMITS}`,
-      "--format=%H%x00%P%x00%ae%x00%ce",
-      "HEAD",
-    ],
-    "inspect",
-  );
+  const log = await supersessionGit(root, [
+    "log",
+    "--first-parent",
+    `--max-count=${MAXIMUM_TIP_COMMITS}`,
+    "--format=%H%x00%P%x00%ae%x00%ce",
+    "HEAD",
+  ]);
   const run: TipKnowledgeCommit[] = [];
   for (const line of log.split("\n")) {
     const [commit, parents, author, committer] = line.split("\0");
@@ -87,7 +135,7 @@ export async function isAncestorCommit(
   ancestor: string,
   descendant: string,
 ): Promise<boolean> {
-  return git(root, ["merge-base", "--is-ancestor", ancestor, descendant], "inspect").then(
+  return supersessionGit(root, ["merge-base", "--is-ancestor", ancestor, descendant]).then(
     () => true,
     () => false,
   );

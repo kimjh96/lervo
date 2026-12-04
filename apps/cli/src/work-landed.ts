@@ -1,0 +1,138 @@
+// What a result's merge commit landed, as Git says (pli_a5c467f2, pli_9d2c82ed). The rules decide
+// whether an approval counts; Git alone can say which commits a merge carries unchanged, so this
+// port reads it and passes only the answer, with the reason for every merge it would not count.
+import type { WorkLanded } from "@lervo/repository-knowledge";
+
+import { GitRunError, runGit } from "./workspace-base-git.js";
+
+const COMMIT = /^[a-f0-9]{40,64}$/u;
+/** The most merges of the target branch followed back from a landed head. */
+const MAXIMUM_MERGES = 32;
+/** How long Git may take to merge one commit again before the merge counts as unreadable. */
+const REMERGE_TIMEOUT_MS = 20_000;
+
+/** Why a merge was not counted as carrying the commit before it. */
+export type LandedMissCode =
+  /** Its result differs from Git's own merge: a conflict resolved by hand, or a change added. */
+  | "merge_resolved_by_hand"
+  /** It merged in commits the target branch did not already hold. */
+  | "merge_brings_other_work"
+  /** It has more than two parents, which `--remerge-diff` cannot merge again. */
+  | "merge_octopus"
+  /** Git could not read or merge it again: an older Git, a missing object, or a timeout. */
+  | "merge_unreadable"
+  /** More merges lie behind the landed head than one look follows. */
+  | "merge_chain_too_long";
+
+export interface LandedMiss {
+  readonly merge: string;
+  readonly code: LandedMissCode;
+}
+
+export interface LandedReading {
+  /** Of each merge commit among the results, the commits it lands unchanged. */
+  readonly landed: WorkLanded;
+  /** Of each result commit, the merges that stopped what it lands, with the reason. */
+  readonly misses: ReadonlyMap<string, readonly LandedMiss[]>;
+}
+
+async function parentsOf(root: string, commit: string): Promise<string[] | null> {
+  const line = await runGit(root, ["rev-list", "--parents", "-n", "1", commit]).catch(() => null);
+  const [named, ...parents] = line?.trim().split(/\s+/u) ?? [];
+  return named === commit ? parents : null;
+}
+
+/** Whether `older` is in the history of `newer`; null when Git could not tell. */
+async function within(root: string, older: string, newer: string): Promise<boolean | null> {
+  return runGit(root, ["merge-base", "--is-ancestor", older, newer]).then(
+    () => true,
+    (error: unknown) => (error instanceof GitRunError && error.code === 1 ? false : null),
+  );
+}
+
+/**
+ * Why a two-parent merge is not Git's own merge of its parents; null when it is. `--remerge-diff`
+ * (Git 2.36) merges the parents again and lists each file whose result differs.
+ */
+async function remergeMiss(root: string, merge: string): Promise<LandedMissCode | null> {
+  const changed = await runGit(
+    root,
+    ["show", "--remerge-diff", "--format=", "--name-only", "--no-color", "--no-ext-diff", merge],
+    { timeout: REMERGE_TIMEOUT_MS },
+  ).catch(() => null);
+  if (changed === null) return "merge_unreadable";
+  return changed.trim() === "" ? null : "merge_resolved_by_hand";
+}
+
+/**
+ * What one result commit lands. A merge lands what it merged in when it is Git's own merge. Behind
+ * that head, each merge that only took in what the target already held, as Git's own merge, carries
+ * its first parent unchanged, so an approval of that parent still holds. The walk stops at the
+ * first commit of the branch's own, or at the first merge it cannot count, which it names.
+ */
+async function landedOne(
+  root: string,
+  commit: string,
+): Promise<{ merged: string[]; misses: LandedMiss[] }> {
+  const parents = await parentsOf(root, commit);
+  if (parents === null || parents.length < 2) return { merged: [], misses: [] };
+  const miss = (merge: string, code: LandedMissCode) => [{ merge, code }];
+  const [target, ...heads] = parents as [string, ...string[]];
+  if (heads.length > 1) return { merged: [], misses: miss(commit, "merge_octopus") };
+  const own = await remergeMiss(root, commit);
+  if (own !== null) return { merged: [], misses: miss(commit, own) };
+  const merged = [heads[0]!];
+  for (let tip = heads[0]!; ;) {
+    if (merged.length > MAXIMUM_MERGES)
+      return { merged, misses: miss(tip, "merge_chain_too_long") };
+    const before = await parentsOf(root, tip);
+    if (before === null) return { merged, misses: miss(tip, "merge_unreadable") };
+    if (before.length < 2) return { merged, misses: [] };
+    const [first, ...others] = before as [string, ...string[]];
+    if (others.length > 1) return { merged, misses: miss(tip, "merge_octopus") };
+    const held = await within(root, others[0]!, target);
+    if (held === null) return { merged, misses: miss(tip, "merge_unreadable") };
+    if (!held) return { merged, misses: miss(tip, "merge_brings_other_work") };
+    const code = await remergeMiss(root, tip);
+    if (code !== null) return { merged, misses: miss(tip, code) };
+    merged.push(first);
+    tip = first;
+  }
+}
+
+/**
+ * Of each merge commit among `commits`, the commits it lands unchanged, and the merges that stopped
+ * it. A commit Git cannot read lands nothing, so the rules stay as strict as without it; a merge
+ * Git cannot merge again is never counted, and its miss says why (rule_71ba2fb3).
+ */
+export async function landedBy(
+  root: string,
+  commits: readonly (string | null)[],
+): Promise<LandedReading> {
+  const landed = new Map<string, readonly string[]>();
+  const misses = new Map<string, readonly LandedMiss[]>();
+  for (const commit of new Set(commits)) {
+    if (commit === null || !COMMIT.test(commit)) continue;
+    const read = await landedOne(root, commit);
+    if (read.merged.length > 0) landed.set(commit, read.merged);
+    if (read.misses.length > 0) misses.set(commit, read.misses);
+  }
+  return { landed, misses };
+}
+
+const REASONS: Readonly<Record<LandedMissCode, string>> = {
+  merge_resolved_by_hand:
+    "its result differs from Git's own merge, such as a conflict resolved by hand",
+  merge_brings_other_work: "it merges in commits the target branch did not hold",
+  merge_octopus: "it has more than two parents, which Git cannot merge again",
+  merge_unreadable: "Git could not merge it again to compare (this needs Git 2.36 or later)",
+  merge_chain_too_long: `more than ${MAXIMUM_MERGES} merges lie behind the landed head`,
+};
+
+/** One line for each merge that kept an approval from counting, with its code. */
+export function landedMissText(misses: readonly LandedMiss[]): string[] {
+  return misses.map(
+    ({ merge, code }) =>
+      `Git did not count merge ${merge} as carrying what came before it: ${REASONS[code]} (${code}).`,
+  );
+}

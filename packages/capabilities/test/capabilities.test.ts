@@ -8,13 +8,11 @@ import type { CapabilityPackageManifest } from "@lervo/schemas";
 
 import {
   capabilityRoot,
-  capabilityPublicationStructure,
   applyCapabilityMigration,
   createCapabilityMigrationPlan,
   decodeCapabilityPackage,
   discoverCapabilityRoot,
   encodeCapabilityPackage,
-  FileSystemCapabilityRegistry,
   createCapabilityActivationRequests,
   discoverCapabilityInventory,
   hashCapabilityFiles,
@@ -260,25 +258,4 @@ it("rejects conventional secret material before installation or publication", as
   await expect(readCapabilityPackage(source)).rejects.toMatchObject({
     code: "capability_unsafe_package",
   });
-});
-
-it("publishes one immutable filesystem record under concurrent same-content retries", async () => {
-  const source = await packageAt(resolve(await root(), "package"));
-  const verified = await readCapabilityPackage(source);
-  const registry = new FileSystemCapabilityRegistry(resolve(await root(), "registry"));
-  const packageValue = encodeCapabilityPackage(verified);
-  const value = {
-    schemaVersion: 1 as const,
-    scope: { kind: "public" as const },
-    publisherPrincipalId: "node_test",
-    publishedAt: "2026-08-25T00:00:00.000Z",
-    structure: capabilityPublicationStructure(packageValue),
-    package: packageValue,
-  };
-  const results = await Promise.all([registry.put(value), registry.put(value)]);
-  expect(results.sort()).toEqual(["created", "present"]);
-  expect(
-    (await registry.get(value.scope, verified.manifest.capabilityId, verified.manifest.version))
-      ?.package.manifest.contentHash,
-  ).toBe(verified.manifest.contentHash);
 });

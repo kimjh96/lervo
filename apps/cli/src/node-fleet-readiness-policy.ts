@@ -21,14 +21,6 @@ const deliveryComponents: ReadonlySet<NodeReadinessComponent> = new Set([
   "workstreamReplication",
 ]);
 
-/** Components whose exact `hub_unavailable` code an allowed offline replacement may accept. */
-const hubDependentComponents: ReadonlySet<NodeReadinessComponent> = new Set([
-  "sync",
-  "workstreamReplication",
-  "workspaceCoordination",
-  "remoteControl",
-]);
-
 /**
  * The predecessor's component states, read before the service operation. `not_applicable` means
  * no service existed, `unavailable` that no valid snapshot was readable, and `stale` that the
@@ -60,7 +52,6 @@ export interface NodeReadinessBlocker {
 
 export interface NodeReadinessEvaluation {
   complete: boolean;
-  offline: boolean;
   /** Components in an accepted state; it only grows while startup makes progress. */
   acceptedCount: number;
   carried: NodeReadinessCarriedCondition[];
@@ -91,15 +82,14 @@ export function nodeReadinessComponentText(
 
 /** Mirrors the runtime aggregate: which settled states count as healthy per component. */
 function healthy(component: NodeReadinessComponent, health: NodeRuntimeComponentHealth): boolean {
+  // ADR-0694: a Node without the Hub proves its local loop in `sync` and disables replication.
+  if (component === "workstreamReplication")
+    return health.status === "ready" || health.status === "disabled";
   if (deliveryComponents.has(component)) return health.status === "ready";
   if (component === "supervision")
     return ["ready", "disabled", "dormant", "attention", "lervo_debt"].includes(health.status);
   // ADR-0561: Lervo debt is held work, not an unready Node.
   return ["ready", "disabled", "lervo_debt"].includes(health.status);
-}
-
-function hubUnavailable(health: NodeRuntimeComponentHealth): boolean {
-  return health.status === "unavailable" && health.failureCode === "hub_unavailable";
 }
 
 function carriedOver(
@@ -125,25 +115,18 @@ function carriedOver(
 
 /**
  * Judges one snapshot for regression, not perfection: every component must be healthy, carry the
- * exact non-ready state its predecessor already had, or report an allowed Hub outage.
+ * exact non-ready state its predecessor already had. ADR-0694: no Hub outage is accepted.
  */
 export function evaluateNodeReadiness(
   snapshot: NodeRuntimeHealthSnapshot,
   baseline: NodeReadinessBaseline,
-  allowHubUnavailable: boolean,
 ): NodeReadinessEvaluation {
-  let offline = false;
   let acceptedCount = 0;
   const carried: NodeReadinessCarriedCondition[] = [];
   const blockers: NodeReadinessBlocker[] = [];
   for (const component of nodeReadinessComponents) {
     const health = nodeReadinessComponentHealth(snapshot, component);
     if (healthy(component, health)) {
-      acceptedCount += 1;
-      continue;
-    }
-    if (allowHubUnavailable && hubDependentComponents.has(component) && hubUnavailable(health)) {
-      offline = true;
       acceptedCount += 1;
       continue;
     }
@@ -165,7 +148,6 @@ export function evaluateNodeReadiness(
   return {
     complete:
       blockers.length === 0 && (snapshot.status === "ready" || snapshot.status === "degraded"),
-    offline,
     acceptedCount,
     carried,
     blockers,
@@ -201,7 +183,8 @@ export function describeNodeReadinessBlockers(blockers: readonly NodeReadinessBl
 }
 
 /**
- * True when an exact deployed runtime keeps its delivery components ready (or Hub-unavailable)
+ * True when an exact deployed runtime keeps its delivery components ready (replication may be
+ * disabled since ADR-0694)
  * and every other non-ready component reports a settled condition, such as supervision attention
  * awaiting an owner decision. Replacing the runtime cannot resolve such a condition.
  */
@@ -209,7 +192,6 @@ export function nodeRuntimeHasOnlyAuxiliaryConditions(
   runtime: Record<NodeReadinessComponent, string> & { status: string },
 ): boolean {
   if (runtime.status !== "degraded") return false;
-  const delivery = [runtime.sync, runtime.workstreamReplication];
   const auxiliary = [
     runtime.workspaceCoordination,
     runtime.remoteControl,
@@ -217,7 +199,8 @@ export function nodeRuntimeHasOnlyAuxiliaryConditions(
     runtime.supervision,
   ];
   return (
-    delivery.every((value) => value === "ready" || value === "unavailable:hub_unavailable") &&
+    runtime.sync === "ready" &&
+    (runtime.workstreamReplication === "ready" || runtime.workstreamReplication === "disabled") &&
     auxiliary.every(
       (value) =>
         value === "ready" ||

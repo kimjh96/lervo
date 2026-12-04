@@ -8,14 +8,8 @@ import {
   readNodeRuntimeHealthSnapshot,
   type NodeRuntimeHealthSnapshot,
 } from "@lervo/node-runtime";
-import { loadProjectManifest } from "@lervo/project";
 import { readOwnerOnlyText } from "@lervo/runtime-security";
 import type { EventWriterActivationEvidence } from "@lervo/schemas";
-import {
-  HubCapabilityHttpTransport,
-  observeVerifiedHubEventReaderCapabilities,
-  type AuthenticatedHubCapabilityTransport,
-} from "@lervo/sync";
 
 import {
   observeAbsentRepositoryNode,
@@ -34,8 +28,7 @@ const maximumClockLeadMs = 5_000;
 export type EventReaderInventoryErrorCode =
   | "reader_inventory_node_health_unavailable"
   | "reader_inventory_node_health_stale"
-  | "reader_inventory_node_identity_mismatch"
-  | "reader_inventory_hub_unavailable";
+  | "reader_inventory_node_identity_mismatch";
 
 export class EventReaderInventoryError extends Error {
   constructor(
@@ -59,7 +52,6 @@ export interface EventReaderInventoryPorts {
     homeDirectory?: string;
   }): Promise<DistributedReaderInventorySource>;
   readHealth(path: string): Promise<unknown>;
-  createHubTransport(source: DistributedReaderInventorySource): AuthenticatedHubCapabilityTransport;
   now(): Date;
   /** Whether the process that wrote a settled snapshot still runs; replaced only in tests. */
   processRunning?: NodeHealthProcessRunning;
@@ -73,25 +65,10 @@ async function readHealth(path: string): Promise<unknown> {
   return JSON.parse(await readOwnerOnlyText(path, maximumHealthBytes));
 }
 
-function createHubTransport(source: DistributedReaderInventorySource) {
-  return new HubCapabilityHttpTransport({
-    baseUrl: source.nodeConfig.hub.baseUrl,
-    expectedHubIdentityHash: source.nodeConfig.hub.hubIdentityHash,
-    destinationId: source.nodeConfig.hub.destinationId,
-    ...(source.nodeConfig.sync.maxResponseBytes === undefined
-      ? {}
-      : { maxResponseBytes: source.nodeConfig.sync.maxResponseBytes }),
-    ...(source.nodeConfig.sync.requestTimeoutMs === undefined
-      ? {}
-      : { requestTimeoutMs: source.nodeConfig.sync.requestTimeoutMs }),
-  });
-}
-
 const defaultPorts: EventReaderInventoryPorts = {
   observeAbsence: observeAbsentRepositoryNode,
   resolveSource: resolveDistributedReaderInventorySource,
   readHealth,
-  createHubTransport,
   now: () => new Date(),
 };
 
@@ -153,7 +130,7 @@ async function assertCurrentNodeHealth(
   return health;
 }
 
-function readerId(kind: "node" | "hub", identityHash: string): string {
+function readerId(kind: "node", identityHash: string): string {
   return `reader_${kind}_${identityHash.slice("sha256:".length, "sha256:".length + 24)}`;
 }
 
@@ -162,23 +139,9 @@ export async function collectEventReaderActivationEvidence(input: {
   registryPath?: string;
   ports?: Partial<EventReaderInventoryPorts>;
 }): Promise<EventWriterActivationEvidence> {
-  const manifest = await loadProjectManifest(input.repositoryRoot);
   const ports = { ...defaultPorts, ...input.ports };
-  if (!manifest.dataPolicy.hubSyncEnabled) {
-    return {
-      schemaVersion: 1,
-      projectId: manifest.projectId,
-      observedAt: ports.now().toISOString(),
-      readers: [
-        {
-          readerId: "reader_local_runtime",
-          readerKind: "local",
-          peerIdentityHash: null,
-          capabilities: createEventReaderCapabilities(),
-        },
-      ],
-    };
-  }
+  // ADR-0694: the Node registry alone decides whether a Node reads this repository, whatever the
+  // project's `hubSyncEnabled` says; no Hub reads it.
   const absent = await ports.observeAbsence({
     repositoryRoot: input.repositoryRoot,
     ...(input.registryPath === undefined ? {} : { registryPath: input.registryPath }),
@@ -218,28 +181,8 @@ export async function collectEventReaderActivationEvidence(input: {
     );
   }
   const health = await assertCurrentNodeHealth(healthValue, source, now, ports.processRunning);
-  let hub;
-  try {
-    hub = await observeVerifiedHubEventReaderCapabilities({
-      transport: ports.createHubTransport(source),
-      destinationId: source.nodeConfig.hub.destinationId,
-      expectedPeerIdentityHash: source.nodeConfig.hub.hubIdentityHash,
-    });
-  } catch (error) {
-    fail(
-      "reader_inventory_hub_unavailable",
-      "The configured Hub reader capability could not be observed through its verified identity.",
-      error,
-    );
-  }
   const nodeIdentityHash = calculateNodeRuntimeReaderIdentityHash(health.eventReaderIdentity!);
   const readers = [
-    {
-      readerId: readerId("hub", hub.peerIdentityHash),
-      readerKind: "hub" as const,
-      peerIdentityHash: hub.peerIdentityHash,
-      capabilities: hub.capabilities,
-    },
     {
       readerId: "reader_local_runtime",
       readerKind: "local" as const,

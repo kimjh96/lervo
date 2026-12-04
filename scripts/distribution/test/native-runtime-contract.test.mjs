@@ -4,11 +4,7 @@ import {
   nativeRuntimeNames,
   validateNativeRuntimeSbom,
 } from "../../shared/native-runtime-contract.mjs";
-import {
-  createHubDistributionSbom,
-  createNodeDistributionSbom,
-} from "../lib/runtime-distribution-sbom.mjs";
-import * as hub from "../lib/hub-runtime-distribution-contract.mjs";
+import { createNodeDistributionSbom } from "../lib/runtime-distribution-sbom.mjs";
 import * as node from "../lib/node-runtime-distribution-contract.mjs";
 import { canonicalDigest, sha256 } from "../../shared/release-artifact-manifest.mjs";
 import { nativeFileSyncFixture } from "./native-file-sync-fixture.mjs";
@@ -26,12 +22,10 @@ function artifact() {
     cas = pair("cas-io");
   return { sync, cas, files: { ...sync.files, ...cas.files } };
 }
-it.each(["hub", "node"])("binds all four %s SBOM hashes and edges", (kind) => {
+it.each(["node"])("binds all four %s SBOM hashes and edges", () => {
   const native = artifact();
   const generate = () =>
-    kind === "hub"
-      ? createHubDistributionSbom("0.1.0", sha256("bundle"), native)
-      : createNodeDistributionSbom("0.1.0", ["package@1.0.0"], sha256("bundle"), native);
+    createNodeDistributionSbom("0.1.0", ["package@1.0.0"], sha256("bundle"), native);
   expect(() => validateNativeRuntimeSbom(generate(), native)).not.toThrow();
   for (const mutation of [
     "missing-edge",
@@ -56,68 +50,57 @@ it.each(["hub", "node"])("binds all four %s SBOM hashes and edges", (kind) => {
     expect(() => validateNativeRuntimeSbom(sbom, native)).toThrow("sbom_invalid");
   }
 });
-it.each(["hub", "node"])(
-  "requires the exact schema-3 %s native inventory only on Darwin",
-  (kind) => {
-    const owner = kind === "hub" ? hub : node,
-      prefix = kind === "hub" ? "Hub" : "Node";
-    const paths = [
-      "README.md",
-      "package.json",
-      "sbom.cdx.json",
-      "dist/bin.js",
-      ...(kind === "hub" ? hub.requiredHubAssetPaths : []),
-    ];
-    const files = paths.map((path) => ({
-      path,
+it.each(["node"])("requires the exact schema-3 %s native inventory only on Darwin", () => {
+  const paths = ["README.md", "package.json", "sbom.cdx.json", "dist/bin.js"];
+  const files = paths.map((path) => ({
+    path,
+    kind: "file",
+    size: 1,
+    mode: 0o644,
+    sha256: sha256("fixture"),
+  }));
+  const make = (os) => ({
+    ...node.createNodeDistributionManifest({
+      runtimeVersion: "0.1.0",
+      platform: { os, arch: "arm64", libc: os === "linux" ? "glibc" : "none" },
+      files: structuredClone(files),
+      sbomSha256: sha256("sbom"),
+      dependencies: ["package@1.0.0"],
+    }),
+    schemaVersion: 3,
+  });
+  const validate = node.validateNodeDistributionManifest;
+  expect(() => validate(make("linux"))).not.toThrow();
+  expect(() => validate(make("darwin"))).toThrow();
+  files.push(
+    ...nativeRuntimeNames.map((name) => ({
+      path: "dist/native/" + name,
       kind: "file",
-      size: 1,
+      size: 128,
       mode: 0o644,
       sha256: sha256("fixture"),
-    }));
-    const make = (os) => ({
-      ...owner[`create${prefix}DistributionManifest`]({
-        runtimeVersion: "0.1.0",
-        platform: { os, arch: "arm64", libc: os === "linux" ? "glibc" : "none" },
-        files: structuredClone(files),
-        sbomSha256: sha256("sbom"),
-        dependencies: ["package@1.0.0"],
-      }),
-      schemaVersion: 3,
-    });
-    const validate = owner[`validate${prefix}DistributionManifest`];
-    expect(() => validate(make("linux"))).not.toThrow();
-    expect(() => validate(make("darwin"))).toThrow();
-    files.push(
-      ...nativeRuntimeNames.map((name) => ({
-        path: "dist/native/" + name,
-        kind: "file",
-        size: 128,
-        mode: 0o644,
-        sha256: sha256("fixture"),
-      })),
-    );
-    expect(() => validate(make("darwin"))).not.toThrow();
-    expect(() => validate(make("linux"))).toThrow();
-    for (const mutation of ["missing", "symlink", "oversize", "extra"]) {
-      const manifest = make("darwin"),
-        entry = manifest.files.find((file) => file.path === "dist/native/cas-io.json");
-      if (mutation === "missing") manifest.files = manifest.files.filter((file) => file !== entry);
-      if (mutation === "symlink") {
-        delete entry.size;
-        delete entry.mode;
-        delete entry.sha256;
-        entry.kind = "symlink";
-        entry.target = "file-sync.json";
-      }
-      if (mutation === "oversize") entry.size = 4097;
-      if (mutation === "extra") manifest.files.push({ ...entry, path: "dist/native/extra" });
-      manifest.files.sort((a, b) => (a.path < b.path ? -1 : 1));
-      manifest.contentDigest = canonicalDigest(manifest.files);
-      expect(() => validate(manifest)).toThrow();
+    })),
+  );
+  expect(() => validate(make("darwin"))).not.toThrow();
+  expect(() => validate(make("linux"))).toThrow();
+  for (const mutation of ["missing", "symlink", "oversize", "extra"]) {
+    const manifest = make("darwin"),
+      entry = manifest.files.find((file) => file.path === "dist/native/cas-io.json");
+    if (mutation === "missing") manifest.files = manifest.files.filter((file) => file !== entry);
+    if (mutation === "symlink") {
+      delete entry.size;
+      delete entry.mode;
+      delete entry.sha256;
+      entry.kind = "symlink";
+      entry.target = "file-sync.json";
     }
-  },
-);
+    if (mutation === "oversize") entry.size = 4097;
+    if (mutation === "extra") manifest.files.push({ ...entry, path: "dist/native/extra" });
+    manifest.files.sort((a, b) => (a.path < b.path ? -1 : 1));
+    manifest.contentDigest = canonicalDigest(manifest.files);
+    expect(() => validate(manifest)).toThrow();
+  }
+});
 
 it("binds the Node shared module SBOM hash, component and root dependency exactly", () => {
   const hash = sha256("module");

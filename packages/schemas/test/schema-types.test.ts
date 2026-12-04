@@ -16,7 +16,6 @@ import type {
   DocumentMigrationCandidate,
   DocumentMigrationPlan,
   DocumentStalenessResult,
-  EventEnvelope,
   EventReaderCapabilities,
   EventWriterCoordinate,
   HandoffBundle,
@@ -25,9 +24,6 @@ import type {
   LegacyRegistryMigrationApproval,
   LegacyRegistryMigrationPlan,
   ManagedBlockPatchCandidate,
-  EventSyncAcknowledgement,
-  OutboundEventBatch,
-  ProjectRegistrationRequest,
   RemoteCommand,
   RemoteCommandDeliveryAcknowledgement,
   RemoteCommandDeliveryConfirmation,
@@ -159,14 +155,6 @@ describe("schema-derived TypeScript contracts", () => {
       | "cancelled"
       | "not_run"
     >();
-  });
-
-  it("keeps Hub registration, event batches, and durable acknowledgements separate", () => {
-    expectTypeOf<
-      ProjectRegistrationRequest["syncPolicy"]["artifactMode"]
-    >().toEqualTypeOf<"none">();
-    expectTypeOf<OutboundEventBatch["events"][number]>().toEqualTypeOf<EventEnvelope>();
-    expectTypeOf<EventSyncAcknowledgement["status"]>().toEqualTypeOf<"accepted" | "duplicate">();
   });
 
   it("keeps remote request content referenced and execution outcomes terminal", () => {

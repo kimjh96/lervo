@@ -18,6 +18,7 @@ import {
   type WorkLedger,
   type WorkMove,
   type WorkParty,
+  type WorkRefusalCode,
 } from "@lervo/repository-knowledge";
 import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
@@ -40,7 +41,8 @@ import {
   type WorkValues,
 } from "./work-command-arguments.js";
 import { answerJson, changeAnswer, ownWorkText, refusalText } from "./work-command-text.js";
-import { commitNamed, landedBy } from "./work-commits.js";
+import { commitNamed } from "./work-commits.js";
+import { landedBy, type LandedMiss, landedMissText } from "./work-landed.js";
 import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
 import { keepWorkMemory, memoryMissText, workDoneMemory } from "./work-memory.js";
 import { ownWork } from "./work-own-records.js";
@@ -61,6 +63,8 @@ interface Context {
   readonly item: string | undefined;
   readonly now: Date;
   readonly executedBy: string | null;
+  /** The merges Git would not count as carrying an approved commit, kept for a refusal's text. */
+  readonly misses: LandedMiss[];
 }
 
 /** Decides from one copy of the records; what Git says of them is asked before. */
@@ -158,7 +162,9 @@ const done: Action = async (context, ledger) => {
     throw new WorkUsageError("Name the commit you approve with --commit.");
   // A merge that lands an approved commit is approved with it, here and in the results under it.
   const under = childrenOf(ledger, itemId).map((item) => item.result?.commit ?? null);
-  const landed = await landedBy(context.repositoryRoot, [commit, ...under]);
+  const read = await landedBy(context.repositoryRoot, [commit, ...under]);
+  context.misses.splice(0, Infinity, ...[...read.misses.values()].flat());
+  const { landed } = read;
   return (latest) =>
     finishWork(latest, {
       itemId,
@@ -263,6 +269,28 @@ async function change(context: Context, action: WorkAction): Promise<WorkMove> {
   }
 }
 
+/**
+ * A refused move. A refusal for an approval names each merge Git would not count as carrying the
+ * approved commit, with its code, so a hand-resolved or unreadable merge is never silent.
+ */
+function refusal(
+  move: Extract<WorkMove, { ok: false }>,
+  misses: readonly LandedMiss[],
+): CommandFailure {
+  const shown = APPROVAL_REFUSALS.has(move.code) ? misses : [];
+  const text = [refusalText(move.code, move.involves), ...landedMissText(shown)].join("\n");
+  return new CommandFailure(move.code, text, {
+    itemId: move.itemId,
+    involves: move.involves,
+    ...(shown.length === 0 ? {} : { merges: shown }),
+  });
+}
+
+const APPROVAL_REFUSALS: ReadonlySet<WorkRefusalCode> = new Set([
+  "work_not_approved",
+  "work_result_unapproved",
+]);
+
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
   args: string[],
@@ -290,6 +318,7 @@ export async function runWorkCommand(
         item,
         now: new Date(),
         executedBy: await caller.executedBy(),
+        misses: [],
       };
       if (action === "list") {
         const own = ownWork(readWorkLedger(storage), caller.agent);
@@ -297,11 +326,7 @@ export async function runWorkCommand(
         return 0;
       }
       const move = await change(context, action as WorkAction);
-      if (!move.ok)
-        throw new CommandFailure(move.code, refusalText(move.code, move.involves), {
-          itemId: move.itemId,
-          involves: move.involves,
-        });
+      if (!move.ok) throw refusal(move, context.misses);
       const ledger = readWorkLedger(storage);
       const record = ledger.records.get(move.itemId)!;
       // A requester's `done` accepts the worker's result; the worker's own `done` wrote its memory.
