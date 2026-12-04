@@ -205,8 +205,8 @@ async function writeSettledPlanItems(
 
 /**
  * Renews the queued owner turns when the store cannot take this release's capture events yet, and
- * says whether it could not. They are renewed as a budget's are, so a resident held on an older store until its upgrade does not let
- * them expire unassessed (Bora's note on #1090).
+ * says whether it could not. They are renewed as a budget's are, so a resident held on an older
+ * store until its upgrade does not let them expire unassessed (Bora's note on #1090).
  */
 async function renewQueueIfStoreOutdated(context: InstructionCaptureContext): Promise<boolean> {
   const storage = context.storage;
