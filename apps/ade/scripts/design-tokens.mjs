@@ -203,8 +203,23 @@ export function renderSizes(tokens) {
         .filter(([name]) => !name.startsWith("$"))
         .map(([name, token]) => [name, Number.parseFloat(resolve(tokens, token.$value))]),
     );
+  // Each type role's line in pixels, its size times its line height, for script that estimates a
+  // block's height before it is measured.
+  const lines = Object.fromEntries(
+    Object.entries(tokens.type)
+      .filter(([name]) => !name.startsWith("$"))
+      .map(([name, token]) => {
+        const { fontSize, lineHeight } = resolve(tokens, token.$value);
+        return [name, Math.round(Number.parseFloat(fontSize) * Number(lineHeight) * 100) / 100];
+      }),
+  );
   const body = JSON.stringify(
-    { icon: group(tokens.size.icon), space: group(tokens.space), image: group(tokens.size.image) },
+    {
+      icon: group(tokens.size.icon),
+      space: group(tokens.space),
+      image: group(tokens.size.image),
+      line: lines,
+    },
     null,
     2,
   );

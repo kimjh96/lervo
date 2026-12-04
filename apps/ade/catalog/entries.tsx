@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { feedbackEntries } from "./entries-feedback";
 import { sheetEntries } from "./entries-sheets";
+import { textEntries } from "./entries-text";
 import { MovingRowsDemo } from "./MovingRowsDemo";
 import { ScrollEdgesDemo } from "./ScrollEdgesDemo";
 
@@ -12,7 +13,6 @@ import { Button } from "../src/ui/Button";
 import { FloatingButton } from "../src/ui/FloatingButton";
 import { IconButton } from "../src/ui/IconButton";
 import { ArrowUpIcon, ChevronDownIcon, PlusIcon, StopIcon, TrashIcon } from "../src/ui/icons";
-import { InlineAlert } from "../src/ui/InlineAlert";
 import { LervoMark } from "../src/ui/LervoMark";
 import { Kbd } from "../src/ui/Kbd";
 import { Mark } from "../src/ui/Mark";
@@ -287,35 +287,7 @@ export const entries: readonly Entry[] = [
       },
     ],
   },
-  {
-    module: "InlineAlert",
-    name: "Inline alert",
-    purpose: "A failure shown where it happened, with its code.",
-    use: ["A request or stage that failed in this place", "Always with the protocol code"],
-    avoid: ["Warnings that need no action", "Success messages"],
-    variants: [
-      {
-        name: "Note size",
-        render: () => (
-          <InlineAlert size="note">Lervo could not start the work (worktree_locked).</InlineAlert>
-        ),
-      },
-      {
-        name: "Meta size",
-        render: () => (
-          <InlineAlert size="meta">The reply did not reach the agent (session_ended).</InlineAlert>
-        ),
-      },
-      {
-        name: "Caption size",
-        render: () => (
-          <InlineAlert size="caption">
-            The switch did not happen (session_stop_timeout).
-          </InlineAlert>
-        ),
-      },
-    ],
-  },
+  ...textEntries,
   ...feedbackEntries,
   {
     module: "PaneHeader",

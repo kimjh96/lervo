@@ -118,6 +118,14 @@
   --size-image-single-height: 200px;
   --size-image-tile: 112px;
   --opacity-disabled: 0.45;
+  --opacity-tint-mention: 0.14;
+  --opacity-tint-mention-active: 0.24;
+  --opacity-tint-unsent: 0.1;
+  --opacity-tint-unsent-active: 0.15;
+  --opacity-tint-dropping: 0.05;
+  --opacity-tint-selection: 0.3;
+  --opacity-tint-shimmer: 0.1;
+  --filter-image-hover: 1.08;
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   --focus-ring-inset: -2px;
@@ -134,6 +142,7 @@
   --layout-popover-width: 320px;
   --layout-menu-wide-width: 300px;
   --layout-button-min-width: 84px;
+  --layout-overlay-max-height: 50vh;
   --shadow-window: 0 30px 70px rgba(40,52,80,0.18), 0 0 0 1px rgba(20,30,50,0.06);
   --shadow-menu: 0 6px 20px rgba(40,52,80,0.14), 0 1px 3px rgba(40,52,80,0.08), 0 0 0 1px rgba(20,30,50,0.06);
   --shadow-raised: 0 8px 24px rgba(40,52,80,0.08);
@@ -156,6 +165,7 @@
   --motion-easing-fade: cubic-bezier(0.33, 0, 0.67, 1);
   --motion-breathe-min-opacity: 0.45;
   --motion-rise: 4px;
+  --motion-scale: 0.98;
 }
 
 @media (prefers-color-scheme: dark) {
