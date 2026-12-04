@@ -27,7 +27,7 @@ Three facts set where a limit can sit:
 
 ### What counts as heavy
 
-The hook judges each statement of the command by its words, past the prefix commands `env`, `timeout`, `nice`, `nohup`, `time`, `command`, and `exec`, their options, `env`'s assignments, and `timeout`'s duration, so `timeout 600 env CI=1 pnpm test` is read as `pnpm test`. It never guesses from timing or names it does not list. A statement is heavy when it is one of these:
+The hook judges each statement of the command by its words, past the prefix commands `env`, `timeout`, `nice`, `nohup`, `time`, `command`, and `exec`, their options, `env`'s assignments, and `timeout`'s duration, so `timeout 600 env CI=1 pnpm test` is read as `pnpm test`. A `command -v` or `command -V` lookup runs nothing and is never heavy. It never guesses from timing or names it does not list. A statement is heavy when it is one of these:
 
 - **A package manager's script:** `pnpm`, `npm`, `yarn`, or `bun` running a script whose name, before its first `:` or after its last, is `build`, `check`, `lint`, `test`, or `typecheck`. This covers `pnpm test`, `pnpm run build`, `pnpm -r --filter <x> typecheck`, `npm test`, `npm run lint:fix`, `pnpm quality:check`, `yarn test`, and `bun run check`.
 - **A heavy tool, run directly or through a package manager:** `tsc`, `vitest`, `jest`, or `eslint`, run by name or path, or through `pnpm exec`, `pnpm dlx`, `pnpm <tool>`, `npx`, `yarn <tool>`, `bunx`, or `bun test`.

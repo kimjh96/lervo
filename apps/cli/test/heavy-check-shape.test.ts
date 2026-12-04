@@ -113,6 +113,8 @@ describe("heavy check shapes (ADR-0717)", () => {
     "git push",
     "node scripts/quality/pre-push-check.mjs",
     "timeout 5 sleep 1",
+    "command -v vitest",
+    "command -V tsc",
     "ls node_modules/.bin/tsc",
     "cat <<EOF\npnpm test\nEOF",
     "",
