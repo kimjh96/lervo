@@ -992,7 +992,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     { timeout: 60_000 },
     async () => {
       const f = await captureFixture();
-      const ownerTurn = "권장대로해";
+      const ownerTurn = "그대로진행해요";
       await f.plan([
         {
           ownerTurn,
@@ -1070,11 +1070,11 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       reasonIds: [],
     };
     await f.plan([
-      { ownerTurn: "권장대로해", response },
+      { ownerTurn: "그대로진행해요", response },
       { ownerTurn: "진행해", response },
     ]);
     const ids: string[] = [];
-    for (const ownerTurn of ["권장대로해", "진행해"]) {
+    for (const ownerTurn of ["그대로진행해요", "진행해"]) {
       const queued = await enqueueInstructionCapture({
         repositoryRoot: f.root,
         source: "terminal_prompt",
@@ -1096,13 +1096,13 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     await dismissHeldCapture(f.root, held[0]!, new Date());
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
     const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
-    expect(titles).toContain("Waits: 권장대로해");
+    expect(titles).toContain("Waits: 그대로진행해요");
     expect(titles).not.toContain("Waits: 진행해");
   });
 
   it("keeps a submitted rule apart from the same words captured and assessed before", async () => {
     const f = await captureFixture();
-    const ownerTurn = "권장대로해";
+    const ownerTurn = "그대로진행해요";
     const response = {
       schemaVersion: 1,
       captureClass: "none",
@@ -1178,7 +1178,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
 
   it("holds a retained rule visibly when the owner's words alone state no rule", async () => {
     const f = await captureFixture();
-    const ownerTurn = "권장대로해";
+    const ownerTurn = "그대로진행해요";
     await f.plan([
       {
         ownerTurn,

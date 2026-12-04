@@ -4,44 +4,43 @@ import { OMITTED_OWNER_TEXT, ownerSaid, ownerWordsExcerpt } from "../src/owner-w
 
 describe("what the owner said", () => {
   const turn =
-    "Do not publish knowledge as pull requests. Keep it local!\n\n1. 원문과 비교해.\n2. 없으면 저장하지 마";
+    "Keep build logs out of the repository. Store them locally!\n\n1. 로그 크기를 확인해요.\n2. 크면 압축해요";
   it.each([
-    "Do not publish knowledge as pull requests.",
-    "do not publish knowledge as pull requests".replace("do", "Do"),
-    "Do not publish  knowledge as pull requests. Keep it local!",
-    "원문과 비교해.",
-    "없으면 저장하지 마",
+    "Keep build logs out of the repository.",
+    "keep build logs out of the repository".replace("keep", "Keep"),
+    "Keep build logs out of  the repository. Store them locally!",
+    "로그 크기를 확인해요.",
+    "크면 압축해요",
     turn,
   ])("holds %j", (quote) => {
     expect(ownerSaid(turn, quote)).toBe(true);
   });
   it.each([
-    "publish knowledge as pull requests.",
-    "Do not publish knowledge",
-    "저장하지",
+    "build logs out of the repository.",
+    "Keep build logs",
+    "압축해요",
     ".",
     " ",
-    "Keep it local! Do not publish knowledge as pull requests.",
+    "Store them locally! Keep build logs out of the repository.",
   ])("does not hold the piece %j", (quote) => {
     expect(ownerSaid(turn, quote)).toBe(false);
   });
   const team = ["Yuna", "Juno", "Bora"];
 
   it("holds one sentence of a message that starts with team agents' @names (pli_0c96a5fb)", () => {
-    // The owner's message of 2026-12-03T23:17:41Z, quoted one sentence at a time.
-    const message =
-      "@Yuna  에이전트끼리 하는 말도 포함해서 대화방의 모든 메시지는 한국어 해요체로 해. PR이랑 커밋, 문서는 영어 그대로.";
-    const first = "에이전트끼리 하는 말도 포함해서 대화방의 모든 메시지는 한국어 해요체로 해";
+    // A synthetic message of the same shape: two sentences after a team agent's @name.
+    const message = "@Yuna  회의록은 매주 금요일까지 정리해서 공유해요. 초안은 영어로 써요.";
+    const first = "회의록은 매주 금요일까지 정리해서 공유해요";
     expect(ownerSaid(message, `${first}.`, team)).toBe(true);
     expect(ownerSaid(message, `@Yuna ${first}`, team)).toBe(true);
-    expect(ownerSaid(message, "PR이랑 커밋, 문서는 영어 그대로.", team)).toBe(true);
-    expect(ownerSaid(message, "PR이랑  커밋,\n문서는 영어 그대로", team)).toBe(true);
+    expect(ownerSaid(message, "초안은 영어로 써요.", team)).toBe(true);
+    expect(ownerSaid(message, "초안은  영어로\n써요", team)).toBe(true);
     expect(ownerSaid("@Yuna  첫 문장이에요.", "첫 문장이에요.", team)).toBe(true);
     expect(ownerSaid("@juno @Bora, 이건 지금 고쳐.", "이건 지금 고쳐", team)).toBe(true);
     expect(ownerSaid("이 문장은\n두 줄이야. 다음 문장.", "이 문장은 두 줄이야.")).toBe(true);
     // Without the team's names, a message's @names are what the owner said.
     expect(ownerSaid(message, `${first}.`)).toBe(false);
-    expect(ownerSaid(message, "대화방의 모든 메시지는 한국어 해요체로 해.", team)).toBe(false);
+    expect(ownerSaid(message, "매주 금요일까지 정리해서 공유해요.", team)).toBe(false);
     expect(ownerSaid(message, "@Yuna", team)).toBe(false);
   });
 
@@ -55,10 +54,8 @@ describe("what the owner said", () => {
   });
 
   it("holds a short turn as a whole, without punctuation", () => {
-    expect(ownerSaid("권장대로해", "권장대로해")).toBe(true);
-    expect(ownerSaid("지식을 PR로 올리는 게 왜 아직도 있는거지?", "지식을 PR로 올리는 게")).toBe(
-      false,
-    );
+    expect(ownerSaid("그대로진행해요", "그대로진행해요")).toBe(true);
+    expect(ownerSaid("회의록이 왜 아직도 공유되지 않았죠?", "회의록이 왜 아직도")).toBe(false);
   });
 });
 

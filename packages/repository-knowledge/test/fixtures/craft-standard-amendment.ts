@@ -1,8 +1,9 @@
 // The owner's amendment of 2026-12-03 (pli_42e64c62), as Lervo held it: rule_63422dba with its
 // window-shadow clause rewritten so menus take the menu shadow, and nothing else changed.
 
-/** What the owner said: "In the craft rule, change the window shadow sentence so menus get the menu shadow." */
-export const OWNER_AMENDMENT_WORDS = "craft 규칙의 창 그림자 문장을 메뉴류는 메뉴 그림자로 바꿔";
+/** Synthetic owner words of the same request; no owner chat is quoted in the repository. */
+export const OWNER_AMENDMENT_WORDS =
+  "In the craft rule, give menus the menu shadow instead of the window shadow.";
 
 export const CRAFT_STANDARD_RULE_ID = "rule_63422dba20862ac6ceb883ae";
 
