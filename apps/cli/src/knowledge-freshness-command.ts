@@ -19,6 +19,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import { runFreshnessSuspicionAction } from "./knowledge-freshness-suspicion-command.js";
 import {
   formatDocumentFreshnessCandidate,
   formatDocumentFreshnessReview,
@@ -26,12 +27,13 @@ import {
 } from "./knowledge-freshness-format.js";
 import type { CliIo } from "./types.js";
 
-const actions = ["status", "review", "revert", "acknowledge"] as const;
+const actions = ["status", "review", "revert", "acknowledge", "suspects", "confirm"] as const;
 type Action = (typeof actions)[number];
 
 /**
  * `lervo knowledge freshness status|review|revert|acknowledge` (ADR-0463). Lervo applies every
  * cross-checked change itself (ADR-0561), so the owner inspects and undoes; nothing asks to approve.
+ * `suspects` and `confirm` (ADR-0716) list and settle the living documents a change made suspect.
  */
 export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<number> {
   let json = false;
@@ -64,6 +66,8 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
       write(status, formatDocumentFreshnessStatus(status));
       return 0;
     }
+    if (action === "suspects" || action === "confirm")
+      return await runFreshnessSuspicionAction(action, parsed.positionals, root, now, write);
     if (action === "review" && parsed.positionals.length === 0) {
       const candidates = await listDocumentFreshnessReview(root);
       write({ schemaVersion: 1, candidates }, formatDocumentFreshnessReview(candidates));

@@ -1,3 +1,4 @@
+import type { DocumentFreshnessSettlementObservation } from "./document-freshness-pointer-edges.js";
 import {
   documentFreshnessSuspicionActionable,
   type DocumentFreshnessSuspicion,
@@ -18,6 +19,10 @@ export interface DocumentFreshnessSuspicionSettlement {
   /** `sha256` of the document when it was settled, or null when it no longer exists. */
   documentHash: string | null;
   occurredAt: string;
+  /** `sha256` of the provider session that confirmed it; absent for other settlements. */
+  sessionDigest?: string;
+  /** For a confirmation, the text hash of each line that names a reason's target. */
+  lines?: { target: string; lineHash: string }[];
 }
 
 export interface DocumentFreshnessSuspectDocument extends DocumentFreshnessSuspicion {
@@ -113,4 +118,73 @@ export function queuedDocumentFreshnessSuspicions(
   return queued.sort((left, right) =>
     left.document.documentPath < right.document.documentPath ? -1 : 1,
   );
+}
+
+/** One open suspicion an agent can settle, with the set it belongs to. */
+export interface OpenDocumentFreshnessSuspicion {
+  suspicionSetId: string;
+  enforcementPoint: DocumentFreshnessEnforcementPoint;
+  occurredAt: string;
+  document: DocumentFreshnessSuspectDocument;
+}
+
+/**
+ * The suspicions still open, one per document, newest first by path: the newest set naming the
+ * document left it unsettled, `unresolved`, or `queued`. `lervo knowledge freshness suspects`
+ * lists them and `confirm` settles them.
+ */
+export function openDocumentFreshnessSuspicions(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+): OpenDocumentFreshnessSuspicion[] {
+  const decided = new Set<string>();
+  const open: OpenDocumentFreshnessSuspicion[] = [];
+  for (const set of [...sets].sort((left, right) =>
+    left.occurredAt < right.occurredAt ? 1 : left.occurredAt > right.occurredAt ? -1 : 0,
+  ))
+    for (const document of set.documents) {
+      if (decided.has(document.documentPath)) continue;
+      decided.add(document.documentPath);
+      const settlement = document.settlement?.settlement ?? null;
+      if (settlement !== null && settlement !== "unresolved" && settlement !== "queued") continue;
+      open.push({
+        suspicionSetId: set.suspicionSetId,
+        enforcementPoint: set.enforcementPoint,
+        occurredAt: set.occurredAt,
+        document,
+      });
+    }
+  return open.sort((left, right) =>
+    left.document.documentPath < right.document.documentPath ? -1 : 1,
+  );
+}
+
+/** The confirmations and updates pointer edges learn from, oldest first. */
+export function documentFreshnessSettlementHistory(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+): DocumentFreshnessSettlementObservation[] {
+  const history: DocumentFreshnessSettlementObservation[] = [];
+  for (const set of sets)
+    for (const document of set.documents) {
+      const settlement = document.settlement;
+      if (settlement === null) continue;
+      if (settlement.settlement === "confirmed")
+        for (const line of settlement.lines ?? [])
+          history.push({
+            documentPath: document.documentPath,
+            target: line.target,
+            lineHash: line.lineHash,
+            settlement: "confirmed",
+            occurredAt: settlement.occurredAt,
+          });
+      else if (settlement.settlement === "updated")
+        for (const reason of document.reasons)
+          history.push({
+            documentPath: document.documentPath,
+            target: reason.target,
+            lineHash: "",
+            settlement: "updated",
+            occurredAt: settlement.occurredAt,
+          });
+    }
+  return history.sort((left, right) => (left.occurredAt < right.occurredAt ? -1 : 1));
 }

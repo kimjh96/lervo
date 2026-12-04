@@ -1,0 +1,145 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, resolve } from "node:path";
+
+import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  RELATION_WEB_STATE_PATH,
+  writeRelationWebStore,
+} from "../../../packages/repository-knowledge/src/relation-web-store.js";
+import { buildRelationWeb } from "../../../packages/repository-knowledge/src/relation-web.js";
+
+import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
+import { freshnessContextBeforeCommit } from "../src/knowledge-freshness-gate.js";
+import { runKnowledgeGate } from "../src/knowledge-gate-command.js";
+import { knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const files: Record<string, string> = {
+  "docs/architecture/system.md": "# System\n\nThe Hub runs `packages/hub/src/server.ts`.\n",
+  "packages/hub/src/server.ts": "export const port = 1;\n",
+};
+
+/** A repository whose stored relation web predates a staged change to the code a document names. */
+async function stagedCodeChange(): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-freshness-gate-"));
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Someone");
+  git("config", "user.email", "someone@example.com");
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_freshnessgate" }));
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(resolve(root, path)), { recursive: true });
+    await writeFile(resolve(root, path), content);
+  }
+  git("add", "-A");
+  git("commit", "-q", "-m", "chore: start");
+  await mkdir(resolve(root, ".lervo/state"), { recursive: true });
+  const web = buildRelationWeb({
+    documents: [
+      {
+        path: "docs/architecture/system.md",
+        content: files["docs/architecture/system.md"]!,
+        role: "canonical_documents",
+      },
+    ],
+    trackedFiles: Object.keys(files),
+    packages: [],
+    commands: [],
+    lineage: [],
+    archiveScopes: [],
+    observedRevision: null,
+  }).web;
+  writeRelationWebStore(
+    resolve(root, RELATION_WEB_STATE_PATH),
+    web,
+    new Date().toISOString(),
+    "keep",
+  );
+  await writeFile(resolve(root, "packages/hub/src/server.ts"), "export const port = 2;\n");
+  git("add", "packages/hub/src/server.ts");
+  return root;
+}
+
+function io(root: string) {
+  const out: string[] = [];
+  const err: string[] = [];
+  return {
+    io: {
+      cwd: root,
+      stdout: (message: string) => out.push(message),
+      stderr: (message: string) => err.push(message),
+    },
+    out: () => out.join(""),
+    err: () => err.join(""),
+  };
+}
+
+const environment = { PATH: process.env.PATH, HOME: process.env.HOME };
+
+describe("ADR-0716 commit gate in the CLI", () => {
+  it("prints the documents a commit makes suspect and never holds it", async () => {
+    const root = await stagedCodeChange();
+    const run = io(root);
+    expect(await runKnowledgeGate(["--action", "commit"], run.io, environment)).toBe(0);
+    expect(run.err()).toContain(
+      "docs/architecture/system.md:3  names packages/hub/src/server.ts, which this commit changes",
+    );
+    expect(run.err()).toContain("lervo knowledge freshness confirm <path>");
+  });
+
+  it("lists open suspects and settles one with confirm", async () => {
+    const root = await stagedCodeChange();
+    await runKnowledgeGate(["--action", "commit"], io(root).io, environment);
+    const listed = io(root);
+    expect(await runKnowledgeFreshness(["suspects"], listed.io)).toBe(0);
+    expect(listed.out()).toContain("docs/architecture/system.md  open (commit_gate)");
+    const confirmed = io(root);
+    expect(
+      await runKnowledgeFreshness(
+        ["confirm", "docs/architecture/system.md", "--json"],
+        confirmed.io,
+      ),
+    ).toBe(0);
+    expect(JSON.parse(confirmed.out())).toMatchObject({
+      documentPath: "docs/architecture/system.md",
+      status: "confirmed",
+    });
+    const after = io(root);
+    await runKnowledgeFreshness(["suspects"], after.io);
+    expect(after.out()).toBe("No living document is suspect.\n");
+    const again = io(root);
+    expect(await runKnowledgeFreshness(["confirm", "docs/architecture/system.md"], again.io)).toBe(
+      1,
+    );
+    expect(again.err()).toContain("has no open freshness suspicion");
+  });
+
+  it("checks a commit at the provider hook only where Lervo's pre-commit hook does not run", async () => {
+    const root = await stagedCodeChange();
+    const commit = [{ kind: "action" as const, action: "commit" as const }];
+    const now = new Date();
+    expect(
+      await freshnessContextBeforeCommit({
+        workingDirectory: root,
+        calls: [{ kind: "read", paths: [] }],
+        now,
+      }),
+    ).toBeNull();
+    expect(
+      await freshnessContextBeforeCommit({ workingDirectory: root, calls: commit, now }),
+    ).toContain("docs/architecture/system.md:3");
+    await writeFile(resolve(root, ".git/hooks/pre-commit"), knowledgeGitHookScript("pre-commit"));
+    expect(
+      await freshnessContextBeforeCommit({ workingDirectory: root, calls: commit, now }),
+    ).toBeNull();
+  });
+});

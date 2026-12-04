@@ -159,6 +159,9 @@ export {
 export * from "./document-freshness-policy.js";
 export * from "./document-freshness-kind.js";
 export { updateDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-store.js";
+export * from "./document-freshness-commit-check.js";
+export * from "./document-freshness-confirmation.js";
+export * from "./document-freshness-notice.js";
 export {
   documentFreshnessFinding,
   documentFreshnessFindingActionable,

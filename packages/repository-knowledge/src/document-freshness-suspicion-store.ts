@@ -7,8 +7,10 @@ import { withSqliteFileLock } from "@lervo/sqlite-connection";
 import {
   DOCUMENT_FRESHNESS_SUSPICION_SET_ID,
   MAXIMUM_SUSPECT_DOCUMENTS,
+  openDocumentFreshnessSuspicions,
   type DocumentFreshnessEnforcementPoint,
   type DocumentFreshnessSuspicionSetV1,
+  type DocumentFreshnessSuspicionSettlement,
 } from "./document-freshness-suspicion-queue.js";
 import { canonicalJson } from "./integrity.js";
 
@@ -47,7 +49,15 @@ function validSettlement(value: unknown): boolean {
     typeof item === "object" &&
     settlements.has(item.settlement as string) &&
     (item.documentHash === null || typeof item.documentHash === "string") &&
-    validTime(item.occurredAt)
+    validTime(item.occurredAt) &&
+    (item.sessionDigest === undefined || typeof item.sessionDigest === "string") &&
+    (item.lines === undefined ||
+      (Array.isArray(item.lines) &&
+        item.lines.length <= 256 &&
+        item.lines.every(
+          (line: Record<string, unknown>) =>
+            typeof line?.target === "string" && typeof line.lineHash === "string",
+        )))
   );
 }
 
@@ -239,6 +249,38 @@ export async function recordDocumentFreshnessSuspicionSet(
     ...sets.filter((item) => item.suspicionSetId !== set.suspicionSetId),
     set,
   ]);
+}
+
+/**
+ * Settles the open suspicion of one document: the entry in the newest set naming it, when that
+ * entry is unsettled, `unresolved`, or `queued`. Returns the settled set's identifier, or null when
+ * the document has no open suspicion.
+ */
+export async function settleDocumentFreshnessSuspicion(
+  root: string,
+  now: Date,
+  documentPath: string,
+  settlement: DocumentFreshnessSuspicionSettlement,
+): Promise<string | null> {
+  let settled: string | null = null;
+  await updateDocumentFreshnessSuspicionSets(root, now, (sets) => {
+    const open = openDocumentFreshnessSuspicions(sets).find(
+      (item) => item.document.documentPath === documentPath,
+    );
+    if (open === undefined) return sets;
+    settled = open.suspicionSetId;
+    return sets.map((set) =>
+      set.suspicionSetId !== open.suspicionSetId
+        ? set
+        : {
+            ...set,
+            documents: set.documents.map((document) =>
+              document.documentPath === documentPath ? { ...document, settlement } : document,
+            ),
+          },
+    );
+  });
+  return settled;
 }
 
 /**
