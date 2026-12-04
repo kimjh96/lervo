@@ -43,8 +43,31 @@ const failedInstruction: DurableInstructionIntent = {
   reasonIds: ["semantic_resolution_failed"],
 };
 
+const PRIOR_TURN_BYTES = 2_048;
+
+/** The end of a text within the grounding contract's 2 KiB bound for one prior turn. */
+function priorTurnTail(text: string): string {
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.byteLength <= PRIOR_TURN_BYTES) return text;
+  let start = bytes.byteLength - PRIOR_TURN_BYTES;
+  while (start < bytes.byteLength && ((bytes[start] ?? 0) & 0xc0) === 0x80) start += 1;
+  return bytes.subarray(start).toString("utf8");
+}
+
+/** What the grounding is told when its previous restatement of the owner's words was refused. */
+function refusalNote(reasonIds: readonly string[]): string {
+  const reasons = reasonIds.length === 0 ? "no reason given" : reasonIds.join(", ");
+  return priorTurnTail(
+    `Lervo: the owner's words in this request were grounded as a repository rule, and an independent check refused that restatement (${reasons}). They are still that rule: restate it again, with only what the owner said and no obligation, step, or actor the owner did not state.`,
+  );
+}
+
 export async function groundDurableInstructionRequest(input: {
   request: string;
+  /** The agent reply the owner's words answered, when the request is the owner's words. */
+  precedingAgentTurn?: string | null;
+  /** Why the independent check refused the previous restatement of the same words. */
+  refusedFor?: readonly string[];
   provider: "codex" | "claude";
   currentWorkstream: {
     workstreamId: string;
@@ -59,7 +82,14 @@ export async function groundDurableInstructionRequest(input: {
       request: input.request,
       provider: input.provider,
       resolutionContext: {
-        priorTurns: [],
+        priorTurns: [
+          ...(input.precedingAgentTurn == null || input.precedingAgentTurn.trim() === ""
+            ? []
+            : [{ role: "assistant" as const, text: priorTurnTail(input.precedingAgentTurn) }]),
+          ...(input.refusedFor === undefined
+            ? []
+            : [{ role: "assistant" as const, text: refusalNote(input.refusedFor) }]),
+        ],
         currentWorkstream: input.currentWorkstream,
         pendingAuthorityIds: [],
         repositoryCondition: "current",

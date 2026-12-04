@@ -31,6 +31,7 @@ import {
 const HELD_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/held-rules`;
 const NAME = /^kcap_[a-f0-9]{24}\.json$/u;
 const MAXIMUM_HELD_RULES = 64;
+const MAXIMUM_HELD_REASONS = 16;
 /** Records of closed rules kept; past it the oldest close goes first, as the state's list does. */
 const MAXIMUM_CLOSED_RULES = 64;
 const MAXIMUM_STATEMENT_BYTES = 4 * 1024;
@@ -135,7 +136,8 @@ export async function holdOwnerRule(
     summaryHash: sha256(`${title}\0${statement}`),
     // Submitted again, it is wanted still: its time starts over.
     capturedAt: input.now.toISOString(),
-    reasonIds: [...new Set(input.reasonIds)].sort().slice(0, 8),
+    // The classification's reasons and the check's own (up to 8, `cross_check.`) both fit.
+    reasonIds: [...new Set(input.reasonIds)].sort().slice(0, MAXIMUM_HELD_REASONS),
   };
   await writePrivate(root, HELD_ROOT, `${captureId}.json`, entry);
   return captureId;
