@@ -145,6 +145,7 @@ export function workRoomPorts(
   runs: (sessionId: string) => boolean,
   unreadable: WorkRoomPorts["unreadable"],
   mentioned: WorkRoomPorts["mentioned"],
+  joinFailure: WorkRoomPorts["joinFailure"] = () => null,
 ): WorkRoomPorts {
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {
@@ -154,6 +155,7 @@ export function workRoomPorts(
   };
   const now = () => new Date().toISOString();
   return {
+    joinFailure,
     roots: async () =>
       (await listRegisteredRepositories(defaultRepositoryRegistryPath())).map(
         ({ repositoryRoot }) => repositoryRoot,

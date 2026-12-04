@@ -7,6 +7,12 @@ import { describe, expect, it } from "vitest";
 import { baseBranchCommits } from "../src/base-branch-commits.js";
 import { checkoutOnBaseBranch } from "../src/checkout-base-branch.js";
 import { knowledgeEffectPreflight } from "../src/knowledge-effect-guard.js";
+import type { KnowledgePublicationHistoryEntry } from "../src/knowledge-publication-forge.js";
+import {
+  deriveKnowledgePublicationHistory,
+  renderKnowledgePublicationRecord,
+} from "../src/knowledge-publication-history.js";
+import { localPatches, recordedCarried } from "../src/knowledge-publication-pull-patches.js";
 import { readKnowledgePublicationState } from "../src/knowledge-publication-state.js";
 import {
   acknowledgeKnowledgePublicationAttention,
@@ -301,6 +307,55 @@ describe("reading what the base branch holds", () => {
     const { root } = await setup();
     await commit(root, "src/app.ts", "export {};\n", developer, "feat: local work");
     await expect(baseBranchCommits(root, "0".repeat(40), "HEAD")).rejects.toThrow();
+  });
+});
+
+describe("a recorded decline outlives the commits it names (ADR-0704)", () => {
+  // Bora's reproduction on #1053 (pli_7f357910), with its last expectation inverted: once the
+  // replayed-away commits are pruned and the history cache is rebuilt, the record's own patches
+  // still name what the declined pull request carried.
+  it("holds after a replay, git gc, and a rebuilt cache", { timeout: 60_000 }, async () => {
+    const { root, remote } = await setup();
+    await commit(root, "docs/runtime.md", "# Runtime\n\nLervo.\n", knowledge);
+    const declinedSha = await head(root);
+    const patch = (await localPatches(root, [declinedSha])).get(declinedSha)!.patch;
+    const closed = {
+      number: 3,
+      merged: false,
+      headSha: "f".repeat(40),
+      mergeCommit: null,
+      mergedAt: null,
+      updatedAt: "2026-12-04T00:00:00.000Z",
+      // As the publisher now writes it: each commit with its patch.
+      record: `## Summary\n\n${renderKnowledgePublicationRecord({
+        head: "f".repeat(40),
+        commits: [declinedSha],
+        patches: [patch],
+      })}\n`,
+    } as KnowledgePublicationHistoryEntry;
+    const entries = new Map([[3, closed]]);
+    const declinedCount = async (carried: Map<number, string[]>, recorded: Map<number, string[]>) =>
+      deriveKnowledgePublicationHistory({
+        entries: [closed],
+        carried,
+        local: await localPatches(root, [await head(root)]),
+        after: new Set(),
+        closures: new Map([[3, "person" as const]]),
+        recorded,
+      }).declined.length;
+
+    const cached = await recordedCarried(root, [3], entries);
+    await advanceRemoteMain(remote, "docs/other.md", "# Other\n");
+    await fetch(root);
+    await alignLocalBase(root, settings, none);
+    expect(await head(root)).not.toBe(declinedSha);
+    expect(await declinedCount(cached.patches, cached.commits)).toBe(1);
+
+    await git(root, ["reflog", "expire", "--expire-unreachable=now", "--all"]);
+    await git(root, ["gc", "--quiet", "--prune=now"]);
+    await expect(git(root, ["cat-file", "-e", `${declinedSha}^{commit}`])).rejects.toThrow();
+    const rebuilt = await recordedCarried(root, [3], entries);
+    expect(await declinedCount(rebuilt.patches, rebuilt.commits)).toBe(1);
   });
 });
 

@@ -16,6 +16,8 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
+import type { JoinFailure } from "./room-join-failures.js";
+
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
 import { endWaitsRunOut } from "./work-room-waits.js";
@@ -58,6 +60,11 @@ export interface WorkRoomPorts {
   newItemId(): string;
   /** The digest that names a session in the records, by its own provider; null when unknown. */
   sessionDigest(sessionId: string): Promise<string | null>;
+  /**
+   * Why the core last refused to start the agent's session in the conversation, while recent and
+   * when it refused with `code`, the code the delivery failed with.
+   */
+  joinFailure(workspaceId: string, agentId: string, code: string): JoinFailure | null;
   now(): string;
 }
 

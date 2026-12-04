@@ -339,7 +339,7 @@ async function continueSession(
     // the list; a new session of a joined agent is activity.
     listedAt: resume ? listedTime(own) : preparedAt,
   };
-  await recordLaunch(record);
+  await recordLaunch(record, repositoryRoot);
   if (starting !== null) await dropPendingStart(pendingStartsPath(), workspaceId, agentId);
   const hostedEvents = await recordEvents(repositoryRoot, [launchPreparedEvent(record)]);
   return {
