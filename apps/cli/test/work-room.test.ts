@@ -344,20 +344,19 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     ]);
   });
 
-  it("sends nothing to an agent whose turn still runs, or whose command does", async () => {
+  // pli_98646d07: while the records hold the wait of a turn whose command still runs, rule 2 does
+  // not judge that end, so a call reaches the session where its agent works now.
+  // work-room-reach.test.ts keeps calls held for an end the records do not hold as a wait.
+  it("sends nothing to an agent whose turn still runs, and calls one whose command runs at once", async () => {
     const host = new Host();
     await host.owner("yuna");
     const root = [...host.ledger.records.keys()][0]!;
     await host.owner("juno");
-    host.assign("yuna", "juno", root);
+    const work = host.assign("yuna", "juno", root);
     expect(await host.end("yuna")).toEqual([]);
     host.background.add(session("juno"));
-    expect(await host.end("juno")).toEqual([]);
-    const own = [...host.ledger.records.values()].find(
-      ({ worker, requester }) => requester.kind === "owner" && worker.agentId === "agt_juno",
-    )!;
-    host.done("juno", own.itemId);
-    expect(of(await host.room.backgroundEnded(context("juno"), session("juno")))).toEqual(["juno"]);
+    const turns = await host.end("juno");
+    expect(turns.map(({ deliveryId }) => callOf(deliveryId)?.itemId)).toEqual([work]);
   });
 
   it("judges the turn by the record it was for, also after the core restarted", async () => {

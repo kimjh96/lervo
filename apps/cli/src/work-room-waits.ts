@@ -46,13 +46,3 @@ export async function endWatchedWaits(
   const held = [...ledger.waits.keys()].some((itemId) => heldWait(ledger, itemId) !== null);
   if (held) await ports.move(root, (latest) => backgroundWorkEnded(latest, agent, running));
 }
-
-/**
- * Whether the deadline already judged the held end that arrived at `since`: its session's calls are
- * no longer held back for it, though what it started still runs.
- */
-export function judgedByDeadline(ledger: WorkLedger, since: string): boolean {
-  return [...ledger.waits.values()].some(
-    (wait) => wait.since === since && wait.ended === "timeout",
-  );
-}
