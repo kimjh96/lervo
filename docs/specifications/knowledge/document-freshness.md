@@ -29,9 +29,9 @@ This contract implements [ADR-0463](../../decisions/knowledge/documents/0463-ref
 
 The [October 8 investigation](../../evidence/quality/knowledge-maintenance-recovery-and-speed-design.md) reproduced directory evidence loss and observed evidence-empty owner waits. [ADR-0493](../../decisions/knowledge/maintenance/0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md), [ADR-0494](../../decisions/knowledge/maintenance/0494-recover-missing-document-evidence-before-requesting-owner-input.md), and [ADR-0495](../../decisions/knowledge/maintenance/0495-separate-fast-maintenance-status-from-expensive-verification.md) propose fair preparation, technical recovery, exact assessment settlement, and bounded observations. The [delivery plan](../../roadmap/knowledge/maintenance-recovery-and-speed.md) records unchecked runtime gates. These proposals do not change the wired authority or apply contract until accepted and implemented.
 
-### Proposed change-time checks
+### Accepted change-time checks
 
-[ADR-0709](../../decisions/knowledge/documents/freshness/0709-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) proposes to exclude records from freshness, to mark living documents as suspect through relation web edges at the commit and turn that change what they name, and to spend provider budget only on suspicions a turn leaves unresolved. The [replay](../../evidence/quality/document-freshness-change-gate-replay.md) measures it against recent history. It changes none of the wired contract below until it is accepted and implemented.
+[ADR-0709](../../decisions/knowledge/documents/freshness/0709-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), accepted on 2026-12-04, excludes records from freshness, marks living documents as suspect through relation web edges at the commit and turn that change what they name, and spends provider budget only on suspicions a turn leaves unresolved. The [replay](../../evidence/quality/document-freshness-change-gate-replay.md) measures it against recent history. It changes none of the wired contract below until it is implemented.
 
 ### Installed journey completion
 
