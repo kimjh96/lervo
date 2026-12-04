@@ -15,13 +15,39 @@
 
 @keyframes lervo-rise {
   from {
-    transform: scale(0.98);
+    transform: scale(var(--motion-scale));
   }
 }
 
 @keyframes lervo-leave {
   to {
     opacity: 0;
+  }
+}
+
+/* A glass surface that closes keeps its glass to its last frame: WebKit draws no backdrop blur on
+   an element whose opacity animates. It leaves by its tint, its blur's radius, its edge's light, and
+   its shadow, sinking to `motion.scale`, while what it holds fades (ADE motion, principle 13). */
+@keyframes lervo-glass-close {
+  to {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+    backdrop-filter: blur(0) saturate(1);
+    transform: scale(var(--motion-scale));
+  }
+}
+
+/* Glass that opens with a view starts from nothing and gains its tint, its blur, its edge, and its
+   shadow, rising from `motion.scale`, so it waits for its view unseen and arrives together with
+   what it holds (ADE motion, "Changing views"). */
+@keyframes lervo-glass-open {
+  from {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+    backdrop-filter: blur(0) saturate(1);
+    transform: scale(var(--motion-scale));
   }
 }
 

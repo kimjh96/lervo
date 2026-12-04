@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { baseBranchCommits } from "./base-branch-commits.js";
+
 const execute = promisify(execFile);
 
 async function git(root: string, args: string[]): Promise<string | null> {
@@ -74,15 +76,47 @@ export async function baseBranchRef(
  * the base branch again. With no known base, the checked-out branch is the only line of work. A
  * directory outside Git, or a repository whose HEAD has no commit yet, has no branch work to
  * protect, so it qualifies; `repositoryCommittable` then tells whether an effect can be committed.
+ *
+ * ADR-0704: with a remote copy of the base, the base branch qualifies only while it holds nothing
+ * but that copy and Lervo's own commits. A commit of the owner's there, or one Git cannot read,
+ * holds Lervo's effects (`otherCommits`) until the remote holds its change.
  */
 export async function checkoutOnBaseBranch(
   root: string,
-): Promise<{ onBase: true } | { onBase: false; branch: string | null; base: string | null }> {
+): Promise<
+  | { onBase: true }
+  | { onBase: false; branch: string | null; base: string | null; otherCommits?: number }
+> {
   if (!(await repositoryCommittable(root))) return { onBase: true };
   const branch = await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   const base = await repositoryBaseBranch(root);
-  if (branch !== null && (base === null || branch === base)) return { onBase: true };
-  return { onBase: false, branch, base };
+  if (branch === null || (base !== null && branch !== base)) return { onBase: false, branch, base };
+  const other = base === null ? 0 : await otherBaseCommits(root, base);
+  return other === 0 ? { onBase: true } : { onBase: false, branch, base, otherCommits: other };
+}
+
+/**
+ * Why Lervo may not write or commit in this checkout now, or null when it may: off the base branch
+ * (ADR-0610), or on a base branch that holds the owner's own commits (ADR-0704).
+ */
+export async function checkoutBaseHold(
+  root: string,
+): Promise<"not_on_base" | "base_has_other_commits" | null> {
+  const base = await checkoutOnBaseBranch(root);
+  if (base.onBase) return null;
+  return base.otherCommits === undefined ? "not_on_base" : "base_has_other_commits";
+}
+
+/** ADR-0704: how many commits of the base branch are neither Lervo's nor on its remote copy. */
+async function otherBaseCommits(root: string, base: string): Promise<number> {
+  const remote = `refs/remotes/origin/${base}`;
+  if ((await git(root, ["rev-parse", "--verify", "--quiet", `${remote}^{commit}`])) === null)
+    return 0;
+  // An unread branch might hold the owner's work, so it holds the effect like one that does.
+  return baseBranchCommits(root, remote, `refs/heads/${base}`).then(
+    (commits) => commits.other.length,
+    () => 1,
+  );
 }
 
 /** Whether the root is a Git work tree whose HEAD names a commit, so an effect can be committed. */

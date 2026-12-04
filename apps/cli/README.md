@@ -1,16 +1,10 @@
 # @lervo/cli
 
-Lervo manages AI agent execution, evidence, and repository knowledge in local repositories. Initialization and help work locally without a Hub.
+Lervo manages AI agent execution, evidence, and repository knowledge in local repositories. Initialization and help work locally.
 
 ## Prerequisites
 
-Node.js 22.13 or later is required. Configure a provider separately from installation and initialization when a workflow needs one.
-
-## Install
-
-```sh
-npm install --global @lervo/cli
-```
+Node.js 22.13 or later is required. A workflow that runs an agent needs Claude Code or Codex, signed in.
 
 ## First run
 

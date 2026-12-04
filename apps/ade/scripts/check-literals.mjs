@@ -20,6 +20,35 @@ const SCROLL_EDGE = new Map([
   ["--scroll-edge-top", /^(?:var\(--scroll-edge\)|0(?:px)?)$/u],
   ["--scroll-edge-bottom", /^(?:var\(--scroll-edge\)|0(?:px)?)$/u],
 ]);
+const VIEWPORT = /(?<![\w.])(\d*\.?\d+)(vh|vw|dvh|svh|lvh)\b/gu;
+/** Functions whose literal argument is a design value; each one's neutral value is allowed. */
+const FUNCTIONS =
+  /\b(scale|scaleX|scaleY|brightness|saturate|contrast|blur)\(\s*(-?\d*\.?\d+)(px)?\s*\)/gu;
+const NEUTRAL = {
+  scale: 1,
+  scaleX: 1,
+  scaleY: 1,
+  brightness: 1,
+  saturate: 1,
+  contrast: 1,
+  blur: 0,
+};
+
+/** The text of each `color-mix(...)` call in a value, parentheses balanced. */
+function colorMixes(value) {
+  const calls = [];
+  for (const start of value.matchAll(/color-mix\(/gu)) {
+    let depth = 0;
+    for (let index = start.index + "color-mix".length; index < value.length; index += 1) {
+      if (value[index] === "(") depth += 1;
+      else if (value[index] === ")" && --depth === 0) {
+        calls.push(value.slice(start.index, index + 1));
+        break;
+      }
+    }
+  }
+  return calls;
+}
 
 /** The violations in one stylesheet's text; `breakpoints` are the media query lengths allowed. */
 export function stylesheetViolations(css, file, breakpoints) {
@@ -50,6 +79,21 @@ export function stylesheetViolations(css, file, breakpoints) {
     // and the box has no height until its words arrive (2026-12-04, a wait's line).
     if (SIZING.test(property) && /^var\(--type-[a-z-]+-line-height\)$/u.test(value.trim()))
       violations.push(`${file}: ${property} uses a unitless line height as a length`);
+    // A mix's strength is a token, written `calc(var(--token) * 100%)` (2026-12-04, mention fills,
+    // veils, and tints at 5% to 55%).
+    for (const mix of colorMixes(value))
+      if (PERCENT.test(mix.replaceAll(/calc\(\s*var\([^)]*\)\s*\*\s*100%\s*\)/gu, "")))
+        violations.push(`${file}: ${property} mixes a color at a strength that is not a token`);
+    PERCENT.lastIndex = 0;
+    for (const [length, number] of plain.matchAll(VIEWPORT))
+      if (Number.parseFloat(number) !== 100)
+        violations.push(`${file}: ${property} uses ${length}, which is not a token`);
+    for (const [call, name, number] of plain.matchAll(FUNCTIONS))
+      if (Number.parseFloat(number) !== NEUTRAL[name])
+        violations.push(`${file}: ${property} uses ${call}, which is not a token`);
+    if (property === "border-radius")
+      for (const [percent] of plain.matchAll(PERCENT))
+        violations.push(`${file}: ${property} uses ${percent}, which is not a token`);
     if (SIZING.test(property))
       for (const [percent, number] of plain.matchAll(PERCENT))
         if (Number.parseFloat(number) !== 100 && Number.parseFloat(number) !== 0)

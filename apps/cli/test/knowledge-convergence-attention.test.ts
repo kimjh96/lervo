@@ -277,6 +277,70 @@ it("projects superseded knowledge commits a checkout could not drop as one atten
   ).toEqual([]);
 });
 
+it("shows a local base that cannot follow its remote copy, with what to do (ADR-0704)", () => {
+  const since = "2026-12-04T00:00:00.000Z";
+  for (const reason of [
+    "other_commits",
+    "replay_conflict",
+    "local_changes",
+    "publication_open",
+  ] as const) {
+    const items = knowledgeConvergenceAttentionItems({
+      owner: null,
+      publication: {
+        ...failedPublication,
+        status: "idle",
+        failure: null,
+        localBase: { reason, head: "a".repeat(40), since },
+      },
+    });
+    expect(items).toEqual([
+      expect.objectContaining({
+        failureCode: "knowledge_publication_local_base_held",
+        detail: `${reason} at head aaaaaaaaaaaa`,
+        firstObservedAt: since,
+        state: "lervo_debt",
+        instruction: expect.stringMatching(/\S/u),
+      }),
+    ]);
+  }
+});
+
+it("shows the last rewrite of the local base with its undo until acknowledged (ADR-0704)", () => {
+  const at = "2026-12-04T00:00:00.000Z";
+  const publication = {
+    ...failedPublication,
+    status: "idle" as const,
+    failure: null,
+    localBaseMove: { from: "a".repeat(40), to: "b".repeat(40), replayed: 2, at },
+  };
+  const items = knowledgeConvergenceAttentionItems({ owner: null, publication });
+  expect(items).toEqual([
+    expect.objectContaining({
+      failureCode: "knowledge_publication_local_base_moved",
+      detail: "aaaaaaaaaaaa to bbbbbbbbbbbb, 2 Lervo commit(s) replayed",
+      firstObservedAt: at,
+      instruction: expect.stringContaining(`git reset --keep ${"a".repeat(40)}`),
+    }),
+  ]);
+  const acknowledged = { schemaVersion: 1 as const, baseChange: null, declined: [] };
+  expect(
+    knowledgeConvergenceAttentionItems({
+      owner: null,
+      publication,
+      publicationAcknowledged: { ...acknowledged, localBaseMove: "b".repeat(40) },
+    }),
+  ).toEqual([]);
+  // An acknowledgement of an earlier move does not hide a new one.
+  expect(
+    knowledgeConvergenceAttentionItems({
+      owner: null,
+      publication,
+      publicationAcknowledged: { ...acknowledged, localBaseMove: "c".repeat(40) },
+    }),
+  ).toHaveLength(1);
+});
+
 it("shows a review, a spent wait, a closed pull request and a base change until acknowledged (ADR-0603)", () => {
   const head = "a".repeat(40);
   const since = "2026-11-21T00:00:00.000Z";

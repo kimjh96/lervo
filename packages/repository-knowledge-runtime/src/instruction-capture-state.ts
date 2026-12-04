@@ -28,6 +28,7 @@ const MAXIMUM_TOMBSTONES = 256;
 const TOMBSTONE_RETENTION_MILLISECONDS = 7 * 86_400_000;
 const MAXIMUM_HELD_ITEMS = 16;
 const HELD_RETENTION_MILLISECONDS = 30 * 86_400_000;
+const MAXIMUM_CLOSED_ITEMS = 64;
 const MAXIMUM_STATE_BYTES = 256 * 1024;
 
 /**
@@ -52,6 +53,22 @@ export interface HeldCapture {
   reasonIds?: string[];
   /** When an unconfirmed rule is removed unless it is stored or dismissed; set seven days before. */
   removeAfter?: string;
+  /**
+   * ADR-0710: the last held-capture review that left it held, against which rule catalog. `failed`:
+   * the review could not finish, so the item stays held and is reviewed again after an hour.
+   */
+  reviewed?: { at: string; catalogDigest: string; verdict: "open" | "failed" };
+  /**
+   * ADR-0710: why it is no longer held: `covered_by:<rule-id>` or `feature_decision_not_rule`. A
+   * closed item is no Lervo debt, is never reviewed or held again, and is kept 30 days as the record.
+   */
+  closed?: { at: string; reasonId: string };
+  /**
+   * ADR-0710: when someone brought a closed item back with `--reopen`. It is held again as it was,
+   * for another 30 days counted from here (`capturedAt` is kept), and no review closes it again:
+   * the one who reopened it decided.
+   */
+  reopenedAt?: string;
 }
 
 export interface InstructionCaptureState {
@@ -65,6 +82,8 @@ export interface InstructionCaptureState {
   };
   assessed: Array<{ captureId: string; at: string }>;
   held: HeldCapture[];
+  /** ADR-0710: held items a review closed, each with `closed`; 64 for 30 days. */
+  closed?: HeldCapture[];
   lastCycleAt: string | null;
   /**
    * Set while owner turns are queued but this host has no background-work authority (no active
@@ -104,6 +123,14 @@ export async function readInstructionCaptureState(root: string): Promise<Instruc
   }
 }
 
+/**
+ * When an item's 30 days as held began: when it was reopened, or else when it was captured. Its
+ * `capturedAt` always stays when the owner's words were first captured.
+ */
+export function heldSince(entry: HeldCapture): string {
+  return entry.reopenedAt ?? entry.capturedAt;
+}
+
 /** Applies retention bounds before every write so the file cannot grow with operation count. */
 export function compactInstructionCaptureState(
   state: InstructionCaptureState,
@@ -116,8 +143,19 @@ export function compactInstructionCaptureState(
       .filter((entry) => at - Date.parse(entry.at) < TOMBSTONE_RETENTION_MILLISECONDS)
       .slice(-MAXIMUM_TOMBSTONES),
     held: state.held
-      .filter((entry) => at - Date.parse(entry.capturedAt) < HELD_RETENTION_MILLISECONDS)
+      .filter((entry) => at - Date.parse(heldSince(entry)) < HELD_RETENTION_MILLISECONDS)
       .slice(-MAXIMUM_HELD_ITEMS),
+    ...(state.closed === undefined
+      ? {}
+      : {
+          closed: state.closed
+            .filter(
+              (entry) =>
+                entry.closed !== undefined &&
+                at - Date.parse(entry.closed.at) < HELD_RETENTION_MILLISECONDS,
+            )
+            .slice(-MAXIMUM_CLOSED_ITEMS),
+        }),
   };
 }
 
@@ -171,15 +209,14 @@ export function captureBudgetAvailable(budget: InstructionCaptureState["budget"]
   );
 }
 
-/** Removes one held item; returns false when it was not held. */
-export async function dismissHeldCapture(
-  root: string,
-  captureId: string,
+/** One attention record, not silent holding, when this host may not spend on assessment. */
+export function authorityBlocked(
+  state: InstructionCaptureState,
+  deferred: string | null,
+  remaining: number,
   now: Date,
-): Promise<boolean> {
-  const state = await readInstructionCaptureState(root);
-  const held = state.held.filter((entry) => entry.captureId !== captureId);
-  if (held.length === state.held.length) return false;
-  await writeInstructionCaptureState(root, { ...state, held }, now);
-  return true;
+): { since: string; queuedCount: number } | null {
+  return deferred === "knowledge_authority_unavailable" && remaining > 0
+    ? { since: state.authorityBlocked?.since ?? now.toISOString(), queuedCount: remaining }
+    : null;
 }

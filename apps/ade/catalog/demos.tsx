@@ -1,6 +1,6 @@
 // The catalog's interactive demos: components shown with the state a person changes, such as a
 // presence that comes and goes or a field that takes text (ADE design system, "Components").
-import { useState } from "react";
+import { useState, useRef } from "react";
 
 import { Button } from "../src/ui/Button";
 import { PopoverMenu } from "../src/ui/PopoverMenu";
@@ -11,40 +11,10 @@ import { AttachmentTray } from "../src/ui/AttachmentTray";
 import { FileChip } from "../src/ui/FileChip";
 import { ImageViewer } from "../src/ui/ImageViewer";
 import { InputCard, InputField } from "../src/ui/InputCard";
-import { Presence } from "../src/ui/Presence";
 import { SegmentedControl } from "../src/ui/SegmentedControl";
 import { Select } from "../src/ui/Select";
-import { ViewPresence } from "../src/ui/ViewPresence";
 import { Mark } from "../src/ui/Mark";
 import { SuggestionList } from "../src/ui/SuggestionList";
-
-export function PresenceDemo() {
-  const [shown, setShown] = useState(true);
-  return (
-    <span style={{ display: "inline-flex", gap: "var(--space-12)", alignItems: "center" }}>
-      <Button variant="outlined" onClick={() => setShown(!shown)}>
-        {shown ? "Hide" : "Show"}
-      </Button>
-      <Presence as="span">{shown ? "Restarted the session host" : null}</Presence>
-    </span>
-  );
-}
-
-export function ViewPresenceDemo() {
-  const [view, setView] = useState<"start" | "workspace">("start");
-  return (
-    <div style={{ display: "grid", gap: "var(--space-12)", justifyItems: "start" }}>
-      <Button variant="outlined" onClick={() => setView(view === "start" ? "workspace" : "start")}>
-        Change the view
-      </Button>
-      <div style={{ display: "flex", width: "320px", height: "96px" }}>
-        <ViewPresence view={view}>
-          {view === "start" ? <p>What should Lervo do?</p> : <p>Fix the flaky test</p>}
-        </ViewPresence>
-      </div>
-    </div>
-  );
-}
 
 export function SegmentedDemo(props: { disabled?: boolean }) {
   const [value, setValue] = useState<"native" | "cli">("native");
@@ -197,7 +167,7 @@ export function ImageViewerDemo() {
   ];
   return (
     <span>
-      <Button variant="outlined" onClick={() => setIndex(0)}>
+      <Button variant="secondary" onClick={() => setIndex(0)}>
         Open two images
       </Button>
       {index === null ? null : (
@@ -222,11 +192,13 @@ export function ImageViewerDemo() {
 /** "Add Project" with its menu, which opens below the button at the button's width. */
 export function PopoverMenuDemo() {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  // The control's own bounds: WebKit does not focus a button a click presses.
+  const trigger = useRef<HTMLSpanElement>(null);
   return (
-    <span>
+    <span ref={trigger}>
       <Button
-        variant="outlined"
-        onClick={() => setAnchor(document.activeElement?.getBoundingClientRect() ?? null)}
+        variant="secondary"
+        onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
       >
         Add Project
       </Button>
@@ -246,15 +218,76 @@ export function PopoverMenuDemo() {
   );
 }
 
+const TEAM_ROLES = [
+  ["Product Owner", "Sets priorities and decides"],
+  ["ADE Engineer", "Builds the app"],
+  ["Core Engineer", "Builds Lervo's core"],
+  ["Adversarial Reviewer", "Reviews changes to find what breaks"],
+  ["Experience Designer", "Designs screens, motion, and words"],
+  ["Release and Host Operations", "Releases and runs the hosts"],
+];
+const OTHER_ROLES = [
+  ["Chief executive agent", "Leads a company of agents"],
+  ["Designer", "Designs visuals"],
+  ["Developer", "Writes and changes code"],
+  ["Ideation", "Finds and shapes ideas"],
+  ["Installed user and channel reviewer", "Checks the installed product"],
+  ["Lervo core and knowledge reviewer", "Reviews core and knowledge changes"],
+  ["Marketer", "Plans and writes marketing"],
+  ["Operations and security reviewer", "Reviews operations and security"],
+  ["Independent repository verifier", "Verifies a repository on its own"],
+  ["Researcher", "Finds and sums up sources"],
+  ["Writer", "Writes documents"],
+  ["New Role", "A role of this project's own, with its own name and work"],
+];
+
+/** The hire menu with every role, grouped, taller than the smallest window: its rows scroll. */
+export function LongMenuDemo() {
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  // The control's own bounds: WebKit does not focus a button a click presses.
+  const trigger = useRef<HTMLSpanElement>(null);
+  const role = ([text, detail]: string[]) => ({
+    text: text ?? "",
+    detail: detail ?? "",
+    run: () => undefined,
+  });
+  return (
+    <span ref={trigger}>
+      <Button
+        variant="secondary"
+        onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
+      >
+        Hire
+      </Button>
+      {anchor === null ? null : (
+        <PopoverMenu
+          anchor={anchor}
+          label="Hire"
+          wide
+          items={[
+            { heading: "On the team" },
+            ...TEAM_ROLES.map(role),
+            { heading: "Other roles" },
+            ...OTHER_ROLES.map(role),
+          ]}
+          onClose={() => setAnchor(null)}
+        />
+      )}
+    </span>
+  );
+}
+
 /** The mention suggestions as an `@` in the reply card opens them, above the control. */
 export function SuggestionListDemo() {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  // The control's own bounds: WebKit does not focus a button a click presses.
+  const trigger = useRef<HTMLSpanElement>(null);
   const [active, setActive] = useState(0);
   return (
-    <span>
+    <span ref={trigger}>
       <Button
-        variant="outlined"
-        onClick={() => setAnchor(document.activeElement?.getBoundingClientRect() ?? null)}
+        variant="secondary"
+        onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
       >
         Type @
       </Button>
@@ -291,7 +324,7 @@ export function SheetDemo() {
   return (
     <span>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => {
           setDismissed(false);
           setOpen(true);
@@ -317,7 +350,7 @@ export function SheetDemo() {
                 <input className={sheetStyles.input} placeholder="Bora" />
               </SheetField>
               <div className={sheetStyles.actions}>
-                <Button variant="outlined" onClick={close}>
+                <Button variant="secondary" onClick={close}>
                   Cancel
                 </Button>
               </div>

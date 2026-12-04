@@ -1,4 +1,5 @@
 import { readSkippedKnowledgeGitHooks } from "./knowledge-git-hook-attention.js";
+import { readStructuralConceptsNearBound } from "./structural-concept-attention.js";
 import { readGitPushVerifySkipped } from "./push-verify-skipped.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
@@ -105,6 +106,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       cliResidents,
       foreignWorktrees,
       skippedGitHooks,
+      conceptsNearBound,
       gitPushVerifySkipped,
       agentMemoryUnattributed,
       conversationCleanup,
@@ -138,6 +140,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       observeCliResidents(),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
+      readStructuralConceptsNearBound(input.repositoryRoot),
       readGitPushVerifySkipped(input.repositoryRoot, observedAt).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
@@ -197,6 +200,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       ...work,
       foreignWorktrees,
       skippedGitHooks,
+      structuralConceptsNearBound: conceptsNearBound,
       gitPushVerifySkipped,
       agentMemoryUnattributed,
       conversationCleanup,

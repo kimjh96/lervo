@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { readRepositoryHold } from "@lervo/repository-registry";
 
 import {
-  checkoutOnBaseBranch,
+  checkoutBaseHold,
   gitVisiblePaths,
   repositoryCommittable,
 } from "./checkout-base-branch.js";
@@ -49,6 +49,19 @@ function statusPaths(output: string): string[] {
 }
 
 /**
+ * Why the checkout holds an effect, or null when it may land (`checkoutBaseHold`). A command the
+ * owner runs commits where they run it, as ADR-0610 lets an explicit owner command, so only being
+ * off the base branch holds it, not the owner's own commits there (ADR-0704).
+ */
+async function baseBranchHold(
+  repositoryRoot: string,
+  ownerCommand: boolean,
+): Promise<"not_on_base" | "base_has_other_commits" | null> {
+  const hold = await checkoutBaseHold(repositoryRoot);
+  return ownerCommand && hold === "base_has_other_commits" ? null : hold;
+}
+
+/**
  * ADR-0561 step two before an effect: it must land as its own commit, and no user path it touches
  * may hold uncommitted work. A commit adds whole files, and the undo restores the commit's parent,
  * so a dirty path would put the owner's unsaved edits into Lervo's commit and lose them on undo.
@@ -58,14 +71,19 @@ function statusPaths(output: string): string[] {
 export async function knowledgeEffectPreflight(
   repositoryRoot: string,
   paths: readonly string[],
-  /** ADR-0610: a generated-only effect in a directory with no commit to protect applies as is. */
-  options: { generated?: boolean } = {},
+  options: {
+    /** ADR-0610: a generated-only effect in a directory with no commit to protect applies as is. */
+    generated?: boolean;
+    /** ADR-0704: a command the owner runs also commits on top of their own commits. */
+    ownerCommand?: boolean;
+  } = {},
 ): Promise<KnowledgeEffectHold | null> {
   if ((await readRepositoryHold(repositoryRoot)) !== null) return { reason: "owner_hold" };
   if (options.generated === true && !(await repositoryCommittable(repositoryRoot))) return null;
-  // ADR-0610: Lervo's effect never lands in the owner's feature-branch or detached work.
-  if (!(await checkoutOnBaseBranch(repositoryRoot)).onBase)
-    return { reason: "commit_unavailable", detail: "not_on_base" };
+  // ADR-0610: Lervo's effect never lands in the owner's feature-branch or detached work, and
+  // ADR-0704: never on top of the owner's own commits on the base branch.
+  const base = await baseBranchHold(repositoryRoot, options.ownerCommand === true);
+  if (base !== null) return { reason: "commit_unavailable", detail: base };
   if (!(await knowledgeOutputCommitSafe(repositoryRoot))) {
     // A lock no Git command holds never clears by itself, so it is named, not reported as busy.
     const lock = await staleGitIndexLock(repositoryRoot);
@@ -177,6 +195,8 @@ export async function applyCommittedKnowledgeEffect<T>(input: {
   apply: () => Promise<T>;
   /** ADR-0610: a generated-only effect outside Git or before the first commit applies as is. */
   generated?: boolean;
+  /** ADR-0704: a command the owner runs also commits on top of their own commits. */
+  ownerCommand?: boolean;
 }): Promise<{ receipt: T; commit: CommittedKnowledgeEffect }> {
   if ((await readRepositoryHold(input.repositoryRoot)) !== null)
     throw new KnowledgeEffectOwnerHoldError();
@@ -192,8 +212,8 @@ export async function applyCommittedKnowledgeEffect<T>(input: {
       ? await gitVisiblePaths(input.repositoryRoot, input.paths)
       : input.paths;
   // ADR-0610: off the base branch nothing is written, so there is nothing to restore either.
-  if (!(await checkoutOnBaseBranch(input.repositoryRoot)).onBase)
-    throw new KnowledgeEffectUncommittedError("not_on_base");
+  const base = await baseBranchHold(input.repositoryRoot, input.ownerCommand === true);
+  if (base !== null) throw new KnowledgeEffectUncommittedError(base);
   const snapshot = await snapshotPaths(input.repositoryRoot, paths);
   let receipt: T;
   try {

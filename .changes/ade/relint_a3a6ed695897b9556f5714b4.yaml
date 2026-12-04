@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a3a6ed695897b9556f5714b4"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A view change keeps the reply card's glass: the card stays as one surface between conversations, and other glass rises and closes by its glass instead of fading with the view."

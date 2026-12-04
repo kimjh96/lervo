@@ -159,7 +159,8 @@ export const repositoryListResultSchema = {
 
 /**
  * Where a started workspace branched from (Lervo ADE sessions, "The workspace's base"), so the
- * interface can tell the user after the fact. Counts only; the commits stay on the host.
+ * interface can tell the user after the fact. ADR-0704: a start replays no knowledge commits, so
+ * the CLI sends 0 for `replayed`, `skipped`, and `carried`; they stay for ADEs released before it.
  */
 export const workspaceStartBaseSchema = {
   title: "WorkspaceStartBase",
@@ -169,8 +170,8 @@ export const workspaceStartBaseSchema = {
     source: { enum: ["upstream", "local"] },
     upstream: { anyOf: [nameSchema, { type: "null" }] },
     // Open, so a newer CLI's notice never fails an older ADE's start. The CLI documents the known
-    // ones: base_unresolved, no_upstream, fetch_failed, knowledge_state_unreadable, and
-    // replay_incomplete.
+    // ones: base_unresolved, no_upstream, and fetch_failed. A CLI released before ADR-0704 may
+    // still send knowledge_state_unreadable or replay_incomplete, which the ADE keeps texts for.
     notice: { anyOf: [{ type: "string", pattern: "^[a-z_]{1,64}$" }, { type: "null" }] },
     replayed: { type: "integer", minimum: 0, maximum: 100_000 },
     skipped: { type: "integer", minimum: 0, maximum: 100_000 },

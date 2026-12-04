@@ -43,6 +43,7 @@ import {
 import { defaultHostedProvider, resolveHostedSessionAdapter } from "./hosted-session-adapters.js";
 import { writeClaimHandler } from "./claim-handler-settings.js";
 import { hostedTerminalHooks, writtenTerminalHooks } from "./hosted-terminal-hooks.js";
+import { workChangesOf } from "./launch-work-changes.js";
 import { prefetchTerminalPromptContext } from "./terminal-knowledge-snapshot.js";
 import { chooseWorkspaceBase, gitWorkspaceBase } from "./workspace-base.js";
 import { runGit } from "./workspace-base-git.js";
@@ -80,10 +81,22 @@ export async function registeredRepository(projectId: string) {
   return resolveRegisteredRepository({ registryPath: defaultRepositoryRegistryPath(), projectId });
 }
 
-/** Records the launch and drops the settings files of sessions that no record keeps. */
-export async function recordLaunch(record: HostedLaunchRecord): Promise<void> {
+/**
+ * Records the launch, with how far the repository's work records go, and drops the settings files
+ * of sessions that no record keeps.
+ */
+export async function recordLaunch(
+  record: HostedLaunchRecord,
+  repositoryRoot?: string,
+): Promise<void> {
   const path = hostedLaunchRecordsPath();
-  await recordHostedLaunch(path, record);
+  // A record copied from an earlier launch carries that launch's count, which is not this one's.
+  const { workChanges: _earlier, ...launched } = record;
+  const changes = repositoryRoot === undefined ? null : await workChangesOf(repositoryRoot);
+  await recordHostedLaunch(
+    path,
+    changes === null ? launched : { ...launched, workChanges: changes },
+  );
   await pruneHostedSessionSettings(
     hostedSessionSettingsDirectory(),
     await hostedLaunchSessions(path),
@@ -229,7 +242,7 @@ export async function startWorkspaceFromInstruction(
       ...git,
       provisionWorkspace: provisionWith(git, options.restore),
       startWorkstream: startWorkstreamIn,
-      recordLaunch,
+      recordLaunch: (record) => recordLaunch(record, repository.repositoryRoot),
       writeSettings: writeHostedSessionSettings,
       recordEvents: (events) => recordEvents(repository.repositoryRoot, events),
       coordinate: async (request) => {
@@ -368,7 +381,7 @@ export async function openWorkspace(
     // Opening is no activity: the conversation keeps its place in the list.
     listedAt: listedTime(previous),
   };
-  await recordLaunch(record);
+  await recordLaunch(record, repositoryRoot);
   const hostedEvents = await recordEvents(repositoryRoot, [launchPreparedEvent(record)]);
   return {
     schemaVersion: 1,

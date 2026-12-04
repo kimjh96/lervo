@@ -1,0 +1,27 @@
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+// @ts-expect-error The control check is a plain build script without type declarations.
+import { checkControls, disabledViolations } from "../scripts/check-controls.mjs";
+
+describe("the disabled control check", () => {
+  it("finds no disabled control that looks as if it could act", async () => {
+    expect(await checkControls(join(import.meta.dirname, ".."))).toEqual([]);
+  });
+
+  it("rejects a disabled control that keeps its strength or lights up under the pointer", () => {
+    const css = `
+      .secondary:hover { background: var(--color-surface-selected); }
+      .primary:hover:not(:disabled) { background: var(--color-accent); }
+      .primary:disabled { opacity: var(--opacity-disabled); }
+      .arrow:disabled { opacity: 0; }
+    `;
+    expect(disabledViolations(css, "x.css", "secondary")).toEqual([
+      "x.css: .secondary does not dim when disabled",
+      "x.css: .secondary:hover changes under the pointer while disabled",
+    ]);
+    expect(disabledViolations(css, "x.css", "primary")).toEqual([]);
+    expect(disabledViolations(css, "x.css", "arrow")).toEqual([]);
+  });
+});

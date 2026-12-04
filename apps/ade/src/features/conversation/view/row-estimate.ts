@@ -1,5 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
+import { sizes } from "../../../design/generated/sizes";
 import { showsNothing } from "../model/shown-items";
 
 /**
@@ -15,8 +16,8 @@ const PARAGRAPH_GAP_PX = 12;
 const ROW_PADDING_PX = 20;
 const META_ROW_PX = 30;
 const FALLBACK_PX = 72;
-/** A code block's line, and its padding: meta type at 12.5 px on 1.4. */
-const CODE_LINE_PX = 17.5;
+/** A code block's line, in `type.mono`, from the tokens, so the estimate follows the stylesheet. */
+const CODE_LINE_PX = sizes.line.mono;
 const CODE_PADDING_PX = 24;
 /** A table row: a meta line and its cell padding. */
 const TABLE_ROW_PX = 30;

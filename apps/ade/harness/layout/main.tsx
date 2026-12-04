@@ -1,6 +1,7 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
-// agents do. `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
+// agents do, and it shows an unsure message to open and fold. `scripts/check-layout.mjs` drives
+// it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
 // purpose: the app's own bundle never includes it.
@@ -13,6 +14,9 @@ import "../../src/app/global.css";
 import "../../src/ui/motion.css";
 import { backgroundLineOf } from "../../src/features/conversation/model/background-line";
 import { type LineAgent, lineShapeOf } from "../../src/features/conversation/model/working-line";
+import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
+import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
+import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { WorkingAgents } from "../../src/features/conversation/view/WorkingAgents";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 
@@ -95,4 +99,34 @@ function show(scene: Scene): void {
   });
 }
 
-(globalThis as { __layout?: { show: typeof show } }).__layout = { show };
+/** The conversation the unsure message belongs to; one object, so its opened lines persist. */
+const CONVERSATION = {};
+
+/**
+ * Shows a message nobody can tell the agent got, as wide as a narrow conversation, opened or not
+ * as the conversation last left it (Lervo ADE sessions, "Messages").
+ */
+function unsure(text: string, opened: boolean): void {
+  flushSync(() => {
+    root.render(
+      <RawIntlProvider value={intl}>
+        <div style={{ width: "320px", paddingBlockStart: "40vh" }}>
+          <WholeMessages read={undefined}>
+            <ToolLinesProvider
+              key={String(opened)}
+              conversation={CONVERSATION}
+              opened={opened ? ["n1"] : []}
+            >
+              <UnsureMessage line="n1" text={text} message={undefined} />
+            </ToolLinesProvider>
+          </WholeMessages>
+        </div>
+      </RawIntlProvider>,
+    );
+  });
+}
+
+(globalThis as { __layout?: { show: typeof show; unsure: typeof unsure } }).__layout = {
+  show,
+  unsure,
+};

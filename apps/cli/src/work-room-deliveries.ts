@@ -1,5 +1,5 @@
 // The turns the work records ask for now (ADR-0700): one for each agent's conversation that is free,
-// with the last words of whoever made the change and the record as it is.
+// with the last words of the turn that made the change that calls, and the record as it is.
 import {
   type BackedName,
   nextWaitEnd,
@@ -16,9 +16,12 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
+import type { JoinFailure } from "./room-join-failures.js";
+
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
 import { endWaitsRunOut } from "./work-room-waits.js";
+import type { TurnWords } from "./work-room-words.js";
 
 export interface WorkRoomPorts {
   /** The repositories whose records this host serves. */
@@ -42,8 +45,11 @@ export interface WorkRoomPorts {
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
   /** Of each merge commit among these, the commits it merged in, as the repository's Git says. */
   landed(root: string, commits: readonly (string | null)[]): Promise<WorkLanded>;
-  /** The last message of the session's agent, from its transcript. */
-  lastMessage(sessionId: string): Promise<string | null>;
+  /**
+   * The last message of the session's agent, from its transcript: of the turn that ran at `since`,
+   * or of its last turn when `since` is null.
+   */
+  lastMessage(sessionId: string, since: string | null): Promise<string | null>;
   /**
    * What a saved turn's end said of its names: the backed ones with their records; the rest it named
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
@@ -54,6 +60,11 @@ export interface WorkRoomPorts {
   newItemId(): string;
   /** The digest that names a session in the records, by its own provider; null when unknown. */
   sessionDigest(sessionId: string): Promise<string | null>;
+  /**
+   * Why the core last refused to start the agent's session in the conversation, while recent and
+   * when it refused with `code`, the code the delivery failed with.
+   */
+  joinFailure(workspaceId: string, agentId: string, code: string): JoinFailure | null;
   now(): string;
 }
 
@@ -145,8 +156,8 @@ export async function nextRecordTime(
 export class WorkDeliveries {
   constructor(
     private readonly ports: WorkRoomPorts,
-    /** The last words of each agent's conversation, as this process heard them. */
-    private readonly messages: ReadonlyMap<string, string>,
+    /** The last words of the turns that made changes, as this process heard them end. */
+    private readonly words: Pick<TurnWords, "of" | "writers">,
     /** Whether a session's ended turn still waits for what it started, and holds its calls back. */
     private readonly waits: (sessionId: string, ledger: WorkLedger) => boolean,
   ) {}
@@ -185,12 +196,22 @@ export class WorkDeliveries {
     if (sessions.some((id) => this.ports.runs(id) || this.waits(id, ledger))) return null;
     const last = await lastWorked(this.ports, ledger, sessions);
     const sessionId = last ?? sessions.at(-1) ?? null;
-    const by = ledger.causedBy.get(call.itemId);
-    const causing = by === undefined ? null : await this.sessionOf(by);
-    // The turn that made the call is still writing; its last message goes with it.
-    if (causing !== null && !sessions.includes(causing) && this.ports.runs(causing)) return null;
     const record = ledger.records.get(call.itemId)!;
+    const kept = this.words.of(ledger, record, call.agent);
+    const by = kept?.by ?? ledger.causedBy.get(call.itemId);
+    const causing = by === undefined ? null : await this.sessionOf(by);
+    // The turn that made the call is still writing; its last message goes with it. Once kept, its
+    // words do not wait for the agent's later turns (pli_51776478).
+    const writing = causing !== null && !sessions.includes(causing) && this.ports.runs(causing);
+    if (kept === null && writing) return null;
+    // Another agent's turn that changed the record still runs: its words go with the call, also
+    // when a change of the called agent's own came after it (Bora, #1074).
+    for (const writer of this.words.writers(ledger, call.itemId, call.agent)) {
+      const at = await this.sessionOf(writer);
+      if (at !== null && !sessions.includes(at) && this.ports.runs(at)) return null;
+    }
     const shown = shownResults(ledger, record);
+    const since = ledger.changedAt.get(call.itemId) ?? null;
     return {
       deliveryId: deliveryIdOf(call),
       workspaceId,
@@ -201,7 +222,9 @@ export class WorkDeliveries {
         record,
         shown,
         landed: await this.ports.landed(root, resultCommits([record, ...shown])),
-        message: await this.messageOf(by, causing, call, opening),
+        message: await this.messageOf(by, call, opening, kept?.text ?? null, () =>
+          causing === null ? Promise.resolve(null) : this.ports.lastMessage(causing, since),
+        ),
         nameOf: (party) => nameOf(context, party),
       }),
     };
@@ -213,18 +236,23 @@ export class WorkDeliveries {
     return context?.sessions.get(party.agentId) ?? null;
   }
 
+  /**
+   * What the change that calls said: the words kept with it, or else its turn read back from the
+   * transcript. Never the agent's latest words, which may be another turn's (pli_51776478).
+   */
   private async messageOf(
     by: WorkParty | undefined,
-    causing: string | null,
     call: WorkCall,
     opening: string | null,
+    kept: string | null,
+    readBack: () => Promise<string | null>,
   ): Promise<WorkCallMessage> {
     const own = by === undefined || by.kind === "owner" || sameParty(by, call.agent);
     if (own) return { from: null, text: "Lervo gives you this work again." };
     const text =
       opening ??
-      this.messages.get(partyKey(by)) ??
-      (causing === null ? null : await this.ports.lastMessage(causing)) ??
+      kept ??
+      (await readBack()) ??
       "Lervo could not read the message back. Ask for it on this record if you need it.";
     const context = await this.ports.contextOf(by.workspaceId);
     const member = context?.team.find(({ agentId }) => agentId === by.agentId);

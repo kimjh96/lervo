@@ -2016,7 +2016,7 @@
     "description": "First run card detail for Clone Repository."
   },
   "start.firstRun.clone.title": {
-    "defaultMessage": "Clone Repository",
+    "defaultMessage": "Clone repository",
     "description": "First run card: clone a repository as a project."
   },
   "start.firstRun.drop": {
@@ -2032,7 +2032,7 @@
     "description": "First run card detail for Open Folder."
   },
   "start.firstRun.folder.title": {
-    "defaultMessage": "Open Folder",
+    "defaultMessage": "Open folder",
     "description": "First run card: add a folder on this Mac as a project."
   },
   "start.firstRun.new.detail": {
@@ -2040,7 +2040,7 @@
     "description": "First run card detail for New Project."
   },
   "start.firstRun.new.title": {
-    "defaultMessage": "New Project",
+    "defaultMessage": "New project",
     "description": "First run card: create a new, empty project."
   },
   "start.firstRun.subtitle": {
@@ -2242,6 +2242,14 @@
   "workspaces.rename.label": {
     "defaultMessage": "Conversation title",
     "description": "Accessible label of the field that edits a conversation's title in place."
+  },
+  "agents.hire.onTeam": {
+    "defaultMessage": "On the team",
+    "description": "The caption over the hire menu's roles that agents on the project's team already hold."
+  },
+  "agents.hire.otherRoles": {
+    "defaultMessage": "Other roles",
+    "description": "The caption over the hire menu's roles no agent on the team holds yet, and the new role."
   },
   "agents.hire.newRole": {
     "defaultMessage": "New Role",
