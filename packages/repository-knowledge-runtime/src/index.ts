@@ -207,6 +207,7 @@ export {
   pruneHeldOwnerRules,
   readClosedHeldCaptures,
   readHeldCaptures,
+  reopenClosedHeldCapture,
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
 export {

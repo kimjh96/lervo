@@ -63,6 +63,11 @@ export interface HeldCapture {
    * closed item is no Lervo debt, is never reviewed or held again, and is kept 30 days as the record.
    */
   closed?: { at: string; reasonId: string };
+  /**
+   * ADR-0707: when someone brought a closed item back with `--reopen`. It is held again as it was,
+   * for another 30 days, and no review closes it again: the one who reopened it decided.
+   */
+  reopenedAt?: string;
 }
 
 export interface InstructionCaptureState {
@@ -193,6 +198,31 @@ export function captureBudgetAvailable(budget: InstructionCaptureState["budget"]
     budget.assessmentsToday < MAXIMUM_ASSESSMENTS_PER_DAY &&
     budget.tokensToday < MAXIMUM_CAPTURE_TOKENS_PER_DAY
   );
+}
+
+/** Brings back one item a review closed, held again from `now`; false when none was closed. */
+export async function reopenClosedStateCapture(
+  root: string,
+  captureId: string,
+  now: Date,
+): Promise<boolean> {
+  const state = await readInstructionCaptureState(root);
+  const entry = (state.closed ?? []).find((item) => item.captureId === captureId);
+  if (entry === undefined) return false;
+  const { closed: _closed, reviewed: _reviewed, ...rest } = entry;
+  await writeInstructionCaptureState(
+    root,
+    {
+      ...state,
+      closed: (state.closed ?? []).filter((item) => item.captureId !== captureId),
+      held: [
+        ...state.held,
+        { ...rest, capturedAt: now.toISOString(), reopenedAt: now.toISOString() },
+      ],
+    },
+    now,
+  );
+  return true;
 }
 
 /** Removes one held item; returns false when it was not held. */

@@ -10,28 +10,59 @@ import {
   readClosedHeldCaptures,
   readHeldCaptures,
   readInstructionCaptureState,
+  reopenClosedHeldCapture,
 } from "@lervo/repository-knowledge-runtime";
 
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
+/** ADR-0707: a wrong close is never final; the item is held again and no review closes it again. */
+async function reopenClosedCapture(
+  repositoryRoot: string,
+  captureId: string,
+  json: boolean | undefined,
+  io: CliIo,
+  now: Date,
+): Promise<number> {
+  if (!/^kcap_[a-f0-9]{24}$/u.test(captureId))
+    throw new Error("--reopen requires a capture ID (kcap_...).");
+  const reopened = await reopenClosedHeldCapture(repositoryRoot, captureId, now);
+  if (reopened) await requestKnowledgeResidentCycle(repositoryRoot);
+  io.stdout(
+    json
+      ? `${JSON.stringify({ schemaVersion: 1, captureId, reopened })}\n`
+      : reopened
+        ? `Reopened closed capture ${captureId}; it is held again.\n`
+        : `No closed capture ${captureId} exists.\n`,
+  );
+  return reopened ? 0 : 1;
+}
+
 /**
  * `lervo knowledge instruction capture`: the ADR-0467 capture status (queue depth, budget
  * windows, held Lervo debt) and `--dismiss <capture-id>` to clear a held item once Lervo has
  * documented the decision or the rejected rule is moot (ADR-0561). It never prints an owner turn's
- * text; a rule an agent submitted is printed as the agent wrote it.
+ * text; a rule an agent submitted is printed as the agent wrote it. `--reopen <capture-id>` brings
+ * back an item a held-capture review closed (ADR-0707).
  */
 export async function runKnowledgeInstructionCapture(args: string[], io: CliIo): Promise<number> {
   const parsed = parseArgs({
     args,
     strict: true,
     allowPositionals: false,
-    options: { root: { type: "string" }, dismiss: { type: "string" }, json: { type: "boolean" } },
+    options: {
+      root: { type: "string" },
+      dismiss: { type: "string" },
+      reopen: { type: "string" },
+      json: { type: "boolean" },
+    },
   });
   // A linked worktree's captures queue in its registered repository (ADR-0633).
   const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
     .evidenceRoot;
   const now = new Date();
+  if (parsed.values.reopen !== undefined)
+    return reopenClosedCapture(repositoryRoot, parsed.values.reopen, parsed.values.json, io, now);
   if (parsed.values.dismiss !== undefined) {
     if (!/^kcap_[a-f0-9]{24}$/u.test(parsed.values.dismiss))
       throw new Error("--dismiss requires a capture ID (kcap_...).");

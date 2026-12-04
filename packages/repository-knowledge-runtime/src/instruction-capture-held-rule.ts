@@ -20,6 +20,7 @@ import {
 import { waitForRoomToHold } from "./instruction-capture-assessable.js";
 import {
   dismissHeldCapture as dismissStateHeldCapture,
+  reopenClosedStateCapture,
   readInstructionCaptureState,
   type HeldCapture,
 } from "./instruction-capture-state.js";
@@ -315,6 +316,28 @@ export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
           : [capture.waitsForRoom, "held_rules_full"],
     })),
   ].sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
+}
+
+/**
+ * ADR-0707: brings back an item a review closed, so a wrong close is never final. It is held again
+ * from `now`, for another 30 days, and no review closes it again. `false` when none was closed.
+ */
+export async function reopenClosedHeldCapture(
+  root: string,
+  captureId: string,
+  now: Date,
+): Promise<boolean> {
+  const entry = (await heldRuleFiles(root)).find(
+    (rule) => rule.captureId === captureId && rule.closed !== undefined,
+  );
+  if (entry === undefined) return reopenClosedStateCapture(root, captureId, now);
+  const { closed: _closed, reviewed: _reviewed, ...rest } = entry;
+  await writePrivate(root, HELD_ROOT, `${captureId}.json`, {
+    ...rest,
+    capturedAt: now.toISOString(),
+    reopenedAt: now.toISOString(),
+  } satisfies HeldCapture);
+  return true;
 }
 
 /** Removes one held item, wherever it is held; `false` when nothing was. */

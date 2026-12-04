@@ -7,7 +7,14 @@ import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import {
+  defaultRepositoryKnowledgePolicy,
+  inspectDurableInstructionCatalog,
+  type RepositoryKnowledgeScan,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
+
+import { coveringRules } from "../src/instruction-capture-held-review.js";
 
 import {
   holdOwnerRule,
@@ -15,6 +22,7 @@ import {
   readClosedHeldCaptures,
   readHeldCaptures,
   recordHeldOwnerRuleReview,
+  reopenClosedHeldCapture,
 } from "../src/instruction-capture-held-rule.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
@@ -225,5 +233,65 @@ describe("held-capture review (ADR-0707)", () => {
     const closed = await readClosedHeldCaptures(f.root);
     expect(closed).toHaveLength(64);
     expect(closed.map((entry) => entry.title)).not.toContain("Rule 0");
+  });
+
+  // Bora's finding on #1087: past the 64 KiB text budget the catalog names an old rule by its title
+  // line, and the review must never judge an item covered by a title alone.
+  it("offers each covering rule with its text, never only the title the catalog kept", async () => {
+    const f = await reviewFixture({});
+    const ownerRules = Array.from({ length: 40 }, (_, index) => {
+      const id = index.toString(16).padStart(24, "0");
+      return {
+        path: `docs/instructions/generated/rule_${id}.md`,
+        content: `# Rule ${index}\n\n${"Keep the ADE within its design system. ".repeat(50)}`,
+        version: index + 1,
+      };
+    });
+    const catalog = inspectDurableInstructionCatalog({
+      policy: defaultRepositoryKnowledgePolicy,
+      scan: { sources: [], snapshotId: "snap_held_review" } as unknown as RepositoryKnowledgeScan,
+      ownerRules,
+    });
+    const oldest = ownerRules[0]!.path;
+    // The catalog itself carries only the oldest rule's title line.
+    expect(
+      catalog.semanticCatalog.canonicalInstructions.entries.find((entry) => entry.path === oldest)
+        ?.excerpt,
+    ).toBe("# Rule 0");
+    // The review is offered its whole text, as it is under 2 KiB.
+    const offered = (await coveringRules(f.root, catalog)).find((rule) => rule.path === oldest);
+    expect(offered?.excerpt).toBe(ownerRules[0]!.content);
+  });
+
+  // Bora's note on #1087: a wrong close is never final. A reopened item is held again, and no
+  // review closes it again, whether it was a held-rule file or an entry of the state's list.
+  it("reopens a closed item, held again and never closed by a review again", async () => {
+    const f = await reviewFixture({
+      ...Object.fromEntries(
+        REPHRASINGS.map((title) => [title, { verdict: "covered", coveredBy: "AGENTS.md" }]),
+      ),
+      [PILL]: { verdict: "work_decision" },
+    });
+    await holdLervosItems(f.root);
+    await f.cycle(at("01:00"));
+    const closed = await readClosedHeldCaptures(f.root);
+    const rule = closed.find((entry) => entry.title === REPHRASINGS[0])!;
+    const decision = closed.find((entry) => entry.title === PILL)!;
+    for (const entry of [rule, decision])
+      expect(await reopenClosedHeldCapture(f.root, entry.captureId, at("02:00"))).toBe(true);
+    expect(await reopenClosedHeldCapture(f.root, rule.captureId, at("02:00"))).toBe(false);
+    const held = await readHeldCaptures(f.root);
+    expect(held.map((entry) => entry.title).sort()).toEqual([OPEN, PILL, REPHRASINGS[0]].sort());
+    expect(held.find((entry) => entry.title === PILL)).toMatchObject({
+      reopenedAt: at("02:00").toISOString(),
+      capturedAt: at("02:00").toISOString(),
+    });
+    expect(held.find((entry) => entry.title === PILL)).not.toHaveProperty("closed");
+    // The review still says covered and work_decision, but never sees the reopened two again.
+    await f.cycle(new Date("2026-12-06T02:00:00.000Z"));
+    expect((await f.calls()).filter((call) => call.task === "held_capture_review")).toHaveLength(1);
+    expect((await readHeldCaptures(f.root)).map((entry) => entry.title).sort()).toEqual(
+      [OPEN, PILL, REPHRASINGS[0]].sort(),
+    );
   });
 });

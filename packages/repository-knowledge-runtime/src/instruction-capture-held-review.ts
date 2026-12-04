@@ -2,6 +2,7 @@
 // stored rule already says, or only settles one piece of work's choice (ADR-0702 decision 2), stops
 // being Lervo debt with a named reason instead of waiting 30 days to expire.
 import {
+  catalogRuleTexts,
   coveredByReason,
   durableInstructionCatalogDigest,
   FEATURE_DECISION_NOT_RULE,
@@ -64,10 +65,13 @@ function due(item: HeldCapture, catalogDigest: string, now: Date): boolean {
 }
 
 async function reviewable(root: string, state: InstructionCaptureState): Promise<Reviewable[]> {
+  // A reopened item was brought back on purpose; no review closes it again.
   return [
     ...state.held.map((item) => ({ item, file: false })),
     ...(await readHeldOwnerRules(root)).map((item) => ({ item, file: true })),
-  ].sort((left, right) => left.item.capturedAt.localeCompare(right.item.capturedAt));
+  ]
+    .filter(({ item }) => item.reopenedAt === undefined)
+    .sort((left, right) => left.item.capturedAt.localeCompare(right.item.capturedAt));
 }
 
 /** Whether a cycle with nothing queued still has a held item to review. */
@@ -81,16 +85,19 @@ export async function heldCaptureReviewDue(
 
 /**
  * The rules a held item may be covered by: the catalog's sources, less owner rules that are not
- * active, since restating a dormant or retired rule brings it back and is no repetition.
+ * active, since restating a dormant or retired rule brings it back and is no repetition. Each
+ * carries its excerpt (up to 2 KiB), as the cross-check reads a replaced rule: past the 64 KiB text
+ * budget the catalog names an old rule by its title line, and a title alone must never close an
+ * item as covered.
  */
-async function coveringRules(
+export async function coveringRules(
   root: string,
   catalog: DurableInstructionCatalogInspection,
 ): Promise<Array<{ path: string; excerpt: string }>> {
   const store = await readStoreInstructionPlanning(root);
-  return catalog.semanticCatalog.canonicalInstructions.entries
-    .filter((entry) => !store?.inactiveRuleIds.has(generatedRuleIdOf(entry.path) ?? ""))
-    .map((entry) => ({ path: entry.path, excerpt: entry.excerpt }));
+  return catalogRuleTexts(catalog).filter(
+    (entry) => !store?.inactiveRuleIds.has(generatedRuleIdOf(entry.path) ?? ""),
+  );
 }
 
 async function record(
