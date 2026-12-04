@@ -28,7 +28,7 @@ import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
 import type { WorkArrival } from "./work-arrivals.js";
-import { landedBy } from "./work-commits.js";
+import { landedBy } from "./work-landed.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
 const execute = promisify(execFile);
