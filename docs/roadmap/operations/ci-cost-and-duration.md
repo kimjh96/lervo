@@ -240,6 +240,11 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] Lervo keeps local `main` at `origin/main` plus its unpublished commits, new worktrees start from `origin/main`, and the owner's checkout is reset once (Juno).
 - [ ] Branch protection on `main` requires the CI verification check, admins included; an up-to-date branch is required only once one release cycle shows its reruns are fewer than the main-push runs they replace; release preparation refreshes the candidate only when its inputs change, and the release pull request reuses quality by content (Sena). Done when one release cycle shows no main push and no candidate refresh running the full suite for a tree that already passed.
 
+[ADR-0712](../../decisions/operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) takes the release half of step 4 first:
+
+- [ ] Main checks are grouped by commit and never cancelled; release preparation starts from a verified commit that `main` contains, keeps an open candidate while `main` moves, and tags the CLI and the ADE at their preparation commits (Sena). Done when the pull request merges, Bora reviewed it, and one release cycle shows no cancelled main check and no preparation skipped because `main` moved.
+- [ ] While a CLI release is in flight (ADR-0686's signals), the provider hook refuses an agent's `gh pr merge` that does not name the release pull request and records `gh_pr_merge_release_held` (Sena). Done when the next batched CLI release carries it.
+
 ## Related contracts
 
 - [Code convention](../../foundation/code-convention.md) and [repository script architecture](../../architecture/repository-scripts.md).
