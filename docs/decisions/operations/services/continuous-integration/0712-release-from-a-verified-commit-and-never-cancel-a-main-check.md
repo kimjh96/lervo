@@ -57,29 +57,25 @@ Intent merged after preparation waits for the next release, as batching asks (`r
 
 After the candidate step, every admitted reconcile looks for a released version without a tag, from its verified source commit.
 
-- **CLI.** The preparation commit is the last commit on `main` to change `.changes/current-release.md`, and it must be `lervo-release[bot]`'s `chore(cli): prepare release`. If its version has no `v<version>` tag, the tag needs that commit's dispatched Code quality run to have passed with full coverage and exact release metadata. The tag is created there, and the CLI release matrix runs for it. A version whose tag names another commit is left alone, and a tag already on the preparation only restarts a matrix that never started.
-- **ADE.** The ADE release workflow tags the commit that last changed `.changes/ade/current-release.md`, not the pushed head. Preparation consumed every ADE intent there, so a later intent no longer stops the tag.
+- **CLI.** The version comes from `apps/cli/package.json` at the source. The preparation commit is the newest `lervo-release[bot]` commit `chore(cli): prepare release` on `main` that sets that version; a later edit of the release notes by anyone else cannot take its place. An untagged version that no such commit sets fails the step visibly. If the version has no `v<version>` tag, the tag needs that commit's dispatched Code quality run to have passed with full coverage and exact release metadata. The tag is created there, and the CLI release matrix runs for it. A version whose tag names another commit is left alone, and a tag already on the preparation only restarts a matrix that never started.
+- **ADE.** The ADE release workflow tags the newest `chore(ade): prepare release` commit (ADR-0615) that sets the ADE version, not the pushed head, and fails visibly when none does. Preparation consumed every ADE intent there, so a later intent no longer stops the tag.
+- **Merge commits only.** Release pull requests merge with a merge commit, as they already do, so the preparation commit and its subject stay on `main`. A squash merge would leave no preparation to find, and the tag step would fail visibly.
 
 Before this, `main` had to be up to date with the release pull request, so the release merge's tree equalled its preparation commit's. The tagged bytes are the bytes that were verified, now even when `main` moved. A cancelled check on the release merge, or intent merged after it, no longer blocks the tag.
 
 `evaluateReleaseCi` accepts a run off `main` only for this tag: the event is `workflow_dispatch`, full coverage is required, the run is exact for the revision, and `main` contains it. The branch is the release candidate's or, for a release prepared inside a feature pull request (ADR-0564), that pull request's. Everything else still needs a push run on `main`.
 
-### 5. While a release is in flight, an agent's merge into `main` is refused
+### 5. Between a release merge and its tag, an agent's merge into `main` is refused
 
-The provider's pre-tool hook refuses an agent session's `gh pr merge` while a CLI release is in flight, and records the attempt, as ADR-0704 step 2 records `git_push_verify_skipped`. It reads the signals that already hold knowledge publication merges (ADR-0686) with `readKnowledgePublicationReleaseHold`, so Lervo defines no second rule and nobody opens a window by hand:
+The provider's pre-tool hook refuses an agent session's `gh pr merge` into the checkout's repository while `main` carries a release that has no tag yet, and records the attempt, as ADR-0704 step 2 records `git_push_verify_skipped`. The signal is ADR-0686's first: a `lervo-release[bot]` preparation on the fetched base that no `v*` tag contains. It is read with Git alone, so it costs no API request, and only for a `gh pr merge` call, only where the fetched base carries the release workflows.
 
-1. a preparation commit on the fetched base that no `v*` tag contains, read from local Git;
-2. an open pull request from `lervo/release-cli`;
-3. an open pull request labelled `release`.
+An open release pull request holds nothing. With decisions 2 to 4 a merge no longer restarts or blocks a release, and a candidate can stay open for hours while it waits for review and checks. Refusing merges for that long would automate the freeze this ADR removes. The window left is short: from the release merge until the next admitted run tags it.
 
-The hook reads them only for a `gh pr merge` call, within 5 seconds. A merge that names the number of a signal 2 or 3 pull request runs, so the release pull request itself still merges. Any other merge is refused while a signal holds.
-
-- **Unreadable signals.** A signal that cannot be read in time, or `release_unreadable`, refuses the merge and names the reason, since a merge cannot be undone and the agent can try again (`rule_71ba2fb394f82b0827829cd2`).
+- **Another repository.** A merge whose `--repo` or `-R` names another `owner/name` than the checkout's `origin` runs. One that names the same repository is refused like any other.
+- **Unreadable signal.** A Git read that fails or does not answer within 5 seconds refuses the merge with `release_unreadable`, since a merge cannot be undone and the agent can try again (`rule_71ba2fb394f82b0827829cd2`).
 - **Attempt record.** `.lervo/state/knowledge/gh-pr-merge-release-held.json` under the evidence root, the newest 32 attempts of the last day. Each holds `at`, `provider`, `sessionDigest` (sha256 of the provider session), `agentId` or null, `pullRequest` (the named number or null), and `reason` (`release_in_flight` or `release_unreadable`). It holds no command text, title, or branch.
 - **Attention.** `gh_pr_merge_release_held` shows each attempt for a day.
 - **Failure meaning.** A record that cannot be written in time is named in the refusal; the refusal stands.
-
-The hook cannot see a merge from GitHub's web interface or from a session without Lervo's hooks. With decisions 2 to 4 a merge no longer restarts or blocks a release. The refusal keeps `main` still while the release pull request merges and its tag is created.
 
 ## Consequences
 
@@ -90,21 +86,21 @@ The hook cannot see a merge from GitHub's web interface or from a session withou
 
 ## Limits
 
-- The refusal covers only sessions whose provider hook runs Lervo.
+- The refusal covers only sessions whose provider hook runs Lervo. It does not see a merge from GitHub's web interface, an auto-merge armed earlier with `gh pr merge --auto` that GitHub completes later, or a merge through `gh api …/pulls/<number>/merge`.
 - The release merge can still leave `main` with release metadata that later merges outdated. The next main check reports it, and the next release refreshes it.
 
 ## Verification
 
 - `scripts/release/test/ci-release-admission.test.mjs`: a contained revision is admitted after `main` moved with three requests and one containment read; a revision `main` does not contain is refused before any request; a Git failure throws; a dispatched run admits only a prepared tag with full coverage.
 - `scripts/release/test/release-preparation-workflow.test.mjs`: an open candidate whose parent `main` contains is kept and its verification ensured; a dispatch, a parent `main` lacks, or a conflict refreshes it; candidate publication never asks admission again.
-- `scripts/release/test/reconcile-release-tag.test.mjs`: an untagged version is tagged at its preparation commit after that commit's own admission, and main returns to the source; no preparation, a tag on another commit, or a failed admission tags nothing.
-- `scripts/release/test/ade-release-workflow.test.mjs`: with a real repository, a later ADE intent does not move the tag off the preparation commit.
+- `scripts/release/test/reconcile-release-tag.test.mjs`: an untagged version is tagged at the bot's preparation of that version after that commit's own admission, even when someone edited the notes after it, and main returns to the source; an untagged version no preparation sets fails visibly; a tag on another commit or a failed admission tags nothing.
+- `scripts/release/test/ade-release-workflow.test.mjs`: with a real repository, neither a later ADE intent nor a later edit of the notes moves the tag off the preparation commit, and a version no preparation sets fails.
 - `scripts/quality/test/code-quality-workflow.test.mjs`: the three main checks group a push by its commit and never cancel it.
-- `apps/cli/test/gh-pr-merge-release-held.test.ts`: a merge is refused while a signal holds unless it names a release pull request, a clear repository lets it run, an unreadable or slow signal refuses with its reason, the attempt is recorded, and an unwritable record is named.
+- `apps/cli/test/gh-pr-merge-release-held.test.ts`: a merge is refused between a release merge and its tag; an open release pull request alone, a repository without the workflows, and a `--repo` of another repository let it run; `--repo`, `-R`, and `--repo=` of the same repository are refused; the attempt is recorded, and an unwritable record is named.
 
 ## Rollout
 
 1. This ADR, reviewed by Bora (Sena).
 2. Decisions 1 to 4 in one pull request of workflow and release script changes (Sena).
 3. Decision 5 in the CLI, released as a `minor` change in the next batched release (Sena).
-4. Over the next release cycle, count cancelled main checks (expected 0), preparation skips caused by a moved `main` (expected 0), and the time of reused and full main checks, for ADR-0704's up-to-date measurement.
+4. Over the next release cycle, count cancelled main checks (expected 0), preparation skips caused by a moved `main` (expected 0), the time of reused and full main checks, and how long pull request checks wait for a runner, for ADR-0704's up-to-date measurement.

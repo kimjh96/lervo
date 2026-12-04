@@ -243,7 +243,7 @@ Rollback the workflow graph to the prior full verification configuration if admi
 [ADR-0712](../../decisions/operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) takes the release half of step 4 first:
 
 - [ ] Main checks are grouped by commit and never cancelled; release preparation starts from a verified commit that `main` contains, keeps an open candidate while `main` moves, and tags the CLI and the ADE at their preparation commits (Sena). Done when the pull request merges, Bora reviewed it, and one release cycle shows no cancelled main check and no preparation skipped because `main` moved.
-- [ ] While a CLI release is in flight (ADR-0686's signals), the provider hook refuses an agent's `gh pr merge` that does not name the release pull request and records `gh_pr_merge_release_held` (Sena). Done when the next batched CLI release carries it.
+- [ ] Between a release merge and its tag (ADR-0686's first signal), the provider hook refuses an agent's `gh pr merge` into the checkout's repository and records `gh_pr_merge_release_held` (Sena). Done when the next batched CLI release carries it.
 
 ## Related contracts
 
