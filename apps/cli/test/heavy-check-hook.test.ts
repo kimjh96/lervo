@@ -8,6 +8,9 @@ import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { repository } from "./knowledge-delivery-fixture.js";
 
+/** The shell step that runs the original without a slot unless the slot step gave up or was stopped. */
+const UNSLOTTED = `{ __lervo_slot=$?; [ "$__lervo_slot" -ne 75 ] && [ "$__lervo_slot" -lt 128 ] && printf '%s\\n' "Lervo could not take a host check slot (exit $__lervo_slot), so this command runs without a slot." >&2; }`;
+
 const now = new Date("2026-12-04T08:30:00.000Z");
 const entry = "/Users/me/.lervo/terminal-hooks/abc/runtime-v2.mjs";
 const environment = { LERVO_TERMINAL_HOOK_RUNTIME: entry };
@@ -66,7 +69,7 @@ describe("the knowledge hook's heavy check rewrite (ADR-0717)", () => {
     expect(result.hookSpecificOutput).toMatchObject({
       hookEventName: "PreToolUse",
       updatedInput: {
-        command: `'${process.execPath}' '${entry}' check-slots acquire --shell-pid $$ --max-wait-seconds 150 && {\npnpm test\n}`,
+        command: `'${process.execPath}' '${entry}' check-slots acquire --shell-pid $$ --max-wait-seconds 150 || ${UNSLOTTED} && {\npnpm test\n}`,
         // The 150-second wait is added, so the command keeps its own 300 seconds.
         timeout: 450_000,
         description: "Run tests",

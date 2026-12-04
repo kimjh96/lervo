@@ -20,6 +20,14 @@ export function checkSlotWaitSeconds(timeoutMs: number | null): number {
 
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 
+/**
+ * What the shell does when the slot step fails: a wait that gave up (75) or a signal (128 and
+ * above) stops the command, and any other failure, such as a runtime an upgrade pruned (1) or one
+ * that failed its integrity check (2), runs it with a line saying it has no slot, since a slot
+ * that cannot be taken must not stop the check. `$?` is the slot step's status on entry.
+ */
+const UNSLOTTED_UNLESS_STOPPED = `{ __lervo_slot=$?; [ "$__lervo_slot" -ne ${CHECK_SLOT_GAVE_UP_STATUS} ] && [ "$__lervo_slot" -lt 128 ] && printf '%s\\n' "Lervo could not take a host check slot (exit $__lervo_slot), so this command runs without a slot." >&2; }`;
+
 /** The program that takes the slot: the hook runtime's own Node and entry, the same version. */
 export interface CheckSlotRuntime {
   readonly node: string;
@@ -65,7 +73,7 @@ export function heavyCheckRewrite(input: {
   const waitSeconds = checkSlotWaitSeconds(input.timeoutMs);
   return {
     kind: "rewrite",
-    command: `${quoted(runtime.node)} ${quoted(runtime.entry)} ${ACQUIRE_MARK} --shell-pid $$ --max-wait-seconds ${waitSeconds} && {\n${command}\n}`,
+    command: `${quoted(runtime.node)} ${quoted(runtime.entry)} ${ACQUIRE_MARK} --shell-pid $$ --max-wait-seconds ${waitSeconds} || ${UNSLOTTED_UNLESS_STOPPED} && {\n${command}\n}`,
     context: `Lervo runs this heavy check under a host check slot (ADR-0717): the command first waits up to ${waitSeconds}s for a slot, then runs unchanged, and the call's timeout grows by that wait as far as the provider allows. A wait that gives up exits ${CHECK_SLOT_GAVE_UP_STATUS} and runs nothing. See \`lervo host check-slots status\`.`,
     waitSeconds,
   };
