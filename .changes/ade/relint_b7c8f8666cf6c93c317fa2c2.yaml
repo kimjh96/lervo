@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b7c8f8666cf6c93c317fa2c2"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A mention's popover stays open and moves with its name while the conversation follows an agent's streaming answer, and closes when you scroll"

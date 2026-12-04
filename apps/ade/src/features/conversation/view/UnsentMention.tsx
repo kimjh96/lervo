@@ -6,6 +6,7 @@ import { motion } from "../../../design/generated/motion";
 import { useDismiss } from "../../../ui/dismiss";
 import { usePopoverPlace } from "../../../ui/popover-place";
 import { Presence } from "../../../ui/Presence";
+import { useScrollFollow } from "../../../ui/scroll-follow";
 import { useAgentStore } from "../../agents";
 import styles from "./UnsentMention.module.css";
 
@@ -14,7 +15,8 @@ import styles from "./UnsentMention.module.css";
  * (rule_5a63f674): the same pill as a backed mention in the failed color, at Mira's measured tint.
  * Pressing it, or resting on it a moment, opens a small popover that says the name was not sent
  * and why, which describes the name to assistive technology; Escape, a press outside, leaving
- * it, or scrolling closes it, and focus goes back to the name.
+ * it, or the person scrolling closes it, and focus goes back to the name. It moves with the name
+ * while the conversation scrolls by itself.
  */
 export function UnsentMention(props: { name: string; to: string; from: string | null }) {
   const intl = useIntl();
@@ -55,13 +57,9 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
     hide();
     pill.current?.focus();
   });
-  // The popover hangs where the name was; once the conversation scrolls, the name is elsewhere.
-  useEffect(() => {
-    if (!open) return;
-    const onScroll = () => setOpen(false);
-    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", onScroll, { capture: true });
-  }, [open]);
+  // The popover moves with its name while the conversation follows a streaming answer, and closes
+  // when the person scrolls.
+  useScrollFollow(open, pill, hang, () => setOpen(false));
   return (
     <>
       <span

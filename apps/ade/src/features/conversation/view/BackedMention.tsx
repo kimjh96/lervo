@@ -8,6 +8,7 @@ import { useDismiss } from "../../../ui/dismiss";
 import { ArrowRightIcon } from "../../../ui/icons";
 import { usePopoverPlace } from "../../../ui/popover-place";
 import { Presence } from "../../../ui/Presence";
+import { useScrollFollow } from "../../../ui/scroll-follow";
 import { AgentMark, useAgentStore } from "../../agents";
 import {
   type BackedName,
@@ -51,7 +52,8 @@ const STATUSES: Readonly<Record<BackedWork["status"], { id: string }>> = {
  * pli_9c40afe0): today's mention pill, pressable. Pressing it, or resting on it a moment, reads
  * the work through the core and then opens a popover with what the message gave and how the work
  * stands now, so nothing in it arrives after it opened. Escape, a press outside, leaving it, or
- * scrolling closes it, and focus goes back to the name.
+ * the person scrolling closes it, and focus goes back to the name. It moves with the name while
+ * the conversation scrolls by itself.
  */
 export function BackedMention(props: { name: string; backed: BackedName; read: BackedWorkReader }) {
   const intl = useIntl();
@@ -106,12 +108,9 @@ export function BackedMention(props: { name: string; backed: BackedName; read: B
     hide();
     pill.current?.focus();
   });
-  useEffect(() => {
-    if (!open) return;
-    const onScroll = () => setOpen(false);
-    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", onScroll, { capture: true });
-  }, [open]);
+  // The popover moves with its name while the conversation follows a streaming answer, and closes
+  // when the person scrolls.
+  useScrollFollow(open, pill, hang, () => setOpen(false));
   const work = read !== null && "work" in read ? read.work : null;
   return (
     <>
