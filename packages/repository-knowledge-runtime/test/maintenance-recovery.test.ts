@@ -469,3 +469,28 @@ it("reads findings from the suspicion queue only, and never for a record (ADR-07
     },
   ]);
 });
+
+it("settles a queued suspicion once the document is updated after the change (ADR-0716)", async () => {
+  const f = await setup();
+  await f.write("src/runtime.ts", "export const alive = true;\n");
+  await f.write(
+    "docs/specs/runtime.md",
+    "# Runtime\n\nThe runtime stays alive. See `src/runtime.ts`.\n",
+  );
+  await f.commit("document the runtime");
+  await f.write("src/runtime.ts", "export const alive = false;\n");
+  await f.commit("change the runtime");
+  await f.queueSuspicion("docs/specs/runtime.md", "src/runtime.ts");
+  const open = await observeDocumentFreshnessFindings({ repositoryRoot: f.root, now: new Date() });
+  expect(open.findings.map((item) => item.documentPath)).toEqual(["docs/specs/runtime.md"]);
+  await f.write(
+    "docs/specs/runtime.md",
+    "# Runtime\n\nThe runtime is not alive. See `src/runtime.ts`.\n",
+  );
+  await f.commit("docs: refresh runtime");
+  const updated = await observeDocumentFreshnessFindings({
+    repositoryRoot: f.root,
+    now: new Date(),
+  });
+  expect(updated.findings).toEqual([]);
+});

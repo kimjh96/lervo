@@ -14,17 +14,16 @@ import type {
   DocumentFreshnessPublicationGroup,
   DocumentFreshnessReference,
 } from "./document-freshness-contract.js";
-import {
-  documentFreshnessFinding,
-  type DocumentFreshnessFindingSuspicionInput,
-} from "./document-freshness-finding.js";
+import { documentFreshnessFinding } from "./document-freshness-finding.js";
 import { documentFreshnessRecord } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import {
-  queuedDocumentFreshnessSuspicions,
-  type QueuedDocumentFreshnessSuspicion,
-} from "./document-freshness-suspicion-queue.js";
-import { readDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-store.js";
+  queuedLivingSuspicions,
+  suspicionChangedPaths,
+  suspicionInput,
+  suspicionSettled,
+} from "./document-freshness-queued-findings.js";
+import type { QueuedDocumentFreshnessSuspicion } from "./document-freshness-suspicion-queue.js";
 import { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
 import { filesystemDocumentFreshnessOracle } from "./document-freshness-filesystem-oracle.js";
 import { documentFreshnessPublicationGroup } from "./document-freshness-publication-group.js";
@@ -100,25 +99,6 @@ async function renameTarget(
   }
 }
 
-/**
- * ADR-0716: the paths a queued suspicion names, so the evidence carries the diff of the change that
- * raised it and nothing else: the changed path or directory a path reason names, the removed or
- * moved target, and a removed package's directory.
- */
-function suspicionChangedPaths(queued: QueuedDocumentFreshnessSuspicion | undefined): string[] {
-  const paths = new Set<string>();
-  for (const reason of queued?.document.reasons ?? []) {
-    const target = reason.target.startsWith("path:") ? reason.target.slice("path:".length) : null;
-    // The named path, so a named directory expands to its changes between the two revisions.
-    if (reason.reason === "path_changed") paths.add(target ?? reason.via ?? "");
-    else if (reason.reason === "path_removed" || reason.reason === "moved_target")
-      paths.add(target ?? "");
-    else if (reason.reason === "package_removed" && reason.via !== null) paths.add(reason.via);
-  }
-  paths.delete("");
-  return [...paths].sort();
-}
-
 async function connectedPathChanges(input: {
   root: string;
   head: string;
@@ -177,35 +157,6 @@ async function supersededDocuments(root: string): Promise<Map<string, string>> {
   } catch {
     return new Map();
   }
-}
-
-/** ADR-0716 section 5: queued suspicions by document; a record never reaches a provider. */
-async function queuedLivingSuspicions(
-  root: string,
-  now: Date,
-  recordRoots: readonly string[],
-): Promise<Map<string, QueuedDocumentFreshnessSuspicion>> {
-  const queued = new Map<string, QueuedDocumentFreshnessSuspicion>();
-  const sets = await readDocumentFreshnessSuspicionSets(root);
-  for (const item of queuedDocumentFreshnessSuspicions(sets, now))
-    if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
-      queued.set(item.document.documentPath, item);
-  return queued;
-}
-
-function suspicionInput(
-  queued: QueuedDocumentFreshnessSuspicion | undefined,
-): DocumentFreshnessFindingSuspicionInput | null {
-  if (queued === undefined) return null;
-  return {
-    baseRevision: queued.baseRevision,
-    reasons: queued.document.reasons.map((reason) => ({
-      reason: reason.reason,
-      target: reason.target,
-      line: reason.line,
-      via: reason.via,
-    })),
-  };
 }
 
 /** Whole-document ownership resolver for one repository, loaded once per observation. */
@@ -328,17 +279,17 @@ export async function observeDocumentFreshnessFindings(input: {
   const assessments = queued.size === 0 ? [] : await readDocumentFreshnessAssessments(root);
   for (const document of documents) {
     const { path } = document;
-    // A verified no-change assessment of these bytes after the suspicion answers it.
     const suspicion = queued.get(path);
-    const answered =
-      suspicion !== undefined &&
-      assessments.some(
-        ({ assessment }) =>
-          assessment.documentPath === path &&
-          assessment.documentHash === document.documentHash &&
-          Date.parse(assessment.assessedAt) >= Date.parse(suspicion.occurredAt),
-      );
-    const open = answered ? undefined : suspicion;
+    const open =
+      suspicion === undefined ||
+      (await suspicionSettled({
+        root,
+        suspicion,
+        documentHash: document.documentHash,
+        assessments,
+      }))
+        ? undefined
+        : suspicion;
     const documentSources = [...sources.get(path)!].filter(
       (source) => source !== "document_suspect" || open !== undefined,
     );

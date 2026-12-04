@@ -1,0 +1,112 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+import type { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
+import type { DocumentFreshnessFindingSuspicionInput } from "./document-freshness-finding.js";
+import { documentFreshnessRecord } from "./document-freshness-kind.js";
+import {
+  queuedDocumentFreshnessSuspicions,
+  type QueuedDocumentFreshnessSuspicion,
+} from "./document-freshness-suspicion-queue.js";
+import { readDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-store.js";
+import { sha256 } from "./integrity.js";
+
+/**
+ * ADR-0716 section 5: which queued suspicions are still open for the freshness stage, and what
+ * each one names. Settlement by update reads Git; everything else is a function of the queue.
+ */
+const execute = promisify(execFile);
+const MAXIMUM_TEXT_BYTES = 1024 * 1024;
+
+/**
+ * ADR-0716: the paths a queued suspicion names, so the evidence carries the diff of the change that
+ * raised it and nothing else: the changed path or directory a path reason names, the removed or
+ * moved target, and a removed package's directory.
+ */
+export function suspicionChangedPaths(
+  queued: QueuedDocumentFreshnessSuspicion | undefined,
+): string[] {
+  const paths = new Set<string>();
+  for (const reason of queued?.document.reasons ?? []) {
+    const target = reason.target.startsWith("path:") ? reason.target.slice("path:".length) : null;
+    // The named path, so a named directory expands to its changes between the two revisions.
+    if (reason.reason === "path_changed") paths.add(target ?? reason.via ?? "");
+    else if (reason.reason === "path_removed" || reason.reason === "moved_target")
+      paths.add(target ?? "");
+    else if (reason.reason === "package_removed" && reason.via !== null) paths.add(reason.via);
+  }
+  paths.delete("");
+  return [...paths].sort();
+}
+
+/** ADR-0716 section 5: queued suspicions by document; a record never reaches a provider. */
+export async function queuedLivingSuspicions(
+  root: string,
+  now: Date,
+  recordRoots: readonly string[],
+): Promise<Map<string, QueuedDocumentFreshnessSuspicion>> {
+  const queued = new Map<string, QueuedDocumentFreshnessSuspicion>();
+  const sets = await readDocumentFreshnessSuspicionSets(root);
+  for (const item of queuedDocumentFreshnessSuspicions(sets, now))
+    if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
+      queued.set(item.document.documentPath, item);
+  return queued;
+}
+
+/** `sha256` of a document's bytes at a revision, or null when Git cannot read them there. */
+async function blobHash(root: string, revision: string, path: string): Promise<string | null> {
+  try {
+    const { stdout } = await execute(
+      "git",
+      ["--no-optional-locks", "-C", root, "cat-file", "blob", `${revision}:${path}`],
+      { encoding: "buffer", maxBuffer: MAXIMUM_TEXT_BYTES, timeout: 60_000, windowsHide: true },
+    );
+    return sha256(stdout);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ADR-0716: a queued suspicion is settled when the document was updated after the change that
+ * raised it (its bytes differ from those at the change's revision, or from the settled hash), or
+ * when a verified no-change assessment of the current bytes came after it. When neither the
+ * revision nor a settled hash gives the earlier bytes, the suspicion stays open.
+ */
+export async function suspicionSettled(input: {
+  root: string;
+  suspicion: QueuedDocumentFreshnessSuspicion;
+  documentHash: string;
+  assessments: Awaited<ReturnType<typeof readDocumentFreshnessAssessments>>;
+}): Promise<boolean> {
+  const { suspicion, documentHash } = input;
+  const path = suspicion.document.documentPath;
+  const raisedOn =
+    (suspicion.headRevision === null
+      ? null
+      : await blobHash(input.root, suspicion.headRevision, path)) ??
+    suspicion.document.settlement?.documentHash ??
+    null;
+  if (raisedOn !== null && raisedOn !== documentHash) return true;
+  return input.assessments.some(
+    ({ assessment }) =>
+      assessment.documentPath === path &&
+      assessment.documentHash === documentHash &&
+      Date.parse(assessment.assessedAt) >= Date.parse(suspicion.occurredAt),
+  );
+}
+
+export function suspicionInput(
+  queued: QueuedDocumentFreshnessSuspicion | undefined,
+): DocumentFreshnessFindingSuspicionInput | null {
+  if (queued === undefined) return null;
+  return {
+    baseRevision: queued.baseRevision,
+    reasons: queued.document.reasons.map((reason) => ({
+      reason: reason.reason,
+      target: reason.target,
+      line: reason.line,
+      via: reason.via,
+    })),
+  };
+}

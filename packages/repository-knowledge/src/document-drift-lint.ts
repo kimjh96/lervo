@@ -13,6 +13,8 @@ import {
   observeRepositoryDocumentStaleness,
   type DocumentStalenessObservationMode,
 } from "./document-staleness-state.js";
+import { documentFreshnessRecord } from "./document-freshness-kind.js";
+import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import { lintUnconnectedDocuments } from "./document-unconnected-lint.js";
 import { scanRetentionDigest } from "./scan-retention.js";
 import type {
@@ -43,10 +45,20 @@ function staleIssue(finding: DocumentStalenessReport["stale"][number]): Knowledg
   };
 }
 
-export function documentStalenessLintIssues(report: DocumentStalenessReport): KnowledgeLintIssue[] {
+/**
+ * Staleness findings for living documents. ADR-0716: a record is never notified for staleness;
+ * its link findings stay, because they come from the reference lint.
+ */
+export function documentStalenessLintIssues(
+  report: DocumentStalenessReport,
+  record: (path: string) => boolean = () => false,
+): KnowledgeLintIssue[] {
   if (report.status !== "observed") return [];
-  const issues = report.stale.slice(0, MAXIMUM_REFERENCE_FINDINGS_PER_CODE).map(staleIssue);
-  const omitted = report.counts.stale - issues.length;
+  const stale = report.stale.filter((finding) => !record(finding.path));
+  const unknown = report.unknown.filter((finding) => !record(finding.path));
+  const issues = stale.slice(0, MAXIMUM_REFERENCE_FINDINGS_PER_CODE).map(staleIssue);
+  // Findings past the report's bound were never listed, so they cannot be told apart from records.
+  const omitted = stale.length + report.truncated.stale - issues.length;
   if (omitted > 0)
     issues.push({
       code: "document_reference_findings_truncated",
@@ -55,13 +67,14 @@ export function documentStalenessLintIssues(report: DocumentStalenessReport): Kn
       reasons: ["document_stale"],
       message: `${omitted} additional document_stale findings were omitted from this bounded report.`,
     });
-  if (report.counts.unknown > 0)
+  const unknownCount = unknown.length + report.truncated.unknown;
+  if (unknownCount > 0)
     issues.push({
       code: "document_staleness_unknown",
       severity: "warning",
       path: ".",
-      reasons: [...new Set(report.unknown.flatMap((finding) => finding.reasons))].sort(),
-      message: `${report.counts.unknown} documents with connected paths have unknown staleness; unknown is not current.`,
+      reasons: [...new Set(unknown.flatMap((finding) => finding.reasons))].sort(),
+      message: `${unknownCount} documents with connected paths have unknown staleness; unknown is not current.`,
     });
   return issues;
 }
@@ -87,6 +100,8 @@ export async function lintDocumentDrift(input: {
   if (input.staleness === "skip") return { issues, documentStaleness: undefined };
   // ADR-0716: one aggregate finding, skipped with staleness for transaction-bound checks.
   issues.push(...(await lintUnconnectedDocuments({ root: input.root, policy: input.policy })));
+  const { recordRoots } = documentFreshnessPolicy(input.policy);
+  const record = (path: string) => documentFreshnessRecord(path, recordRoots);
   const oracle = repositoryPathOracle(input.root, input.scan);
   const report = await observeRepositoryDocumentStaleness({
     root: input.root,
@@ -109,7 +124,7 @@ export async function lintDocumentDrift(input: {
     now: input.now ?? new Date(),
   });
   return {
-    issues: [...issues, ...documentStalenessLintIssues(report)],
+    issues: [...issues, ...documentStalenessLintIssues(report, record)],
     documentStaleness: {
       coverage: report.coverage,
       status: report.status,
