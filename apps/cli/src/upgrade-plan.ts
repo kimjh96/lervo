@@ -258,7 +258,7 @@ export async function createRepositoryUpgradePlan(
       workforceDeferral === null
         ? inspectWorkforce(repositoryRoot)
         : Promise.resolve(deferredWorkforce(deferralReason(workforceDeferral))),
-      inspectTerminalIntegration(repositoryRoot),
+      inspectTerminalIntegration(repositoryRoot, options.actor),
       knowledgeDeferral === null
         ? inspectKnowledge(repositoryRoot)
         : Promise.resolve(deferredKnowledge(deferralReason(knowledgeDeferral))),

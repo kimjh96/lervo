@@ -2666,8 +2666,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/provider-adapters/telemetry/native-events-and-usage/stored-login-contexts.md
 # sha256:36f33aff9f1d7dbef8f5b4afc7f3c78c39ad9393ac79a8dd79b3fd0a6782c44d
 /docs/specifications/execution/provider-adapters/telemetry/selection-only-responses-transport.md
-# sha256:4212209206b84fbd157c6ebae72ef25b925a6f8fc7a69caa946871c3b24e87e0
-/docs/specifications/execution/provider-adapters/terminal-integration.md
 # sha256:00281343f16d27eb5d015d13da8ca9d8f13b08a8acdf0435793fe9001327bab4
 /docs/specifications/execution/repository-change-adapter-boundaries.md
 # sha256:c0965835fc37f7163965d6f2fc28a228ec6396b9ea85879e6aa71ce3961c99ea
