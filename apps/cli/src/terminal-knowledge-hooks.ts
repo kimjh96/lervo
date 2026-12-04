@@ -138,9 +138,9 @@ async function knowledgeHookAnswer(
         }),
       ),
     );
-  // ADR-0712: while a CLI release is in flight, a merge that does not name a release pull request
-  // is refused, so main stays still until the release is tagged. Only a merge reads the signals.
-  const merges = checkoutMerges(calls);
+  // ADR-0712: between a release merge and its tag, a merge into the checkout's repository is
+  // refused, so main stays still until the release is tagged. Only a merge reads the signal.
+  const merges = await checkoutMerges(calls, workingDirectory);
   const mergeHeld =
     merges.length === 0
       ? null

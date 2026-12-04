@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5696ef29b532a792f78b2027"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Refuse an agent's gh pr merge while a CLI release is in flight unless it names the release pull request, and record each refusal as gh_pr_merge_release_held attention."

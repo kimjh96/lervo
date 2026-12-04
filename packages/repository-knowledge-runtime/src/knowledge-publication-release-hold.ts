@@ -195,40 +195,21 @@ export async function readKnowledgePublicationReleaseHold(input: {
 }
 
 /**
- * ADR-0712: a CLI release in flight as an agent's `gh pr merge` reads it, with the open release pull
- * requests whose own merge is the release. Only a base that carries the release workflows is read,
- * so a repository without them, or without a fetched base, asks nothing and holds no merge. An
- * untagged preparation on the base names no pull request: until its tag, no merge into the base
- * runs. Both pull request signals are read, so a merge that names either kind can be told apart.
+ * ADR-0712: whether an agent's `gh pr merge` must wait, read from local Git alone, so it costs no
+ * GitHub request. Only a base that carries the release workflows is read, and only ADR-0686's
+ * first signal holds: a preparation on the base that no release tag contains yet, the short window
+ * between a release merge and its tag. An open release pull request holds nothing, since a merge
+ * no longer restarts or blocks a release (ADR-0712). A Git failure reads as `release_unreadable`.
  */
-export interface ReleaseMergeHold {
-  readonly hold: KnowledgePublicationReleaseHold;
-  readonly releasePullRequests: readonly number[];
-}
-
 export async function readReleaseMergeHold(input: {
   root: string;
   target: ReleaseHoldTarget;
-  forge: Pick<KnowledgePublicationForge, "findPullRequest" | "labeledPullRequests">;
-}): Promise<ReleaseMergeHold> {
-  const base = input.target.baseBranch;
+}): Promise<KnowledgePublicationReleaseHold> {
   try {
-    if (!(await releaseTooling(input.root, input.target)))
-      return { hold: "clear", releasePullRequests: [] };
-    if (await untaggedPreparation(input.root, input.target))
-      return { hold: "release_in_flight", releasePullRequests: [] };
-    const candidate = await input.forge.findPullRequest({ head: RELEASE_CANDIDATE_BRANCH, base });
-    const labeled = await input.forge.labeledPullRequests({
-      base,
-      label: RELEASE_PULL_REQUEST_LABEL,
-    });
-    const releasePullRequests = [...(candidate === null ? [] : [candidate.number]), ...labeled];
-    return {
-      hold: releasePullRequests.length > 0 ? "release_in_flight" : "clear",
-      releasePullRequests,
-    };
+    if (!(await releaseTooling(input.root, input.target))) return "clear";
+    return (await untaggedPreparation(input.root, input.target)) ? "release_in_flight" : "clear";
   } catch (error) {
-    if (unreadable(error)) return { hold: "release_unreadable", releasePullRequests: [] };
+    if (error instanceof KnowledgePublicationGitError) return "release_unreadable";
     throw error;
   }
 }

@@ -16,8 +16,8 @@ export type TerminalKnowledgeCall =
       hooksSkipped?: true;
       /** The pull request a `gh pr merge` names (ADR-0712). */
       pullRequest?: number;
-      /** A `gh pr merge` with `--repo`, into another repository than the checkout's. */
-      otherRepository?: true;
+      /** The repository a `gh pr merge` names with `--repo` or `-R`, as written. */
+      repository?: string;
     };
 
 /** The path with links resolved; one that does not exist yet resolves its nearest existing parent. */

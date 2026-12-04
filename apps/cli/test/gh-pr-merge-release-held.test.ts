@@ -1,5 +1,5 @@
-// ADR-0712, decision 5: while a CLI release is in flight, an agent's `gh pr merge` that does not
-// name a release pull request is refused by the provider pre-tool hook, for Claude and Codex, and
+// ADR-0712, decision 5: between a release merge and its tag, an agent's `gh pr merge` into the
+// checkout's repository is refused by the provider pre-tool hook, for Claude and Codex, and
 // recorded as `gh_pr_merge_release_held`. A repository without the release workflows holds nothing.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -18,6 +18,7 @@ import {
   mergeRefusal,
   readGhPrMergeReleaseHeld,
   recordGhPrMergeReleaseHeld,
+  repositorySlug,
 } from "../src/gh-pr-merge-release-held.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
 import { repository } from "./knowledge-delivery-fixture.js";
@@ -36,7 +37,7 @@ const bot = {
  * A fixture checkout whose fetched `origin/main` carries the release workflows and a preparation
  * commit no tag contains: a release merged but not yet tagged, read from Git alone.
  */
-async function releaseInFlight(): Promise<string> {
+async function releaseInFlight(): Promise<{ root: string; remote: string }> {
   const root = await repository();
   const remote = resolve(await mkdtemp(resolve(tmpdir(), "lervo-merge-held-")), "remote.git");
   await execute("git", ["init", "--quiet", "--bare", "-b", "main", remote]);
@@ -56,7 +57,7 @@ async function releaseInFlight(): Promise<string> {
   await git("remote", "add", "origin", remote);
   await git("push", "-q", "origin", "main");
   await git("fetch", "-q", "origin");
-  return root;
+  return { root, remote };
 }
 
 async function answer(root: string, provider: "claude" | "codex", command: string) {
@@ -89,11 +90,11 @@ describe("a merge while a CLI release is in flight (ADR-0712)", () => {
   it.each(["claude", "codex"] as const)(
     "is refused in a %s session and recorded",
     async (provider) => {
-      const root = await releaseInFlight();
+      const { root } = await releaseInFlight();
       const refused = await answer(root, provider, "gh pr merge 1098 --merge");
       expect(refused.hookSpecificOutput?.permissionDecision).toBe("deny");
       expect(refused.hookSpecificOutput?.permissionDecisionReason).toContain(
-        "a CLI release is in flight",
+        "a CLI release merged into the base and has no tag yet",
       );
       const [attempt] = await readGhPrMergeReleaseHeld(root, now);
       expect(attempt).toEqual({
@@ -116,16 +117,32 @@ describe("a merge while a CLI release is in flight (ADR-0712)", () => {
     expect(await readGhPrMergeReleaseHeld(root, now)).toEqual([]);
   });
 
-  it("lets a merge into another repository run", async () => {
-    const root = await releaseInFlight();
+  it("refuses a --repo of the checkout's own repository and lets another repository run", async () => {
+    const { root, remote } = await releaseInFlight();
+    const own = repositorySlug(remote)!;
+    for (const command of [
+      `gh pr merge 5 --repo ${own} --merge`,
+      `gh pr merge 5 -R ${own.toUpperCase()}`,
+      `gh pr merge --repo=github.com/${own} 5`,
+    ]) {
+      const refused = await answer(root, "claude", command);
+      expect(refused.hookSpecificOutput?.permissionDecision, command).toBe("deny");
+    }
     const allowed = await answer(root, "claude", "gh pr merge 5 --repo other/repo --merge");
-    // The knowledge gate may still hold an unacknowledged merge; the release refusal does not.
+    expect(allowed.hookSpecificOutput?.permissionDecisionReason ?? "").not.toContain("CLI release");
+  });
+
+  it("lets every merge run once the release carries its tag", async () => {
+    const { root } = await releaseInFlight();
+    await execute("git", ["-C", root, "tag", "-a", "v0.2.0", "-m", "Release", "origin/main"]);
+    await execute("git", ["-C", root, "push", "-q", "origin", "v0.2.0"]);
+    const allowed = await answer(root, "claude", "gh pr merge 1098 --merge");
     expect(allowed.hookSpecificOutput?.permissionDecisionReason ?? "").not.toContain("CLI release");
     expect(await readGhPrMergeReleaseHeld(root, now)).toEqual([]);
   });
 
   it("refuses even when the record cannot be written, and says so", async () => {
-    const root = await releaseInFlight();
+    const { root } = await releaseInFlight();
     // A directory where the record goes: the atomic rename onto it fails.
     await mkdir(resolve(root, GH_PR_MERGE_RELEASE_HELD), { recursive: true });
     const refused = await answer(root, "claude", "gh pr merge --merge");
@@ -135,32 +152,36 @@ describe("a merge while a CLI release is in flight (ADR-0712)", () => {
     );
   });
 
-  it("lets only a merge that names a release pull request run while one is open", () => {
-    const open = { hold: "release_in_flight" as const, releasePullRequests: [41, 52] };
-    expect(mergeRefusal([merge(41)], open)).toBeNull();
-    expect(mergeRefusal([merge(41), merge(52)], open)).toBeNull();
-    expect(mergeRefusal([merge(41), merge(7)], open)).toEqual({
+  it("refuses every merge while the release is untagged or unreadable, and reads repositories", async () => {
+    expect(mergeRefusal([merge(41)], "release_in_flight")).toEqual({
       reason: "release_in_flight",
-      pullRequest: 7,
+      pullRequest: 41,
     });
-    // The current branch's pull request is not known to be the release's.
-    expect(mergeRefusal([merge()], open)).toEqual({
-      reason: "release_in_flight",
+    expect(mergeRefusal([merge()], "release_unreadable")).toEqual({
+      reason: "release_unreadable",
       pullRequest: null,
     });
-    expect(mergeRefusal([merge(7)], { hold: "clear", releasePullRequests: [] })).toBeNull();
-    // A signal that could not be read refuses every merge, a release pull request's too.
+    expect(mergeRefusal([merge(7)], "clear")).toBeNull();
+    expect(mergeRefusal([], "release_in_flight")).toBeNull();
+    for (const written of [
+      "kimjh96/lervo",
+      "github.com/kimjh96/lervo",
+      "https://github.com/kimjh96/lervo.git",
+      "git@github.com:KimJH96/lervo.git",
+    ])
+      expect(repositorySlug(written), written).toBe("kimjh96/lervo");
+    expect(repositorySlug("lervo")).toBeNull();
+    const root = await repository();
+    // Without an origin to compare with, a --repo merge stays in the checkout's merges.
     expect(
-      mergeRefusal([merge(41)], { hold: "release_unreadable", releasePullRequests: [] }),
-    ).toEqual({ reason: "release_unreadable", pullRequest: 41 });
-    expect(mergeRefusal([], open)).toBeNull();
-    expect(
-      checkoutMerges([
-        merge(1),
-        { kind: "action", action: "merge", pullRequest: 2, otherRepository: true },
-        { kind: "action", action: "push" },
-      ]),
-    ).toEqual([merge(1)]);
+      await checkoutMerges(
+        [
+          { ...merge(1), repository: "o/r" },
+          { kind: "action", action: "push" },
+        ],
+        root,
+      ),
+    ).toEqual([{ ...merge(1), repository: "o/r" }]);
   });
 
   it("keeps the newest attempts of the last day, and shows them as one attention item", async () => {

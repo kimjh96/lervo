@@ -22,8 +22,8 @@ export type KnowledgeToolCall =
        * branch or nothing, so the current branch's pull request merges.
        */
       readonly pullRequest?: number;
-      /** A `gh pr merge` with `--repo`, which merges in another repository than the checkout's. */
-      readonly otherRepository?: true;
+      /** The repository a `gh pr merge` names with `--repo` or `-R`, as written, such as `owner/name`. */
+      readonly repository?: string;
     };
 
 /** How a provider session can lose what it was told earlier. */

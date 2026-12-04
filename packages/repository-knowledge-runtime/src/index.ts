@@ -279,7 +279,6 @@ export type { KnowledgePublicationForge } from "./knowledge-publication-forge.js
 export {
   readReleaseMergeHold,
   type KnowledgePublicationReleaseHold,
-  type ReleaseMergeHold,
 } from "./knowledge-publication-release-hold.js";
 export { readKnowledgePublicationState } from "./knowledge-publication-state.js";
 export { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";

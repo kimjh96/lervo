@@ -81,15 +81,16 @@ const MERGE_TAKES_VALUE = new Set([
 
 /**
  * What a `gh pr merge` names (ADR-0712): the pull request number, given as `123`, `#123`, or a
- * pull request URL, and whether `--repo` sends it to another repository. A branch name, or no
- * argument, names no number.
+ * pull request URL, and the repository `--repo` or `-R` names, as written. A branch name, or no
+ * argument, names no number. Whether the repository is the checkout's is for the caller to judge.
  */
-function mergeTarget(words: readonly string[]): { pullRequest?: number; otherRepository?: true } {
-  let otherRepository = false;
+function mergeTarget(words: readonly string[]): { pullRequest?: number; repository?: string } {
+  let repository: string | undefined;
   let named: string | undefined;
   for (let at = 3; at < words.length; at += 1) {
     const word = words[at]!;
-    if (word === "-R" || word === "--repo" || word.startsWith("--repo=")) otherRepository = true;
+    if (word === "-R" || word === "--repo") repository = words[at + 1];
+    else if (word.startsWith("--repo=")) repository = word.slice("--repo=".length);
     if (MERGE_TAKES_VALUE.has(word)) at += 1;
     else if (!word.startsWith("-") && named === undefined) named = word;
   }
@@ -97,7 +98,7 @@ function mergeTarget(words: readonly string[]): { pullRequest?: number; otherRep
     /^#?(\d{1,9})$/u.exec(named ?? "") ?? /\/pull\/(\d{1,9})(?:[/?#]|$)/u.exec(named ?? "");
   return {
     ...(number === null ? {} : { pullRequest: Number(number[1]) }),
-    ...(otherRepository ? { otherRepository: true as const } : {}),
+    ...(repository === undefined ? {} : { repository }),
   };
 }
 

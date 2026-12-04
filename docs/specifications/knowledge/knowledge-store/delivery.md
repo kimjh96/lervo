@@ -158,14 +158,14 @@ Git runs no hook for `git push --no-verify`, so neither the repository's pre-pus
 
 ### A merge while a CLI release is in flight
 
-While a CLI release is in flight, the Claude and Codex pre-tool hooks refuse an agent's `gh pr merge` that does not name a release pull request, so the base stays still until the release is tagged ([ADR-0712](../../../decisions/operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md)).
+Between a release merge and its tag, the Claude and Codex pre-tool hooks refuse an agent's `gh pr merge` into the checkout's repository, so the base stays still until the release is tagged ([ADR-0712](../../../decisions/operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md)).
 
-- **The signals.** ADR-0686's, read with `readReleaseMergeHold` for `origin` and its default branch (`main` when `origin/HEAD` is unset): a `lervo-release[bot]` preparation on the fetched base that no `v*` tag contains, an open pull request from `lervo/release-cli`, or one labelled `release`. They are read only for a merge, only where the fetched base carries the release workflows, and within 5 seconds. A repository without them, or without a fetched base, holds no merge.
-- **What runs.** A merge that names, by number or URL, one of the open release pull requests. A merge with `--repo` runs, since it targets another repository. During an untagged preparation every other merge into the base waits; a merge that names a branch or nothing is refused, because its pull request is not known.
-- **Unreadable.** A signal that fails or does not answer in time refuses the merge with `release_unreadable`, since a merge cannot be undone and the agent can try again.
+- **The signal.** ADR-0686's first, read with `readReleaseMergeHold` from local Git alone for `origin` and its default branch (`main` when `origin/HEAD` is unset): a `lervo-release[bot]` preparation on the fetched base that no `v*` tag contains. It is read only for a merge, only where the fetched base carries the release workflows, and within 5 seconds. An open release pull request holds nothing, and a repository without the workflows, or without a fetched base, holds no merge.
+- **Another repository.** A merge whose `--repo` or `-R` names another `owner/name` than `origin` runs. One that names the checkout's own repository, in any case or with a host or URL, is refused like any other.
+- **Unreadable.** A Git read that fails or does not answer in time refuses the merge with `release_unreadable`, since a merge cannot be undone and the agent can try again.
 - **The record.** `.lervo/state/knowledge/gh-pr-merge-release-held.json` under the main checkout keeps the newest 32 attempts of the last day: `at`, `provider`, `sessionDigest`, `agentId` or null, `pullRequest` (the named number or null), and `reason`. It holds no command text, title, or branch. A record that cannot be written within a second is named in the refusal; the merge is refused either way.
 - **Attention.** One `gh_pr_merge_release_held` item (`observed`) while the last day holds an attempt.
-- **What it cannot see.** A merge from GitHub's web interface, a session without Lervo's hooks, or a merge inside a script.
+- **What it cannot see.** A merge from GitHub's web interface, an auto-merge armed earlier with `gh pr merge --auto`, a merge through `gh api`, a session without Lervo's hooks, or a merge inside a script.
 
 ### Lervo Git hooks
 

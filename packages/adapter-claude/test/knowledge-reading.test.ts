@@ -56,8 +56,9 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
       ["gh pr merge https://github.com/o/r/pull/1055 --merge", { pullRequest: 1055 }],
       ["gh pr merge feature/branch --merge", {}],
       ["gh pr merge --merge", {}],
-      ["gh pr merge 5 -R other/repo", { pullRequest: 5, otherRepository: true }],
-      ["gh pr merge --repo=other/repo 5", { pullRequest: 5, otherRepository: true }],
+      ["gh pr merge 5 -R other/repo", { pullRequest: 5, repository: "other/repo" }],
+      ["gh pr merge --repo=o/r 5", { pullRequest: 5, repository: "o/r" }],
+      ["gh pr merge 5 --repo github.com/o/r", { pullRequest: 5, repository: "github.com/o/r" }],
     ] as const)
       expect(claudeKnowledgeToolCalls("Bash", { command }, cwd), command).toEqual([
         { kind: "action", action: "merge", ...target },

@@ -1,8 +1,8 @@
-// ADR-0712, decision 5: an agent's `gh pr merge` while a CLI release is in flight. The provider's
-// pre-tool hook reads the release signals that already hold knowledge publication merges (ADR-0686)
-// and refuses a merge that does not name a release pull request, so `main` stays still while the
-// release pull request merges and its tag is created. It keeps a private record of each refusal in
-// the repository's Lervo state, which the attention report shows for a day as
+// ADR-0712, decision 5: an agent's `gh pr merge` between a release merge and its tag. The provider's
+// pre-tool hook reads ADR-0686's first signal from local Git, a preparation on the base that no
+// release tag contains, and refuses a merge into the checkout's repository until the tag exists. An
+// open release pull request holds nothing. It keeps a private record of each refusal in the
+// repository's Lervo state, which the attention report shows for a day as
 // `gh_pr_merge_release_held`. A repository without the release workflows holds no merge.
 import { execFile } from "node:child_process";
 import { resolve } from "node:path";
@@ -10,11 +10,10 @@ import { promisify } from "node:util";
 
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
-  createGitHubKnowledgePublicationForge,
   readPrivateJsonFile,
   readReleaseMergeHold,
   writePrivateJsonFile,
-  type ReleaseMergeHold,
+  type KnowledgePublicationReleaseHold,
 } from "@lervo/repository-knowledge-runtime";
 
 import { lookUpSessionAgent } from "./session-agent.js";
@@ -24,7 +23,7 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 
 const execute = promisify(execFile);
 
-/** How long reading the release signals may take; one that does not answer refuses the merge. */
+/** How long reading the release signal may take; one that does not answer refuses the merge. */
 export const RELEASE_HOLD_BUDGET_MS = 5000;
 /** One private record per repository, beside the other knowledge hook records. */
 export const GH_PR_MERGE_RELEASE_HELD = ".lervo/state/knowledge/gh-pr-merge-release-held.json";
@@ -57,15 +56,51 @@ export interface GhPrMergeReleaseHeldAttempt {
 
 type MergeCall = Extract<TerminalKnowledgeCall, { kind: "action" }>;
 
-/** The `gh pr merge` calls of a tool call that merge in this checkout's repository. */
-export function checkoutMerges(calls: readonly TerminalKnowledgeCall[]): MergeCall[] {
-  return calls.filter(
-    (call): call is MergeCall =>
-      call.kind === "action" && call.action === "merge" && call.otherRepository !== true,
-  );
+/** `owner/name` of a GitHub repository written as `owner/name`, `host/owner/name`, or a URL. */
+export function repositorySlug(written: string): string | null {
+  const parts = written
+    .trim()
+    .replace(/\.git$/u, "")
+    .split(/[/:]/u)
+    .filter((part) => part !== "");
+  return parts.length < 2 ? null : parts.slice(-2).join("/").toLowerCase();
 }
 
-/** The base the release signals read: the remote's default branch, or `main` when none is set. */
+/** The checkout's `origin` as `owner/name`, or null when it cannot be read. */
+async function originSlug(directory: string): Promise<string | null> {
+  try {
+    const { stdout } = await execute("git", ["remote", "get-url", REMOTE], {
+      cwd: directory,
+      timeout: 1000,
+    });
+    return repositorySlug(stdout);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The `gh pr merge` calls of a tool call that merge in this checkout's repository. A `--repo` that
+ * names another `owner/name` than `origin` leaves; one naming the same repository, or one that
+ * cannot be compared, stays, so writing the checkout's own repository does not pass the hold.
+ */
+export async function checkoutMerges(
+  calls: readonly TerminalKnowledgeCall[],
+  directory: string,
+): Promise<MergeCall[]> {
+  const merges = calls.filter(
+    (call): call is MergeCall => call.kind === "action" && call.action === "merge",
+  );
+  if (!merges.some((merge) => merge.repository !== undefined)) return merges;
+  const origin = await originSlug(directory);
+  return merges.filter((merge) => {
+    if (merge.repository === undefined || origin === null) return true;
+    const named = repositorySlug(merge.repository);
+    return named === null || named === origin;
+  });
+}
+
+/** The base the release signal reads: the remote's default branch, or `main` when none is set. */
 async function remoteBase(directory: string): Promise<string> {
   try {
     const { stdout } = await execute(
@@ -80,38 +115,29 @@ async function remoteBase(directory: string): Promise<string> {
   }
 }
 
-/** ADR-0686's signals for the checkout at `directory`; a failure or a timeout reads as unreadable. */
-export async function readCheckoutReleaseHold(directory: string): Promise<ReleaseMergeHold> {
-  const unreadable: ReleaseMergeHold = { hold: "release_unreadable", releasePullRequests: [] };
+/** ADR-0686's first signal for the checkout at `directory`; a timeout reads as unreadable. */
+export async function readCheckoutReleaseHold(
+  directory: string,
+): Promise<KnowledgePublicationReleaseHold> {
   return withinTerminalDeadline(performance.now() + RELEASE_HOLD_BUDGET_MS, async () =>
     readReleaseMergeHold({
       root: directory,
       target: { remote: REMOTE, baseBranch: await remoteBase(directory) },
-      forge: createGitHubKnowledgePublicationForge({ repositoryRoot: directory }),
     }),
-  ).catch(() => unreadable);
+  ).catch(() => "release_unreadable" as const);
 }
 
 /**
- * Why the merges must not run, with the first merge that does not name a release pull request, or
- * null when they may. A clear repository lets every merge run; while a release is in flight only a
- * merge that names one of its pull requests runs; an unreadable signal refuses every merge.
+ * Why the merges must not run, with the pull request the first one names, or null when they may.
+ * A clear base lets every merge run; a release merged without its tag, or a signal that could not
+ * be read, refuses every merge into the checkout's repository.
  */
 export function mergeRefusal(
   merges: readonly MergeCall[],
-  hold: ReleaseMergeHold,
+  hold: KnowledgePublicationReleaseHold,
 ): { reason: GhPrMergeReleaseHeldReason; pullRequest: number | null } | null {
-  if (merges.length === 0 || hold.hold === "clear") return null;
-  const named = (merge: MergeCall) => merge.pullRequest ?? null;
-  if (hold.hold === "release_unreadable")
-    return { reason: "release_unreadable", pullRequest: named(merges[0]!) };
-  const outside = merges.find(
-    (merge) =>
-      merge.pullRequest === undefined || !hold.releasePullRequests.includes(merge.pullRequest),
-  );
-  return outside === undefined
-    ? null
-    : { reason: "release_in_flight", pullRequest: named(outside) };
+  if (merges.length === 0 || hold === "clear") return null;
+  return { reason: hold, pullRequest: merges[0]!.pullRequest ?? null };
 }
 
 function attempt(value: unknown): GhPrMergeReleaseHeldAttempt | null {
@@ -201,13 +227,13 @@ export async function refuseGhPrMergeReleaseHeld(input: {
   }).catch(() => false);
   return [
     input.refusal.reason === "release_in_flight"
-      ? "Lervo refused this merge: a CLI release is in flight, and only its own pull request " +
-        "merges until its tag exists (ADR-0712)."
-      : "Lervo refused this merge: it could not read whether a CLI release is in flight, and a " +
-        "merge cannot be undone (ADR-0712).",
+      ? "Lervo refused this merge: a CLI release merged into the base and has no tag yet, and " +
+        "nothing merges until it does (ADR-0712)."
+      : "Lervo refused this merge: Git could not tell whether a merged CLI release has its tag, " +
+        "and a merge cannot be undone (ADR-0712).",
     input.refusal.reason === "release_in_flight"
-      ? "Merge again after the release is tagged; merging the release pull request names its number."
-      : "Try again; check `gh auth status` and the network if it keeps failing.",
+      ? "Merge again once the release tag exists; release preparation creates it on its next run."
+      : "Try again; check the network and the `origin` remote if it keeps failing.",
     recorded
       ? "Lervo recorded this attempt as `gh_pr_merge_release_held`."
       : "Lervo could not record this attempt as `gh_pr_merge_release_held`.",
