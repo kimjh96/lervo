@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { followScroll } from "../src/ui/scroll-follow";
+import { personScrolled, scrollsByKey } from "../src/features/conversation/view/follow-latest";
+import { followScroll, PERSON_SCROLLED } from "../src/ui/scroll-follow";
 
-/** A popover hanging from text at `top`, in a window 600 px high. */
-function followed(top: number) {
-  const seen = { top, hung: 0, closed: 0, gone: false };
+/** A popover hanging from text that can be seen until `seen.shown` says otherwise. */
+function followed() {
+  const seen = { shown: true, hung: 0, closed: 0 };
   const target = new EventTarget();
   const stop = followScroll(target, {
-    box: () => (seen.gone ? null : { top: seen.top, bottom: seen.top + 20 }),
-    height: () => 600,
+    shown: () => seen.shown,
     hang: () => (seen.hung += 1),
     close: () => (seen.closed += 1),
   });
@@ -17,41 +17,57 @@ function followed(top: number) {
 
 const key = (name: string) => Object.assign(new Event("keydown"), { key: name });
 
-describe("a popover that hangs from text, as the view scrolls", () => {
-  it("moves with its text while the conversation follows a streaming answer (pli_feb23033)", () => {
-    const { seen, target } = followed(300);
-    seen.top = 240;
+describe("a popover that hangs from text, as the view scrolls (pli_feb23033)", () => {
+  it("moves with its text while the conversation follows a streaming answer", () => {
+    const { seen, target } = followed();
     target.dispatchEvent(new Event("scroll"));
-    expect(seen).toMatchObject({ hung: 1, closed: 0 });
+    target.dispatchEvent(new Event("scroll"));
+    expect(seen).toMatchObject({ hung: 2, closed: 0 });
   });
 
-  it("closes once its text has scrolled out of the window, or is gone", () => {
-    const { seen, target } = followed(10);
-    seen.top = -20;
+  it("closes once its text cannot be seen, such as under the header or the reply card", () => {
+    const { seen, target } = followed();
+    seen.shown = false;
     target.dispatchEvent(new Event("scroll"));
     expect(seen).toMatchObject({ hung: 0, closed: 1 });
-    seen.top = 100;
-    seen.gone = true;
-    target.dispatchEvent(new Event("scroll"));
-    expect(seen.closed).toBe(2);
   });
 
-  it("closes when the person scrolls, by wheel, touch, or a scrolling key", () => {
-    const { seen, target } = followed(300);
-    for (const event of [new Event("wheel"), new Event("touchmove"), key("PageDown")])
-      target.dispatchEvent(event);
-    expect(seen.closed).toBe(3);
-    // Keys that do not scroll, such as Space on the name, leave it open.
-    target.dispatchEvent(key(" "));
-    target.dispatchEvent(key("a"));
-    expect(seen.closed).toBe(3);
+  it("closes on a scroll the person made, however they made it", () => {
+    const { seen, target } = followed();
+    target.dispatchEvent(new Event(PERSON_SCROLLED));
+    expect(seen.closed).toBe(1);
+  });
+
+  it("never closes on a key alone, such as an arrow that moves the reply card's caret", () => {
+    const { seen, target } = followed();
+    for (const name of ["ArrowUp", "ArrowDown", " ", "PageDown"]) target.dispatchEvent(key(name));
+    target.dispatchEvent(new Event("wheel"));
+    expect(seen.closed).toBe(0);
   });
 
   it("stops following once closed", () => {
-    const { seen, target, stop } = followed(300);
+    const { seen, target, stop } = followed();
     stop();
     target.dispatchEvent(new Event("scroll"));
-    target.dispatchEvent(new Event("wheel"));
+    target.dispatchEvent(new Event(PERSON_SCROLLED));
     expect(seen).toMatchObject({ hung: 0, closed: 0 });
+  });
+});
+
+describe("which of the conversation's scrolls the person made", () => {
+  it("counts a drag of the scroll bar, which no key or wheel comes with", () => {
+    expect(personScrolled({ own: false, dragging: true, sinceInputMs: Infinity })).toBe(true);
+  });
+
+  it("counts a scroll just after a wheel or a scrolling key, Space and Shift+Space too", () => {
+    expect(personScrolled({ own: false, dragging: false, sinceInputMs: 50 })).toBe(true);
+    // Shift+Space reports the same key as Space.
+    expect([" ", "PageDown", "PageUp", "ArrowDown", "Home", "End"].every(scrollsByKey)).toBe(true);
+    expect(scrollsByKey("a")).toBe(false);
+  });
+
+  it("never counts the view's own scroll, as it follows the newest text", () => {
+    expect(personScrolled({ own: true, dragging: true, sinceInputMs: 0 })).toBe(false);
+    expect(personScrolled({ own: false, dragging: false, sinceInputMs: 1_000 })).toBe(false);
   });
 });

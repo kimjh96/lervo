@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { PERSON_SCROLLED } from "../../../ui/scroll-follow";
 import { estimatedRowHeight } from "./row-estimate";
 
 /** The key of the conversation's first row. */
@@ -25,6 +26,21 @@ const LIVE_END_PX = 4;
 /** How long after a wheel, key, or drag a scroll counts as the user's. */
 const USER_SCROLL_MS = 300;
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+/** Whether `key`, pressed in the conversation, scrolls it; Space with or without Shift does. */
+export const scrollsByKey = (key: string): boolean => SCROLL_KEYS.has(key);
+
+/**
+ * Whether a scroll was the person's: not one the view made itself, and during a press on the
+ * view, such as a drag of its scroll bar, or just after a wheel or a scrolling key.
+ */
+export function personScrolled(scroll: {
+  readonly own: boolean;
+  readonly dragging: boolean;
+  readonly sinceInputMs: number;
+}): boolean {
+  return !scroll.own && (scroll.dragging || scroll.sinceInputMs < USER_SCROLL_MS);
+}
 
 /**
  * The conversation's virtualized list, following its live end (ADE motion, "Following the
@@ -179,7 +195,7 @@ function useUserScroll(input: {
     // measured heights, never count. The user returns to the live end by reaching the bottom.
     const user = () => (userAt = performance.now());
     const key = (event: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(event.key)) user();
+      if (scrollsByKey(event.key)) user();
     };
     const press = () => {
       dragging = true;
@@ -192,7 +208,9 @@ function useUserScroll(input: {
       previousTop = top;
       const own = selfScrolled.current !== null && Math.abs(top - selfScrolled.current) < 1;
       selfScrolled.current = null;
-      const byUser = !own && (dragging || performance.now() - userAt < USER_SCROLL_MS);
+      const byUser = personScrolled({ own, dragging, sinceInputMs: performance.now() - userAt });
+      // A popover hanging from a name in the conversation closes; it follows the view's own.
+      if (byUser) element.dispatchEvent(new Event(PERSON_SCROLLED, { bubbles: true }));
       const bottom = element.scrollHeight - top - element.clientHeight;
       // At the bottom the view is at the live end, whatever moved it there.
       if (bottom <= LIVE_END_PX) setFollowing(true);
