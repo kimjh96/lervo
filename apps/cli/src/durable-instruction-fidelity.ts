@@ -31,7 +31,10 @@ export async function checkFidelity(input: {
   /** Rules the owner stated after these words; the rule must not contradict them. */
   laterRules: readonly ReplacedRuleText[];
   services: Pick<CliServices, "crossCheckDurableInstruction">;
-}): Promise<{ fidelity: "cross_checked" } | { reasonId: string; checkReasonIds?: string[] }> {
+}): Promise<
+  | { fidelity: "cross_checked" }
+  | { reasonId: string; checkReasonIds?: string[]; statesNoRule?: boolean }
+> {
   const { owner } = input;
   const ask = (ownerText: string, ownerTextOmitted: boolean) =>
     input.services.crossCheckDurableInstruction({
@@ -55,7 +58,11 @@ export async function checkFidelity(input: {
     // The owner's later words win, so the rule is held as such, not as a wrong restatement.
     return verdict.reasonIds.includes(LATER_WORDS_CONFLICT)
       ? { reasonId: "later_owner_words_kept", checkReasonIds }
-      : { reasonId: "cross_check_disagreed", checkReasonIds };
+      : {
+          reasonId: "cross_check_disagreed",
+          checkReasonIds,
+          statesNoRule: verdict.statesNoRule === true,
+        };
   } catch {
     return { reasonId: "cross_check_unavailable" };
   }
@@ -88,25 +95,18 @@ export const ruleText = (rule: GroundedDurableInstruction) =>
 
 /**
  * As capture does (ADR-0561), owner words whose restatement the check refused are restated once
- * more, with the check's reasons, before the rule is held. A refusal that says the words state no
- * rule is held at once: grounding again would only be pushed to write one.
+ * more, with the check's reasons, before the rule is held. When the check says the words state no
+ * rule at all (its `statesNoRule` field, never a match on its reason IDs), the rule is held at
+ * once: grounding again would only be pushed to write one.
  */
 export function restateAgain(
   firstQuotedAttempt: boolean,
-  fidelity: { reasonId: string; checkReasonIds?: string[] },
+  fidelity: { reasonId: string; checkReasonIds?: string[]; statesNoRule?: boolean },
   refused: Omit<RefusedRestatement, "refusedFor">,
 ): RefusedRestatement | null {
-  const reasons = fidelity.checkReasonIds ?? [];
-  return firstQuotedAttempt && fidelity.reasonId === "cross_check_disagreed" && !saysNoRule(reasons)
-    ? { ...refused, refusedFor: reasons }
+  return firstQuotedAttempt &&
+    fidelity.reasonId === "cross_check_disagreed" &&
+    fidelity.statesNoRule !== true
+    ? { ...refused, refusedFor: fidelity.checkReasonIds ?? [] }
     : null;
-}
-
-/**
- * Whether the check refused a rule because the owner's words state no rule at all, such as
- * `feature_decision_not_rule` (ADR-0702) or `owner_words_state_no_rule`, rather than because the
- * restatement is wrong. Such a refusal is not restated again.
- */
-function saysNoRule(checkReasonIds: readonly string[]): boolean {
-  return checkReasonIds.some((id) => /(?:not_a_rule|not_rule|no_rule|states_no_rule)$/u.test(id));
 }

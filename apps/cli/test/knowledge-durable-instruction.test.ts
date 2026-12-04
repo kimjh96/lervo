@@ -659,7 +659,11 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       canonicalInstruction,
       async () => {
         checks += 1;
-        return { verdict: "disagree", reasonIds: ["feature_decision_not_rule"] };
+        return {
+          verdict: "disagree",
+          reasonIds: ["feature_decision_not_rule"],
+          statesNoRule: true,
+        };
       },
     );
     // No second grounding pushed to write a rule the check says is none.
@@ -668,6 +672,41 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       status: "held",
       reasonIds: expect.arrayContaining(["cross_check.feature_decision_not_rule"]),
     });
+  });
+
+  it("decides on the check's statesNoRule field, never on the words of its reason IDs", async () => {
+    const root = await repository();
+    const owner = "Use Conventional Commits for every repository commit.";
+    await recordOwnerTurn(root, { turn: owner, precedingAgentTurn: null, now: new Date() });
+    let grounded = 0;
+    let checks = 0;
+    await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: () => undefined,
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({ schemaVersion: 1, request: "A rule.", ownerWords: [owner] }),
+      },
+      {
+        groundProductionRequest: async (input) => {
+          grounded += 1;
+          const statement = `Use Conventional Commits, version ${grounded}.`;
+          return grounding({ ...canonicalInstruction, statement })(input);
+        },
+        crossCheckDurableInstruction: async () => {
+          checks += 1;
+          // A reason ID that reads like "no rule" while the field says the words do state one.
+          return {
+            verdict: "disagree",
+            reasonIds: ["owner_words_state_no_rule"],
+            statesNoRule: false,
+          };
+        },
+      },
+    );
+    expect([grounded, checks]).toEqual([2, 2]);
   });
 
   it("holds the rule without a second check when the restatement comes back the same", async () => {
