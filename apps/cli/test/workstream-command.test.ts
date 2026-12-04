@@ -17,6 +17,27 @@ afterEach(async () => {
 });
 
 describe("workstream CLI", () => {
+  it.each(["sync", "reconcile"])(
+    "refuses workstream %s with the retired-Hub message (ADR-0694)",
+    async (subcommand) => {
+      const root = await mkdtemp(resolve(tmpdir(), "lervo-cli-workstream-retired-"));
+      roots.push(root);
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      expect(
+        await runCli(["workstream", subcommand], {
+          cwd: root,
+          stdout: (value) => stdout.push(value),
+          stderr: (value) => stderr.push(value),
+        }),
+      ).toBe(1);
+      expect(stdout.join("")).toBe("");
+      expect(stderr.join("")).toContain(
+        "lervo workstream sync and reconcile copied workstreams through the Hub, which is retired (ADR-0694)",
+      );
+    },
+  );
+
   it("verifies the selected workstream independently of another goal's cancellation", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-cli-workstream-selection-"));
     roots.push(root);

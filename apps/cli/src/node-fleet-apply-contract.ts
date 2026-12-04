@@ -149,12 +149,14 @@ export interface NodeFleetApplyReceipt {
   planId: string;
   service: NodeFleetServiceResult;
   readiness: {
+    /** `offline_ready` appears only in receipts written before ADR-0694 retired the Hub. */
     status: "ready" | "offline_ready";
     observations: 3;
     processId: number;
     startedAt: string;
     sync: "ready" | "unavailable:hub_unavailable";
-    workstreamReplication: "ready" | "unavailable:hub_unavailable";
+    /** `disabled` since ADR-0694; `unavailable:hub_unavailable` only in older receipts. */
+    workstreamReplication: "ready" | "disabled" | "unavailable:hub_unavailable";
     workspaceCoordination: "ready" | "disabled" | `unavailable:${string}`;
     remoteControl: "ready" | "disabled" | `unavailable:${string}`;
     conversation: string;

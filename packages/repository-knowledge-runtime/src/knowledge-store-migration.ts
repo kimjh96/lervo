@@ -20,7 +20,10 @@ import {
   closeImportedPublicationPullRequests,
   openKnowledgeCleanupPullRequest,
 } from "./knowledge-store-migration-cleanup-pull.js";
-import type { KnowledgeStoreMigrationPullRequest } from "./knowledge-store-migration-forge.js";
+import {
+  KNOWLEDGE_PUBLICATION_BRANCH,
+  type KnowledgeStoreMigrationPullRequest,
+} from "./knowledge-store-migration-forge.js";
 import { readBlobs, remoteDefaultBranch, treeEntries } from "./knowledge-store-migration-git.js";
 import { importKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-import.js";
 import { collectKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-planning.js";
@@ -32,7 +35,6 @@ import {
 } from "./knowledge-store-migration-records.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
 import { knowledgeStoreIdentityKey } from "./knowledge-store-identity.js";
-import { DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH } from "./knowledge-publication-readiness.js";
 import { knowledgeStoreMigrationGate } from "./knowledge-store-migration-gate.js";
 import { commitKnowledgeCleanupLocally } from "./knowledge-store-migration-cleanup-local.js";
 
@@ -203,7 +205,7 @@ export async function applyKnowledgeStoreMigration(
   const publication = await closeImportedPublicationPullRequests({
     plan,
     forge: context.forge,
-    open: await context.forge.openPullRequests(DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH),
+    open: await context.forge.openPullRequests(KNOWLEDGE_PUBLICATION_BRANCH),
   });
   const cycle = knowledgeStoreMigrationCycle(
     readKnowledgeStore(storage).migrations.get(plan.planId),

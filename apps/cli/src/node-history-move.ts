@@ -121,7 +121,6 @@ async function moveNode(
       plan: subject.plan,
       configPath: subject.configPath,
       configurationSource,
-      allowHubUnavailableReadiness: true,
       participant: move.participant(input.readinessLimitMs ?? NODE_HISTORY_MOVE_READINESS_LIMIT_MS),
       ...(subject.pathDirectories === undefined
         ? {}

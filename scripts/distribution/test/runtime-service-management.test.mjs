@@ -27,7 +27,7 @@ afterEach(async () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))),
 );
 
-async function fixture(manager, runtime = "hub") {
+async function fixture(manager, runtime = "knowledge-host") {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-service-manage-"));
   roots.push(root);
   const executable = resolve(root, "lervo-runtime");
@@ -449,7 +449,7 @@ function systemdManager() {
 
 describe("runtime user service management", () => {
   it("installs, reports, idempotently reuses, and removes an exact systemd user unit", async () => {
-    const value = await fixture("systemd", "hub");
+    const value = await fixture("systemd", "knowledge-host");
     const manager = systemdManager();
     const options = {
       platform: "linux",
@@ -459,13 +459,13 @@ describe("runtime user service management", () => {
     };
     await expect(manageRuntimeService(value.writeArgs("install"), options)).resolves.toMatchObject({
       manager: "systemd",
-      runtime: "hub",
+      runtime: "knowledge-host",
       installed: true,
       enabled: true,
       active: true,
       change: "installed",
     });
-    const target = resolve(value.root, ".config/systemd/user/lervo-hub.service");
+    const target = resolve(value.root, ".config/systemd/user/lervo-knowledge-host.service");
     expect(await readFile(target, "utf8")).toBe(await readFile(value.definition, "utf8"));
     const callsAfterInstall = manager.calls.length;
     await expect(manageRuntimeService(value.writeArgs("install"), options)).resolves.toMatchObject({
@@ -474,7 +474,7 @@ describe("runtime user service management", () => {
     expect(manager.calls.length).toBe(callsAfterInstall + 2);
     await expect(
       manageRuntimeService(
-        ["--action", "status", "--manager", "systemd", "--runtime", "hub"],
+        ["--action", "status", "--manager", "systemd", "--runtime", "knowledge-host"],
         options,
       ),
     ).resolves.toMatchObject({ installed: true, enabled: true, active: true });
@@ -547,7 +547,7 @@ describe("runtime user service management", () => {
   });
 
   it("compensates when a newly activated systemd service is only transiently active", async () => {
-    const value = await fixture("systemd", "hub");
+    const value = await fixture("systemd", "knowledge-host");
     let enabled = false;
     let activeObservations = 0;
     const calls = [];
@@ -581,7 +581,7 @@ describe("runtime user service management", () => {
     ).rejects.toMatchObject({ code: "service_apply_failed" });
     expect(calls.some((call) => call[2] === "disable" && call[3] === "--now")).toBe(true);
     await expect(
-      readFile(resolve(value.root, ".config/systemd/user/lervo-hub.service")),
+      readFile(resolve(value.root, ".config/systemd/user/lervo-knowledge-host.service")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -833,7 +833,7 @@ describe("runtime user service management", () => {
   });
 
   it("reconciles an ambiguous slow stop before replacing an operational service", async () => {
-    const previous = await fixture("systemd", "hub");
+    const previous = await fixture("systemd", "knowledge-host");
     const replacementExecutable = resolve(previous.root, "lervo-runtime-v2");
     const replacementDefinition = resolve(previous.root, "runtime-v2.service");
     await writeFile(replacementExecutable, "#!/bin/sh\n", { mode: 0o700 });
@@ -842,7 +842,7 @@ describe("runtime user service management", () => {
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--executable",
       replacementExecutable,
       "--config",
@@ -865,7 +865,7 @@ describe("runtime user service management", () => {
       "--manager",
       "systemd",
       "--runtime",
-      "hub",
+      "knowledge-host",
       "--definition",
       replacementDefinition,
       "--previous-definition",
@@ -891,7 +891,10 @@ describe("runtime user service management", () => {
     ).resolves.toMatchObject({ change: "upgraded", active: true });
     expect(stopTimeoutMs).toBeGreaterThan(runtimeServiceStopTimeoutMs);
     expect(
-      await readFile(resolve(previous.root, ".config/systemd/user/lervo-hub.service"), "utf8"),
+      await readFile(
+        resolve(previous.root, ".config/systemd/user/lervo-knowledge-host.service"),
+        "utf8",
+      ),
     ).toBe(await readFile(replacementDefinition, "utf8"));
 
     await expect(
@@ -902,7 +905,7 @@ describe("runtime user service management", () => {
           "--manager",
           "systemd",
           "--runtime",
-          "hub",
+          "knowledge-host",
           "--definition",
           replacementDefinition,
           "--previous-definition",
@@ -926,7 +929,10 @@ describe("runtime user service management", () => {
       }),
     ).rejects.toMatchObject({ code: "service_upgrade_failed" });
     expect(
-      await readFile(resolve(previous.root, ".config/systemd/user/lervo-hub.service"), "utf8"),
+      await readFile(
+        resolve(previous.root, ".config/systemd/user/lervo-knowledge-host.service"),
+        "utf8",
+      ),
     ).toBe(await readFile(previous.definition, "utf8"));
   });
 
@@ -1074,7 +1080,7 @@ describe("runtime user service management", () => {
 
   it("rejects a symlinked definition before invoking the manager", async () => {
     if (process.platform === "win32") return;
-    const value = await fixture("systemd", "hub");
+    const value = await fixture("systemd", "knowledge-host");
     const definitionLink = resolve(value.root, "definition-link.service");
     await symlink(value.definition, definitionLink);
     const args = value.writeArgs("install");
@@ -1091,7 +1097,7 @@ describe("runtime user service management", () => {
   });
 
   it("compensates a failed launchd bootstrap back to the uninstalled state", async () => {
-    const value = await fixture("launchd", "hub");
+    const value = await fixture("launchd", "knowledge-host");
     let enabled = false;
     let loaded = false;
     const calls = [];
@@ -1123,7 +1129,7 @@ describe("runtime user service management", () => {
       }),
     ).rejects.toMatchObject({ code: "service_apply_failed" });
     expect(loaded).toBe(false);
-    const target = resolve(value.root, "Library/LaunchAgents/com.lervo.hub.plist");
+    const target = resolve(value.root, "Library/LaunchAgents/com.lervo.knowledge.host.plist");
     await expect(readFile(target)).rejects.toMatchObject({ code: "ENOENT" });
     // Held down while booted out, then enabled again as it was: a label left disabled refuses
     // every later bootstrap, also after a login.
@@ -1135,8 +1141,8 @@ describe("runtime user service management", () => {
   it.each(["install", "remove", "restart"])(
     "leaves a launchd job that runs from another home's definition alone (%s)",
     async (action) => {
-      const value = await fixture("launchd", "hub");
-      const elsewhere = "/Users/someone/Library/LaunchAgents/com.lervo.hub.plist";
+      const value = await fixture("launchd", "knowledge-host");
+      const elsewhere = "/Users/someone/Library/LaunchAgents/com.lervo.knowledge.host.plist";
       const calls = [];
       const runCommand = async (command, args) => {
         calls.push([command, ...args]);
@@ -1153,20 +1159,20 @@ describe("runtime user service management", () => {
         }),
       ).rejects.toMatchObject({ code: "service_owned_elsewhere" });
       expect(calls.filter((call) => call[1] !== "print")).toEqual([]);
-      const target = resolve(value.root, "Library/LaunchAgents/com.lervo.hub.plist");
+      const target = resolve(value.root, "Library/LaunchAgents/com.lervo.knowledge.host.plist");
       await expect(readFile(target)).rejects.toMatchObject({ code: "ENOENT" });
     },
   );
 
   it("takes a job loaded through a link to this home for this home's own", async () => {
-    const value = await fixture("launchd", "hub");
+    const value = await fixture("launchd", "knowledge-host");
     const linked = `${value.root}-link`;
     await symlink(value.root, linked);
     roots.push(linked);
-    const target = resolve(value.root, "Library/LaunchAgents/com.lervo.hub.plist");
+    const target = resolve(value.root, "Library/LaunchAgents/com.lervo.knowledge.host.plist");
     await mkdir(resolve(target, ".."), { recursive: true });
     await writeFile(target, await readFile(value.definition), { mode: 0o600 });
-    const throughLink = resolve(linked, "Library/LaunchAgents/com.lervo.hub.plist");
+    const throughLink = resolve(linked, "Library/LaunchAgents/com.lervo.knowledge.host.plist");
     const runCommand = async (command, args) =>
       command === "launchctl" && args[0] === "print"
         ? { exitCode: 0, stdout: `\tpath = ${throughLink}\n\tstate = running\n` }
@@ -1182,10 +1188,10 @@ describe("runtime user service management", () => {
   });
 
   it("reports where launchd loaded the job from", async () => {
-    const value = await fixture("launchd", "hub");
-    const target = resolve(value.root, "Library/LaunchAgents/com.lervo.hub.plist");
+    const value = await fixture("launchd", "knowledge-host");
+    const target = resolve(value.root, "Library/LaunchAgents/com.lervo.knowledge.host.plist");
     const status = await manageRuntimeService(
-      ["--action", "status", "--manager", "launchd", "--runtime", "hub"],
+      ["--action", "status", "--manager", "launchd", "--runtime", "knowledge-host"],
       {
         platform: "darwin",
         homeDirectory: value.root,

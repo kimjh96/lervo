@@ -11,7 +11,7 @@ export function formatContinuityDoctor(report: ContinuityDoctorReport): string {
     lines.push(
       "",
       `${repository.name ?? repository.repositoryRoot} (${repository.repositoryRoot})`,
-      `  host ${repository.hostLabel ?? "unobserved"} · owner-host ${repository.ownerHost} · delegation ${repository.delegation.state}${repository.delegation.expiresAt === null ? "" : ` until ${repository.delegation.expiresAt}`} · lease ${repository.verdict?.role ?? "unobserved"}${repository.verdict?.holderLabel ? ` (${repository.verdict.holderLabel})` : ""} · publication ${repository.publication ?? "none"} · resident ${repository.resident ?? "none"}`,
+      `  host ${repository.hostLabel ?? "unobserved"} · owner-host ${repository.ownerHost} · delegation ${repository.delegation.state}${repository.delegation.expiresAt === null ? "" : ` until ${repository.delegation.expiresAt}`} · lease ${repository.verdict?.role ?? "unobserved"}${repository.verdict?.holderLabel ? ` (${repository.verdict.holderLabel})` : ""} · resident ${repository.resident ?? "none"}`,
       `  peers (${repository.peers.source}): ${repository.peers.hosts.length === 0 ? "none" : repository.peers.hosts.map((peer) => `${peer.hostLabel} delegation ${peer.delegationState}`).join(", ")}`,
     );
     for (const finding of repository.findings)

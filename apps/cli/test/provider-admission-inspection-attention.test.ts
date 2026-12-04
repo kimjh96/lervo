@@ -36,7 +36,7 @@ it("keeps continuity attention visible when the host admission database cannot b
   const open = vi.spyOn(sqlite, "openSqliteDatabase").mockImplementation(() => {
     throw Object.assign(new Error("read unavailable"), { code: "EACCES" });
   });
-  const attention = await readKnowledgeConvergenceAttention(root, "prj_attention");
+  const attention = await readKnowledgeConvergenceAttention(root);
   expect(open).toHaveBeenCalled();
   expect(attention.continuity).not.toBeNull();
   expect(knowledgeConvergenceAttentionItems(attention)).toContainEqual(

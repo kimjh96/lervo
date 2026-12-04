@@ -5,10 +5,6 @@ import { isAbsolute, resolve } from "node:path";
 import { sha256 } from "@lervo/repository-knowledge";
 
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
-import {
-  parseKnowledgePublicationSettings,
-  type KnowledgePublicationSettings,
-} from "./knowledge-publication-settings.js";
 
 /**
  * Host-local convergence owner configuration (ADR-0466). It lives under `.lervo/state`, which Git
@@ -37,8 +33,12 @@ export interface ConvergenceOwnerHostConfig {
   hostId: string;
   hostLabel: string;
   coordination: ConvergenceOwnerCoordination;
-  /** ADR-0466 publication of owner commits to the Git remote; absent disables publication. */
-  publication?: KnowledgePublicationSettings;
+  /**
+   * The setting of the retired knowledge publication (ADR-0708), kept as written and never acted
+   * on. It stays only so the derivation marker's hash of this file still matches; the next
+   * configuration Lervo derives leaves it out.
+   */
+  publication?: Readonly<Record<string, unknown>>;
 }
 
 export interface ConvergenceOwnerHost {
@@ -88,11 +88,9 @@ export function parseConvergenceOwnerHostConfig(value: unknown): ConvergenceOwne
   )
     throw new KnowledgeConvergenceRuntimeError("convergence_owner_host_invalid");
   const config = value as unknown as ConvergenceOwnerHostConfig;
-  if (!("publication" in value)) return config;
-  const publication = parseKnowledgePublicationSettings(value.publication);
-  if (publication === null)
+  if ("publication" in value && !record(value.publication))
     throw new KnowledgeConvergenceRuntimeError("convergence_owner_host_invalid");
-  return { ...config, publication };
+  return config;
 }
 
 async function ensureStateDirectory(root: string): Promise<string> {

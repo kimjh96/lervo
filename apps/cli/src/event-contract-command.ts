@@ -7,7 +7,6 @@ import {
   EventWriterActivationError,
   eventWriterActivationObservationHash,
   inspectEventWriterCoordinate,
-  loadProjectManifest,
   planEventWriterActivation,
   planEventWriterRollback,
   recoverEventWriterActivation,
@@ -128,15 +127,12 @@ export async function runEventContractCommand(
     if (action === "activate") {
       const evidence = await readEvidence(parsed.values.from, parsed.values.stdin === true, io);
       const suppliedEvidence = readEventWriterActivationEvidence(evidence);
-      const manifest = await loadProjectManifest(repositoryRoot);
-      const currentEvidence =
-        manifest.dataPolicy.hubSyncEnabled || targetEventSchemaVersion >= 3
-          ? await collectEvidence({ repositoryRoot })
-          : undefined;
+      // ADR-0694: the readers are gathered from the Node registry every time, whatever the
+      // project's `hubSyncEnabled` says, so supplied evidence can never skip a registered Node.
+      const currentEvidence = await collectEvidence({ repositoryRoot });
       if (
-        currentEvidence !== undefined &&
         eventWriterActivationObservationHash(suppliedEvidence) !==
-          eventWriterActivationObservationHash(currentEvidence)
+        eventWriterActivationObservationHash(currentEvidence)
       ) {
         throw new EventWriterActivationError(
           "event_writer_plan_stale",
@@ -157,7 +153,7 @@ export async function runEventContractCommand(
         applyEventWriterActivationPlan({
           plan,
           approval,
-          ...(currentEvidence === undefined ? {} : { currentEvidence }),
+          currentEvidence,
         }),
       );
       io.stdout(`${JSON.stringify(receipt, null, 2)}\n`);

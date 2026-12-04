@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_67f13f2efaed422b073d83dd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Refuse to write a structural concept past the concept registry's 1 MiB bound, naming it, instead of leaving a file every reader refuses."
