@@ -91,7 +91,9 @@ const textsOf = (section) =>
         if (look.maskImage === "none" && look.webkitMaskImage === "none") continue;
         const scrolls =
           up.hasAttribute("data-hidden-above") || up.hasAttribute("data-hidden-below");
-        const edges = look.getPropertyValue("--scroll-edge-top") !== "";
+        // A scrolling list wears the scroll edges class; `--scroll-edge-top` cannot tell it, since
+        // it is a registered property every element reads as 0px.
+        const edges = [...up.classList].some((name) => /(?:^|_)edges(?:_|$)/u.test(name));
         if (scrolls || edges) {
           if (inFade(up, box)) reason ??= "faded";
         } else reason ??= "masked";
