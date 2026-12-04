@@ -89,7 +89,7 @@ A non-owner cycle returns `{ status: "waiting_owner", owner, convergence }`. `co
 
 ## Publication
 
-[ADR-0708](../../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) retired knowledge publication: the `lervo/knowledge-outputs` pull request, its checks and merge holds, its repair, and base catch-up. The resident publishes nothing, and `lervo knowledge convergence owner` has no `publish` or `acknowledge` action. Lervo knowledge lives in the Lervo store ([ADR-0687](../../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)), and the move of a repository that has not moved yet reads its open publication pull requests once and closes them ([migration](../../../../specifications/knowledge/knowledge-store/migration.md#phases)).
+[ADR-0708](../../../../decisions/knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) retired knowledge publication: the `lervo/knowledge-outputs` pull request, its checks and merge holds, its repair, and base catch-up. The resident publishes nothing, and `lervo knowledge convergence owner` has no `publish` action; its `acknowledge` action now only ends the notice of a base branch move (ADR-0704). Lervo knowledge lives in the Lervo store ([ADR-0687](../../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)), and the move of a repository that has not moved yet reads its open publication pull requests once and closes them ([migration](../../../../specifications/knowledge/knowledge-store/migration.md#phases)).
 
 ## Replica coordination
 

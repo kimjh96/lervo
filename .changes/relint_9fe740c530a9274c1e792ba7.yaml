@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9fe740c530a9274c1e792ba7"
-"package": "@lervo/cli"
-"impact": "major"
-"summary": "Remove knowledge publication: lervo knowledge convergence owner publish and acknowledge, the knowledge-outputs pull request, its merge and release holds, and the release wake. Lervo knowledge lives in the Lervo store."
