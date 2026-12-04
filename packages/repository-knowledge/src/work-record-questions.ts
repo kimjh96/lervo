@@ -109,3 +109,24 @@ export function answerQuestion(
   callWaiting(draft, ended, { itemId: input.turnItemId ?? null, agent: input.by });
   return draft.move(record.itemId);
 }
+
+/**
+ * pli_293d7c2c: the worker that asked takes back a question the owner has not answered. A question
+ * record ends as an answer ends it; a question asked on the record itself gives the move back to
+ * the session that does the work. Both are `answered`: nothing in the records is new.
+ */
+export function withdrawQuestion(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  input: { readonly by: WorkAgent; readonly turnItemId?: string | null },
+): WorkMove {
+  if (ledger.questions.has(record.itemId)) return answerQuestion(ledger, record, input);
+  const draft = new WorkDraft(ledger, input.by);
+  draft.change(
+    record.itemId,
+    "answered",
+    { with: record.worker, question: false, again: false },
+    true,
+  );
+  return draft.move(record.itemId);
+}

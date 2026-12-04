@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { access, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { createRemoteCommand } from "@lervo/remote-command-contract";
-import type { ManagedRunApprovalAuthorization } from "@lervo/schemas";
+import { canonicalJson } from "@lervo/event-contract";
+import type { ManagedRunApprovalAuthorization, RemoteCommand } from "@lervo/schemas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ManagedCapabilityApprovalVerifier } from "../src/index.js";
@@ -16,6 +17,15 @@ import {
 } from "./fixture.js";
 import { coordinator } from "./managed-provider-run-test-harness.js";
 import { FakeManagedAdapter } from "./provider-run-fake-adapter.js";
+
+/** The command a retired remote-command source carried (ADR-0694); built here with its exact ID. */
+function createRemoteCommand(
+  input: Omit<RemoteCommand, "schemaVersion" | "commandId">,
+): RemoteCommand {
+  const content = { schemaVersion: 1 as const, ...input };
+  const digest = createHash("sha256").update(canonicalJson(content)).digest("hex");
+  return { ...content, commandId: `rcm_${digest}` };
+}
 
 function approvalAuthorization(): ManagedRunApprovalAuthorization {
   return {
@@ -85,6 +95,34 @@ describe("managed provider approval", () => {
       coordinator(adapter, data.root, data.store).run({
         ...input,
         repositoryRoot: data.root,
+        context: {
+          ...input.context,
+          role: {
+            ...role,
+            capabilities: { ...role.capabilities, "filesystem.write": "require_approval" },
+          },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "approval_required" });
+
+    expect(adapter.calls).toEqual([]);
+    expect(data.store.list({ runId }).at(-1)).toMatchObject({
+      type: "run.failed",
+      payload: { failureCode: "approval_required", retryable: false },
+    });
+    data.store.close();
+  });
+
+  it("refuses a signed approval when no verifier is configured (ADR-0694)", async () => {
+    const data = await createManagedFixture();
+    const adapter = new FakeManagedAdapter("codex");
+    const input = providerRunInput();
+
+    await expect(
+      coordinator(adapter, data.root, data.store).run({
+        ...input,
+        repositoryRoot: data.root,
+        approvalAuthorization: approvalAuthorization(),
         context: {
           ...input.context,
           role: {

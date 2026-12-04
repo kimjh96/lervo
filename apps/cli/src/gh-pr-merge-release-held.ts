@@ -9,13 +9,9 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
-import {
-  readPrivateJsonFile,
-  readReleaseMergeHold,
-  writePrivateJsonFile,
-  type KnowledgePublicationReleaseHold,
-} from "@lervo/repository-knowledge-runtime";
+import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
+import { readReleaseMergeHold, type ReleaseMergeHold } from "./release-merge-hold.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
@@ -121,9 +117,7 @@ async function remoteBase(directory: string): Promise<string> {
  * share the budget; a fetch that fails or a timeout reads as unreadable. A checkout without an
  * `origin` reads clear.
  */
-export async function readCheckoutReleaseHold(
-  directory: string,
-): Promise<KnowledgePublicationReleaseHold> {
+export async function readCheckoutReleaseHold(directory: string): Promise<ReleaseMergeHold> {
   const deadline = performance.now() + RELEASE_HOLD_BUDGET_MS;
   return withinTerminalDeadline(deadline, async () => {
     // Without an `origin`, no release tooling pushes a base here, so nothing can be in flight.
@@ -162,7 +156,7 @@ export async function readCheckoutReleaseHold(
  */
 export function mergeRefusal(
   merges: readonly MergeCall[],
-  hold: KnowledgePublicationReleaseHold,
+  hold: ReleaseMergeHold,
 ): { reason: GhPrMergeReleaseHeldReason; pullRequest: number | null } | null {
   if (merges.length === 0 || hold === "clear") return null;
   return { reason: hold, pullRequest: merges[0]!.pullRequest ?? null };

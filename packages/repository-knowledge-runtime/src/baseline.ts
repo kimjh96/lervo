@@ -21,6 +21,7 @@ import { convergenceRepositoryDigest } from "./source-fingerprint.js";
 import { historicalObligations } from "./historical-obligations.js";
 import { settledCanonicalDispositions } from "./canonical-disposition-ledger.js";
 import { loadHistoricalAcceptanceByAuthority } from "./historical-acceptance.js";
+import { repositoryObservationRetention } from "./repository-observation-retention.js";
 
 function repositoryFence(root: string): string {
   try {
@@ -59,11 +60,19 @@ async function observeConvergenceRepository(root: string, openingFence?: string)
   // One complete byte capture; the cheap repository fence proves nothing moved around it.
   if (repositoryFence(root) !== fence)
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
+  // ADR-0715: a resident keeps this observation across cycles, so it keeps only what discovery
+  // reads from the scan, each source's classification and reason, never the scanned contents.
+  const sourceRecords = new Map(
+    scan.sources.map((source) => [
+      source.path,
+      { classification: source.classification, reason: source.reason },
+    ]),
+  );
   return {
     fence,
     manifest,
     policy,
-    scan,
+    sourceRecords,
     delegation,
     policyHash,
     after,
@@ -96,7 +105,7 @@ export async function discoverConvergenceBaseline(
   const {
     manifest,
     policy,
-    scan,
+    sourceRecords,
     delegation,
     policyHash,
     after,
@@ -181,7 +190,7 @@ export async function discoverConvergenceBaseline(
     settledAssessments,
     historyAcceptanceHash: acceptance?.contentHash ?? null,
     sourceDispositions: after.sources.map((source) => {
-      const record = scan.sources.find((item) => item.path === source.path);
+      const record = sourceRecords.get(source.path);
       const kind =
         record?.classification === "secret_candidate" || record?.classification === "sensitive"
           ? "sensitive_local"
@@ -244,19 +253,26 @@ function materializationCursor(events: OutboxStore) {
   };
 }
 
+/** ADR-0715: the resident's current repository observation, kept across its cycles. */
+const retainedObservations = repositoryObservationRetention<ConvergenceRepositoryObservation>();
+
 /**
  * Cycle-scoped discovery. ADR-0486: the expensive repository observation is reused while the
  * repository fence and the latest knowledge materialization are unchanged. A materialization can
  * rewrite ignored generated state the fence cannot see, so it always invalidates the observation.
  * Stage and assignment events only refresh the cheap event half, which previously repeated the
  * complete scan and currency inspection after every stage and kept a resident near one core.
+ *
+ * ADR-0715: the observation outlives the cycle. A resident woken by events that change no
+ * repository byte, such as a team's turns, reuses it in its next cycle instead of scanning and
+ * inspecting the unchanged repository again, for at most the retention bound.
  */
 export function cycleScopedConvergenceDiscovery(
   root: string,
   events: OutboxStore,
   artifacts: ArtifactStore,
+  now: () => number = Date.now,
 ): () => Promise<KnowledgeConvergenceBaseline> {
-  let repository: { key: string; observation: ConvergenceRepositoryObservation } | null = null;
   let last: { key: string; baseline: KnowledgeConvergenceBaseline } | null = null;
   const materialization = materializationCursor(events);
   return async () => {
@@ -272,11 +288,13 @@ export function cycleScopedConvergenceDiscovery(
     const key =
       repositoryKey === null ? null : `${repositoryKey}:${events.latest()?.eventHash ?? ""}`;
     if (key !== null && last?.key === key) return last.baseline;
-    const observation =
-      repositoryKey !== null && repository?.key === repositoryKey
-        ? repository.observation
-        : await observeStableConvergenceRepository(root, digest);
-    repository = repositoryKey === null ? null : { key: repositoryKey, observation };
+    let observation =
+      repositoryKey === null ? null : retainedObservations.read(root, repositoryKey, now());
+    if (observation === null) {
+      observation = await observeStableConvergenceRepository(root, digest);
+      if (repositoryKey === null) retainedObservations.forget(root);
+      else retainedObservations.keep(root, repositoryKey, observation, now());
+    }
     const baseline = await discoverConvergenceBaseline(root, events, artifacts, observation);
     last = key === null ? null : { key, baseline };
     return baseline;

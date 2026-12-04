@@ -13,7 +13,6 @@ import {
   listAssignments,
   recordConversationWorkspaceGeneration,
 } from "@lervo/agent-workforce";
-import { loadProjectManifest } from "@lervo/project";
 import { openProjectStorage, repositoryCoordinateDigest } from "@lervo/project-storage";
 import type { WorkspaceOwnershipMarker } from "@lervo/workspace-host";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
@@ -21,10 +20,6 @@ import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
 import { resolveAutomaticVerificationSuite } from "./automatic-verification-suite.js";
 import { CommandFailure, errorCode } from "./command-error-output.js";
 import { coordinationGateOpen } from "./coordination-gate.js";
-import {
-  observeAbsentRepositoryNode,
-  resolveDistributedReaderInventorySource,
-} from "./event-reader-inventory-source.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import {
   CONVERSATION_WORKSPACE_RUNTIME_CAPABILITY,
@@ -52,19 +47,6 @@ async function writerSchemaVersion(repositoryRoot: string): Promise<number> {
   } finally {
     await storage.close();
   }
-}
-
-/**
- * Whether a Node of this host reserves the repository's paths at the Hub (ADR-0222's
- * `hub_coordinated`). Only a Node reserves, so a repository without Hub sync or without a Node
- * here is local-first; a Node whose configuration cannot be read fails the stage instead.
- */
-async function repositoryHubCoordinated(repositoryRoot: string): Promise<boolean> {
-  const manifest = await loadProjectManifest(repositoryRoot);
-  if (!manifest.dataPolicy.hubSyncEnabled) return false;
-  if ((await observeAbsentRepositoryNode({ repositoryRoot })) !== null) return false;
-  const source = await resolveDistributedReaderInventorySource({ repositoryRoot });
-  return source.nodeConfig.workspaceCoordination !== undefined;
 }
 
 /** The project's automatic suite, or none when the project configures none. */
@@ -254,7 +236,6 @@ export function conversationCoordinationPorts(
     writerSchemaVersion,
     hookRuntimeCurrent: () =>
       hostTerminalHookRuntimeDeclares(CONVERSATION_WORKSPACE_RUNTIME_CAPABILITY),
-    hubCoordinated: repositoryHubCoordinated,
     establish: (request) => establish(request, provisionedMarker()),
   };
 }

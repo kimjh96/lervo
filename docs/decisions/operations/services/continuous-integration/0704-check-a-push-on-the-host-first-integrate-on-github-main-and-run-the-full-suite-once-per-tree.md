@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-03
-Amended by: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (step 4)
+Amended by: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (step 4), [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md) (step 3)
 Amends: [ADR-0687](../../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (Lervo's Git hooks run the repository's own hook), [ADR-0610](../../../knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md) (Lervo keeps local `main` at `origin/main` plus its unpublished commits)
 Related: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), owner rule `rule_0336b0ee4538fd7f38960406`
 
@@ -77,7 +77,7 @@ Local `main` as the integration point was rejected: CI, release preparation, and
 ### 3. The full suite once per tree
 
 - **Merge only a verified branch.** Branch protection on `main` requires the `CI verification (lervo-ci-v1)` check with `enforce_admins: true`, since everyone here acts as the repository admin.
-- **An up-to-date branch waits for a measurement.** The product owner accepted this ADR on the condition that `main` does not require an up-to-date branch until step 4 measures it. Once a head contains `main`, the tree `ci-current-merge.mjs` tested is the one that lands, so the main push reuses it by tree and a moved `main` cannot bring broken tests in, as `3f30f854` did to #996 and #997. The price is one update and rerun for each pull request that `main` passed. Over one release cycle's merges, step 4 counts those reruns against the full main-push runs they would replace, and turns the requirement on only if they are fewer.
+- **An up-to-date branch.** Once a head contains `main`, the tree `ci-current-merge.mjs` tested is the one that lands, so the main push reuses it by tree and a moved `main` cannot bring broken tests in, as `3f30f854` did to #996 and #997. The price is one update and rerun for each pull request that `main` passed. ADR-0718 requires it from 2026-12-04, before step 4's measurement.
 - **No merge queue.** GitHub offers merge queues only to organization-owned repositories, and `kimjh96/lervo` belongs to a personal account.
 - **Every automated merge path is checked first.** Before the protection is turned on, step 4 confirms that the release pull request's dispatched status, the knowledge publication pull request's merge, and the release tag workflow each satisfy it. The change and its undo, deleting the protection with `gh api -X DELETE repos/kimjh96/lervo/branches/main/protection`, are reported after the fact.
 - **Prepare the release candidate again only when its inputs change.** Release preparation refreshes the candidate when the pending intent set or the source it was prepared from changes in a way the candidate does not already hold. A main push that changes neither costs no new candidate.

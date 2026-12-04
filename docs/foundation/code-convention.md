@@ -135,4 +135,4 @@ pnpm code-convention:check
 pnpm quality:check
 ```
 
-`pnpm check` includes `pnpm quality:check`. Pull requests and pushes to `main` also run the dedicated code-quality workflow. Run broad fixes only when their diff remains within the active task; otherwise format or lint only affected paths.
+`pnpm check` includes `pnpm quality:check`. Pull requests and pushes to `main` also run the dedicated code-quality workflow. On the host, agents run these through the pre-push check, which scopes ESLint and Prettier to the changed files, and leave whole-repository `pnpm quality:check` to that workflow ([ADR-0718](../decisions/operations/services/continuous-integration/0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md)). Run broad fixes only when their diff remains within the active task; otherwise format or lint only affected paths.

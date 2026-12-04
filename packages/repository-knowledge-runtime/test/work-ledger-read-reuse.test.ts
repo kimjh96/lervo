@@ -1,0 +1,42 @@
+import { expect, it } from "vitest";
+
+import { readWorkLedger } from "../src/work-record-store.js";
+
+/** A handle on a store that holds `count` events of other types, recording each listing. */
+function handle(data: string, count: number, listed: number[]) {
+  return {
+    paths: { data } as never,
+    events: {
+      latest: () => ({ seq: count }),
+      list: ({ afterSeq }: { afterSeq: number }) => {
+        listed.push(afterSeq);
+        return [];
+      },
+    } as never,
+  };
+}
+
+it("reads only what is new through a fresh handle on a store it already read", () => {
+  // Every hook opens its own handle. Before, each one folded the whole ledger again, which took
+  // 1.1 to 1.5 s on every tool call in this repository on 2026-12-04.
+  const listed: number[] = [];
+  const data = `/stores/${Math.random().toString(16).slice(2)}/data`;
+  const first = handle(data, 40, listed);
+  first.events = {
+    latest: () => ({ seq: 40 }),
+    list: ({ afterSeq }: { afterSeq: number }) => {
+      listed.push(afterSeq);
+      return afterSeq === 0 ? [{ seq: 40, type: "plan.work.backed", payload: {} }] : [];
+    },
+  } as never;
+  readWorkLedger(first);
+  readWorkLedger(handle(data, 40, listed));
+  expect(listed).toEqual([0, 40]);
+});
+
+it("keeps the reads of two stores apart", () => {
+  const listed: number[] = [];
+  readWorkLedger(handle(`/stores/${Math.random()}/a`, 10, listed));
+  readWorkLedger(handle(`/stores/${Math.random()}/b`, 10, listed));
+  expect(listed).toEqual([0, 0]);
+});

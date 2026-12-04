@@ -8,6 +8,7 @@ import { computeCiContentDigests } from "../lib/ci-content-digest.mjs";
 import {
   ciBuildComponent,
   ciReuseArtifactName,
+  createReuseLookup,
   findReusableRun,
   planCiReuse,
 } from "../lib/ci-reuse-receipts.mjs";
@@ -139,6 +140,53 @@ describe("CI reuse receipts", () => {
         request: api({ artifacts: [artifact()] }),
       }),
     ).toBeNull();
+  });
+
+  it("reads a run once for every component and reports a refused lookup", () => {
+    const paths = [];
+    const answer = api({ artifacts: [artifact()] });
+    const lookup = createReuseLookup((path) => {
+      paths.push(path);
+      return answer(path);
+    });
+    expect(find(lookup.read)).toBe(7);
+    expect(find(lookup.read)).toBe(7);
+    // The second lookup read nothing new: the receipt list, the run and its jobs were each read once.
+    expect(paths).toHaveLength(3);
+    expect(lookup.refused).toEqual([]);
+    expect(lookup.outcome()).toBe("read");
+
+    const limited = createReuseLookup(() => {
+      throw new Error("gh: API rate limit exceeded for installation (HTTP 403)");
+    });
+    expect(find(limited.read)).toBeNull();
+    expect(limited.refused).toEqual([
+      `repos/${repositoryName}/actions/artifacts?name=lervo-ci-tests-${digest}&per_page=20`,
+    ]);
+    expect(limited.outcome()).toBe("refused");
+
+    // The daily audit and a scope below full plan no reuse and send no request.
+    for (const plan of [
+      { coverage: "full", eventName: "schedule" },
+      { coverage: "documentation_only", eventName: "push" },
+    ]) {
+      const idle = createReuseLookup(() => {
+        throw new Error("no request expected");
+      });
+      planCiReuse({
+        ...plan,
+        distributionRequired: false,
+        digests: { tree: "t".repeat(40), tests: "s".repeat(40) },
+        find: (component, value) =>
+          findReusableRun({
+            repository: repositoryName,
+            component,
+            digest: value,
+            request: idle.read,
+          }),
+      });
+      expect(idle.outcome()).toBe("skipped");
+    }
   });
 
   it("reuses build and quality only with tests and any required distribution", () => {

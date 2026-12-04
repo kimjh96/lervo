@@ -43,6 +43,7 @@ import {
 import { memorySessionLookup } from "./memory-session-agent.js";
 import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool } from "./terminal-work-change.js";
+import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
 
 /**
  * Each provider's knowledge reading. The hook runtime imports only these light entries, never the
@@ -115,6 +116,8 @@ async function knowledgeHookAnswer(
   const reading = knowledgeReading(provider);
   if (reading === null) return only("{}\n");
   const workingDirectory = input.workingDirectory ?? cwd;
+  // ADR-0717: decided from the call alone, so an answer whose knowledge work ran out still has it.
+  const rewrite = heavyCheckHookRewrite(reading, input, environment);
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
   let calls: TerminalKnowledgeCall[] = [];
   let classified = true;
@@ -217,12 +220,10 @@ async function knowledgeHookAnswer(
     proposals.text,
     work,
   ].filter((text): text is string => text !== null && text !== "");
+  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context);
   return context.length === 0
-    ? only("{}\n")
-    : {
-        answer: reading.contextAnswer(context.join("\n\n")),
-        shown: () => proposals.shown(),
-      };
+    ? only(answerText)
+    : { answer: answerText, shown: () => proposals.shown() };
 }
 
 /** ADR-0700: the line that tells the session's agent its work changed, within its own budget. */

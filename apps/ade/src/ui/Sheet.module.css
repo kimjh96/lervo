@@ -8,6 +8,7 @@
    fades and the blur eases out. */
 .backdrop {
   position: fixed;
+  z-index: var(--stack-dialog);
   inset: 0;
   display: flex;
   justify-content: center;
@@ -156,7 +157,9 @@
 .secondary {
   min-width: var(--layout-button-min-width);
   padding-inline: var(--space-16);
-  font-weight: var(--font-weight-medium);
+  /* A button's words are text, not a name or a title, so they take the regular weight (ADE design
+     system, "Weights"). */
+  font-weight: var(--font-weight-regular);
   cursor: pointer;
   transition:
     background-color var(--motion-duration-color) var(--motion-easing-standard),

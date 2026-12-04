@@ -1,5 +1,6 @@
 import { verifyInstalledDocumentDeferrals } from "./lib/cli-document-deferrals.mjs";
 import { verifyCliNativeArtifact } from "./lib/cli-native-artifact.mjs";
+import { findRetiredHubRoutes } from "./lib/retired-hub-routes.mjs";
 import { cliGraphPackageFiles } from "../shared/cli-release-files.mjs";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
@@ -81,7 +82,7 @@ async function verifyInstalledIdentity(cliEntry, deploymentRoot, projectRoot, ex
   assert.match(deployedManifest.dependencies.zod, /^4\.4\.3(?:\(|$)/);
   await assert.rejects(access(resolve(deploymentRoot, "node_modules/@lervo")), { code: "ENOENT" });
   const guide = await readFile(resolve(deploymentRoot, "README.md"), "utf8");
-  assert.equal(guide.includes("npm install --global @lervo/cli"), true);
+  assert.equal(guide.includes("npm install"), false);
   assert.equal(guide.includes("lervo init --name my-project"), true);
   const terminalHook = await readFile(resolve(deploymentRoot, "dist/terminal-hook.js"), "utf8");
   assert.equal(terminalHook.startsWith("#!/usr/bin/env node\n"), true);
@@ -230,6 +231,8 @@ async function main() {
     await mkdir(projectRoot);
 
     const cliEntry = resolve(deploymentRoot, "dist/bin.js");
+    // ADR-0694 proof P5: the installed CLI names none of the retired Hub's routes.
+    assert.deepEqual(await findRetiredHubRoutes(resolve(deploymentRoot, "dist")), []);
     const [diagnostics, { openProjectStorage }, repositoryKnowledge] = await Promise.all([
       importBuiltWorkspacePackage("diagnostics"),
       importBuiltWorkspacePackage("project-storage"),

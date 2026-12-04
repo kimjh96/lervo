@@ -323,6 +323,21 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       ageSeconds: 3600,
     },
+    heavy_check_queue: {
+      ...base,
+      kind: "heavy_check_queue",
+      state: "informational",
+      itemId: "heavy_check_queue",
+      cap: 3,
+      capSource: "auto",
+      holding: 3,
+      waiting: 2,
+      longestCurrentWaitMs: 31_000,
+      lastHourWaited: 4,
+      lastHourLongestWaitMs: 60_000,
+      lastHourGaveUp: 1,
+      since: healthNow.toISOString(),
+    },
     knowledge_convergence_owner: {
       ...base,
       kind: "knowledge_convergence_owner",
@@ -339,8 +354,8 @@ describe("attention authority at consequential effects", () => {
       ...base,
       kind: "knowledge_publication",
       state: "lervo_debt",
-      itemId: "publication",
-      failureCode: "knowledge_publication_checks_failed",
+      itemId: "knowledge_publication_knowledge_supersession_held",
+      failureCode: "knowledge_supersession_held",
       detail: null,
       pullRequestUrl: null,
       occurrences: 1,
@@ -447,8 +462,10 @@ describe("attention authority at consequential effects", () => {
     ["gh_pr_merge_release_held", "provider hook", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
+    // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.
+    ["heavy_check_queue", "host check slots", false],
     ["knowledge_convergence_owner", "knowledge resident", false],
-    ["knowledge_publication", "knowledge publisher", false],
+    ["knowledge_publication", "knowledge resident", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],
     // ADR-0695: the sweep reports after the fact; a kept conversation is a notice, not a request.
     ["conversations_cleaned", "conversation cleanup", false],
@@ -494,37 +511,45 @@ describe("attention authority at consequential effects", () => {
     });
   });
 
-  it.each([
-    [
-      "hub_forbidden",
-      "credentials",
-      "Grant bounded workspace.read and workspace.coordinate for the configured Hub scope",
-    ],
-    [
-      "hub_unauthorized",
-      "credentials",
-      "Replace the rejected Hub token for the configured project and destination",
-    ],
-    [
-      "token_file_unreadable",
-      "credentials",
-      "Restore owner-only access to the configured Hub token file",
-    ],
-  ] as const)(
-    "keeps the %s credential as the owner's notice-only recovery",
-    (failureCode, consequence, recommendation) => {
+  it.each(["hub_forbidden", "hub_unauthorized", "token_file_unreadable"] as const)(
+    "reads an old %s Hub cause as the resident's own work, no credential notice (ADR-0694)",
+    (failureCode) => {
       expect(
         attributeOperatingAttention(
           { ...items.knowledge_convergence_owner, failureCode },
           healthNow,
         ),
       ).toMatchObject({
-        requiresUserAction: true,
-        instruction: base.instruction,
-        attribution: { actor: "owner", consequence, recommendation },
+        requiresUserAction: false,
+        attribution: {
+          actor: "knowledge resident",
+          consequence: null,
+          recommendation: "Observe ownership again on the next cycle",
+        },
       });
     },
   );
+
+  it("gives the owner a hand-written owner file that names the retired Hub (ADR-0694)", () => {
+    expect(
+      attributeOperatingAttention(
+        {
+          ...items.knowledge_convergence_owner,
+          reason: "convergence_owner_hub_retired",
+          failureCode: null,
+        },
+        healthNow,
+      ),
+    ).toMatchObject({
+      requiresUserAction: true,
+      actionOwner: "user",
+      attribution: {
+        actor: "owner",
+        consequence: "owner_host_file",
+        recommendation: "Remove the hand-written owner file that names the retired Hub",
+      },
+    });
+  });
 
   it("holds continuity and pending declarations as Lervo work while preserving stale re-verification", () => {
     // ADR-0561: continuity outside the policy limits is Lervo debt, never an owner decision.
@@ -555,13 +580,13 @@ describe("attention authority at consequential effects", () => {
         healthNow,
       ),
     ).toMatchObject({ requiresUserAction: false, attribution: { consequence: null } });
-    // A gh authentication failure needs the owner's login; other publication failures do not.
+    // ADR-0708: only held supersession uses this kind now; nothing in it needs a gh login.
     expect(
       attributeOperatingAttention(
         { ...items.knowledge_publication, detail: "gh pr exit 1 auth" },
         healthNow,
       ),
-    ).toMatchObject({ requiresUserAction: true, attribution: { consequence: "credentials" } });
+    ).toMatchObject({ requiresUserAction: false, attribution: { consequence: null } });
     expect(
       attributeOperatingAttention(items.knowledge_publication, healthNow).requiresUserAction,
     ).toBe(false);

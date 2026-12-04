@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
 
-import { classifyGitHubCliFailure, ghRunner } from "../src/knowledge-publication-github-cli.js";
+import { ghRunner } from "../src/github-cli-runner.js";
 import {
   rememberedToolEnvironment,
   TOOL_ENVIRONMENT_RETRY_MS,
@@ -88,7 +88,7 @@ it("classifies gh's own failure when gh exits before reading a large body", asyn
       "lervo-failing-gh",
       environment,
     )(["pr", "create", "--body-file", "-"], body).catch((error: unknown) => error);
-    expect(classifyGitHubCliFailure(failure)).toMatchObject({ exitCode: 1, failureClass: "auth" });
+    expect(failure).toMatchObject({ code: 1, stderr: expect.stringContaining("Bad credentials") });
     // An exit 0 that left the body unread still fails rather than reporting success.
     await expect(
       ghRunner(bin, "lervo-silent-gh", environment)(["pr", "create", "--body-file", "-"], body),

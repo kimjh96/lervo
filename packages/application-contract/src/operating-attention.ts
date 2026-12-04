@@ -1,5 +1,6 @@
 import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
+import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type { GhPrMergeReleaseHeldAttentionItemV1 } from "./merge-release-attention.js";
 import type {
   ConversationCleanupDegradedAttentionItemV1,
@@ -469,6 +470,7 @@ export type OperatingAttentionItemV1 =
   | GhPrMergeReleaseHeldAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
+  | HeavyCheckQueueAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1
   | KnowledgeConvergenceContinuityAttentionItemV1

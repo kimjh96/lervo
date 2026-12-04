@@ -3,11 +3,11 @@ import type {
   RepositoryHealthAttentionV1,
 } from "@lervo/application-contract";
 
+import { checkSlotStep } from "./check-slot-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
-import { knowledgeConvergenceStep } from "./knowledge-convergence-step.js";
+import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
-import { knowledgePublicationStep } from "./knowledge-publication-step.js";
 import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
@@ -72,14 +72,11 @@ export function attributeOperatingAttention(
       inspectCommand = "lervo knowledge instruction capture";
       break;
     case "terminal_texts_unread":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "None: rules come from what the owner writes in the app";
-      break;
     case "owner_words_dropped":
-      actor = "knowledge resident";
-      waitingSince = item.since;
-      recommendation = "None: the owner writes a rule again in the app if it still holds";
+      ({ actor, waitingSince, recommendation } = instructionNoticeStep(item));
+      break;
+    case "heavy_check_queue":
+      ({ actor, waitingSince, recommendation, inspectCommand } = checkSlotStep(item));
       break;
     case "instruction_capture_blocked":
       actor = "knowledge resident";
@@ -114,14 +111,23 @@ export function attributeOperatingAttention(
     case "cli_resident_stale":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
+    // ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt.
     case "knowledge_convergence_continuity":
+      actor = "knowledge resident";
+      waitingSince = item.observedAt;
+      recommendation = "Restore continuity within the installed policy limits";
+      inspectCommand = "lervo knowledge convergence doctor --json";
+      break;
     case "knowledge_convergence_owner":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
-        knowledgeConvergenceStep(item, consequence));
+        convergenceOwnerStep(item));
       break;
+    // ADR-0708: publication is retired; this kind now carries held supersession and the
+    // ADR-0704 local base items, which the resident works through itself.
     case "knowledge_publication":
-      ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
-        knowledgePublicationStep(item, recommendation));
+      actor = "knowledge resident";
+      waitingSince = item.firstObservedAt;
+      inspectCommand = "lervo knowledge convergence owner status";
       break;
     // ADR-0561: the coordinator backs up the losing side and prefers the configured one itself.
     case "repository_replica_divergence":
@@ -353,4 +359,28 @@ function ownerStep(
       };
 }
 
-/** ADR-0656: Hub coordinates this host cannot use without a credential are a credential notice. */
+/**
+ * ADR-0561: the resident observes ownership again every cycle. ADR-0694: only a hand-written
+ * owner file that still names the retired Hub is the owner's to change; it lives under the host's
+ * .lervo/state, so only the owner removes it.
+ */
+function convergenceOwnerStep(
+  item: Extract<OperatingAttentionItemV1, { kind: "knowledge_convergence_owner" }>,
+): {
+  actor: string;
+  consequence: string | null;
+  waitingSince: string | null;
+  recommendation: string;
+  inspectCommand: string;
+} {
+  const retired = item.reason === "convergence_owner_hub_retired";
+  return {
+    actor: retired ? "owner" : "knowledge resident",
+    consequence: retired ? "owner_host_file" : null,
+    waitingSince: item.observedAt,
+    recommendation: retired
+      ? "Remove the hand-written owner file that names the retired Hub"
+      : "Observe ownership again on the next cycle",
+    inspectCommand: "lervo knowledge convergence owner status",
+  };
+}

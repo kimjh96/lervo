@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6884da1e26cc5a29cf600b32"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Carry the answering turn's words with a work answer that waits for a busy asker."

@@ -33,6 +33,7 @@ Each field appears only when it has something to say.
 - **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own. New work goes under `--parent`, or under the caller's record that `--reviews` or `--after` names; otherwise it is a record of its own ([where new work goes](../work-records.md)). The turn's record never decides it.
 - **`ask`** without `--to` asks the next one above the caller. `--to owner` by the record's worker makes a question record that the owner's answer closes, so work assigned `--after` it starts by itself ([reach](reach.md)); `--title` and `--done-when` name it and are taken only with `--to owner`.
 - **`return`** answers a question, sends a result back, or takes up what waited for the owner.
+- **An owner question.** While a record waits for the owner's answer, the agent that asked runs `done`, `return`, and `drop` on it from any of its conversations, as the session that asked ([the asker takes its question back](reach.md#the-asker-takes-its-question-back)).
 
 ## Commits
 

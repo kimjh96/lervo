@@ -151,7 +151,8 @@ function readyComponentsAgree(value, current) {
   if (value.sync.status !== "ready" || !componentReady(value.remoteControl)) return false;
   return (
     !current ||
-    (value.workstreamReplication.status === "ready" &&
+    // ADR-0694: a Node without the Hub disables workstream replication.
+    (componentReady(value.workstreamReplication) &&
       componentReady(value.workspaceCoordination) &&
       (value.conversation === undefined || componentReady(value.conversation)) &&
       (value.supervision === undefined ||

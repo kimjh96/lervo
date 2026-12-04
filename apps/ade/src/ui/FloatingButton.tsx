@@ -15,6 +15,8 @@ export function FloatingButton(props: {
     <button
       type="button"
       className={[styles.pill, props.className].filter(Boolean).join(" ")}
+      // Glass, which a view never fades as a whole (ADE motion, "Changing views").
+      data-glass=""
       onClick={props.onClick}
     >
       <span>{props.children}</span>

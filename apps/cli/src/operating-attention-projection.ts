@@ -42,6 +42,8 @@ import {
   foreignWorktreeAttentionItems,
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
+import { checkSlotAttentionItems } from "./check-slot-attention.js";
+import type { CheckSlotSnapshot } from "./check-slot-store.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
 import { conversationCleanupAttentionItems } from "./conversation-cleanup-attention.js";
 import type { ReportReading } from "./conversation-cleanup-report.js";
@@ -266,6 +268,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
+  /** ADR-0717: the host check slots; null when this host never used them or they do not read. */
+  checkSlots?: CheckSlotSnapshot | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
   health?: OperatingAttentionReportV1["health"];
   observedAt: Date;
@@ -318,6 +322,7 @@ export function createOperatingAttentionReport(
           input.observedAt,
         ),
         ...cliResidentAttentionItems(input.cliResidents),
+        ...checkSlotAttentionItems(input.checkSlots, input.observedAt),
         ...workAttentionItems(input),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),

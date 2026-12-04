@@ -6,7 +6,6 @@ import {
   dismissHeldCapture,
   listQueuedInstructionCaptures,
   instructionCandidateApplyAuthority,
-  readInstructionCandidateExchangeState,
   readClosedHeldCaptures,
   readHeldCaptures,
   readInstructionCaptureState,
@@ -78,13 +77,12 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
     );
     return dismissed ? 0 : 1;
   }
-  const [queue, state, held, closed, authority, exchange] = await Promise.all([
+  const [queue, state, held, closed, authority] = await Promise.all([
     listQueuedInstructionCaptures(repositoryRoot),
     readInstructionCaptureState(repositoryRoot),
     readHeldCaptures(repositoryRoot),
     readClosedHeldCaptures(repositoryRoot),
     instructionCandidateApplyAuthority(repositoryRoot),
-    readInstructionCandidateExchangeState(repositoryRoot),
   ]);
   // ADR-0467: every host assesses its own turns; only the convergence owner applies candidates.
   const report = {
@@ -92,11 +90,6 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
     queuedCount: queue.length,
     applyAuthority: authority,
     authorityBlocked: state.authorityBlocked ?? null,
-    exchange: {
-      knownCount: exchange.known.length,
-      resolvedCount: exchange.resolved.length,
-      pendingResolutionCount: exchange.pendingResolutions.length,
-    },
     queued: queue.map((capture) => ({
       captureId: capture.captureId,
       source: capture.source,
@@ -118,7 +111,7 @@ export async function runKnowledgeInstructionCapture(args: string[], io: CliIo):
           `Owner-turn capture: ${queue.length} queued for assessment; last cycle ${state.lastCycleAt ?? "never"}.`,
           ...(authority.status === "owner_elsewhere"
             ? [
-                `Candidates are applied on the convergence owner host${authority.holderLabel === null ? "" : ` (${authority.holderLabel})`}; this host assesses its own turns and shares candidates through the Hub.`,
+                `Candidates are applied on the convergence owner host${authority.holderLabel === null ? "" : ` (${authority.holderLabel})`}; this host only assesses its own turns.`,
               ]
             : []),
           ...(state.authorityBlocked === undefined || state.authorityBlocked === null

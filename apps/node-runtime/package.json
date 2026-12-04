@@ -36,19 +36,14 @@
     "@lervo/event-contract": "workspace:*",
     "@lervo/execution-contract": "workspace:*",
     "@lervo/interaction": "workspace:*",
-    "@lervo/managed-provider-host": "workspace:*",
     "@lervo/node-work-admission": "workspace:*",
     "@lervo/orchestrator": "workspace:*",
-    "@lervo/policy": "workspace:*",
-    "@lervo/policy-sqlite": "workspace:*",
     "@lervo/project": "workspace:*",
     "@lervo/project-storage": "workspace:*",
     "@lervo/provider-writing-evaluator": "workspace:*",
     "@lervo/repository-knowledge": "workspace:*",
     "@lervo/repository-knowledge-compiler": "workspace:*",
     "@lervo/repository-context": "workspace:*",
-    "@lervo/remote-command": "workspace:*",
-    "@lervo/remote-command-sqlite": "workspace:*",
     "@lervo/roles": "workspace:*",
     "@lervo/runtime-security": "workspace:*",
     "@lervo/schemas": "workspace:*",
@@ -56,19 +51,15 @@
     "@lervo/storage-contract": "workspace:*",
     "@lervo/sync": "workspace:*",
     "@lervo/sync-contract": "workspace:*",
-    "@lervo/workspace-reservation-hub": "workspace:*",
     "@lervo/writing": "workspace:*",
     "@lervo/application-contract": "workspace:*",
     "@lervo/work-controller": "workspace:*",
     "@lervo/workspace-host-git": "workspace:*",
     "@lervo/verification": "workspace:*",
-    "@lervo/repository-knowledge-runtime": "workspace:*"
+    "@lervo/repository-knowledge-runtime": "workspace:*",
+    "@lervo/repository-registry": "workspace:*"
   },
   "devDependencies": {
-    "@lervo/hub": "workspace:*",
-    "@lervo/hub-sync-sqlite": "workspace:*",
-    "@lervo/policy-contract": "workspace:*",
-    "@lervo/remote-command-contract": "workspace:*",
     "esbuild": "0.28.2"
   }
 }

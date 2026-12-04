@@ -61,6 +61,9 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "event-contract recover": { id: "lervo.command.event_contract.recover" },
   "event-contract rollback": { id: "lervo.command.event_contract.rollback" },
   "event-contract status": { id: "lervo.command.event_contract.status" },
+  "host check-slots acquire": { id: "lervo.command.host.check_slots.acquire" },
+  "host check-slots cap": { id: "lervo.command.host.check_slots.cap" },
+  "host check-slots status": { id: "lervo.command.host.check_slots.status" },
   "host upgrade": { id: "lervo.command.host.upgrade" },
   init: { id: "lervo.command.init" },
   "knowledge canonicalization reopen": { id: "lervo.command.knowledge.canonicalization.reopen" },
@@ -182,8 +185,6 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "workspace start": { id: "lervo.command.workspace.start" },
   "workspace sweep acknowledge": { id: "lervo.command.workspace.sweep_acknowledge" },
   "workstream current": { id: "lervo.command.workstream.current" },
-  "workstream reconcile": { id: "lervo.command.workstream.reconcile" },
   "workstream start": { id: "lervo.command.workstream.start" },
-  "workstream sync": { id: "lervo.command.workstream.sync" },
   "workstream update": { id: "lervo.command.workstream.update" },
 };

@@ -6,7 +6,8 @@
   grid-template-columns: auto 1fr;
   height: 100vh;
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade) backwards;
-  animation-delay: calc(var(--motion-duration-exit) / 2);
+  /* It starts halfway through the launch mark's leaving, which takes `leave`. */
+  animation-delay: calc(var(--motion-duration-leave) / 2);
 }
 
 /* The sidebar keeps its place when the main area changes views; its changes show at once. */
@@ -42,10 +43,22 @@
   overflow: hidden;
 }
 
-/* Each view paints its own surface, so the surface crosses with the views when they change. */
+/* Each view paints its own surface, so the surface crosses with the views when they change. The
+   surface is a layer of its own under the view's column: a view that holds glass does not fade as
+   a whole, so its surface fades as one of its parts (ADE motion, "Changing views"). */
 .view {
-  display: flex;
+  display: grid;
   flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.surface,
+.column {
+  grid-area: 1 / 1;
+}
+
+.column {
+  display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -64,7 +77,7 @@
   outline-offset: var(--focus-ring-inset);
 }
 
-.view[data-background="native"] {
+.surface[data-background="native"] {
   background: var(--color-surface-workspace);
 }
 

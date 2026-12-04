@@ -46,7 +46,7 @@ export function RoleSection(props: {
         />
         {/* motion: History loads or a workspace reopens */}
         {edits ? (
-          <Button variant="outlined" onClick={() => openRoleSheet(agent.roleId)}>
+          <Button variant="secondary" onClick={() => openRoleSheet(agent.roleId)}>
             <FormattedMessage id="agents.profile.role.edit" />
           </Button>
         ) : null}

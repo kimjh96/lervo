@@ -33,6 +33,7 @@ import { decideClaim } from "./claim-decision.js";
 import { deferralCode, unverifiedClaim } from "./claim-deferral.js";
 import { type NewClaimLogEntry, recordClaimLogEntry } from "./claim-log.js";
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
+import { abandonTerminalWork } from "./terminal-abandoned-work.js";
 
 /**
  * Each hosted provider's claim reading. The hook runtime imports only these light entries, never
@@ -76,7 +77,7 @@ const CLAIM_RECORD_MS = 500;
  */
 export const CLAIM_SETTLE_MS = 5000;
 
-/** `work`, or nothing once `milliseconds` passed. */
+/** `work`, or nothing once `milliseconds` passed, reporting `work` as abandoned then. */
 function bounded(work: Promise<unknown>, milliseconds: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   return Promise.race([
@@ -84,7 +85,13 @@ function bounded(work: Promise<unknown>, milliseconds: number): Promise<void> {
       () => undefined,
       () => undefined,
     ),
-    new Promise<void>((resolve) => (timer = setTimeout(resolve, milliseconds))),
+    new Promise<void>(
+      (resolve) =>
+        (timer = setTimeout(() => {
+          abandonTerminalWork(work);
+          resolve();
+        }, milliseconds)),
+    ),
   ]).finally(() => clearTimeout(timer));
 }
 
@@ -244,6 +251,7 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
     deciding,
     new Promise<ClaimDecision>((resolve) => {
       timer = setTimeout(() => {
+        abandonTerminalWork(deciding!);
         answered.abort(
           Object.assign(new Error("The claim was not decided in time."), {
             code: CLAIM_DEFERRED,

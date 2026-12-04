@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bc68b4a6f7cc2da255813762"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Review held instruction captures once against the rules in force, and close those a stored rule covers or that only settle one piece of work with a named reason."

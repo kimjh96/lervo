@@ -109,3 +109,77 @@ describe("Claude Code model contexts (ADR-0687)", () => {
     expect(claudeModelContexts(lines)).toEqual(["A", "B"]);
   });
 });
+
+describe("Claude Code shell rewrite (ADR-0717)", () => {
+  const rewrite = claudeKnowledge.shellRewrite!;
+
+  it("reads a Bash call's command and timeout, with none for a call in the background", () => {
+    expect(rewrite.shellCall("Bash", { command: "pnpm test" })).toEqual({
+      command: "pnpm test",
+      timeoutMs: 120_000,
+    });
+    expect(rewrite.shellCall("Bash", { command: "tsc", timeout: 900_000 })).toEqual({
+      command: "tsc",
+      timeoutMs: 600_000,
+    });
+    expect(rewrite.shellCall("Bash", { command: "tsc", run_in_background: true })).toEqual({
+      command: "tsc",
+      timeoutMs: null,
+    });
+    expect(rewrite.shellCall("Read", { file_path: "a" })).toBeNull();
+    expect(rewrite.shellCall("Bash", {})).toBeNull();
+  });
+
+  it("runs a replaced command only in the modes Claude Code was seen running it", () => {
+    expect(rewrite.permissionRefusal("bypassPermissions")).toBeNull();
+    expect(rewrite.permissionRefusal("auto")).toBeNull();
+    for (const mode of ["default", "acceptEdits", "plan", "dontAsk"])
+      expect(rewrite.permissionRefusal(mode)).toBe(
+        `Claude Code refuses the replaced command in permission mode ${mode}`,
+      );
+    expect(rewrite.permissionRefusal(null)).toBe(
+      "Claude Code refuses the replaced command in permission mode unknown",
+    );
+  });
+
+  it("answers with the whole replaced input and its context, and no permission decision", () => {
+    const answer = JSON.parse(
+      rewrite.rewriteAnswer(
+        { command: "pnpm test", timeout: 300_000, description: "Run tests" },
+        "lervo host check-slots acquire --shell-pid $$ --max-wait-seconds 150 && {\npnpm test\n}",
+        "why",
+        150_000,
+      ),
+    ) as { hookSpecificOutput: Record<string, unknown> };
+    expect(answer).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        updatedInput: {
+          command:
+            "lervo host check-slots acquire --shell-pid $$ --max-wait-seconds 150 && {\npnpm test\n}",
+          timeout: 450_000,
+          description: "Run tests",
+        },
+        additionalContext: "why",
+      },
+    });
+    expect(
+      JSON.parse(rewrite.rewriteAnswer({ command: "x" }, "y", null, 0)).hookSpecificOutput,
+    ).not.toHaveProperty("additionalContext");
+  });
+
+  it("grows the call's timeout by the wait up to Claude Code's limit, and leaves a background call's alone (Bora, pli_8b4df82c 5)", () => {
+    const updated = (input: Record<string, unknown>, waitMs: number) =>
+      (
+        JSON.parse(rewrite.rewriteAnswer(input, "y", null, waitMs)) as {
+          hookSpecificOutput: { updatedInput: Record<string, unknown> };
+        }
+      ).hookSpecificOutput.updatedInput;
+    expect(updated({ command: "x" }, 60_000).timeout).toBe(180_000);
+    expect(updated({ command: "x", timeout: 500_000 }, 250_000).timeout).toBe(600_000);
+    expect(updated({ command: "x", run_in_background: true }, 1_800_000)).toEqual({
+      command: "y",
+      run_in_background: true,
+    });
+  });
+});

@@ -1,12 +1,7 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
 import { resolve } from "node:path";
 
-import { listAgents } from "@lervo/agent-workforce";
-import {
-  mergeKnowledgeConvergenceHostRecord,
-  type KnowledgeConvergenceHostRecord,
-} from "@lervo/sync-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { readConvergenceContinuityPolicy } from "../src/continuity-policy-store.js";
@@ -14,13 +9,10 @@ import {
   sealConvergenceContinuityPolicy,
   type ConvergenceContinuityPolicy,
 } from "../src/continuity-policy.js";
-import {
-  ConvergenceContinuity,
-  type ConvergenceHostRecordPort,
-} from "../src/convergence-continuity.js";
+import { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import { ConvergenceOwnership } from "../src/convergence-owner.js";
 import { readConvergenceOwnerHost } from "../src/convergence-owner-host.js";
-import type { ConvergenceOwnerHubCandidate } from "../src/convergence-owner-host-derivation.js";
+import { readConvergenceContinuityState } from "../src/continuity-state.js";
 import {
   assertConvergenceDelegationBindings,
   CONVERGENCE_DELEGATION_PATH,
@@ -28,30 +20,14 @@ import {
 } from "../src/delegation.js";
 import { convergenceDelegationScopeHash } from "../src/delegation-scope.js";
 import { reboundConvergenceDelegation } from "../src/delegation-rebinding.js";
-import { FakeConvergenceOwnerHub, peerHost } from "./convergence-owner-hosts.js";
 import { fixture } from "./fixture.js";
 import {
   DEFAULT_KNOWLEDGE_SUITE_CONTENT,
   DEFAULT_KNOWLEDGE_SUITE_ID,
   DEFAULT_KNOWLEDGE_SUITE_PATH,
 } from "../src/default-knowledge-suite.js";
-import { modelSelectionPath, writeModelSelectionRole } from "@lervo/execution-contract";
-import { hostModelSelectionDirectory } from "../src/model-selection-host.js";
 
 const DAY = 24 * 60 * 60_000;
-const hub = {
-  baseUrl: "https://hub.example/",
-  bearerTokenFile: "/owner-only/hub-token",
-  destinationId: "hub:primary",
-  hubIdentityHash: `sha256:${"a".repeat(64)}`,
-};
-const publication = {
-  remote: "origin",
-  baseBranch: "main",
-  branch: "lervo/knowledge-outputs",
-  merge: "when_checks_pass" as const,
-  allowedRoots: ["docs/", ".lervo/knowledge/"],
-};
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 const cleanups: (() => Promise<void>)[] = [];
@@ -68,47 +44,20 @@ async function tracked(authorized: boolean): Promise<Fixture> {
   return f;
 }
 
-/** An in-memory Hub host-record table with the production merge, shared by both hosts. */
-class FakeHostRecordHub {
-  records = new Map<string, KnowledgeConvergenceHostRecord>();
-  refuse: { failureCode: string; httpStatus: number } | null = null;
-
-  port(): ConvergenceHostRecordPort {
-    return {
-      publish: async (record) => {
-        if (this.refuse !== null) throw Object.assign(new Error("refused"), this.refuse);
-        const { next, status } = mergeKnowledgeConvergenceHostRecord({
-          current: this.records.get(record.hostHash) ?? null,
-          incoming: structuredClone(record),
-        });
-        this.records.set(record.hostHash, next);
-        return status;
-      },
-      list: async () => {
-        if (this.refuse !== null) throw Object.assign(new Error("refused"), this.refuse);
-        return [...this.records.values()].map((record) => structuredClone(record));
-      },
-    };
-  }
-}
-
 function continuity(input: {
   f: Pick<Fixture, "storage">;
   policyPath: string;
-  hosts?: FakeHostRecordHub;
   label?: string;
   now?: () => number;
-  candidates?: ConvergenceOwnerHubCandidate[];
+  retiredHubSettings?: string[];
 }): ConvergenceContinuity {
   return new ConvergenceContinuity({
     providerAdmission: async () => null,
     storage: input.f.storage as Fixture["storage"],
     policyPath: input.policyPath,
-    hubCandidates: async () =>
-      input.candidates ??
-      (input.hosts === undefined ? [] : [{ source: "node_runtime" as const, hub }]),
-    ...(input.hosts === undefined ? {} : { transport: async () => input.hosts!.port() }),
-    publication: async () => publication,
+    ...(input.retiredHubSettings === undefined
+      ? {}
+      : { retiredHubSettings: async () => input.retiredHubSettings! }),
     hostLabel: input.label ?? "mac",
     ...(input.now === undefined ? {} : { now: input.now }),
   });
@@ -345,155 +294,30 @@ describe("delegation continuity", () => {
   });
 });
 
-describe("two hosts of one repository", () => {
-  it("seeds the peer's missing delegation through the Hub and elects one owner", async () => {
-    const mac = await tracked(true);
-    const path = await policyFile(mac, templatePolicy());
-    const hosts = new FakeHostRecordHub();
-    const macState = await continuity({
-      f: mac,
-      policyPath: path,
-      hosts,
-      label: "mac",
-    }).reconcile();
-    expect(macState).toMatchObject({ ownerHost: { state: "hub", publication: "configured" } });
-    expect(hosts.records.size).toBe(1);
-
-    const wsl = await peerHost({ sourceRoot: mac.root, directory: mac.directory });
-    cleanups.push(() => wsl.storage.close());
-    await rm(resolve(wsl.root, CONVERGENCE_DELEGATION_PATH));
-    // The fixture writes its suite after the initial commit; real suites are tracked sources.
-    await cp(resolve(mac.root, ".lervo/verifications"), resolve(wsl.root, ".lervo/verifications"), {
-      recursive: true,
-    });
-    const wslState = await continuity({
-      f: wsl,
-      policyPath: path,
-      hosts,
-      label: "wsl",
-    }).reconcile();
-    expect(wslState?.continuationFailure).toBeNull();
-    expect(wslState).toMatchObject({
-      delegation: { state: "active" },
-      lastContinuation: { action: "seeded", source: "peer" },
-    });
-    const macDelegation = (await loadConvergenceDelegation(mac.root))!.delegation;
-    const wslDelegation = (await loadConvergenceDelegation(wsl.root))!.delegation;
-    expect(convergenceDelegationScopeHash(wslDelegation)).toBe(
-      convergenceDelegationScopeHash(macDelegation),
-    );
-    // The peer's accountable agent is its own; agent identities never cross hosts.
-    expect((await listAgents(wsl.root)).map((agent) => agent.agentId)).toContain(
-      wslDelegation.parentAgentId,
-    );
-    const macHost = await readConvergenceOwnerHost(mac.root);
-    expect(continuedEvents(wsl)).toEqual([
-      expect.objectContaining({
-        payload: expect.objectContaining({
-          action: "seeded",
-          source: "peer",
-          sourceHostHash: macHost!.hostHash,
-        }),
-      }),
-    ]);
-
-    const clock = { now: Date.now() };
-    const lease = new FakeConvergenceOwnerHub(() => clock.now);
-    const ownership = (storage: Fixture["storage"]) =>
-      new ConvergenceOwnership({
-        storage,
-        provider: "claude",
-        transport: async () => lease.port(),
-        now: () => clock.now,
-      });
-    const verdicts = [
-      await ownership(mac.storage).observe(),
-      await ownership(wsl.storage as Fixture["storage"]).observe(),
-    ];
-    expect(verdicts.map((verdict) => verdict.role).sort()).toEqual(["owner", "waiting_owner"]);
-    expect(verdicts.find((verdict) => verdict.role === "waiting_owner")?.holder?.label).toBe("mac");
-  });
-
-  it("publishes this host's model selection in its host record, and again when it changes (ADR-0612 M3)", async () => {
-    const mac = await tracked(true);
-    const path = await policyFile(mac, templatePolicy());
-    const hosts = new FakeHostRecordHub();
-    const stateDirectory = hostModelSelectionDirectory();
-    await writeModelSelectionRole({
-      stateDirectory,
-      role: "review",
-      routes: [{ provider: "claude", model: "claude-opus-5-5", reasoningEffort: null }],
-    });
-    await continuity({ f: mac, policyPath: path, hosts, label: "mac" }).reconcile();
-    const first = [...hosts.records.values()][0]!;
-    expect(first.modelSelection).toMatchObject({
-      revision: 1,
-      roles: { review: [{ provider: "claude", model: "claude-opus-5-5", reasoningEffort: null }] },
-    });
-    await writeModelSelectionRole({
-      stateDirectory,
-      role: "review",
-      routes: [{ provider: "claude", model: "claude-sonnet-5-5", reasoningEffort: null }],
-    });
-    // A changed selection is a changed input, so the next cycle republishes without being forced.
-    await continuity({ f: mac, policyPath: path, hosts, label: "mac" }).reconcile();
-    expect([...hosts.records.values()][0]!.modelSelection).toMatchObject({ revision: 2 });
-    await rm(modelSelectionPath(stateDirectory), { force: true });
-  });
-
-  it("keeps a refused host read-only in Hub mode and reports the cause (ADR-0470)", async () => {
+describe("the retired Hub (ADR-0694)", () => {
+  it("reports Hub settings an earlier release left once, and records no Hub or peers", async () => {
     const f = await tracked(true);
     const path = await policyFile(f, templatePolicy());
-    const hosts = new FakeHostRecordHub();
-    hosts.refuse = { failureCode: "hub_forbidden", httpStatus: 403 };
-    const state = await continuity({ f, policyPath: path, hosts }).reconcile();
-    expect(state).toMatchObject({
-      ownerHost: { state: "hub", hubFailureCode: "hub_forbidden" },
-    });
-    expect(state?.findings).toContainEqual({
-      code: "owner_host_hub_unusable",
-      severity: "attention",
-      detail: "hub_forbidden",
-    });
-  });
-});
-
-describe("a project without a Hub credential of its own (ADR-0656, ADR-0694)", () => {
-  /** This project's own token path, which holds no token on this host. */
-  const ownPath = (f: Fixture) => ({
-    source: "host_repository" as const,
-    hub: {
-      ...hub,
-      bearerTokenFile: resolve(
-        f.directory,
-        "nodes",
-        f.storage.manifest.projectId,
-        "secrets",
-        "hub-sync.token",
-      ),
-    },
-    credential: "absent" as const,
-  });
-
-  it("is maintained standalone on this host when it does not sync through the Hub", async () => {
-    const f = await tracked(true);
-    const path = await policyFile(f, templatePolicy());
-    const hosts = new FakeHostRecordHub();
-    hosts.refuse = { failureCode: "hub_forbidden", httpStatus: 403 };
     const state = await continuity({
       f,
       policyPath: path,
-      hosts,
-      candidates: [ownPath(f)],
+      retiredHubSettings: ["/owner-only/hub-sync.yaml", "/owner-only/hub-token"],
     }).reconcile();
-    expect(state?.ownerHost).toMatchObject({ state: "standalone", hubFailureCode: null });
-    expect(state?.findings.map((finding) => finding.code)).not.toContain("owner_host_hub_unusable");
-    expect((await readConvergenceOwnerHost(f.root))?.config.coordination).toEqual({
-      mode: "standalone",
+    expect(state?.findings.filter((finding) => finding.code === "hub_settings_unused")).toEqual([
+      { code: "hub_settings_unused", severity: "attention", detail: null },
+    ]);
+    expect(JSON.stringify(state?.findings)).not.toContain("/owner-only/");
+    expect(state).toMatchObject({
+      hub: { status: "not_configured", failureCode: null },
+      peers: [],
+    });
+    expect(await readConvergenceContinuityState(f.root)).toMatchObject({
+      hub: { status: "not_configured", failureCode: null },
+      peers: [],
     });
   });
 
-  it("is maintained standalone even when it syncs through the Hub, which is retired (ADR-0694)", async () => {
+  it("is maintained standalone even when its manifest still syncs through the Hub", async () => {
     const f = await tracked(true);
     const manifestPath = resolve(f.root, ".lervo/project.yaml");
     await writeFile(
@@ -504,18 +328,13 @@ describe("a project without a Hub credential of its own (ADR-0656, ADR-0694)", (
       ),
     );
     const path = await policyFile(f, templatePolicy());
-    const hosts = new FakeHostRecordHub();
-    hosts.refuse = { failureCode: "hub_forbidden", httpStatus: 403 };
-    const state = await continuity({
-      f,
-      policyPath: path,
-      hosts,
-      candidates: [ownPath(f)],
-    }).reconcile();
+    const state = await continuity({ f, policyPath: path }).reconcile();
     expect(state?.ownerHost).toMatchObject({ state: "standalone", hubFailureCode: null });
     expect(
       state?.findings.filter((finding) =>
-        ["owner_host_hub_unusable", "hub_unavailable"].includes(finding.code),
+        ["owner_host_hub_unusable", "hub_unavailable", "hub_settings_unused"].includes(
+          finding.code,
+        ),
       ),
     ).toEqual([]);
     expect((await readConvergenceOwnerHost(f.root))?.config.coordination).toEqual({
@@ -531,8 +350,7 @@ describe("default onboarding of a new repository", () => {
     await registerAgent({ repositoryRoot: f.root, roleId: "developer", provider: "any" });
     await expect(readFile(resolve(f.root, DEFAULT_KNOWLEDGE_SUITE_PATH))).rejects.toThrow();
     const path = await policyFile(f, templatePolicy());
-    const hosts = new FakeHostRecordHub();
-    const state = await continuity({ f, policyPath: path, hosts, label: "wsl" }).reconcile();
+    const state = await continuity({ f, policyPath: path, label: "wsl" }).reconcile();
     expect(state).toMatchObject({
       delegation: { state: "active" },
       lastContinuation: { action: "seeded", source: "policy_template" },
@@ -561,8 +379,7 @@ describe("default onboarding of a new repository", () => {
     const { registerAgent } = await import("@lervo/agent-workforce");
     await registerAgent({ repositoryRoot: f.root, roleId: "developer", provider: "any" });
     const path = await policyFile(f, templatePolicy());
-    const hosts = new FakeHostRecordHub();
-    await continuity({ f, policyPath: path, hosts, label: "wsl" }).reconcile();
+    await continuity({ f, policyPath: path, label: "wsl" }).reconcile();
 
     // `git clean -fdx` removes the untracked default; the next binding check puts it back, so the
     // delegation still loads instead of failing every cycle.
@@ -587,7 +404,7 @@ describe("default onboarding of a new repository", () => {
     ]);
   });
 
-  it("reaches an active delegation, Hub coordination, publication, and a lease on its first cycle", async () => {
+  it("reaches an active delegation, and standalone ownership on its first cycle (ADR-0694)", async () => {
     const f = await tracked(false);
     // `lervo init` registers the developer agent; the repository has its own default suite.
     const { registerAgent } = await import("@lervo/agent-workforce");
@@ -613,28 +430,26 @@ describe("default onboarding of a new repository", () => {
       }),
     );
     const path = await policyFile(f, templatePolicy());
-    const hosts = new FakeHostRecordHub();
-    const state = await continuity({ f, policyPath: path, hosts, label: "wsl" }).reconcile();
+    const state = await continuity({ f, policyPath: path, label: "wsl" }).reconcile();
     expect(state).toMatchObject({
       delegation: { state: "active" },
       lastContinuation: { action: "seeded", source: "policy_template" },
-      ownerHost: { state: "hub", publication: "configured" },
-      hub: { status: "ok" },
+      ownerHost: { state: "standalone" },
+      hub: { status: "not_configured" },
     });
     const delegation = (await loadConvergenceDelegation(f.root))!.delegation;
     expect(delegation.canonicalRoots).toEqual(["docs/specs", "AGENTS.md"]);
     expect(delegation.verification.map((suite) => suite.suiteId)).toEqual([
       "repository.default.v1",
     ]);
-    expect((await readConvergenceOwnerHost(f.root))?.config.publication).toEqual(publication);
+    // ADR-0708: knowledge publication is retired, so the derived host record carries no setting.
+    expect((await readConvergenceOwnerHost(f.root))?.config.publication).toBeUndefined();
 
-    const lease = new FakeConvergenceOwnerHub(Date.now);
     const verdict = await new ConvergenceOwnership({
       storage: f.storage,
       provider: "claude",
-      transport: async () => lease.port(),
     }).observe();
-    expect(verdict).toMatchObject({ role: "owner", mode: "hub" });
+    expect(verdict).toMatchObject({ role: "owner", mode: "standalone" });
     expect(state?.findings.filter((finding) => finding.severity !== "info")).toEqual([]);
   });
 });

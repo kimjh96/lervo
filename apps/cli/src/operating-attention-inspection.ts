@@ -16,6 +16,7 @@ import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
+import { readCheckSlotSnapshot } from "./check-slot-attention.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
@@ -129,9 +130,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRepositoryReplicaDivergence(input.repositoryRoot),
       readDocumentFreshnessAttention(input.repositoryRoot, observedAt),
       readInstructionCaptureAttention(input.repositoryRoot),
-      readKnowledgeConvergenceAttention(input.repositoryRoot, storage.manifest.projectId).catch(
-        () => null,
-      ),
+      readKnowledgeConvergenceAttention(input.repositoryRoot).catch(() => null),
       readHeldEffectsWithRepositoryHold(input.repositoryRoot),
       readWakeChannelAttention(input.repositoryRoot, storage.events),
       Promise.all([
@@ -209,6 +208,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       agentMemoryUnattributed,
       conversationCleanup,
       cliResidents,
+      checkSlots: readCheckSlotSnapshot(observedAt),
       observedAt,
       ...(health === undefined ? {} : { health }),
     });
