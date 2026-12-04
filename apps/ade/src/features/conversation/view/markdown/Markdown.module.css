@@ -39,7 +39,7 @@
   color: var(--color-text-primary);
   font-family: var(--font-family-mono);
   font-size: var(--type-mono-size);
-  line-height: var(--type-meta-line-height);
+  line-height: var(--type-mono-line-height);
   white-space: pre;
   background: var(--color-surface-code);
 }

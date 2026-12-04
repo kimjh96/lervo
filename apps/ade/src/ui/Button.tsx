@@ -3,13 +3,13 @@ import { type ReactNode, useEffect, useRef } from "react";
 import styles from "./Button.module.css";
 
 /**
- * A secondary button in a bar, such as a header's controls: quiet text or a quiet icon, or an
- * outlined button for the action a question asks about. An icon-only button needs `label`, its
+ * A secondary button in a bar, such as a header's controls: quiet text or a quiet icon, or the
+ * secondary fill for the action a question asks about; never outlined (ADE craft rules, 6). An icon-only button needs `label`, its
  * accessible name. The one primary action of an input card is an `IconButton` instead.
  */
 export function Button(props: {
   children: ReactNode;
-  variant: "quiet" | "outlined";
+  variant: "quiet" | "secondary";
   onClick: () => void;
   /** The accessible name of an icon-only button; text buttons name themselves. */
   label?: string;

@@ -77,6 +77,10 @@ button.summary {
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
+.dot[data-tone="failed"] {
+  background: var(--color-status-failed);
+}
+
 .dot[data-tone="attention"] {
   background: var(--color-status-needs-you);
 }
@@ -124,6 +128,7 @@ button.summary {
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line-height);
   background: var(--color-surface-hover-filled);
+  font-variant-numeric: tabular-nums;
 }
 
 .action {
@@ -133,18 +138,20 @@ button.summary {
   align-items: center;
   height: var(--size-control-sm);
   padding-inline: var(--space-8);
-  border: 1px solid var(--color-border-default);
+  border: 0;
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   font: inherit;
   font-size: var(--type-meta-size);
-  background: transparent;
+  /* The secondary fill, without an outline (ADE craft rules, 6); the filled tint, as the "+N"
+     beside it takes, shows on the sidebar in light mode too. */
+  background: var(--color-surface-hover-filled);
   cursor: pointer;
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 .action:hover {
-  background: var(--color-surface-hover);
+  background: var(--color-surface-selected-filled);
 }
 
 /* The caret marks that the line opens; the whole line is the press target, so its box is only the

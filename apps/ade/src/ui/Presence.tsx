@@ -14,6 +14,7 @@ import { motion } from "../design/generated/motion";
 import styles from "./Presence.module.css";
 import { leavingMs } from "./reduced-motion";
 import { marginsOf, moveSpace, sizeOf, type SpaceAxis, spaceStep } from "./space";
+import { fadesOf } from "./turned-fades";
 
 const shownOf = (children: ReactNode) =>
   children !== null && children !== undefined && children !== false;
@@ -189,7 +190,7 @@ function useTurnedFades(
     for (const layer of element.children) {
       const back = layer.hasAttribute("data-returning");
       const away = layer.hasAttribute("data-leaving") && !back;
-      for (const fade of layer.getAnimations()) {
+      for (const fade of fadesOf(layer)) {
         if ((back && fade.playbackRate > 0) || (away && fade.playbackRate < 0)) fade.reverse();
         if (back) turned.push(fade.finished);
       }

@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -25,11 +26,11 @@ import {
   readWorkLedger,
   recordWorkCalled,
 } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { runPlanCommand } from "../src/plan-command.js";
-import { callerOfWork } from "../src/work-caller.js";
+import { branchRefs, callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { ownWorkText } from "../src/work-command-text.js";
 import { ownWork } from "../src/work-own-records.js";
@@ -44,6 +45,17 @@ import {
 } from "./agent-session-fixture.js";
 
 useSessionFixture();
+
+/** When set, the reason the next agent memory is not kept; otherwise memory is written as usual. */
+const memoryMiss = vi.hoisted(() => ({ reason: null as string | null }));
+vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
+  const actual = await original<typeof import("@lervo/repository-knowledge-runtime")>();
+  return {
+    ...actual,
+    recordWorkMemory: async (...args: Parameters<typeof actual.recordWorkMemory>) =>
+      memoryMiss.reason ?? actual.recordWorkMemory(...args),
+  };
+});
 
 const execute = promisify(execFile);
 const party = (agentId: string): WorkAgent => ({
@@ -361,6 +373,28 @@ describe("lervo work (ADR-0700)", () => {
         result: { commit: made, branch: "main", verdict: null },
       },
     });
+  });
+
+  it("takes a merge that is on the remote's main though local main lags behind (pli_5bec6f94)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    await at.committed("base");
+    const merged = await at.committed("merged on the remote");
+    // The remote's main holds the merge; this checkout's main is one behind it.
+    await at.git("update-ref", "refs/remotes/origin/main", merged);
+    await at.git("reset", "-q", "--hard", "HEAD~1");
+    expect(
+      await at.run(at.orin, "done", "--commit", merged, "--branch", "elsewhere"),
+    ).toMatchObject({
+      code: 1,
+      error: { code: "work_branch_without_commit" },
+    });
+    expect(await at.run(at.orin, "done", "--commit", merged, "--branch", "main")).toMatchObject({
+      code: 0,
+      record: { itemId: record.itemId, result: { commit: merged, branch: "main" } },
+    });
+    // A remote branch named in full is read as the remote's copy.
+    expect(branchRefs("origin/main")).toContain("refs/remotes/origin/main");
   });
 
   it("ties an approval to the commit the reviewer names", async () => {
@@ -900,4 +934,84 @@ describe("lervo work (ADR-0700)", () => {
     expect(said).toContain("--title is one line of 1 to 240 characters.");
     expect(said).toContain("lervo work list [--root <path>] [--json]");
   });
+
+  it("keeps stderr empty under --json in a worktree whose main checkout keeps no store (pli_b8a1cd3b)", async () => {
+    const main = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-work-unregistered-")));
+    try {
+      await mkdir(resolve(main, ".lervo"));
+      await writeFile(resolve(main, ".lervo/project.yaml"), "name: app\n");
+      const git = (...args: string[]) =>
+        execute("git", [
+          "-C",
+          main,
+          "-c",
+          "user.name=T",
+          "-c",
+          "user.email=t@lervo.invalid",
+          ...args,
+        ]);
+      await git("init", "-q", "--initial-branch", "main");
+      await git("add", "-A");
+      await git("commit", "-q", "-m", "base");
+      // The warning is said once per worktree and process, so each run gets its own worktree.
+      const run = async (side: string, ...extra: string[]) => {
+        const worktree = `${main}-${side}`;
+        await git("worktree", "add", "-q", "-b", side, worktree);
+        const session = io(worktree);
+        // The process's own stderr counts too: the warning once went there directly.
+        const written = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        let code: number;
+        let direct: string;
+        try {
+          code = await runWorkCommand(["list", ...extra], session.value, {});
+        } finally {
+          direct = written.mock.calls.map(([chunk]) => String(chunk)).join("");
+          written.mockRestore();
+        }
+        await rm(worktree, { recursive: true, force: true });
+        return { code, stdout: session.stdout.join(""), stderr: session.stderr.join("") + direct };
+      };
+      const json = await run("json", "--json");
+      expect(json.code).toBe(1);
+      expect(json.stderr).toBe("");
+      expect(JSON.parse(json.stdout)).toMatchObject({ status: "failed" });
+      // Text callers are still told, through the command's own stderr.
+      const text = await run("text");
+      expect(text.code).toBe(1);
+      expect(text.stderr).toContain("keeps no Lervo store");
+    } finally {
+      await rm(main, { recursive: true, force: true });
+    }
+  });
+
+  it.each([true, false])(
+    "says that no memory was kept, in the answer with --json (%s) and on stderr as text (pli_b8a1cd3b)",
+    async (json) => {
+      const at = await setup();
+      const record = await given(at);
+      const made = await at.committed("one");
+      memoryMiss.reason = "agent_memory_evidence_missing";
+      const session = io(at.root);
+      const code = await runWorkCommand(
+        ["done", "--commit", made, ...(json ? ["--json"] : [])],
+        session.value,
+        caller(at.orin),
+      ).finally(() => (memoryMiss.reason = null));
+      const stdout = session.stdout.join("");
+      const stderr = session.stderr.join("");
+      expect(code, stdout + stderr).toBe(0);
+      if (json) {
+        expect(stderr).toBe("");
+        expect(JSON.parse(stdout)).toMatchObject({
+          record: { itemId: record.itemId },
+          memory: { kept: false, reason: "agent_memory_evidence_missing" },
+        });
+      } else {
+        expect(stderr).toBe(
+          "Lervo kept no agent memory of this change (agent_memory_evidence_missing).\n",
+        );
+        expect(stdout).toContain(`Recorded the result of ${record.itemId}`);
+      }
+    },
+  );
 });

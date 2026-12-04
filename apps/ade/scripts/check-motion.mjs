@@ -1,9 +1,13 @@
 // The stylesheet check for the ADE motion principles: durations and easings come from the motion
 // tokens, only opacity, transform, and control colors move, keyframes animate only opacity,
 // transform, the working line's background position, and backdrop blurs, and no element with a
-// backdrop blur fades in (ADE motion, "Verification"; ADE craft rules, 19).
+// backdrop blur fades in (ADE motion, "Verification"; ADE craft rules, 19). It also reads the
+// components, so glass drawn inside a view carries the mark the view's crossing keeps whole.
+import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
+
+import { openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 
 const MOVING = new Set([
   "opacity",
@@ -22,6 +26,10 @@ const MOVING = new Set([
 // eases in and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity
 // animates and switches it on at the end, so a fading blur would snap (ADE motion, "Overlays").
 const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backdrop-filter"]);
+// A glass surface that closes leaves by its tint, its blur's radius, its edge's light, and its
+// shadow, never by its own opacity (ADE motion, principle 13): a keyframe that animates the blur may
+// also animate these.
+const GLASS_CLOSING = new Set(["background-color", "border-color", "box-shadow"]);
 const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/u;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/u;
 
@@ -75,6 +83,46 @@ function blurFadeViolations(source, file) {
   return violations;
 }
 
+/** Keyframes that end faded out: the shared leaving, and keyframes whose end sets opacity. */
+function fadeOutKeyframes(source) {
+  const names = new Set(["lervo-leave"]);
+  for (const [, name, body] of source.matchAll(
+    /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu,
+  ))
+    if (/(?:to|100%)\s*\{[^}]*\bopacity\s*:/u.test(body)) names.add(name);
+  return names;
+}
+
+/**
+ * A glass surface that closes or leaves keeps its glass to its last frame (ADE motion, principle
+ * 13; craft rules, 14): WebKit draws no backdrop blur on an element whose opacity animates, so a
+ * surface faded out by its opacity drops its blur in its first frame. It leaves by
+ * `lervo-glass-close` instead, while what it holds fades. On 2026-12-04 menus and sheets still sank
+ * by their opacity.
+ */
+function glassClosingViolations(source, file) {
+  const glass = new Set();
+  for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu))
+    if (/backdrop-filter\s*:\s*(?!none)/u.test(body))
+      for (const [, name] of selector.matchAll(/\.([\w-]+)/gu)) glass.add(name);
+  const fadeOuts = fadeOutKeyframes(source);
+  const violations = [];
+  for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
+    for (const part of selector.split(",")) {
+      if (!/\[data-(?:closing|leaving)\]/u.test(part)) continue;
+      // The surface the rule styles: the last compound of the selector.
+      const subject = part.trim().split(/\s+/u).at(-1) ?? "";
+      const classes = [...subject.matchAll(/\.([\w-]+)/gu)].map((match) => match[1]);
+      if (!classes.some((name) => glass.has(name))) continue;
+      const animation = /animation(?:-name)?\s*:\s*([^;]+)/u.exec(body);
+      const names = animation?.[1].match(/[\w-]+/gu) ?? [];
+      if (names.some((name) => fadeOuts.has(name)))
+        violations.push(`${file}: ${part.trim()} closes a glass surface by its opacity`);
+    }
+  }
+  return violations;
+}
+
 /** The violations in one stylesheet's text. */
 export function motionViolations(css, file) {
   const violations = [];
@@ -101,27 +149,85 @@ export function motionViolations(css, file) {
     /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gu,
   )) {
     const [, name, body] = match;
+    const glass = /backdrop-filter\s*:/u.test(body);
     for (const declaration of body.matchAll(/([a-z-]+)\s*:/gu)) {
-      if (!KEYFRAMED.has(declaration[1]))
-        violations.push(`${file}: @keyframes ${name} animates ${declaration[1]}`);
+      if (KEYFRAMED.has(declaration[1]) || (glass && GLASS_CLOSING.has(declaration[1]))) continue;
+      violations.push(`${file}: @keyframes ${name} animates ${declaration[1]}`);
     }
   }
   violations.push(...blurFadeViolations(source, file));
+  violations.push(...glassClosingViolations(source, file));
   return violations;
 }
 
-async function* stylesheets(directory) {
+/** The classes a stylesheet draws glass on: a rule whose subject is the class blurs the backdrop. */
+export function glassClasses(css) {
+  const classes = new Set();
+  for (const { selector, body } of rulesOf(css)) {
+    if (!/backdrop-filter\s*:\s*blur\(var\(/u.test(body)) continue;
+    for (const part of selector.split(",")) {
+      const subject = /\.([\w-]+)[^\s>+~.]*$/u.exec(
+        part
+          .trim()
+          .split(/[\s>+~]+/u)
+          .at(-1) ?? "",
+      );
+      if (subject !== null) classes.add(subject[1]);
+    }
+  }
+  return classes;
+}
+
+/**
+ * Glass drawn inside a view carries `data-glass` (ADE motion, "Changing views"): a view never fades
+ * as a whole, only its parts without glass, so unmarked glass would fade with a part and lose its
+ * blur. Glass a component portals out of the view, such as a menu or a sheet, needs no mark.
+ * `cssOf` reads a stylesheet by its path, `sourceOf` a module by its path without extension, and
+ * `shown` names the file in a violation.
+ */
+export function glassMarkViolations(source, file, cssOf, sourceOf = () => undefined, shown = file) {
+  if (/\bcreatePortal\(/u.test(source)) return [];
+  const violations = [];
+  for (const [name, path] of stylesheetsOf(source, file, sourceOf)) {
+    const glass = glassClasses(cssOf(path) ?? "");
+    for (const [tag, attributes] of openingTags(source, "[a-z][a-z0-9]*"))
+      for (const [, reader, used] of attributes.matchAll(/\b(\w+)\.([\w]+)/gu))
+        if (reader === name && glass.has(used) && !/\bdata-glass\b/u.test(attributes))
+          violations.push(`${shown}: <${tag}> styled .${used} draws glass without data-glass`);
+  }
+  return violations;
+}
+
+async function* files(directory, extension) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) yield* stylesheets(path);
-    else if (entry.name.endsWith(".css") && !path.includes("/generated/")) yield path;
+    if (entry.isDirectory()) yield* files(path, extension);
+    else if (extension.test(entry.name) && !path.includes("/generated/")) yield path;
   }
 }
 
-/** Every violation in the interface's stylesheets. */
+const readIfThere = async (path) => (existsSync(path) ? await readFile(path, "utf8") : undefined);
+
+/** Every violation in the interface's stylesheets and in the glass its components draw. */
 export async function checkMotion(root) {
   const violations = [];
-  for await (const path of stylesheets(join(root, "src")))
-    violations.push(...motionViolations(await readFile(path, "utf8"), relative(root, path)));
+  const css = new Map();
+  for await (const path of files(join(root, "src"), /\.css$/u)) {
+    css.set(path, await readFile(path, "utf8"));
+    violations.push(...motionViolations(css.get(path), relative(root, path)));
+  }
+  const sources = new Map();
+  for await (const path of files(join(root, "src"), /\.tsx$/u))
+    sources.set(path.replace(/\.tsx$/u, ""), await readIfThere(path));
+  for (const [module, source] of sources)
+    violations.push(
+      ...glassMarkViolations(
+        source,
+        `${module}.tsx`,
+        (path) => css.get(path),
+        (other) => sources.get(other),
+        relative(root, `${module}.tsx`),
+      ),
+    );
   return violations;
 }

@@ -1,5 +1,5 @@
 import type { ImageMark } from "@lervo/session-host-contract";
-import { type CSSProperties } from "react";
+import { type CSSProperties, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { imageCache } from "../model/images";
@@ -14,12 +14,14 @@ const TILE = sizes.image.tile;
 
 /** The size a lone image shows at: its own shape within the bubble's bound. */
 export function shownSize(mark: ImageMark): { width: number; height: number } {
-  if (mark.width === undefined || mark.height === undefined)
-    return { width: ONE_WIDTH, height: Math.round((ONE_WIDTH * 3) / 4) };
-  const scale = Math.min(1, ONE_WIDTH / mark.width, ONE_HEIGHT / mark.height);
+  // An image of unknown size takes a 4:3 shape within the same bound as any other.
+  const width = mark.width ?? 4 * ONE_WIDTH;
+  const height =
+    mark.width === undefined || mark.height === undefined ? 3 * ONE_WIDTH : mark.height;
+  const scale = Math.min(1, ONE_WIDTH / width, ONE_HEIGHT / height);
   return {
-    width: Math.max(1, Math.round(mark.width * scale)),
-    height: Math.max(1, Math.round(mark.height * scale)),
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
   };
 }
 
@@ -30,6 +32,9 @@ function MessageImage(props: {
   onOpen: () => void;
 }) {
   const { url, missing } = useImageUrl(props.mark.imageId);
+  // An image already read, as in loaded history, shows with its row; one read after its place
+  // painted fades in (ADE motion, principle 8).
+  const [readAtFirst] = useState(url !== undefined);
   const box: CSSProperties = { width: props.size.width, height: props.size.height };
   if (missing)
     return (
@@ -54,7 +59,14 @@ function MessageImage(props: {
       onClick={props.onOpen}
     >
       {/* motion: A message arrives live */}
-      {url === undefined ? null : <img className={styles.image} src={url} alt={props.alt} />}
+      {url === undefined ? null : (
+        <img
+          className={styles.image}
+          data-arrives={readAtFirst ? undefined : ""}
+          src={url}
+          alt={props.alt}
+        />
+      )}
     </button>
   );
 }

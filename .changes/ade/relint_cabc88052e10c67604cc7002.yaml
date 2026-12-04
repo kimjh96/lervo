@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cabc88052e10c67604cc7002"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Footer failures show in red, first-run choices read in sentence case, sheet buttons take the regular weight, secondary buttons lose their outline, and a message nobody can tell the agent got folds instead of being cut"

@@ -48,6 +48,7 @@ import {
 } from "../src/instruction-candidate-exchange.js";
 import { recordInstructionCandidateResolution } from "../src/instruction-candidate-exchange-state.js";
 import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
+import { classifyResidentCycle } from "../src/resident-cycle.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
 
@@ -968,62 +969,70 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ).toBeNull();
   });
 
-  it("keeps a submitted rule queued while no more rules can be held", async () => {
-    const f = await captureFixture();
-    const ownerTurn = "권장대로해";
-    await f.plan([
-      {
-        ownerTurn,
-        response: {
-          schemaVersion: 1,
-          captureClass: "none",
-          durableInstruction: none,
-          decision: null,
-          reasonIds: [],
+  // Each cycle also reviews the 64 held rules, eight per call (ADR-0710), so it runs longer.
+  it(
+    "keeps a submitted rule queued while no more rules can be held",
+    { timeout: 60_000 },
+    async () => {
+      const f = await captureFixture();
+      const ownerTurn = "권장대로해";
+      await f.plan([
+        {
+          ownerTurn,
+          response: {
+            schemaVersion: 1,
+            captureClass: "none",
+            durableInstruction: none,
+            decision: null,
+            reasonIds: [],
+          },
         },
-      },
-    ]);
-    const held: string[] = [];
-    for (let index = 0; index < 64; index += 1)
-      held.push(
-        (await holdOwnerRule(f.root, {
-          proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
-          reasonIds: ["owner_words_not_found"],
-          now: new Date("2026-11-01T00:00:00.000Z"),
-        }))!,
+      ]);
+      const held: string[] = [];
+      for (let index = 0; index < 64; index += 1)
+        held.push(
+          (await holdOwnerRule(f.root, {
+            proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+            reasonIds: ["owner_words_not_found"],
+            now: new Date("2026-11-01T00:00:00.000Z"),
+          }))!,
+        );
+      await enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn,
+        precedingAgentTurn: null,
+        retained: true,
+        ownerVerified: true,
+        proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
+        now: new Date("2026-11-02T00:00:00.000Z"),
+      });
+      await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+      expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ retained: true }]);
+      const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
+      expect(titles).toContainEqual(expect.stringContaining("no room"));
+      expect(titles).toContain("Hide maintenance agents");
+      // It is settled already: while it waits, no cycle asks a model again, and none is started for it.
+      // The held rules' own review (ADR-0710) is not about it, so it is not counted.
+      const turnCalls = async () =>
+        (await f.calls()).filter((call) => call.task !== "held_capture_review");
+      const calls = (await turnCalls()).length;
+      for (const at of ["2026-11-02T00:30", "2026-11-03T00:00", "2026-11-05T00:00"])
+        await f.cycle(new Date(`${at}:00.000Z`));
+      expect(await turnCalls()).toHaveLength(calls);
+      expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
+      expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+      // Once one is cleared, the rule that waited is held, still without a model.
+      await dismissHeldCapture(f.root, held[0]!, new Date());
+      await f.cycle(new Date("2026-11-05T01:00:00.000Z"));
+      expect(await turnCalls()).toHaveLength(calls);
+      expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+      expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContain(
+        "Hide maintenance agents",
       );
-    await enqueueInstructionCapture({
-      repositoryRoot: f.root,
-      source: "terminal_prompt",
-      provider: "claude",
-      ownerTurn,
-      precedingAgentTurn: null,
-      retained: true,
-      ownerVerified: true,
-      proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
-      now: new Date("2026-11-02T00:00:00.000Z"),
-    });
-    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
-    expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ retained: true }]);
-    const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
-    expect(titles).toContainEqual(expect.stringContaining("no room"));
-    expect(titles).toContain("Hide maintenance agents");
-    // It is settled already: while it waits, no cycle asks a model again, and none is started for it.
-    const calls = (await f.calls()).length;
-    for (const at of ["2026-11-02T00:30", "2026-11-03T00:00", "2026-11-05T00:00"])
-      await f.cycle(new Date(`${at}:00.000Z`));
-    expect(await f.calls()).toHaveLength(calls);
-    expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
-    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
-    // Once one is cleared, the rule that waited is held, still without a model.
-    await dismissHeldCapture(f.root, held[0]!, new Date());
-    await f.cycle(new Date("2026-11-05T01:00:00.000Z"));
-    expect(await f.calls()).toHaveLength(calls);
-    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
-    expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContain(
-      "Hide maintenance agents",
-    );
-  });
+    },
+  );
 
   it("holds a rule that waited as soon as there is room, and dismisses one that waits", async () => {
     const f = await captureFixture();
@@ -1241,6 +1250,41 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     });
   });
 
+  it("never lets a turn a deferral stopped at expire, nor the turns after it (pli_7f93d728)", async () => {
+    const f = await captureFixture(false);
+    await f.plan([]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    await f.enqueue({ ownerTurn: KOREAN_RULE });
+    const today = new Date();
+    expect(await f.cycle(today)).toMatchObject({ deferred: "knowledge_authority_unavailable" });
+    const reset = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+    const waiting = await listQueuedInstructionCaptures(f.root);
+    expect(waiting).toHaveLength(2);
+    for (const capture of waiting)
+      expect(Date.parse(capture.expiresAt)).toBe(reset + 24 * 3_600_000);
+  });
+
+  it("never lets a turn expire while the store is older than capture's events (pli_62e009ba)", async () => {
+    const f = await captureFixture();
+    await f.plan([]);
+    await f.enqueue({ ownerTurn: ENGLISH_RULE });
+    const today = new Date();
+    const result = await runInstructionCaptureCycle({
+      storage: { ...f.storage, writableEventSchemaVersion: 3 },
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      signal: new AbortController().signal,
+      liveWorkPending: async () => false,
+      now: () => today,
+    });
+    expect(result).toEqual({ status: "unavailable" });
+    const reset = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+    const [waiting] = await listQueuedInstructionCaptures(f.root);
+    expect(Date.parse(waiting!.expiresAt)).toBe(reset + 24 * 3_600_000);
+    expect(await f.calls()).toEqual([]);
+  });
+
   it("drops a turn after three failed assessments and expires stale queue records", async () => {
     const f = await captureFixture();
     await f.plan([{ ownerTurn: ENGLISH_RULE, fail: true }]);
@@ -1416,6 +1460,37 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
     // Nothing reached the owner's branch.
     expect((await execute("git", ["-C", f.root, "rev-parse", "HEAD"])).stdout).toBe(head);
     expect((await execute("git", ["-C", f.root, "status", "--porcelain"])).stdout).toBe(status);
+  }, 60_000);
+
+  it("waits the same way while the base branch holds the owner's own commit (ADR-0704)", async () => {
+    const f = await captureFixture();
+    const git = (...args: string[]) => execute("git", ["-C", f.root, ...args]);
+    await git("update-ref", "refs/remotes/origin/main", "HEAD");
+    await git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    await writeFile(resolve(f.root, "owner-notes.md"), "mine\n");
+    await git("add", "owner-notes.md");
+    await git(
+      "-c",
+      "user.name=Owner",
+      "-c",
+      "user.email=owner@example.invalid",
+      "commit",
+      "-q",
+      "-m",
+      "docs: owner notes",
+    );
+    const head = (await git("rev-parse", "HEAD")).stdout;
+    const cycle = await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "owner-commit-on-base",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      liveWorkPending: async () => false,
+    });
+    expect(cycle).toEqual({ status: "busy", reason: "repository_base_has_other_commits" });
+    expect(classifyResidentCycle(cycle, Date.now())).toBe("waiting");
+    expect((await git("rev-parse", "HEAD")).stdout).toBe(head);
   }, 60_000);
 });
 

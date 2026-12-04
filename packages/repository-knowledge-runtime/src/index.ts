@@ -92,6 +92,12 @@ export {
   type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
+export {
+  checkKnowledgeStoreMigrationBackup,
+  knowledgeStoreBackupWhole,
+  type KnowledgeStoreBackupCheck,
+} from "./knowledge-store-migration-backup-check.js";
+export { restoreKnowledgeRuleTextFromBackup } from "./knowledge-store-migration-backup-restore.js";
 export { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export {
@@ -126,6 +132,19 @@ export {
   restoreKnowledgeRule,
   type KnowledgeRuleRestorer,
 } from "./knowledge-rule-changes.js";
+export { withdrawKnowledgeRuleScope } from "./knowledge-rule-scope-write.js";
+export {
+  deriveKnowledgeRuleScope,
+  type KnowledgeRuleScopeAsk,
+} from "./knowledge-rule-scope-derive.js";
+export {
+  runKnowledgeRuleScopeCycle,
+  type KnowledgeRuleScopeCycleResult,
+} from "./knowledge-rule-scope-cycle.js";
+export {
+  readKnowledgeRuleScopeRepository,
+  type KnowledgeRuleScopeRepository,
+} from "./knowledge-rule-scope-map.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";
@@ -188,10 +207,13 @@ export {
 export {
   clearHeldOwnerRule,
   dismissHeldCapture,
+  heldOwnerRuleClosure,
   holdOwnerRule,
   proposedOwnerRule,
   pruneHeldOwnerRules,
+  readClosedHeldCaptures,
   readHeldCaptures,
+  reopenClosedHeldCapture,
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
 export {
@@ -255,10 +277,6 @@ export {
 export { createGitHubKnowledgePublicationForge } from "./knowledge-publication-github.js";
 export type { KnowledgePublicationForge } from "./knowledge-publication-forge.js";
 export { readKnowledgePublicationState } from "./knowledge-publication-state.js";
-export {
-  unpublishedKnowledgeCommits,
-  type KnowledgePublicationBase,
-} from "./knowledge-publication-unpublished.js";
 export { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
 export {
   acknowledgeKnowledgePublicationAttention,

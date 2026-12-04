@@ -60,11 +60,12 @@
   max-width: var(--layout-menu-wide-width);
 }
 
-/* Closing fades out over leave on the fade easing, as everything that leaves does (ADE motion,
-   principle 11). */
+/* Closing, the menu leaves by its glass over leave on the fade easing, never by its own opacity,
+   and its items fade (ADE motion, principle 13). */
 .menu[data-closing] {
   pointer-events: none;
-  animation: menu-sink var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+  animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
+    forwards;
 }
 
 .item {
@@ -75,7 +76,8 @@
   padding-block: var(--space-6);
   padding-inline: var(--space-10);
   border: 0;
-  border-radius: var(--radius-sm);
+  /* Concentric with the menu: its corner less the menu's padding. */
+  border-radius: calc(var(--radius-md) - var(--space-4));
   color: var(--color-text-primary);
   font: inherit;
   font-size: var(--type-list-size);
@@ -86,7 +88,9 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
-.menu[data-closing] .item {
+/* What the menu holds fades as one, its rows and any caption over a group of them, while its glass
+   closes. */
+.menu[data-closing] > * {
   animation: menu-fade var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
@@ -145,14 +149,7 @@
 
 @keyframes menu-rise {
   from {
-    transform: scale(0.98);
-  }
-}
-
-@keyframes menu-sink {
-  to {
-    opacity: 0;
-    transform: scale(0.98);
+    transform: scale(var(--motion-scale));
   }
 }
 
@@ -167,7 +164,7 @@
   .menu,
   .menu[data-closing],
   .item,
-  .menu[data-closing] .item {
+  .menu[data-closing] > * {
     animation: none;
   }
 }

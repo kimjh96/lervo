@@ -5,7 +5,11 @@
   border-radius: var(--radius-sm);
   color: var(--color-text-link);
   font-weight: var(--font-weight-medium);
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-mention) * 100%),
+    transparent
+  );
   box-decoration-break: clone;
   cursor: pointer;
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
@@ -13,7 +17,11 @@
 
 .backed:hover,
 .backed[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-mention-active) * 100%),
+    transparent
+  );
 }
 
 .backed:focus-visible {

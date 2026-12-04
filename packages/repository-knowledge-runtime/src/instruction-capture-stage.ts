@@ -27,6 +27,7 @@ import {
   INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION,
 } from "./instruction-capture-events.js";
 import {
+  listQueuedInstructionCaptures,
   pruneInstructionCaptureQueue,
   renewQueuedInstructionCapture,
   recordInstructionCaptureAttempt,
@@ -34,13 +35,14 @@ import {
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
+import { heldCaptureReviewDue, reviewHeldWithinBudget } from "./instruction-capture-held-review.js";
 import {
+  authorityBlocked,
   captureBudgetAvailable,
   currentCaptureBudget,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
-  readInstructionCaptureState,
-  writeInstructionCaptureState,
 } from "./instruction-capture-state.js";
+import { readCycleState, writeCycleState } from "./instruction-capture-state-edits.js";
 
 const MAXIMUM_ATTEMPTS = 3;
 
@@ -52,6 +54,8 @@ export type InstructionCaptureCycleResult =
       assessedCount: number;
       instructionCandidateCount: number;
       decisionCount: number;
+      /** ADR-0710: held items this cycle's review closed. */
+      heldClosedCount: number;
       deferred: string | null;
     };
 
@@ -97,9 +101,11 @@ async function assessableCaptures(
   const root = storage.paths.repositoryRoot;
   await pruneHeldOwnerRules(root, now);
   const listed = await listAssessableInstructionCaptures(root);
-  // ADR-0702: one record's messages wait for each other; waiting never lets one expire.
+  // ADR-0702: one record's messages wait for each other; waiting never lets one expire. A batch's
+  // earlier messages are renewed too: its last may wait for budget, and they settle with it.
   const { queue, waiting } = groupOwnerRecordExchanges(readWorkLedger(storage), listed, now);
-  for (const capture of waiting) await renewQueuedInstructionCapture(root, capture, now);
+  const held = [...waiting, ...queue.flatMap((capture) => exchangeMembers(capture))];
+  for (const capture of held) await renewQueuedInstructionCapture(root, capture, now);
   return queue;
 }
 
@@ -162,6 +168,59 @@ function ruleCaptureTokens(
   return (call.usage?.totalTokens ?? 0) - addedPracticeTokens - addedPlanTokens;
 }
 
+/** Counts one settled turn by its outcome. */
+function countSettled(counts: CycleCounts, outcome: string): void {
+  counts.assessedCount += 1;
+  if (outcome === "instruction_candidate") counts.instructionCandidateCount += 1;
+  else if (outcome === "held") counts.decisionCount += 1;
+  else if (outcome === "personal_preference") counts.personalPreferenceCount += 1;
+  else if (outcome === "covered") counts.coveredCount += 1;
+  else if (outcome === "ignored") counts.ignoredCount += 1;
+}
+
+/**
+ * ADR-0563 S2: a turn's plan items are written once, from the attempt that settled it. A
+ * regenerated, retried, or deferred attempt writes none, so repeats never add paraphrases.
+ */
+async function writeSettledPlanItems(
+  context: InstructionCaptureContext,
+  capture: QueuedInstructionCapture,
+  call: { value: unknown; provider: "codex" | "claude" },
+  shown: ReturnType<typeof openPlanItemsForCapture>,
+  now: Date,
+): Promise<void> {
+  capturePlanItemsFromAssessment({
+    storage: context.storage,
+    response: call.value,
+    provider: call.provider,
+    shown,
+    now,
+  });
+  await closePlanItemsFromAssessment({
+    storage: context.storage,
+    repositoryRoot: context.storage.paths.repositoryRoot,
+    response: call.value,
+    shown,
+    exchange: [capture.ownerTurn, capture.precedingAgentTurn],
+    now,
+  }).catch(() => undefined);
+}
+
+/**
+ * True when the store cannot take this release's capture events yet. Its queued owner turns are
+ * renewed as a budget's are, so a resident held on an older store until its upgrade does not let
+ * them expire unassessed (Bora's note on #1090).
+ */
+async function captureStoreOutdated(context: InstructionCaptureContext): Promise<boolean> {
+  const storage = context.storage;
+  if ((storage.writableEventSchemaVersion ?? 1) >= INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION)
+    return false;
+  const now = context.now();
+  for (const capture of await listQueuedInstructionCaptures(storage.paths.repositoryRoot))
+    await renewQueuedInstructionCapture(storage.paths.repositoryRoot, capture, now);
+  return true;
+}
+
 /**
  * The ADR-0467 capture stage of the knowledge resident. It drains the transient owner-turn queue
  * under the hourly, daily, and per-cycle budget, assesses each turn semantically through the
@@ -174,8 +233,7 @@ export async function runInstructionCaptureCycle(
 ): Promise<InstructionCaptureCycleResult> {
   const storage = context.storage;
   const root = storage.paths.repositoryRoot;
-  if ((storage.writableEventSchemaVersion ?? 1) < INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION)
-    return { status: "unavailable" };
+  if (await captureStoreOutdated(context)) return { status: "unavailable" };
   const now = context.now();
   const counts: CycleCounts = {
     assessedCount: 0,
@@ -190,14 +248,16 @@ export async function runInstructionCaptureCycle(
     usageObserved: 0,
   };
   const queue = await assessableCaptures(storage, now);
-  if (queue.length === 0 && counts.expiredCount === 0) return { status: "idle" };
-  const state = await readInstructionCaptureState(root);
+  const { state, base } = await readCycleState(root);
+  const idle = queue.length === 0 && counts.expiredCount === 0;
+  if (idle && !(await heldCaptureReviewDue(root, state, now))) return { status: "idle" };
   state.budget = currentCaptureBudget(state, now);
   const assessed = new Set(state.assessed.map((entry) => entry.captureId));
   let catalog: DurableInstructionCatalogInspection | null = null;
   let deferred: string | null = null;
   let attempted = 0;
-  for (const capture of queue) {
+  let stoppedAt: number | null = null;
+  for (const [index, capture] of queue.entries()) {
     if (assessed.has(capture.captureId) && capture.retained !== true) {
       await removeQueuedInstructionCapture(root, capture.captureId);
       continue;
@@ -241,6 +301,7 @@ export async function runInstructionCaptureCycle(
       if (practice !== null && call.attempted !== true)
         await releaseUnattemptedPracticeBudget(practice.reservation).catch(() => {});
       deferred = call.reason;
+      stoppedAt = index;
       break;
     }
     state.budget.assessmentsThisHour += 1;
@@ -272,33 +333,11 @@ export async function runInstructionCaptureCycle(
     if (typeof outcome === "object" && outcome !== null) {
       // The cross-check could not run now; the turn stays queued for a later cycle.
       deferred = outcome.deferred;
+      stoppedAt = index;
       break;
     }
-    // ADR-0563 S2: a turn's plan items are written once, from the attempt that settled it. A
-    // regenerated, retried, or deferred attempt writes none, so repeats never add paraphrases.
-    if (
-      call.status === "assessed" &&
-      outcome !== null &&
-      typeof outcome !== "object" &&
-      outcome !== "regenerate" &&
-      outcome !== "retry"
-    ) {
-      capturePlanItemsFromAssessment({
-        storage: context.storage,
-        response: call.value,
-        provider: call.provider,
-        shown: openPlanItems,
-        now,
-      });
-      await closePlanItemsFromAssessment({
-        storage: context.storage,
-        repositoryRoot: root,
-        response: call.value,
-        shown: openPlanItems,
-        exchange: [capture.ownerTurn, capture.precedingAgentTurn],
-        now,
-      }).catch(() => undefined);
-    }
+    if (call.status === "assessed" && outcome !== "regenerate" && outcome !== "retry" && outcome)
+      await writeSettledPlanItems(context, capture, call, openPlanItems, now);
     // ADR-0561: the first cross-check disagreement regenerates the turn in a later cycle.
     if (outcome === "regenerate") continue;
     if (outcome === null || outcome === "retry") {
@@ -306,28 +345,29 @@ export async function runInstructionCaptureCycle(
       // A retained owner rule is never dropped; it waits for its backoff instead.
       if (next.retained === true || next.attempts < MAXIMUM_ATTEMPTS) continue;
       counts.failedCount += 1;
-    } else {
-      counts.assessedCount += 1;
-      if (outcome === "instruction_candidate") counts.instructionCandidateCount += 1;
-      else if (outcome === "held") counts.decisionCount += 1;
-      else if (outcome === "personal_preference") counts.personalPreferenceCount += 1;
-      else if (outcome === "covered") counts.coveredCount += 1;
-      else if (outcome === "ignored") counts.ignoredCount += 1;
-    }
+    } else countSettled(counts, outcome);
     state.assessed.push({ captureId: capture.captureId, at: now.toISOString() });
     await removeSettledCapture(root, capture, outcome, now);
   }
+  // A deferral only delays the turn it stopped at and those after it, as a budget does; it never
+  // lets them expire unassessed (Bora's note on #1052).
+  if (stoppedAt !== null)
+    for (const capture of queue.slice(stoppedAt))
+      await renewQueuedInstructionCapture(root, capture, now);
+  // ADR-0710: held items are reviewed after the owner's words, with what the budget leaves.
+  const review =
+    deferred === null && attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE
+      ? await reviewHeldWithinBudget(context, state, now, catalog)
+      : { deferred: null, closedCount: 0 };
+  deferred ??= review.deferred;
   state.lastCycleAt = now.toISOString();
-  // One attention record, not silent holding, when this host may not spend on assessment.
-  const remaining = queue.length - counts.assessedCount - counts.failedCount;
-  state.authorityBlocked =
-    deferred === "knowledge_authority_unavailable" && remaining > 0
-      ? {
-          since: state.authorityBlocked?.since ?? now.toISOString(),
-          queuedCount: remaining,
-        }
-      : null;
-  await writeInstructionCaptureState(root, state, now);
+  state.authorityBlocked = authorityBlocked(
+    state,
+    deferred,
+    queue.length - counts.assessedCount - counts.failedCount,
+    now,
+  );
+  await writeCycleState(root, base, state, now);
   const cycleId = stableId("kccy", {
     at: now.toISOString(),
     queue: queue.map((capture) => capture.captureId),
@@ -346,6 +386,7 @@ export async function runInstructionCaptureCycle(
     assessedCount: counts.assessedCount,
     instructionCandidateCount: counts.instructionCandidateCount,
     decisionCount: counts.decisionCount,
+    heldClosedCount: review.closedCount,
     deferred,
   };
 }

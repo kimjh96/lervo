@@ -26,6 +26,16 @@ function describe(entry: LearnedNoticeEntry): string {
   const name = entry.title === null ? entry.path : `"${entry.title}" (${entry.path})`;
   if (entry.kind === "owner_rule" && entry.retired === true)
     return `retired owner rule ${ruleId(entry.path)}`;
+  if (entry.kind === "owner_rule" && entry.scope !== undefined) {
+    const id = ruleId(entry.path);
+    const { scope } = entry;
+    if (scope.outcome === "unsure")
+      return `kept owner rule ${id} for every action: its scope derivation was unsure (${scope.reasonIds.join(", ")})`;
+    const where = [...scope.paths, ...scope.actions];
+    return where.length === 0
+      ? `confirmed owner rule ${id} applies to every action`
+      : `scoped owner rule ${id} to ${where.slice(0, 2).join(", ")}${where.length > 2 ? ` and ${where.length - 2} more` : ""} (undo: lervo knowledge rules restore ${id} --scope)`;
+  }
   if (entry.kind === "owner_rule")
     return `stored owner rule ${name}${entry.replaced?.length ? ` (replaced ${entry.replaced.map(ruleId).join(", ")})` : ""}${entry.kept?.length ? ` (kept ${entry.kept.join(", ")}, not named as replaced; retire one with lervo knowledge instruction retire <rule-id>)` : ""}`;
   if (entry.kind === "skill") return `skill ${entry.title ?? entry.path}`;
@@ -76,7 +86,9 @@ export function formatLearnedNotice(notice: LearnedNotice): string | null {
     ? `; ${notice.omittedCommits} older commits not itemized`
     : "";
   // ADR-0561: a stored owner rule is reported after the fact together with its undo.
-  const undo = entries.some((entry) => entry.kind === "owner_rule" && entry.retired !== true)
+  const undo = entries.some(
+    (entry) => entry.kind === "owner_rule" && entry.retired !== true && entry.scope === undefined,
+  )
     ? "; undo a rule: lervo knowledge instruction retire <rule-id>"
     : "";
   // ADR-0687: rules the store holds made no commit; the rule list shows them.

@@ -178,10 +178,13 @@ export async function materializeHostTerminalRuntime(input: {
       pointerStage = null;
     }
     await input.failureInjector?.("pointed");
-    const current = (await readTerminalRuntimePointer(input.store))!;
+    // Another writer can replace or remove the pointer meanwhile; with none to read, no runtime
+    // directory is removed, since a reader may still name any of them.
+    const current = await readTerminalRuntimePointer(input.store).catch(() => null);
     for (const name of await readdir(input.store))
       if (
-        (/^[a-f0-9]{16}(?:-repair-[a-f0-9]{16})?$/u.test(name) &&
+        (current !== null &&
+          /^[a-f0-9]{16}(?:-repair-[a-f0-9]{16})?$/u.test(name) &&
           name !== current.directory &&
           name !== current.predecessor?.directory) ||
         name.startsWith(".stage-") ||

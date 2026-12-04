@@ -1,0 +1,142 @@
+// One rule's scope derivation (rule lifecycle, "Deriving scope"): the proposal, the independent
+// check, and the decision. The caller supplies the provider call, so the resident's governed call
+// and the replay's direct one run the same derivation.
+import {
+  canonicalJson,
+  decideKnowledgeRuleScope,
+  knowledgeRuleDeliveredText,
+  knowledgeRuleScopeCheckInstruction,
+  knowledgeRuleScopeCheckRequest,
+  knowledgeRuleScopeInputsDigest,
+  knowledgeRuleScopeInstruction,
+  knowledgeRuleScopeProposalFaults,
+  knowledgeRuleScopeProposalUnchanged,
+  knowledgeRuleScopeRequest,
+  parseKnowledgeRuleScopeCheckResponse,
+  parseKnowledgeRuleScopeResponse,
+  sha256,
+  type KnowledgeRuleProfile,
+  type KnowledgeRuleScopeDecision,
+  type KnowledgeRuleScopeProposal,
+} from "@lervo/repository-knowledge";
+import type { ProviderJsonRequest } from "@lervo/schemas";
+
+import type { KnowledgeRuleScopeRepository } from "./knowledge-rule-scope-map.js";
+
+/** A provider call's answer, or why there is none: `deferred` waits, `failed` ran and broke. */
+export type KnowledgeRuleScopeAnswer =
+  { status: "answered"; value: unknown } | { status: "deferred" | "failed" };
+
+/** Runs one no-capability call in a fresh session, so the check never sees the proposal's. */
+export type KnowledgeRuleScopeAsk = (call: {
+  stage: "derive" | "check";
+  systemPrompt: string;
+  request: ProviderJsonRequest;
+}) => Promise<KnowledgeRuleScopeAnswer>;
+
+export interface KnowledgeRuleScopeOutcome {
+  decision: KnowledgeRuleScopeDecision;
+  /** sha256 digests of the responses the decision rests on. */
+  evidenceRefs: string[];
+  /** What the derivation read (`knowledgeRuleScopeInputsDigest`). */
+  inputsDigest: string;
+}
+
+/**
+ * Where one rule's derivation stands. `awaiting_check`: the proposal is in, but its check could
+ * not run yet; the caller keeps the proposal and passes it back, so the check runs on a later
+ * call without proposing again. The resident gives a cycle one provider call, so a rule that needs
+ * a check takes two cycles. `waiting`: the proposal call was deferred or failed.
+ */
+export type KnowledgeRuleScopeStep =
+  | { status: "decided"; outcome: KnowledgeRuleScopeOutcome }
+  | { status: "awaiting_check"; proposalValue: unknown; inputsDigest: string }
+  | { status: "waiting" };
+
+/**
+ * Derives one rule's scope, from a proposal held from an earlier call when there is one. A check
+ * that fails or answers out of contract makes the decision `unsure`: a scope is never accepted
+ * without its check.
+ */
+export async function deriveKnowledgeRuleScope(input: {
+  rule: KnowledgeRuleProfile;
+  repository: KnowledgeRuleScopeRepository;
+  ask: KnowledgeRuleScopeAsk;
+  /** The proposal response of an earlier call whose check could not run, on the same inputs. */
+  heldProposal?: unknown;
+}): Promise<KnowledgeRuleScopeStep> {
+  const { rule, repository } = input;
+  const subject = {
+    ruleId: rule.ruleId,
+    title: rule.title,
+    text: knowledgeRuleDeliveredText(rule.text),
+  };
+  const proposed =
+    input.heldProposal === undefined
+      ? await input.ask({
+          stage: "derive",
+          systemPrompt: knowledgeRuleScopeInstruction,
+          request: knowledgeRuleScopeRequest({ rule: subject, map: repository.map }),
+        })
+      : { status: "answered" as const, value: input.heldProposal };
+  if (proposed.status !== "answered") return { status: "waiting" };
+  const evidenceRefs = [sha256(canonicalJson(proposed.value))];
+  const inputsDigest = knowledgeRuleScopeInputsDigest({
+    ruleContentHash: rule.contentHash,
+    map: repository.map,
+  });
+  let proposal: KnowledgeRuleScopeProposal;
+  try {
+    proposal = parseKnowledgeRuleScopeResponse(proposed.value);
+  } catch {
+    const outcome: KnowledgeRuleScopeOutcome = {
+      decision: { outcome: "unsure", reasonIds: ["response_invalid"] },
+      evidenceRefs,
+      inputsDigest,
+    };
+    return { status: "decided", outcome };
+  }
+  const facts = {
+    ruleText: subject.text,
+    proposal,
+    trackedPaths: repository.trackedPaths,
+    documentPaths: repository.map.documents.map((document) => document.path),
+  };
+  const unchecked = (): KnowledgeRuleScopeStep => ({
+    status: "decided",
+    outcome: {
+      decision: decideKnowledgeRuleScope({ ...facts, check: null }),
+      evidenceRefs,
+      inputsDigest,
+    },
+  });
+  // A proposal its own content rules out, or one that changes nothing, needs no second call.
+  if (
+    knowledgeRuleScopeProposalUnchanged(proposal) ||
+    knowledgeRuleScopeProposalFaults(facts).length > 0
+  )
+    return unchecked();
+  const checked = await input.ask({
+    stage: "check",
+    systemPrompt: knowledgeRuleScopeCheckInstruction,
+    request: knowledgeRuleScopeCheckRequest({ rule: subject, map: repository.map, proposal }),
+  });
+  if (checked.status === "deferred")
+    return { status: "awaiting_check", proposalValue: proposed.value, inputsDigest };
+  if (checked.status !== "answered") return unchecked();
+  evidenceRefs.push(sha256(canonicalJson(checked.value)));
+  let check;
+  try {
+    check = parseKnowledgeRuleScopeCheckResponse(checked.value);
+  } catch {
+    return unchecked();
+  }
+  return {
+    status: "decided",
+    outcome: {
+      decision: decideKnowledgeRuleScope({ ...facts, check }),
+      evidenceRefs,
+      inputsDigest,
+    },
+  };
+}

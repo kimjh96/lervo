@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fe337cd5f3bf54818ec00dbf"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Answer every refused lervo work and lervo workspace start or open command with one JSON error object when --json is given."

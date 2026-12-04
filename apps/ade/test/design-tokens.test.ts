@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -81,8 +81,35 @@ describe("design tokens", () => {
     expect(transparency).toContain("--glass-overlay-blur: 0px;");
     expect(transparency).not.toContain("--glass-veil");
     const motion = block("@media (prefers-reduced-motion: reduce)");
-    for (const name of ["change", "enter", "exit", "leave"])
+    for (const name of ["change", "enter", "leave"])
       expect(motion).toContain(`--motion-duration-${name}: 0ms;`);
     expect(motion).not.toContain("--motion-duration-color");
+  });
+
+  it("defines every custom property a stylesheet reads, so a retired token cannot come back", async () => {
+    // Defined: the generated tokens and any property a stylesheet or a component sets itself.
+    const sources = [
+      ...(await readdir(join(root, "src"), { recursive: true })).map((entry) =>
+        join("src", String(entry)),
+      ),
+      ...(await readdir(join(root, "catalog"), { recursive: true })).map((entry) =>
+        join("catalog", String(entry)),
+      ),
+    ].filter((path) => /\.(?:css|tsx?)$/u.test(path));
+    const texts = await Promise.all(sources.map(async (path) => [path, await read(path)] as const));
+    const defined = new Set<string>();
+    for (const [, text] of texts)
+      for (const match of text.matchAll(/(--[\w-]+)"?\s*:|setProperty\("(--[\w-]+)"/gu))
+        defined.add(match[1] ?? match[2] ?? "");
+    const undefinedReads = texts
+      .filter(([path]) => path.endsWith(".css"))
+      .flatMap(([path, text]) =>
+        [...text.matchAll(/var\((--[\w-]+)/gu)]
+          .map((match) => match[1] ?? "")
+          .filter((name) => !defined.has(name))
+          .map((name) => `${path}: ${name}`),
+      );
+    // On 2026-12-04 the launch frame still read the retired `motion.duration.exit`.
+    expect(undefinedReads).toEqual([]);
   });
 });

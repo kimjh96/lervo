@@ -4,10 +4,11 @@ import {
   readLervoShellLine,
   type ToolDetail,
 } from "@lervo/session-host-contract";
-import { Fragment } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
+import { MiddleTruncate } from "../../../ui/MiddleTruncate";
 import { Presence } from "../../../ui/Presence";
 import { useScrollFocus } from "../../../ui/scroll-focus";
 import { commandSummary } from "./command-summary";
@@ -40,46 +41,83 @@ function Subject({ subject }: { subject: ToolDetail["subject"] }) {
   const quoted = QUOTED.has(subject.kind);
   return (
     <span className={styles.subject} data-mono={MONO.has(subject.kind) ? "true" : undefined}>
-      {quoted ? `"${subject.text}"` : (shortCommand(subject) ?? subject.text)}
+      {/* A path truncates in the middle, so the file's own name stays whole. */}
+      {/* motion: Fixed parts */}
+      {subject.kind === "path" ? (
+        <MiddleTruncate text={subject.text} />
+      ) : quoted ? (
+        `"${subject.text}"`
+      ) : (
+        (shortCommand(subject) ?? subject.text)
+      )}
     </span>
   );
 }
 
-/** What the line shows at its end: a failure, lines added and removed, or what the call read. */
-function Result({ tool }: { tool: ToolItem["tool"] }) {
+/**
+ * What the line shows at its end, a failure, lines added and removed, or what the call read, and a
+ * key that names it, so a new result crossfades with the old one.
+ */
+function resultOf(tool: ToolItem["tool"]): { key: string; words: ReactNode } | null {
   if (tool.status === "failed")
-    return (
-      <span className={styles.result} data-status="failed">
-        <FormattedMessage id="conversation.tool.result.failed" />
-      </span>
-    );
+    return { key: "failed", words: <FormattedMessage id="conversation.tool.result.failed" /> };
   const counts = tool.detail?.counts;
   if (counts === undefined) return null;
   const added = counts.added ?? 0;
   const removed = counts.removed ?? 0;
   // Only the side that changed shows: a new file shows what it added.
   if (added > 0 || removed > 0)
-    return (
-      <span className={styles.result}>
-        {/* motion: A message arrives live */}
-        {added > 0 ? (
-          <span className={styles.added}>
-            <FormattedMessage id="conversation.tool.added" values={{ count: added }} />
-          </span>
-        ) : null}
-        {/* motion: A message arrives live */}
-        {removed > 0 ? (
-          <span className={styles.removed}>
-            <FormattedMessage id="conversation.tool.removed" values={{ count: removed }} />
-          </span>
-        ) : null}
-      </span>
-    );
+    return {
+      key: `changed ${String(added)} ${String(removed)}`,
+      words: (
+        <>
+          {/* motion: Fixed parts */}
+          {added > 0 ? (
+            <span className={styles.added}>
+              <FormattedMessage id="conversation.tool.added" values={{ count: added }} />
+            </span>
+          ) : null}
+          {/* motion: Fixed parts */}
+          {removed > 0 ? (
+            <span className={styles.removed}>
+              <FormattedMessage id="conversation.tool.removed" values={{ count: removed }} />
+            </span>
+          ) : null}
+        </>
+      ),
+    };
   const shown = toolCount(counts);
-  return shown === undefined ? null : (
-    <span className={styles.result}>
-      <FormattedMessage {...shown.message} values={shown.values} />
-    </span>
+  return shown === undefined
+    ? null
+    : {
+        key: `read ${JSON.stringify(counts)}`,
+        words: <FormattedMessage {...shown.message} values={shown.values} />,
+      };
+}
+
+/**
+ * The line's end, where its result shows. A running call that finishes fades its result in and
+ * opens its width, and a result that changes crossfades in place; a line that mounts with its
+ * result, as in loaded history, shows it at once (ADE motion, "Changing in place", principle 8).
+ */
+function ResultPlace(props: { result: { key: string; words: ReactNode } | null }) {
+  const { result } = props;
+  return (
+    <Presence
+      as="span"
+      className={styles.resultPlace}
+      enterOnMount={false}
+      contentKey={result?.key ?? "none"}
+    >
+      {result === null ? null : (
+        <span
+          className={styles.result}
+          data-status={result.key === "failed" ? "failed" : undefined}
+        >
+          {result.words}
+        </span>
+      )}
+    </Presence>
   );
 }
 
@@ -117,7 +155,7 @@ function SearchHits(props: { hits: Hits; found: number }) {
               </span>
             ) : null}
           </span>
-          <span className={styles.hitPath}>{hit.path}</span>
+          <MiddleTruncate text={hit.path} className={styles.hitPath} />
         </li>
       ))}
       {/* motion: Disclosure: tool activity, details */}
@@ -180,7 +218,7 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
       <>
         <span className={styles.name}>{tool.name}</span>
         <Subject subject={detail.subject} />
-        <Result tool={tool} />
+        <ResultPlace result={resultOf(tool)} />
       </>
     );
   const others = readLervoShellLine(detail.subject.text, LERVO_COMMANDS)?.others;
@@ -188,18 +226,24 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
     return (
       <>
         <LervoSentence lervo={lervo} failed={false} />
-        <Result tool={tool} />
+        <ResultPlace result={resultOf(tool)} />
       </>
     );
   return (
     <>
       <LervoSentence lervo={lervo} failed={tool.status === "failed"} />
-      {/* motion: A message arrives live */}
-      {lervo.found === undefined || tool.status === "failed" ? null : (
-        <span className={styles.result}>
-          <FormattedMessage id="conversation.lervo.found" values={{ count: lervo.found }} />
-        </span>
-      )}
+      <ResultPlace
+        result={
+          lervo.found === undefined || tool.status === "failed"
+            ? null
+            : {
+                key: `found ${String(lervo.found)}`,
+                words: (
+                  <FormattedMessage id="conversation.lervo.found" values={{ count: lervo.found }} />
+                ),
+              }
+        }
+      />
     </>
   );
 }
@@ -215,12 +259,23 @@ export function ToolLine({ item }: { item: ToolItem }) {
   const [opened, toggle] = useToolLine(item.itemId);
   const { tool } = item;
   const detail = tool.detail;
-  // A call with nothing to show lines up with the others: the caret's place, then its name.
-  if (detail === undefined)
-    return (
-      <div className={styles.tool}>
-        <p className={styles.summary}>
-          <span className={styles.caret} />
+  const lervo = detail?.lervo;
+  // A shell command the line names in short opens to the whole command.
+  const shortened = detail !== undefined && shortCommand(detail.subject) !== undefined;
+  const opens =
+    detail !== undefined && (detail.preview !== undefined || lervo !== undefined || shortened);
+  return (
+    <div className={styles.tool}>
+      <SummaryRow opens={opens} opened={opened} toggle={toggle}>
+        {/* A call with nothing to show lines up with the others: the caret's place, then its
+            name. A call that gains details as it finishes fades its caret in. */}
+        <span className={styles.caret} data-open={opened ? "true" : undefined}>
+          <Presence as="span" enterOnMount={false}>
+            {opens ? <ChevronDownIcon size="sm" /> : null}
+          </Presence>
+        </span>
+        {/* motion: Fixed parts */}
+        {detail === undefined ? (
           <span className={styles.bare} data-status={tool.status}>
             <FormattedMessage
               {...toolMessages[tool.status]}
@@ -230,34 +285,14 @@ export function ToolLine({ item }: { item: ToolItem }) {
               }}
             />
           </span>
-        </p>
-      </div>
-    );
-  const lervo = detail.lervo;
-  const summary = <Summary tool={tool} detail={detail} />;
-  // A shell command the line names in short opens to the whole command.
-  const shortened = shortCommand(detail.subject) !== undefined;
-  if (detail.preview === undefined && lervo === undefined && !shortened)
-    return (
-      <div className={styles.tool}>
-        <p className={styles.summary}>
-          <span className={styles.caret} />
-          {summary}
-        </p>
-      </div>
-    );
-  return (
-    <div className={styles.tool}>
-      <button type="button" className={styles.summary} aria-expanded={opened} onClick={toggle}>
-        <span className={styles.caret} data-open={opened ? "true" : undefined}>
-          <ChevronDownIcon size="sm" />
-        </span>
-        {summary}
-      </button>
+        ) : (
+          <Summary tool={tool} detail={detail} />
+        )}
+      </SummaryRow>
       {/* Opened details open their space and fade in; closed ones fade out and close it. Details
           open in loaded history show at once (ADE motion, "Disclosure"). */}
       <Presence enterOnMount={false}>
-        {opened ? (
+        {opened && opens ? (
           <PreviewLines
             command={lervo === undefined && !shortened ? undefined : detail.subject.text}
             search={
@@ -270,5 +305,37 @@ export function ToolLine({ item }: { item: ToolItem }) {
         ) : null}
       </Presence>
     </div>
+  );
+}
+
+/**
+ * The line's summary row: one element whether or not the line opens, so a running call that
+ * finishes and gains details keeps its row, and only its caret and result fade in (ADE motion,
+ * "Changing in place"). A row that opens is a button to the keyboard and assistive technology.
+ */
+function SummaryRow(props: {
+  opens: boolean;
+  opened: boolean;
+  toggle: () => void;
+  children: ReactNode;
+}) {
+  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    props.toggle();
+  };
+  return props.opens ? (
+    <div
+      className={styles.summary}
+      role="button"
+      tabIndex={0}
+      aria-expanded={props.opened}
+      onClick={props.toggle}
+      onKeyDown={keys}
+    >
+      {props.children}
+    </div>
+  ) : (
+    <div className={styles.summary}>{props.children}</div>
   );
 }

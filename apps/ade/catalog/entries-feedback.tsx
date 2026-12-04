@@ -1,10 +1,9 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
 import type { Entry } from "./entries";
-import { PresenceDemo, ViewPresenceDemo } from "./demos";
+import { PresenceDemo, RisePresenceDemo, ViewPresenceDemo } from "./demos-presence";
 import { StatusDot } from "../src/ui/StatusDot";
 import { StatusRing } from "../src/ui/StatusRing";
 import { Waiting } from "../src/ui/Waiting";
-import { WorkingLabel } from "../src/ui/WorkingLabel";
 import { WorkingLine } from "../src/ui/WorkingLine";
 import { Mark } from "../src/ui/Mark";
 
@@ -14,26 +13,8 @@ export const feedbackEntries: readonly Entry[] = [
     name: "Needs-you dot",
     purpose: "A row that needs the person, with a text equivalent. It stays still.",
     use: ["A conversation or project waiting for the person; nothing else shows a dot"],
-    avoid: ["Work in progress: use Working label or Status ring", "Decoration"],
+    avoid: ["Work in progress: use Status ring", "Decoration"],
     variants: [{ name: "Needs you", render: () => <StatusDot label="Needs you" /> }],
-  },
-  {
-    module: "WorkingLabel",
-    name: "Working label",
-    purpose:
-      "A list row's title while its work runs: one step quieter, with the working line's light sweeping across it in step with every other working title.",
-    use: ["A conversation row whose agent works"],
-    avoid: ["The open conversation: use Working line", "Anything that is not running work"],
-    variants: [
-      {
-        name: "Working",
-        render: () => (
-          <div style={{ width: "var(--layout-sidebar-width)" }}>
-            <WorkingLabel title="Payments retry" working="Working" />
-          </div>
-        ),
-      },
-    ],
   },
   {
     module: "StatusRing",
@@ -86,7 +67,10 @@ export const feedbackEntries: readonly Entry[] = [
       "Whole views: use ViewPresence",
       "Rows that leave a list: keep them with useDeparting, so they fade out where they were",
     ],
-    variants: [{ name: "Leaving", render: () => <PresenceDemo /> }],
+    variants: [
+      { name: "Leaving", render: () => <PresenceDemo /> },
+      { name: "Glass that rises", render: () => <RisePresenceDemo /> },
+    ],
   },
   {
     module: "ViewPresence",

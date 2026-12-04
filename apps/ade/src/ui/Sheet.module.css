@@ -46,8 +46,11 @@
   animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
+/* The window leaves by its glass, never by its own opacity, so it keeps its blur to its last
+   frame while its content fades (ADE motion, principle 13). */
 .backdrop[data-closing] .sheet {
-  animation: sheet-sink var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+  animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
+    forwards;
 }
 
 /* The window is glass: the floating tint over the blurred window, with the window edge's light
@@ -84,12 +87,13 @@
   gap: var(--space-4);
 }
 
+/* A sheet's title is a dialog's title (ADE design system, `type.title`). */
 .title {
   margin: 0;
   color: var(--color-text-primary);
-  font-size: var(--type-body-size);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--type-body-line-height);
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  line-height: var(--type-title-line-height);
 }
 
 .subtitle {
@@ -129,6 +133,11 @@
   box-shadow: inset 0 0 0 1px var(--color-border-subtle);
 }
 
+/* While the sheet acts, its fields and choices cannot change, and they dim with its buttons. */
+.input:disabled {
+  opacity: var(--opacity-disabled);
+}
+
 /* The focus ring sits inside the field, at the ring's width, in place of its faint edge. */
 .input:focus {
   outline: none;
@@ -147,7 +156,9 @@
 .secondary {
   min-width: var(--layout-button-min-width);
   padding-inline: var(--space-16);
-  font-weight: var(--font-weight-medium);
+  /* A button's words are text, not a name or a title, so they take the regular weight (ADE design
+     system, "Weights"). */
+  font-weight: var(--font-weight-regular);
   cursor: pointer;
   transition:
     background-color var(--motion-duration-color) var(--motion-easing-standard),
@@ -169,8 +180,15 @@
   background: var(--color-surface-hover);
 }
 
-.secondary:hover {
+.secondary:hover:not(:disabled) {
   background: var(--color-surface-selected);
+}
+
+/* A disabled button dims, whichever its fill, and no longer changes under the pointer (ADE craft
+   rules, 6). */
+.secondary:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
 }
 
 .primary:focus-visible,
@@ -188,8 +206,18 @@
 
 /* An action apart from saving, such as removing, sits at the start, away from Cancel and the
    primary action. */
-.secondary[data-apart] {
+.secondary[data-apart],
+.apart {
   margin-inline-end: auto;
+}
+
+/* Fields that follow another and come and go with it, such as a new role's: they keep the column's
+   gap inside their own place. */
+.following {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding-block-start: var(--space-16);
 }
 
 .failure:empty {
@@ -210,16 +238,7 @@
 
 @keyframes sheet-rise {
   from {
-    transform: scale(0.98);
-  }
-}
-
-/* Closing, the window fades with everything else: its own blur drops as it fades, which no one
-   sees while it leaves. */
-@keyframes sheet-sink {
-  to {
-    opacity: 0;
-    transform: scale(0.98);
+    transform: scale(var(--motion-scale));
   }
 }
 

@@ -89,7 +89,6 @@ const answer: TerminalContextAnswer = {
   stdout: '{"hookSpecificOutput":{}}\n',
   stderr: "",
   exitCode: 0,
-  overran: false,
 };
 
 it("answers a committed prompt with what the hook printed, over an owner-only socket", async () => {
@@ -160,7 +159,7 @@ it("runs nothing for a client that leaves before committing, and then serves the
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it("declines a second prompt while one runs, and exits after a prompt that overran", async () => {
+it("declines a second prompt while one runs, and exits after a prompt that left work running", async () => {
   let finish: (value: TerminalContextAnswer) => void = () => undefined;
   const run = vi.fn(
     () =>
@@ -175,10 +174,10 @@ it("declines a second prompt while one runs, and exits after a prompt that overr
   expect(JSON.parse(await exchange(socketPath, JSON.stringify(request()), false))).toEqual({
     declined: "busy",
   });
-  finish({ ...answer, overran: true });
+  finish({ ...answer, drain: async () => false });
   expect(JSON.parse((await first).slice(1))).toMatchObject({ ok: true });
   await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledTimes(1));
-  expect(onOverrun).toHaveBeenCalledWith("overran", "prompt");
+  expect(onOverrun).toHaveBeenCalledWith("undrained", "prompt");
 });
 
 it("exits after a hook that failed, naming the failure", async () => {
@@ -203,6 +202,21 @@ it("exits when the work after a drained answer left reads running, and not other
     if (settled) expect(onOverrun).not.toHaveBeenCalled();
     else expect(onOverrun.mock.calls).toEqual([["left_running", "prompt"]]);
   }
+});
+
+it("times the work after the drain on its own, so a slow hook is not ended for the time", async () => {
+  // A hook that used most of its run limit still keeps its checkout's base afterwards.
+  const onOverrun = vi.fn();
+  const afterDrain = vi.fn(() => new Promise<boolean>((done) => setTimeout(() => done(true), 120)));
+  const socketPath = await serverWith(
+    () => new Promise((done) => setTimeout(() => done({ ...answer, afterDrain }), 60)),
+    onOverrun,
+    100,
+  );
+  await exchange(socketPath, JSON.stringify(request()));
+  await vi.waitFor(() => expect(afterDrain).toHaveBeenCalledTimes(1));
+  await new Promise((done) => setTimeout(done, 200));
+  expect(onOverrun).not.toHaveBeenCalled();
 });
 
 it("gives up on a prompt that never settles", async () => {

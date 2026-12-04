@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { feedbackEntries } from "./entries-feedback";
 import { menuEntries } from "./entries-menus";
 import { sheetEntries } from "./entries-sheets";
+import { textEntries } from "./entries-text";
 import { MovingRowsDemo } from "./MovingRowsDemo";
 import { ScrollEdgesDemo } from "./ScrollEdgesDemo";
 
@@ -13,7 +14,6 @@ import { Button } from "../src/ui/Button";
 import { FloatingButton } from "../src/ui/FloatingButton";
 import { IconButton } from "../src/ui/IconButton";
 import { ArrowUpIcon, ChevronDownIcon, PlusIcon, StopIcon, TrashIcon } from "../src/ui/icons";
-import { InlineAlert } from "../src/ui/InlineAlert";
 import { LervoMark } from "../src/ui/LervoMark";
 import { Kbd } from "../src/ui/Kbd";
 import { Mark } from "../src/ui/Mark";
@@ -21,7 +21,6 @@ import { ListRow } from "../src/ui/ListRow";
 import { PaneHeader } from "../src/ui/PaneHeader";
 import { SectionHeading } from "../src/ui/SectionHeading";
 import { StatusDot } from "../src/ui/StatusDot";
-import { WorkingLabel } from "../src/ui/WorkingLabel";
 import {
   AttachmentTrayDemo,
   CardDemo,
@@ -116,11 +115,7 @@ export const entries: readonly Entry[] = [
               trailing={<Kbd>⌘N</Kbd>}
               onClick={() => undefined}
             />
-            <ListRow
-              current={false}
-              label={<WorkingLabel title="Fix the flaky test" working="Working" />}
-              onClick={() => undefined}
-            />
+            <ListRow current={false} label="Fix the flaky test" onClick={() => undefined} />
             <ListRow
               current={false}
               label="Review the release"
@@ -138,10 +133,11 @@ export const entries: readonly Entry[] = [
   {
     module: "Button",
     name: "Button",
-    purpose: "A secondary action in a bar: quiet text or a quiet icon, or an outlined answer.",
+    purpose:
+      "A secondary action in a bar: quiet text or a quiet icon, or an answer on the secondary fill.",
     use: [
       "A header control, such as removing the workspace, as a quiet icon with a name",
-      "The answers to a question in a bar: the action outlined, the safe answer quiet and focused",
+      "The answers to a question in a bar: the action on the secondary fill, the safe answer quiet and focused",
     ],
     avoid: [
       "The one primary action of an input card, which is an icon button",
@@ -160,7 +156,7 @@ export const entries: readonly Entry[] = [
         name: "Question answers",
         render: () => (
           <span style={{ display: "inline-flex", gap: "var(--space-6)" }}>
-            <Button variant="outlined" onClick={() => undefined}>
+            <Button variant="secondary" onClick={() => undefined}>
               Remove
             </Button>
             <Button variant="quiet" onClick={() => undefined}>
@@ -172,7 +168,7 @@ export const entries: readonly Entry[] = [
       {
         name: "Disabled",
         render: () => (
-          <Button variant="outlined" disabled onClick={() => undefined}>
+          <Button variant="secondary" disabled onClick={() => undefined}>
             Remove
           </Button>
         ),
@@ -270,35 +266,7 @@ export const entries: readonly Entry[] = [
       },
     ],
   },
-  {
-    module: "InlineAlert",
-    name: "Inline alert",
-    purpose: "A failure shown where it happened, with its code.",
-    use: ["A request or stage that failed in this place", "Always with the protocol code"],
-    avoid: ["Warnings that need no action", "Success messages"],
-    variants: [
-      {
-        name: "Note size",
-        render: () => (
-          <InlineAlert size="note">Lervo could not start the work (worktree_locked).</InlineAlert>
-        ),
-      },
-      {
-        name: "Meta size",
-        render: () => (
-          <InlineAlert size="meta">The reply did not reach the agent (session_ended).</InlineAlert>
-        ),
-      },
-      {
-        name: "Caption size",
-        render: () => (
-          <InlineAlert size="caption">
-            The switch did not happen (session_stop_timeout).
-          </InlineAlert>
-        ),
-      },
-    ],
-  },
+  ...textEntries,
   ...feedbackEntries,
   {
     module: "PaneHeader",

@@ -11,40 +11,10 @@ import { AttachmentTray } from "../src/ui/AttachmentTray";
 import { FileChip } from "../src/ui/FileChip";
 import { ImageViewer } from "../src/ui/ImageViewer";
 import { InputCard, InputField } from "../src/ui/InputCard";
-import { Presence } from "../src/ui/Presence";
 import { SegmentedControl } from "../src/ui/SegmentedControl";
 import { Select } from "../src/ui/Select";
-import { ViewPresence } from "../src/ui/ViewPresence";
 import { Mark } from "../src/ui/Mark";
 import { SuggestionList } from "../src/ui/SuggestionList";
-
-export function PresenceDemo() {
-  const [shown, setShown] = useState(true);
-  return (
-    <span style={{ display: "inline-flex", gap: "var(--space-12)", alignItems: "center" }}>
-      <Button variant="outlined" onClick={() => setShown(!shown)}>
-        {shown ? "Hide" : "Show"}
-      </Button>
-      <Presence as="span">{shown ? "Restarted the session host" : null}</Presence>
-    </span>
-  );
-}
-
-export function ViewPresenceDemo() {
-  const [view, setView] = useState<"start" | "workspace">("start");
-  return (
-    <div style={{ display: "grid", gap: "var(--space-12)", justifyItems: "start" }}>
-      <Button variant="outlined" onClick={() => setView(view === "start" ? "workspace" : "start")}>
-        Change the view
-      </Button>
-      <div style={{ display: "flex", width: "320px", height: "96px" }}>
-        <ViewPresence view={view}>
-          {view === "start" ? <p>What should Lervo do?</p> : <p>Fix the flaky test</p>}
-        </ViewPresence>
-      </div>
-    </div>
-  );
-}
 
 export function SegmentedDemo(props: { disabled?: boolean }) {
   const [value, setValue] = useState<"native" | "cli">("native");
@@ -197,7 +167,7 @@ export function ImageViewerDemo() {
   ];
   return (
     <span>
-      <Button variant="outlined" onClick={() => setIndex(0)}>
+      <Button variant="secondary" onClick={() => setIndex(0)}>
         Open two images
       </Button>
       {index === null ? null : (
@@ -227,7 +197,7 @@ export function PopoverMenuDemo() {
   return (
     <span ref={trigger}>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
       >
         Add Project
@@ -284,7 +254,7 @@ export function LongMenuDemo() {
   return (
     <span ref={trigger}>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
       >
         Hire
@@ -316,7 +286,7 @@ export function SuggestionListDemo() {
   return (
     <span ref={trigger}>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
       >
         Type @
@@ -354,7 +324,7 @@ export function SheetDemo() {
   return (
     <span>
       <Button
-        variant="outlined"
+        variant="secondary"
         onClick={() => {
           setDismissed(false);
           setOpen(true);
@@ -380,7 +350,7 @@ export function SheetDemo() {
                 <input className={sheetStyles.input} placeholder="Bora" />
               </SheetField>
               <div className={sheetStyles.actions}>
-                <Button variant="outlined" onClick={close}>
+                <Button variant="secondary" onClick={close}>
                   Cancel
                 </Button>
               </div>

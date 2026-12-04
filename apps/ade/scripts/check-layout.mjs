@@ -1,7 +1,8 @@
 // The layout check (Lervo ADE rooms, "The working line"). It builds the page of `harness/layout`,
 // opens it in a headless WebKit, and checks what only a real layout shows: the working line unfolds
 // when the window widens, an opened list stays open while an agent's activity changes, and the row
-// keeps one height. Fonts differ between machines, so no check names a width in pixels.
+// keeps one height. It also opens and folds a message nobody can tell the agent got, whose caret
+// must stay while it is open. Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
 // for unused, such as another tool's.
@@ -109,7 +110,14 @@ const checks = {
     await page.locator(CHIP).click();
     await listsBecome(page, 1);
     await resize(page, WIDE);
-    assert.equal(await page.locator(CHIP).count(), 0, "a wide line names everyone");
+    // A wide line names everyone: the chip fades out with its space instead of dropping out.
+    await page.waitForFunction(
+      (selector) => document.querySelectorAll(selector).length === 0,
+      CHIP,
+      {
+        timeout: 5000,
+      },
+    );
     await listsBecome(page, 0);
     await resize(page, NARROW);
     assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "false");
@@ -187,6 +195,40 @@ const checks = {
     await listsBecome(page, 0);
   },
 
+  "an agent that joins, or leaves and comes back, opens its place instead of jumping in": async (
+    page,
+  ) => {
+    await resize(page, WIDE);
+    await show(page, { agents: 0 });
+    // The third agent is on the line from the start, leaves, and comes back.
+    await show(page, { agents: 3 });
+    await show(page, { agents: 2 });
+    await page.waitForTimeout(400);
+    const widths = page.evaluate(
+      (row) =>
+        new Promise((done) => {
+          const seen = [];
+          const tick = () => {
+            const entries = [...document.querySelectorAll(`${row} [class*="entry"]`)].filter(
+              (entry) => !entry.closest('[aria-hidden="true"]'),
+            );
+            if (entries.length === 3) seen.push(entries[1].getBoundingClientRect().width);
+            if (seen.length < 16) requestAnimationFrame(tick);
+            else done(seen);
+          };
+          requestAnimationFrame(tick);
+        }),
+      ROW,
+    );
+    await show(page, { agents: 3 });
+    const opening = await widths;
+    assert.ok(
+      opening[0] < opening.at(-1) / 4,
+      `its place opens from nothing: ${opening.join(", ")}`,
+    );
+    assert.ok(opening.at(-1) > 0, "its place ends open");
+  },
+
   "the row keeps one height at any count and width": async (page) => {
     const heights = new Set();
     for (const width of [NARROW, 700, WIDE])
@@ -242,6 +284,43 @@ checks["the background part's words end in an ellipsis where even the last stage
     }
     assert.ok(overflowed > 0, "no width made the background part's words overflow");
   };
+
+/** A message the person wrote, long enough to run past two folded lines at 320 px. */
+const LONG = "Move the release notes into the changelog and keep every heading. ".repeat(4);
+
+/** The unsure message's caret, whether it is open, and the height its text takes. */
+const unsureState = (page) =>
+  page.evaluate(() => {
+    const caret = document.querySelector("button[aria-expanded]");
+    const text = document.querySelector("p[data-folded], p:last-of-type");
+    return {
+      caret: caret?.getAttribute("aria-expanded") ?? null,
+      height: text === null ? 0 : text.getBoundingClientRect().height,
+    };
+  });
+
+checks["an unsure message the person opens keeps its caret and folds again"] = async (page) => {
+  await page.evaluate((text) => globalThis.__layout.unsure(text, false), LONG);
+  await page.waitForTimeout(100);
+  const closed = await unsureState(page);
+  assert.equal(closed.caret, "false", "a long message folds without a caret to open it");
+  await page.click("button[aria-expanded]");
+  await page.waitForTimeout(300);
+  const opened = await unsureState(page);
+  assert.equal(opened.caret, "true", "an opened message lost its caret");
+  assert.ok(opened.height > closed.height, `opened, the text is ${opened.height} px high`);
+  await page.click("button[aria-expanded]");
+  await page.waitForTimeout(300);
+  const folded = await unsureState(page);
+  assert.equal(folded.caret, "false", "the message does not fold again");
+  assert.ok(Math.abs(folded.height - closed.height) < 1, `folded again, it is ${folded.height} px`);
+  await page.evaluate((text) => globalThis.__layout.unsure(text, true), LONG);
+  await page.waitForTimeout(100);
+  assert.equal((await unsureState(page)).caret, "true", "a message left open shows no caret");
+  await page.evaluate(() => globalThis.__layout.unsure("Fix the build.", false));
+  await page.waitForTimeout(100);
+  assert.equal((await unsureState(page)).caret, null, "a message that fits has a caret");
+};
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
 let failed = 0;

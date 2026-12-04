@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 
+import type { KnowledgePublicationHistoryEntry } from "./knowledge-publication-forge.js";
 import { git, KnowledgePublicationGitError } from "./knowledge-publication-git.js";
+import { parseKnowledgePublicationRecord } from "./knowledge-publication-history.js";
 import type { KnowledgePublicationSettings } from "./knowledge-publication-settings.js";
 
 /**
@@ -88,6 +90,46 @@ export async function localPatches(
     for (const [sha, patch] of ids) result.set(sha, { patch });
   }
   return result;
+}
+
+/**
+ * ADR-0607: what each closed pull request whose head GitHub does not serve carried, from its
+ * record: the commits it names. ADR-0704: for an unmerged one, also the patch ids the record
+ * keeps and those of the named commits this repository still holds. They stand for its head and are cached with the other pull
+ * requests' patches, so a replay of the local base that gives those commits new ids keeps their
+ * decline. A record can only hold commits back, never publish them.
+ */
+export async function recordedCarried(
+  root: string,
+  missing: readonly number[],
+  entries: ReadonlyMap<number, KnowledgePublicationHistoryEntry>,
+): Promise<{ commits: Map<number, string[]>; patches: Map<number, string[]> }> {
+  const commits = new Map<number, string[]>();
+  const patches = new Map<number, string[]>();
+  for (const number of missing) {
+    const entry = entries.get(number);
+    const record = parseKnowledgePublicationRecord(entry?.record ?? "");
+    const named = record?.commits ?? [];
+    commits.set(number, named);
+    if (entry === undefined || entry.merged) continue;
+    const present: string[] = [];
+    for (const sha of named)
+      if (
+        await git(root, ["cat-file", "-e", `${sha}^{commit}`], "inspect").then(
+          () => true,
+          () => false,
+        )
+      )
+        present.push(sha);
+    // The record's own patches outlive the commits; older records have none, so the commits this
+    // repository still holds stand in for them.
+    const ids = new Set([
+      ...(record?.patches ?? []),
+      ...[...(await localPatches(root, present)).values()].map((item) => item.patch),
+    ]);
+    if (ids.size > 0) patches.set(number, [...ids]);
+  }
+  return { commits, patches };
 }
 
 /**

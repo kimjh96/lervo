@@ -181,7 +181,7 @@ export function QuestionChoices(props: {
             {/* motion: A message arrives live */}
             {instant ? null : (
               <Button
-                variant="outlined"
+                variant="secondary"
                 disabled={sending || answersOf(choices, chosen) === null}
                 onClick={() => void send(chosen)}
               >

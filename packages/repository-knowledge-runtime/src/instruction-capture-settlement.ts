@@ -1,8 +1,10 @@
 import {
+  catalogRuleTexts,
   canonicalJson,
   createDurableInstructionCandidate,
   createDurableInstructionPlan,
   durableInstructionCatalogDigest,
+  generatedRuleReader,
   instructionCaptureRoute,
   sha256,
   storeDurableInstructionCandidate,
@@ -30,6 +32,7 @@ import {
 import { exchangeOf } from "./instruction-capture-exchange.js";
 import type { HeldCapture, InstructionCaptureState } from "./instruction-capture-state.js";
 import { routeOwnerFeedbackToAgent } from "./instruction-capture-agent-feedback.js";
+import { routeOwnerInstructionToAgent } from "./instruction-capture-agent-instruction.js";
 
 /**
  * `rejected`: the independent cross-check disagreed again after one regeneration, so the rule was
@@ -49,6 +52,7 @@ type CaptureOutcome =
   | "retry"
   /** ADR-0693: a correction about the addressed agent alone became that agent's memory. */
   | "agent_feedback"
+  | "agent_instruction"
   /** The rule it would replace came from later owner words, so it is held, not stored. */
   | "later_words"
   | { deferred: string };
@@ -158,6 +162,8 @@ async function materializeInstruction(input: {
     // A rule it leaves in force beside it must not be contradicted either.
     laterPaths: await rulePathsSaidAfter(root, saidAt),
     catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
+    ruleTexts: catalogRuleTexts(catalog),
+    readRule: store?.readRule ?? generatedRuleReader(root),
     sourceRevision: catalog.sourceSnapshotId,
   });
   if (check.status === "deferred") return { deferred: check.reason };
@@ -325,7 +331,8 @@ export async function settleInstructionCapture(input: {
   if (route === "ignored") return "ignored";
   if (route === "personal_preference") return "personal_preference";
   if (route === "instruction") {
-    const routed = await routeOwnerFeedbackToAgent(input);
+    const routed =
+      (await routeOwnerFeedbackToAgent(input)) ?? (await routeOwnerInstructionToAgent(input));
     if (routed !== null) return "outcome" in routed ? routed.outcome : routed;
     return materializeInstruction(input);
   }
