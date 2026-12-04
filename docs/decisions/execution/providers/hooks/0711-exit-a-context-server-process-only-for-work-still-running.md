@@ -18,10 +18,11 @@ With release 0.83.0 on the Mac, the follower's log named 32 exits from 01:33 to 
 
 ## Decision
 
-- **A deadline reports the work it abandons.** `withinTerminalDeadline`, and the claim path's own waits (the claim decision, its settle and record waits, the branch recheck, and the branch snapshot), report the operation they stop waiting for. While a context server process serves a hook, it counts each such operation as work to drain, as it does a stage's own work.
+- **A deadline reports the work it abandons.** `withinTerminalDeadline`, and the claim path's own waits (the claim decision, its settle and record waits, the branch recheck, and the branch snapshot), report the operation they stop waiting for. The session start's recall of an agent's own notes now waits through `withinTerminalDeadline` too, since its read keeps the store open past its one-second limit. While a context server process serves a hook, it counts each such operation as work to drain, as it does a stage's own work.
 - **Only work still running ends the process.** After a hook, the process waits up to two seconds for that work and exits only if some still runs. How long the hook took no longer matters, and `overran` is no longer a reason.
 - **The drain waits two seconds instead of 250 ms.** Waiting holds one process busy while a lane takes the next hooks. Exiting cost a cold process for every hook after it.
-- The run limit and the exit after a failed hook stay as they were.
+- **The work after the drain is timed on its own.** The run limit, the hook budget plus five seconds, covers the hook and its drain. Keeping a checkout's cached base after a prompt gets its own ten seconds, so a hook that used most of the run limit is not ended for the time while that bounded work runs.
+- The exit after a failed hook stays as it was.
 
 ### Rejected alternatives
 
@@ -37,4 +38,5 @@ With release 0.83.0 on the Mac, the follower's log named 32 exits from 01:33 to 
 ## Verification
 
 - `apps/cli/test/terminal-context-served-abandoned.test.ts`: after a 9-second hook whose work finished, the process serves on. It waits for abandoned work that ends, and exits for abandoned work that does not. All three failed before this change.
+- `apps/cli/test/terminal-context-server.test.ts`: the work after the drain runs past the run limit without ending the process. It failed before this change.
 - On the Mac after release: count `contextServerExit` lines over two hours (target: at most one) and cached-base deliveries (target: none from `no_server` or `unreachable`).

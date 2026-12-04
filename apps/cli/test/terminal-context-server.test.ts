@@ -204,6 +204,21 @@ it("exits when the work after a drained answer left reads running, and not other
   }
 });
 
+it("times the work after the drain on its own, so a slow hook is not ended for the time", async () => {
+  // A hook that used most of its run limit still keeps its checkout's base afterwards.
+  const onOverrun = vi.fn();
+  const afterDrain = vi.fn(() => new Promise<boolean>((done) => setTimeout(() => done(true), 120)));
+  const socketPath = await serverWith(
+    () => new Promise((done) => setTimeout(() => done({ ...answer, afterDrain }), 60)),
+    onOverrun,
+    100,
+  );
+  await exchange(socketPath, JSON.stringify(request()));
+  await vi.waitFor(() => expect(afterDrain).toHaveBeenCalledTimes(1));
+  await new Promise((done) => setTimeout(done, 200));
+  expect(onOverrun).not.toHaveBeenCalled();
+});
+
 it("gives up on a prompt that never settles", async () => {
   const onOverrun = vi.fn();
   const socketPath = await serverWith(() => new Promise(() => undefined), onOverrun, 50);

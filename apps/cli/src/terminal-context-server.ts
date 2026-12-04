@@ -62,7 +62,13 @@ export interface TerminalContextRunner {
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
   /** The process must exit, for `reason`, after the hook of `kind`. */
   onOverrun?: (reason: TerminalContextOverrunReason, kind: TerminalContextKind) => void;
+  /** How long the hook and its drain may take before the process exits. */
   runLimitMs?: number;
+  /**
+   * How long the work after the drain may take, timed on its own: its own waits are bounded, and
+   * a hook that used most of `runLimitMs` must not be ended for the time alone while it runs.
+   */
+  afterDrainLimitMs?: number;
   /**
    * Notes how long a served hook took to answer, from the client's start to the answer leaving
    * the server, records excluded (ADR-0636).
@@ -134,7 +140,7 @@ export function serveAcceptedTerminalContext(
     const committedAt = performance.now();
     const current = request;
     // A run that never settles would keep the server busy forever; the caller exits instead.
-    const watchdog = setTimeout(
+    let watchdog = setTimeout(
       () => input.onOverrun?.("run_limit", current.kind),
       input.runLimitMs ?? 30_000,
     );
@@ -161,7 +167,13 @@ export function serveAcceptedTerminalContext(
           if (relayed && !socket.destroyed)
             socket.end(`${JSON.stringify({ launches: answer.laterLaunches?.() ?? [] })}\n`);
           if (!drained) return "undrained" as const;
-          return (await answer.afterDrain?.().catch(() => true)) === false
+          if (answer.afterDrain === undefined) return null;
+          clearTimeout(watchdog);
+          watchdog = setTimeout(
+            () => input.onOverrun?.("run_limit", current.kind),
+            input.afterDrainLimitMs ?? 10_000,
+          );
+          return (await answer.afterDrain().catch(() => true)) === false
             ? ("left_running" as const)
             : null;
         },
