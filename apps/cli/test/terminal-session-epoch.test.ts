@@ -65,17 +65,21 @@ async function start(root: string) {
   };
 }
 
-it("starts an epoch with the required rules only and where its record will appear (ADR-0687)", async () => {
+it("starts an epoch with the rules for every action and where its record will appear (ADR-0719)", async () => {
   const root = await repositoryWithRules(rules);
   const { base, epoch, mode } = await start(root);
   expect(mode).toBe(0o600);
   expect(epoch.schemaVersion).toBe(3);
   expect(base).toContain(`Lervo base context for this session resume (epoch ${epoch.epochId}).`);
-  // Only the required rule with no narrower scope reaches the base; the rest wait for their scope.
+  // With no part handler, the start carries the rules for every action that fit its room, in
+  // full whatever their weight; the long one is deferred to the next answer, never left out.
   expect(base).toContain("Respond to the owner in Korean.");
-  expect(base).not.toContain("Coordinate every host");
+  expect(base).toContain("Coordinate every host");
   expect(base).not.toContain("This body does not fit");
-  expect(base).toContain("2 more owner rules reach you");
+  expect(base).toContain(
+    "1 more owner rule that applies to every action comes in full with the next answer",
+  );
+  expect(base).not.toContain("not shown for space");
   // Worker workspaces get a different bookkeeping line, so the base leaves it to each prompt.
   expect(base).not.toContain("If this turn changes repository-authored bytes");
   // The base block's record follows the transcript size at the start.

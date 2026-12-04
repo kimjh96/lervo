@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7400755df997a4077e948921"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Every session now receives every owner rule that applies to every action in full, from a set built once per rule set, even when the context server is slow or down."

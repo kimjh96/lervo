@@ -45,7 +45,9 @@ export {
   terminalIntegrationEvents,
 } from "./terminal-integration-contract.js";
 export {
+  installedRuleParts,
   missingTerminalHookEvents,
+  rulePartOfCommand,
   terminalHookEventsRunning,
   providerHookSettingsFiles,
   terminalHookCommand,
@@ -60,6 +62,7 @@ export {
   mergeClaimHandler,
 } from "./terminal-claim-handler.js";
 export { KNOWLEDGE_HOOK_TOOLS } from "./terminal-knowledge-handler.js";
+export { isRulePartCommand, RULE_PART_SOURCES } from "./terminal-rule-part-handler.js";
 
 export function serializableTerminalIntegrationPlan(plan: TerminalIntegrationPlan): Omit<
   TerminalIntegrationPlan,

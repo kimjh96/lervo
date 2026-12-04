@@ -7,6 +7,7 @@ import {
   collectInteractiveKnowledgeSources,
   withRetrievalPreparationBudget,
   type RepositoryQualityInput,
+  APPLIED_OWNER_RULES_MAXIMUM_BYTES,
   prepareAppliedInstructionContext,
   productDefaultRepositoryKnowledgeRanker,
 } from "@lervo/repository-context";
@@ -33,7 +34,8 @@ function queryAppliedInstructions(
     repositoryRoot,
     storeRules: storeOwnerRules(repositoryRoot, executionRoot),
     expectedPaths: values.path ?? null,
-    maximumBytes: 12 * 1024,
+    // ADR-0719: every applicable rule in full, never cut by a byte budget or in path order.
+    maximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
     targets: { artifactKinds: values.artifact ?? [], requestedActions: values.action ?? [] },
   });
 }
@@ -121,7 +123,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
         publicationLocale: null,
         retrievalLanguages: ["en"],
       },
-      instructionMaximumBytes: 12 * 1024,
+      instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
       evidenceMaximumBytes: 12 * 1024,
       retrieval: "completed",
       candidates: result.hits.slice(0, 5),

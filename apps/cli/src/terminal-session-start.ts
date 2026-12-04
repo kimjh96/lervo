@@ -61,7 +61,7 @@ export async function prepareTerminalSessionStart(input: {
   const transcript = await terminalTranscriptPosition(input.provider, input.session.transcriptPath);
   const epochId = `tepoch_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
   const [{ lines }, knowledge] = await Promise.all([
-    prepareTerminalBaseParts(input.root, input.deadline, 0, input.executionRoot ?? input.root),
+    prepareTerminalBaseParts(input.root, input.deadline, input.executionRoot ?? input.root),
     sessionStartKnowledge({
       evidenceRoot: input.root,
       executionRoot: input.executionRoot ?? input.root,

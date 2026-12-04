@@ -179,7 +179,8 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     await appendFile(transcriptPath, contextRecord(delivered.slice(0, delivered.length - 20)));
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
     const [observed] = await storeEvents(root, "knowledge.delivery.observed");
-    // The cut falls in the last rule delivered; the one before it arrived whole.
-    expect(observed).toMatchObject({ observedRuleIds: [required], unknownRuleIds: [pathRule] });
+    // The cut falls in the last rule delivered, the rule for every action that follows the path
+    // rule (ADR-0719); the one before it arrived whole.
+    expect(observed).toMatchObject({ observedRuleIds: [pathRule], unknownRuleIds: [required] });
   });
 });

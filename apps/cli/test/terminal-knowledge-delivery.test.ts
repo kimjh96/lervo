@@ -1,4 +1,4 @@
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -10,6 +10,7 @@ import { runKnowledgeAck, runKnowledgeRules } from "../src/knowledge-store-comma
 import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
 import {
   deliveries,
+  hook,
   io,
   pathRule,
   repository,
@@ -52,6 +53,47 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     ]);
     expect(recorded[1]).toMatchObject({ agentId: null, loadedRuleIds: [pathRule] });
     expect(JSON.stringify(recorded)).not.toContain("Split CLI modules");
+  });
+
+  it("counts the rules for every action as delivered when part handlers carry them (ADR-0719)", async () => {
+    const root = await repository();
+    const command =
+      'node "$(git rev-parse --show-toplevel)/.lervo/generated/terminal-hooks/runtime-v2.mjs" --provider claude --contract 2';
+    await mkdir(resolve(root, ".claude"), { recursive: true });
+    await writeFile(
+      resolve(root, ".claude/settings.json"),
+      JSON.stringify({
+        hooks: {
+          SessionStart: [
+            {
+              matcher: "startup|clear|compact",
+              hooks: [1, 2, 3, 4].map((part) => ({
+                type: "command",
+                command: `${command} --rule-part ${part}`,
+              })),
+            },
+          ],
+        },
+      }),
+    );
+    const start = await sessionStart(root, "startup");
+    // The base leaves the rule to its part handler, which carries it whole.
+    expect(start.hookSpecificOutput!.additionalContext!).not.toContain("Respond in Korean.");
+    const part = await hook(root, ["--rule-part", "1"], {
+      hook_event_name: "SessionStart",
+      source: "startup",
+    });
+    expect(part.hookSpecificOutput?.additionalContext).toContain("Respond in Korean.");
+    expect(part.hookSpecificOutput?.additionalContext).toContain("(part 1 of 1)");
+    // No later call sends it again, and the start recorded it as loaded.
+    const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    expect(read.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+    expect(read.hookSpecificOutput?.additionalContext).not.toContain("Respond in Korean.");
+    const recorded = await deliveries(root);
+    expect(recorded[0]).toMatchObject({ trigger: "session_start", loadedRuleIds: [required] });
+    // A resume runs no part handler, and keeps what the session holds.
+    const resumed = await sessionStart(root, "resume");
+    expect(resumed.hookSpecificOutput!.additionalContext!).not.toContain("Respond in Korean.");
   });
 
   it("measures the used share only where the session acknowledged", async () => {

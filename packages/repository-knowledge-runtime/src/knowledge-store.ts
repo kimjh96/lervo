@@ -30,6 +30,8 @@ export {
   knowledgeStoreWritable,
 } from "./knowledge-store-writability.js";
 
+import { rebuildRepositoryRuleSetAfterWrite } from "./repository-rule-set-file.js";
+
 const PAGE = 500;
 const MAXIMUM_ITEM_BYTES = 64 * 1024;
 
@@ -248,7 +250,7 @@ export async function writeKnowledge(
         `Item ${change.itemId}'s content does not match ${change.contentHash}.`,
       );
   }
-  return decideUnderLock(storage, (ledger, append) => {
+  const decision = await decideUnderLock(storage, (ledger, append) => {
     if (
       input.whileStoreAuthority === true &&
       knowledgeAuthority(ledger, storage.manifest.projectId) !== "store"
@@ -261,6 +263,10 @@ export async function writeKnowledge(
     for (const event of decisionEvents(storage, ledger, decision, input)) append(event);
     return decision;
   });
+  // ADR-0719: a version that changed the rules rebuilds their delivery text once, here.
+  if (decision.outcome === "publish")
+    await rebuildRepositoryRuleSetAfterWrite(storage, decision.itemChanges);
+  return decision;
 }
 
 /** What a decision records: a version and what it carries, a failed write, or nothing. */
