@@ -204,11 +204,11 @@ async function writeSettledPlanItems(
 }
 
 /**
- * True when the store cannot take this release's capture events yet. Its queued owner turns are
- * renewed as a budget's are, so a resident held on an older store until its upgrade does not let
+ * Renews the queued owner turns when the store cannot take this release's capture events yet, and
+ * says whether it could not. They are renewed as a budget's are, so a resident held on an older store until its upgrade does not let
  * them expire unassessed (Bora's note on #1090).
  */
-async function captureStoreOutdated(context: InstructionCaptureContext): Promise<boolean> {
+async function renewQueueIfStoreOutdated(context: InstructionCaptureContext): Promise<boolean> {
   const storage = context.storage;
   if ((storage.writableEventSchemaVersion ?? 1) >= INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION)
     return false;
@@ -230,7 +230,7 @@ export async function runInstructionCaptureCycle(
 ): Promise<InstructionCaptureCycleResult> {
   const storage = context.storage;
   const root = storage.paths.repositoryRoot;
-  if (await captureStoreOutdated(context)) return { status: "unavailable" };
+  if (await renewQueueIfStoreOutdated(context)) return { status: "unavailable" };
   const now = context.now();
   const counts: CycleCounts = {
     assessedCount: 0,
