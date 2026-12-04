@@ -13,7 +13,9 @@ import {
   type DocumentFreshnessCandidateV1,
 } from "@lervo/repository-knowledge";
 import {
+  applyCommittedKnowledgeEffect,
   applyKnowledgeStoreMigration,
+  knowledgeEffectPreflight,
   planKnowledgeStoreMigration,
   readKnowledgeContent,
   readKnowledgeOwnerWriteRoute,
@@ -360,6 +362,36 @@ describe("convergence under store authority", () => {
     expect(await readFile(join(root, LAYOUT_MOVED), "utf8")).toBe(GUIDE);
     expect(await readFile(join(root, LAYOUT), "utf8")).toBe("moves:\n  - docs/guides/guide.md\n");
     expect(await readFile(join(root, BRIDGE), "utf8")).toBe('{"bridge":2}\n');
+  });
+
+  it("applies a lifecycle effect in the detached view and harvests it as proposals", async () => {
+    const root = await moved();
+    const location = await sync(root);
+    // The view is detached by design; the owner's base-branch rule (ADR-0610) never holds it.
+    expect(await knowledgeEffectPreflight(location.viewRoot, ["docs/guide.md", LAYOUT_MOVED])).toBe(
+      null,
+    );
+    const effect = await applyCommittedKnowledgeEffect({
+      repositoryRoot: location.viewRoot,
+      paths: ["docs/guide.md", LAYOUT_MOVED],
+      generated: true,
+      notice: {
+        effect: "repository_layout",
+        planId: "klayout_view",
+        reason: "moved 1 document",
+        crossCheck: "not required",
+      },
+      apply: async () => {
+        await mkdir(join(location.viewRoot, "docs/guides"), { recursive: true });
+        await rename(
+          join(location.viewRoot, "docs/guide.md"),
+          join(location.viewRoot, LAYOUT_MOVED),
+        );
+      },
+    });
+    expect(effect.commit).toEqual({ status: "not_committed", reason: "store_view" });
+    expect(await harvestOnly(root, location)).toMatchObject({ status: "stored", proposals: 2 });
+    expect(await readFile(join(root, "docs/guide.md"), "utf8")).toBe(GUIDE);
   });
 
   it("replaces this checkout's proposal when a commit moves the document's base", async () => {

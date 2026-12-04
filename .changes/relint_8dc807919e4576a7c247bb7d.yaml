@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8dc807919e4576a7c247bb7d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Apply a lifecycle effect in the knowledge store view without the base-branch rule, so background knowledge refresh under store authority no longer stays blocked as not_on_base"
