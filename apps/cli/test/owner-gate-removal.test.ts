@@ -75,7 +75,7 @@ describe("owner gates removed from canonicalization, delegation scope, and decla
     expect(output.err.join("")).toContain("already open for review");
   });
 
-  it("removes delegation scope-response and points to the layout revert", async () => {
+  it("removes delegation scope-response and points to the layout undo", async () => {
     expect(
       await run([
         "knowledge",
@@ -89,7 +89,8 @@ describe("owner gates removed from canonicalization, delegation scope, and decla
       ]),
     ).toBe(1);
     expect(output.err.join("")).toContain("scope-response was removed");
-    expect(output.err.join("")).toContain("lervo knowledge revert <commit>");
+    // ADR-0708: a layout move is undone with the backup its notice prints, not a revert commit.
+    expect(output.err.join("")).toContain("lervo state restore <backup-id>");
   });
 
   it.each(["canonicalizationDisposition", "knowledgeDisposition"])(
