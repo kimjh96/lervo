@@ -72,6 +72,8 @@
   animation: global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard);
 }
 
+/* `> * > *` is what the surface holds: a rising or overlay layer's one child is its surface
+   (Presence's `arrival`). */
 .layer[data-enter][data-arrival="rise"]:not([data-leaving]) > * > * {
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }

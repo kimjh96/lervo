@@ -79,7 +79,9 @@ export function Presence(props: {
    * fading and keeps its glass from the first frame, since WebKit draws no backdrop blur on an
    * element whose opacity animates (ADE craft rules, 14), and an opaque `overlay`, such as a list
    * above the working line, keeps its surface and shadow whole while what the surface holds fades
-   * in. Content leaves by fading either way.
+   * in. Content leaves by fading either way. A `rise` or an `overlay` takes the surface as its one
+   * child element and fades what that surface holds, its children, never the surface: content
+   * passed straight in, without its surface around it, would not fade, and its own children would.
    */
   arrival?: "fade" | "rise" | "overlay";
 }) {
