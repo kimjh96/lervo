@@ -1,4 +1,3 @@
-import { loadProjectManifest } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   acknowledgeKnowledgePublicationAttention,
@@ -21,8 +20,7 @@ const ACTIONS = new Set(["status", "release", "publish", "acknowledge"]);
 
 /**
  * `status` reports this host's identity, latest ownership verdict, and publication state without
- * contacting the Hub or GitHub. `release` hands a held Hub lease to a peer: this host yields for
- * one lease lifetime. `publish` runs one knowledge publication now, as the owner's resident does
+ * contacting GitHub. `release` makes this host yield for one lease lifetime. `publish` runs one knowledge publication now, as the owner's resident does
  * after each cycle, and asks the resident to take over any retry it left. `acknowledge` keeps the
  * owner decisions the publisher reports, a base change of the last merged publication and pull
  * requests closed without merge, without their attention (ADR-0603); Lervo still never publishes
@@ -47,10 +45,6 @@ export async function runKnowledgeConvergenceOwnerCommand(
     if (action === "status") {
       const host = await readConvergenceOwnerHost(io.cwd);
       const verdict = (await readConvergenceOwnerFence(io.cwd))?.verdict ?? null;
-      const projectId = await loadProjectManifest(io.cwd).then(
-        (manifest) => manifest.projectId,
-        () => null,
-      );
       print({
         host:
           host === null
@@ -62,15 +56,7 @@ export async function runKnowledgeConvergenceOwnerCommand(
                 publication: host.config.publication ?? null,
               },
         verdict,
-        remediation:
-          verdict === null
-            ? null
-            : convergenceOwnerRemediation(
-                verdict,
-                host?.config.coordination.mode === "hub" && projectId !== null
-                  ? { projectId, destinationId: host.config.coordination.hub.destinationId }
-                  : null,
-              ),
+        remediation: verdict === null ? null : convergenceOwnerRemediation(verdict),
         publication: await readKnowledgePublicationState(io.cwd),
       });
       return 0;
@@ -96,8 +82,8 @@ export async function runKnowledgeConvergenceOwnerCommand(
         print(result);
         return 0;
       }
-      const { verdict, hubReleased } = await createKnowledgeConvergenceOwnership(storage).release();
-      print({ status: "yielding", hubReleased, verdict });
+      const { verdict } = await createKnowledgeConvergenceOwnership(storage).release();
+      print({ status: "yielding", verdict });
       return 0;
     } finally {
       await storage.close();

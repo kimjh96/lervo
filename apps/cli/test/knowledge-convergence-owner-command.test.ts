@@ -22,7 +22,7 @@ async function run(cwd: string, args: string[]) {
   return { code, stdout: stdout.join(""), stderr: stderr.join("") };
 }
 
-it("reports host identity and verdict without exposing Hub coordinates", async () => {
+it("reports host identity and verdict without exposing old Hub coordinates", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-command-"));
   roots.push(root);
   expect(await run(root, ["owner", "status", "--json"])).toMatchObject({
@@ -79,11 +79,9 @@ it("reports host identity and verdict without exposing Hub coordinates", async (
   );
   const forbidden = JSON.parse((await run(root, ["owner", "status"])).stdout);
   expect(forbidden.verdict).toMatchObject({ failureCode: "hub_forbidden", httpStatus: 403 });
-  // Without a project manifest the remediation still names the permissions to grant.
-  expect(forbidden.remediation).toContain(
-    "Grant workspace.read and workspace.coordinate for this repository's project at the configured Hub destination",
-  );
-  expect(forbidden.remediation).toContain("(HTTP 403)");
+  // ADR-0694: a Hub cause an earlier release recorded names no Hub step, only the next cycle.
+  expect(forbidden.remediation).toContain("observes ownership again on its next cycle");
+  expect(forbidden.remediation).not.toContain("Grant");
   expect(JSON.stringify(forbidden)).not.toContain("/secure/hub-token");
   expect(await run(root, ["owner", "claim"])).toMatchObject({ code: 1 });
 });

@@ -166,6 +166,33 @@ export async function readRepositoryWatchIssues(root: string): Promise<Repositor
 }
 
 /**
+ * Removes every record of the given codes, whichever process wrote it. ADR-0694: for wake sources
+ * that no longer exist, whose records nothing would clear otherwise. Never throws.
+ */
+export async function clearRepositoryWatchIssues(
+  root: string,
+  codes: readonly WakeSourceIssueCode[],
+): Promise<void> {
+  const directory = resolve(root, REPOSITORY_WATCH_STATE_DIRECTORY);
+  const names = await readdir(directory).catch(() => [] as string[]);
+  await Promise.all(
+    names
+      .filter((name) => name.endsWith(".json"))
+      .map(async (name) => {
+        try {
+          const value = JSON.parse(await readFile(resolve(directory, name), "utf8")) as {
+            code?: unknown;
+          };
+          if (codes.some((code) => code === value.code))
+            await rm(resolve(directory, name), { force: true });
+        } catch {
+          // Removed or partially written meanwhile.
+        }
+      }),
+  );
+}
+
+/**
  * ADR-0602: attention for an issue reported as text, then null once it clears: written on the
  * first report, rewritten when it changes, and cleared by null or `clear`. Never throws.
  */

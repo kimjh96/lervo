@@ -47,7 +47,6 @@ export async function startDeploymentKnowledgeLoop(input: {
   signal: AbortSignal;
   supervision?: NodeRuntimeConfig["outcomeSupervision"];
   workerEntry?: string;
-  hub?: NodeRuntimeConfig["hub"];
 }): Promise<() => Promise<void>> {
   const configured = input.supervision?.ownerReasoning.provider;
   const supervised = configured === "codex" || configured === "claude" ? configured : undefined;
@@ -59,7 +58,6 @@ export async function startDeploymentKnowledgeLoop(input: {
   const loop = (awaitAdmission: boolean) =>
     startRepositoryKnowledgeLoop({
       ...(input.workerEntry === undefined ? {} : { workerEntry: input.workerEntry }),
-      ...(input.hub === undefined ? {} : { hub: input.hub }),
       repositoryRoot: root,
       storage: input.storage,
       store: input.store,

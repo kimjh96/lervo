@@ -40,10 +40,6 @@ export type { AppliedDurableInstruction } from "./durable-instruction-resolution
 
 export { LERVO_INSTRUCTION_SETTLER } from "./instruction-candidate-apply-digest.js";
 
-/**
- * ADR-0467: on a Hub-coordinated host only the ADR-0466 convergence owner applies, because it is
- * the host that commits knowledge outputs. Another host keeps the candidate for the Hub exchange.
- */
 /** ADR-0610: the checkout is off its base branch, so the stored candidate waits for it. */
 export class InstructionApplyNotOnBaseError extends Error {
   readonly code = "repository_not_on_base";
@@ -63,7 +59,7 @@ export class InstructionApplyOwnerElsewhereError extends Error {
     readonly holderLabel: string | null,
   ) {
     super(
-      `This host does not own knowledge convergence (${reason}). The convergence owner host${holderLabel === null ? "" : ` (${holderLabel})`} receives this rule through the Hub exchange and applies it automatically.`,
+      `This host does not own knowledge convergence (${reason}${holderLabel === null ? "" : `, held by ${holderLabel}`}). The rule stays stored, and the knowledge resident applies it here once this host owns convergence again.`,
     );
     this.name = "InstructionApplyOwnerElsewhereError";
   }

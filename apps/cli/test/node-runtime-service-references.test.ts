@@ -66,7 +66,7 @@ async function install(
   );
 }
 
-/** A host's full set: a Node, the Hub, the follower, the host resident, and the replica. */
+/** A host's full set: a Node, the follower, the host resident, and the replica (ADR-0694). */
 async function installFleet(fixture: Host): Promise<void> {
   const config = (file: string) => resolve(fixture.state, file);
   const cli = resolve(fixture.homeDirectory, "cli install", "dist", "bin.js");
@@ -74,12 +74,6 @@ async function installFleet(fixture: Host): Promise<void> {
     runtime: "node",
     executable: resolve(fixture.root, name(2), `lervo-node-launcher-${name(2).slice(0, 12)}`),
     config: config("node.json"),
-  });
-  await install(fixture, "lervo-hub", {
-    runtime: "hub",
-    nodeExecutable: "/opt/node/bin/node",
-    executable: resolve(fixture.homeDirectory, "hub release", "dist", "bin.js"),
-    config: config("hub config.json"),
   });
   await install(fixture, "lervo-host-follow", {
     runtime: "host-follow",
@@ -102,7 +96,7 @@ async function installFleet(fixture: Host): Promise<void> {
     runtime: "repository-replica",
     nodeExecutable: "/opt/node/bin/node",
     executable: resolve(fixture.root, name(3), "node-runtime.js"),
-    config: config("replica.json"),
+    config: config("replica config.json"),
   });
 }
 
@@ -153,7 +147,7 @@ describe("runtime retention service references", () => {
     it(`defers retention on ${platform} when a referenced configuration is missing`, async () => {
       const fixture = await host(platform);
       await installFleet(fixture);
-      await rm(resolve(fixture.state, "hub config.json"));
+      await rm(resolve(fixture.state, "replica config.json"));
       expect(await plan(fixture)).toMatchObject({
         disposition: "deferred",
         reason: "runtime_references_unavailable",

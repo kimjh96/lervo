@@ -11,15 +11,9 @@ import {
 import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
-  instructionCandidateTransport,
-  knowledgeHubChangeTransport,
   createKnowledgePublisher,
 } from "./knowledge-convergence-ownership.js";
 import { awaitKnowledgeWorkerAdmission } from "./knowledge-worker-admission.js";
-import {
-  decodeKnowledgeHubCoordinates,
-  KNOWLEDGE_HUB_COORDINATES_ENVIRONMENT,
-} from "./knowledge-hub-coordinates.js";
 
 function request(args: readonly string[]): {
   root: string;
@@ -98,12 +92,7 @@ export async function runKnowledgeWorkerCli(args: readonly string[]): Promise<nu
       workerId,
       provider: parsed.provider,
       ownership: createKnowledgeConvergenceOwnership(opened, parsed.provider),
-      continuity: createKnowledgeConvergenceContinuity(
-        opened,
-        decodeKnowledgeHubCoordinates(process.env[KNOWLEDGE_HUB_COORDINATES_ENVIRONMENT]),
-      ),
-      instructionCandidateTransport,
-      hubChanges: knowledgeHubChangeTransport,
+      continuity: createKnowledgeConvergenceContinuity(opened),
       // ADR-0594: the owner applies stored owner rules here exactly as the CLI host does.
       applyOwnerStatedInstructions: () =>
         applyStoredInstructionCandidates({ repositoryRoot: parsed.root, now: () => new Date() }),

@@ -16,8 +16,6 @@ it(
     await rm(resolve(root, CONVERGENCE_OWNER_HOST_PATH));
     const derived = await deriveConvergenceOwnerHost({
       root,
-      candidates: [],
-      probe: async () => null,
       publication: async () => ({
         remote: "origin",
         baseBranch: "main",

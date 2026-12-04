@@ -18,12 +18,9 @@ import { ConversationChangeLoop } from "./conversation-change-loop.js";
 import { changeSignalAttention } from "./change-signal-attention.js";
 import { watchLocalEventChanges } from "./local-event-wakeup.js";
 import { startKnowledgeWorkerProcess } from "./knowledge-worker-process.js";
-import type { KnowledgeHubCoordinates } from "./knowledge-hub-coordinates.js";
 import {
   createKnowledgeConvergenceContinuity,
   createKnowledgeConvergenceOwnership,
-  instructionCandidateTransport,
-  knowledgeHubChangeTransport,
   createKnowledgePublisher,
 } from "./knowledge-convergence-ownership.js";
 
@@ -42,8 +39,6 @@ export function startRepositoryKnowledgeLoop(input: {
   signal?: AbortSignal;
   onFailure(error: unknown): void;
   workerEntry?: string;
-  /** ADR-0469: this Node's Hub coordinates for zero-touch owner-host configuration. */
-  hub?: KnowledgeHubCoordinates;
   /**
    * ADR-0470: start the resident child although the writer is older than schema 4; the child
    * holds with `event_schema_outdated` and resumes after activation.
@@ -59,7 +54,6 @@ export function startRepositoryKnowledgeLoop(input: {
       entry: input.workerEntry,
       repositoryRoot: input.repositoryRoot,
       provider: input.provider,
-      ...(input.hub === undefined ? {} : { hub: input.hub }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       onFailure: input.onFailure,
     });
@@ -69,9 +63,7 @@ export function startRepositoryKnowledgeLoop(input: {
       workerId: `node-${process.pid}`,
       provider: input.provider,
       ownership: createKnowledgeConvergenceOwnership(input.storage!, input.provider),
-      continuity: createKnowledgeConvergenceContinuity(input.storage!, input.hub ?? null),
-      instructionCandidateTransport,
-      hubChanges: knowledgeHubChangeTransport,
+      continuity: createKnowledgeConvergenceContinuity(input.storage!),
       // ADR-0594: the owner applies stored owner rules here exactly as the CLI host does.
       applyOwnerStatedInstructions: () =>
         applyStoredInstructionCandidates({

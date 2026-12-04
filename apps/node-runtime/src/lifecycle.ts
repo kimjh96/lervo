@@ -1,24 +1,22 @@
 import type { NodeSupervisionService } from "./supervision-startup.js";
 import type { OperationDrain } from "./operation-drain.js";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
-import { type OutboundSyncLoopResult } from "@lervo/sync";
 
-import { type RemoteControlLoopResult } from "./control-loop.js";
 import { NodeRuntimeError } from "./errors.js";
 import type { NodeRuntimeHealthPublisher } from "./health.js";
 
 export interface NodeRuntimeCloseResult {
   status: "stopped" | "failed";
-  failureCode?:
-    "sync_runtime_failed" | "remote_control_runtime_failed" | "supervision_runtime_failed";
-  sync: OutboundSyncLoopResult | null;
-  remoteControl: RemoteControlLoopResult | null;
+  failureCode?: "local_loop_failed" | "supervision_runtime_failed";
 }
 
 export interface NodeRuntimeDeployment {
   readonly closed: Promise<NodeRuntimeCloseResult>;
   start(): Promise<void>;
-  reloadBearerToken(): Promise<void>;
+  /**
+   * SIGHUP. ADR-0694 retired the Hub token and the remote-command trust this reloaded, so there is
+   * nothing left to reload; the handler stays so a service reload never terminates the Node.
+   */
   reloadRuntimeMaterials(): Promise<void>;
   close(): Promise<NodeRuntimeCloseResult>;
 }
@@ -27,24 +25,15 @@ class DefaultNodeRuntimeDeployment implements NodeRuntimeDeployment {
   readonly closed: Promise<NodeRuntimeCloseResult>;
   private readonly abort = new AbortController();
   private started = false;
-  private syncLoop: Promise<OutboundSyncLoopResult> | null = null;
-  private controlLoop: Promise<RemoteControlLoopResult> | null = null;
+  private loop: Promise<void> | null = null;
   private closePromise: Promise<NodeRuntimeCloseResult> | null = null;
-  private reloadPromise: Promise<void> | null = null;
-  private materialReloadPromise: Promise<void> | null = null;
   private failureCode: NodeRuntimeCloseResult["failureCode"];
   private resolveClosed!: (result: NodeRuntimeCloseResult) => void;
   private rejectClosed!: (error: unknown) => void;
 
   constructor(
     private readonly store: SQLiteEventStore,
-    private readonly runSyncLoop: (signal: AbortSignal) => Promise<OutboundSyncLoopResult>,
-    private readonly control: {
-      run(signal: AbortSignal): Promise<RemoteControlLoopResult>;
-      close(): void;
-    } | null,
-    private readonly reloadBearerTokenSnapshot: () => Promise<void>,
-    private readonly reloadRuntimeMaterialSnapshot: () => Promise<void>,
+    private readonly runLoop: (signal: AbortSignal) => Promise<void>,
     private readonly health: Pick<NodeRuntimeHealthPublisher, "stopping"> | null,
     private readonly supervision: NodeSupervisionService | null,
     private readonly operationDrain: OperationDrain | null,
@@ -68,19 +57,11 @@ class DefaultNodeRuntimeDeployment implements NodeRuntimeDeployment {
         void this.close();
       });
     }
-    this.syncLoop = Promise.resolve().then(() => this.runSyncLoop(this.abort.signal));
-    void this.syncLoop.catch(() => {
-      this.failureCode ??= "sync_runtime_failed";
+    this.loop = Promise.resolve().then(() => this.runLoop(this.abort.signal));
+    void this.loop.catch(() => {
+      this.failureCode ??= "local_loop_failed";
       void this.close();
     });
-    const control = this.control;
-    if (control !== null) {
-      this.controlLoop = Promise.resolve().then(() => control.run(this.abort.signal));
-      void this.controlLoop.catch(() => {
-        this.failureCode ??= "remote_control_runtime_failed";
-        void this.close();
-      });
-    }
   }
 
   close(): Promise<NodeRuntimeCloseResult> {
@@ -97,78 +78,23 @@ class DefaultNodeRuntimeDeployment implements NodeRuntimeDeployment {
     return this.closePromise;
   }
 
-  reloadBearerToken(): Promise<void> {
-    if (this.closePromise !== null) {
-      return Promise.reject(
-        new NodeRuntimeError(
-          "token_reload_failed",
-          "Cannot reload the Node runtime bearer token while the runtime is shutting down.",
-        ),
-      );
-    }
-    if (this.reloadPromise === null) {
-      const operation = this.reloadBearerTokenSnapshot().catch((error) => {
-        throw new NodeRuntimeError(
-          "token_reload_failed",
-          "Could not reload the Node runtime bearer token.",
-          { cause: error },
-        );
-      });
-      this.reloadPromise = operation;
-      void operation
-        .finally(() => {
-          if (this.reloadPromise === operation) this.reloadPromise = null;
-        })
-        .catch(() => undefined);
-    }
-    return this.reloadPromise;
-  }
-
   reloadRuntimeMaterials(): Promise<void> {
-    if (this.closePromise !== null) {
+    if (this.closePromise !== null)
       return Promise.reject(
         new NodeRuntimeError(
           "runtime_material_reload_failed",
           "Cannot reload Node runtime material while the runtime is shutting down.",
         ),
       );
-    }
-    if (this.materialReloadPromise === null) {
-      const operation = this.reloadRuntimeMaterialSnapshot().catch((error) => {
-        throw new NodeRuntimeError(
-          "runtime_material_reload_failed",
-          "Could not reload Node runtime material.",
-          { cause: error },
-        );
-      });
-      this.materialReloadPromise = operation;
-      void operation
-        .finally(() => {
-          if (this.materialReloadPromise === operation) this.materialReloadPromise = null;
-        })
-        .catch(() => undefined);
-    }
-    return this.materialReloadPromise;
+    return Promise.resolve();
   }
 
   private async finish(): Promise<NodeRuntimeCloseResult> {
-    let sync: OutboundSyncLoopResult | null = null;
-    let remoteControl: RemoteControlLoopResult | null = null;
     const shutdownErrors: unknown[] = [];
     try {
-      if (this.syncLoop !== null) sync = await this.syncLoop;
+      if (this.loop !== null) await this.loop;
     } catch {
-      this.failureCode ??= "sync_runtime_failed";
-    }
-    try {
-      if (this.controlLoop !== null) remoteControl = await this.controlLoop;
-    } catch {
-      this.failureCode ??= "remote_control_runtime_failed";
-    }
-    try {
-      this.control?.close();
-    } catch (error) {
-      shutdownErrors.push(error);
+      this.failureCode ??= "local_loop_failed";
     }
     try {
       await this.supervision?.close();
@@ -193,20 +119,14 @@ class DefaultNodeRuntimeDeployment implements NodeRuntimeDeployment {
       );
     }
     return this.failureCode === undefined
-      ? { status: "stopped", sync, remoteControl }
-      : { status: "failed", failureCode: this.failureCode, sync, remoteControl };
+      ? { status: "stopped" }
+      : { status: "failed", failureCode: this.failureCode };
   }
 }
 
 export function createNodeRuntimeDeployment(
   store: SQLiteEventStore,
-  runLoop: (signal: AbortSignal) => Promise<OutboundSyncLoopResult>,
-  control: {
-    run(signal: AbortSignal): Promise<RemoteControlLoopResult>;
-    close(): void;
-  } | null = null,
-  reloadBearerToken: () => Promise<void> = async () => undefined,
-  reloadRuntimeMaterials: () => Promise<void> = reloadBearerToken,
+  runLoop: (signal: AbortSignal) => Promise<void>,
   health: Pick<NodeRuntimeHealthPublisher, "stopping"> | null = null,
   supervision: NodeSupervisionService | null = null,
   operationDrain: OperationDrain | null = null,
@@ -215,9 +135,6 @@ export function createNodeRuntimeDeployment(
   return new DefaultNodeRuntimeDeployment(
     store,
     runLoop,
-    control,
-    reloadBearerToken,
-    reloadRuntimeMaterials,
     health,
     supervision,
     operationDrain,

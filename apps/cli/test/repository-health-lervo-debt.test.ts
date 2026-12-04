@@ -179,17 +179,25 @@ it("reports a missing credential as a notice beside the debt, never as an approv
     workstreamFreshness: null,
     canonicalization: { coverage: "complete", candidates: [] },
     knowledgeLifecycle: { coverage: "complete", issues: [] },
+    // ADR-0694: no Hub token is left; the forge login is a credential Lervo cannot create.
     knowledgeConvergence: {
-      owner: {
-        verdict: {
-          role: "unverifiable",
-          reason: "convergence_owner_unverifiable",
-          failureCode: "hub_unauthorized",
-          httpStatus: 401,
-          observedAt: healthNow.toISOString(),
+      owner: null,
+      publication: {
+        schemaVersion: 1,
+        status: "failed",
+        pullRequestNumber: 7,
+        pullRequestUrl: "https://example.invalid/pull/7",
+        publishedHead: "a".repeat(40),
+        commitCount: 1,
+        updatedAt: healthNow.toISOString(),
+        failure: {
+          code: "knowledge_publication_pull_request_failed",
+          detail: "gh update exit 1 auth",
+          firstObservedAt: healthNow.toISOString(),
+          lastObservedAt: healthNow.toISOString(),
+          occurrences: 1,
         },
-      } as never,
-      publication: null,
+      },
     },
     observedAt: healthNow,
   });
@@ -203,6 +211,6 @@ it("reports a missing credential as a notice beside the debt, never as an approv
   expect(projection.measures.lervoDebt.value).toMatchObject({ count: 0 });
   expect(projection.measures.lervoDebt.value!.credentials).toHaveLength(1);
   expect(formatRepositoryHealth(projection, healthNow)).toContain(
-    "notice, 1 credential missing: Replace the rejected Hub token",
+    "notice, 1 credential missing: Log gh in with an account that can push and merge",
   );
 });
