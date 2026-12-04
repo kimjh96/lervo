@@ -28,10 +28,10 @@ The owner asked for this redesign (`pli_743215ea`) and corrected its third point
 ### 1. Document kinds
 
 - **Record**: under `documentFreshness.recordRoots`, by default `docs/decisions/`, `docs/adr/`, `docs/evidence/`, `docs/research/`, `docs/migrations/`, and `.changes/`. A record is never suspect, never in a notice, and never sent to a provider. Link lint still warns, ADR-0631 still adds reverse header lines, and a record's header can make living documents suspect.
-- **Historical**: the ADR-0464 classifier, or a superseded `Status:`. Excluded as today.
+- **Historical**: the ADR-0464 classifier, or a superseded `Status:`.
 - **Tool-generated**: [ADR-0473](../0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md). Its tool owns its bytes.
 - **Living**: every other tracked Markdown document, including skills. Sections 2 to 5 apply.
-- **Summary**: living documents in the `entrypoint` group (root or package `README.md`, `AGENTS.md`, `CLAUDE.md`) and the `product_vision` and `system_architecture` roles. The summary rule applies too.
+- **Summary**: a living document whose strong links reach living documents in at least `documentFreshness.summaryMinimumAreas` areas (default 4). An area is the first two path segments under `docs/`, `apps/`, or `packages/` (such as `docs/specifications`), the first segment elsewhere, and `.` for root files. Lervo derives the set from the relation web at each revision; no one lists documents.
 
 At `64f38b14d` this repository has 1,852 tracked Markdown documents: 981 records (716 decision records, 232 evidence documents, 30 research notes, 1 migration note, 2 change notes) and 871 living documents.
 
@@ -48,13 +48,13 @@ Weak edges, such as a bare `ADR-NNNN` mention, reach no agent; the lifecycle res
 - **Acceptance declares again.** When a record's `Status:` becomes `accepted`, its header targets reach documents as if newly declared.
 - **`Changes:` and `Contract:` are amend edges.** The header grammar reads both as outgoing `amends`.
 - **Summary rule.** A summary document is also suspect when a document it links becomes suspect for a structural reason (superseded in full or in part, amended, removed, moved, or a package or command removed), or when the change edits another summary document it links. A code change under a linked document does not reach it.
-- **Pointer edges.** When an agent confirms a document for the same changed target three times in a row, that edge stops raising `path_changed` and still raises removal and move reasons. An edit to the line that names the target makes it a claim again. In the replay, pointer edges removed 1,040 notices, most for `docs/foundation/code-convention.md`, which names the review registry that most merges change.
+- **Pointer edges.** After an agent confirms a document for the same changed target three times in a row, that edge raises only removal and move reasons, until an edit to the line naming the target. In the replay, pointer edges removed 1,040 notices, most for `docs/foundation/code-convention.md`, which names the review registry that most merges change.
 
 A header line that restates what the other record already declares, such as an ADR-0631 `Amended by` line, is not new and makes nothing suspect.
 
 `target_amended` is informational: an amendment of a linked record reaches the agent in the notice, but it neither blocks a `Stop` nor reaches a provider, because only the amendment's author knows which parts changed. A record that changes a living document says so with `Amends:`, which raises `amended` on that document.
 
-Lint warns `document_unconnected` for a living document with no edge outside Markdown and no summary role; no provider watches it.
+Lint warns `document_unconnected` for a living document with no edge outside Markdown that is not a summary; no provider watches it.
 
 ### 3. Commit gate
 
@@ -71,7 +71,7 @@ Lervo: this commit changes what 2 living documents name. Update them in this wor
   lervo knowledge freshness confirm <path>  ·  lervo knowledge freshness suspects
 ```
 
-A commit never holds: agents often commit code before documents, and a person's commit must not stop on a document question.
+A commit never holds: agents often commit code before documents, and a person's commit must not wait on documents.
 
 ### 4. Turn-end gate
 
@@ -123,23 +123,22 @@ Payloads hold relative paths, codes, hashes, and identifiers, never document or 
 
 ### 8. Where today's README would have been caught
 
-The replay in the evidence document ran the relation web of CLI 0.82.0 on single commits and on first-parent merges of `main`.
+The evidence document's replay ran the relation web of CLI 0.82.0 on commits and first-parent merges of `main`, deriving the summary set at each merge; it held the same 7 documents, `README.md` among them.
 
-- **#715, 2026-11-29 21:37 (+0900).** ADR-0673 makes the ADE the reference surface. It edits `system.md` and `vision.md` and supersedes targets of `agent-organization.md` and `hub-and-nodes.md`, which README lines 3, 20, and 22 link.
+- **#715, 2026-11-29 21:37 (+0900).** ADR-0673 makes the ADE the reference surface. It edits the summary documents `vision.md` and `execution.md` and supersedes targets of `agent-organization.md` and `hub-and-nodes.md`; README lines 3, 18, 20, and 22 link them.
 - **`75d4cad5b`, 2026-11-30 16:29.** ADR-0687 is accepted with `Changes: AGENTS.md invariant 4`. Only the new acceptance and `Changes:` rules reach README line 26, which links AGENTS.md; today's web finds nothing.
 - **`31540761f` (#880), 2026-12-01 18:30.** ADR-0694 supersedes ADR-0688, so `system.md:23` and `hub-and-nodes.md:9` are suspect; README lines 3 and 22 link them.
 - **`651c753d5` (#993), 2026-12-03 13:23.** AGENTS.md invariant 4 changes, a linked summary document (README line 26).
 
-The first notice would have reached the agent of #715, about four and a half days before #1098 opened. The v0 roadmap emphasis and the install steps the owner also removed had no connection to a change, so this design would not catch them.
+The first notice would have reached the agent of #715, about four and a half days before #1098 opened. The v0 roadmap emphasis and the install steps had no connection to a change, so this design would not catch them.
 
 ## Consequences
 
-- Provider spend moves from every document to what turns leave unresolved. In the replay of 609 merges, 203 would have notified anything; the median merge notified no document and the 90th percentile notified 4.
-- No provider sweep watches unconnected documents, and no pull request check exists, so the design works without GitHub.
-- Agents do document work in the turn that caused it, at the cost of at most one blocked `Stop` per turn.
+- Provider spend moves from every document to what turns leave unresolved. In the replay of 597 merges, 195 would have notified anything; the median merge notified no document and the 90th percentile notified 3.
+- Agents fix documents in the turn that caused the drift, at the cost of at most one blocked `Stop`.
 - Records keep broken links as warnings and change for freshness only by reverse header lines.
-- Pointer edges learn only from confirmations, which are recorded, not verified.
-- A missing or stale stored web costs the commit check, not the turn-end check.
+- Pointer edges learn only from confirmations, which nobody verifies.
+- A missing or stale web costs the commit check, not the turn-end check.
 
 ## Delivery after acceptance
 

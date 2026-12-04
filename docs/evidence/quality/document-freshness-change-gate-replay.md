@@ -37,44 +37,54 @@ The proposed rules were applied to each result:
 
 1. Drop records (the default record roots) and `docs/instructions/generated/`.
 2. Keep the reasons `path_changed`, `path_removed`, `package_removed`, `command_removed`, `moved_target`, `target_superseded`, `superseded_in_part`, `target_amended`, and `amended`, on strong and header edges only.
-3. Summary rule for `README.md`, `AGENTS.md`, `CLAUDE.md`, `docs/product/vision.md`, and `docs/architecture/system.md`: a relative Markdown link (parsed with a regular expression from the file at that revision) to a document that is suspect for a structural reason, or to a summary document the merge changed.
+3. Summary rule: a summary document is notified for a relative Markdown link (parsed with a regular expression from the file at that revision) to a document that is suspect for a structural reason, or to another summary document the merge changed. The summary set is derived at each merge as described in the next section.
 4. Pointer edges: a `(document, target)` pair that raised `path_changed` three times without the document changing in the same merge is treated as confirmed three times and stops raising `path_changed`. This assumes the agent confirmed each such notice; no agent confirmed anything in the replay.
 
 A notice counts as open when the merge did not also change the suspect document.
 
-## Results over 609 merges
+## Derived summary documents
 
-| Measure                                               | Value                                     |
-| ----------------------------------------------------- | ----------------------------------------- |
-| Raw suspects from `web suspects`                      | 3,704, of which 1,951 (53%) were records  |
-| Merges that would notify at least one living document | 203                                       |
-| Documents notified per merge                          | median 0, 90th percentile 4, maximum 110  |
-| Notices still open after the merge                    | 758 in total; median 0, 90th percentile 3 |
-| Notices removed by pointer edges                      | 1,040                                     |
-| Summary-rule notices that no other rule raised        | 8, in 5 merges                            |
+At each merge, `lervo knowledge web stats` refreshed the relation web in the worktree checked out at that merge. A script read the web's strong `links_to` and `names_path` edges from each living document to other living Markdown documents and counted their distinct areas: the first two path segments under `docs/`, `apps/`, or `packages/`, the first segment elsewhere, and `.` for root files. A document with at least 4 areas is a summary.
+
+- In all 597 merges that have both results, the set held the same 7 documents: `README.md` (8 areas), `AGENTS.md` (8), `docs/product/vision.md` (5), `docs/roadmap/v0.md` (5), `docs/roadmap/ade.md` (4), `docs/roadmap/operations/ci-cost-and-duration.md` (4), and `docs/specifications/execution.md` (4). Eleven merges have no summary result, because the second replay listed merges from `64f38b14d` instead of the moving `main`; they are left out.
+- The set at #715 was rebuilt separately in a fresh worktree at `68e8b5419` and matched.
+- At `64f38b14d`, `docs/foundation/pull-request-contract.md` also reaches 4 areas. It changed at 2026-12-04 02:39 (+0900), after the last replayed merge.
+- `CLAUDE.md` links only `AGENTS.md`, and `docs/architecture/system.md` reaches 3 areas, so neither is a summary. With a threshold of 3, 19 documents qualify at `64f38b14d`; the replay did not measure notices at that threshold.
+
+## Results
+
+| Measure                                                             | Value                                    |
+| ------------------------------------------------------------------- | ---------------------------------------- |
+| Raw suspects from `web suspects` (609 merges)                       | 3,704, of which 1,951 (53%) were records |
+| Merges that would notify at least one living document (597 merges)  | 195                                      |
+| Documents notified per merge                                        | median 0, 90th percentile 3, maximum 110 |
+| Notices removed by pointer edges (609 merges, earlier summary list) | 1,040                                    |
+| Summary-rule notices that no other rule raised                      | 8, in 3 merges                           |
+
+The notice counts do not apply the rule that a restating header line is not new; the maximum of 110 is #409, which that rule removes.
 
 Strong reasons before pointer edges: `path_changed` 970, `target_amended` 643, `target_superseded` 32, `amended` 19, `path_removed` 10. 609 notices had `target_amended` as their only reason, in 73 merges. Most pointer-edge removals were `docs/foundation/code-convention.md`, which names `scripts/code-convention-reviews.json`, the long-module review registry that most merges change.
 
 The largest merges:
 
 - #409 (`2f25c7787`, 110 documents): Lervo Knowledge commits that only inserted `Amended by` reverse header lines into 64 decision records. Every notice was `target_amended`. ADR-0709 treats such restating header lines as not new, so this merge notifies nothing.
-- #880 (`a7f2ba018`, 52 documents): ADR-0694 retired the Hub. 13 living documents were `target_superseded` through ADR-0688, 2 were summary-rule notices, and the rest were mostly `target_amended` through ADR-0687, ADR-0466, ADR-0467, ADR-0469, ADR-0473, and ADR-0692.
+- #880 (`a7f2ba018`, 52 documents in the first replay): ADR-0694 retired the Hub. 13 living documents were `target_superseded` through ADR-0688, 2 were summary-rule notices, and the rest were mostly `target_amended` through ADR-0687, ADR-0466, ADR-0467, ADR-0469, ADR-0473, and ADR-0692.
 - #380 (`91cf6c3d0`, 51 documents): ADR-0631 was added; 55 `target_amended` notices and 12 `path_changed` notices on release metadata files.
 
 Whether each `target_amended` notice described a real need to edit was not judged. ADR-0709 makes them informational for that reason.
 
 ## README.md
 
-| Change (+0900)                                                                                         | Replay result                                                                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| #613 (`1d0ba26d6`), 2026-11-27 18:53                                                                   | Summary rule: `docs/architecture/system.md` changed. The edit added a sentence on which packages may depend on the provider adapters, which the README does not describe; the agent would most likely confirm the README |
-| #715 (`68e8b5419`), 2026-11-29 21:37, ADR-0673 removes Discord and makes the ADE the reference surface | Summary rule: `system.md` and `vision.md` changed; `agent-organization.md` and `hub-and-nodes.md` are `target_superseded` (ADR-0394, ADR-0382, ADR-0383 superseded by ADR-0673). README lines 3, 20, and 22 link them    |
-| `75d4cad5b`, 2026-11-30 16:29, ADR-0687 accepted                                                       | No suspect with today's web. The record's `Changes: [AGENTS.md invariant 4]` line is outside the header grammar, and a status change is not a new declaration                                                            |
-| #820 (`a34e826bd`), 2026-11-30 19:11                                                                   | Summary rule: `system.md` changed                                                                                                                                                                                        |
-| `31540761f` in #880, 2026-12-01 18:30, ADR-0694                                                        | `system.md:23` and `hub-and-nodes.md:9` are `target_superseded`; README lines 3 and 22 link them; 39 living documents in total                                                                                           |
-| `651c753d5` in #993, 2026-12-03 13:23                                                                  | Single commit: no suspect. Summary rule: AGENTS.md changed, and README line 26 links it                                                                                                                                  |
+With the derived summary set, the replay names `README.md` at three merges, and the single-commit replays add the rest.
 
-The owner raised the README on 2026-12-03 (`pli_3ecb9e03` at 23:42 UTC, `pli_883a8cfc` at 23:44 UTC), and pull request #1098 opened at 23:47 UTC. Its description lists what was wrong: the v0 roadmap link, the retired Hub, the statement that repository files are the source of truth, and the missing ADE, agent team, and knowledge store. The design would have raised the ADE and Hub statements at #715, #820, and #880, and the source-of-truth statement at #993, or at `75d4cad5b` with the new acceptance and `Changes:` rules. The v0 roadmap emphasis and the install steps had no connection to any change in the window.
+- **#715 (`68e8b5419`), 2026-11-29 21:37 (+0900).** ADR-0673 removes Discord and makes the ADE the reference surface. The merge edits the summary documents `vision.md` and `execution.md`, which README lines 3 and 18 link, and `agent-organization.md` and `hub-and-nodes.md` become `target_superseded` (ADR-0394, ADR-0382, and ADR-0383 superseded by ADR-0673), which README lines 20 and 22 link.
+- **`75d4cad5b`, 2026-11-30 16:29.** ADR-0687 is accepted. Today's web finds no suspect: the record's `Changes: [AGENTS.md invariant 4]` line is outside the header grammar, and a status change is not a new declaration.
+- **`31540761f` in #880 (`a7f2ba018`), 2026-12-01 18:30.** ADR-0694 makes `system.md:23` and `hub-and-nodes.md:9` `target_superseded`, and README lines 3 and 22 link them. The commit alone makes 39 living documents suspect.
+- **`651c753d5` in #993 (`9186c2cc7`), 2026-12-03 13:23.** The single commit makes no document suspect. AGENTS.md, a summary document, changed, and README line 26 links it.
+
+The first replay, with a hand-listed summary set, also named `README.md` at #613 and #820 because `system.md` changed. `system.md` is not a derived summary, so those two notices are gone.
+
+The owner raised the README on 2026-12-03 (`pli_3ecb9e03` at 23:42 UTC, `pli_883a8cfc` at 23:44 UTC), and pull request #1098 opened at 23:47 UTC. Its description lists what was wrong: the v0 roadmap link, the retired Hub, the statement that repository files are the source of truth, and the missing ADE, agent team, and knowledge store. The design would have raised the ADE and Hub statements at #715 and #880, and the source-of-truth statement at #993, or at `75d4cad5b` with the new acceptance and `Changes:` rules. The v0 roadmap emphasis and the install steps had no connection to any change in the window.
 
 ## Not measured
 
