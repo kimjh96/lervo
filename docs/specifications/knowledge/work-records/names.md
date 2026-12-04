@@ -33,6 +33,18 @@ Before this (pli_5258517c), the names waited with the end. On 2026-12-03 Noel en
 
 The product owner decided on 2026-12-02 that a name without an assignment asks nothing and adds no line to the room. The unbacked names are written in `plan.work.unbacked` in the same write as the turn's end, at most 16. The sender's next turn says "`@Name` called nobody", by the name the team has now, or by the ID when the team cannot be read. Every later turn end of the sender writes the event again, so what it kept is replaced. When that turn named nobody, an empty `named` clears it, so the notice is shown with one turn only. A turn that was cut off and is ended when the app comes back clears nothing: it may never have shown the notice, so the turn started again shows it. A sender that still has work goes on by rule 2; nobody else is called.
 
+## A name without work stops the turn once
+
+A name that calls nobody used to be found only after the turn ended, so its words reached nobody. On 2026-12-03 Mira told Yuna at 23:47Z how the README work stood, and Sena wrote at 17:52Z. Neither named agent was called, and neither saw the words (pli_e3e1ed02). So the turn's first `Stop` now checks the names before the turn ends.
+
+The check reads the last message the provider gives `Stop`. A message without `@` reads nothing else. Otherwise the check finds the session's agent and conversation in the launch records and reads the team's mentions, as the turn end does. It then applies the same rule to the work ledger: `unbackedNames` reads the conversation's `reached` and ignores changes older than the turn's start. The start is the time the turn's prompt context was prepared, or none when no prompt of the turn was recorded. When some name is unbacked, the `Stop` blocks with the names and their agent IDs. The block tells the agent to hand the work over with `lervo work assign`, `ask`, or `return`, or to remove the `@` if it meant no hand-over.
+
+It blocks once per turn. The provider marks the next `Stop` of the turn `stop_hook_active`, and that `Stop` lets the turn end without checking, as reconciliation's second run does. A block from both checks says both reasons in one answer. A work change made after the block reaches the agent, so the turn end then backs the name. A name still unbacked when the turn ends is recorded as before, and the sender's next turn says it called nobody.
+
+A session that is no conversation's agent is not checked. Neither is a `Stop` whose provider gives no last message: nothing can be read, and the turn end still records the names. The check has 3 seconds. When the launch records, the team, or the ledger cannot be read, or the time runs out, the first `Stop` blocks with "Lervo could not check the names in your last message against this turn's work" and its code (`session_agent_unreadable`, `text_handoff_unreadable`, or `text_handoff_deadline`). It never passes an unchecked name as backed (rule_71ba2fb3), and the second `Stop` lets the turn end.
+
+The check does not run the turn end's own move. A held end that goes one step up backs the requester above at the turn end, but the `Stop` before it does not see that move, so it blocks such a name once.
+
 ## A name that shows a hand-over
 
 The owner's rule_5a63f674 says the conversation adds no line for each hand-over; the agents' own `@Name` mentions show them. The room tells each agent to name the agent it assigns, asks, or returns work to with `@Name` in that turn's last message. In the same write as the turn's end, the backed names go into `plan.work.backed`, in the order the words first named them, at most 16. Each carries the record of the newest change of the turn that reached that agent. No event is written when no name is backed.
@@ -47,6 +59,7 @@ A turn end whose names could not be saved is not saved at all, so it is tried ag
 
 ## Tests
 
+- Mira's 23:47Z case: a turn that names `@Yuna` and gave her nothing is kept open once with her name and ID. Its second `Stop` ends it, and once the turn gives Yuna work on a record, the `Stop` lets the turn end. Sena's 17:52Z case: her turn gave Juno work and names `@Juno` and `@Haru`, so only `@Haru` is named. Work given before the turn started backs no name, a name in code or the agent's own stops nothing, and a check that cannot read or runs out of time says so (`text-handoff-stop.test.ts`, `terminal-stop-decision.test.ts`).
 - Today's case: a turn that hands a record to Bora and names `@Bora` and `@Yuna`, where Yuna is only the requester above. `@Bora` is backed with the review; `@Yuna` is unbacked and gets the "called nobody" notice. The test runs on the ledger and on the room's turn end, which feeds the ADE (`work-record-names.test.ts`, `work-room.test.ts`).
 - A record that only links the two backs nothing, and a change of an earlier turn backs no name of a later one.
 - A question asked of the agent, an answer returned to it, and a result given to it each back its name. A result the sender's `done` closes does not.

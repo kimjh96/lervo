@@ -182,7 +182,7 @@
 /* Opaque: the working line's layers fade, so a glass background would find nothing to blur. A
    long list scrolls within the window's height. */
 .list {
-  max-height: 50vh;
+  max-height: var(--layout-overlay-max-height);
   overflow: auto;
   padding: var(--space-6);
   border: 1px solid var(--color-border-window);

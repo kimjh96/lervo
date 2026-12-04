@@ -10,6 +10,7 @@ import {
 } from "./work-record-draft.js";
 import { sameParty, type WorkAgent, type WorkLedger, type WorkRecord } from "./work-record.js";
 import { childrenOf, partyGone, inParties, partiesAbove } from "./work-record-links.js";
+import { answerQuestion } from "./work-record-questions.js";
 
 /** ADR-0700: answering a question, sending work back, and taking up what waited for the owner. */
 
@@ -41,6 +42,7 @@ function ownerAnswered(
   }
   const to = record.result === null ? record.worker : record.requester;
   if (!sameParty(to, input.by)) return null;
+  if (ledger.questions.has(record.itemId)) return answerQuestion(ledger, record, input);
   draft.change(
     record.itemId,
     "answered",
@@ -76,6 +78,8 @@ export function returnWork(
   if (sameParty(record.worker, input.by) || !(fromOwner || sameParty(record.with, input.by)))
     return refuseWork("work_not_yours", record.itemId);
   if (partyGone(ledger, record.worker)) return refuseWork("work_worker_gone", record.itemId);
+  // An agent above answers for the owner: the question record ends as the owner's answer ends it.
+  if (ledger.questions.has(record.itemId)) return answerQuestion(ledger, record, input);
   const draft = new WorkDraft(ledger, input.by);
   if (record.question) {
     draft.change(

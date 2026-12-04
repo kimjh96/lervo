@@ -83,7 +83,7 @@
 /* Opaque: the working line's layers fade, so a glass background would find nothing to blur and
    the conversation's words would show through it. A long list scrolls within the window. */
 .list {
-  max-height: 50vh;
+  max-height: var(--layout-overlay-max-height);
   overflow: auto;
   padding: var(--space-6) 0;
   border: 1px solid var(--color-border-window);

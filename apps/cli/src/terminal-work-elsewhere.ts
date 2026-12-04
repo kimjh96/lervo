@@ -1,0 +1,52 @@
+// pli_98646d07: the lines that tell a session of a change to its agent's other records, wherever
+// that agent works now. The records say what changed; no text is read.
+import type {
+  WorkAgent,
+  WorkElsewhere,
+  WorkElsewhereChange,
+  WorkParty,
+  WorkRecord,
+} from "@lervo/repository-knowledge";
+
+/** The most records one tool call names; the rest are counted. */
+const MAXIMUM_LINES = 6;
+
+export const who = (party: WorkParty): string =>
+  party.kind === "owner" ? "the owner" : party.agentId;
+
+/** What a change left the agent to do, as the turn's own line and these lines say it. */
+export const became = {
+  dropped: (by: WorkParty) => `${who(by)} dropped it; stop working on it.`,
+  aside: (by: WorkParty) => `${who(by)} put it aside; stop working on it until it comes back.`,
+  stopped: () => "the owner stopped it; start nothing more for it.",
+  waits: () => "it waits for you there; Lervo starts it there.",
+} as const satisfies Record<WorkElsewhereChange, (by: WorkParty) => string>;
+
+/** The conversation the change concerns: where the record waits, or where its worker works. */
+function whereOf({ record, change }: WorkElsewhere): string {
+  return change === "waits" && record.with.kind === "agent"
+    ? record.with.workspaceId
+    : record.worker.workspaceId;
+}
+
+function line(item: WorkElsewhere, agent: WorkAgent): string {
+  const record: WorkRecord = item.record;
+  const where = whereOf(item);
+  const place = where === agent.workspaceId ? "" : ` (in ${where})`;
+  return `- ${record.itemId} "${record.title}"${place}: ${became[item.change](item.by)}`;
+}
+
+/** The lines for a session, newest last, or null when nothing changed. */
+export function workElsewhereText(
+  changes: readonly WorkElsewhere[],
+  agent: WorkAgent,
+): string | null {
+  if (changes.length === 0) return null;
+  const shown = changes.slice(-MAXIMUM_LINES);
+  const more = changes.length - shown.length;
+  return [
+    "Lervo work of yours changed:",
+    ...(more > 0 ? [`(${more} earlier changes are not listed.)`] : []),
+    ...shown.map((item) => line(item, agent)),
+  ].join("\n");
+}

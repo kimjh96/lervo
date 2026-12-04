@@ -10,7 +10,7 @@ lervo work list
 lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>]
 lervo work assign <item-id> --to <agent-id> [--in <workspace-id>]
 lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem]
-lervo work ask [<item-id>] [--to <agent-id|owner>]
+lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>]
 lervo work return <item-id> [--commit <sha> [--branch <name>]]
 lervo work drop <item-id> [--aside]
 ```
@@ -31,7 +31,7 @@ Each field appears only when it has something to say.
 - **The turn.** Which record a turn is for comes from the ledger, by the session. Without `<item-id>`, `done` and `ask` mean that record.
 - **`list`** shows only the caller's own: its move, what it waits for, what waits for the owner, and what it gave away.
 - **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own. New work goes under `--parent`, or under the caller's record that `--reviews` or `--after` names; otherwise it is a record of its own ([where new work goes](../work-records.md)). The turn's record never decides it.
-- **`ask`** without `--to` asks the next one above the caller.
+- **`ask`** without `--to` asks the next one above the caller. `--to owner` by the record's worker makes a question record that the owner's answer closes, so work assigned `--after` it starts by itself ([reach](reach.md)); `--title` and `--done-when` name it and are taken only with `--to owner`.
 - **`return`** answers a question, sends a result back, or takes up what waited for the owner.
 
 ## Commits

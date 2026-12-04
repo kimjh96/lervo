@@ -79,7 +79,12 @@
   background: linear-gradient(
       100deg,
       transparent 20%,
-      color-mix(in srgb, var(--color-text-primary) 10%, transparent) 50%,
+      color-mix(
+          in srgb,
+          var(--color-text-primary) calc(var(--opacity-tint-shimmer) * 100%),
+          transparent
+        )
+        50%,
       transparent 80%
     )
     0 0 / 200% 100%;

@@ -96,6 +96,7 @@ class Host {
       move: async (_root, decide, digest) => this.move(decide, digest),
       contextOf: async () => context,
       opening: async () => null,
+      joinFailure: () => null,
       note: () => undefined,
       mentioned: () => undefined,
       runs: () => false,

@@ -105,7 +105,7 @@ export function ImageViewer(props: {
         aria-label={props.labels.close}
         onClick={requestClose}
       >
-        <CloseIcon size="md" />
+        <CloseIcon size="lg" />
       </button>
       {/* The images a viewer shows never change while it is open. */}
       {/* motion: Fixed parts */}

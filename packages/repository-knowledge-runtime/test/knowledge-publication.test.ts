@@ -90,6 +90,8 @@ describe("knowledge output publication", () => {
       expect(await publish()).toMatchObject({ state: { status: "merged" } });
       expect(forge.merges).toBe(1);
       expect(forge.pullRequests[0]!.body).toContain(`Lervo-Publication-Head: ${head}`);
+      // ADR-0704: the record keeps each commit's patch, so a decline outlives the commits.
+      expect(parseKnowledgePublicationRecord(forge.pullRequests[0]!.body)?.patches).toHaveLength(2);
       // The merge commit has the local commits as its second parent, so local main fast-forwards.
       expect(await git(root, ["rev-parse", "HEAD"])).toBe(await remoteMain(remote));
       expect(await git(root, ["status", "--porcelain"])).toBe("");
@@ -870,6 +872,7 @@ describe("knowledge publication pull request body", () => {
     expect(parseKnowledgePublicationRecord(body)).toEqual({
       head: "b".repeat(40),
       commits: ["a".repeat(40)],
+      patches: [],
       closed: null,
     });
     // The body says the method the policy chose, not a fixed one.
