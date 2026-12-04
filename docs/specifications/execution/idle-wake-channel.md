@@ -1,7 +1,9 @@
 # Idle wakeups and the event-store wake channel
 
 Status: `active`
-As of: 2026-11-20
+As of: 2026-12-03
+
+Since [ADR-0694](../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) no Hub change wait exists: a resident clears any `hub_knowledge_changes_unavailable`, `hub_runtime_changes_unavailable` or `hub_upgrade_required` record an earlier release left, and every wake below is local.
 
 Defines how each failure of the wake path is prevented, recovered or made visible, and the test that proves it. [ADR-0602](../../decisions/knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md) retains the decision and its rationale.
 

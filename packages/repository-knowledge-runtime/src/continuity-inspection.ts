@@ -100,11 +100,15 @@ export async function inspectConvergenceContinuity(input: {
       verdict:
         fence === null
           ? null
-          : { role: fence.verdict.role, failureCode: fence.verdict.failureCode ?? null },
+          : {
+              role: fence.verdict.role,
+              reason: fence.verdict.reason,
+              failureCode: fence.verdict.failureCode ?? null,
+            },
       publicationStatus: publication?.status ?? null,
-      hubFailure: state?.hub.failureCode ?? null,
-      peers: state?.peers ?? [],
     }),
+    // ADR-0694: the resident found old Hub settings; their paths stay in its own process.
+    ...(state?.findings.filter((finding) => finding.code === "hub_settings_unused") ?? []),
     ...(await standalonePeerFindings(root, state?.ownerHost.state ?? null, fence?.verdict, now)),
     ...localContinuityFindings({
       now,

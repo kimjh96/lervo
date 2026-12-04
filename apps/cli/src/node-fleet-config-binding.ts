@@ -13,12 +13,8 @@ function safeAbsolute(value: string): boolean {
   return resolve(value) === value && !/[\0\r\n]/u.test(value);
 }
 
-/** Fails unless one Node runtime configuration names the given root, destination, and Node. */
-async function assertConfigNames(
-  path: string,
-  root: string,
-  plan: NodeFleetOnboardingPlan,
-): Promise<void> {
+/** Fails unless one Node runtime configuration names the given root. */
+async function assertConfigNames(path: string, root: string): Promise<void> {
   const config = await loadNodeRuntimeConfig(path).catch((error: unknown) =>
     fail("node_fleet_config_invalid", "The Node runtime config could not be verified.", error),
   );
@@ -29,15 +25,10 @@ async function assertConfigNames(
       error,
     ),
   );
-  if (
-    configRoot !== root ||
-    config.hub.destinationId !== plan.desired.destinationId ||
-    (config.remoteCommands !== undefined && config.remoteCommands.nodeId !== plan.desired.nodeId)
-  )
-    fail(
-      "node_fleet_config_mismatch",
-      "The runtime config does not match the planned repository, destination, or Node identity.",
-    );
+  // ADR-0694: the Hub destination and remote-command Node fields are ignored, so only the
+  // repository root binds a configuration to its plan.
+  if (configRoot !== root)
+    fail("node_fleet_config_mismatch", "The runtime config does not match the planned repository.");
 }
 
 /**
@@ -53,18 +44,14 @@ export async function verifyNodeFleetConfigBinding(input: {
   const configPath = resolve(input.configPath);
   if (!safeAbsolute(configPath))
     fail("node_fleet_config_invalid", "The Node runtime config path must be absolute and safe.");
-  await assertConfigNames(configPath, nodeFleetPredecessorRepositoryRoot(input.plan), input.plan);
+  await assertConfigNames(configPath, nodeFleetPredecessorRepositoryRoot(input.plan));
   if (input.plan.registry.reconciliation === "move") {
     if (input.configurationSource === undefined)
       fail(
         "node_fleet_move_config_required",
         "Moving a Node to another checkout requires `lervo upgrade`, which prepares its configuration.",
       );
-    await assertConfigNames(
-      resolve(input.configurationSource),
-      input.plan.desired.repositoryRoot,
-      input.plan,
-    );
+    await assertConfigNames(resolve(input.configurationSource), input.plan.desired.repositoryRoot);
   }
   return configPath;
 }

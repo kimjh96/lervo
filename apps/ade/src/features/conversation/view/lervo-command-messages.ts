@@ -182,8 +182,6 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "workspace start": { id: "lervo.command.workspace.start" },
   "workspace sweep acknowledge": { id: "lervo.command.workspace.sweep_acknowledge" },
   "workstream current": { id: "lervo.command.workstream.current" },
-  "workstream reconcile": { id: "lervo.command.workstream.reconcile" },
   "workstream start": { id: "lervo.command.workstream.start" },
-  "workstream sync": { id: "lervo.command.workstream.sync" },
   "workstream update": { id: "lervo.command.workstream.update" },
 };

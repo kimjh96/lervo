@@ -87,29 +87,28 @@ it("projects one ownership item and one publication item, and nothing for a heal
   );
 });
 
-it("names the recorded Hub failure cause and its exact remediation", () => {
-  const forbidden = {
+it("asks the owner to remove a hand-written owner file that names the retired Hub (ADR-0694)", () => {
+  const retired = {
     ...verdict("unverifiable"),
+    reason: "convergence_owner_hub_retired" as const,
     holder: null,
-    failureCode: "hub_forbidden" as const,
-    httpStatus: 403,
   };
   const [item] = knowledgeConvergenceAttentionItems({
-    owner: { schemaVersion: 1, recordedHolderKey: null, verdict: forbidden },
+    owner: { schemaVersion: 1, recordedHolderKey: null, verdict: retired },
     publication: null,
-    hubScope: { projectId: "prj_attention_fixture", destinationId: "hub:wsl" },
   });
   expect(item).toMatchObject({
     kind: "knowledge_convergence_owner",
-    reason: "convergence_owner_unverifiable",
-    failureCode: "hub_forbidden",
-    httpStatus: 403,
+    reason: "convergence_owner_hub_retired",
+    state: "lervo_debt",
+    actionOwner: "user",
+    requiresUserAction: true,
+    blocking: false,
   });
-  // ADR-0561: a credential is the one notice-only exception; Lervo continues without it.
-  expect(item).toMatchObject({ state: "credentials_missing", requiresUserAction: true });
-  expect(item!.instruction).toBe(
-    "Notice: The Hub refused this host's convergence owner token (HTTP 403). Grant workspace.read and workspace.coordinate for project prj_attention_fixture at Hub destination hub:wsl to the Hub principal that owns the token in this host's bearerTokenFile, then run lervo knowledge convergence owner status. Lervo continues every stage that does not need this credential.",
+  expect(item!.instruction).toMatch(
+    /^Notice: This host's owner configuration was written by hand/u,
   );
+  expect(item!.instruction).toContain("remove .lervo/state/knowledge/convergence-owner-host.json");
   const report = createOperatingAttentionReport({
     projectId: "prj_attention_fixture",
     workstream: null,
@@ -117,22 +116,22 @@ it("names the recorded Hub failure cause and its exact remediation", () => {
     canonicalization: { coverage: "complete", candidates: [] },
     knowledgeLifecycle: { coverage: "complete", issues: [] },
     knowledgeConvergence: {
-      owner: { schemaVersion: 1, recordedHolderKey: null, verdict: forbidden },
+      owner: { schemaVersion: 1, recordedHolderKey: null, verdict: retired },
       publication: null,
     },
     observedAt: new Date("2026-10-05T00:11:00.000Z"),
   });
   expect(formatOperatingAttention(report)).toContain(
-    "unverifiable · convergence_owner_unverifiable · hub_forbidden HTTP 403",
+    "unverifiable · convergence_owner_hub_retired",
   );
+});
 
-  const instructions = new Map<string, string>();
+it("reads a Hub failure cause an earlier release recorded as Lervo's own debt (ADR-0694)", () => {
+  const instructions = new Set<string>();
   for (const failureCode of [
+    "hub_forbidden",
     "hub_unauthorized",
     "hub_unreachable",
-    "hub_identity_mismatch",
-    "hub_response_invalid",
-    "hub_configuration_invalid",
     "token_file_unreadable",
     "hub_request_failed",
   ] as const) {
@@ -140,31 +139,29 @@ it("names the recorded Hub failure cause and its exact remediation", () => {
       owner: {
         schemaVersion: 1,
         recordedHolderKey: null,
-        verdict: { ...forbidden, failureCode, httpStatus: null },
+        verdict: { ...verdict("unverifiable"), holder: null, failureCode, httpStatus: 403 },
       },
       publication: null,
     });
-    const credentials =
-      failureCode === "hub_unauthorized" || failureCode === "token_file_unreadable";
+    // No Hub credential is the owner's to issue any more.
     expect(projected).toMatchObject({
       failureCode,
-      httpStatus: null,
-      state: credentials ? "credentials_missing" : "lervo_debt",
-      requiresUserAction: credentials,
+      httpStatus: 403,
+      state: "lervo_debt",
+      actionOwner: "host resident",
+      requiresUserAction: false,
     });
-    instructions.set(failureCode, projected!.recordedInstruction!);
+    expect(projected!.recordedInstruction).not.toContain("Hub");
+    instructions.add(projected!.recordedInstruction!);
   }
-  expect(new Set(instructions.values()).size).toBe(instructions.size);
-  expect(instructions.get("hub_unauthorized")).toContain("Replace the token");
-  expect(instructions.get("token_file_unreadable")).toContain("mode 0600");
-
-  // A fence written before failure causes existed projects no cause and the generic step.
+  expect(instructions.size).toBe(1);
+  // A fence written before failure causes existed projects no cause and the same generic step.
   const [legacy] = knowledgeConvergenceAttentionItems({
     owner: { schemaVersion: 1, recordedHolderKey: null, verdict: verdict("unverifiable") },
     publication: null,
   });
   expect(legacy).toMatchObject({ failureCode: null, httpStatus: null });
-  expect(legacy!.recordedInstruction).toBe(instructions.get("hub_request_failed"));
+  expect(legacy!.recordedInstruction).toBe([...instructions][0]);
   expect(legacy!.instruction).toMatch(/^Lervo debt: convergence_owner_unverifiable\./u);
 });
 

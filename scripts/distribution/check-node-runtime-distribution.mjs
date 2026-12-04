@@ -54,33 +54,48 @@ try {
   await access(resolve(installed, "dist/bin.js"));
   await access(resolve(installed, "lervo-node-distribution.manifest.json"));
 
-  const hubToken = resolve(fixtureRoot, "hub.token");
   const config = resolve(fixtureRoot, "node-runtime.json");
-  await Promise.all([
-    writeFile(hubToken, `${"h".repeat(40)}\n`, { mode: 0o600 }),
-    writeFile(
-      config,
-      JSON.stringify({
-        schemaVersion: 1,
-        repositoryRoot: ".",
-        hub: {
-          baseUrl: "https://hub.example.test/",
-          bearerTokenFile: hubToken,
-          destinationId: "hub:packed-node",
-          hubIdentityHash: `sha256:${"9".repeat(64)}`,
-        },
-        sync: { workerId: "node:packed-consumer" },
-      }),
-      { mode: 0o600 },
-    ),
-  ]);
-  await Promise.all([chmod(hubToken, 0o600), chmod(config, 0o600)]);
+  await writeFile(config, JSON.stringify({ schemaVersion: 1, repositoryRoot: "." }), {
+    mode: 0o600,
+  });
+  await chmod(config, 0o600);
   const preflight = await execFileAsync(
     process.execPath,
     [resolve(installed, "dist/bin.js"), "--check-config", config],
     { cwd: fixtureRoot, encoding: "utf8", timeout: 30_000 },
   );
   assert.equal(preflight.stdout, "Lervo Node configuration preflight passed.\n");
+  assert.equal(preflight.stderr, "");
+
+  // ADR-0694: a configuration an earlier release wrote keeps its Hub fields; they are ignored with
+  // one warning that names the fields and no value, and no token file is read.
+  const hubConfig = resolve(fixtureRoot, "node-runtime-hub.json");
+  await writeFile(
+    hubConfig,
+    JSON.stringify({
+      ...JSON.parse(await readFile(config, "utf8")),
+      hub: {
+        baseUrl: "https://hub.example.test/",
+        bearerTokenFile: resolve(fixtureRoot, "absent.token"),
+        destinationId: "hub:packed-node",
+        hubIdentityHash: `sha256:${"9".repeat(64)}`,
+      },
+      sync: { workerId: "node:packed-consumer" },
+    }),
+    { mode: 0o600 },
+  );
+  await chmod(hubConfig, 0o600);
+  const retired = await execFileAsync(
+    process.execPath,
+    [resolve(installed, "dist/bin.js"), "--check-config", hubConfig],
+    { cwd: fixtureRoot, encoding: "utf8", timeout: 30_000 },
+  );
+  assert.equal(retired.stdout, "Lervo Node configuration preflight passed.\n");
+  assert.match(
+    retired.stderr,
+    /Lervo Node warning: \{"code":"node_config_hub_ignored","keys":\["hub","sync"\]\}/u,
+  );
+  assert.doesNotMatch(retired.stderr, /hub\.example\.test/u);
 
   // ADR-0673: a configuration that still names Discord starts and warns with a fixed code.
   const discordConfig = resolve(fixtureRoot, "node-runtime-discord.json");

@@ -1,5 +1,6 @@
 import { verifyInstalledDocumentDeferrals } from "./lib/cli-document-deferrals.mjs";
 import { verifyCliNativeArtifact } from "./lib/cli-native-artifact.mjs";
+import { findRetiredHubRoutes } from "./lib/retired-hub-routes.mjs";
 import { cliGraphPackageFiles } from "../shared/cli-release-files.mjs";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
@@ -230,6 +231,8 @@ async function main() {
     await mkdir(projectRoot);
 
     const cliEntry = resolve(deploymentRoot, "dist/bin.js");
+    // ADR-0694 proof P5: the installed CLI names none of the retired Hub's routes.
+    assert.deepEqual(await findRetiredHubRoutes(resolve(deploymentRoot, "dist")), []);
     const [diagnostics, { openProjectStorage }, repositoryKnowledge] = await Promise.all([
       importBuiltWorkspacePackage("diagnostics"),
       importBuiltWorkspacePackage("project-storage"),

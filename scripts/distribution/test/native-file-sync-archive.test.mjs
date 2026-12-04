@@ -8,19 +8,16 @@ import { nativeFileSyncFixture } from "./native-file-sync-fixture.mjs";
 import { canonicalJson, sha256 } from "../../shared/release-artifact-manifest.mjs";
 import { readNativeRuntimeArtifact } from "../../shared/native-runtime-artifact.mjs";
 import { collectDistributionEntries } from "../lib/node-runtime-distribution.mjs";
-import * as hub from "../lib/hub-runtime-distribution.mjs";
 import * as node from "../lib/node-runtime-distribution.mjs";
 const run = promisify(execFile);
 
-it.each(["hub", "node"])(
+it.each(["node"])(
   "verifies %s archive native identity, legacy reads and missing/changed assets",
-  async (kind) => {
+  async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-native-archive-"));
     const payload = resolve(root, "payload"),
       archive = resolve(root, "runtime.tar.gz");
-    const owner = kind === "hub" ? hub : node;
-    const prefix = kind === "hub" ? "Hub" : "Node";
-    const manifestName = kind === "hub" ? hub.hubManifestName : node.manifestName;
+    const manifestName = node.manifestName;
     const dependencies = ["@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.226"];
     const platform = { os: "darwin", arch: "arm64", libc: "none" };
     const fixture = nativeFileSyncFixture();
@@ -34,23 +31,16 @@ it.each(["hub", "node"])(
       corruptNative = false,
       omitNativeSbom = false,
     } = {}) {
-      const sbom =
-        kind === "hub"
-          ? hub.createHubDistributionSbom(
-              "0.1.0",
-              sha256("fixture"),
-              omitNativeSbom ? undefined : native,
-            )
-          : node.createNodeDistributionSbom(
-              "0.1.0",
-              dependencies,
-              sha256("fixture"),
-              omitNativeSbom ? undefined : native,
-            );
+      const sbom = node.createNodeDistributionSbom(
+        "0.1.0",
+        dependencies,
+        sha256("fixture"),
+        omitNativeSbom ? undefined : native,
+      );
       await put("sbom.cdx.json", canonicalJson(sbom));
       if (corruptNative) await put("dist/native/cas-io-darwin.node", Buffer.from("modified"));
       const files = await collectDistributionEntries(payload, new Set([manifestName]));
-      const manifest = owner[`create${prefix}DistributionManifest`]({
+      const manifest = node.createNodeDistributionManifest({
         runtimeVersion: "0.1.0",
         platform,
         files,
@@ -64,7 +54,7 @@ it.each(["hub", "node"])(
         env: { ...process.env, COPYFILE_DISABLE: "1" },
       });
       const archiveBytes = await readFile(archive);
-      const descriptor = owner[`create${prefix}DistributionArtifact`]({
+      const descriptor = node.createNodeDistributionArtifact({
         runtimeVersion: "0.1.0",
         platform,
         archiveFileName: "runtime.tar.gz",
@@ -82,23 +72,20 @@ it.each(["hub", "node"])(
         requireCurrentPlatform: false,
       };
     }
-    const verify = owner[`verify${prefix}DistributionArchive`];
+    const verify = node.verifyNodeDistributionArchive;
     try {
       await put("dist/bin.js", "fixture");
       await chmod(resolve(payload, "dist/bin.js"), 0o755);
       await put("package.json", "{}");
       await put("README.md", "fixture");
-      if (kind === "hub") for (const path of hub.requiredHubAssetPaths) await put(path, "fixture");
-      else {
-        await put(
-          "node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/package.json",
-          JSON.stringify({
-            name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
-            version: "0.3.226",
-          }),
-        );
-        await mkdir(resolve(payload, "node_modules/.pnpm"));
-      }
+      await put(
+        "node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/package.json",
+        JSON.stringify({
+          name: "@anthropic-ai/claude-agent-sdk-darwin-arm64",
+          version: "0.3.226",
+        }),
+      );
+      await mkdir(resolve(payload, "node_modules/.pnpm"));
       await put("dist/native/file-sync-darwin.node", fixture.binary);
       await put("dist/native/file-sync.json", JSON.stringify(fixture.manifest));
       await put("dist/native/cas-io-darwin.node", fixture.binary);

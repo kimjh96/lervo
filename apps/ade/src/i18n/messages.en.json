@@ -1607,17 +1607,9 @@
     "defaultMessage": "Read the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream current`, as a quiet line in the conversation."
   },
-  "lervo.command.workstream.reconcile": {
-    "defaultMessage": "Reconciled the workstream",
-    "description": "What Lervo did when the agent ran `lervo workstream reconcile`, as a quiet line in the conversation."
-  },
   "lervo.command.workstream.start": {
     "defaultMessage": "Started the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream start`, as a quiet line in the conversation."
-  },
-  "lervo.command.workstream.sync": {
-    "defaultMessage": "Synced the workstream",
-    "description": "What Lervo did when the agent ran `lervo workstream sync`, as a quiet line in the conversation."
   },
   "lervo.command.workstream.update": {
     "defaultMessage": "Updated the workstream",

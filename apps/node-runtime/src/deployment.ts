@@ -1,43 +1,47 @@
 import { openDeploymentSupervision } from "./deployment-supervision.js";
 import { startDeploymentKnowledgeLoop } from "./deployment-knowledge.js";
+import { nodeReaderIdentity } from "./deployment-identity.js";
 import { startSupervisionResultBranchLoop } from "./supervision-result-branch.js";
 import type { NodeSupervisionService } from "./supervision-startup.js";
-import { createSyncCycleObserver } from "./sync-cycle-observer.js";
-import { createNodeDeploymentTransports } from "./deployment-transports.js";
 import { watchLocalEventChanges } from "./local-event-wakeup.js";
 
 import { FileSystemCas } from "@lervo/cas";
 import { OperationDrain } from "./operation-drain.js";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
-import { loadProjectManifest, recordEffectNotice, resolveProjectPaths } from "@lervo/project";
+import { loadProjectManifest, resolveProjectPaths } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
-import { runOutboundSyncLoop } from "@lervo/sync";
-import {
-  calculateProjectIdentityHash,
-  createProjectRegistrationRequest,
-} from "@lervo/sync-contract";
+import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 
 import type { NodeRuntimeConfig } from "./config-types.js";
 import { parseNodeRuntimeConfig } from "./config.js";
-import { loadNodeBearerToken, ReloadableNodeBearerToken } from "./credentials.js";
 import { NodeRuntimeError } from "./errors.js";
 import { createNodeRuntimeHealthPublisher, type NodeRuntimeHealthPublisher } from "./health.js";
 import { createNodeRuntimeDeployment, type NodeRuntimeDeployment } from "./lifecycle.js";
-import { openNodeRemoteControlRuntime, type NodeRemoteControlRuntime } from "./control-runtime.js";
 import type { NodeRuntimeOpenPorts } from "./open-ports.js";
-import { loadNodeRuntimeTrust, ReloadableNodeRuntimeTrust } from "./trust.js";
-import { NodeWorkstreamReplicationLocalPort } from "./workstream-replication.js";
 import { openNodeRuntimeWorkAdmission, type NodeRuntimeWorkAdmission } from "./work-admission.js";
 import { createNodeRuntimeDeferredWork } from "./startup-deferred-work.js";
 import { assertRepositoryRoot } from "./repository-root.js";
 
+/** Resolves when `signal` aborts; the local loop has no work of its own between events. */
+function untilAborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    signal.addEventListener("abort", () => resolve(), { once: true });
+  });
+}
+
+/**
+ * Opens a repository Node: the local resident runtime of one checkout (ADR-0694). It runs the
+ * knowledge resident, outcome supervision and the result-branch loop, and talks to no Hub. The
+ * health file's `sync` component reports this local loop: `ready` once the knowledge loop and the
+ * result loop have started and the newest event was read; `unavailable` with
+ * `knowledge_loop_start_failed` or `local_loop_failed`, after which the Node exits with an error.
+ */
 export async function openNodeRuntime(
   config: NodeRuntimeConfig,
   ports: NodeRuntimeOpenPorts = {},
 ): Promise<NodeRuntimeDeployment> {
   let store: SQLiteEventStore | undefined;
-  let remoteControl: NodeRemoteControlRuntime | undefined;
-  let runtimeTrust: ReloadableNodeRuntimeTrust | undefined;
   let supervision: NodeSupervisionService | null = null;
   let operationDrain = new OperationDrain();
   let workAdmission: NodeRuntimeWorkAdmission | undefined;
@@ -49,12 +53,6 @@ export async function openNodeRuntime(
     await assertRepositoryRoot(validated.repositoryRoot);
     const paths = resolveProjectPaths(validated.repositoryRoot);
     const manifest = await loadProjectManifest(validated.repositoryRoot);
-    if (!manifest.dataPolicy.hubSyncEnabled) {
-      throw new NodeRuntimeError(
-        "project_invalid",
-        "Hub sync is not enabled by the project data policy.",
-      );
-    }
     const preparedStorage = await openProjectStorage(validated.repositoryRoot);
     await preparedStorage.close();
     workAdmission = await openNodeRuntimeWorkAdmission({
@@ -65,18 +63,16 @@ export async function openNodeRuntime(
         : { configDigest: ports.runtimeConfigDigest }),
     });
     operationDrain = workAdmission.drain;
-    const bearerToken = new ReloadableNodeBearerToken(
-      await loadNodeBearerToken(validated.hub.bearerTokenFile),
-    );
+    const repositoryIdentityHash = calculateProjectIdentityHash(manifest);
     const health = createNodeRuntimeHealthPublisher(
       paths.state,
-      validated.remoteCommands !== undefined,
-      validated.workspaceCoordination !== undefined,
-      {
+      await nodeReaderIdentity({
         projectId: manifest.projectId,
-        repositoryIdentityHash: calculateProjectIdentityHash(manifest),
-        destinationId: validated.hub.destinationId,
-      },
+        repositoryIdentityHash,
+        ...(ports.nodeFleetRegistryPath === undefined
+          ? {}
+          : { registryPath: ports.nodeFleetRegistryPath }),
+      }),
       false,
       validated.outcomeSupervision !== undefined,
       { onSettled: () => deferredWork.release() },
@@ -88,198 +84,66 @@ export async function openNodeRuntime(
       writableEventSchemaVersion: preparedStorage.writableEventSchemaVersion ?? 1,
     });
     const artifacts = await FileSystemCas.open(paths.cas);
-    const target = {
-      projectId: manifest.projectId,
-      projectIdentityHash: calculateProjectIdentityHash(manifest),
-    };
-    if ((validated.remoteCommands === undefined) !== (ports.remoteCommands === undefined)) {
-      throw new NodeRuntimeError(
-        "invalid_config",
-        "Remote-control configuration, executor, and local-policy ports must be provided together.",
-      );
-    }
-    if (validated.remoteCommands !== undefined && ports.remoteCommands !== undefined) {
-      runtimeTrust = new ReloadableNodeRuntimeTrust(
-        await loadNodeRuntimeTrust(validated.remoteCommands),
-        target,
-      );
-      remoteControl = await openNodeRemoteControlRuntime({
-        config: validated,
-        token: () => bearerToken.current(),
-        target,
-        stateDirectory: paths.data,
-        operationDrain,
-        ports: {
-          ...ports.remoteCommands,
-          onCycle: async (result) => {
-            await health.observeRemoteControl(result);
-            await ports.remoteCommands!.onCycle?.(result);
-          },
-        },
-        trust: runtimeTrust,
-        repositoryRoot: paths.repositoryRoot,
-      });
-    }
-    const { idleWait, transport, workstreamTransport, workspaceTransport } =
-      createNodeDeploymentTransports({
-        config: validated,
-        target,
-        bearerToken: () => bearerToken.current(),
-        repositoryRoot: paths.repositoryRoot,
-        ...(ports.createTransport === undefined ? {} : { createTransport: ports.createTransport }),
-      });
-    const localWorkstreams = new NodeWorkstreamReplicationLocalPort(
-      paths.repositoryRoot,
-      manifest.projectId,
-      store,
-      artifacts,
-    );
-    const worker = {
-      store,
-      transport,
-      manifest,
-      destinationId: validated.hub.destinationId,
-      expectedPeerIdentityHash: validated.hub.hubIdentityHash,
-      workerId: validated.sync.workerId,
-      ...(validated.sync.leaseDurationMs === undefined
-        ? {}
-        : {
-            leaseDurationMs: validated.sync.leaseDurationMs,
-          }),
-      ...(validated.sync.retryDelayMs === undefined
-        ? {}
-        : {
-            retryDelayMs: validated.sync.retryDelayMs,
-          }),
-      ...(validated.sync.batchLimit === undefined
-        ? {}
-        : {
-            batchLimit: validated.sync.batchLimit,
-          }),
-    };
     await health.initialize();
     supervision = await openDeploymentSupervision({ config: validated, health });
+    const opened = store;
     return createNodeRuntimeDeployment(
-      store,
+      opened,
       async (signal) => {
-        const stopWatching = watchLocalEventChanges(store!, () => idleWait.notify());
-        const stopKnowledge = await startDeploymentKnowledgeLoop({
-          ...(ports.knowledgeWorkerEntry === undefined
-            ? {}
-            : { workerEntry: ports.knowledgeWorkerEntry }),
-          storage: {
-            manifest,
-            paths,
-            events: store!,
-            artifacts,
-            writableEventSchemaVersion: preparedStorage.writableEventSchemaVersion ?? 1,
-            close: async () => undefined,
-          },
-          store: store!,
-          signal,
-          hub: validated.hub,
-          ...(validated.outcomeSupervision === undefined
-            ? {}
-            : { supervision: validated.outcomeSupervision }),
-        });
-        const workerWorkspace = validated.outcomeSupervision?.runtimeReadiness?.workerWorkspace;
-        const stopResults =
-          workerWorkspace === undefined
-            ? async () => undefined
-            : startSupervisionResultBranchLoop({
-                repositoryRoot: paths.repositoryRoot,
-                parentDirectory: workerWorkspace.parentDirectory,
-                events: store!,
-                subscribe: (notify) => watchLocalEventChanges(store!, notify),
-                onPublished: (result) =>
-                  process.stdout.write(
-                    `Lervo supervision result ${result.assignmentId} published as ${result.ref} (${result.commit}).\n`,
-                  ),
-                onFailure: (error) =>
-                  process.stderr.write(
-                    `Lervo supervision result publication failed: ${error instanceof Error ? error.message : "unknown error"}\n`,
-                  ),
-              });
+        let stopKnowledge: () => Promise<void> = async () => undefined;
+        let stopResults: () => Promise<void> = async () => undefined;
         try {
-          return await runOutboundSyncLoop({
-            worker,
-            signal,
-            ...(ports.wait === undefined
-              ? { waitForIdleChange: (signal: AbortSignal) => idleWait.wait(signal) }
-              : {}),
-            ...(validated.sync.idlePollIntervalMs === undefined
-              ? {}
-              : {
-                  idlePollIntervalMs: validated.sync.idlePollIntervalMs,
-                }),
-            ...(ports.wait === undefined ? {} : { wait: ports.wait }),
-            ...(ports.nowMilliseconds === undefined
-              ? {}
-              : { nowMilliseconds: ports.nowMilliseconds }),
-            onCycle: createSyncCycleObserver({
-              health,
-              workstreams: () => ({
-                local: localWorkstreams,
-                transport: workstreamTransport,
-                registration: createProjectRegistrationRequest({
-                  manifest,
-                  destinationId: validated.hub.destinationId,
-                  requestedAt: new Date().toISOString(),
-                }),
-                destinationId: validated.hub.destinationId,
-                expectedPeerIdentityHash: validated.hub.hubIdentityHash,
-              }),
-              ...(validated.workspaceCoordination === undefined
+          try {
+            stopKnowledge = await startDeploymentKnowledgeLoop({
+              ...(ports.knowledgeWorkerEntry === undefined
                 ? {}
-                : {
-                    workspaces: {
-                      repositoryRoot: paths.repositoryRoot,
-                      nodeId: validated.workspaceCoordination.nodeId,
-                      repositoryIdentityHash: target.projectIdentityHash,
-                      transport: workspaceTransport,
-                    },
-                  }),
-              onWorkstreamReconciled: async (result) => {
+                : { workerEntry: ports.knowledgeWorkerEntry }),
+              storage: {
+                manifest,
+                paths,
+                events: opened,
+                artifacts,
+                writableEventSchemaVersion: preparedStorage.writableEventSchemaVersion ?? 1,
+                close: async () => undefined,
+              },
+              store: opened,
+              signal,
+              ...(validated.outcomeSupervision === undefined
+                ? {}
+                : { supervision: validated.outcomeSupervision }),
+            });
+          } catch (error) {
+            await health.observeLocalLoopFailure("knowledge_loop_start_failed").catch(() => {});
+            throw error;
+          }
+          const workerWorkspace = validated.outcomeSupervision?.runtimeReadiness?.workerWorkspace;
+          if (workerWorkspace !== undefined)
+            stopResults = startSupervisionResultBranchLoop({
+              repositoryRoot: paths.repositoryRoot,
+              parentDirectory: workerWorkspace.parentDirectory,
+              events: opened,
+              subscribe: (notify) => watchLocalEventChanges(opened, notify),
+              onPublished: (result) =>
                 process.stdout.write(
-                  `Lervo kept the newer ${result.kept} workstream head as ${result.workstreamId} and preserved ${result.preserved.snapshotContentHash}; undo with ${result.notice.undo}.\n`,
-                );
-                // ADR-0561: the same notice reaches the owner's next turn through the learned notice.
-                await recordEffectNotice(paths.repositoryRoot, {
-                  noticeId: `${result.notice.effect}:${result.snapshotContentHash}`,
-                  occurredAt: new Date().toISOString(),
-                  ...result.notice,
-                }).catch(() => undefined);
-              },
-              onWorkstreamReconcileHeld: (reasonCode) => {
+                  `Lervo supervision result ${result.assignmentId} published as ${result.ref} (${result.commit}).\n`,
+                ),
+              onFailure: (error) =>
                 process.stderr.write(
-                  `Lervo holds the divergent workstream heads as its own debt (${reasonCode}); the next sync cycle retries.\n`,
-                );
-              },
-              ...(ports.onCycle === undefined ? {} : { onCycle: ports.onCycle }),
-            }),
-          });
+                  `Lervo supervision result publication failed: ${error instanceof Error ? error.message : "unknown error"}\n`,
+                ),
+            });
+          try {
+            opened.latest();
+            await health.observeLocalLoopReady();
+          } catch (error) {
+            await health.observeLocalLoopFailure("local_loop_failed").catch(() => {});
+            throw error;
+          }
+          await untilAborted(signal);
         } finally {
           await stopKnowledge();
           await stopResults();
-          stopWatching();
         }
-      },
-      remoteControl ?? null,
-      async () => {
-        const next = await loadNodeBearerToken(validated.hub.bearerTokenFile);
-        bearerToken.replace(next);
-      },
-      async () => {
-        const [nextToken, nextTrust] = await Promise.all([
-          loadNodeBearerToken(validated.hub.bearerTokenFile),
-          validated.remoteCommands === undefined
-            ? Promise.resolve(undefined)
-            : loadNodeRuntimeTrust(validated.remoteCommands),
-        ]);
-        if (nextTrust !== undefined) {
-          runtimeTrust!.replace(nextTrust);
-        }
-        bearerToken.replace(nextToken);
       },
       health,
       supervision,
@@ -301,11 +165,6 @@ export async function openNodeRuntime(
     }
     try {
       workAdmission?.close();
-    } catch (cleanupError) {
-      cleanupErrors.push(cleanupError);
-    }
-    try {
-      remoteControl?.close();
     } catch (cleanupError) {
       cleanupErrors.push(cleanupError);
     }
