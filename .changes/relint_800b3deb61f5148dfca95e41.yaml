@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_800b3deb61f5148dfca95e41"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Owner-rule intake grounds the owner's quoted words instead of the agent's report of them, restates them once more when the check refuses, and keeps the check's reasons with a refusal."

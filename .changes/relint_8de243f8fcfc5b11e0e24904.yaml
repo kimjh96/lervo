@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8de243f8fcfc5b11e0e24904"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Accept an approval of a pull request head when the merge commit that landed it only added clean merges of the target branch, and name each merge that kept an approval from counting."

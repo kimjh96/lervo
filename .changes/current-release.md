@@ -1,29 +1,22 @@
-<!-- lervo-release package="@lervo/cli" version="0.84.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.85.0" schema="1" -->
 
 ## What's changed
 
-- A person's decline of a knowledge publication now holds after its commits are replayed and pruned, because the pull request record keeps each commit's patch id
-- A turn whose last message names an agent with @ but gave that agent no work on a record is sent back once at Stop, to hand the work over with lervo work assign, ask, or return, or to remove the @.
-- Add lervo knowledge store status --plan <plan-id> --backup and lervo knowledge rules restore <rule-id> --text-from-backup <plan-id>, the store-side undo of a knowledge store move.
-- An owner rule's quoted words are found when they are one sentence of a message that starts with team agents' `@names`, or differ only in spacing or line breaks.
-- Carry the answering turn's words with a work answer that waits for a busy asker.
-- Dismissing or reopening a held capture while a capture cycle runs is no longer undone by the cycle, and a reopened item keeps when it was first captured.
-- Hold a rule scope proposal whose check could not run, so the next resident cycle checks it instead of proposing again; rules that need a check now finish.
-- lervo agent memory with no action, or an unknown one, names every memory action and its usage, not record's alone.
-- lervo init no longer hires a developer; a new project starts with no agents, and its first conversation offers a Product Owner.
-- Lervo keeps a checkout's main at origin/main plus its own unpublished commits, holds its changes while main has commits of yours that origin lacks, and new workspaces no longer replay those commits
-- lervo terminal declare no longer counts other agents' work merged to main during a turn as the turn's, so merging main no longer refuses the declaration, and a refusal names the mismatched files.
-- Let flemo, shiflo, and plen plan their knowledge store move, and say a moved repository has no owner rules instead of calling the host empty.
-- Let lervo upgrade read a structural concept up to the concept registry's 1 MiB bound, so a large index concept no longer blocks the knowledge stage.
-- Let the agent that asked the owner withdraw its question, or close the work with a commit, from any of its conversations.
-- Name a structural concept past 75% of the 1 MiB concept registry bound in lervo application attention, while it is still written and read.
-- Owner-turn capture keeps queued owner messages while the store is too old for its events, so they wait for the upgrade instead of expiring.
-- Owner-turn capture renews a queued owner message when an assessment is deferred, as it does when the budget is spent, so a deferral never lets one expire unassessed.
-- Read each knowledge store object once on the pre-tool hook's path instead of twice.
-- Record the failed stage and its cause on a work call that could not start its agent's session, so the owner's records say why instead of only workspace_start_failed.
-- Record the work-record change count in each launch record, so a session's first read of its agent's other records compares no clock.
-- Refuse to write a structural concept past the concept registry's 1 MiB bound, naming it, instead of leaving a file every reader refuses.
-- Review held instruction captures once against the rules in force, and close those a stored rule covers or that only settle one piece of work with a named reason.
-- Send a call at once to a session whose ended turn waits for its own background command, when the work records hold that wait.
-- Stop context server processes from exiting after slow hooks: exit only when work a deadline abandoned still runs after a two-second drain, so hooks are no longer left without a server.
-- Tell every session of an agent when somebody else drops, puts aside, stops, or gives it work in another conversation, and make lervo work ask --to owner a question record that work assigned --after it waits for.
+- A turn end the work room could not save no longer keeps the agent's room session from new work, and a reviewer can give its verdict on its own review from any of its sessions.
+- Accept an approval of a pull request head when the merge commit that landed it only added clean merges of the target branch, and name each merge that kept an approval from counting.
+- An owner's instruction for one agent is quoted without only the team agents' `@names` a message starts with; any other `@word` stays part of the sentence.
+- Apply a lifecycle effect in the knowledge store view without the base-branch rule, so background knowledge refresh under store authority no longer stays blocked as not_on_base
+- Every session now receives every owner rule that applies to every action in full, from a set built once per rule set, even when the context server is slow or down.
+- Heavy checks agent sessions run, such as pnpm test, tsc, and cargo build, now wait for a host-wide check slot; a waiting session sees why, a wait that gives up runs nothing and says so, and lervo host check-slots status shows the queue.
+- Lervo no longer talks to a Hub (ADR-0694): a Node runs locally and ignores old Hub settings with a warning, lervo workstream sync and reconcile are removed, and old Hub settings on the Mac are reported, never read.
+- lervo work done and return say to run git fetch when --branch names a branch whose remote copy is older than the commit.
+- Let a waiting knowledge resident reuse its repository observation across cycles instead of scanning the unchanged repository on every wake.
+- One knowledge registry file Lervo cannot read safely, such as a concept over its bound or a link, now holds only its own document's move or record and is named in reports, and CAS retention no longer stops at installs and builds that verification leaves in the store view
+- Owner-rule intake grounds the owner's quoted words instead of the agent's report of them, restates them once more when the check refuses, and keeps the check's reasons with a refusal.
+- Owner-turn capture keeps a rule an earlier message of an exchange states when the last message states none, such as a question or a status check.
+- Owner-turn capture tells the first assessment which agent a message reached, and the agent instruction check reads every owner message of the work record.
+- Publishing the host terminal runtime keeps every runtime directory when the pointer it reads back names a directory that is gone.
+- Read the work ledger incrementally across hook handles, so a tool call no longer refolds the whole ledger and the context server no longer exits on the abandoned read.
+- Refuse an agent's gh pr merge into the checkout's repository between a CLI release merge and its tag, and record each refusal as gh_pr_merge_release_held attention.
+- Remove knowledge publication: lervo knowledge convergence owner publish, the knowledge-outputs pull request, its merge and release holds, and the release wake. The base branch follows its remote copy after each resident cycle.
+- Start a kept work ledger read over when the store at its place was recreated, so a new store's events never fold onto an old ledger.
