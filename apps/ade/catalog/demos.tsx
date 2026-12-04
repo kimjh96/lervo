@@ -9,6 +9,7 @@ import { IconButton } from "../src/ui/IconButton";
 import { ArrowUpIcon } from "../src/ui/icons";
 import { AttachmentTray } from "../src/ui/AttachmentTray";
 import { FileChip } from "../src/ui/FileChip";
+import { FloatingButton } from "../src/ui/FloatingButton";
 import { ImageViewer } from "../src/ui/ImageViewer";
 import { InputCard, InputField } from "../src/ui/InputCard";
 import { Presence } from "../src/ui/Presence";
@@ -26,6 +27,21 @@ export function PresenceDemo() {
         {shown ? "Hide" : "Show"}
       </Button>
       <Presence as="span">{shown ? "Restarted the session host" : null}</Presence>
+    </span>
+  );
+}
+
+/** Glass that rises and closes by its glass, and turns around when it comes back mid-leaving. */
+export function RisePresenceDemo() {
+  const [shown, setShown] = useState(true);
+  return (
+    <span style={{ display: "inline-flex", gap: "var(--space-12)", alignItems: "center" }}>
+      <Button variant="outlined" onClick={() => setShown(!shown)}>
+        {shown ? "Hide" : "Show"}
+      </Button>
+      <Presence arrival="rise" as="span">
+        {shown ? <FloatingButton onClick={() => {}}>Jump to latest</FloatingButton> : null}
+      </Presence>
     </span>
   );
 }

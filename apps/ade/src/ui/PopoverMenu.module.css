@@ -59,7 +59,9 @@
   animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
-.menu[data-closing] .item {
+/* What the menu holds fades as one, its rows and any caption over a group of them, while its glass
+   closes. */
+.menu[data-closing] > * {
   animation: menu-fade var(--motion-duration-leave) var(--motion-easing-fade) forwards;
 }
 
@@ -133,7 +135,7 @@
   .menu,
   .menu[data-closing],
   .item,
-  .menu[data-closing] .item {
+  .menu[data-closing] > * {
     animation: none;
   }
 }

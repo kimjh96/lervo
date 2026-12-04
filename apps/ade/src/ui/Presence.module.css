@@ -64,10 +64,16 @@
 
 /* Glass arrives without fading, so its backdrop blur shows from the first frame; the content it
    holds fades in on its own (ADE craft rules, 14). It floats and takes no space, so it scales from
-   the edge it hangs from with its whole shadow (ADE motion, principle 13). */
+   the edge it hangs from with its whole shadow (ADE motion, principle 13). The content's fade
+   belongs to the arrival, so glass that comes back while leaving turns around without fading its
+   content in again. */
 .layer[data-enter][data-arrival="rise"]:not([data-leaving]) {
   transform-origin: var(--overlay-origin, center);
   animation: global(lervo-rise) var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.layer[data-enter][data-arrival="rise"]:not([data-leaving]) > * > * {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
 /* An overlay's surface rises from 0.98 at the trigger's place, whole from the first frame with its
@@ -119,6 +125,7 @@
 @media (prefers-reduced-motion: reduce) {
   .layer[data-enter]:not([data-leaving]),
   .layer[data-enter][data-arrival="rise"]:not([data-leaving]),
+  .layer[data-enter][data-arrival="rise"]:not([data-leaving]) > * > *,
   .layer[data-enter][data-arrival="overlay"]:not([data-leaving]),
   .layer[data-enter][data-arrival="overlay"]:not([data-leaving]) > * > * {
     animation: none;
