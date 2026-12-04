@@ -14,7 +14,12 @@ import {
   type KnowledgeMaterializationCheckpoint,
 } from "./durable-apply.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
-import { conceptRegistryFileHash } from "./concept-registry-read.js";
+import {
+  assertDocumentConceptsReadable,
+  conceptRegistryDigests,
+  heldConceptRegistryItems,
+  withoutHeldConceptConflicts,
+} from "./concept-registry-holds.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { splitMarkdownHeadingSubtree } from "./markdown-split.js";
 import {
@@ -186,11 +191,13 @@ export async function createKnowledgeDocumentSplitPlan(input: {
       "The split destination must be a new regular Markdown path included by policy and outside the generated publication root.",
     );
   }
-  if (storedConcepts.some((item) => item.value === null))
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The document cannot be split because the knowledge concept registry is incomplete.",
-    );
+  // A held concept of another document binds its reason into the digest; only its own holds this.
+  const held = await heldConceptRegistryItems(root, storedConcepts);
+  assertDocumentConceptsReadable(
+    held,
+    [{ projectId: scan.projectId, sourceId: source.sourceId, path: sourcePath }],
+    "The split of",
+  );
   const related = storedConcepts.filter((item) => item.value?.path === sourcePath);
   if (
     related.length !== 1 ||
@@ -260,9 +267,11 @@ export async function createKnowledgeDocumentSplitPlan(input: {
     scan: virtualScan,
     mode: "refresh",
   });
+  // The compile reads "blocked" for any conflict, so readiness is judged after held ones leave.
+  const structuralOperations = withoutHeldConceptConflicts(structural.operations, held);
   if (
-    structural.status !== "ready" ||
-    structural.operations.some((item) => item.action === "conflict")
+    structural.blockers.length > 0 ||
+    structuralOperations.some((item) => item.action === "conflict")
   ) {
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
@@ -295,34 +304,20 @@ export async function createKnowledgeDocumentSplitPlan(input: {
     desiredHash: destinationHash,
   };
   const operations: Array<KnowledgeFileOperation | DurableKnowledgeUserFileOperation> = [
-    ...structural.operations,
+    ...structuralOperations,
     lineageOperation,
     sourceOperation,
     destinationOperation,
   ];
-  const registryMaterials = await Promise.all(
-    storedConcepts.map(async (item) => ({
-      file: item.file,
-      contentHash: await conceptRegistryFileHash(resolve(root, item.file)),
-    })),
-  );
-  registryMaterials.sort((left, right) => left.file.localeCompare(right.file));
-  const registryDigest = sha256(canonicalJson(registryMaterials));
-  const conceptOperations = structural.operations.filter(
+  const conceptOperations = structuralOperations.filter(
     (operation) =>
       operation.path.startsWith(`${structuralConceptDirectory}/`) &&
       operation.action !== "conflict",
   );
-  const afterConceptHashes = new Map(
-    registryMaterials.map((item) => [item.file, item.contentHash]),
-  );
-  for (const item of conceptOperations) afterConceptHashes.set(item.path, item.desiredHash);
-  const afterRegistryDigest = sha256(
-    canonicalJson(
-      [...afterConceptHashes]
-        .map(([file, contentHash]) => ({ file, contentHash }))
-        .sort((left, right) => left.file.localeCompare(right.file)),
-    ),
+  const { registryDigest, afterRegistryDigest } = await conceptRegistryDigests(
+    root,
+    storedConcepts,
+    conceptOperations,
   );
   const conceptIdFor = (path: string): string =>
     path.slice(path.lastIndexOf("/") + 1, -".yaml".length);

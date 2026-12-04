@@ -27,7 +27,9 @@ import {
   registryChange,
   requestedDocuments,
   unreadDocuments,
+  withoutHeldConceptSources,
 } from "./document-size-split-sources.js";
+import { heldConceptRegistryItems, withoutHeldConceptConflicts } from "./concept-registry-holds.js";
 import { RepositoryKnowledgeError, type RepositoryKnowledgeScanOptions } from "./types.js";
 
 /**
@@ -87,16 +89,14 @@ export async function createDocumentSizeSplitPlan(input: {
     loadStoredConcepts(root),
     recordedGeneratedKnowledgePaths(root),
   ]);
-  if (storedConcepts.some((item) => item.value === null))
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "Documents cannot be split because the knowledge concept registry is incomplete.",
-    );
   const requested = requestedDocuments(scan, input.sourcePaths, boundBytes);
-  const sources = [
-    ...requested,
-    ...(await unreadDocuments(root, scan, policy, generatedPaths, requested)),
-  ].sort((left, right) => left.path.localeCompare(right.path));
+  // A document whose own concept file is held stays whole, named; the others still split.
+  const held = await heldConceptRegistryItems(root, storedConcepts);
+  const unheld = withoutHeldConceptSources(
+    [...requested, ...(await unreadDocuments(root, scan, policy, generatedPaths, requested))],
+    held,
+    scan.projectId,
+  );
   const userConcept = (path: string) =>
     storedConcepts.filter(
       (item) =>
@@ -109,12 +109,13 @@ export async function createDocumentSizeSplitPlan(input: {
     scan,
     policy,
     generatedPaths,
-    sources,
+    sources: unheld.sources,
     boundBytes,
     registered: userConcept,
   });
   let virtualScan = splitting.virtualScan;
-  const { planned, deferred, unsplittable, failed } = splitting;
+  const { planned, deferred, unsplittable } = splitting;
+  const failed = [...unheld.failed, ...splitting.failed];
   const linked = await checkedReferences(
     root,
     splitReferenceUpdates(scan, splitting.anchors, splitting.writes),
@@ -127,22 +128,24 @@ export async function createDocumentSizeSplitPlan(input: {
     );
   const structural =
     planned.length === 0
-      ? { status: "ready" as const, operations: [] }
+      ? { blockers: [], operations: [] }
       : await createKnowledgeMigrationPlanForScan({
           repositoryRoot: root,
           scan: virtualScan,
           mode: "refresh",
         });
+  // The compile reads "blocked" for any conflict, so readiness is judged after held ones leave.
+  const structuralOperations = withoutHeldConceptConflicts(structural.operations, held);
   if (
-    structural.status !== "ready" ||
-    structural.operations.some((item) => item.action === "conflict")
+    structural.blockers.length > 0 ||
+    structuralOperations.some((item) => item.action === "conflict")
   )
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
       "Generated publications cannot be updated safely after the document split.",
     );
   const operations: DocumentSizeSplitPlan["operations"] = [
-    ...structural.operations,
+    ...structuralOperations,
     ...planned.flatMap((item) => item.lineageOperations),
     ...planned.flatMap((item) => item.userOperations),
     ...references.map((reference): DurableKnowledgeUserFileOperation => ({
@@ -155,7 +158,7 @@ export async function createDocumentSizeSplitPlan(input: {
       desiredHash: reference.afterHash,
     })),
   ];
-  const registry = await registryChange(root, storedConcepts, structural.operations);
+  const registry = await registryChange(root, storedConcepts, structuralOperations);
   const documents = planned.map((item) => item.document);
   const operationId = stableId("kdocop", {
     projectId: scan.projectId,
@@ -204,7 +207,7 @@ export async function createDocumentSizeSplitPlan(input: {
       reference.unkeptLinks.map((url) => ({ path: reference.path, url })),
     ),
     unsplittable: [...unsplittable, ...planned.flatMap((item) => item.unsplittable)],
-    data: sources
+    data: unheld.sources
       .filter((source) => source.data)
       .map((source) => ({ path: source.path, byteCount: source.byteCount })),
     deferred,

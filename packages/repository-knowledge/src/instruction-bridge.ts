@@ -4,7 +4,13 @@ import { resolve } from "node:path";
 
 import { parse, stringify } from "yaml";
 
-import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
+import {
+  assertDocumentConceptsReadable,
+  conceptRegistryDigests,
+  heldConceptRegistryItems,
+  withoutHeldConceptConflicts,
+  type HeldConceptRegistryItem,
+} from "./concept-registry-holds.js";
 import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import {
   createKnowledgeMigrationPlanForScan,
@@ -29,6 +35,7 @@ import {
   RepositoryKnowledgeError,
   type RepositoryKnowledgePreparedScanOptions,
   type KnowledgeFileOperation,
+  type KnowledgeMigrationPlan,
   type RepositoryKnowledgeScanOptions,
 } from "./types.js";
 
@@ -209,34 +216,6 @@ async function safeOptionalFile(path: string, maximumBytes: number): Promise<Buf
   }
 }
 
-async function registryDigest(
-  root: string,
-): Promise<{ digest: string; materials: Array<{ file: string; contentHash: string }> }> {
-  const stored = await loadStoredConcepts(root);
-  if (stored.some((item) => item.value === null)) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The instruction bridge cannot be changed because the knowledge concept registry is incomplete.",
-    );
-  }
-  const materials = await Promise.all(
-    stored.map(async (item) => {
-      const bytes = await safeOptionalFile(
-        resolve(root, item.file),
-        KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
-      );
-      if (bytes === null)
-        throw new RepositoryKnowledgeError(
-          "knowledge_reconciliation_conflict",
-          "A knowledge concept sidecar is missing.",
-        );
-      return { file: item.file, contentHash: sha256(bytes) };
-    }),
-  );
-  materials.sort((left, right) => left.file.localeCompare(right.file));
-  return { digest: sha256(canonicalJson(materials)), materials };
-}
-
 export function serializableKnowledgeInstructionBridgePlan(
   plan: KnowledgeInstructionBridgePlan,
 ): Omit<KnowledgeInstructionBridgePlan, "operations"> & {
@@ -248,6 +227,48 @@ export function serializableKnowledgeInstructionBridgePlan(
   };
 }
 
+/**
+ * The held concepts the bridge plan binds into its digests. Only a held concept of the target the
+ * bridge rewrites holds the change, named by file and reason.
+ */
+async function heldBridgeConcepts(
+  root: string,
+  storedConcepts: Awaited<ReturnType<typeof loadStoredConcepts>>,
+  projectId: string,
+  target: { path: string; sourceId: string | undefined },
+): Promise<HeldConceptRegistryItem[]> {
+  const held = await heldConceptRegistryItems(root, storedConcepts);
+  const sourceId = target.sourceId ?? stableId("src", { projectId, path: target.path });
+  assertDocumentConceptsReadable(
+    held,
+    [{ projectId, sourceId, path: target.path }],
+    "The instruction bridge change of",
+  );
+  return held;
+}
+
+/**
+ * The structural recompile's operations, refused on any blocker or conflict. The compile reads
+ * "blocked" for any conflict, so readiness is judged after held concepts' conflicts leave.
+ */
+function safeBridgeStructuralOperations(
+  structural: KnowledgeMigrationPlan,
+  held: readonly HeldConceptRegistryItem[],
+): KnowledgeMigrationPlan["operations"] {
+  const operations = withoutHeldConceptConflicts(structural.operations, held);
+  if (structural.blockers.length > 0 || operations.some((item) => item.action === "conflict"))
+    throw new RepositoryKnowledgeError(
+      "knowledge_reconciliation_conflict",
+      "Generated publications cannot be updated safely after the instruction bridge change.",
+      {
+        code: "generated_publication_reconciliation_unsafe",
+        message:
+          "Generated publications cannot be updated safely after the instruction bridge change.",
+      },
+    );
+  return operations;
+}
+
 export async function createKnowledgeInstructionBridgePlan(input: {
   repositoryRoot: string;
   provider: InstructionBridgeProvider;
@@ -256,14 +277,14 @@ export async function createKnowledgeInstructionBridgePlan(input: {
 }): Promise<KnowledgeInstructionBridgePlan> {
   const root = resolve(input.repositoryRoot);
   const profile = instructionBridgeProfile(input.provider);
-  const [{ policy, scan }, beforeRegistry] = await Promise.all([
+  const [{ policy, scan }, storedConcepts] = await Promise.all([
     scanCompleteConfiguredRepositoryKnowledge(root, {
       ...(input.supplementalSources === undefined
         ? {}
         : { supplementalSources: input.supplementalSources }),
       ...(input.preparedScan === undefined ? {} : { preparedScan: input.preparedScan }),
     }),
-    registryDigest(root),
+    loadStoredConcepts(root),
   ]);
   const scannedCanonical = scan.sources.find((item) => item.path === profile.canonicalPath);
   let canonical: { contentHash: string; content: string; byteCount: number };
@@ -313,6 +334,10 @@ export async function createKnowledgeInstructionBridgePlan(input: {
       "The provider instruction target is not a safe included instruction.",
     );
   }
+  const held = await heldBridgeConcepts(root, storedConcepts, scan.projectId, {
+    path: profile.targetPath,
+    sourceId: targetSource?.sourceId,
+  });
   if (targetSource === undefined) {
     const existing = await safeOptionalFile(
       resolve(root, profile.targetPath),
@@ -370,20 +395,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     scan: virtualScan,
     mode: "refresh",
   });
-  if (
-    structural.status !== "ready" ||
-    structural.operations.some((item) => item.action === "conflict")
-  ) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "Generated publications cannot be updated safely after the instruction bridge change.",
-      {
-        code: "generated_publication_reconciliation_unsafe",
-        message:
-          "Generated publications cannot be updated safely after the instruction bridge change.",
-      },
-    );
-  }
+  const structuralOperations = safeBridgeStructuralOperations(structural, held);
   const bridgeId = stableId("kbridge", {
     projectId: scan.projectId,
     provider: profile.provider,
@@ -466,23 +478,17 @@ export async function createKnowledgeInstructionBridgePlan(input: {
           desiredHash: targetAfterHash,
         };
   const operations: Array<KnowledgeFileOperation | DurableKnowledgeUserFileOperation> = [
-    ...structural.operations,
+    ...structuralOperations,
     bridgeRecordOperation,
     ...(targetOperation === null ? [] : [targetOperation]),
   ];
-  const conceptOperations = structural.operations.filter(
+  const conceptOperations = structuralOperations.filter(
     (item) => item.path.startsWith(`${structuralConceptDirectory}/`) && item.action !== "conflict",
   );
-  const afterHashes = new Map(
-    beforeRegistry.materials.map((item) => [item.file, item.contentHash]),
-  );
-  for (const item of conceptOperations) afterHashes.set(item.path, item.desiredHash);
-  const afterRegistryDigest = sha256(
-    canonicalJson(
-      [...afterHashes]
-        .map(([file, contentHash]) => ({ file, contentHash }))
-        .sort((left, right) => left.file.localeCompare(right.file)),
-    ),
+  const { registryDigest, afterRegistryDigest } = await conceptRegistryDigests(
+    root,
+    storedConcepts,
+    conceptOperations,
   );
   const conceptIdFor = (path: string): string =>
     path.slice(path.lastIndexOf("/") + 1, -".yaml".length);
@@ -530,7 +536,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     sourceSnapshotId: scan.snapshotId,
     afterSourceSnapshotId: virtualScan.snapshotId,
     policyHash,
-    registryDigest: beforeRegistry.digest,
+    registryDigest,
     afterRegistryDigest,
     operationId,
     approvalHash,
@@ -550,7 +556,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     afterSourceSnapshotId: virtualScan.snapshotId,
     policyHash,
     coverage: scan.inventoryCoverage,
-    registryDigest: beforeRegistry.digest,
+    registryDigest,
     afterRegistryDigest,
     profile,
     canonical: {

@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -6,6 +6,7 @@ import { afterEach, expect, it } from "vitest";
 import { stringify } from "yaml";
 
 import { shardedKnowledgeArtifactPath } from "../src/artifact-paths.js";
+import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "../src/concept-registry-read.js";
 import { loadStoredConcepts } from "../src/store-reader.js";
 import { ConceptSidecarCache } from "../src/concept-sidecar-cache.js";
 import {
@@ -92,4 +93,42 @@ it("retains every concept, registry order, invalid records, and reviewed duplica
     (await loadStoredConcepts(root)).find((stored) => stored.value?.conceptId === ids.at(-1))?.value
       ?.title,
   ).toBe("changed");
+});
+
+// ADR-0713: a concept file past the bound or a link is held with its reason, never read through.
+it("holds a concept past the bound and a linked concept file by name, and reads the rest", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-stored-concepts-held-"));
+  roots.push(root);
+  const file = (id: string) => shardedKnowledgeArtifactPath(structuralConceptDirectory, id, "yaml");
+  const readable = "concept_aa0000000000000000000000";
+  const large = "concept_bb0000000000000000000000";
+  const linked = "concept_cc0000000000000000000000";
+  for (const id of [readable, large, linked])
+    await mkdir(dirname(resolve(root, file(id))), { recursive: true });
+  const concept = (id: string) =>
+    stringify({
+      schemaVersion: 1,
+      conceptId: id,
+      title: id,
+      path: `${id}.md`,
+      ownership: "user",
+      sourceUnitVersionIds: [],
+    });
+  await writeFile(resolve(root, file(readable)), concept(readable));
+  await writeFile(
+    resolve(root, file(large)),
+    `${concept(large)}padding: ${"x".repeat(KNOWLEDGE_CONCEPT_MAXIMUM_BYTES)}\n`,
+  );
+  await writeFile(resolve(root, "outside.yaml"), concept(linked));
+  await symlink(resolve(root, "outside.yaml"), resolve(root, file(linked)));
+  const stored = await loadStoredConcepts(root);
+  expect(stored.find((item) => item.file === file(readable))?.value?.conceptId).toBe(readable);
+  expect(stored.find((item) => item.file === file(large))).toMatchObject({
+    value: null,
+    heldReason: "over the 1 MiB concept bound",
+  });
+  expect(stored.find((item) => item.file === file(linked))).toMatchObject({
+    value: null,
+    heldReason: "symbolic link",
+  });
 });

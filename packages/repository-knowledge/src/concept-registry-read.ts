@@ -32,8 +32,11 @@ export interface StructuralConceptNearBound {
 
 const HEAD_BYTES = 4096;
 
-/** The `path:` field near the top of a concept file; its keys are sorted, so it is in the head. */
-async function documentPathOf(path: string): Promise<string | null> {
+/**
+ * The `path:` field near the top of a concept file, read without following a link or reading past
+ * the head; its keys are sorted, so it precedes the long unit list.
+ */
+export async function conceptDocumentPathInHead(path: string): Promise<string | null> {
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0);
@@ -66,7 +69,7 @@ export async function structuralConceptsNearBound(
       continue;
     found.push({
       conceptId: basename(path, ".yaml"),
-      documentPath: await documentPathOf(absolute).catch(() => null),
+      documentPath: await conceptDocumentPathInHead(absolute).catch(() => null),
       bytes: stats.size,
     });
   }
@@ -74,7 +77,8 @@ export async function structuralConceptsNearBound(
 }
 
 /** Why a concept registry file was refused, named in the conflict it raises. */
-type RefusalReason =
+export type ConceptRegistryRefusalReason =
+  | "a symbolic link"
   | "not a regular file"
   | "over the 1 MiB concept bound"
   | "changed while it was read"
@@ -87,7 +91,7 @@ type RefusalReason =
  */
 export async function readConceptRegistryFile(path: string): Promise<Buffer> {
   let handle;
-  let reason: RefusalReason = "not readable";
+  let reason: ConceptRegistryRefusalReason = "not readable";
   try {
     handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const before = await handle.stat();
@@ -113,7 +117,10 @@ export async function readConceptRegistryFile(path: string): Promise<Buffer> {
     }
     return bytes;
   } catch (error) {
-    throw conceptRegistryConflict(path, reason, error);
+    // O_NOFOLLOW refuses a link at open with ELOOP; name it rather than call it unreadable.
+    if (handle === undefined && (error as NodeJS.ErrnoException).code === "ELOOP")
+      reason = "a symbolic link";
+    throw new ConceptRegistryRefusalError(path, reason, error);
   } finally {
     await handle?.close();
   }
@@ -128,28 +135,31 @@ export async function readConceptRegistryObject(
   try {
     value = parse(bytes.toString("utf8"));
   } catch (error) {
-    throw conceptRegistryConflict(path, "not a YAML mapping", error);
+    throw new ConceptRegistryRefusalError(path, "not a YAML mapping", error);
   }
   if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw conceptRegistryConflict(path, "not a YAML mapping", new Error("not a mapping"));
+    throw new ConceptRegistryRefusalError(path, "not a YAML mapping", new Error("not a mapping"));
   return { bytes, value: value as Record<string, unknown> };
 }
 
 /**
  * The conflict a refused file raises. It names the file by its name alone, which is the concept's
- * ID, so the message carries no path of the user's home into upgrade output.
+ * ID, so the message carries no path of the user's home into upgrade output. A reader that can
+ * hold the one file and go on reads `reason` instead of the message.
  */
-function conceptRegistryConflict(
-  path: string,
-  reason: RefusalReason,
-  cause: unknown,
-): RepositoryKnowledgeError {
-  return new RepositoryKnowledgeError(
-    "knowledge_reconciliation_conflict",
-    `The knowledge registry cannot be read safely: ${basename(path)} is ${reason}.`,
-    undefined,
-    { cause },
-  );
+export class ConceptRegistryRefusalError extends RepositoryKnowledgeError {
+  constructor(
+    path: string,
+    readonly reason: ConceptRegistryRefusalReason,
+    cause: unknown,
+  ) {
+    super(
+      "knowledge_reconciliation_conflict",
+      `The knowledge registry cannot be read safely: ${basename(path)} is ${reason}.`,
+      undefined,
+      { cause },
+    );
+  }
 }
 
 /** The digest of one concept registry file. */

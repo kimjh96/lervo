@@ -79,6 +79,25 @@ export interface RepositoryLayoutMachineMove {
     | "candidates";
 }
 
+/**
+ * One registry file the plan held instead of reading (owner rule rule_71ba2fb3): a link, a file
+ * past its bound, one that changed while read, or one that is no valid record. It holds only its
+ * own item, and the rest of the plan goes on.
+ */
+export interface RepositoryLayoutHeldRegistryItem {
+  registry: RepositoryLayoutMachineMove["registry"];
+  /** Repository-relative path of the held file. */
+  path: string;
+  reason: string;
+  /**
+   * What it holds: a concept holds its document's moves and binds its reason into the registry
+   * digest; a legacy flat artifact holds its one move; a normalization record holds its upgrade.
+   */
+  holds: "concept" | "machine_move" | "ownership_upgrade";
+  /** For a concept: the document whose moves it holds, when the head of its file names one. */
+  documentPath?: string;
+}
+
 export interface RepositoryLayoutMigrationPlan {
   schemaVersion: 1;
   planKind: "repository_layout";
@@ -116,6 +135,8 @@ export interface RepositoryLayoutMigrationPlan {
   semanticClassificationIds: string[];
   /** ADR-0583: directories over capacity, with the moves held for them or left as user debt. */
   layoutCapacity?: RepositoryLayoutCapacityFinding[];
+  /** Registry files held one by one instead of failing the plan; any makes coverage incomplete. */
+  heldRegistryItems?: RepositoryLayoutHeldRegistryItem[];
   blockers: Array<{
     code:
       | "destination_exists"

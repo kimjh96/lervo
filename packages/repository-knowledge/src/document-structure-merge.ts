@@ -14,6 +14,12 @@ import {
 } from "./durable-apply.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { isWithinPublicationRoot } from "./repository-publication-files.js";
+import {
+  assertDocumentConceptsReadable,
+  conceptRegistryDigests,
+  heldConceptRegistryItems,
+  withoutHeldConceptConflicts,
+} from "./concept-registry-holds.js";
 import { readConceptRegistryObject } from "./concept-registry-read.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { mergeRepositoryKnowledgeScanSources } from "./scanner.js";
@@ -166,11 +172,16 @@ export async function createKnowledgeDocumentMergePlan(input: {
       "The exact merge destination must end with a newline to form a safe Markdown boundary with the source.",
     );
   }
-  if (storedConcepts.some((item) => item.value === null))
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The documents cannot be merged because the knowledge concept registry is incomplete.",
-    );
+  // A held concept of another document binds its reason into the digest; only its own holds this.
+  const held = await heldConceptRegistryItems(root, storedConcepts);
+  assertDocumentConceptsReadable(
+    held,
+    [
+      { projectId: scan.projectId, sourceId: source.sourceId, path: sourcePath },
+      { projectId: scan.projectId, sourceId: destination.sourceId, path: destinationPath },
+    ],
+    "The merge of",
+  );
   const sourceRelated = storedConcepts.filter((item) => item.value?.path === sourcePath);
   const destinationRelated = storedConcepts.filter((item) => item.value?.path === destinationPath);
   if (
@@ -251,24 +262,20 @@ export async function createKnowledgeDocumentMergePlan(input: {
     scan: virtualScan,
     mode: "refresh",
   });
+  // The compile reads "blocked" for any conflict, so readiness is judged after held ones leave.
+  const recompiledOperations = withoutHeldConceptConflicts(structural.operations, held);
   if (
-    structural.status !== "ready" ||
-    structural.operations.some((item) => item.action === "conflict")
+    structural.blockers.length > 0 ||
+    recompiledOperations.some((item) => item.action === "conflict")
   ) {
     throw new RepositoryKnowledgeError(
       "knowledge_reconciliation_conflict",
       "Generated publications cannot be updated safely after the merge.",
     );
   }
-  const registrySidecars = new Map(
-    await Promise.all(
-      storedConcepts.map(
-        async ({ file }) => [file, await readConceptRegistryObject(resolve(root, file))] as const,
-      ),
-    ),
-  );
+  // Only the source concept is rewritten, so only its sidecar is read as an object.
   const sourceConceptFile = sourceRelated[0]!.file;
-  const sourceConceptSidecar = registrySidecars.get(sourceConceptFile)!;
+  const sourceConceptSidecar = await readConceptRegistryObject(resolve(root, sourceConceptFile));
   const sourceConceptContent = stringify(
     {
       ...sourceConceptSidecar.value,
@@ -292,7 +299,7 @@ export async function createKnowledgeDocumentMergePlan(input: {
     expectedCurrentHash: sha256(sourceConceptSidecar.bytes),
     desiredHash: sha256(sourceConceptContent),
   };
-  const structuralOperations = structural.operations.filter(
+  const structuralOperations = recompiledOperations.filter(
     (item) => item.path !== sourceConceptFile,
   );
   const lineageOperation: KnowledgeFileOperation = {
@@ -363,27 +370,15 @@ export async function createKnowledgeDocumentMergePlan(input: {
     destinationOperation,
     sourceDeleteOperation,
   ];
-  const registryMaterials = [...registrySidecars].map(([file, item]) => ({
-    file,
-    contentHash: sha256(item.bytes),
-  }));
-  registryMaterials.sort((left, right) => left.file.localeCompare(right.file));
-  const registryDigest = sha256(canonicalJson(registryMaterials));
   const conceptOperations = [...structuralOperations, sourceConceptOperation].filter(
     (operation) =>
       operation.path.startsWith(`${structuralConceptDirectory}/`) &&
       operation.action !== "conflict",
   );
-  const afterConceptHashes = new Map(
-    registryMaterials.map((item) => [item.file, item.contentHash]),
-  );
-  for (const item of conceptOperations) afterConceptHashes.set(item.path, item.desiredHash);
-  const afterRegistryDigest = sha256(
-    canonicalJson(
-      [...afterConceptHashes]
-        .map(([file, contentHash]) => ({ file, contentHash }))
-        .sort((left, right) => left.file.localeCompare(right.file)),
-    ),
+  const { registryDigest, afterRegistryDigest } = await conceptRegistryDigests(
+    root,
+    storedConcepts,
+    conceptOperations,
   );
   const conceptIdFor = (path: string): string =>
     path.slice(path.lastIndexOf("/") + 1, -".yaml".length);

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   defaultRepositoryKnowledgePolicy,
+  inventoryKnowledgeArtifactPaths,
   listKnowledgeArtifactPaths,
   scanRepositoryKnowledge,
 } from "../src/index.js";
@@ -98,5 +99,36 @@ describe("knowledge filesystem metadata", () => {
     expect(paths).toContain("README.md");
     expect(paths.some((path) => path.startsWith(".claude/worktrees/"))).toBe(false);
     expect(paths.some((path) => path.startsWith("vendor-clone/"))).toBe(false);
+  });
+});
+
+describe("holding one registry entry (ADR-0713)", () => {
+  it("lists every safe artifact and holds a link, a stray entry, and a misplaced file by path", async () => {
+    const root = await temporaryRepository();
+    const directory = ".lervo/knowledge/concepts";
+    await mkdir(resolve(root, directory, "aa"), { recursive: true });
+    await mkdir(resolve(root, directory, "bb"), { recursive: true });
+    await writeFile(resolve(root, directory, "aa/concept_aaaaaaaaaaaaaaaaaaaaaaaa.yaml"), "a\n");
+    await writeFile(resolve(root, directory, "bb/concept_aaaaaaaaaaaaaaaaaaaaaaab.yaml"), "b\n");
+    await writeFile(resolve(root, directory, "notes.txt"), "stray\n");
+    await writeFile(resolve(root, "outside.yaml"), "outside\n");
+    await symlink(resolve(root, "outside.yaml"), resolve(root, directory, "concept_cc.yaml"));
+    await expect(
+      inventoryKnowledgeArtifactPaths({ root, directory, extension: "yaml", maximumFiles: 10 }),
+    ).resolves.toEqual({
+      paths: [`${directory}/aa/concept_aaaaaaaaaaaaaaaaaaaaaaaa.yaml`],
+      held: [
+        {
+          path: `${directory}/bb/concept_aaaaaaaaaaaaaaaaaaaaaaab.yaml`,
+          reason: "stored in the wrong shard",
+        },
+        { path: `${directory}/concept_cc.yaml`, reason: "symbolic link" },
+        { path: `${directory}/notes.txt`, reason: "unsupported entry" },
+      ],
+    });
+    // A reader that needs every entry still refuses the registry as a whole.
+    await expect(
+      listKnowledgeArtifactPaths({ root, directory, extension: "yaml", maximumFiles: 10 }),
+    ).rejects.toMatchObject({ code: "knowledge_source_unsafe" });
   });
 });

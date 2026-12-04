@@ -8,21 +8,25 @@ import {
   recordedGeneratedKnowledgePaths,
   scanCompleteConfiguredRepositoryKnowledge,
 } from "./compiler.js";
+import {
+  conceptRegistryDigest,
+  heldConceptRegistryItems,
+  withoutHeldConceptConflicts,
+  type HeldConceptRegistryItem,
+} from "./concept-registry-holds.js";
 import type { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 import { planDecisionTaxonomyRefresh } from "./decision-taxonomy-refresh.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import type { DocumentRouteResolutionContext } from "./document-route-resolution.js";
-import type { DurableKnowledgeUserFileOperation } from "./durable-apply.js";
-import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { sha256 } from "./integrity.js";
 import { accountRepositoryLayoutCandidates } from "./repository-layout-accounting.js";
+import { assembleRepositoryLayoutPlan } from "./repository-layout-plan-assembly.js";
 import {
-  classifyRepositoryLayoutCandidates,
-  type RepositoryLayoutCandidates,
-} from "./repository-layout-candidates.js";
-import {
-  holdRepositoryLayoutMovesOverCapacity,
-  type RepositoryLayoutCapacityFinding,
-} from "./repository-layout-capacity.js";
+  heldConceptPlanItem,
+  repositoryLayoutHeldSources,
+} from "./repository-layout-registry-holds.js";
+import { classifyRepositoryLayoutCandidates } from "./repository-layout-candidates.js";
+import { holdRepositoryLayoutMovesOverCapacity } from "./repository-layout-capacity.js";
 import { inspectRepositoryLayoutDestinations } from "./repository-layout-destinations.js";
 import { planRepositoryLayoutDocumentMoves } from "./repository-layout-document-moves.js";
 import {
@@ -32,15 +36,12 @@ import {
 import {
   normalizationOwnershipUpgradeOperations,
   planRepositoryLayoutMachineMoves,
-  repositoryLayoutRegistryDigest,
 } from "./repository-layout-machine-artifacts.js";
-import {
-  withoutContent,
-  type RepositoryLayoutMachineMove,
-  type RepositoryLayoutMigrationPlan,
-  type RepositoryLayoutMove,
-  type RepositoryLayoutReferenceUpdate,
-  type RepositoryLayoutUserUpdate,
+import type {
+  RepositoryLayoutHeldRegistryItem,
+  RepositoryLayoutMigrationPlan,
+  RepositoryLayoutMove,
+  RepositoryLayoutUserUpdate,
 } from "./repository-layout-plan.js";
 import {
   planRepositoryLayoutReferenceRewrites,
@@ -52,7 +53,6 @@ import {
 } from "./repository-layout-user-updates.js";
 import { loadStoredConcepts } from "./store-reader.js";
 import {
-  RepositoryKnowledgeError,
   type KnowledgeFileOperation,
   type KnowledgeMigrationPlan,
   type RepositoryKnowledgePolicy,
@@ -63,6 +63,7 @@ import {
 
 export {
   serializableRepositoryLayoutMigrationPlan,
+  type RepositoryLayoutHeldRegistryItem,
   type RepositoryLayoutMachineMove,
   type RepositoryLayoutMigrationPlan,
   type RepositoryLayoutMove,
@@ -72,7 +73,10 @@ export {
 
 type RepositoryLayoutPlanRequest = Parameters<typeof createRepositoryLayoutMigrationPlan>[0];
 
-/** The scan, taxonomy, and registries one plan reads; an incomplete concept registry fails. */
+/**
+ * The scan, taxonomy, and registries one plan reads. A concept file that cannot be read safely is
+ * held by name, never a failure of the whole plan (owner rule rule_71ba2fb3).
+ */
 async function loadRepositoryLayoutInputs(root: string, input: RepositoryLayoutPlanRequest) {
   const taxonomyPath = resolve(root, ".lervo/knowledge/document-layout.yaml");
   const taxonomySource = await readFile(taxonomyPath, "utf8");
@@ -87,16 +91,8 @@ async function loadRepositoryLayoutInputs(root: string, input: RepositoryLayoutP
     recordedGeneratedKnowledgePaths(root),
     loadDecisionTaxonomy(root),
   ]);
-  if (storedConcepts.some((item) => item.value === null))
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The knowledge concept registry is incomplete.",
-      {
-        code: "knowledge_concept_registry_incomplete",
-        message: "The knowledge concept registry is incomplete.",
-      },
-    );
-  return { taxonomySource, policy, scan, storedConcepts, generatedPaths, taxonomy };
+  const heldConcepts = await heldConceptRegistryItems(root, storedConcepts);
+  return { taxonomySource, policy, scan, storedConcepts, heldConcepts, generatedPaths, taxonomy };
 }
 
 /**
@@ -114,12 +110,12 @@ async function planStructuralRefresh(input: {
   publicationIgnoreOperationCount: number;
 }): Promise<{
   normalizationOwnershipOperations: KnowledgeFileOperation[];
+  normalizationOwnershipHeld: RepositoryLayoutHeldRegistryItem[];
   taxonomyUpgradeOperation: KnowledgeFileOperation[];
   structural: KnowledgeMigrationPlan | null;
 }> {
-  const normalizationOwnershipOperations = await normalizationOwnershipUpgradeOperations(
-    input.root,
-  );
+  const ownership = await normalizationOwnershipUpgradeOperations(input.root);
+  const normalizationOwnershipOperations = ownership.operations;
   const scannedPaths = new Set(input.scan.sources.map((source) => source.path));
   const taxonomyUpgradeOperation = planDecisionTaxonomyRefresh({
     taxonomySource: input.taxonomySource,
@@ -139,118 +135,35 @@ async function planStructuralRefresh(input: {
           scan: input.virtualScan,
           mode: "migrate",
         });
-  return { normalizationOwnershipOperations, taxonomyUpgradeOperation, structural };
+  return {
+    normalizationOwnershipOperations,
+    normalizationOwnershipHeld: ownership.held,
+    taxonomyUpgradeOperation,
+    structural,
+  };
 }
 
-/** Assembles the plan from its phases and derives its status and content-bound plan ID. */
-function assembleRepositoryLayoutPlan(input: {
+/**
+ * Each classified candidate's outcome: executable, deferred for its destination, its capacity, or
+ * its held concept file, with the destination blockers and capacity findings.
+ */
+async function planRepositoryLayoutCandidateOutcomes(input: {
   root: string;
   request: RepositoryLayoutPlanRequest;
   scan: RepositoryKnowledgeScan;
-  virtualScan: RepositoryKnowledgeScan;
   policy: RepositoryKnowledgePolicy;
   taxonomy: DecisionTaxonomy;
-  classified: RepositoryLayoutCandidates;
-  deferredDocuments: RepositoryLayoutMigrationPlan["deferredDocuments"];
-  capacityFindings: RepositoryLayoutCapacityFinding[];
-  registryDigest: string;
-  moves: RepositoryLayoutMove[];
-  userUpdates: RepositoryLayoutUserUpdate[];
-  machineMoves: RepositoryLayoutMachineMove[];
-  referenceOperations: DurableKnowledgeUserFileOperation[];
-  referenceUpdates: RepositoryLayoutReferenceUpdate[];
-  managedAgentRouteOperation: KnowledgeFileOperation | null;
-  taxonomyUpgradeOperation: KnowledgeFileOperation[];
-  normalizationOwnershipOperations: KnowledgeFileOperation[];
-  blockers: RepositoryLayoutMigrationPlan["blockers"];
-  operations: RepositoryLayoutMigrationPlan["operations"];
-}): RepositoryLayoutMigrationPlan {
-  const { scan, virtualScan, taxonomy, classified, deferredDocuments, blockers } = input;
-  const { moves, userUpdates, machineMoves, operations } = input;
-  const documentRouteContext = input.request.documentRouteContext;
-  const taxonomyHash = sha256(canonicalJson(taxonomy));
-  const policyHash = sha256(canonicalJson({ knowledge: input.policy, decisionTaxonomy: taxonomy }));
-  const status =
-    blockers.length > 0
-      ? "blocked"
-      : moves.length > 0 || userUpdates.length > 0
-        ? "review_required"
-        : machineMoves.length > 0 ||
-            input.managedAgentRouteOperation !== null ||
-            input.taxonomyUpgradeOperation.length > 0 ||
-            input.normalizationOwnershipOperations.length > 0
-          ? "ready"
-          : "current";
-  const materials = {
-    projectId: scan.projectId,
-    sourceSnapshotId: scan.snapshotId,
-    afterSourceSnapshotId: virtualScan.snapshotId,
-    policyHash,
-    taxonomyHash,
-    registryDigest: input.registryDigest,
-    moves,
-    userUpdates,
-    machineMoves,
-    referenceUpdates: input.referenceOperations.map(withoutContent),
-    operations: operations.map(withoutContent),
-    blockers,
-    ...(documentRouteContext === undefined ? {} : { documentRouteContext }),
-    deferredDocuments,
-    deferredDocumentCount: deferredDocuments.length,
-    retainedDocuments: classified.retainedDocuments,
-    retainedDocumentCount: classified.retainedDocumentCount,
-    semanticClassificationIds: [...classified.liveClassificationIds].sort(),
-  };
-  return {
-    schemaVersion: 1,
-    planKind: "repository_layout",
-    planId: stableId("klayout", materials),
-    status,
-    projectId: scan.projectId,
-    repositoryRoot: input.root,
-    sourceSnapshotId: scan.snapshotId,
-    afterSourceSnapshotId: virtualScan.snapshotId,
-    policyHash,
-    taxonomyHash,
-    coverage: {
-      ...scan.inventoryCoverage,
-      complete: scan.inventoryCoverage.complete && deferredDocuments.length === 0,
-    },
-    registryDigest: input.registryDigest,
-    moves,
-    userUpdates,
-    machineMoves,
-    referenceUpdates: input.referenceUpdates,
-    ...(documentRouteContext === undefined ? {} : { documentRouteContext }),
-    deferredDocuments,
-    deferredDocumentCount: deferredDocuments.length,
-    retainedDocuments: classified.retainedDocuments,
-    retainedDocumentCount: classified.retainedDocumentCount,
-    semanticClassificationIds: [...classified.liveClassificationIds].sort(),
-    layoutCapacity: input.capacityFindings,
-    blockers,
-    operations,
-  };
-}
-
-export async function createRepositoryLayoutMigrationPlan(input: {
-  repositoryRoot: string;
-  supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
-  preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
-  documentRouteContext?: DocumentRouteResolutionContext;
-  /** ADR-0601: a long-lived reader reuses concept decoding across plans; bytes are always read. */
-  conceptCache?: ConceptSidecarCache;
-}): Promise<RepositoryLayoutMigrationPlan> {
-  const root = resolve(input.repositoryRoot);
-  const { taxonomySource, policy, scan, storedConcepts, generatedPaths, taxonomy } =
-    await loadRepositoryLayoutInputs(root, input);
+  generatedPaths: ReadonlySet<string>;
+  heldConcepts: ReadonlyArray<HeldConceptRegistryItem>;
+}) {
+  const { root, scan, policy, taxonomy, generatedPaths, heldConcepts } = input;
   const classified = await classifyRepositoryLayoutCandidates({
     root,
     scan,
     taxonomy,
-    ...(input.documentRouteContext === undefined
+    ...(input.request.documentRouteContext === undefined
       ? {}
-      : { documentRouteContext: input.documentRouteContext }),
+      : { documentRouteContext: input.request.documentRouteContext }),
   });
   const { blockers, blockedDestinations } = await inspectRepositoryLayoutDestinations({
     root,
@@ -269,11 +182,37 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     taxonomy,
     candidates: classified.candidates.filter((item) => !blockedDestinations.has(item.toPath)),
   });
+  const heldSources = repositoryLayoutHeldSources(heldConcepts, classified, scan.projectId);
   const { executableCandidates, deferredDocuments } = accountRepositoryLayoutCandidates({
     classified,
     blockedDestinations,
     heldDestinations: capacity.heldDestinations,
+    heldSources,
   });
+  return { classified, blockers, capacity, executableCandidates, deferredDocuments };
+}
+
+export async function createRepositoryLayoutMigrationPlan(input: {
+  repositoryRoot: string;
+  supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+  preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
+  documentRouteContext?: DocumentRouteResolutionContext;
+  /** ADR-0601: a long-lived reader reuses concept decoding across plans; bytes are always read. */
+  conceptCache?: ConceptSidecarCache;
+}): Promise<RepositoryLayoutMigrationPlan> {
+  const root = resolve(input.repositoryRoot);
+  const { taxonomySource, policy, scan, storedConcepts, heldConcepts, generatedPaths, taxonomy } =
+    await loadRepositoryLayoutInputs(root, input);
+  const { classified, blockers, capacity, executableCandidates, deferredDocuments } =
+    await planRepositoryLayoutCandidateOutcomes({
+      root,
+      request: input,
+      scan,
+      policy,
+      taxonomy,
+      generatedPaths,
+      heldConcepts,
+    });
   const rewrites = await planRepositoryLayoutReferenceRewrites({
     root,
     scan,
@@ -292,7 +231,7 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     referenceChanges: rewrites.referenceChanges,
     rulesInStore: policy.knowledge?.authority === "store",
   });
-  const registryDigest = await repositoryLayoutRegistryDigest(root, storedConcepts);
+  const registryDigest = (await conceptRegistryDigest(root, storedConcepts)).digest;
   const { virtualScan, moves, lineageOperations, moveOperations } =
     planRepositoryLayoutDocumentMoves({
       scan,
@@ -313,18 +252,28 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     publicationRoot: policy.publicationRoot,
   });
   const userUpdates = [...referenceUserUpdates, ...publicationIgnore.userUpdates];
-  const { normalizationOwnershipOperations, taxonomyUpgradeOperation, structural } =
-    await planStructuralRefresh({
-      root,
-      scan,
-      virtualScan,
-      taxonomySource,
-      taxonomy,
-      moves,
-      userUpdates,
-      publicationIgnoreOperationCount: publicationIgnore.operations.length,
-    });
-  if (structural?.operations.some((operation) => operation.action === "conflict"))
+  const {
+    normalizationOwnershipOperations,
+    normalizationOwnershipHeld,
+    taxonomyUpgradeOperation,
+    structural,
+  } = await planStructuralRefresh({
+    root,
+    scan,
+    virtualScan,
+    taxonomySource,
+    taxonomy,
+    moves,
+    userUpdates,
+    publicationIgnoreOperationCount: publicationIgnore.operations.length,
+  });
+  // A held concept file that is a link or no regular file conflicts with its recompiled output;
+  // that output waits with the held file instead of blocking every other operation.
+  const structuralOperations = withoutHeldConceptConflicts(
+    structural?.operations ?? [],
+    heldConcepts,
+  );
+  if (structuralOperations.some((operation) => operation.action === "conflict"))
     blockers.push({ code: "destination_exists", pathDigest: sha256("structural-output-conflict") });
   const bridgeOperations = await planInstructionBridgeRecordOperations({
     root,
@@ -336,13 +285,13 @@ export async function createRepositoryLayoutMigrationPlan(input: {
   });
   const machine = await planRepositoryLayoutMachineMoves(
     root,
-    new Set((structural?.operations ?? []).map((operation) => operation.path)),
+    new Set(structuralOperations.map((operation) => operation.path)),
   );
   blockers.push(...machine.blockers);
   const operations: RepositoryLayoutMigrationPlan["operations"] = [
     ...taxonomyUpgradeOperation,
     ...normalizationOwnershipOperations,
-    ...(structural?.operations ?? []),
+    ...structuralOperations,
     ...publicationIgnore.operations,
     ...(managedAgentRouteOperation === null ? [] : [managedAgentRouteOperation]),
     ...referenceOperations,
@@ -374,6 +323,11 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     managedAgentRouteOperation,
     taxonomyUpgradeOperation,
     normalizationOwnershipOperations,
+    heldRegistryItems: [
+      ...heldConcepts.map(heldConceptPlanItem),
+      ...machine.held,
+      ...normalizationOwnershipHeld,
+    ],
     blockers,
     operations,
   });

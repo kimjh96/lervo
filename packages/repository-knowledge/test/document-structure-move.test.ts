@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -13,6 +22,7 @@ import {
   createKnowledgeDocumentDeletionPlan,
   createKnowledgeDocumentMovePlan,
   createKnowledgeMigrationPlan,
+  KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
   lintRepositoryKnowledge,
   queryRepositoryKnowledge,
   recoverKnowledgeMaterialization,
@@ -304,5 +314,84 @@ describe("user document structure move", () => {
       message: expect.stringContaining("generated publication root"),
     });
     expect(await readFile(resolve(root, sourcePath), "utf8")).toBe(bytes);
+  });
+});
+
+// pli_0fb2e0eb: one concept file Lervo cannot read safely holds only its own document's operation.
+describe("a structure operation beside a held concept", () => {
+  async function twoDocuments(): Promise<{ root: string; heldConcept: string }> {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-document-structure-held-"));
+    roots.push(root);
+    await writeFile(resolve(root, "old-note.md"), "# Durable note\n\nIt moves.\n");
+    await writeFile(resolve(root, "other-note.md"), "# Other note\n\nIts concept is held.\n");
+    await applyInitPlan(
+      await createInitPlan({
+        root,
+        projectId: "prj_structure_held",
+        now: new Date("2026-08-23T00:00:00.000Z"),
+      }),
+    );
+    await applyKnowledgeMigrationPlan(
+      await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" }),
+      new Date("2026-08-23T00:01:00.000Z"),
+      () => undefined,
+    );
+    for (const shard of await readdir(resolve(root, structuralConceptDirectory))) {
+      for (const name of await readdir(resolve(root, structuralConceptDirectory, shard))) {
+        const file = `${structuralConceptDirectory}/${shard}/${name}`;
+        if ((await readFile(resolve(root, file), "utf8")).includes("path: other-note.md\n"))
+          return { root, heldConcept: file };
+      }
+    }
+    throw new Error("The other note has no concept.");
+  }
+
+  it("moves one document while another's concept is over the bound, and holds that one", async () => {
+    const { root, heldConcept } = await twoDocuments();
+    const head = await readFile(resolve(root, heldConcept), "utf8");
+    await writeFile(resolve(root, heldConcept), head + "#".repeat(KNOWLEDGE_CONCEPT_MAXIMUM_BYTES));
+    const plan = await createKnowledgeDocumentMovePlan({
+      repositoryRoot: root,
+      fromPath: "old-note.md",
+      toPath: "notes/old-note.md",
+    });
+    expect(plan.operations).toContainEqual(
+      expect.objectContaining({ action: "move", path: "old-note.md" }),
+    );
+    await expect(
+      createKnowledgeDocumentMovePlan({
+        repositoryRoot: root,
+        fromPath: "other-note.md",
+        toPath: "notes/other-note.md",
+      }),
+    ).rejects.toMatchObject({
+      code: "knowledge_reconciliation_conflict",
+      message: `The move of other-note.md is held: its concept ${heldConcept.split("/").at(-1)} is over the 1 MiB concept bound.`,
+    });
+  });
+
+  it("moves one document while another's concept file is a link, and holds that one", async () => {
+    const { root, heldConcept } = await twoDocuments();
+    await writeFile(resolve(root, "outside.yaml"), await readFile(resolve(root, heldConcept)));
+    await rm(resolve(root, heldConcept));
+    await symlink(resolve(root, "outside.yaml"), resolve(root, heldConcept));
+    const plan = await createKnowledgeDocumentMovePlan({
+      repositoryRoot: root,
+      fromPath: "old-note.md",
+      toPath: "notes/old-note.md",
+    });
+    expect(plan.operations).toContainEqual(
+      expect.objectContaining({ action: "move", path: "old-note.md" }),
+    );
+    expect(plan.operations.some((operation) => operation.path === heldConcept)).toBe(false);
+    await expect(
+      createKnowledgeDocumentMovePlan({
+        repositoryRoot: root,
+        fromPath: "other-note.md",
+        toPath: "notes/other-note.md",
+      }),
+    ).rejects.toMatchObject({
+      message: `The move of other-note.md is held: its concept ${heldConcept.split("/").at(-1)} is symbolic link.`,
+    });
   });
 });
