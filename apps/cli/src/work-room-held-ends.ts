@@ -1,6 +1,7 @@
 // The turn ends the work room holds while what their turn started still runs (pli_5258517c): when
 // each arrived, whether that recorded its wait (pli_cd30d7e1), and what its mentions line said
-// (pli_9b55c606). Memory only: the records keep the wait, and a restart loses only the end.
+// (pli_9b55c606). Memory only: the records keep the wait, and a restart loses only the end. One that
+// could not be saved holds no calls (pli_809926fe).
 import type { BackedName } from "@lervo/repository-knowledge";
 
 import type { EndedWorkTurn } from "./work-room.js";
@@ -11,6 +12,8 @@ interface HeldEnd {
   readonly at: string;
   /** Its names part recorded that the turn waits for what it started. */
   waited: boolean;
+  /** A part of it could not be saved: it no longer holds the session's calls (pli_809926fe). */
+  unsaved?: true;
   /** What its line said when it arrived; none when its names were not saved. */
   said?: readonly BackedName[];
 }
@@ -40,7 +43,17 @@ export class HeldEnds {
    */
   holdsCalls(sessionId: string): boolean {
     const held = this.ends.get(sessionId);
-    return held !== undefined && !held.waited;
+    return held !== undefined && !held.waited && held.unsaved !== true;
+  }
+
+  /**
+   * A part of the session's held end could not be saved. The end stays, so a later try is the same
+   * turn's, but its calls go out: nothing else would ever let them, and the agent would sit idle
+   * with work while the owner was told only that the end was not saved (pli_809926fe).
+   */
+  unsaved(sessionId: string): void {
+    const held = this.ends.get(sessionId);
+    if (held !== undefined) held.unsaved = true;
   }
 
   /**

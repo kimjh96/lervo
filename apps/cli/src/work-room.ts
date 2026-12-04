@@ -224,7 +224,7 @@ export class WorkRoom {
     // records that the turn waits for what it started, so rule 2 does not send it up (pli_cd30d7e1).
     if (ended.background && ended.end.kind === "normal") {
       this.held.hold(sessionId, ended, this.ports.now());
-      await this.save(context, sessionId, ended, "names");
+      await this.heldSave(sessionId, () => this.save(context, sessionId, ended, "names"));
     } else await this.judge(context, sessionId, ended, "whole");
     return this.dueNow();
   }
@@ -251,12 +251,23 @@ export class WorkRoom {
     const ended = this.held.get(sessionId);
     const root = context.repositoryRoot;
     const running = this.ports.runs(sessionId);
-    if (ended !== undefined && !running) await this.judge(context, sessionId, ended, "held");
+    if (ended !== undefined && !running)
+      await this.heldSave(sessionId, () => this.judge(context, sessionId, ended, "held"));
     // Every other wait of this agent here ends too: its record is woken, unless a turn for it runs
     // now, whose own end is judged (Bora, #1057).
     const current = running ? (this.turns.get(sessionId)?.itemId ?? null) : null;
     if (root !== undefined) await endWatchedWaits(this.ports, root, partyOf(context), current);
     return running ? [] : this.dueNow();
+  }
+
+  /** Saves a part of the session's held end; one that fails no longer holds its calls. */
+  private async heldSave(sessionId: string, save: () => Promise<void>): Promise<void> {
+    try {
+      await save();
+    } catch (error) {
+      this.held.unsaved(sessionId);
+      throw error;
+    }
   }
 
   /** Saves the part of a turn's end that is due ({@link TurnEndPart}). */
