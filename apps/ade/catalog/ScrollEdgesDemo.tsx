@@ -25,7 +25,8 @@ export function ScrollEdgesDemo() {
       style={{ width: "var(--layout-sidebar-width)", height: 200, overflowY: "auto" }}
     >
       {TITLES.map((title) => (
-        <ListRow key={title} current={false} label={title} />
+        // Rows press as the sidebar's do, so the scrolling list is reached by its rows.
+        <ListRow key={title} current={false} label={title} onClick={() => {}} />
       ))}
     </div>
   );
