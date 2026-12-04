@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_47ceea00d35a8b65c776d149"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read the work ledger incrementally across hook handles, so a tool call no longer refolds the whole ledger and the context server no longer exits on the abandoned read."

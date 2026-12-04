@@ -14,6 +14,8 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { cargoEnvironment } from "./shared-target.mjs";
+
 const root = join(import.meta.dirname, "..");
 
 /** The Rust target `rustc -vV` reports as its host, such as `aarch64-apple-darwin`. */
@@ -115,7 +117,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       "lervo-session-host",
       "--message-format=json-render-diagnostics",
     ],
-    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 << 20 },
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: cargoEnvironment(root),
+      stdio: ["ignore", "pipe", "inherit"],
+      maxBuffer: 64 << 20,
+    },
   );
   const staging = join(root, "src-tauri/binaries");
   mkdirSync(staging, { recursive: true });
