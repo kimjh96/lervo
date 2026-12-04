@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { listAgents } from "@lervo/agent-workforce";
 import { afterEach, describe, expect, it } from "vitest";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
@@ -146,7 +147,12 @@ describe("lervo init CLI", () => {
       "(Lervo debt: commit_unavailable; lervo upgrade --apply retries it, no owner action)",
     );
     expect(messages.join("")).not.toContain("authority");
-    expect(messages.join("")).toContain("initial agent: agt_");
+    // ADR-0709: onboarding hires no agent; its stages run without one.
+    expect(messages.join("")).not.toContain("initial agent");
+    expect(messages.join("")).toContain(
+      "completed: project_identity, capability_repository_migration",
+    );
+    expect(await listAgents(root)).toEqual([]);
     await expect(access(resolve(root, "docs/knowledge/index.md"))).resolves.toBeUndefined();
     await expect(access(resolve(root, "AGENTS.md"))).resolves.toBeUndefined();
   });

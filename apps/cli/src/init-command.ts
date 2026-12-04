@@ -130,7 +130,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
       );
       if (onboarding !== null) {
         io.stdout(
-          `Onboarding: ${onboarding.status}\ninitial agent: ${onboarding.initialAgentId}\ncompleted: ${onboarding.completedStages.join(", ")}\n${onboarding.pendingStage === null ? "" : `pending: ${onboarding.pendingStage}${onboarding.debtReason === undefined ? "" : ` (Lervo debt: ${onboarding.debtReason}; lervo upgrade --apply retries it, no owner action)`}\n`}`,
+          `Onboarding: ${onboarding.status}\ncompleted: ${onboarding.completedStages.join(", ")}\n${onboarding.pendingStage === null ? "" : `pending: ${onboarding.pendingStage}${onboarding.debtReason === undefined ? "" : ` (Lervo debt: ${onboarding.debtReason}; lervo upgrade --apply retries it, no owner action)`}\n`}`,
         );
         if (knowledgeContinuity !== null)
           io.stdout(
