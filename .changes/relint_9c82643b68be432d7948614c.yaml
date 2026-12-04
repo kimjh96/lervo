@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9c82643b68be432d7948614c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A command -v or command -V lookup of a heavy tool, such as command -v vitest, no longer waits for a host check slot."

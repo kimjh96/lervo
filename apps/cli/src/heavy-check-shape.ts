@@ -103,7 +103,7 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 /**
  * The words of the command a statement runs, past `env`, `timeout`, `nice`, `nohup`, `time`,
  * `command`, and `exec`, their options, `env`'s assignments, and `timeout`'s duration, as in
- * `timeout 600 env CI=1 pnpm test`.
+ * `timeout 600 env CI=1 pnpm test`. A `command -v` lookup runs nothing, so it has no words.
  */
 function withoutPrefixes(statement: readonly string[]): readonly string[] {
   let words = statement;
@@ -112,6 +112,9 @@ function withoutPrefixes(statement: readonly string[]): readonly string[] {
     const options = PREFIX_VALUE_OPTIONS[name];
     if (options === undefined) return words;
     let at = firstOperand(words, 1, options);
+    // `command -v` and `command -V` only say where a command is; they run nothing.
+    if (name === "command" && words.slice(1, at).some((word) => word === "-v" || word === "-V"))
+      return [];
     if (name === "env") while (at < words.length && ASSIGNMENT.test(words[at]!)) at += 1;
     if (name === "timeout") at += 1;
     words = words.slice(at);
