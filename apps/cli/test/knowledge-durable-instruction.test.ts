@@ -475,11 +475,256 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(disagreed.exitCode).toBe(1);
     expect(disagreed.result).toMatchObject({
       status: "held",
-      reasonIds: expect.arrayContaining(["cross_check_disagreed"]),
+      // The check's own reason stays with the refusal (pli_63203b82).
+      reasonIds: expect.arrayContaining([
+        "cross_check_disagreed",
+        "cross_check.obligation_changed",
+      ]),
     });
     expect(await heldTitles(other)).toEqual([restated.title]);
+    expect(await captureReport(other)).toContain("cross_check.obligation_changed");
     await expect(access(resolve(other, "docs/instructions/generated"))).rejects.toMatchObject({
       code: "ENOENT",
+    });
+  });
+
+  it("classifies and writes the rule from the owner's quoted words and the reply they answered (pli_63203b82)", async () => {
+    const root = await repository();
+    // Synthetic words: the owner answers a reply and names no actor for the obligation.
+    const owner = "Make sure minor review notes are not just waved through.";
+    const reply = "A minor note is the mark a reviewer puts on a finding that may wait.";
+    await recordOwnerTurn(root, { turn: owner, precedingAgentTurn: reply, now: new Date() });
+    const grounded: Array<{ request: string; priorTurns: unknown }> = [];
+    const ground = grounding({
+      ...canonicalInstruction,
+      title: "Minor review notes are not waved through",
+      statement: "Do not just wave minor review notes through.",
+    });
+    const stdout: string[] = [];
+    await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: (message) => stdout.push(message),
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({
+            schemaVersion: 1,
+            // The agent's report of the owner's words, which was refused as a description.
+            request: "The owner wants reviewers to stop waving minor notes through.",
+            ownerWords: [owner],
+          }),
+      },
+      {
+        groundProductionRequest: async (input) => {
+          grounded.push({
+            request: input.request,
+            priorTurns: input.resolutionContext.priorTurns,
+          });
+          return ground(input);
+        },
+        crossCheckDurableInstruction: async () => ({ verdict: "agree", reasonIds: [] }),
+      },
+    );
+    expect(grounded).toEqual([
+      { request: owner, priorTurns: [{ role: "assistant", text: reply }] },
+    ]);
+    expect(JSON.parse(stdout.join(""))).toMatchObject({ status: "applied" });
+  });
+
+  it("restates the owner's words once more, told why, when the check refuses the first restatement", async () => {
+    const root = await repository();
+    const owner = "Make sure minor review notes are not just waved through.";
+    await recordOwnerTurn(root, { turn: owner, precedingAgentTurn: null, now: new Date() });
+    const statements = [
+      "Each minor note is triaged and its fix assigned.",
+      "Do not just wave minor review notes through.",
+    ];
+    const grounded: unknown[][] = [];
+    const checked: string[] = [];
+    const stdout: string[] = [];
+    await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: (message) => stdout.push(message),
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({ schemaVersion: 1, request: "A rule.", ownerWords: [owner] }),
+      },
+      {
+        groundProductionRequest: async (input) => {
+          grounded.push(input.resolutionContext.priorTurns);
+          const statement = statements[grounded.length - 1]!;
+          return grounding({ ...canonicalInstruction, title: "Minor review notes", statement })(
+            input,
+          );
+        },
+        crossCheckDurableInstruction: async (input) => {
+          checked.push(input.instruction.statement ?? "");
+          return checked.length === 1
+            ? { verdict: "disagree", reasonIds: ["rule_adds_obligations_not_stated_by_owner"] }
+            : { verdict: "agree", reasonIds: [] };
+        },
+      },
+    );
+    expect(checked).toEqual(statements);
+    expect(grounded[0]).toEqual([]);
+    expect(JSON.stringify(grounded[1])).toContain("rule_adds_obligations_not_stated_by_owner");
+    expect(JSON.parse(stdout.join(""))).toMatchObject({ status: "applied" });
+  });
+
+  it("holds the rule with the second refusal's reasons when the second restatement is refused too", async () => {
+    const root = await repository();
+    const owner = "Use Conventional Commits for every repository commit.";
+    await recordOwnerTurn(root, { turn: owner, precedingAgentTurn: null, now: new Date() });
+    let grounded = 0;
+    let checks = 0;
+    const stdout: string[] = [];
+    await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: (message) => stdout.push(message),
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({ schemaVersion: 1, request: "A rule.", ownerWords: [owner] }),
+      },
+      {
+        groundProductionRequest: async (input) => {
+          grounded += 1;
+          const statement = `Use Conventional Commits, version ${grounded}.`;
+          return grounding({ ...canonicalInstruction, statement })(input);
+        },
+        crossCheckDurableInstruction: async () => {
+          checks += 1;
+          return {
+            verdict: "disagree",
+            reasonIds: [checks === 1 ? "first_reason" : "second_reason"],
+          };
+        },
+      },
+    );
+    expect([grounded, checks]).toEqual([2, 2]);
+    expect(JSON.parse(stdout.join(""))).toMatchObject({
+      status: "held",
+      reasonIds: expect.arrayContaining(["cross_check_disagreed", "cross_check.second_reason"]),
+    });
+  });
+
+  it("holds the rule, never drops it, when the second grounding calls the words no rule", async () => {
+    const root = await repository();
+    const owner = "Use Conventional Commits for every repository commit.";
+    await recordOwnerTurn(root, { turn: owner, precedingAgentTurn: null, now: new Date() });
+    let grounded = 0;
+    const stdout: string[] = [];
+    await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: (message) => stdout.push(message),
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({ schemaVersion: 1, request: "A rule.", ownerWords: [owner] }),
+      },
+      {
+        groundProductionRequest: async (input) => {
+          grounded += 1;
+          return grounding(
+            grounded === 1
+              ? canonicalInstruction
+              : { ...canonicalInstruction, disposition: "none", title: null, statement: null },
+          )(input);
+        },
+        crossCheckDurableInstruction: async () => ({
+          verdict: "disagree",
+          reasonIds: ["added_obligation_not_stated"],
+        }),
+      },
+    );
+    expect(grounded).toBe(2);
+    expect(JSON.parse(stdout.join(""))).toMatchObject({
+      status: "held",
+      reasonIds: expect.arrayContaining(["cross_check.added_obligation_not_stated"]),
+    });
+    expect(await heldTitles(root)).toEqual([canonicalInstruction.title]);
+  });
+
+  it("holds the rule at once when the check says the words state no rule", async () => {
+    const root = await repository();
+    let checks = 0;
+    const held = await intake(
+      root,
+      "Use Conventional Commits for every repository commit.",
+      canonicalInstruction,
+      async () => {
+        checks += 1;
+        return {
+          verdict: "disagree",
+          reasonIds: ["feature_decision_not_rule"],
+          statesNoRule: true,
+        };
+      },
+    );
+    // No second grounding pushed to write a rule the check says is none.
+    expect(checks).toBe(1);
+    expect(held.result).toMatchObject({
+      status: "held",
+      reasonIds: expect.arrayContaining(["cross_check.feature_decision_not_rule"]),
+    });
+  });
+
+  it("decides on the check's statesNoRule field, never on the words of its reason IDs", async () => {
+    const root = await repository();
+    const owner = "Use Conventional Commits for every repository commit.";
+    await recordOwnerTurn(root, { turn: owner, precedingAgentTurn: null, now: new Date() });
+    let grounded = 0;
+    let checks = 0;
+    await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: () => undefined,
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({ schemaVersion: 1, request: "A rule.", ownerWords: [owner] }),
+      },
+      {
+        groundProductionRequest: async (input) => {
+          grounded += 1;
+          const statement = `Use Conventional Commits, version ${grounded}.`;
+          return grounding({ ...canonicalInstruction, statement })(input);
+        },
+        crossCheckDurableInstruction: async () => {
+          checks += 1;
+          // A reason ID that reads like "no rule" while the field says the words do state one.
+          return {
+            verdict: "disagree",
+            reasonIds: ["owner_words_state_no_rule"],
+            statesNoRule: false,
+          };
+        },
+      },
+    );
+    expect([grounded, checks]).toEqual([2, 2]);
+  });
+
+  it("holds the rule without a second check when the restatement comes back the same", async () => {
+    const root = await repository();
+    let calls = 0;
+    const held = await intake(
+      root,
+      "Use Conventional Commits for every repository commit.",
+      canonicalInstruction,
+      async () => {
+        calls += 1;
+        return { verdict: "disagree", reasonIds: ["first_reason"] };
+      },
+    );
+    expect(calls).toBe(1);
+    expect(held.result).toMatchObject({
+      status: "held",
+      reasonIds: expect.arrayContaining(["cross_check_disagreed", "cross_check.first_reason"]),
     });
   });
 

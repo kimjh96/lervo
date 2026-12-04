@@ -146,6 +146,7 @@ const response = crossCheck
       schemaVersion: 1,
       verdict: entry?.crossCheck === "disagree" || laterConflict ? "disagree" : "agree",
       reasonIds: [laterConflict ? "later_owner_words_conflict" : "fixture_cross_check"],
+      statesNoRule: false,
     }
   : (entry?.response ?? {
       schemaVersion: 1,
