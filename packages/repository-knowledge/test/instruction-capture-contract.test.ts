@@ -306,6 +306,26 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     expect(instructionCaptureAssessmentInstruction).toContain(
       "Never decide by keyword, phrase, substring, regular expression, alias, or synonym list",
     );
+    expect(request).not.toHaveProperty("addressedAgent");
+  });
+
+  it("names the addressed agent as the agent instruction check does (Bora's note on #1065)", () => {
+    const addressedAgent = {
+      agentId: `agt_${"a".repeat(24)}`,
+      displayName: "Bora",
+      roleId: "reviewer",
+    };
+    const request = instructionCaptureRequest({
+      surface: "conversation",
+      ownerTurn: "Bora는 짧게 말해요.",
+      precedingAgentTurn: null,
+      semanticCatalog: { schemaVersion: 1 },
+      addressedAgent,
+    });
+    expect(request.addressedAgent).toEqual(addressedAgent);
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "Without it, agentInstruction is null",
+    );
   });
 
   it("binds review to the instruction catalog digest, independent of entry order", () => {

@@ -6,12 +6,9 @@ import {
 } from "@lervo/repository-knowledge";
 import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
+import { captureTurnRequest } from "./instruction-capture-turn-request.js";
 import { inspectStoreAwareInstructionCatalog } from "./instruction-store-planning.js";
-import {
-  exchangeMembers,
-  exchangeRequest,
-  groupOwnerRecordExchanges,
-} from "./instruction-capture-exchange.js";
+import { exchangeMembers, groupOwnerRecordExchanges } from "./instruction-capture-exchange.js";
 import { readWorkLedger } from "./work-record-store.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
@@ -283,11 +280,7 @@ export async function runInstructionCaptureCycle(
         : { validatePrecedingWork: practice.validateDisclosure }),
       request: {
         ...(practice === null ? {} : { precedingWork: practice.data }),
-        surface: capture.source,
-        ownerTurn: capture.ownerTurn,
-        precedingAgentTurn: capture.precedingAgentTurn,
-        ...exchangeRequest(capture),
-        priorCrossCheckDisagreement: capture.crossCheckDisagreement ?? null,
+        ...(await captureTurnRequest(root, capture)),
         openPlanItems,
         semanticCatalog: {
           ...catalog.semanticCatalog,
