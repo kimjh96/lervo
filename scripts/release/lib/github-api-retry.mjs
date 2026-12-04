@@ -7,7 +7,10 @@ const rateLimited = /API rate limit exceeded|secondary rate limit|HTTP 429/iu;
 // the jobs listing of one main run answered 502 to five of eight identical reads.
 const serverFailed = /\(HTTP 5\d\d\)/u;
 
-/** The waits before each rate-limited retry: 1, 2, 4 and 8 minutes, 15 in all, inside a 30-minute job. */
+/**
+ * The waits before each rate-limited retry: 1, 2, 4 and 8 minutes, 15 in all, inside a 30-minute
+ * job.
+ */
 export const GITHUB_API_RETRY_DELAYS_MS = Object.freeze([60_000, 120_000, 240_000, 480_000]);
 
 /** The waits before each retry after a GitHub server error: 10, 20, 40 and 80 seconds. */
