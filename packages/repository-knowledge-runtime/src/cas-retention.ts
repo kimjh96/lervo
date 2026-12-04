@@ -66,6 +66,20 @@ function noteReadBudget(
   noteRemaining(observation, true);
 }
 
+/** Reads each file's references in order; the path whose read exhausted the budget, or null. */
+async function firstExhaustedReferenceFile(
+  files: readonly CasReferenceFile[],
+  ...rest: Tail<Parameters<typeof scanReferenceFile>>
+): Promise<string | null> {
+  for (const file of files)
+    if ((await scanReferenceFile(file, ...rest)) === "exhausted") return file.path;
+  return null;
+}
+
+type Tail<T extends readonly unknown[]> = T extends readonly [unknown, ...infer Rest]
+  ? Rest
+  : never;
+
 /** Called only while holding the worker lock. The public boundary below acquires it for every host. */
 async function collect(
   storage: ProjectStorage,
@@ -145,16 +159,13 @@ async function collect(
   const eligible = new Set(scan.eligible);
   const keys = new Set(files.map((file) => file.key));
   for (const key of Object.keys(scan.files)) if (!keys.has(key)) delete scan.files[key];
-  for (const file of files) {
-    if (
-      (await withProcessCostScope("references", () =>
-        scanReferenceFile(file, scan, eligible, budget, observation),
-      )) === "exhausted"
-    ) {
-      noteReadBudget(observation, mark, scan, file.path);
-      await saveScan(statePath, scan);
-      return "ran";
-    }
+  const exhaustedAt = await withProcessCostScope("references", () =>
+    firstExhaustedReferenceFile(files, scan, eligible, budget, observation),
+  );
+  if (exhaustedAt !== null) {
+    noteReadBudget(observation, mark, scan, exhaustedAt);
+    await saveScan(statePath, scan);
+    return "ran";
   }
   const stallsBefore = observation.stalledPasses ?? 0;
   // ADR-0658: files that changed meanwhile are read again until the inventory holds still.
