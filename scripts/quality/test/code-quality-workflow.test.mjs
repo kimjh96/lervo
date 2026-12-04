@@ -36,7 +36,10 @@ describe("code-quality workflow", () => {
         `${prefix}\${{ github.event_name == 'push' && github.sha || github.ref }}`,
         file,
       );
-      assert.equal(workflow.concurrency["cancel-in-progress"], "${{ github.event_name != 'push' }}");
+      assert.equal(
+        workflow.concurrency["cancel-in-progress"],
+        "${{ github.event_name != 'push' }}",
+      );
     }
   });
 
