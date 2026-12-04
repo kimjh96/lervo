@@ -5,11 +5,9 @@ import { resolve } from "node:path";
 import { parse, stringify } from "yaml";
 
 import {
-  assertDocumentConceptsReadable,
   conceptRegistryDigests,
   heldConceptRegistryItems,
   heldConceptFiles,
-  type HeldConceptRegistryItem,
 } from "./concept-registry-holds.js";
 import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import {
@@ -227,26 +225,6 @@ export function serializableKnowledgeInstructionBridgePlan(
   };
 }
 
-/**
- * The held concepts the bridge plan binds into its digests. Only a held concept of the target the
- * bridge rewrites holds the change, named by file and reason.
- */
-async function heldBridgeConcepts(
-  root: string,
-  storedConcepts: Awaited<ReturnType<typeof loadStoredConcepts>>,
-  projectId: string,
-  target: { path: string; sourceId: string | undefined },
-): Promise<HeldConceptRegistryItem[]> {
-  const held = await heldConceptRegistryItems(root, storedConcepts);
-  const sourceId = target.sourceId ?? stableId("src", { projectId, path: target.path });
-  assertDocumentConceptsReadable(
-    held,
-    [{ projectId, sourceId, path: target.path }],
-    "The instruction bridge change of",
-  );
-  return held;
-}
-
 /** The structural recompile's operations, refused when the recompile is not ready. */
 function safeBridgeStructuralOperations(
   structural: KnowledgeMigrationPlan,
@@ -332,10 +310,9 @@ export async function createKnowledgeInstructionBridgePlan(input: {
       "The provider instruction target is not a safe included instruction.",
     );
   }
-  const held = await heldBridgeConcepts(root, storedConcepts, scan.projectId, {
-    path: profile.targetPath,
-    sourceId: targetSource?.sourceId,
-  });
+  // The bridge reads no concept: a held one, its target's included, binds only its digest part,
+  // and the recompile leaves its file alone (ADR-0713).
+  const held = await heldConceptRegistryItems(root, storedConcepts);
   if (targetSource === undefined) {
     const existing = await safeOptionalFile(
       resolve(root, profile.targetPath),

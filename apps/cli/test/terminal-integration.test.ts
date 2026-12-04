@@ -635,14 +635,21 @@ describe("terminal integration CLI", () => {
           prompt: "repository guidance",
         }),
     });
+    // CLAUDE.md's concept is the hard case: the layout plan also rebinds its instruction bridge.
+    const conceptPaths = await listKnowledgeArtifactPaths({
+      root,
+      directory: structuralConceptDirectory,
+      extension: "yaml",
+      maximumFiles: 20_000,
+    });
     const conceptPath = (
-      await listKnowledgeArtifactPaths({
-        root,
-        directory: structuralConceptDirectory,
-        extension: "yaml",
-        maximumFiles: 20_000,
-      })
-    )[0]!;
+      await Promise.all(
+        conceptPaths.map(async (path) => ({
+          path,
+          text: await readFile(resolve(root, path), "utf8"),
+        })),
+      )
+    ).find((concept) => /^path: CLAUDE\.md$/mu.test(concept.text))!.path;
     await writeFile(resolve(root, conceptPath), "schemaVersion: 1\nmergeResolved: true\n");
     const messages: string[] = [];
     const errors: string[] = [];
