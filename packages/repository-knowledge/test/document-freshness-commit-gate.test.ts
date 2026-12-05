@@ -1,0 +1,357 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { checkDocumentFreshnessAtCommit } from "../src/document-freshness-commit-check.js";
+import { documentFreshnessCommitSuspicions } from "../src/document-freshness-commit-gate.js";
+import { confirmDocumentFreshnessSuspicion } from "../src/document-freshness-confirmation.js";
+import { defaultDocumentFreshnessPolicy } from "../src/document-freshness-contract.js";
+import { documentFreshnessKind } from "../src/document-freshness-kind.js";
+import { documentFreshnessNotice } from "../src/document-freshness-notice.js";
+import { suspicionSettled } from "../src/document-freshness-queued-findings.js";
+import {
+  openDocumentFreshnessSuspicions,
+  queuedDocumentFreshnessSuspicions,
+  type DocumentFreshnessSuspicionSetV1,
+} from "../src/document-freshness-suspicion-queue.js";
+import {
+  readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessUncheckedChanges,
+  updateDocumentFreshnessSuspicionSets,
+} from "../src/document-freshness-suspicion-store.js";
+import type { DocumentFreshnessSuspicion } from "../src/document-freshness-suspicion.js";
+import { RELATION_WEB_STATE_PATH, writeRelationWebStore } from "../src/relation-web-store.js";
+import { buildRelationWeb } from "../src/relation-web.js";
+
+const documents: Record<string, string> = {
+  "README.md": [
+    "# Lervo",
+    "",
+    "Read [the system](docs/architecture/system.md) and [the vision](docs/product/vision.md).",
+    "Execution is in [execution](docs/specifications/execution.md).",
+    "Contributors read [AGENTS.md](AGENTS.md).",
+  ].join("\n"),
+  "AGENTS.md": "# Agents\n\nSee [the roadmap](docs/roadmap/v0.md).\n",
+  "docs/product/vision.md": "# Vision\n\nSee [the roadmap](../roadmap/v0.md).\n",
+  "docs/specifications/execution.md": "# Execution\n\nSee [the vision](../product/vision.md).\n",
+  "docs/architecture/system.md":
+    "# System\n\nThe Hub follows [ADR-0688](../decisions/0688-hub.md) and runs `packages/hub/src/server.ts`.\n",
+  "docs/roadmap/v0.md": "# Roadmap\n\nShip it.\n",
+  "docs/decisions/0688-hub.md": "# ADR-0688: Hub\n\nStatus: `accepted`\n",
+};
+const files = [...Object.keys(documents), "packages/hub/src/server.ts"];
+const recordRoots = defaultDocumentFreshnessPolicy.recordRoots;
+
+function web(contents: Record<string, string> = documents) {
+  return buildRelationWeb({
+    documents: Object.entries(contents).map(([path, content]) => ({
+      path,
+      content,
+      role: "canonical_documents",
+    })),
+    trackedFiles: [...Object.keys(contents), "packages/hub/src/server.ts"],
+    packages: [],
+    commands: [],
+    lineage: [],
+    archiveScopes: [],
+    observedRevision: "a".repeat(40),
+  }).web;
+}
+
+function commit(stagedPaths: string[], deleted: string[] = []) {
+  const stored = web();
+  return documentFreshnessCommitSuspicions({
+    web: stored,
+    stagedPaths,
+    exists: (path) => !deleted.includes(path),
+    kindOf: (path) =>
+      documentFreshnessKind({
+        path,
+        recordRoots,
+        historical: stored.documents.get(path)?.historical ?? false,
+        toolGenerated: false,
+      }),
+    summaryMinimumAreas: 4,
+  });
+}
+
+const paths = (suspicions: readonly DocumentFreshnessSuspicion[]) =>
+  suspicions.map((item) => item.documentPath);
+
+describe("ADR-0716 commit gate", () => {
+  it("lists what a staged code change names and treats a staged living document as updated", () => {
+    expect(paths(commit(["packages/hub/src/server.ts"]))).toEqual(["docs/architecture/system.md"]);
+    expect(commit(["packages/hub/src/server.ts", "docs/architecture/system.md"])).toEqual([]);
+  });
+
+  it("names a removal and the summary that links the document it makes suspect", () => {
+    const suspicions = commit(["packages/hub/src/server.ts"], ["packages/hub/src/server.ts"]);
+    expect(paths(suspicions)).toEqual(["README.md", "docs/architecture/system.md"]);
+    expect(suspicions[0]).toMatchObject({ summary: true });
+  });
+
+  it("lists nothing for a new record's Supersedes header, which the turn end handles", () => {
+    expect(commit(["docs/decisions/0694-retire.md"])).toEqual([]);
+  });
+
+  it("says nothing about the summary set when a README edit leaves 3 areas", () => {
+    // The stored web is the one before the commit; the turn end reports the departure.
+    expect(commit(["README.md"])).toEqual([]);
+  });
+});
+
+describe("ADR-0716 freshness notice", () => {
+  const suspicion = (documentPath: string, summary: boolean, reason = "path_changed") =>
+    ({
+      documentPath,
+      summary,
+      reasons: [{ reason, target: "path:packages/a/", line: 4, via: null }],
+    }) as DocumentFreshnessSuspicion;
+
+  it("lists summaries first, at most eight, and counts the rest", () => {
+    const notice = documentFreshnessNotice(
+      [
+        ...Array.from({ length: 9 }, (_, index) => suspicion(`docs/${index}.md`, false)),
+        suspicion("README.md", true),
+      ],
+      "this commit",
+    )!;
+    const lines = notice.split("\n");
+    expect(lines[0]).toBe(
+      "Lervo: this commit changes what 10 living documents name. Update them in this work, or confirm each still holds.",
+    );
+    expect(lines[1]).toBe("  README.md:4  names packages/a/, which this commit changes");
+    expect(lines).toContain("  and 2 more");
+    expect(lines.at(-1)).toBe(
+      "  lervo knowledge freshness confirm <path>  ·  lervo knowledge freshness suspects",
+    );
+  });
+
+  it("makes no notice for target_amended alone", () => {
+    expect(
+      documentFreshnessNotice([suspicion("docs/a.md", false, "target_amended")], "this commit"),
+    ).toBeNull();
+  });
+});
+
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+async function checkout(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "lervo-commit-gate-"));
+  roots.push(root);
+  for (const path of files) {
+    await mkdir(dirname(resolve(root, path)), { recursive: true });
+    await writeFile(resolve(root, path), documents[path] ?? "export {};\n");
+  }
+  return root;
+}
+
+async function storeWeb(root: string): Promise<void> {
+  await mkdir(resolve(root, ".lervo/state"), { recursive: true });
+  writeRelationWebStore(
+    resolve(root, RELATION_WEB_STATE_PATH),
+    web(),
+    "2026-12-04T00:00:00.000Z",
+    "keep",
+  );
+}
+
+describe("ADR-0716 commit check", () => {
+  const now = new Date("2026-12-04T10:00:00.000Z");
+
+  it("records the suspicions and prints the notice", async () => {
+    const root = await checkout();
+    await storeWeb(root);
+    const checked = await checkDocumentFreshnessAtCommit({
+      root,
+      stagedPaths: ["packages/hub/src/server.ts"],
+      now,
+    });
+    expect(checked).toMatchObject({ status: "checked" });
+    expect(checked.notice).toContain(
+      "docs/architecture/system.md:3  names packages/hub/src/server.ts, which this commit changes",
+    );
+    const [set] = await readDocumentFreshnessSuspicionSets(root);
+    expect(set).toMatchObject({
+      enforcementPoint: "commit_gate",
+      baseRevision: "a".repeat(40),
+      headRevision: null,
+      documents: [{ documentPath: "docs/architecture/system.md", settlement: null }],
+    });
+  });
+
+  it("records an unchecked commit when no web is stored or the bound passes, never a pass", async () => {
+    const root = await checkout();
+    const missing = await checkDocumentFreshnessAtCommit({
+      root,
+      stagedPaths: ["packages/hub/src/server.ts"],
+      now,
+    });
+    expect(missing).toMatchObject({ status: "unchecked", reasonCode: "relation_web_missing" });
+    expect(missing.notice).toBe(
+      "Lervo could not check documents for this commit (relation_web_missing); the turn end, else the resident, checks it.",
+    );
+    await storeWeb(root);
+    let tick = 0;
+    const late = await checkDocumentFreshnessAtCommit({
+      root,
+      stagedPaths: ["packages/hub/src/server.ts"],
+      now,
+      clock: () => (tick += 600),
+    });
+    expect(late).toMatchObject({ status: "unchecked", reasonCode: "deadline_exceeded" });
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
+    ).toEqual(["relation_web_missing", "deadline_exceeded"]);
+  });
+
+  it("reads the main checkout's web and state for a linked worktree", async () => {
+    const main = await checkout();
+    const worktree = await checkout();
+    await storeWeb(main);
+    const checked = await checkDocumentFreshnessAtCommit({
+      root: worktree,
+      stateRoot: main,
+      stagedPaths: ["packages/hub/src/server.ts"],
+      now,
+    });
+    expect(checked).toMatchObject({ status: "checked" });
+    expect(await readDocumentFreshnessSuspicionSets(worktree)).toEqual([]);
+    expect(await readDocumentFreshnessSuspicionSets(main)).toHaveLength(1);
+  });
+
+  it("confirms with the document hash and naming lines, and learns a pointer edge after three", async () => {
+    const root = await checkout();
+    await storeWeb(root);
+    for (let round = 0; round < 3; round++) {
+      const at = new Date(now.getTime() + round * 60_000);
+      const checked = await checkDocumentFreshnessAtCommit({
+        root,
+        stagedPaths: ["packages/hub/src/server.ts"],
+        now: at,
+      });
+      expect(checked.notice).not.toBeNull();
+      expect(
+        await confirmDocumentFreshnessSuspicion({
+          root,
+          documentPath: "docs/architecture/system.md",
+          sessionDigest: "sha256:session",
+          now: new Date(at.getTime() + 1_000),
+        }),
+      ).toMatchObject({ status: "confirmed" });
+    }
+    const sets = await readDocumentFreshnessSuspicionSets(root);
+    expect(sets[0]!.documents[0]!.settlement).toMatchObject({
+      settlement: "confirmed",
+      sessionDigest: "sha256:session",
+      lines: [{ target: "path:packages/hub/src/server.ts" }],
+    });
+    const fourth = await checkDocumentFreshnessAtCommit({
+      root,
+      stagedPaths: ["packages/hub/src/server.ts"],
+      now: new Date(now.getTime() + 10 * 60_000),
+    });
+    expect(fourth).toEqual({ status: "checked", suspicionSetId: null, notice: null });
+    // An edit to the naming line ends the pointer edge.
+    const system = resolve(root, "docs/architecture/system.md");
+    await writeFile(system, (await readFile(system, "utf8")).replace("runs", "serves"));
+    const edited = await checkDocumentFreshnessAtCommit({
+      root,
+      stagedPaths: ["packages/hub/src/server.ts"],
+      now: new Date(now.getTime() + 11 * 60_000),
+    });
+    expect(edited.notice).not.toBeNull();
+    expect(
+      await confirmDocumentFreshnessSuspicion({
+        root,
+        documentPath: "README.md",
+        sessionDigest: null,
+        now,
+      }),
+    ).toEqual({ status: "not_suspect" });
+  });
+});
+
+describe("ADR-0716 queue settlement edges", () => {
+  const set = (
+    id: string,
+    enforcementPoint: DocumentFreshnessSuspicionSetV1["enforcementPoint"],
+    occurredAt: string,
+    settlement: DocumentFreshnessSuspicionSetV1["documents"][number]["settlement"],
+  ): DocumentFreshnessSuspicionSetV1 => ({
+    schemaVersion: 1,
+    suspicionSetId: `kfsus_${id.padStart(24, "0")}`,
+    enforcementPoint,
+    changeDigest: `sha256:${"c".repeat(64)}`,
+    baseRevision: null,
+    headRevision: null,
+    workId: null,
+    occurredAt,
+    truncatedCount: 0,
+    documents: [
+      {
+        documentPath: "docs/a.md",
+        summary: false,
+        reasons: [{ reason: "path_changed", target: "path:src/a.ts", line: 2, via: null }],
+        settlement,
+      },
+    ],
+  });
+
+  it("never lets an unsettled commit-gate set hide an older queued suspicion", () => {
+    const sets = [
+      set("1", "resident", "2026-12-01T00:00:00.000Z", {
+        settlement: "queued",
+        documentHash: null,
+        occurredAt: "2026-12-01T00:00:00.000Z",
+      }),
+      set("2", "commit_gate", "2026-12-03T00:00:00.000Z", null),
+    ];
+    expect(
+      queuedDocumentFreshnessSuspicions(sets, new Date("2026-12-04T00:00:00.000Z")).map(
+        (item) => item.suspicionSetId,
+      ),
+    ).toEqual([sets[0]!.suspicionSetId]);
+    expect(openDocumentFreshnessSuspicions(sets).map((item) => item.suspicionSetId)).toEqual([
+      sets[1]!.suspicionSetId,
+    ]);
+  });
+
+  it("keeps a suspicion open when neither a revision nor a settled hash gives the earlier bytes", async () => {
+    const [queued] = queuedDocumentFreshnessSuspicions(
+      [
+        set("3", "resident", "2026-12-01T00:00:00.000Z", {
+          settlement: "queued",
+          documentHash: null,
+          occurredAt: "2026-12-01T00:00:00.000Z",
+        }),
+      ],
+      new Date("2026-12-04T00:00:00.000Z"),
+    );
+    expect(
+      await suspicionSettled({
+        root: tmpdir(),
+        suspicion: queued!,
+        documentHash: `sha256:${"d".repeat(64)}`,
+        assessments: [],
+      }),
+    ).toBe(false);
+  });
+
+  it("serializes writers on one lock", async () => {
+    const root = await checkout();
+    await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        updateDocumentFreshnessSuspicionSets(root, new Date("2026-12-04T00:00:00.000Z"), (sets) => [
+          ...sets,
+          set(String(index + 10), "turn_end", `2026-12-04T00:00:0${index}.000Z`, null),
+        ]),
+      ),
+    );
+    expect(await readDocumentFreshnessSuspicionSets(root)).toHaveLength(6);
+  });
+});
