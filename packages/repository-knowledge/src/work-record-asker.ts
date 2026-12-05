@@ -41,16 +41,17 @@ export function askingSession(record: WorkRecord, by: WorkAgent): WorkAgent {
 }
 
 /**
- * pli_77e9d35f: a review's verdict belongs to the reviewing agent, not to one of its sessions. A
+ * pli_77e9d35f: a verdict belongs to the agent that gives it, not to one of its sessions. A
  * reviewer often reads the result in another conversation; there, its verdict on its own open
- * review is taken as given by the session the review is with. Nothing else is: a review ended
- * without a verdict, and any other record, still need that session.
+ * work is taken as given by the session the work is with, whether the work was made with
+ * `--reviews` or as a plain record that asks for one (Orin on pli_7855eeb5). Nothing ended
+ * without a verdict is: that still needs the session.
  */
 export function verdictSession(
   record: WorkRecord,
   by: WorkAgent,
   verdict: WorkResult["verdict"],
 ): WorkAgent {
-  if (record.reviews === null || verdict === null || record.with.kind !== "agent") return by;
+  if (verdict === null || record.with.kind !== "agent") return by;
   return sameParty(record.with, record.worker) && sameAgent(record.with, by) ? record.with : by;
 }
