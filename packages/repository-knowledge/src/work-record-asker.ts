@@ -3,7 +3,6 @@ import {
   sameParty,
   type WorkAgent,
   type WorkRecord,
-  type WorkResult,
 } from "./work-record.js";
 
 /**
@@ -41,17 +40,13 @@ export function askingSession(record: WorkRecord, by: WorkAgent): WorkAgent {
 }
 
 /**
- * pli_77e9d35f: a verdict belongs to the agent that gives it, not to one of its sessions. A
- * reviewer often reads the result in another conversation; there, its verdict on its own open
- * work is taken as given by the session the work is with, whether the work was made with
- * `--reviews` or as a plain record that asks for one (Orin on pli_7855eeb5). Nothing ended
- * without a verdict is: that still needs the session.
+ * pli_77e9d35f: the result of an agent's own work belongs to the agent, not to one of its
+ * sessions. An agent often finishes in another conversation than the one its record is with, as a
+ * reviewer that reads the result there; there, its `done` on its own open work, with a verdict or
+ * without, is taken as given by the session the work is with. That holds for a review made with
+ * `--reviews` and for a plain record (Orin on pli_7855eeb5). Another agent's session is not.
  */
-export function verdictSession(
-  record: WorkRecord,
-  by: WorkAgent,
-  verdict: WorkResult["verdict"],
-): WorkAgent {
-  if (verdict === null || record.with.kind !== "agent") return by;
+export function finishingSession(record: WorkRecord, by: WorkAgent): WorkAgent {
+  if (record.with.kind !== "agent") return by;
   return sameParty(record.with, record.worker) && sameAgent(record.with, by) ? record.with : by;
 }
