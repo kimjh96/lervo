@@ -44,13 +44,21 @@ export const RECORDED_READERS = {
 const DOCUMENTATION_READERS = ["scripts/evaluation", "scripts/quality"];
 const ADE_SPECIFICATION = /^docs\/specifications\/execution\/product-surfaces\/ade-/u;
 
-/** Whether `units` is a valid selection to hand to the test runner. */
+const TEST_FILE =
+  /^(?:(?:apps|packages)\/[a-z0-9][a-z0-9._-]*\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts|scripts\/[a-z0-9][a-z0-9._-]*\/(?:[\w.-]+\/)*[\w.-]+\.test\.mjs)$/u;
+
+/** Whether `path` names one test file, as a red `main` adds it to a selection (ADR-0725). */
+export function validTestFile(path) {
+  return typeof path === "string" && TEST_FILE.test(path) && !path.split("/").includes("..");
+}
+
+/** Whether `units` is a valid selection to hand to the test runner: units and test files. */
 export function validCiTestUnits(units) {
   return (
     Array.isArray(units) &&
     units.length > 0 &&
-    units.length <= 256 &&
-    units.every((unit) => typeof unit === "string" && UNIT.test(unit)) &&
+    units.length <= 512 &&
+    units.every((unit) => (typeof unit === "string" && UNIT.test(unit)) || validTestFile(unit)) &&
     new Set(units).size === units.length
   );
 }
@@ -223,9 +231,10 @@ function dependents(selected, workspace) {
 
 /**
  * The selection for one run. `paths` are the changed paths of the tested merge against its base,
- * or null when they are unknown; `workspace` is `readCiTestWorkspace` output for the revision.
+ * or null when they are unknown; `workspace` is `readCiTestWorkspace` output for the revision;
+ * `failingFiles` are the test files a red `main` failed, when the tested base contains it.
  */
-export function selectCiTests({ eventName, paths, workspace }) {
+export function selectCiTests({ eventName, paths, workspace, failingFiles = [] }) {
   if (eventName !== "pull_request") return full("not_a_pull_request");
   if (!Array.isArray(paths) || paths.length === 0) return full("changed_paths_unknown");
   const packages = new Set();
@@ -275,7 +284,12 @@ export function selectCiTests({ eventName, paths, workspace }) {
   // always-selected `scripts/quality` pulls in nothing unless it changed itself.
   for (const [directory, named] of Object.entries(workspace.packageTests ?? {}))
     if (named.some((unit) => closed.has(unit))) readers.add(directory);
-  const testUnits = [...new Set([...selectedPackages, ...scripts, ...readers])].sort();
+  const units = [...new Set([...selectedPackages, ...scripts, ...readers])];
+  // A red `main`'s failing files run too, unless their unit already runs (ADR-0725, decision 2).
+  const failing = failingFiles.filter(
+    (file) => validTestFile(file) && !units.some((unit) => file.startsWith(`${unit}/`)),
+  );
+  const testUnits = [...units, ...failing].sort();
   if (!validCiTestUnits(testUnits)) return full("selection_invalid");
   return { testSelection: "affected", testUnits, testSelectionReason: "affected_units" };
 }
@@ -297,7 +311,11 @@ export function ciTestInclude(written, baseInclude) {
   if (!validCiTestUnits(units)) throw new Error("ci_test_selection_invalid");
   return {
     include: units.map((unit) =>
-      unit.startsWith("scripts/") ? `${unit}/**/*.test.mjs` : `${unit}/**/*.test.ts`,
+      validTestFile(unit)
+        ? unit
+        : unit.startsWith("scripts/")
+          ? `${unit}/**/*.test.mjs`
+          : `${unit}/**/*.test.ts`,
     ),
     passWithNoTests: true,
   };

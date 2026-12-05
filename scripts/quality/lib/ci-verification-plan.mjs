@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { classifyCiChanges } from "./ci-change-classification.mjs";
 import { planReleaseMetadataVerification } from "./ci-release-metadata.mjs";
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
+import { contains, gitPort, readMainRed } from "./main-red-marker.mjs";
 
 export const CI_VERIFICATION_CONTRACT = "lervo-ci-v1";
 const revisionPattern = /^[a-f0-9]{40}$/u;
@@ -50,7 +51,7 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
   // its merge's main check runs the full suite before release preparation admits it.
   const selection =
     classification.coverage === "full"
-      ? planTestSelection(repositoryRoot, eventName, paths)
+      ? planTestSelection(repositoryRoot, eventName, paths, revision)
       : { testSelection: "none", testUnits: [], testSelectionReason: classification.reason };
   return {
     schemaVersion: 1,
@@ -79,15 +80,30 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
   };
 }
 
-// A workspace that cannot be read selects the full suite rather than failing the plan.
-function planTestSelection(repositoryRoot, eventName, paths) {
+// A workspace or red marker that cannot be read selects the full suite rather than failing the plan.
+function planTestSelection(repositoryRoot, eventName, paths, revision) {
+  const full = (testSelectionReason) => ({
+    testSelection: "full",
+    testUnits: [],
+    testSelectionReason,
+  });
   let workspace;
   try {
     workspace = readCiTestWorkspace(repositoryRoot);
   } catch {
-    return { testSelection: "full", testUnits: [], testSelectionReason: "workspace_unreadable" };
+    return full("workspace_unreadable");
   }
-  return selectCiTests({ eventName, paths, workspace });
+  const selection = selectCiTests({ eventName, paths, workspace });
+  if (selection.testSelection !== "affected") return selection;
+  // ADR-0725, decision 2: a pull request tested on a red `main` also runs what failed there.
+  const git = gitPort(repositoryRoot);
+  const red = readMainRed(git);
+  if (red.status === "none") return selection;
+  if (red.status !== "read") return full("main_red_unreadable");
+  const onRed = contains(git, red.marker.redCommit, revision);
+  if (onRed === null) return full("main_red_unreadable");
+  if (!onRed) return selection;
+  return selectCiTests({ eventName, paths, workspace, failingFiles: red.marker.failedFiles });
 }
 
 // The first parent of a pull request's two-parent merge commit whose second parent is its head;

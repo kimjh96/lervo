@@ -18,6 +18,10 @@ concurrency:
 
 env:
   RELEASE_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  # ADR-0725, decision 4: after a main check that did not pass, only the tag step runs. The tag
+  # still needs its preparation's own passing dispatched run, so a red main head no longer holds
+  # back a release that was verified before it merged.
+  TAG_ONLY: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' }}
   RELEASE_CI_RUN_ID: ${{ github.event.workflow_run.id }}
   GH_TOKEN: ${{ github.token }}
 
@@ -32,8 +36,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
+       (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
@@ -97,7 +100,7 @@ jobs:
           VERIFIED: ${{ steps.verify.outcome }}
           NATIVE_RUN: ${{ steps.find.outputs.run }}
         run: |
-          if [ "${PENDING}" != true ]; then
+          if [ "${PENDING}" != true ] || [ "${TAG_ONLY}" = true ]; then
             echo 'runner=ubuntu-latest' >>"${GITHUB_OUTPUT}"
           elif [ "${VERIFIED}" = success ]; then
             echo 'runner=ubuntu-latest' >>"${GITHUB_OUTPUT}"
@@ -114,8 +117,7 @@ jobs:
       !cancelled() &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
+       (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ${{ needs.route.outputs.runner || 'macos-15' }}
@@ -143,9 +145,10 @@ jobs:
       # (ADR-0712).
       - name: Admit a verified commit on main
         id: admission
+        if: env.TAG_ONLY != 'true'
         run: node scripts/release/commands/check-release-ci.mjs --plan
       - name: Set up pnpm
-        if: steps.admission.outputs.status == 'ready'
+        if: steps.admission.outputs.status == 'ready' || env.TAG_ONLY == 'true'
         uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
       - name: Install dependencies
         if: steps.admission.outputs.status == 'ready'
@@ -186,7 +189,7 @@ jobs:
       # Every run tags a merged release that has no tag yet at its preparation commit (ADR-0712), so
       # neither a cancelled check of the release merge nor intent merged after it leaves it untagged.
       - name: Tag a merged release at its preparation commit
-        if: ${{ !cancelled() && steps.admission.outputs.status == 'ready' }}
+        if: ${{ !cancelled() && (steps.admission.outputs.status == 'ready' || env.TAG_ONLY == 'true') }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
