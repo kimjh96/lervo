@@ -182,21 +182,21 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 
 ## Elevation and material
 
-| Layer                                | Material                                                                             | Shadow            |
-| ------------------------------------ | ------------------------------------------------------------------------------------ | ----------------- |
-| Window                               | The platform's material under `glass.tint`                                           | The system's own  |
-| Sidebar                              | `color.surface.sidebar` over the window                                              | none              |
-| Content                              | `color.surface.workspace`                                                            | none              |
-| Card on the window                   | A surface token with a `color.border.subtle` inset edge                              | `shadow.raised`   |
-| Menu, popover, list, floating button | `color.surface.floating` with the overlay blur                                       | `shadow.menu`     |
-| Dialog, sheet, image viewer          | `color.surface.floating` with the overlay blur, over the blurred window and its veil | `shadow.window`   |
-| Floating input card                  | `color.surface.floating` with the overlay blur, over the conversation                | `shadow.window`   |
-| Selected row                         | `color.surface.selected`                                                             | `shadow.selected` |
+| Layer                                     | Material                                                                                | Shadow                |
+| ----------------------------------------- | --------------------------------------------------------------------------------------- | --------------------- |
+| Window                                    | The platform's material under `glass.tint`                                              | The system's own      |
+| Sidebar                                   | `color.surface.sidebar` over the window                                                 | none                  |
+| Content                                   | `color.surface.workspace`                                                               | none                  |
+| Card on the window                        | A surface token with a `color.border.subtle` inset edge                                 | `shadow.raised`       |
+| Menu, popover, list, floating button      | `color.surface.floating` with the overlay blur                                          | `shadow.menu`         |
+| Dialog, sheet, image viewer               | `color.surface.floating` with the overlay blur, over the blurred window and its veil    | `shadow.window`       |
+| Floating input card, docked question card | `color.surface.floatingCard` with the overlay blur, over the conversation, with no edge | `shadow.floatingCard` |
+| Selected row                              | `color.surface.selected`                                                                | `shadow.selected`     |
 
 - A CSS `backdrop-filter` appears only on floating controls and overlays over app content.
 - Reduced transparency replaces every glass layer with `color.surface.opaque` and turns off every `backdrop-filter`, a dialog's blurred backdrop included; the veil keeps its strength over the unblurred window, so the person still sees where they were. The tokens do it (`dev.lervo.reducedTransparency`), and `apps/ade/scripts/check-settings.mjs` rejects glass a component builds from anything else.
 - **The veil.** Behind a dialog or a sheet, the window blurs under the glass tint at 35%; behind the image viewer, at 55%, so the window recedes further behind the one image that holds the eye.
-- **Two floating depths.** Menus, popovers, lists, and floating buttons hang just above the window and take the close `shadow.menu`. Dialogs, sheets, the image viewer, and the floating input card stand apart from it and take `shadow.window` (owner's choice, 2026-12-04; [craft rules](ade-craft.md), 1).
+- **Two floating depths.** Menus, popovers, lists, and floating buttons hang just above the window and take the close `shadow.menu`. Dialogs, sheets, and the image viewer stand apart from it and take `shadow.window` (owner's choice, 2026-12-04; [craft rules](ade-craft.md), 1). The floating input card and the question card docked above it are floating cards, on `color.surface.floatingCard` with `shadow.floatingCard` and no edge (owner, 2026-12-05).
 - In dark mode, a card on the window separates by its edge alone (`shadow.raised` is `none`); floating surfaces keep their shadows in both modes, because a menu or dialog must still read as lifted over a dark window.
 
 ## Motion
