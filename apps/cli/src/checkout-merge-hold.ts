@@ -17,12 +17,9 @@ import {
 } from "./release-merge-hold.js";
 import {
   gitContains,
-  guardRevert,
   openReleaseMergeWindow,
   moveReleaseMergeWindow,
   readReleaseMergeWindows,
-  sameRelease,
-  type ReleaseMergeKey,
   releasePreparation,
   type ReleaseMergeWindow,
 } from "./release-merge-window.js";
@@ -89,29 +86,17 @@ async function remoteBase(directory: string): Promise<string> {
   return name?.startsWith(`${REMOTE}/`) ? name.slice(REMOTE.length + 1) : "main";
 }
 
-/** The merged head's remote ref and the release key it would hold a window under. */
-interface MergedHead {
-  readonly ref: string | null;
-  readonly key: ReleaseMergeKey;
-}
-
 /**
  * The remote ref of the head a merge names: its pull request, its branch, or the current one. A
  * merge whose target the command does not tell, such as a GraphQL one, has no ref.
  */
-async function mergedHead(directory: string, merge: MergeCall): Promise<MergedHead> {
-  const pullRequest = merge.pullRequest ?? null;
-  if (merge.targetUnknown === true) return { ref: null, key: { pullRequest, branch: null } };
-  if (pullRequest !== null)
-    return { ref: `refs/pull/${pullRequest}/head`, key: { pullRequest, branch: null } };
+async function mergedHead(directory: string, merge: MergeCall): Promise<string | null> {
+  if (merge.targetUnknown === true) return null;
+  if (merge.pullRequest !== undefined) return `refs/pull/${merge.pullRequest}/head`;
   const branch = merge.branch ?? (await gitOutput(directory, ["symbolic-ref", "--short", "HEAD"]));
-  const valid =
-    branch === null || branch === ""
-      ? null
-      : await gitOutput(directory, ["check-ref-format", "--branch", branch]);
-  return valid === null
-    ? { ref: null, key: { pullRequest, branch: null } }
-    : { ref: `refs/heads/${valid}`, key: { pullRequest, branch: valid } };
+  if (branch === null || branch === "") return null;
+  const valid = await gitOutput(directory, ["check-ref-format", "--branch", branch]);
+  return valid === null ? null : `refs/heads/${valid}`;
 }
 
 /**
@@ -122,32 +107,32 @@ async function behindRelease(
   directory: string,
   merges: readonly MergeCall[],
   heads: readonly (string | null)[],
-  keys: readonly ReleaseMergeKey[],
   base: string,
   asker: MergeAsker,
   now: Date,
 ): Promise<MergeRefusal | null> {
   for (const [index, merge] of merges.entries()) {
     const head = heads[index];
-    const key = keys[index]!;
     const pullRequest = merge.pullRequest ?? null;
     if (head === null) return { reason: "release_unreadable", pullRequest };
     const preparation = await releasePreparation(directory, base, head!);
     if (preparation === null) continue;
     if (await gitContains(directory, base, head!)) {
       // Up to date: its window, if open, now waits for this preparation to reach the base.
-      await moveReleaseMergeWindow(directory, key, preparation, now);
+      await moveReleaseMergeWindow(directory, preparation, now);
       continue;
     }
     const opened = await openReleaseMergeWindow(
       directory,
       {
-        ...key,
-        preparation,
+        release: preparation.release,
+        pullRequest,
+        preparation: preparation.sha,
         sessionDigest: sha256(asker.providerSessionId),
         agentId: asker.agentId,
       },
       now,
+      (recorded) => gitContains(directory, recorded, base),
     ).then(
       (window) => ({ window, failed: false }),
       () => ({ window: null, failed: true }),
@@ -215,28 +200,28 @@ async function intoBase(
 
 /**
  * An open window holds every merge into the base until the base contains its preparation, except
- * the release pull request itself, a main guard revert, and a pull request into another branch.
- * A red `main` pauses it. Only a merge the window would hold fetches its merge ref.
+ * a merge of that same release, whose head adds a preparation of it, refreshed or not, and a pull
+ * request into another branch. A red `main` pauses it. Only a merge the window would hold fetches
+ * its merge ref.
  */
 async function windowHold(
   directory: string,
   merges: readonly MergeCall[],
   heads: readonly (string | null)[],
-  keys: readonly ReleaseMergeKey[],
-  target: { base: string; baseBranch: string },
+  base: string,
   now: Date,
   deadline: number,
 ): Promise<MergeRefusal | null> {
   const open: ReleaseMergeWindow[] = [];
   for (const window of await readReleaseMergeWindows(directory, now))
-    if (!(await gitContains(directory, window.preparation, target.base))) open.push(window);
+    if (!(await gitContains(directory, window.preparation, base))) open.push(window);
   if (open.length === 0 || (await mainRed(directory, deadline))) return null;
   for (const [index, merge] of merges.entries()) {
     const head = heads[index];
-    // A release pull request a window waits for is the merge the window makes room for.
-    if (open.some((window) => sameRelease(window, keys[index]!))) continue;
-    if (head !== null && (await guardRevert(directory, head!))) continue;
-    if (!(await intoBase(directory, merge, index, target.base, deadline))) continue;
+    const preparation = head === null ? null : await releasePreparation(directory, base, head!);
+    if (preparation !== null && open.some((window) => window.release === preparation.release))
+      continue;
+    if (!(await intoBase(directory, merge, index, base, deadline))) continue;
     return {
       reason: "release_merge_window",
       pullRequest: merge.pullRequest ?? null,
@@ -295,17 +280,15 @@ export async function readCheckoutMergeRefusal(
     const inFlight = mergeRefusal(merges, await readReleaseMergeHold({ root: directory, target }));
     if (inFlight !== null) return inFlight;
     if (!(await releaseTooling(directory, target))) return null;
-    const merged = await Promise.all(merges.map((merge) => mergedHead(directory, merge)));
-    const named = merged.map(({ ref }) => ref);
-    const keys = merged.map(({ key }) => key);
+    const named = await Promise.all(merges.map((merge) => mergedHead(directory, merge)));
     const heads = named.map((ref, index) => (ref === null ? null : `${HEAD_REFS}/${index}`));
     const refspecs = named.flatMap((ref, index) =>
       ref === null ? [] : [`+${ref}:${heads[index]}`],
     );
     if (refspecs.length > 0 && !(await fetchRefs(directory, refspecs, deadline))) return unreadable;
     return (
-      (await behindRelease(directory, merges, heads, keys, base, asker, now)) ??
-      (await windowHold(directory, merges, heads, keys, { base, baseBranch }, now, deadline))
+      (await behindRelease(directory, merges, heads, base, asker, now)) ??
+      (await windowHold(directory, merges, heads, base, now, deadline))
     );
   }).catch(() => unreadable);
 }

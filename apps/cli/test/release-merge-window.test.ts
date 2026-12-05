@@ -151,16 +151,29 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     // Brought up to date: main merged into the release branch, so the head contains the base.
     await git("switch", "-q", "lervo/release-cli");
     await git("merge", "-q", "--no-ff", "-m", "Merge branch 'main'", "origin/main");
-    await git("push", "-q", "-f", "origin", "HEAD:refs/pull/7/head");
+    await git(
+      "push",
+      "-q",
+      "-f",
+      "origin",
+      "HEAD:refs/pull/7/head",
+      "HEAD:refs/heads/lervo/release-cli",
+    );
+    // The window was opened by number; the same release merged by branch is that release too.
+    expect(await answer(root, "gh pr merge lervo/release-cli --merge")).not.toContain(
+      "Lervo refused",
+    );
     expect(await answer(root, "gh pr merge 7 --merge")).not.toContain("Lervo refused");
     // The window ends when it expires, even if the release never merged.
     expect(await answer(root, "gh pr merge 8 --merge", minutes(61))).not.toContain("Lervo refused");
   });
 
-  it("lets a guard revert and a merge into another branch run, and pauses on a red main", async () => {
+  it("lets a merge into another branch run, holds a lookalike revert, and pauses on a red main", async () => {
     const { root, git } = await releaseBehind();
     await answer(root, "gh pr merge 7 --merge");
-    expect(await answer(root, "gh pr merge 10 --merge")).not.toContain("Lervo refused");
+    // A real guard revert exists only while main is red, when the window is paused; one that only
+    // looks like it is held like any other merge.
+    expect(await answer(root, "gh pr merge 10 --merge")).toContain("is being brought up to date");
     expect(await answer(root, "gh pr merge 9 --merge")).not.toContain("Lervo refused");
     expect(await answer(root, "gh pr merge 8 --merge")).toContain("is being brought up to date");
     // The main guard marks main red: the release cannot be brought up to date, so nothing waits.
@@ -238,37 +251,47 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     expect(await answer(root, "gh pr merge 8 --merge")).toContain(unreadable);
   });
 
-  it("extends a window by an hour per refusal, at most three hours in all per pull request", async () => {
+  it("extends a window by an hour per refusal, at most three hours in all per release", async () => {
     const root = await repository();
     const window = {
+      release: "cli" as const,
       pullRequest: 7,
-      branch: null,
       preparation: "c".repeat(40),
       sessionDigest: "sha256:s",
       agentId: null,
     };
-    await openReleaseMergeWindow(root, window, now);
-    expect((await openReleaseMergeWindow(root, window, minutes(50)))?.expiresAt).toBe(
+    const unmerged = async () => false;
+    await openReleaseMergeWindow(root, window, now, unmerged);
+    expect((await openReleaseMergeWindow(root, window, minutes(50), unmerged))?.expiresAt).toBe(
       minutes(110).toISOString(),
     );
-    // A refreshed preparation of the same pull request keeps its window and its time.
+    // A refreshed preparation of the same release keeps its window and its time.
     const refreshed = { ...window, preparation: "e".repeat(40) };
-    expect((await openReleaseMergeWindow(root, refreshed, minutes(100)))?.expiresAt).toBe(
+    expect((await openReleaseMergeWindow(root, refreshed, minutes(100), unmerged))?.expiresAt).toBe(
       minutes(160).toISOString(),
     );
-    expect(await openReleaseMergeWindow(root, window, minutes(150))).toMatchObject({
+    expect(await openReleaseMergeWindow(root, window, minutes(150), unmerged)).toMatchObject({
       openedAt: now.toISOString(),
       expiresAt: minutes(180).toISOString(),
     });
     expect(await readReleaseMergeWindows(root, minutes(179))).toHaveLength(1);
     expect(await readReleaseMergeWindows(root, minutes(180))).toEqual([]);
-    // After three hours the same pull request never opens a window again; another one does.
-    expect(await openReleaseMergeWindow(root, refreshed, minutes(200))).toBeNull();
+    // After three hours the same release never opens a window again; the ADE's does.
+    expect(await openReleaseMergeWindow(root, refreshed, minutes(200), unmerged)).toBeNull();
     expect(
-      await openReleaseMergeWindow(root, { ...window, pullRequest: 12 }, minutes(200)),
+      await openReleaseMergeWindow(root, { ...window, release: "ade" }, minutes(200), unmerged),
     ).toMatchObject({
       openedAt: minutes(200).toISOString(),
       expiresAt: minutes(260).toISOString(),
     });
+    // The next CLI release, once the last one landed, starts afresh.
+    expect(
+      await openReleaseMergeWindow(
+        root,
+        { ...window, preparation: "f".repeat(40) },
+        minutes(210),
+        async () => true,
+      ),
+    ).toMatchObject({ openedAt: minutes(210).toISOString() });
   });
 });

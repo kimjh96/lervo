@@ -23,15 +23,21 @@ export const RELEASE_MERGE_WINDOW = "lervo/release-merge-window.json";
 const HEAD_LOOKBACK = 64;
 const COMMIT = /^[0-9a-f]{40,64}$/u;
 
-/** Which release pull request a window waits for: its number, or its branch when unnumbered. */
-export interface ReleaseMergeKey {
-  readonly pullRequest: number | null;
-  readonly branch: string | null;
+/** Which release a window waits for: the CLI's or the ADE's, one in flight of each at a time. */
+export type ReleaseKind = "cli" | "ade";
+
+/** A release preparation a head adds over the base, and whose release it is. */
+export interface ReleasePreparation {
+  readonly sha: string;
+  readonly release: ReleaseKind;
 }
 
-export interface ReleaseMergeWindow extends ReleaseMergeKey {
+export interface ReleaseMergeWindow {
   readonly schemaVersion: 1;
-  /** Its newest preparation seen; the window closes once the base contains it. */
+  readonly release: ReleaseKind;
+  /** The pull request the refusal named, for its message; null when it named a branch. */
+  readonly pullRequest: number | null;
+  /** The newest preparation seen; the window closes once the base contains it. */
   readonly preparation: string;
   readonly openedAt: string;
   readonly expiresAt: string;
@@ -39,15 +45,10 @@ export interface ReleaseMergeWindow extends ReleaseMergeKey {
   readonly agentId: string | null;
 }
 
-/** The record holds one window per release pull request, the CLI's and the ADE's apart. */
-const MAXIMUM_WINDOWS = 8;
-
-/** Whether a merge names the release pull request a window waits for. */
-export function sameRelease(window: ReleaseMergeKey, key: ReleaseMergeKey): boolean {
-  if (window.pullRequest !== null && key.pullRequest !== null)
-    return window.pullRequest === key.pullRequest;
-  return window.branch !== null && window.branch === key.branch;
-}
+/** The record holds one window per release, the CLI's and the ADE's apart. */
+const MAXIMUM_WINDOWS = 2;
+/** A release whose window ended this long ago, unmerged, was abandoned; a new one starts afresh. */
+const ABANDONED_AFTER_MS = 24 * 60 * 60 * 1000;
 
 async function git(root: string, args: string[]): Promise<{ status: number; stdout: string }> {
   try {
@@ -83,7 +84,7 @@ export async function releasePreparation(
   root: string,
   base: string,
   head: string,
-): Promise<string | null> {
+): Promise<ReleasePreparation | null> {
   const { status, stdout } = await git(root, [
     "log",
     `--max-count=${HEAD_LOOKBACK}`,
@@ -95,11 +96,9 @@ export async function releasePreparation(
   for (const line of stdout.split("\n")) {
     const [sha, author, subject] = line.split("\0");
     if (sha === undefined || !COMMIT.test(sha)) continue;
-    if (
-      (subject === RELEASE_PREPARATION_SUBJECT && author === RELEASE_PREPARATION_AUTHOR) ||
-      subject === ADE_PREPARATION_SUBJECT
-    )
-      return sha;
+    if (subject === RELEASE_PREPARATION_SUBJECT && author === RELEASE_PREPARATION_AUTHOR)
+      return { sha, release: "cli" };
+    if (subject === ADE_PREPARATION_SUBJECT) return { sha, release: "ade" };
   }
   return null;
 }
@@ -116,7 +115,7 @@ function parsedWindow(value: unknown): ReleaseMergeWindow | null {
   if (
     entry?.schemaVersion !== 1 ||
     (entry.pullRequest !== null && !Number.isSafeInteger(entry.pullRequest)) ||
-    (entry.branch !== null && typeof entry.branch !== "string") ||
+    (entry.release !== "cli" && entry.release !== "ade") ||
     typeof entry.preparation !== "string" ||
     !COMMIT.test(entry.preparation) ||
     typeof entry.openedAt !== "string" ||
@@ -176,18 +175,24 @@ async function writeWindows(root: string, windows: readonly ReleaseMergeWindow[]
 }
 
 /**
- * Opens the window of a release pull request, or moves the end of its window an hour past `now`
- * and records its newest preparation. A window stays recorded after it ends, so one release pull
- * request holds merges for at most three hours in all; past that, it returns null.
+ * Opens the window of a release, or moves the end of its window an hour past `now` and records its
+ * newest preparation. One release holds merges for at most three hours in all, refreshed
+ * candidates included; past that, it returns null. A release whose recorded preparation `landed`
+ * in the base, or whose window ended a day ago, was merged or abandoned, so a new one starts.
  */
 export async function openReleaseMergeWindow(
   root: string,
   input: Omit<ReleaseMergeWindow, "schemaVersion" | "openedAt" | "expiresAt">,
   now: Date,
+  landed: (preparation: string) => Promise<boolean>,
 ): Promise<ReleaseMergeWindow | null> {
   const windows = await recordedWindows(root);
-  const recorded = windows.find((window) => sameRelease(window, input));
-  const openedAt = recorded?.openedAt ?? now.toISOString();
+  const recorded = windows.find((window) => window.release === input.release);
+  const continues =
+    recorded !== undefined &&
+    now.getTime() - Date.parse(recorded.expiresAt) < ABANDONED_AFTER_MS &&
+    !(await landed(recorded.preparation));
+  const openedAt = continues ? recorded!.openedAt : now.toISOString();
   const expiresAt = Math.min(
     now.getTime() + RELEASE_MERGE_WINDOW_MS,
     Date.parse(openedAt) + MAXIMUM_RELEASE_MERGE_WINDOW_MS,
@@ -204,34 +209,22 @@ export async function openReleaseMergeWindow(
 }
 
 /**
- * Records a release pull request's newest preparation in its open window, when an up-to-date head
- * merges: a refreshed candidate makes a new preparation, and the window closes once the base has it.
+ * Records a release's newest preparation in its open window when an up-to-date head merges: a
+ * refreshed candidate makes a new preparation, and the window closes once the base has it.
  */
 export async function moveReleaseMergeWindow(
   root: string,
-  key: ReleaseMergeKey,
-  preparation: string,
+  preparation: ReleasePreparation,
   now: Date,
 ): Promise<void> {
   const windows = await recordedWindows(root);
   const open = windows.find(
-    (window) => sameRelease(window, key) && Date.parse(window.expiresAt) > now.getTime(),
+    (window) =>
+      window.release === preparation.release && Date.parse(window.expiresAt) > now.getTime(),
   );
-  if (open === undefined || open.preparation === preparation) return;
+  if (open === undefined || open.preparation === preparation.sha) return;
   await writeWindows(
     root,
-    windows.map((window) => (window === open ? { ...open, preparation } : window)),
+    windows.map((window) => (window === open ? { ...open, preparation: preparation.sha } : window)),
   );
-}
-
-/** The subject the main guard gives its revert commits (ADR-0725, decision 2). */
-const GUARD_REVERT = /^revert: undo #\d+, which turned main red$/u;
-const GUARD_AUTHOR = "github-actions[bot]";
-
-/** Whether `head` is a main guard revert, which a release merge window never holds. */
-export async function guardRevert(root: string, head: string): Promise<boolean> {
-  const { status, stdout } = await git(root, ["log", "-1", "--format=%an%x00%s", head]);
-  if (status !== 0) throw new Error("release_window_git_failed");
-  const [author, subject] = stdout.trim().split("\0");
-  return author === GUARD_AUTHOR && GUARD_REVERT.test(subject ?? "");
 }
