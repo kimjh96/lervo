@@ -1,0 +1,7 @@
+// ADR-0716 change-time freshness: the public surface the CLI and the runtime use for document
+// kinds, the commit check, confirmations, and notices. Re-exports only; each module owns its logic.
+export * from "./document-freshness-kind.js";
+export * from "./document-freshness-commit-check.js";
+export * from "./document-freshness-confirmation.js";
+export * from "./document-freshness-notice.js";
+export { updateDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-store.js";
