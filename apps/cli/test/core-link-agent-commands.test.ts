@@ -425,12 +425,15 @@ describe("the core link's agent commands", () => {
     const listed = (await runCoreLinkAgentCommand("agents.list", { projectId })) as {
       agents: { agentId: string; model?: unknown }[];
     };
-    expect(listed.agents.find((agent) => agent.agentId === developer.agentId)?.model).toEqual({
-      tier: "strong",
-      effort: "auto",
-      source: "role",
-      displayName: "Opus",
-    });
+    // Matched, not equal: the ADE's own fields, such as roleTier, may join the listed model.
+    expect(listed.agents.find((agent) => agent.agentId === developer.agentId)?.model).toMatchObject(
+      {
+        tier: "strong",
+        effort: "auto",
+        source: "role",
+        displayName: "Opus",
+      },
+    );
     const auto = (await runCoreLinkAgentCommand("agent.model", {
       projectId,
       agentId: developer.agentId,
