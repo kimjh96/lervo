@@ -63,8 +63,11 @@ interface Context {
   readonly item: string | undefined;
   readonly now: Date;
   readonly executedBy: string | null;
-  /** The merges Git would not count as carrying an approved commit, kept for a refusal's text. */
-  readonly misses: LandedMiss[];
+  /**
+   * The merges Git would not count as carrying an approved commit, by the refusal they explain:
+   * `work_not_approved` for the commit judged, `work_result_unapproved` for the results under it.
+   */
+  readonly misses: Map<WorkRefusalCode, readonly LandedMiss[]>;
 }
 
 /** Decides from one copy of the records; what Git says of them is asked before. */
@@ -175,7 +178,16 @@ const done: Action = async (context, ledger) => {
   const held = ledger.records.get(itemId)?.result?.commit ?? null;
   const under = childrenOf(ledger, itemId).map((item) => item.result?.commit ?? null);
   const read = await landedBy(context.repositoryRoot, [commit, held, ...under]);
-  context.misses.splice(0, Infinity, ...[...read.misses.values()].flat());
+  // A refusal names only the misses of the commits it judged: the one given, or the held one a
+  // requester takes, never an earlier result the worker gives a new commit over (pli_9b0f6c60).
+  const worker = ledger.records.get(itemId)?.worker;
+  const takes =
+    commit === null &&
+    !(worker?.kind === "agent" && worker.agentId === context.caller.agent.agentId);
+  const missesOf = (commits: readonly (string | null)[]) =>
+    [...new Set(commits)].flatMap((one) => read.misses.get(one ?? "") ?? []);
+  context.misses.set("work_not_approved", missesOf([takes ? held : commit]));
+  context.misses.set("work_result_unapproved", missesOf(under));
   const { landed } = read;
   return (latest) =>
     finishWork(latest, {
@@ -287,9 +299,9 @@ async function change(context: Context, action: WorkAction): Promise<WorkMove> {
  */
 function refusal(
   move: Extract<WorkMove, { ok: false }>,
-  misses: readonly LandedMiss[],
+  misses: ReadonlyMap<WorkRefusalCode, readonly LandedMiss[]>,
 ): CommandFailure {
-  const shown = APPROVAL_REFUSALS.has(move.code) ? misses : [];
+  const shown = misses.get(move.code) ?? [];
   const text = [refusalText(move.code, move.involves), ...landedMissText(shown)].join("\n");
   return new CommandFailure(move.code, text, {
     itemId: move.itemId,
@@ -297,11 +309,6 @@ function refusal(
     ...(shown.length === 0 ? {} : { merges: shown }),
   });
 }
-
-const APPROVAL_REFUSALS: ReadonlySet<WorkRefusalCode> = new Set([
-  "work_not_approved",
-  "work_result_unapproved",
-]);
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
@@ -330,7 +337,7 @@ export async function runWorkCommand(
         item,
         now: new Date(),
         executedBy: await caller.executedBy(),
-        misses: [],
+        misses: new Map(),
       };
       if (action === "list") {
         const own = ownWork(readWorkLedger(storage), caller.agent);
