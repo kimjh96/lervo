@@ -20,7 +20,7 @@
     "apps/cli/src/node-fleet-apply.ts:applyNodeFleetOnboarding": 286,
     "apps/cli/src/repository-command.ts:runRepositoryCommand": 274,
     "apps/cli/src/repository-replica-service.ts:prepareReplicaService": 169,
-    "apps/cli/src/terminal-compact-context.ts:prepareCompactTerminalPromptContext": 178,
+    "apps/cli/src/terminal-compact-context.ts:prepareCompactTerminalPromptContext": 171,
     "apps/cli/src/terminal-hook-command.ts:executeTerminalHookCommand": 204,
     "apps/cli/src/terminal-lifecycle-inspection.ts:inspectTerminalLifecycle": 179,
     "apps/cli/src/terminal-stop-observation.ts:recordObservedTerminalTurn": 203,

@@ -94,6 +94,8 @@ export async function prepareTerminalPromptContext(input: {
   workspaceBinding: TerminalWorkspaceBinding | null;
   timing: TerminalStageObservationPort;
   workSession?: TerminalWorkSession;
+  /** The provider session, whose earlier turn's open freshness suspicions this turn is told. */
+  providerSessionId?: string;
   /** False for a context no prompt asked for, such as the server's warming. Defaults to true. */
   recordQuality?: boolean;
 }): Promise<PreparedTerminalPromptContext> {

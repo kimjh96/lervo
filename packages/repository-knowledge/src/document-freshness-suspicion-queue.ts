@@ -27,6 +27,11 @@ export interface DocumentFreshnessSuspicionSettlement {
 
 export interface DocumentFreshnessSuspectDocument extends DocumentFreshnessSuspicion {
   settlement: DocumentFreshnessSuspicionSettlement | null;
+  /**
+   * Additive (turn end): `sha256` of the document when the set recorded it, or null when it could
+   * not be read, so a later `Stop` or turn tells an update from an entry left open.
+   */
+  suspectedHash?: string | null;
 }
 
 export interface DocumentFreshnessSuspicionSetV1 {
@@ -54,6 +59,11 @@ export interface DocumentFreshnessSuspicionSetV1 {
    * nothing, so the resident never checks them again.
    */
   checkedCommits?: string[];
+  /**
+   * Additive (turn end): the summary-set change a turn end reported without blocking, naming paths
+   * and area counts only, so the session's next turn is told it.
+   */
+  summaryNotice?: string;
 }
 
 /** One queued suspicion the freshness stage may send to a provider. */

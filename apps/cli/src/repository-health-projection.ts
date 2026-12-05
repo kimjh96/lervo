@@ -14,7 +14,10 @@ import type {
   ConvergenceContinuityState,
 } from "@lervo/repository-knowledge-runtime";
 import { recordedConvergenceStops, type HealthEventHistory } from "./repository-health-events.js";
-import { projectHealthFreshness } from "./repository-health-freshness.js";
+import {
+  projectHealthFreshness,
+  type HealthFreshnessCycleSource,
+} from "./repository-health-freshness.js";
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
 import { unknownHealthMeasure } from "./repository-health-measure.js";
 import type { HealthAppearanceState } from "./repository-health-appearance.js";
@@ -41,18 +44,7 @@ export interface HealthProjectionSources {
   staleness: DocumentStalenessReport | null;
   /** ADR-0562 shadow lifecycle counts from the lifecycle record, with the HEAD they ran at. */
   lifecycle?: { revision: string; summary: DocumentLifecycleSummary } | null;
-  freshnessCycle: {
-    lastCycleAt: string | null;
-    summary: {
-      staleCount: number;
-      safetyCount: number;
-      firstSafetyPath?: string | null;
-      awaitingReviewCount: number;
-      appliedRecentPaths: string[];
-      blocked: boolean;
-      debt?: Array<{ documentPath: string; reason: string; since: string }>;
-    };
-  } | null;
+  freshnessCycle: HealthFreshnessCycleSource | null;
   captureObservedAt: string | null;
   attention: OperatingAttentionReportV1;
   layout: RepositoryLayoutMigrationPlan | null;

@@ -13,10 +13,11 @@ import {
   readDocumentFreshnessSuspicionSets,
   readDocumentFreshnessUncheckedChanges,
 } from "../src/document-freshness-suspicion-store.js";
+import { checkDocumentFreshnessAtTurnEnd } from "../src/document-freshness-turn-end.js";
 import {
-  checkDocumentFreshnessAtTurnEnd,
+  documentFreshnessTurnDelta,
   settleDocumentFreshnessTurnEndUnresolved,
-} from "../src/document-freshness-turn-end.js";
+} from "../src/document-freshness-unresolved.js";
 import { refreshRelationWeb } from "../src/relation-web-refresh.js";
 
 const roots: string[] = [];
@@ -119,6 +120,18 @@ describe("ADR-0716 turn end", () => {
       blockReason: null,
       summaryNotice: "Lervo: README.md leaves the summary set (3 areas, needs 4).",
     });
+    // Nothing blocked, so the session's next turn is told, until the grace period ends.
+    const delta = (at: Date) =>
+      documentFreshnessTurnDelta({
+        stateRoot: repo.root,
+        root: repo.root,
+        sessionDigest: "sha256:session",
+        now: at,
+      });
+    expect(await delta(now)).toEqual([
+      "Lervo: README.md leaves the summary set (3 areas, needs 4).",
+    ]);
+    expect(await delta(new Date("2026-12-06T10:00:00.000Z"))).toEqual([]);
   });
 
   it("settles documents the turn updated or a confirmation holds, and records every checked commit", async () => {
@@ -251,5 +264,60 @@ describe("ADR-0716 turn end", () => {
         { documentPath: "docs/specs/runtime.md", settlement: { settlement: "unresolved" } },
       ],
     });
+  });
+
+  it("settles a document updated after the first Stop, and tells the next turn what stays suspect", async () => {
+    const repo = await repository({
+      ...living,
+      "src/worker.ts": "export const busy = true;\n",
+      "docs/specs/worker.md": "# Worker\n\nSee `src/worker.ts`.\n",
+    });
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    await repo.write("src/worker.ts", "export const busy = false;\n");
+    const code = repo.commit("change the runtime and the worker");
+    await repo.turnEnd({
+      authoredPaths: ["src/runtime.ts", "src/worker.ts"],
+      createdCommits: [code],
+    });
+    const still = () =>
+      documentFreshnessTurnDelta({
+        stateRoot: repo.root,
+        root: repo.root,
+        sessionDigest: "sha256:session",
+        now,
+      });
+    // Before the second Stop nothing is unresolved, so the next turn is told nothing yet.
+    expect(await still()).toEqual([]);
+    // After the first Stop's block the agent updates one document and leaves the other.
+    await repo.write("docs/specs/worker.md", "# Worker\n\nSee `src/worker.ts`, now idle.\n");
+    expect(
+      await settleDocumentFreshnessTurnEndUnresolved({
+        stateRoot: repo.root,
+        root: repo.root,
+        sessionDigest: "sha256:session",
+        workId: null,
+        now,
+      }),
+    ).toBe(1);
+    const [set] = await readDocumentFreshnessSuspicionSets(repo.root);
+    expect(
+      Object.fromEntries(
+        set!.documents.map((item) => [item.documentPath, item.settlement?.settlement]),
+      ),
+    ).toEqual({ "docs/specs/runtime.md": "unresolved", "docs/specs/worker.md": "updated" });
+    expect(await still()).toEqual([
+      "Lervo: docs/specs/runtime.md is still suspect (names src/runtime.ts); update it in this work or run lervo knowledge freshness confirm docs/specs/runtime.md.",
+    ]);
+    // Another session is told nothing, and an update in a later turn drops the line.
+    expect(
+      await documentFreshnessTurnDelta({
+        stateRoot: repo.root,
+        root: repo.root,
+        sessionDigest: "sha256:other",
+        now,
+      }),
+    ).toEqual([]);
+    await repo.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now off.\n");
+    expect(await still()).toEqual([]);
   });
 });

@@ -57,8 +57,9 @@ Five attempts with zero verified candidates in one day put generation on a zero-
 - `lervo knowledge freshness status [--root <path>] [--json]`: counts by state and priority class, oldest open candidate and age, today's budget used, hold list, and time-to-fresh of the last ten applies.
 - `lervo knowledge freshness review [<candidateId>] [--json]`: without an identifier, lists candidates Lervo holds, with any `unavailable` cross-check reason and the retry time; with one, prints each hunk as a unified diff with its cross-check verdict and reason, claims and evidence coordinates, the check table, the cross-check outcome, earlier agreeing rounds, reviewer, and run, and the undo command once applied. Review is inspection only.
 - `lervo knowledge freshness revert|acknowledge <candidateId>`: operations above; `acknowledge` resolves an applied notice.
+- `lervo knowledge freshness suspects|confirm`: the open suspicions and the agent's confirmation, under the [change-time checks contract](change-time-checks.md#agent-commands).
 
-`status` also lists Lervo debt with reason, age, attempts, and retry time, and the active zero-success hold.
+`status` also lists Lervo debt with reason, age, attempts, and retry time, the active zero-success hold, the resident check's outcome, unchecked changes, dropped suspicion sets, and the summary set with each document's margin.
 
 Attention items appear in `lervo application attention` and the cached retrieval prompt path under the [operating attention report contract](../../execution/operating-attention/report-contract.md#document-freshness). None requires user action or blocks (ADR-0561):
 

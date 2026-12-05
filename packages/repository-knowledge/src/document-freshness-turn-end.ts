@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { documentFreshnessKind } from "./document-freshness-kind.js";
+import { documentFreshnessCurrentHash } from "./document-freshness-unresolved.js";
 import {
   documentFreshnessNotice,
   documentFreshnessUncheckedNotice,
@@ -25,7 +26,6 @@ import {
   type DocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
 import {
-  documentFreshnessSuspicionActionable,
   documentFreshnessSuspicionsFor,
   type DocumentFreshnessSuspicion,
 } from "./document-freshness-suspicion.js";
@@ -66,14 +66,6 @@ export type DocumentFreshnessTurnEnd =
 
 const SUBJECT = "this turn";
 
-function documentHash(root: string, path: string): string | null {
-  try {
-    return sha256(readFileSync(resolve(root, path)));
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Documents an agent confirmed during this turn at their current bytes. A confirmation settles the
  * change it answered; a later turn's change asks again, and only pointer edges quiet an edge.
@@ -89,7 +81,8 @@ function confirmedThisTurn(
       if (
         document.settlement?.settlement === "confirmed" &&
         Date.parse(document.settlement.occurredAt) >= turnStartedAt.getTime() &&
-        document.settlement.documentHash === documentHash(root, document.documentPath)
+        document.settlement.documentHash ===
+          documentFreshnessCurrentHash(root, document.documentPath)
       )
         confirmed.add(document.documentPath);
   return confirmed;
@@ -248,13 +241,17 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
     headRevision: change.headRevision,
     workId: input.workId,
     occurredAt,
-    documents: suspicions
-      .slice(0, MAXIMUM_SUSPECT_DOCUMENTS)
-      .map((suspicion) => ({ ...suspicion, settlement: null })),
+    documents: suspicions.slice(0, MAXIMUM_SUSPECT_DOCUMENTS).map((suspicion) => ({
+      ...suspicion,
+      suspectedHash: documentFreshnessCurrentHash(input.root, suspicion.documentPath),
+      settlement: null,
+    })),
     truncatedCount: Math.max(0, suspicions.length - MAXIMUM_SUSPECT_DOCUMENTS),
     sessionDigest: input.sessionDigest,
     checkoutDigest: input.checkoutDigest,
     checkedCommits: change.createdCommits.slice(0, MAXIMUM_CHECKED_COMMITS),
+    // A block already carried the summary change; otherwise the next turn's delta does.
+    ...(blockReason === null && summary !== null ? { summaryNotice: summary } : {}),
   };
   try {
     await updateDocumentFreshnessSuspicionSets(stateRoot, input.now, (current) => [
@@ -299,48 +296,4 @@ function settleUpdatedEntries(
           ),
         },
   );
-}
-
-/**
- * ADR-0716 section 4: the second `Stop` lets the turn end. The open entries of the session's
- * newest turn-end set become `unresolved`, bound to its work, and wait for that work's next turn
- * for 24 hours before the queue takes them.
- */
-export async function settleDocumentFreshnessTurnEndUnresolved(input: {
-  stateRoot: string;
-  sessionDigest: string;
-  workId: string | null;
-  now: Date;
-}): Promise<number> {
-  let settled = 0;
-  await updateDocumentFreshnessSuspicionSets(input.stateRoot, input.now, (sets) => {
-    const newest = sets
-      .filter(
-        (set) => set.enforcementPoint === "turn_end" && set.sessionDigest === input.sessionDigest,
-      )
-      .sort((left, right) => (left.occurredAt < right.occurredAt ? 1 : -1))[0];
-    if (newest === undefined) return sets;
-    return sets.map((set) =>
-      set.suspicionSetId !== newest.suspicionSetId
-        ? set
-        : {
-            ...set,
-            workId: set.workId ?? input.workId,
-            documents: set.documents.map((document) => {
-              if (document.settlement !== null || !documentFreshnessSuspicionActionable(document))
-                return document;
-              settled += 1;
-              return {
-                ...document,
-                settlement: {
-                  settlement: "unresolved",
-                  documentHash: null,
-                  occurredAt: input.now.toISOString(),
-                },
-              };
-            }),
-          },
-    );
-  });
-  return settled;
 }

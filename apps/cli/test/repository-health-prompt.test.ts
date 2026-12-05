@@ -51,7 +51,7 @@ it.each(["codex", "claude"] as const)(
     projection.measures.freshness.validUntil = new Date(now.getTime() + 86_400_000).toISOString();
     projection.measures.find.value!.lastInjectedAt = now.toISOString();
     projection.measures.freshness.status = "gap";
-    projection.measures.freshness.value!.stale = 1;
+    projection.measures.freshness.value!.cycleStale = 1;
     await publishRepositoryHealth(root, projection);
     const result = await prepareTerminalPromptContext({
       root,
@@ -65,7 +65,9 @@ it.each(["codex", "claude"] as const)(
         finalize: () => null,
       },
     });
-    expect(result.additionalContext).toContain("1/10 evaluated documents stale");
+    expect(result.additionalContext).toContain(
+      "Lervo health: 1 freshness findings; freshness cycle.",
+    );
     expect(result.additionalContext).not.toContain("Document freshness:");
     expect(result.additionalContext).not.toContain("Instruction capture:");
     // The reader re-expires freshness and names its two state sources instead of the fixture.

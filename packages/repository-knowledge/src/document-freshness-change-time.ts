@@ -5,6 +5,8 @@ export * from "./document-freshness-commit-check.js";
 export * from "./document-freshness-confirmation.js";
 export * from "./document-freshness-notice.js";
 export * from "./document-freshness-turn-end.js";
+export * from "./document-freshness-unresolved.js";
+export * from "./document-freshness-summary-status.js";
 export { documentFreshnessSuspicionActionable } from "./document-freshness-suspicion.js";
 export {
   recordDocumentFreshnessUncheckedChange,
