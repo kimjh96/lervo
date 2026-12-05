@@ -11,6 +11,8 @@ import { extractDocumentReferences } from "./document-references.js";
  *   `Supersedes in part` (outgoing `supersedes_part`), `Superseded by` and `Superseded in part by`
  *   (incoming), `Amends` (outgoing `amends`), `Amended by` (incoming), `Part of` (`part_of`), and
  *   `Related` (`related`).
+ * - ADR-0716: `Changes` and `Contract` are outgoing `amends`; a record names the living document
+ *   whose statement it changes, such as `Changes: [AGENTS.md invariant 4](…)`.
  *
  * Targets are Markdown links, resolved like every other link, or bare `ADR-NNNN` numbers. Text
  * before the first target is a label; the targets end at the first sentence (`. `) or description
@@ -45,7 +47,7 @@ const MAXIMUM_HEADER_LINES = 80;
 const MAXIMUM_PART_LABEL = 120;
 
 const keyPattern =
-  /^\s{0,8}(?:[-*]\s+)?(?:\*\*)?(Status|Supersedes in part|Supersedes|Superseded in part by|Superseded by|Amends|Amended by|Part of|Related)(?:\*\*)?(?=\s*:|\s+\[|\s+ADR-|,|\s*$)(.*)$/u;
+  /^\s{0,8}(?:[-*]\s+)?(?:\*\*)?(Status|Supersedes in part|Supersedes|Superseded in part by|Superseded by|Amends|Amended by|Changes|Contract|Part of|Related)(?:\*\*)?(?=\s*:|\s+\[|\s+ADR-|,|\s*$)(.*)$/u;
 const headingPattern = /^\s{0,3}#{2,6}\s/u;
 const bulletPattern = /^\s{0,8}[-*]\s+/u;
 const linkPattern =
@@ -74,6 +76,8 @@ const keyRules: Record<string, KeyRule> = {
   },
   Amends: { relation: "amends", direction: "outgoing", namedParts: false },
   "Amended by": { relation: "amends", direction: "incoming", namedParts: false },
+  Changes: { relation: "amends", direction: "outgoing", namedParts: false },
+  Contract: { relation: "amends", direction: "outgoing", namedParts: false },
   "Part of": { relation: "part_of", direction: "outgoing", namedParts: false },
   Related: { relation: "related", direction: "outgoing", namedParts: false },
 };

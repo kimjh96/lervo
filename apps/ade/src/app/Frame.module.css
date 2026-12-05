@@ -43,27 +43,6 @@
   overflow: hidden;
 }
 
-/* Each view paints its own surface, so the surface crosses with the views when they change. The
-   surface is a layer of its own under the view's column: a view that holds glass does not fade as
-   a whole, so its surface fades as one of its parts (ADE motion, "Changing views"). */
-.view {
-  display: grid;
-  flex: 1;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-}
-
-.surface,
-.column {
-  grid-area: 1 / 1;
-}
-
-.column {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
 /* A view taller than the window scrolls on its own; the frame's content hides overflow. */
 .scroll {
   flex: 1;
@@ -75,10 +54,6 @@
 .scroll:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
-}
-
-.surface[data-background="native"] {
-  background: var(--color-surface-workspace);
 }
 
 /* A narrow or zoomed window narrows the workspace list instead of hiding it, so navigation never

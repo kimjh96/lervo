@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dcb09f172e4bcc210188de0f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A result or new work for an agent whose last turn ended beside a running command now starts its next turn at once, instead of waiting for that command to end."

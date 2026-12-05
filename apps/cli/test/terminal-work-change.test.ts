@@ -11,6 +11,7 @@ import {
   assignWork,
   dropWork,
   EMPTY_WORK_LEDGER,
+  finishWork,
   foldWorkLedger,
   handWork,
   ownerStopped,
@@ -95,6 +96,18 @@ describe("a running worker told its work changed (ADR-0700)", () => {
     const stopped = apply(ledger, ownerStopped(ledger, haru));
     expect(workChangeOf(stopped, session, haru)?.text).toContain(
       "the owner stopped it; start nothing more for it.",
+    );
+  });
+
+  // pli_9659098b (Bora on #1167): Haru may give the result from another conversation; the session
+  // whose turn is for the work hears that it is done, named as Haru's own, not as somebody else's.
+  it("says that the agent's other session gave the result", () => {
+    const ledger = haruWorks();
+    const elsewhere = { ...haru, workspaceId: `wsp_${"f".repeat(24)}` } as const;
+    const result = { commit: "a".repeat(40), branch: null, verdict: null, messageDigest: null };
+    const move = finishWork(ledger, { itemId: work, by: elsewhere, turnItemId: null, result, now });
+    expect(workChangeOf(apply(ledger, move), session, haru)?.text).toContain(
+      `you gave its result from ${elsewhere.workspaceId}; stop working on it.`,
     );
   });
 

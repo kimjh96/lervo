@@ -1,5 +1,6 @@
 import type {
   DocumentFreshnessFindingSource,
+  DocumentFreshnessFindingSuspicion,
   DocumentFreshnessFindingV1,
   DocumentFreshnessPathChange,
   DocumentFreshnessPublicationGroup,
@@ -7,33 +8,52 @@ import type {
   DocumentFreshnessReference,
 } from "./document-freshness-contract.js";
 import { freshnessReferenceMissing } from "./document-freshness-references.js";
-import type { DocumentStalenessFinding } from "./document-staleness-evaluation.js";
 import { canonicalJson, sha256 } from "./integrity.js";
 
 const reasonOrder: DocumentFreshnessReason[] = [
   "connected_path_changed",
   "connected_path_deleted",
+  "connected_command_removed",
+  "related_document_changed",
   "reference_target_missing",
   "review_interval_elapsed",
   "managed_input_changed",
   "superseded_by",
 ];
 
+/** ADR-0716: the provider-facing reason of each actionable suspicion reason. */
+const suspicionReasons: ReadonlyMap<string, DocumentFreshnessReason> = new Map([
+  ["path_removed", "connected_path_deleted"],
+  ["moved_target", "connected_path_deleted"],
+  ["package_removed", "connected_path_deleted"],
+  ["command_removed", "connected_command_removed"],
+  ["target_superseded", "related_document_changed"],
+  ["superseded_in_part", "related_document_changed"],
+  ["amended", "related_document_changed"],
+  ["linked_document_suspect", "related_document_changed"],
+  ["linked_summary_changed", "related_document_changed"],
+]);
+
 function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/** A queued suspicion as the finding sees it: its reasons and the revision before the change. */
+export interface DocumentFreshnessFindingSuspicionInput {
+  baseRevision: string | null;
+  reasons: readonly DocumentFreshnessFindingSuspicion[];
+}
+
 /**
- * Maps one ADR-0464 staleness finding plus the detection-side enrichment to the freshness input.
- * Pure: every field comes from the report, the drift lint sources, or the Git enrichment; the
- * freshness stage infers nothing itself. Evaluator reasons that say evidence is unobserved carry
- * no edit evidence and are dropped; unknown findings never reach this mapping.
+ * Maps one queued ADR-0716 suspicion and the detection-side enrichment to the freshness input.
+ * Pure: every field comes from the suspicion, the drift lint sources, or the Git enrichment; the
+ * freshness stage infers nothing itself. `target_amended` is informational and maps to nothing.
  */
 export function documentFreshnessFinding(input: {
   documentPath: string;
   documentHash: string;
   currentRevision: string;
-  staleness: Pick<DocumentStalenessFinding, "reasons" | "verifiedRevision"> | null;
+  suspicion: DocumentFreshnessFindingSuspicionInput | null;
   sources: readonly DocumentFreshnessFindingSource[];
   connectedPathChanges: readonly DocumentFreshnessPathChange[];
   references: readonly DocumentFreshnessReference[];
@@ -45,17 +65,25 @@ export function documentFreshnessFinding(input: {
   const changes = [...input.connectedPathChanges].sort((left, right) =>
     compare(left.path, right.path),
   );
-  for (const reason of input.staleness?.reasons ?? []) {
-    if (reason === "connected_path_changed") {
-      for (const change of changes)
-        reasons.add(
-          change.disposition === "deleted" || change.disposition === "renamed"
-            ? "connected_path_deleted"
-            : "connected_path_changed",
-        );
-      if (changes.length === 0) reasons.add("connected_path_changed");
-    } else if (reason === "review_interval_elapsed" || reason === "managed_input_changed")
-      reasons.add(reason);
+  const suspicions = [...(input.suspicion?.reasons ?? [])].sort(
+    (left, right) =>
+      compare(left.reason, right.reason) ||
+      compare(left.target, right.target) ||
+      left.line - right.line,
+  );
+  for (const suspicion of suspicions) {
+    if (suspicion.reason === "path_changed") {
+      const changedPath = suspicion.via ?? suspicion.target.replace(/^path:/u, "");
+      const change = changes.find((item) => item.path === changedPath);
+      reasons.add(
+        change?.disposition === "deleted" || change?.disposition === "renamed"
+          ? "connected_path_deleted"
+          : "connected_path_changed",
+      );
+      continue;
+    }
+    const reason = suspicionReasons.get(suspicion.reason);
+    if (reason !== undefined) reasons.add(reason);
   }
   const references = [...input.references].sort(
     (left, right) =>
@@ -70,13 +98,14 @@ export function documentFreshnessFinding(input: {
     sources: [...new Set(input.sources)].sort(compare),
     documentPath: input.documentPath,
     documentHash: input.documentHash,
-    verifiedRevision: input.staleness?.verifiedRevision ?? null,
+    verifiedRevision: input.suspicion?.baseRevision ?? null,
     currentRevision: input.currentRevision,
     reasons: reasonOrder.filter((reason) => reasons.has(reason)),
     connectedPathChanges: changes,
     references,
     publicationGroup: input.publicationGroup,
     supersededBy: input.supersededBy,
+    ...(suspicions.length === 0 ? {} : { suspicions }),
   };
   return { ...body, findingDigest: sha256(canonicalJson(body)), detectedAt: input.detectedAt };
 }
