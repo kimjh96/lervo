@@ -5,14 +5,17 @@ use lervo_session_core::ports::{Failure, FailureCode, TranscriptPage};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
-use crate::names::MESSAGE_READ;
+use crate::names::{DECODER_PEER_ORIGIN, MESSAGE_READ};
 use crate::{COMMAND_DEADLINE, CoreLink, events, failures};
 
 impl CoreLink {
     /// The whole of a message of the owner's the core keeps. Only a process that advertised
     /// `message.read` hears it.
     pub(crate) async fn read_owner_message(&self, message_id: &str) -> Result<String, Failure> {
-        let Some(generation) = self.advertiser_of(MESSAGE_READ) else {
+        let Some(generation) = self
+            .current_advertiser_of(MESSAGE_READ, COMMAND_DEADLINE)
+            .await
+        else {
             return Err(failures::unsupported());
         };
         let request = json!({"kind": MESSAGE_READ, "messageId": message_id});
@@ -39,13 +42,25 @@ impl CoreLink {
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
-        let request = json!({
+        let mut request = json!({
             "kind": "transcript.read",
             "workspaceId": workspace_id,
             "offset": offset,
             "limit": limit,
         });
-        match self.ask(request, COMMAND_DEADLINE).await? {
+        // Only the process running now, when it advertised `decoder.peer_origin`, hears
+        // `peerOrigin`, so the page names where a crossed turn came from (ADR-0670). Any other
+        // read goes to the current process as before, starting one when none runs.
+        let generation = self
+            .current_advertiser_of(DECODER_PEER_ORIGIN, COMMAND_DEADLINE)
+            .await;
+        if generation.is_some() {
+            request["peerOrigin"] = Value::from(true);
+        }
+        let (answer, _) = self
+            .ask_on(request, COMMAND_DEADLINE, generation, false)
+            .await?;
+        match answer {
             CoreLinkResponse::TranscriptPageResponse(page) => Ok(TranscriptPage {
                 items: page
                     .items

@@ -1,6 +1,5 @@
 import {
   DEFAULT_MODEL_SELECTION,
-  DEFAULT_ROLE_REASONING_EFFORT,
   type ModelProvider,
   type ModelReasoningEffort,
   type ModelRole,
@@ -38,8 +37,8 @@ export const readHostSelection: ReadModelSelection = async () => {
 
 /**
  * ADR-0612: the options a call on `provider` in `role` uses. An unset role leaves the call exactly
- * as before the selection existed. A set role that does not list a provider the caller named still
- * keeps the role's effort floor, so naming a provider never lowers a review below `high`.
+ * as before the selection existed, and so does a set role that does not list the provider the
+ * caller named. A route's effort is the owner's; with none, the provider's default runs (ADR-0723).
  */
 export function modelCallOptions(
   selection: ModelSelection,
@@ -49,11 +48,10 @@ export function modelCallOptions(
   const routes = selection.roles[role] ?? [];
   if (routes.length === 0) return {};
   const route = routes.find((item) => item.provider === provider);
-  const reasoningEffort = route?.reasoningEffort ?? DEFAULT_ROLE_REASONING_EFFORT[role];
-  if (route === undefined) return reasoningEffort === null ? {} : { reasoningEffort };
+  if (route === undefined) return {};
   return {
     ...(route.model === null ? {} : { model: route.model }),
-    ...(reasoningEffort === null ? {} : { reasoningEffort }),
+    ...(route.reasoningEffort === null ? {} : { reasoningEffort: route.reasoningEffort }),
   };
 }
 

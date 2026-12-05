@@ -23,7 +23,7 @@ import {
   answerReenteredStop,
   answerStopWithoutContext,
   reconcileStop,
-  withTextHandoffBlock,
+  stopBlockReason,
 } from "./terminal-stop-decision.js";
 import {
   budgetTerminalStages,
@@ -294,7 +294,7 @@ async function executeTerminalHookCommand(
       const expectation = await timing.measure("lifecycle_inspection", () =>
         preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
       );
-      const blockReason = await withTextHandoffBlock(claims, root, provider, input, expectation);
+      const blockReason = await stopBlockReason(claims, root, provider, input, expectation, io);
       if (expectation === null)
         return answerStopWithoutContext(timing, io, blockReason, {
           root,

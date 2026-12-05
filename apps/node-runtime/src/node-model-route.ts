@@ -1,6 +1,5 @@
 import {
   DEFAULT_MODEL_SELECTION,
-  DEFAULT_ROLE_REASONING_EFFORT,
   readModelSelectionSync,
   type ModelProvider,
   type ModelReasoningEffort,
@@ -119,7 +118,7 @@ export function nodeRoleRoute(input: {
       startable(candidate.provider, input.executables?.[candidate.provider]),
   );
   if (route === undefined) throw new NodeModelRouteError(input.role);
-  const reasoningEffort = route.reasoningEffort ?? DEFAULT_ROLE_REASONING_EFFORT[input.role];
+  const reasoningEffort = route.reasoningEffort;
   return {
     provider: route.provider,
     ...(route.model === null ? {} : { model: route.model }),
@@ -168,7 +167,7 @@ export function nodeRouteForProvider(input: {
     (candidate) => candidate.provider === input.provider,
   );
   if (route === undefined) return optionalRouteFields(input.configured);
-  const reasoningEffort = route.reasoningEffort ?? DEFAULT_ROLE_REASONING_EFFORT[input.role];
+  const reasoningEffort = route.reasoningEffort;
   return {
     ...(route.model === null ? {} : { model: route.model }),
     ...(reasoningEffort === null ? {} : { reasoningEffort }),

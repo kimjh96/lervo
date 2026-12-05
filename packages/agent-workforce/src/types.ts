@@ -108,8 +108,11 @@ export type AgentOrigin = "team" | "lervo";
 export const modelTiers = ["frontier", "strong", "balanced", "fast"] as const;
 export type ModelTier = (typeof modelTiers)[number];
 
-/** How much the model thinks and works before it answers, lowest first. */
-export const modelEfforts = ["low", "medium", "high", "xhigh", "max"] as const;
+/**
+ * How much the model thinks and works before it answers: `auto` leaves it to the provider, which
+ * launches without an effort and picks its own; the rest are lowest first.
+ */
+export const modelEfforts = ["auto", "low", "medium", "high", "xhigh", "max"] as const;
 export type ModelEffort = (typeof modelEfforts)[number];
 
 /** An agent's image, as a project's mark: the asset's hash and format. */

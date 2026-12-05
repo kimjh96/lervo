@@ -174,6 +174,8 @@ struct LineDecoder {
     partial: Vec<u8>,
     /// What tells which turns run, as the core would ask in the middle of a request.
     running: Arc<OnceLock<RunningTurns>>,
+    /// When the answer that ends the running turn comes, after its read stopped waiting.
+    late_end: Option<tokio::time::Instant>,
 }
 
 impl LineDecoder {
@@ -274,6 +276,7 @@ impl StreamDecoder for LineDecoder {
             content: Content::PeerMessage {
                 from: "Elio".to_owned(),
                 text: text.to_owned(),
+                origin: None,
             },
             created_at_ms: 1,
         });
@@ -288,7 +291,21 @@ impl StreamDecoder for LineDecoder {
         DeliveredTurn::Encoded(format!("{text}\n").into_bytes(), decoded)
     }
 
+    async fn late(&mut self) {
+        match self.late_end {
+            Some(at) => tokio::time::sleep_until(at).await,
+            None => std::future::pending().await,
+        }
+    }
+
     async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {
+        if bytes.is_empty() {
+            let ended = self.late_end.take();
+            return ended
+                .map(|_| Decoded::Status(SessionEvent::TurnFinished))
+                .into_iter()
+                .collect();
+        }
         // The core does not answer for this session's output.
         let hangs = [
             "dec_ses_call_hang",
@@ -334,6 +351,11 @@ impl StreamDecoder for LineDecoder {
                 Decoded::Conversation(Input::Finish),
                 Decoded::Status(SessionEvent::TurnFinished),
             ]);
+            // The answer that ends this turn comes after the read stopped waiting for it.
+            if self.id == "dec_ses_call_late_end" && reply == "late_end_1" {
+                decoded.pop();
+                self.late_end = Some(tokio::time::Instant::now() + Duration::from_millis(300));
+            }
             // A turn that mentions Arin sets off a delivery, which joins Arin.
             if reply == "mention-arin" {
                 decoded.push(Decoded::Delivery(RoomDelivery {
@@ -523,6 +545,7 @@ impl Core for FakeCore {
             id: format!("dec_{}", launch.session_id),
             partial: Vec::new(),
             running: Arc::clone(&self.running),
+            late_end: None,
         }
     }
 
@@ -811,6 +834,7 @@ impl Core for FakeCore {
             "wks_call_hang" => "ses_call_hang",
             "wks_call_unkept" => "ses_call_unkept",
             "wks_call_slow" => "ses_call_slow",
+            "wks_call_late_end" => "ses_call_late_end",
             _ => "ses_room_arin",
         };
         let named = text("workspaceId").replace("wks_", "ses_");
@@ -2825,6 +2849,50 @@ async fn keeps_a_waiting_turn_at_a_stop_when_the_core_takes_none_back() {
         .await;
     // An older core would lose a turn it got back, so it goes out as before.
     assert_eq!(told_with("old_2", 1).await, ["written:old_2:ses_old_stop"]);
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn takes_delivered_turns_again_once_a_late_answer_ends_the_turn() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let session = "ses_call_late_end";
+    // The read of the first turn's end stops waiting for its answer, which comes later; the
+    // second turn waits for it, as it waited on 2026-12-04 until the session host restarted.
+    says(
+        &calls,
+        call("late_end_1", "wks_call_late_end", "agt_arin", None),
+    )
+    .await;
+    assert_eq!(
+        told_with("late_end_", 1).await,
+        ["written:late_end_1:ses_call_late_end"]
+    );
+    says(
+        &calls,
+        call("late_end_2", "wks_call_late_end", "agt_arin", Some(session)),
+    )
+    .await;
+    assert_eq!(
+        told_with("late_end_", 2).await,
+        [
+            "written:late_end_1:ses_call_late_end",
+            "written:late_end_2:ses_call_late_end"
+        ]
+    );
+    let mut client = Client::connect(&layout).await;
+    assert_eq!(
+        conversation_with(&mut client, session, 4).await,
+        [
+            "peer:Elio:late_end_1",
+            "agent:late_end_1",
+            "peer:Elio:late_end_2",
+            "agent:late_end_2"
+        ]
+    );
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

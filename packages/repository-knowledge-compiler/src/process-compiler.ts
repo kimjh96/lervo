@@ -92,7 +92,10 @@ export async function createNoCapabilityProviderJsonRunner(
           requested: canonicalJson(wireSchema),
           nativeSubset: canonicalJson(providerNativeResponseSchema(wireSchema)),
         },
-        reasoningEffort: options.reasoningEffort ?? "low",
+        // The caller's effort, or none: Lervo picks no effort itself (ADR-0723).
+        ...(options.reasoningEffort === undefined
+          ? {}
+          : { reasoningEffort: options.reasoningEffort }),
         ...(options.systemPrompt === undefined ? {} : { systemPrompt: options.systemPrompt }),
         ...(options.model === undefined ? {} : { model: options.model }),
       });

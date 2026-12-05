@@ -19,6 +19,9 @@ pub(crate) const DECODER_SESSION: &str = "decoder.session";
 /// `decoder.open`'s `deliveries`, `decoder.send`'s `deliveryId`, and the deliveries a decoded
 /// answer carries (Lervo ADE rooms). Without it, a session's mentions reach no other agent.
 pub(crate) const DECODER_DELIVERIES: &str = "decoder.deliveries";
+/// `decoder.open`'s and `transcript.read`'s `peerOrigin`, after which a peer message that crossed
+/// from another conversation names it (ADR-0670). No other process hears the field.
+pub(crate) const DECODER_PEER_ORIGIN: &str = "decoder.peer_origin";
 /// `decoder.interrupt`, which stops a native session's running turn. An older resident process
 /// ends the link on a request it cannot validate, so only one that advertised it hears it.
 pub(crate) const DECODER_INTERRUPT: &str = "decoder.interrupt";

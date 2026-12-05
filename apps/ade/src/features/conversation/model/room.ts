@@ -32,8 +32,9 @@ function spokenByAgent(item: ConversationItem): boolean {
 
 /**
  * Interleaves the lead's window with the sessions of the agents that joined, by time. A delivered
- * turn repeats a message the timeline already shows, so peer messages leave a room's timeline,
- * and the owner's turn sent to several agents shows once, however late the last one joined. A member's items older than the lead's
+ * turn repeats a message the timeline already shows, so a peer message leaves a room's timeline,
+ * unless it crossed from another conversation (its `origin`), which nothing here repeats
+ * (ADR-0670). The owner's turn sent to several agents shows once, however late the last one joined. A member's items older than the lead's
  * window wait until that window reaches them, so earlier pages stay in order. A conversation
  * without members is the lead's window unchanged.
  */
@@ -60,7 +61,7 @@ export function roomView(
   const kept = tagged
     .toSorted((a, b) => a.item.createdAtMs - b.item.createdAtMs || a.order - b.order)
     .filter(({ item, agentId }) => {
-      if (item.kind === "peer_message") return false;
+      if (item.kind === "peer_message") return item.origin !== undefined;
       if (item.kind !== "user_message") return true;
       // Another session's copy of a turn already shown; a session's own repeat is a new turn.
       const turn = owner.find(

@@ -184,7 +184,7 @@ Inter sets the interface and JetBrains Mono sets code and identifiers. Each role
 
 | Layer                                | Material                                                                             | Shadow            |
 | ------------------------------------ | ------------------------------------------------------------------------------------ | ----------------- |
-| Window                               | The platform's material under `glass.tint`                                           | `shadow.window`   |
+| Window                               | The platform's material under `glass.tint`                                           | The system's own  |
 | Sidebar                              | `color.surface.sidebar` over the window                                              | none              |
 | Content                              | `color.surface.workspace`                                                            | none              |
 | Card on the window                   | A surface token with a `color.border.subtle` inset edge                              | `shadow.raised`   |

@@ -30,6 +30,7 @@ mod first_turn;
 mod owner_message;
 mod prepare;
 mod range;
+mod reading;
 
 pub(crate) use brake::Brake;
 pub(crate) use first_input::FirstInput;
@@ -131,23 +132,18 @@ impl<D: StreamDecoder> Native<D> {
                 _ = brake.forced() => break,
                 output = process.output() => match output {
                     Ok(Some(bytes)) => {
-                        let brake = self.brake.clone();
-                        let decoded = tokio::select! {
-                            biased;
-                            decoded = self.decoder.output(&bytes) => decoded,
-                            _ = brake.forced() => break,
-                        };
-                        // The core's own answers, such as allowing a tool, go before anything
-                        // else, since the provider waits on them.
-                        let replies = self.decoder.take_replies();
-                        if !replies.is_empty() {
-                            let _ = process.input(&replies).await;
+                        if self.read(&mut process, &bytes).await.is_break() {
+                            break;
                         }
-                        self.apply(decoded);
-                        self.deliver_waiting(&mut process).await;
                     }
                     Ok(None) | Err(_) => break,
                 },
+                // What it decoded may hold the turn's end, which delivered turns wait for.
+                () = self.decoder.late() => {
+                    if self.read(&mut process, &[]).await.is_break() {
+                        break;
+                    }
+                }
                 command = commands.recv(), if listening => match command {
                     Some(Command::Stop) => {
                         stopped = true;

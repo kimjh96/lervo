@@ -30,6 +30,7 @@ import {
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import {
   checkoutMerges,
@@ -255,10 +256,12 @@ async function knowledgeHookAnswer(
     now,
   });
   const work = await workChangeWithin(session, provider, input.providerSessionId);
+  const freshness = await freshnessContextBeforeCommit({ workingDirectory, calls, now });
   const context = [
     answer?.decision === "context" ? answer.text : null,
     proposals.text,
     work,
+    freshness,
   ].filter((text): text is string => text !== null && text !== "");
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context);
   return context.length === 0

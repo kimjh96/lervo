@@ -43,7 +43,7 @@ describe("nodeRoleRoute", () => {
     });
   });
 
-  it("uses the first route the caller may use, with the role's default effort", () => {
+  it("uses the first route the caller may use, with no effort the route does not name", () => {
     const readSelection = selection({
       review: [
         { provider: "codex", model: "gpt-x", reasoningEffort: "max" },
@@ -67,7 +67,6 @@ describe("nodeRoleRoute", () => {
     ).toEqual({
       provider: "claude",
       model: "claude-opus-5-5",
-      reasoningEffort: "high",
       source: "selection",
     });
   });
@@ -220,7 +219,6 @@ describe("conversationResponseRoute", () => {
     ).toEqual({
       provider: "claude",
       model: "claude-opus-5-5",
-      reasoningEffort: "high",
       timeoutMs: 300_000,
       source: "selection",
     });
@@ -249,7 +247,7 @@ it("keeps the profile's timeout for a selected provider the profile does not con
       }),
       startable: both,
     }),
-  ).toMatchObject({ provider: "claude", reasoningEffort: "high", timeoutMs: 600_000 });
+  ).toEqual(expect.objectContaining({ provider: "claude", timeoutMs: 600_000 }));
 });
 
 describe("provider startability", () => {

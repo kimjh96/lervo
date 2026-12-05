@@ -1,21 +1,36 @@
 //! Translation between the domain's conversation items and the protocol's.
 
 use lervo_session_core::paging::item_id;
-use lervo_session_core::transcript::{Content, Item, NoticeValue, ToolStatus};
+use lervo_session_core::transcript::{
+    Content, Item, NoticeValue, PeerOrigin, PeerRelation, ToolStatus,
+};
 use lervo_session_protocol::{
     AgentMessageItem, AgentMessageItemKind, AgentMessageItemState, AgentMessageItemText, Code,
     ConversationItem, EpochMilliseconds, Identifier, LervoNoticeItem, LervoNoticeItemKind,
     LervoNoticeItemState, Parameters, ParametersKey, ParametersValue, ParametersValueString,
-    PeerMessageItem, PeerMessageItemFrom, PeerMessageItemKind, PeerMessageItemState,
-    PeerMessageItemText, QuestionItem, QuestionItemKind, QuestionItemState, QuestionItemText,
-    ToolActivityItem, ToolActivityItemKind, ToolActivityItemState, ToolActivityItemTool,
-    ToolActivityItemToolName, ToolActivityItemToolStatus, UserMessageItem, UserMessageItemKind,
-    UserMessageItemState, UserMessageItemText,
+    PeerMessageItem, PeerMessageItemFrom, PeerMessageItemKind, PeerMessageItemOrigin,
+    PeerMessageItemOriginRelation, PeerMessageItemState, PeerMessageItemText, QuestionItem,
+    QuestionItemKind, QuestionItemState, QuestionItemText, ToolActivityItem, ToolActivityItemKind,
+    ToolActivityItemState, ToolActivityItemTool, ToolActivityItemToolName,
+    ToolActivityItemToolStatus, UserMessageItem, UserMessageItemKind, UserMessageItemState,
+    UserMessageItemText,
 };
 
 /// The code of the item that replaces one the provider adapter produced outside the protocol's
 /// limits. It keeps every position filled, so the index and the live transcript never diverge.
 pub const ITEM_INVALID: &str = "conversation_item_invalid";
+
+/// The protocol's origin for a peer message's `origin` (ADR-0670).
+fn wire_origin(origin: &PeerOrigin) -> Option<PeerMessageItemOrigin> {
+    Some(PeerMessageItemOrigin {
+        workspace_id: Identifier::try_from(origin.workspace_id.as_str()).ok()?,
+        relation: origin.relation.map(|relation| match relation {
+            PeerRelation::Parent => PeerMessageItemOriginRelation::Parent,
+            PeerRelation::Sub => PeerMessageItemOriginRelation::Sub,
+            PeerRelation::Own => PeerMessageItemOriginRelation::Own,
+        }),
+    })
+}
 
 /// The protocol item for `item`, or the `conversation_item_invalid` notice in its place. `None`
 /// means even the notice failed to build, which the generated types make possible but the fixed
@@ -80,7 +95,7 @@ fn convert(item: &Item, id: &str) -> Option<ConversationItem> {
             },
             text: QuestionItemText::try_from(text.as_str()).ok()?,
         }),
-        Content::PeerMessage { from, text } => {
+        Content::PeerMessage { from, text, origin } => {
             if streaming {
                 return None;
             }
@@ -91,8 +106,8 @@ fn convert(item: &Item, id: &str) -> Option<ConversationItem> {
                 state: PeerMessageItemState::Complete,
                 from: PeerMessageItemFrom::try_from(from.as_str()).ok()?,
                 text: PeerMessageItemText::try_from(text.as_str()).ok()?,
-                // The session host does not yet ask the core for `origin` (`peerOrigin`).
-                origin: None,
+                // An origin outside the protocol is dropped; the message stays, hidden in a room.
+                origin: origin.as_ref().and_then(wire_origin),
             })
         }
         Content::ToolActivity {
@@ -164,7 +179,9 @@ fn notice<'a>(
 
 #[cfg(test)]
 mod tests {
-    use lervo_session_core::transcript::{Content, Item, NoticeValue, ToolStatus};
+    use lervo_session_core::transcript::{
+        Content, Item, NoticeValue, PeerOrigin, PeerRelation, ToolStatus,
+    };
     use lervo_session_protocol::{ConversationItem, ParametersValue};
 
     use super::{ITEM_INVALID, to_wire};
@@ -302,5 +319,31 @@ mod tests {
             (notice.code.as_str(), notice.item_id.as_str()),
             (ITEM_INVALID, "i1a")
         );
+    }
+
+    #[test]
+    fn carries_a_peer_message_origin_and_drops_one_outside_the_protocol() {
+        let peer = |workspace_id: &str| Content::PeerMessage {
+            from: "Yuna".to_owned(),
+            text: "Fix the footer.".to_owned(),
+            origin: Some(PeerOrigin {
+                workspace_id: workspace_id.to_owned(),
+                relation: Some(PeerRelation::Sub),
+            }),
+        };
+        let Some(ConversationItem::PeerMessageItem(kept)) = to_wire(&item(peer("wsp_sub"), false))
+        else {
+            panic!("expected a peer message");
+        };
+        assert_eq!(
+            serde_json::to_value(kept.origin).unwrap(),
+            serde_json::json!({ "workspaceId": "wsp_sub", "relation": "sub" })
+        );
+        let Some(ConversationItem::PeerMessageItem(dropped)) =
+            to_wire(&item(peer("not an identifier"), false))
+        else {
+            panic!("the message stays without its origin");
+        };
+        assert!(dropped.origin.is_none());
     }
 }

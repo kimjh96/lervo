@@ -368,6 +368,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       await f.commit("add the flag document", "2023-01-02T00:00:00Z");
       await f.write("src/flag.ts", "export const flag = 2;\n");
       await f.commit("change the flag");
+      await f.queueSuspicion("docs/specs/flag.md", "src/flag.ts");
       await f.plan({
         "docs/specs/flag.md": {
           operation: "no_change_needed",
@@ -410,6 +411,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         await f.commit("add the flag document", "2023-01-02T00:00:00Z");
         await f.write("src/flag.ts", "export const flag = 2;\n");
         await f.commit("change the flag");
+        await f.queueSuspicion("docs/specs/flag.md", "src/flag.ts");
         await f.plan({
           "docs/specs/flag.md": {
             operation: "no_change_needed",
@@ -449,6 +451,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       await f.commit("add the flag document", "2023-01-02T00:00:00Z");
       await f.write("src/flag.ts", "export const flag = 2;\n");
       await f.commit("change the flag");
+      await f.queueSuspicion("docs/specs/flag.md", "src/flag.ts");
       await f.plan({
         "docs/specs/flag.md": {
           operation: "no_change_needed",
@@ -509,7 +512,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
   );
 
   it(
-    "F4 ignores unrelated edits and settles a review-interval-only finding without a provider call",
+    "F4 ignores unrelated edits and makes no finding from the review interval",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
@@ -520,14 +523,9 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       await f.commit("unrelated script edit");
       await f.plan({});
       await f.cycle();
-      const candidates = await listFreshnessCandidates(f.root);
-      expect(
-        candidates.map((candidate) => [
-          candidate.documentPath,
-          candidate.operation,
-          candidate.state,
-        ]),
-      ).toEqual([["docs/specs/stable.md", "no_change_needed", "verified"]]);
+      // ADR-0716: no change touched what the document names, and the cadence sweep makes no
+      // finding, so there is no candidate and no provider call.
+      expect(await listFreshnessCandidates(f.root)).toEqual([]);
       expect(await f.providerCalls()).toEqual([]);
     },
   );

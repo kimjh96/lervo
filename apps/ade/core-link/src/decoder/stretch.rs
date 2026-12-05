@@ -16,9 +16,14 @@ use lervo_session_core::transcript::{Content, Input};
 /// it, so the whole read shares one budget, and a chunk after the budget waits as long as before:
 /// up to `slow` more each, so the budget is not a limit on a read of many chunks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// `quiet` is how long a turn whose output was lost for good may stay without output before it
+/// counts as ended. The lost output may have held the turn's end, and a turn kept for it forever
+/// would hold its delivered turns forever.
 pub struct OutputPatience {
     pub slow: Duration,
     pub most: Duration,
+    pub quiet: Duration,
 }
 
 impl Default for OutputPatience {
@@ -26,6 +31,7 @@ impl Default for OutputPatience {
         Self {
             slow: Duration::from_secs(30),
             most: Duration::from_secs(2 * 60),
+            quiet: Duration::from_secs(10 * 60),
         }
     }
 }
