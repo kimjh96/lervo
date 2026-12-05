@@ -74,15 +74,27 @@ const textsOf = (section) =>
         skipped.disabled += 1;
         continue;
       }
-      const range = document.createRange();
-      range.setStartBefore(own[0]);
-      range.setEndAfter(own.at(-1));
-      const box = range.getBoundingClientRect();
+      // Each text node's own lines, so nothing drawn between two of them, such as an icon or a
+      // code chip's fill, is taken for the words' ink (Orin on #1130).
+      const lines = own.flatMap((node) => {
+        // The words alone: a node's spaces reach the element drawn beside it.
+        const text = node.textContent;
+        const range = document.createRange();
+        range.setStart(node, text.length - text.trimStart().length);
+        range.setEnd(node, text.trimEnd().length);
+        return [...range.getClientRects()]
+          .filter((rect) => rect.width >= 1 && rect.height >= 1)
+          .map((rect) => ({ rect, words: node.textContent.trim() }));
+      });
       const style = getComputedStyle(element);
-      if (box.width < 1 || box.height < 1 || style.visibility !== "visible") {
+      if (lines.length === 0 || style.visibility !== "visible") {
         skipped.hidden += 1;
         continue;
       }
+      const box = {
+        top: Math.min(...lines.map((line) => line.rect.top)),
+        bottom: Math.max(...lines.map((line) => line.rect.bottom)),
+      };
       let opacity = 1;
       let reason = null;
       for (let up = element; up !== null && up !== root.parentElement; up = up.parentElement) {
@@ -102,17 +114,20 @@ const textsOf = (section) =>
         continue;
       }
       const size = Number.parseFloat(style.fontSize);
-      texts.push({
-        words: own
-          .map((node) => node.textContent.trim())
-          .join(" ")
-          .slice(0, 40),
-        large: size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700),
-        x: Math.floor(box.left - origin.left),
-        y: Math.floor(box.top - origin.top),
-        width: Math.ceil(box.width),
-        height: Math.ceil(box.height),
-      });
+      const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+      // Rounded inward, so a box never takes in a column of what is drawn beside the words.
+      for (const { rect, words } of lines) {
+        const x = Math.ceil(rect.left - origin.left);
+        const y = Math.ceil(rect.top - origin.top);
+        texts.push({
+          words: words.slice(0, 40),
+          large,
+          x,
+          y,
+          width: Math.floor(rect.right - origin.left) - x,
+          height: Math.floor(rect.bottom - origin.top) - y,
+        });
+      }
     }
     return { texts, skipped };
   });
@@ -169,6 +184,30 @@ const renderedRatios = (page, png, texts) =>
 const covered = { texts: 0, stops: 0 };
 /** How many texts the contrast check skipped in both modes, by why. */
 const skippedTexts = { disabled: 0, faint: 0, faded: 0, masked: 0, hidden: 0 };
+
+/**
+ * Proves the contrast check sees its own failure: grey words on white, 2.8:1, around a black
+ * chip. A box over both words took the chip's black for their ink and passed them (Orin on #1130).
+ */
+async function contrastSelfCheck(page) {
+  await page.evaluate(() => {
+    const section = document.createElement("section");
+    section.id = "contrast-self-check";
+    section.style.cssText = "background:#fff;color:#999;padding:8px;font:14px sans-serif";
+    const chip = '<span style="background:#000;color:#000;padding:0 4px">chip</span>';
+    section.innerHTML = `<p style="margin:0">Pale words ${chip} beside it</p>`;
+    document.body.prepend(section);
+  });
+  const section = page.locator("#contrast-self-check");
+  const { texts } = await textsOf(section);
+  const ratios = await renderedRatios(page, await section.screenshot(), texts);
+  await page.evaluate(() => document.querySelector("#contrast-self-check")?.remove());
+  const pale = ratios.filter((text) => text.words !== "chip");
+  if (pale.length === 0 || pale.some((text) => text.ratio === null || text.ratio >= 4.5))
+    throw new Error(
+      `The contrast check passed pale words beside a dark chip: ${JSON.stringify(pale)}`,
+    );
+}
 
 /** Every text under 4.5:1, or 3:1 for large text, as rendered in each section. */
 async function contrastFailures(page) {
@@ -356,6 +395,7 @@ try {
     for (const mode of ["light", "dark"]) {
       const page = await open(browser, site, mode, { width: 1200, height: 900 });
       for (const line of await axeViolations(page)) failures.push(`${mode} ${line}`);
+      if (mode === "light") await contrastSelfCheck(page);
       for (const line of await contrastFailures(page)) failures.push(`${mode} ${line}`);
       if (mode === "light") failures.push(...(await keyboardFailures(page)));
       await page.close();
