@@ -26,9 +26,12 @@ use crate::{
 };
 
 /// One native session's decoder in the resident process. It opens there on first use and again
-/// after the resident process restarted; a restart loses only a partial line. Inside a turn or a
-/// line it stays on the process it opened on, even after a CLI upgrade made another one current;
-/// between them it opens again on the current one.
+/// after the resident process restarted; a restart loses only a partial line. Inside a turn it
+/// stays on the process it opened on, even after a CLI upgrade made another one current; between
+/// turns it opens again on the current one. A partial line outside a turn holds no process: an
+/// idle terminal ends its output at the prompt, without a newline, and so would keep a replaced
+/// process running for as long as it stays idle (pli_dba1a245). Moving loses that line, which the
+/// decoder reports, as after a restart.
 pub struct LinkDecoder {
     core: CoreLink,
     decoder_id: String,
@@ -48,7 +51,7 @@ pub struct LinkDecoder {
     in_turn: bool,
     /// The last output ended inside a line, which the resident process holds until the rest.
     mid_line: bool,
-    /// The resident process this decoder keeps running inside a turn or a line, if any.
+    /// The resident process this decoder keeps running inside a turn, if any.
     held: Option<Pin>,
     /// What the core answered the provider with on its own, such as allowing a tool, waiting to
     /// be written.
@@ -105,8 +108,8 @@ impl LinkDecoder {
         }
     }
 
-    /// Follows the turn and the line through `decoded`, and holds the resident process while
-    /// either is open, because another process would start this decoder over. `pin` kept the
+    /// Follows the turn and the line through `decoded`, and holds the resident process while the
+    /// turn is open, because another process would start this decoder over. `pin` kept the
     /// process that answered running since the request, so a swap meanwhile cannot end it before
     /// the decoder holds it.
     fn track(&mut self, decoded: &[Decoded], mid_line: Option<bool>, pin: Option<Pin>) {
@@ -129,14 +132,15 @@ impl LinkDecoder {
         }
     }
 
-    /// Whether the decoder is inside a turn or a line, whose state only its process has.
+    /// Whether the decoder is inside a turn, whose state only its process has. A partial line
+    /// outside a turn does not count: it is lost on a move, and reported so.
     fn holding(&self) -> bool {
-        self.in_turn || self.mid_line
+        self.in_turn
     }
 
     /// Sends `request` for this decoder to the process it is open on, opening it first if needed
-    /// and once more if that process no longer runs or knows it. Between turns and lines it opens
-    /// on the current process when another one became current.
+    /// and once more if that process no longer runs or knows it. Between turns it opens on the
+    /// current process when another one became current.
     ///
     /// Only a decoder that is open routed names the delivery a `decoder.send` performs, so a
     /// process that did not advertise `decoder.deliveries` never ends the link on a field it
