@@ -1,7 +1,7 @@
 // The deploy skill's Hub backup keeps only its newest three backups and any retire backup, and never
 // touches a backup it did not make (pli_ca101f5a).
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -82,6 +82,50 @@ describe("Hub backup retention", () => {
     expect(
       (await readdir(state)).filter((name) => name.startsWith("hub-backup-before-old-")),
     ).toHaveLength(4);
+  });
+
+  it("keeps going after a good backup when an old one can be removed only in part", async () => {
+    const { path, state } = await home();
+    for (const age of [1, 2, 3, 4]) await backup(state, `hub-backup-before-old-${age}`, age);
+    // The oldest backup holds a folder whose entries cannot be removed.
+    const locked = resolve(state, "hub-backup-before-old-4", "locked");
+    await mkdir(locked);
+    await writeFile(resolve(locked, "file"), "x");
+    await writeFile(resolve(state, "hub-backup-before-old-4", "loose"), "x");
+    await chmod(locked, 0o500);
+    // Adding the folder made the backup look new; give it back its age.
+    const old = new Date(Date.now() - 4 * 86_400_000);
+    await utimes(resolve(state, "hub-backup-before-old-4"), old, old);
+    try {
+      const result = run(path, "0.75.0");
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toMatch(
+        /^partly removed hub-backup-before-old-4 \(.+\); the next run removes the rest$/mu,
+      );
+      // The locked folder survives the failed removal, whatever else went first.
+      expect(await readdir(resolve(state, "hub-backup-before-old-4"))).toContain("locked");
+      expect(result.stdout).toMatch(/^removed hub-backup-before-old-3$/mu);
+      expect(await readdir(state)).toContain("hub-backup-before-0.75.0");
+    } finally {
+      await chmod(locked, 0o700);
+    }
+  });
+
+  it("keeps going after a good backup when the state directory cannot be listed", async () => {
+    const { path, state } = await home();
+    for (const age of [1, 2, 3, 4]) await backup(state, `hub-backup-before-old-${age}`, age);
+    // Write and search but no read: the backup is made, the listing fails.
+    await chmod(state, 0o300);
+    try {
+      const result = run(path, "0.75.0");
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toMatch(/^retention skipped: could not list .+$/mu);
+    } finally {
+      await chmod(state, 0o700);
+    }
+    const names = await readdir(state);
+    expect(names).toContain("hub-backup-before-0.75.0");
+    expect(names.filter((name) => name.startsWith("hub-backup-before-old-"))).toHaveLength(4);
   });
 
   it("refuses a label that would leave the state directory", async () => {
