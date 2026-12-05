@@ -12,6 +12,7 @@ import {
   registerAgent,
   roleModel,
 } from "../src/index.js";
+import { readAgentRegistryState } from "../src/agent-registry.js";
 import { validAgentModel } from "../src/workforce-state-validation.js";
 
 const roots: string[] = [];
@@ -146,5 +147,12 @@ describe("an agent's model and effort (ADR-0647)", () => {
     );
     expect(stored).toMatchObject({ revision: auto.revision });
     expect(stored?.model).toBeUndefined();
+    // An older Lervo, whose readers accept only the named efforts, still reads every agent.
+    await registerAgent({ repositoryRoot: root, roleId: "developer" });
+    const { value } = await readAgentRegistryState(root, { readOnly: true });
+    const olderEfforts = ["low", "medium", "high", "xhigh", "max"];
+    for (const recorded of value.agents)
+      if (recorded.model !== undefined) expect(olderEfforts).toContain(recorded.model.effort);
+    expect(value.agents.filter((recorded) => recorded.model === undefined)).toHaveLength(2);
   });
 });
