@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e9138b3a30d81035c6b12175"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The agent list names each agent's role tier with its model, so the ADE can move an agent to its role's model when the owner chooses Auto effort"

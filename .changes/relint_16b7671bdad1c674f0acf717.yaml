@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_16b7671bdad1c674f0acf717"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Read a document finding's evidence pages within one knowledge cycle instead of one page per cycle."

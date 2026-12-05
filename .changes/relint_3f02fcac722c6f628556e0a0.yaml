@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3f02fcac722c6f628556e0a0"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "A turn's first Stop lists the living documents its own change left suspect, once, beside reconciliation, and a declaration of current canonical sources is refused while any stay open."

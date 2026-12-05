@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3f4403c2ea0d2d41e4ad61a3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Record the host knowledge resident's heap and resident set size on each cycle line."
