@@ -1,0 +1,173 @@
+// The main area check (ADE convention, "Testing"). It builds the page of `harness/main-area`, opens
+// it in a headless WebKit, and shows a conversation of thousands of messages in the window's real
+// height chain, in light and dark, both as the first view and after a change of view. The header
+// must stand at the window's top, the conversation must scroll inside the window, and the reply
+// card must stand inside it and take typing, each reached by the pointer rather than by a layer
+// over it. On 2026-12-05 ADE 0.22.1 failed all of these in a long conversation: the main area's view
+// grew to the list's height, so the header and the reply card left the window and the list no
+// longer scrolled. Short conversations fit the window, so no short fixture showed it.
+//
+//   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
+//   node scripts/check-main-area.mjs
+/* global document, innerHeight -- handed to the page */
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { buildPage, serve, webkit } from "./harness-page.mjs";
+
+const HEIGHT = 700;
+/** A long conversation: far taller than the window, as the owner's was. */
+const MESSAGES = 3000;
+const HEADER = "header";
+const LOG = '[role="log"]';
+const FIELD = "textarea";
+const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
+
+/** Waits past the view's crossing and the conversation's placing at its end. */
+const settle = (page) => page.waitForTimeout(800);
+
+const show = async (page, view, theme) => {
+  await page.evaluate(([shown, mode]) => globalThis.__mainArea.show(shown, mode), [view, theme]);
+  await settle(page);
+};
+
+/**
+ * Where the header, the conversation, and the reply card's field stand, whether the pointer reaches
+ * each one's center, and whether anything outside the conversation scrolled.
+ */
+const read = (page) =>
+  page.evaluate(
+    ([header, log, field]) => {
+      const live = (selector) =>
+        [...document.querySelectorAll(selector)].find(
+          (element) => element.closest("[data-leaving]") === null,
+        );
+      const place = (selector) => {
+        const element = live(selector);
+        if (element === undefined) return null;
+        const box = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return {
+          top: box.top,
+          bottom: box.bottom,
+          reached: hit !== null && (hit === element || element.contains(hit)),
+          scrollTop: element.scrollTop,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+        };
+      };
+      return {
+        window: innerHeight,
+        header: place(header),
+        log: place(log),
+        field: place(field),
+        main: document.querySelector("main").scrollTop,
+        page: document.scrollingElement.scrollTop,
+      };
+    },
+    [HEADER, LOG, FIELD],
+  );
+
+/** The header, the conversation, and the reply card stand in the window and answer the pointer. */
+async function assertFits(page, scene) {
+  const shown = await read(page);
+  for (const part of ["header", "log", "field"]) {
+    const box = shown[part];
+    assert.ok(box !== null, `${scene}: no ${part} shows`);
+    assert.ok(
+      box.top >= -0.5 && box.bottom <= shown.window + 0.5,
+      `${scene}: the ${part} stands at ${Math.round(box.top)} to ${Math.round(box.bottom)} px in a ${shown.window} px window`,
+    );
+    assert.ok(box.reached, `${scene}: a layer covers the ${part}`);
+  }
+  assert.ok(shown.header.top < 0.5, `${scene}: the header stands ${shown.header.top} px down`);
+  assert.equal(shown.main, 0, `${scene}: the main area scrolled ${shown.main} px`);
+  assert.equal(shown.page, 0, `${scene}: the page scrolled ${shown.page} px`);
+  assert.ok(
+    shown.log.scrollHeight > shown.log.clientHeight * 10,
+    `${scene}: the conversation is ${shown.log.scrollHeight} px tall in a ${shown.log.clientHeight} px log`,
+  );
+}
+
+/** The conversation scrolls under the wheel, and the reply card's field takes typing. */
+async function assertWorks(page, scene) {
+  const log = page.locator(LOG);
+  const before = await log.evaluate((element) => element.scrollTop);
+  const box = await log.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+  await page.mouse.wheel(0, -1200);
+  await page
+    .waitForFunction(
+      ([selector, from]) => document.querySelector(selector).scrollTop < from,
+      [LOG, before],
+      { timeout: 2000 },
+    )
+    .catch(() => {});
+  const after = await log.evaluate((element) => element.scrollTop);
+  assert.ok(after < before, `${scene}: the wheel left the conversation at ${before} px`);
+  const field = page.locator(FIELD);
+  await field.click();
+  await page.keyboard.type("Ship it");
+  assert.equal(await field.inputValue(), "Ship it", `${scene}: the reply card took no typing`);
+}
+
+const checks = Object.fromEntries(
+  ["light", "dark"].flatMap((theme) => [
+    [
+      `a long conversation fits the window as the first view, in ${theme}`,
+      async (page) => {
+        await show(page, MESSAGES, theme);
+        await assertFits(page, `first view, ${theme}`);
+        await assertWorks(page, `first view, ${theme}`);
+      },
+    ],
+    [
+      `a long conversation fits the window after a change of view, in ${theme}`,
+      async (page) => {
+        await show(page, "start", theme);
+        await show(page, MESSAGES, theme);
+        await assertFits(page, `after a change, ${theme}`);
+        await assertWorks(page, `after a change, ${theme}`);
+      },
+    ],
+  ]),
+);
+
+const directory = mkdtempSync(join(tmpdir(), "lervo-main-area-"));
+let failed = 0;
+try {
+  await buildPage("main-area", directory);
+  const site = await serve(directory);
+  const browser = await (await webkit()).launch();
+  try {
+    for (const [name, check] of Object.entries(checks)) {
+      const page = await browser.newPage({ viewport: { width: 1200, height: HEIGHT } });
+      const errors = [];
+      // The virtualizer measures rows as they mount, and WebKit reports the measures it delivers
+      // in the next frame as an error event; nothing failed.
+      page.on("pageerror", (error) => {
+        if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
+      });
+      try {
+        await page.goto(site.url);
+        await page.waitForFunction(() => globalThis.__mainArea !== undefined);
+        await check(page);
+        assert.deepEqual(errors, []);
+        process.stdout.write(`ok      ${name}\n`);
+      } catch (error) {
+        failed += 1;
+        process.stdout.write(`FAILED  ${name}\n        ${error.message}\n`);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    site.close();
+  }
+} finally {
+  rmSync(directory, { recursive: true, force: true });
+}
+process.exitCode = failed === 0 ? 0 : 1;

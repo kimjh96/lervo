@@ -1,0 +1,32 @@
+/* Each view paints its own surface, so the surface crosses with the views when they change. The
+   surface is a layer of its own under the view's column: a view that holds glass does not fade as
+   a whole, so its surface fades as one of its parts (ADE motion, "Changing views"). */
+.view {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.surface,
+.column {
+  grid-area: 1 / 1;
+}
+
+/* The column takes its grid area's height by a percentage, not by stretching: WebKit gives a
+   stretched grid item no definite height for what it holds, so the conversation's `height: 100%`
+   fell back to the list's own height. On 2026-12-05 ADE 0.22.1 grew a long conversation's log to
+   its whole height, which pushed the header and the reply card out of the window and stopped the
+   list from scrolling. */
+.column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+}
+
+.surface[data-background="native"] {
+  background: var(--color-surface-workspace);
+}
