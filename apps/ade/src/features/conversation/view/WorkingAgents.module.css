@@ -41,13 +41,23 @@
   clip-path: inset(50%);
 }
 
+/* A block: inside its place's layer an inline span would take no width, and the dot would not show
+   at all, as it did not from 2026-12-04 (6455590b4) to 2026-12-05. */
 .dot {
+  display: block;
   flex: none;
   width: var(--size-dot-default);
   height: var(--size-dot-default);
   margin-inline-end: var(--space-8);
   border-radius: var(--radius-full);
   background: var(--color-status-working);
+  transition: opacity var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+/* While only work in the background runs, the same dot, still at the breath's faintest, as the
+   sidebar's ring is for the same work. */
+.dot[data-dot="background"] {
+  opacity: var(--motion-breathe-min-opacity);
 }
 
 /* An agent at work reads with the working line's sweeping light. */
@@ -92,6 +102,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .dot {
+    transition: none;
+  }
+
   .entry[data-arrived]:not([data-leaving]),
   .entry[data-leaving] {
     animation: none;

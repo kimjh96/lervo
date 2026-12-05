@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f6f8481abcd6d3cc8b761254"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The working line shows one dot at its start again: blue while an agent runs a turn, faint while only background work runs, and none while agents only wait on you"
