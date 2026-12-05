@@ -579,8 +579,20 @@ describe("lervo work (ADR-0700)", () => {
       });
     });
 
-    // pli_9b0f6c60 (Bora on 48cd7b006): a refusal names only the misses of the commits it judged.
-    it("names in each refusal only the merges of the commits it judged", async () => {
+    /** A merge of `branch` into the checkout that adds a file Git's own merge would not. */
+    async function mergeWithExtra(at: Setup, branch: string, extra: string): Promise<string> {
+      await at.git("merge", "-q", "--no-ff", "--no-commit", branch);
+      await writeFile(resolve(at.root, extra), "slipped in");
+      await at.git("add", ".");
+      await at.git("commit", "-q", "--no-edit");
+      return at.git("rev-parse", "HEAD");
+    }
+
+    /**
+     * Orin's work for Juno, whose head Juno's review approved, then took main by a merge with an
+     * added change, and landed by a clean merge commit that Orin gives as its result.
+     */
+    async function heldWithChangedUpdate() {
       const at = await setup();
       const work = await given(at);
       const review = await at.run(
@@ -589,15 +601,6 @@ describe("lervo work (ADR-0700)", () => {
         ...["--reviews", work.itemId, "--parent", ROOT],
       );
       expect(review.code, review.text).toBe(0);
-      /** A merge of `branch` into the checkout that adds a file Git's own merge would not. */
-      const mergeWithExtra = async (branch: string, extra: string) => {
-        await at.git("merge", "-q", "--no-ff", "--no-commit", branch);
-        await writeFile(resolve(at.root, extra), "slipped in");
-        await at.git("add", ".");
-        await at.git("commit", "-q", "--no-edit");
-        return at.git("rev-parse", "HEAD");
-      };
-      // Orin's result: an approved head, then an update merge of main with an added change.
       await at.git("checkout", "-q", "-b", "feature");
       const approved = await at.committed("reviewed");
       const verdict = ["done", review.record!.itemId, "--approve", "--commit", approved];
@@ -607,19 +610,39 @@ describe("lervo work (ADR-0700)", () => {
       await at.git("add", ".");
       await at.git("commit", "-q", "-m", "main moves");
       await at.git("checkout", "-q", "feature");
-      const update = await mergeWithExtra("main", "unreviewed.txt");
+      const update = await mergeWithExtra(at, "main", "unreviewed.txt");
       await at.git("checkout", "-q", "main");
       await at.git("merge", "-q", "--no-ff", "-m", "Merge pull request", "feature");
       const landed = await at.git("rev-parse", "HEAD");
       const result = await at.run(at.orin, "done", work.itemId, "--commit", landed);
       expect(result.code, result.text).toBe(0);
+      return { at, work, update };
+    }
+
+    // pli_9b0f6c60 (Bora on 44c7f7e1f): the take #1165 fixed says why it is refused (rule_71ba2fb3).
+    it("names the held result's merge when its requester's take is refused", async () => {
+      const { at, work, update } = await heldWithChangedUpdate();
+      const refused = await at.run(at.juno, "done", work.itemId);
+      expect(refused).toMatchObject({
+        code: 1,
+        error: {
+          code: "work_not_approved",
+          merges: [{ merge: update, code: "merge_resolved_by_hand" }],
+        },
+      });
+      expect(refused.error!.message).toContain("(merge_resolved_by_hand)");
+    });
+
+    // pli_9b0f6c60 (Bora on 48cd7b006): a refusal names only the misses of the commits it judged.
+    it("names in each refusal only the merges of the commits it judged", async () => {
+      const { at, work, update } = await heldWithChangedUpdate();
       // Juno ends its own record with a merge of its own that Git would not count either.
       await at.git("checkout", "-q", "-b", "side");
       await writeFile(resolve(at.root, "side.txt"), "side");
       await at.git("add", ".");
       await at.git("commit", "-q", "-m", "side");
       await at.git("checkout", "-q", "main");
-      const own = await mergeWithExtra("side", "own-extra.txt");
+      const own = await mergeWithExtra(at, "side", "own-extra.txt");
       const refused = await at.run(at.juno, "done", ROOT, "--commit", own);
       expect(refused).toMatchObject({
         code: 1,

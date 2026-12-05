@@ -10,6 +10,7 @@ import {
   dropWork,
   finishWork,
   handWork,
+  heldResult,
   OWNER,
   partiesAbove,
   returnWork,
@@ -178,19 +179,17 @@ const done: Action = async (context, ledger) => {
   const held = ledger.records.get(itemId)?.result?.commit ?? null;
   const under = childrenOf(ledger, itemId).map((item) => item.result?.commit ?? null);
   const read = await landedBy(context.repositoryRoot, [commit, held, ...under]);
-  // A refusal names only the misses of the commits it judged: the one given, or the held one a
-  // requester takes, never an earlier result the worker gives a new commit over (pli_9b0f6c60).
-  const worker = ledger.records.get(itemId)?.worker;
-  const takes =
-    commit === null &&
-    !(worker?.kind === "agent" && worker.agentId === context.caller.agent.agentId);
   const missesOf = (commits: readonly (string | null)[]) =>
     [...new Set(commits)].flatMap((one) => read.misses.get(one ?? "") ?? []);
-  context.misses.set("work_not_approved", missesOf([takes ? held : commit]));
-  context.misses.set("work_result_unapproved", missesOf(under));
   const { landed } = read;
-  return (latest) =>
-    finishWork(latest, {
+  return (latest) => {
+    // A refusal names only the misses of the commits it judged: the one given, or the held one a
+    // requester takes, as the rules decide on this same copy of the records (pli_9b0f6c60).
+    const record = latest.records.get(itemId);
+    const takes = record !== undefined && heldResult(record, context.caller.agent);
+    context.misses.set("work_not_approved", missesOf([takes ? record.result!.commit : commit]));
+    context.misses.set("work_result_unapproved", missesOf(under));
+    return finishWork(latest, {
       itemId,
       by: context.caller.agent,
       turnItemId: turnItemOf(context, latest),
@@ -198,6 +197,7 @@ const done: Action = async (context, ledger) => {
       now: context.now.toISOString(),
       landed,
     });
+  };
 };
 
 const ask: Action = async (context, ledger) => {

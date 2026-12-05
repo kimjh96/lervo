@@ -196,8 +196,11 @@ export function handWork(
   return draft.move(record.itemId);
 }
 
-/** A result its requester holds, which that requester may accept. */
-function heldResult(record: WorkRecord, by: WorkAgent): boolean {
+/**
+ * A result its requester holds, which that requester may accept. The CLI asks it too, so a refusal
+ * names the merges of the commit this rule judges (pli_9b0f6c60).
+ */
+export function heldResult(record: WorkRecord, by: WorkAgent): boolean {
   return (
     record.result !== null &&
     !sameParty(record.worker, by) &&
