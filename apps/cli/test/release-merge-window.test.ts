@@ -7,9 +7,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { chmod } from "node:fs/promises";
-
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { readGhPrMergeReleaseHeld } from "../src/gh-pr-merge-release-held.js";
 import {
@@ -65,7 +63,16 @@ async function releaseBehind() {
   await git("add", "apps/feature.txt");
   await git("commit", "-q", "-m", "feat: x");
   await git("push", "-q", "origin", "HEAD:refs/pull/8/head", "HEAD:refs/heads/feature");
+  // Pull request 9 is stacked on another branch: GitHub's merge ref has that branch as its
+  // first parent, which main does not contain.
   await git("push", "-q", "origin", "HEAD:refs/pull/9/head");
+  await git("switch", "-q", "-c", "sena/stack", base);
+  await writeFile(resolve(root, "apps/stack.txt"), "stack\n");
+  await git("add", "apps/stack.txt");
+  await git("commit", "-q", "-m", "feat: stack");
+  await git("merge", "-q", "--no-ff", "-m", "Merge 9 into sena/stack", "feature");
+  await git("push", "-q", "origin", "HEAD:refs/pull/9/merge");
+  await git("switch", "-q", "feature");
   // Pull request 10: the main guard's revert of an earlier merge.
   await writeFile(resolve(root, "apps/feature.txt"), "reverted\n");
   await git("add", "apps/feature.txt");
@@ -109,17 +116,6 @@ async function answer(root: string, command: string, at = now) {
   };
   return parsed.hookSpecificOutput?.permissionDecisionReason ?? "";
 }
-
-// A fake `gh` that answers a pull request's base: #9 is stacked on another branch, the rest on main.
-beforeAll(async () => {
-  const bin = await mkdtemp(resolve(tmpdir(), "lervo-merge-window-gh-"));
-  await writeFile(
-    resolve(bin, "gh"),
-    '#!/bin/sh\ncase "$*" in *"view 9 "*) echo sena/stack ;; *) echo main ;; esac\n',
-  );
-  await chmod(resolve(bin, "gh"), 0o755);
-  process.env.PATH = `${bin}:${process.env.PATH}`;
-});
 
 describe("a release pull request merges only up to date (ADR-0725)", () => {
   it("refuses one behind the base, holds other merges in its window, and lets it merge once current", async () => {
