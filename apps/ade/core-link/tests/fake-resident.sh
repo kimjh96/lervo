@@ -183,6 +183,8 @@ while IFS= read -r line; do
         *c2xvdwo=*) sleep 0.4; printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"agent_message","text":"slow"},"createdAtMs":8}]}\n' "$id"; continue ;;
         # A turn's end that answers after a read stopped waiting for it (pli_809926fe).
         *bGF0ZQo=*) sleep 1; printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}]}\n' "$id"; continue ;;
+        # Output the process fails to decode, as when the core lost it.
+        *YnJva2VuCg==*) printf '{"kind":"core.failed","id":%s,"code":"decoding_failed"}\n' "$id"; continue ;;
         *c3R1Y2sK*) sleep 1; printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id"; continue ;;
         *YXNrCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"question","text":"Which color?","choices":{"requestId":"req_1","questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":""},{"label":"Blue","description":""}]}]}},"createdAtMs":3},{"kind":"status","event":"question_asked"}],"input":"YWxsb3cK"}\n' "$id"; continue ;;
         *c2VudGVuY2UK*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"lervo_notice","code":"room_from_a_newer_core","parameters":{"waiting":3,"sentence":"3 messages wait for Sena."}},"createdAtMs":6}]}\n' "$id"; continue ;;

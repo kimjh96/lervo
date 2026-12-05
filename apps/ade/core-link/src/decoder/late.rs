@@ -1,48 +1,64 @@
-//! A `decoder.output` answer that comes later than its read waits (ADE core link, "Requests and
+//! `decoder.output` answers that come later than their read waits (ADE core link, "Requests and
 //! responses"). The resident process holds the output it was given and answers it when it can, so
-//! the answer still counts. On 2026-12-04 the session host dropped such answers under load, one of
-//! them held a turn's end, and four sessions waited for turns that had finished: they took no
-//! delivered turn until the session host restarted (pli_809926fe).
+//! each answer still counts, in the order the output was sent. On 2026-12-04 the session host
+//! dropped such answers under load, one of them held a turn's end, and four sessions waited for
+//! turns that had finished: they took no delivered turn until the session host restarted
+//! (pli_809926fe). A turn whose output is lost for good ends once its provider stays quiet.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::{Decoded, Failure, FailureCode};
+use lervo_session_core::status::SessionEvent;
 use lervo_session_protocol::core_link::CoreLinkResponse;
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
-use super::{LinkDecoder, answer};
+use super::{Answered, LinkDecoder, answer};
 use crate::failures;
 use crate::link::{LinkError, Pin};
 use crate::queued::Waiting;
-use tokio::task::JoinHandle;
 
-/// How long a late answer is kept for. A process that has not answered by then is taken as having
-/// lost the output, as one that ended would.
+/// How long a late answer is waited for. A process that has not answered by then is taken as
+/// having lost the output.
 pub(super) const LATE_ANSWER: Duration = Duration::from_secs(10 * 60);
 
 type Asked = Result<(CoreLinkResponse, u64), LinkError>;
 
-/// The request until its answer comes, then the answer. The request waits in a task of its own,
-/// which the session may wait on beside its other work.
+/// A request until its answer comes, in a task of its own that the session may wait on beside its
+/// other work; what the process answered; or the answer to a request sent behind a late one, and
+/// whether it was slow, which waits for that one.
 enum Answer {
     Waiting(JoinHandle<Asked>),
     Came(Box<Asked>),
+    Behind(Result<Answered, Failure>, bool),
 }
 
-/// A `decoder.output` request its read stopped waiting for.
-pub(super) struct Late {
+/// One `decoder.output` request whose answer waits to be read in order.
+struct Kept {
     answer: Answer,
     /// Keeps the process that holds the output running until the answer is read.
     pin: Option<Pin>,
     /// The output it carries, read again when its process ended before it answered.
-    pub(super) chunk: Vec<u8>,
+    chunk: Vec<u8>,
+}
+
+/// The output requests that wait to be read, oldest first, and what a lost one left.
+#[derive(Default)]
+pub(super) struct Late {
+    queue: VecDeque<Kept>,
+    /// Output to read again on the process running now, oldest first.
+    again: Vec<Vec<u8>>,
+    /// When a turn whose output was lost counts as ended, unless its provider writes again.
+    unsure: Option<Instant>,
 }
 
 impl LinkDecoder {
-    /// Keeps `waiting`, a `decoder.output` request that did not answer in time, and fails the read.
+    /// Keeps `waiting`, a `decoder.output` request that did not answer in time.
     pub(super) fn keep_late(&mut self, waiting: Waiting<Asked>, pin: Option<Pin>) -> Failure {
-        self.late = Some(Late {
+        self.late.queue.push_back(Kept {
             answer: Answer::Waiting(tokio::spawn(waiting)),
             pin,
             chunk: Vec::new(),
@@ -50,63 +66,122 @@ impl LinkDecoder {
         Failure::new(FailureCode::ApplicationTimeout)
     }
 
-    /// Whether a late request still waits for its answer.
-    pub(super) fn waits_late(&self) -> bool {
+    /// How many requests wait to be read.
+    pub(super) fn kept(&self) -> usize {
+        self.late.queue.len()
+    }
+
+    /// Notes the output the newest kept request carries.
+    pub(super) fn kept_chunk(&mut self, chunk: &[u8]) {
+        if let Some(kept) = self.late.queue.back_mut() {
+            kept.chunk = chunk.to_vec();
+        }
+    }
+
+    /// Queues the answer to `chunk`, which was sent behind a late request, for after it.
+    pub(super) fn keep_behind(
+        &mut self,
+        answered: Result<Answered, Failure>,
+        chunk: &[u8],
+        slow: bool,
+    ) {
+        self.late.queue.push_back(Kept {
+            answer: Answer::Behind(answered, slow),
+            pin: None,
+            chunk: chunk.to_vec(),
+        });
+    }
+
+    /// The provider wrote, so a turn whose output was lost is not over yet.
+    pub(super) fn heard_provider(&mut self) {
+        if self.late.unsure.is_some() {
+            self.late.unsure = Some(Instant::now() + self.core.patience.quiet);
+        }
+    }
+
+    fn front_waits(&self) -> bool {
         matches!(
-            self.late,
-            Some(Late {
+            self.late.queue.front(),
+            Some(Kept {
                 answer: Answer::Waiting(_),
                 ..
             })
         )
     }
 
-    /// Resolves once the late answer came, and keeps it. Dropping this future keeps the request
-    /// waiting, so the session may wait on it beside everything else. Without one it never
-    /// resolves.
+    /// Resolves once there is something to read without new output: the oldest kept answer, output
+    /// to read again, or the end of a lost turn's quiet. Dropping this future loses nothing, so the
+    /// session may wait on it beside its other work. With nothing kept it never resolves.
     pub(super) async fn late_came(&mut self) {
-        let Some(late) = self.late.as_mut() else {
-            return std::future::pending().await;
-        };
-        if let Answer::Waiting(waiting) = &mut late.answer {
-            // A task that ended without an answer lost it, as a process that never answers does.
-            late.answer = Answer::Came(Box::new(waiting.await.unwrap_or(Err(LinkError::Timeout))));
+        if !self.late.again.is_empty() || !self.late.queue.is_empty() && !self.front_waits() {
+            return;
+        }
+        let unsure = self.late.unsure.filter(|_| self.in_turn);
+        match (self.late.queue.front_mut(), unsure) {
+            (Some(kept), _) => {
+                if let Answer::Waiting(waiting) = &mut kept.answer {
+                    // A task that ended without an answer lost it, as a process that never answers.
+                    let came = waiting.await.unwrap_or(Err(LinkError::Timeout));
+                    kept.answer = Answer::Came(Box::new(came));
+                }
+            }
+            (None, Some(at)) => tokio::time::sleep_until(at).await,
+            (None, None) => std::future::pending().await,
         }
     }
 
-    /// What the late answer decoded, and the output to read again when its process ended or forgot
-    /// the decoder before it answered, as `decode` sends it again. One that never came is lost.
-    pub(super) fn take_late(&mut self) -> (Vec<Decoded>, Option<Vec<u8>>) {
-        let Some(late) = self.late.take() else {
-            return (Vec::new(), None);
-        };
-        let Answer::Came(came) = late.answer else {
-            return (
-                self.lost(&Failure::new(FailureCode::ApplicationTimeout)),
-                None,
-            );
-        };
-        let failure = match *came {
+    /// Reads every kept answer that came, oldest first, up to one that still waits, and ends a lost
+    /// turn whose quiet ran out. Output to read again waits in `again`.
+    pub(super) fn take_late(&mut self) -> Vec<Decoded> {
+        let mut all = Vec::new();
+        while !self.front_waits() {
+            let Some(kept) = self.late.queue.pop_front() else {
+                break;
+            };
+            let (answered, slow) = match kept.answer {
+                Answer::Waiting(_) => continue,
+                Answer::Behind(answered, slow) => (answered, slow),
+                Answer::Came(came) => match self.came(*came) {
+                    Some(answered) => (answered, true),
+                    None => {
+                        self.late.again.push(kept.chunk);
+                        continue;
+                    }
+                },
+            };
+            all.extend(self.answered(answered, &kept.chunk, kept.pin, slow));
+        }
+        let quiet_over = self.late.unsure.is_some_and(|at| at <= Instant::now());
+        if quiet_over && self.late.queue.is_empty() {
+            self.late.unsure = None;
+            if self.in_turn {
+                let ended = [Decoded::Status(SessionEvent::TurnFinished)];
+                self.track(&ended, Some(false), None);
+                all.extend(ended);
+            }
+        }
+        all
+    }
+
+    /// What a late answer means, or `None` when its process ended or forgot the decoder before it
+    /// answered, so its output is read again, as `decode` sends a request again.
+    fn came(&mut self, came: Asked) -> Option<Result<Answered, Failure>> {
+        let failure = match came {
             Ok((CoreLinkResponse::DecoderDecodedResponse(response), _)) => {
-                let (answered, replies) = answer::decoded(response);
+                let (answered, input) = answer::decoded(response);
                 let reset = self.reset.take().map(|lost| Decoded::Reset { lost });
-                let mut decoded: Vec<Decoded> = reset.into_iter().chain(answered).collect();
-                self.track(&decoded, Some(!late.chunk.ends_with(b"\n")), late.pin);
-                if let Some(bytes) = replies.and_then(|input| STANDARD.decode(input).ok()) {
-                    self.replies.extend(bytes);
-                }
-                decoded.extend(self.stretch.answered(true));
-                return (decoded, None);
+                let decoded = reset.into_iter().chain(answered).collect();
+                return Some(Ok((decoded, input, None)));
             }
             Err(LinkError::Replaced | LinkError::Unavailable) => {
                 self.open = false;
-                return (Vec::new(), Some(late.chunk));
+                return None;
             }
             Ok((CoreLinkResponse::CoreFailedResponse(response), _))
                 if response.code.as_str() == "decoder_not_found" =>
             {
                 self.open = false;
-                return (Vec::new(), Some(late.chunk));
+                return None;
             }
             Ok((CoreLinkResponse::CoreFailedResponse(response), _)) => {
                 failures::from_core(&response.code, None)
@@ -114,16 +189,56 @@ impl LinkDecoder {
             Ok(_) => Failure::new(FailureCode::ApplicationFailed),
             Err(error) => failures::from_link(&error),
         };
-        (self.lost(&failure), None)
+        Some(Err(failure))
+    }
+
+    /// Takes the answer to `chunk`: what it decoded, and the replies the provider waits on.
+    pub(super) fn answered(
+        &mut self,
+        answered: Result<Answered, Failure>,
+        chunk: &[u8],
+        kept_pin: Option<Pin>,
+        slow: bool,
+    ) -> Vec<Decoded> {
+        let (mut decoded, replies, pin) = match answered {
+            Ok(answered) => answered,
+            Err(failure) => return self.lost(&failure),
+        };
+        self.track(&decoded, Some(!chunk.ends_with(b"\n")), pin.or(kept_pin));
+        let turn_changed = decoded.iter().any(|event| {
+            matches!(
+                event,
+                Decoded::Status(SessionEvent::TurnStarted | SessionEvent::TurnFinished)
+            )
+        });
+        if turn_changed {
+            self.late.unsure = None;
+        }
+        // Replies that are not Base64 are lost; the provider then asks again or waits for the
+        // person's next message.
+        if let Some(bytes) = replies.and_then(|input| STANDARD.decode(input).ok()) {
+            self.replies.extend(bytes);
+        }
+        decoded.extend(self.stretch.answered(slow));
+        decoded
     }
 
     /// Output went undecoded, so what the decoder last reported may no longer hold. Only the first
-    /// failure of a stretch is shown.
-    pub(super) fn lost(&mut self, failure: &Failure) -> Vec<Decoded> {
+    /// failure of a stretch is shown. A running turn may have ended in it, so it ends once its
+    /// provider stays quiet.
+    fn lost(&mut self, failure: &Failure) -> Vec<Decoded> {
+        if self.in_turn {
+            self.late.unsure = Some(Instant::now() + self.core.patience.quiet);
+        }
         let shown = self.stretch.failed().then(|| answer::unavailable(failure));
         shown
             .into_iter()
             .chain([Decoded::Reset { lost: true }])
             .collect()
+    }
+
+    /// The output to read again, oldest first.
+    pub(super) fn take_again(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.late.again)
     }
 }

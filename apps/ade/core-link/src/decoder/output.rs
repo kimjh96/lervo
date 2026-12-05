@@ -1,7 +1,5 @@
 //! Reading the provider's output through the resident process, one chunk at a time.
 
-use std::time::Duration;
-
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::Decoded;
@@ -11,20 +9,22 @@ use super::{Carries, LinkDecoder};
 use crate::OUTPUT_CHUNK_BYTES;
 
 impl LinkDecoder {
-    /// Reads `bytes` of the provider's output a chunk at a time, waiting for each answer. A late
-    /// answer to earlier output goes first; with no `bytes`, only it is read.
+    /// Reads `bytes` of the provider's output a chunk at a time, waiting for each answer up to the
+    /// read's budget. Answers to earlier output that came late go first, and an answer that comes
+    /// after the read stopped waiting is read later, in order (`late`). With no `bytes`, only what
+    /// waits is read.
     pub(super) async fn read(&mut self, bytes: &[u8]) -> Vec<Decoded> {
         let started = tokio::time::Instant::now();
-        // One that does not come within the read's budget is lost, so new output does not wait
-        // behind it any longer.
-        if self.waits_late() {
-            let wait = self.core.patience.next_wait(Duration::ZERO);
-            let _ = tokio::time::timeout(wait, self.late_came()).await;
+        if !bytes.is_empty() {
+            self.heard_provider();
         }
-        let (mut all, again) = self.take_late();
-        let mut chunks: Vec<&[u8]> = again.as_deref().into_iter().collect();
-        chunks.extend(bytes.chunks(OUTPUT_CHUNK_BYTES));
-        for (index, chunk) in chunks.iter().copied().enumerate() {
+        let mut all = self.take_late();
+        let again = self.take_again();
+        let chunks = again
+            .iter()
+            .map(Vec::as_slice)
+            .chain(bytes.chunks(OUTPUT_CHUNK_BYTES));
+        for chunk in chunks.collect::<Vec<_>>() {
             self.output_wait = self.core.patience.next_wait(started.elapsed());
             let request = json!({
                 "kind": "decoder.output",
@@ -32,30 +32,18 @@ impl LinkDecoder {
                 "data": STANDARD.encode(chunk),
             });
             let asked = tokio::time::Instant::now();
-            match self.decode(request, Carries::Nothing).await {
-                Ok((decoded, replies, pin)) => {
-                    self.track(&decoded, Some(!chunk.ends_with(b"\n")), pin);
-                    // Replies that are not Base64 are lost; the provider then asks again or
-                    // waits for the person's next message.
-                    if let Some(bytes) = replies.and_then(|input| STANDARD.decode(input).ok()) {
-                        self.replies.extend(bytes);
-                    }
-                    all.extend(decoded);
-                    let slow = asked.elapsed() > self.core.patience.slow;
-                    all.extend(self.stretch.answered(slow));
-                }
-                Err(failure) => {
-                    // A late answer still counts, and shows when it comes; the rest of the output
-                    // goes unread.
-                    if let Some(late) = self.late.as_mut() {
-                        late.chunk = chunk.to_vec();
-                    }
-                    if self.late.is_none() || index + 1 < chunks.len() {
-                        all.extend(self.lost(&failure));
-                    }
-                    break;
-                }
+            let kept = self.kept();
+            let answered = self.decode(request, Carries::Nothing).await;
+            let slow = asked.elapsed() > self.core.patience.slow;
+            if self.kept() > kept {
+                // Its answer still counts, and is read when it comes.
+                self.kept_chunk(chunk);
+            } else if kept > 0 {
+                self.keep_behind(answered, chunk, slow);
+            } else {
+                all.extend(self.answered(answered, chunk, None, slow));
             }
+            all.extend(self.take_late());
         }
         all
     }

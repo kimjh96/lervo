@@ -75,8 +75,8 @@ pub struct LinkDecoder {
     stretch: Stretch,
     /// How long the next `decoder.output` answer is waited for, from the read's budget.
     output_wait: Duration,
-    /// The `decoder.output` answer that came later than its read waited, which still counts.
-    late: Option<Late>,
+    /// The `decoder.output` answers that wait to be read in order, which still count.
+    late: Late,
 }
 
 /// What a request carries: the delivery it performs, or the owner's message by its number.
@@ -118,7 +118,7 @@ impl LinkDecoder {
             reset: None,
             stretch: Stretch::default(),
             output_wait: DECODE_DEADLINE,
-            late: None,
+            late: Late::default(),
         }
     }
 
