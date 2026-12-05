@@ -72,6 +72,12 @@ describe("the checks planned for a pushed branch", () => {
       assert.deepEqual(command(plan([path]), "eslint").slice(3, 4), ["."], path);
   });
 
+  it("lints no commits for a branch with none beyond its base", () => {
+    const checks = planPrePushChecks({ base: A, head: A, changedPaths: [], existing: () => true });
+    assert.ok(!ids(checks).includes("commit-lint"));
+    assert.ok(ids(checks).includes("release-completion"));
+  });
+
   it("binds commit lint, formatting, and release completion to the branch's base", () => {
     const checks = plan(["scripts/a.mjs"]);
     assert.deepEqual(command(checks, "commit-lint").slice(-4), ["--from", A, "--to", B]);
