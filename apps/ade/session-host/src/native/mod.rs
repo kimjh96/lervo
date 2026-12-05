@@ -42,6 +42,8 @@ use owner_message::HeldMessage;
 
 /// How long the end of a provider that was ended waits for the core, which may be why.
 const LONGEST_CLOSE: Duration = Duration::from_millis(200);
+/// Where the agent stopped, as the core marks transcripts; it shows nothing (pli_f6518b82).
+const TURN_ENDED: &str = "turn_ended";
 /// How long a session no one shows and no work holds keeps its provider running (Lervo ADE
 /// sessions, "Idle sessions"). Each provider process holds about 150 MB; reopening the
 /// conversation resumes the session, and a mention joins the agent again.
@@ -325,6 +327,7 @@ impl<D: StreamDecoder> Native<D> {
                             self.outage.over();
                             // Work it keeps across turns is known before its tie may be lost.
                             self.known.remember();
+                            self.notice(TURN_ENDED);
                         }
                         _ => {}
                     }

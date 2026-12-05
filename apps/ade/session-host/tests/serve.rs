@@ -1181,9 +1181,17 @@ async fn lets_only_one_session_host_run_per_state_directory() {
     serving.await.unwrap().unwrap();
 }
 
+/// Whether `item` is the `turn_ended` mark where a turn ended (pli_f6518b82), which shows nothing.
+fn turn_ended(item: &ConversationItem) -> bool {
+    matches!(item, ConversationItem::LervoNoticeItem(notice) if notice.code.as_str() == "turn_ended")
+}
+
+/// What each item says, without the `turn_ended` marks, which show nothing and which
+/// `runs_a_native_session_and_pages_its_stored_conversation` checks.
 fn texts(items: &[ConversationItem]) -> Vec<String> {
     items
         .iter()
+        .filter(|item| !turn_ended(item))
         .map(|item| match item {
             ConversationItem::UserMessageItem(item) => format!("user:{}", *item.text),
             ConversationItem::AgentMessageItem(item) => format!("agent:{}", *item.text),
@@ -1295,6 +1303,12 @@ async fn runs_a_native_session_and_pages_its_stored_conversation() {
         panic!("expected conversation.page")
     };
     assert_eq!(texts(&page.items), ["user:hi", "agent:hi"]);
+    // The stored turn ends with the mark where the agent stopped, after its last item.
+    assert!(
+        page.items.last().is_some_and(turn_ended),
+        "{:?}",
+        page.items.last()
+    );
     assert!(!page.has_earlier && !page.has_later);
     // A running session's page is live, never marked stored.
     assert_eq!(page.stored, None);

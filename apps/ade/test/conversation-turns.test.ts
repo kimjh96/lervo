@@ -68,6 +68,35 @@ describe("turns in the conversation", () => {
     ]);
   });
 
+  it("keeps a reply sent while the agent worked inside its turn, to the agent's stop (pli_f6518b82)", () => {
+    const ended = (id: string, at: number) => notice(id, at, "turn_ended");
+    const items = [
+      user("u1", 1_000),
+      agent("a1", 4_000),
+      ended("e1", 4_100),
+      user("u2", 10_000),
+      agent("a2", 12_000),
+      // Sent while the agent worked; the agent reads it between steps and goes on.
+      user("u3", 13_000),
+      agent("a3", 30_000),
+      ended("e2", 30_100),
+    ];
+    expect([...turnEnds(items, false).entries()]).toEqual([
+      [1, { turn: "u1", elapsedMs: 3_000, window: { startedAtMs: 1_000, endedAtMs: 4_100 } }],
+      [6, { turn: "u2", elapsedMs: 20_000, window: { startedAtMs: 10_000, endedAtMs: 30_100 } }],
+    ]);
+    // While the agent still works, the reply ends nothing and no line shows early.
+    expect([...turnEnds(items.slice(0, 7), true).keys()]).toEqual([1]);
+    // Before the window's first mark, as a session host before the mark recorded, a message ends
+    // the turn before it.
+    const older = [user("u0", 0), agent("a0", 500), ...items];
+    expect(turnEnds(older, false).get(1)).toMatchObject({ turn: "u0", elapsedMs: 500 });
+    // Work after a mark with no message of its own, such as a turn the core started, ends none.
+    const started = [...items, agent("a4", 40_000), ended("e3", 40_100)];
+    expect(turnEnds(started, false).has(9)).toBe(false);
+    expect(showsNothing(ended("e4", 1))).toBe(true);
+  });
+
   it("keeps the answer to a question with choices within the turn that asked it", () => {
     const asked: ConversationItem = {
       kind: "question",
