@@ -3,9 +3,10 @@ import type {
   HostedStreamDecoder,
   HostedTurnEnd,
 } from "@lervo/adapter-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { type CoreLinkHandlers, CoreLinkServer } from "../src/core-link-server.js";
+import { TURN_END_WAIT_MS } from "../src/core-link-wait.js";
 import type { RoomDelivery } from "../src/room-delivery.js";
 import type { WorkLink } from "../src/work-link.js";
 
@@ -37,11 +38,14 @@ async function serve(
   kept: Promise<void> | null = null,
   /** The owner's words cannot be kept for a rule. */
   wordsFail = false,
+  /** Settles when a turn's end is written to the records. */
+  recorded: Promise<void> | null = null,
+  /** What the server wrote, as it writes it. */
+  written: Record<string, unknown>[] = [],
 ) {
   const did: string[] = [];
   const kept_: object[] = [];
   const settled: object[] = [];
-  const written: Record<string, unknown>[] = [];
   const left = [...outputs];
   let now = left[0];
   const decoder = {
@@ -75,6 +79,7 @@ async function serve(
       tasks: number | null,
     ) => {
       did.push(`output ${sessionId} ${ends.map(({ kind }) => kind).join(",")} ${tasks ?? "-"}`);
+      if (ends.length > 0) await recorded;
       return ends.length > 0 ? [TURN] : [];
     },
     stop: async (sessionId: string) => {
@@ -188,6 +193,40 @@ describe("the core link and work records (ADR-0700)", () => {
     expect(did).toEqual(["output s1  -", "output s1 normal -"]);
     expect(answers.at(-1)!.deliveries).toEqual([TURN]);
     expect(answers.at(-2)!.deliveries ?? []).toEqual([]);
+  });
+
+  // pli_809926fe: on 2026-12-04 a turn's end that took the records longer than the session host's
+  // 30 s went unanswered, its finish was lost with it, and the idle sessions of Orin and Bora were
+  // held as working, so the calls the core gave them 1,133 times were never written.
+  it("answers a turn's end within its bound however long the records take", async () => {
+    vi.useFakeTimers();
+    try {
+      let record = () => {};
+      const recorded = new Promise<void>((settle) => (record = settle));
+      const written: Record<string, unknown>[] = [];
+      const answered = () => written.filter(({ kind }) => kind === "decoder.decoded");
+      const serving = serve(
+        [output],
+        [{ events: [says("done"), finished], ends: [{ kind: "normal" }] }],
+        false,
+        null,
+        false,
+        recorded,
+        written,
+      );
+      await vi.advanceTimersByTimeAsync(TURN_END_WAIT_MS - 1);
+      expect(answered().map(({ id }) => id)).toEqual([1]);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(answered().at(-1)).toMatchObject({ id: 2, events: [{}, finished] });
+      expect(answered().at(-1)!.deliveries ?? []).toEqual([]);
+      // The records are written after all; the turns they start go to an app that watches.
+      record();
+      const { did } = await serving;
+      expect(did).toEqual(["output s1 normal -"]);
+      expect(answered()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("calls nobody for a name in an agent's text", async () => {
