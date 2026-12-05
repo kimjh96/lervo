@@ -20,6 +20,8 @@
 # "joins" also advertises `room.join`, and "running" `room.join` and `room.running`; both record
 # each `room.join` and answer it with a joined session.
 # "naming" also advertises `session.decoder`, and "closing" `session.decoder` and `room.interrupted`.
+# "origins" also advertises `decoder.peer_origin`, and answers a `transcript.read` that asks for
+# `peerOrigin` with one peer message that names the conversation it came from.
 # "signals" also advertises `session.background` and `session.activity`, and answers output
 # "work\n" (`d29yawo=`) with a retry's activity and one background command.
 # Every release records each `decoder.close`.
@@ -98,6 +100,7 @@ while IFS= read -r line; do
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;
             signals) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.background","session.activity"]}}\n' "$id" ;;
             questions) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.questions"]}}\n' "$id" ;;
+            origins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin"]}}\n' "$id" ;;
             *) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt"]}}\n' "$id" ;;
           esac ;;
         *'"room.join"'*)
@@ -151,6 +154,7 @@ while IFS= read -r line; do
       printf '{"kind":"core.result","id":%s,"result":{"status":"recorded"}}\n' "$id" ;;
     transcript.read)
       case "$line" in
+        *'"peerOrigin":true'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"peer_message","from":"Yuna","text":"Ship it.","origin":{"workspaceId":"wsp_room"}},"createdAtMs":5}],"complete":true}\n' "$id" ;;
         *'"offset":0'*) printf '{"kind":"transcript.page","id":%s,"items":[{"content":{"kind":"user_message","text":"from the terminal"},"createdAtMs":5}],"complete":false}\n' "$id" ;;
         *) printf '{"kind":"transcript.page","id":%s,"items":[],"complete":true}\n' "$id" ;;
       esac ;;

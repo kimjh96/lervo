@@ -101,12 +101,6 @@ impl CoreLink {
         self
     }
 
-    async fn ask(&self, request: Value, deadline: Duration) -> Result<CoreLinkResponse, Failure> {
-        self.ask_on(request, deadline, None, false)
-            .await
-            .map(|(response, _)| response)
-    }
-
     /// Sends `request`, only to the resident process of `generation` while it is current when one
     /// is given, and answers with the generation that answered. With `refresh`, new work first
     /// moves to the installed executable when it changed; only base commands refresh, so a new

@@ -543,6 +543,10 @@
     "defaultMessage": "From {name}",
     "description": "Above a message another agent session sent this one; {name} is that session's name, such as lervo-b9."
   },
+  "conversation.peer.fromConversation": {
+    "defaultMessage": "{relation, select, sub {From the sub-conversation <link>{title}</link>} parent {From the parent conversation <link>{title}</link>} own {From <link>{title}</link>} other {From {name}, in <link>{title}</link>}}",
+    "description": "Above a message that crossed from another conversation: by its relation when both are this conversation's lead's own (its sub-conversation, its parent, or another it leads), and otherwise by {name}, the agent that sent it; {title} names that conversation and opens it."
+  },
   "conversation.question.closed": {
     "defaultMessage": "This question no longer waits for an answer.",
     "description": "The person chose an answer after the agent's question had closed."

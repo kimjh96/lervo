@@ -274,6 +274,7 @@ impl StreamDecoder for LineDecoder {
             content: Content::PeerMessage {
                 from: "Elio".to_owned(),
                 text: text.to_owned(),
+                origin: None,
             },
             created_at_ms: 1,
         });

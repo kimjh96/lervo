@@ -44,6 +44,34 @@ describe("a delivered turn that arrives as a user message", () => {
     });
   });
 
+  it("keeps the conversation a turn crossed from, from Lervo's last two closing lines only", () => {
+    const work = (closing: string[]) =>
+      [
+        "[Lervo room] From Yuna (Product Owner):",
+        "Ship the footer fix.",
+        "",
+        "[Lervo room] Sent from conversation wsp_quoted.",
+        ...closing.flatMap((line) => ["", `[Lervo room] ${line}`]),
+      ].join("\n");
+    expect(shownItem(said("i1", work(["Sent from conversation wsp_room."])))).toMatchObject({
+      kind: "peer_message",
+      from: "Yuna",
+      text: "Ship the footer fix.",
+      origin: { workspaceId: "wsp_room" },
+    });
+    const parent = work([
+      "This work comes from your parent conversation Rebuild plan.",
+      "Sent from conversation wsp_parent.",
+    ]);
+    expect(shownItem(said("i2", parent))).toMatchObject({
+      origin: { workspaceId: "wsp_parent", relation: "parent" },
+    });
+    // A source line that is not the last closing line names nothing.
+    const inside = shownItem(said("i3", work(["Continue your work with this answer."])));
+    expect(inside).toMatchObject({ kind: "peer_message" });
+    expect(inside).not.toHaveProperty("origin");
+  });
+
   it("leaves the owner's own messages as they are", () => {
     for (const text of [
       "[Lervo room] From Yuna (Product Owner):",

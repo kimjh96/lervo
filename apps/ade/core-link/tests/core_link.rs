@@ -10,7 +10,7 @@ use lervo_session_core::ports::{
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
-use lervo_session_core::transcript::{Content, Input, NoticeValue};
+use lervo_session_core::transcript::{Content, Input, NoticeValue, PeerOrigin};
 use serde_json::{Map, Value, json};
 
 fn core(program: &str) -> CoreLink {
@@ -119,6 +119,36 @@ async fn reads_transcript_pages_through_the_resident_process() {
     );
     let last = core.transcript("wsp_1", 1, 500).await.unwrap();
     assert!(last.complete && last.items.is_empty());
+}
+
+#[tokio::test]
+async fn reads_where_a_crossed_turn_came_from_and_again_after_the_process_ends() {
+    let core = release("fake-resident.sh", "origins");
+    let crossed = || Input::Item {
+        content: Content::PeerMessage {
+            from: "Yuna".to_owned(),
+            text: "Ship it.".to_owned(),
+            origin: Some(PeerOrigin {
+                workspace_id: "wsp_room".to_owned(),
+                relation: None,
+            }),
+        },
+        created_at_ms: 5,
+    };
+    // A conversation reads its transcript before any list, so the read itself learns what the
+    // process advertises.
+    let page = core.transcript("wsp_1", 0, 500).await.unwrap();
+    assert_eq!(page.items, [crossed()]);
+    core.command("workspace.list", none()).await.unwrap();
+    // The process that advertised `decoder.peer_origin` ends; the record still names it until the
+    // next process answers a workspace list, and the read must not stay pinned to the ended one.
+    let crashed = core
+        .command("workspace.start", arguments("crash"))
+        .await
+        .unwrap_err();
+    assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
+    let again = core.transcript("wsp_1", 0, 500).await.unwrap();
+    assert_eq!(again.items, [crossed()]);
 }
 
 #[tokio::test]
