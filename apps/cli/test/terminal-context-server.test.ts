@@ -12,6 +12,7 @@ import {
 } from "../src/terminal-context-request.js";
 import {
   startTerminalContextServer,
+  TerminalContextRunBlocked,
   type TerminalContextLanes,
   type TerminalContextServer,
 } from "../src/terminal-context-server.js";
@@ -217,6 +218,15 @@ it("times the work after the drain on its own, so a slow hook is not ended for t
   await vi.waitFor(() => expect(afterDrain).toHaveBeenCalledTimes(1));
   await new Promise((done) => setTimeout(done, 200));
   expect(onOverrun).not.toHaveBeenCalled();
+});
+
+it("names the work that kept a hook from starting when it fails for it", async () => {
+  const onOverrun = vi.fn();
+  const socketPath = await serverWith(async () => {
+    throw new TerminalContextRunBlocked(["warming"]);
+  }, onOverrun);
+  await exchange(socketPath, JSON.stringify(request()));
+  await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledWith("failed", "prompt", ["warming"]));
 });
 
 it("gives up on a prompt that never settles", async () => {

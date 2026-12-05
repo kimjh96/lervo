@@ -3,11 +3,13 @@ import { expect, it, vi } from "vitest";
 import { withinTerminalDeadline } from "../src/terminal-hook-budget.js";
 
 // The stand-in hook answers early, as a prompt does (ADR-0636), and then does what `mode` says.
-let mode: "finish" | "abandon_briefly" | "abandon_forever" = "finish";
+let mode: "finish" | "abandon_briefly" | "abandon_forever" | "records_forever" = "finish";
 vi.mock("../src/terminal-hook-command.js", () => ({
   runTerminalHookCommand: vi.fn(async (_args: string[], io: { answer?: (m: string) => void }) => {
     io.answer?.("{}\n");
     if (mode === "finish") return 0;
+    // The hook's own records, after its early answer, never end.
+    if (mode === "records_forever") await new Promise<void>(() => undefined);
     // A stage's deadline gives up on work that keeps running, as a slow store read does.
     const work =
       mode === "abandon_briefly"
@@ -58,3 +60,12 @@ it("exits when work a deadline abandoned still runs after the drain wait, naming
   // The exit line names the work, so each replacement can be traced to what was still running.
   expect(answer.running?.()).toEqual(["knowledge_delivery"]);
 }, 10_000);
+
+it("names the hook itself while its records still run after an early answer", async () => {
+  // A prompt or Stop whose records stalled outside any tracked stage reached its run limit with an
+  // empty list; four of the eight run-limit exits on 0.84.0 were prompts or Stops.
+  mode = "records_forever";
+  const answer = await runServedTerminalHook(request(5));
+  void answer.drain?.();
+  expect(answer.running?.()).toEqual(["hook"]);
+});

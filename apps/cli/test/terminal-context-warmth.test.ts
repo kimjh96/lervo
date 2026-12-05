@@ -106,6 +106,30 @@ it("holds a request until the warming in flight finished, so the two never share
   warmth.stop();
 });
 
+it("lets a request stop waiting for warming that never ends, and says so", async () => {
+  // A request that waited without a bound sat out its 20-second run limit, and the exit line
+  // then blamed the hook instead of the warming.
+  const root = await directory();
+  const file = resolve(root, "context-warmth.json");
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
+  const warmStarted = vi.fn();
+  const warmth = terminalContextWarmth({
+    busy: () => false,
+    warm: () => {
+      warmStarted();
+      return new Promise<void>(() => undefined);
+    },
+    file,
+    intervalMs: 3_600_000,
+    quietMs: 10,
+    waitMs: 50,
+  });
+  await warmth.start();
+  await vi.waitFor(() => expect(warmStarted).toHaveBeenCalledTimes(1));
+  expect(await warmth.beforeRequest()).toBe(false);
+  warmth.stop();
+});
+
 it("warms the latest checkout while idle, never while a request holds the server", async () => {
   const root = await directory();
   let busy = true;

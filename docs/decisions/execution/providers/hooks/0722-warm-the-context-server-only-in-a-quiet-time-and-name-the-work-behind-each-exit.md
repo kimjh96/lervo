@@ -19,10 +19,10 @@ Everything below was read from the host or measured in a separate copy of the in
 
 ## Decision
 
-- **Warming waits for a quiet time.** The server warms only after ten seconds with no request and while none holds it. It checks ten seconds after it listens and once a minute after that. A server that replaces one during a burst warms nothing until the burst ends.
-- **A hook never runs beside warming.** Each request is noted, then waits for any warming in flight before it runs. The wait counts as part of the hook's time. Warming starts only when no request holds the server, so the two never share the process.
+- **Warming waits for a quiet time.** The server warms only after ten seconds in which it received no request itself, and while none holds it. A lane's requests do not count: a lane is its own process and never shares one with warming. It checks ten seconds after it listens and once a minute after that. A server that replaces one during a burst warms nothing until the burst ends.
+- **A hook never runs beside warming.** Each request is noted, then waits for any warming in flight before it runs. The wait counts as part of the hook's time. Warming starts only when no request holds the server, so the two never share the process. The wait is bounded at five seconds, about six times one checkout's preparation on an idle host. A hook still waiting then fails as any failed hook does, and the process exits naming `warming`, so warming that never ends cannot hold every hook until its run limit and be logged as the hook's fault.
 - **Only the latest checkout is warmed.** The code that warming exercises is shared by every checkout. `context-warmth.json` now remembers one path. A file written by an earlier release that lists four is read for its last one.
-- **Each exit names the work still running.** Every deadline, and every place that abandons or tracks work, names it with a fixed code: a stage id, or a name such as `knowledge_delivery`, `work_change`, `claim_decision`, `branch_recheck`, or `note_recall`. The exit line adds `running`, the sorted names of the work still running: `{"at": <time>, "contextServerExit": {"lane": <n>, "reason": <reason>, "kind": <kind>, "running": [<name>, ...]}}`. For `undrained`, it lists what the drain left. For `run_limit`, it lists the same, or `hook` when the hook itself never answered. For `failed` and `left_running`, the list is empty, because the reason already names the work. The names are code constants, so the line still holds no path, session, or prompt.
+- **Each exit names the work still running.** Every deadline, and every place that abandons or tracks work, names it with a fixed code: a stage id, or a name such as `knowledge_delivery`, `work_change`, `claim_decision`, `branch_recheck`, or `note_recall`. The exit line adds `running`, the sorted names of the work still running: `{"at": <time>, "contextServerExit": {"lane": <n>, "reason": <reason>, "kind": <kind>, "running": [<name>, ...]}}`. For `undrained` and `run_limit`, it lists what is still running, with `hook` while the hook itself, or its records after an early answer, still runs. For `failed`, it lists only work that kept the hook from starting, which is `warming`, and is otherwise empty. For `left_running`, it is empty, because the reason already names the work. The names are code constants, so the line still holds no path, session, or prompt.
 
 ### Rejected alternatives
 
@@ -34,13 +34,13 @@ Everything below was read from the host or measured in a separate copy of the in
 ## Consequences
 
 - A server that starts during a burst serves at 133 MB and spends no CPU on warming until the burst ends. It then grows to between 264 and 303 MB, measured twice, instead of 338 MB at once. The built runtime of this change held 134 MB for its first ten seconds in the copy, then warmed one checkout in 0.8 s of CPU.
-- A hook that arrives while the server warms waits up to the length of one checkout's preparation, about 0.8 s on an idle host.
+- A hook that arrives while the server warms waits up to the length of one checkout's preparation, about 0.8 s on an idle host, and at most five seconds.
 - A prompt for a checkout other than the latest is cold after a server restart.
 - Each exit line names the work behind it, so the next measurement can name a cause for each exit.
 
 ## Verification
 
-- `apps/cli/test/terminal-context-warmth.test.ts`: a restart warms nothing until requests stop for the quiet time; a request waits for warming in flight; only the latest checkout is remembered and warmed. All three failed before this change.
-- `apps/cli/test/terminal-context-served-abandoned.test.ts`: work a deadline abandoned and the drain left running is named. It failed before this change.
-- `apps/cli/test/terminal-context-server.test.ts`: each overrun reports what was still running, and `hook` for a hook that never answered. These failed before this change.
+- `apps/cli/test/terminal-context-warmth.test.ts`: a restart warms nothing until requests stop for the quiet time; a request waits for warming in flight, and stops waiting for warming that never ends; only the latest checkout is remembered and warmed. All four failed before this change.
+- `apps/cli/test/terminal-context-served-abandoned.test.ts`: work a deadline abandoned and the drain left running is named, and so is the hook while its records still run after an early answer. Both failed before this change.
+- `apps/cli/test/terminal-context-server.test.ts`: each overrun reports what was still running, `hook` for a hook that never answered, and `warming` for a hook that failed waiting for it. These failed before this change.
 - On the Mac after release, over two hours with normal team load: count `contextServerExit` lines (target: none outside a release upgrade) and read `running` for any that remain. Also check `laneExits` in `context-stats.json` (target: none) and the server's process start time (target: unchanged except at upgrades).

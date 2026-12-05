@@ -23,6 +23,11 @@ const WARM_INTERVAL_MS = 60_000;
  * beside them slows them enough to leave work running past their drain, which replaces the server.
  */
 const QUIET_MS = 10_000;
+/**
+ * How long a request waits for warming in flight. One checkout's preparation takes about 0.8 s on
+ * an idle host; warming that never ends must not hold every hook until its run limit.
+ */
+const WARMING_WAIT_MS = 5_000;
 /** How long after its last request a checkout stays warm. */
 const WARM_WINDOW_MS = 30 * 60_000;
 
@@ -30,10 +35,11 @@ export interface TerminalContextWarmth {
   /** Notes a served prompt's or Stop's checkout. */
   served(cwd: string): void;
   /**
-   * Notes a request and resolves once no warming runs. A served hook applies its session's values
-   * to the whole process, so warming never runs beside it.
+   * Notes a request and resolves once no warming runs, or false when warming still runs after
+   * the wait. A served hook applies its session's values to the whole process, so it never runs
+   * beside warming.
    */
-  beforeRequest(): Promise<void>;
+  beforeRequest(): Promise<boolean>;
   /** Warms the remembered checkout once requests have stopped for a while, and keeps it warm. */
   start(): Promise<void>;
   stop(): void;
@@ -65,6 +71,7 @@ export function terminalContextWarmth(input: {
   now?: () => number;
   intervalMs?: number;
   quietMs?: number;
+  waitMs?: number;
 }): TerminalContextWarmth {
   const warm = input.warm ?? warmCheckout;
   const file = input.file ?? TERMINAL_CONTEXT_WARMTH_FILE;
@@ -105,9 +112,18 @@ export function terminalContextWarmth(input: {
       while (recent.size > REMEMBERED) recent.delete(recent.keys().next().value!);
       persist();
     },
-    beforeRequest() {
+    async beforeRequest() {
       lastRequest = now();
-      return warming ?? Promise.resolve();
+      if (warming === null) return true;
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<false>((done) => {
+        timer = setTimeout(() => done(false), input.waitMs ?? WARMING_WAIT_MS);
+      });
+      try {
+        return await Promise.race([warming.then(() => true as const), late]);
+      } finally {
+        clearTimeout(timer);
+      }
     },
     async start() {
       try {

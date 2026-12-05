@@ -18,6 +18,7 @@ import {
 } from "./terminal-context-request.js";
 import {
   startTerminalContextServer,
+  TerminalContextRunBlocked,
   type TerminalContextOverrunReason,
 } from "./terminal-context-server.js";
 import {
@@ -57,7 +58,8 @@ function servedTerminalContextRun(
     // Warming never runs beside a hook, which applies its session's values to the whole process.
     // The wait is part of the hook's time.
     const waitStartedAt = performance.now();
-    await warmth?.beforeRequest();
+    if (warmth !== undefined && !(await warmth.beforeRequest()))
+      throw new TerminalContextRunBlocked(["warming"]);
     const request = { ...received, elapsed: received.elapsed + performance.now() - waitStartedAt };
     // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
     if (request.kind === "tool" || request.kind === "tool_end" || request.kind === "tool_failure")

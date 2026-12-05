@@ -58,13 +58,23 @@ function failedRunAnswer(kind: TerminalContextKind): string {
  */
 export type TerminalContextOverrunReason = "undrained" | "left_running" | "failed" | "run_limit";
 
+/**
+ * A run that could not start because work already running in the process, named in `running`,
+ * did not end in time. The hook fails, and the process exits naming that work.
+ */
+export class TerminalContextRunBlocked extends Error {
+  constructor(readonly running: readonly TerminalWorkName[]) {
+    super(`The hook waited for ${running.join(", ")} that did not end in time.`);
+  }
+}
+
 /** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
 export interface TerminalContextRunner {
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
   /**
    * The process must exit, for `reason`, after the hook of `kind`, which left the work named in
-   * `running` still running: none after a failed hook or work after the drain, and `hook` when the
-   * hook itself never answered.
+   * `running` still running: `hook` while the hook itself or its records still ran, none after
+   * work after the drain, and, after a failed hook, only the work that kept it from starting.
    */
   onOverrun?: (
     reason: TerminalContextOverrunReason,
@@ -190,8 +200,10 @@ export function serveAcceptedTerminalContext(
             ? ("left_running" as const)
             : null;
         },
-        () => {
+        (error: unknown) => {
           if (!socket.destroyed) socket.end(failedRunAnswer(current.kind));
+          const blocked = error instanceof TerminalContextRunBlocked ? error.running : [];
+          running = () => blocked;
           return "failed" as const;
         },
       )
@@ -199,7 +211,7 @@ export function serveAcceptedTerminalContext(
         clearTimeout(watchdog);
         settle(reason !== null);
         if (reason !== null)
-          input.onOverrun?.(reason, current.kind, reason === "undrained" ? running() : []);
+          input.onOverrun?.(reason, current.kind, reason === "left_running" ? [] : running());
       });
   }
 }

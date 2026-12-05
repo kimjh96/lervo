@@ -39,6 +39,8 @@ export type TerminalWorkName =
   | "stop_launch"
   | "text_handoff_check"
   | "unchecked_record"
+  /** The context server's own warming, which a hook waits for before it runs. */
+  | "warming"
   | "work_change";
 
 let listener: ((work: Promise<unknown>, name: TerminalWorkName) => void) | null = null;

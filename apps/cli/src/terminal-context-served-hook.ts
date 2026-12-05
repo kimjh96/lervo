@@ -154,6 +154,11 @@ export async function runServedTerminalHook(
     settle();
     throw error;
   }
+  // What is still running: the tracked work, and the hook itself until its records finished.
+  const running = (): readonly TerminalWorkName[] =>
+    phase === "finished"
+      ? observation.running()
+      : [...new Set<TerminalWorkName>([...observation.running(), "hook"])].sort();
   // Work a failed or late stage left running, or a deadline abandoned, gets a moment to settle.
   // Only work still running then makes the process exit. How long the hook took says nothing about
   // it: a slow hook whose work all finished left nothing behind.
@@ -171,7 +176,7 @@ export async function runServedTerminalHook(
       exitCode: first.exitCode,
       launches: [...launches],
       drain: drainStages,
-      running: observation.running,
+      running,
     };
   // Answered before its records: the server stays busy until they finish, then drains.
   return {
@@ -181,7 +186,7 @@ export async function runServedTerminalHook(
     launches: [...launches],
     pending: true,
     laterLaunches: () => [...later],
-    running: observation.running,
+    running,
     drain: async () => {
       const finished = await run.then(
         () => true,
