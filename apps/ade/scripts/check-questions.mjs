@@ -308,6 +308,23 @@ for (const theme of ["light", "dark"]) {
         "true",
       );
     };
+  for (const key of ["Enter", "Space"])
+    checks[
+      `"Back" by ${key} at the second question leaves the focus on the first's options, in ${theme}`
+    ] = async (page) => {
+      await show(page, "L1", theme);
+      const shown = card(page);
+      await shown.getByRole("radio", { name: /#1163 머지 뒤/u }).click();
+      await shown.getByRole("button", { name: "Next" }).click();
+      await settle(page);
+      await shown.getByRole("button", { name: "Back" }).focus();
+      await page.keyboard.press(key);
+      await settle(page);
+      const at = await focused(page);
+      assert.equal(at.role, "radio", `${theme}: the focus went to ${at.tag} ${at.role}`);
+      assert.ok(!at.leaving, `${theme}: the focus stayed on what fades out`);
+      assert.ok(at.text.includes("지금 바로"), `${theme}: the focus went elsewhere: ${at.text}`);
+    };
   checks[`a card that arrives leaves the focus in the reply card, in ${theme}`] = async (page) => {
     await show(page, "L1", theme);
     // An earlier ask to see questions must not move the focus when a later card arrives.

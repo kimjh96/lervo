@@ -153,6 +153,26 @@ function useAskedFocus(card: RefObject<HTMLElement | null>): void {
 }
 
 /**
+ * Keeps the focus in the card when what holds it leaves with the shown question, such as "Back" at
+ * the first question or the own-words field: once the step changes, the arriving question's options
+ * take it. A step change nobody asked this for moves no focus. Returns the ask.
+ */
+function useStepFocus(card: RefObject<HTMLElement | null>, step: number): () => void {
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!asked.current) return;
+    asked.current = false;
+    const target = [
+      ...(card.current?.querySelectorAll<HTMLElement>('[data-option][tabindex="0"]') ?? []),
+    ].find((element) => element.closest("[data-leaving]") === null);
+    target?.focus();
+  }, [card, step]);
+  return () => {
+    asked.current = true;
+  };
+}
+
+/**
  * Whether the question `key` names has fully arrived, so its action can act: a question that
  * arrives in place of another takes the old one's half leave and its own enter to show. Until
  * then a press could act on what the owner has not read yet.
@@ -199,6 +219,8 @@ function CardBody(props: CardProps) {
   const complete = answersOf(question.choices, draft) !== null;
   const shownFailure = failure?.itemId === question.itemId ? failure.code : null;
   const armed = useArmed(`${question.itemId}:${draft.step}`);
+  const body = useRef<HTMLDivElement>(null);
+  const keepFocus = useStepFocus(body, draft.step);
   const busy = sending || props.sent;
   const send = async () => {
     const answers = answersOf(question.choices, draft);
@@ -220,7 +242,7 @@ function CardBody(props: CardProps) {
     else props.onDraft({ ...draft, step: draft.step + 1 });
   };
   return (
-    <div>
+    <div ref={body}>
       <div className={styles.top}>
         <div
           role="tablist"
@@ -249,7 +271,11 @@ function CardBody(props: CardProps) {
           draft={draft}
           sending={busy}
           onDraft={props.onDraft}
-          onEnter={forward}
+          onEnter={() => {
+            // The field leaves with its question, so the focus goes to the next one's options.
+            if (!last && answered && !busy && armed) keepFocus();
+            forward();
+          }}
         />
       </Presence>
       <div className={styles.foot}>
@@ -264,7 +290,16 @@ function CardBody(props: CardProps) {
               type="button"
               className={styles.quiet}
               disabled={busy}
-              onClick={() => props.onDraft({ ...draft, step: draft.step - 1 })}
+              onClick={(event) => {
+                // Back leaves at the first question; the focus it held goes to that question's
+                // options instead of the page (Orin, pli_5164fc3d).
+                if (
+                  draft.step === 1 &&
+                  (event.detail === 0 || event.currentTarget === document.activeElement)
+                )
+                  keepFocus();
+                props.onDraft({ ...draft, step: draft.step - 1 });
+              }}
             >
               <FormattedMessage id="conversation.question.back" />
             </button>
