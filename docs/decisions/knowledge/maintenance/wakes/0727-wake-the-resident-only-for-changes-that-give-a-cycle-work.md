@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-05
-Amends: [ADR-0598](0598-keep-an-owner-resident-from-waking-itself.md) (which events enter the fence), [ADR-0702](../documents/capture/0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (a record's quiet time is a due time), [native skill observation](../../../specifications/execution/provider-adapters/native-skill-observation.md) (how the terminal skill queue is drained)
-Related: [ADR-0595](0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md), [ADR-0602](0602-wait-on-change-tokens-and-guard-idle-timers.md), [ADR-0660](../../operations/storage/0660-keep-cas-retention-due-until-the-store-settles.md), [ADR-0675](0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [issue #762](https://github.com/kimjh96/lervo/issues/762)
+Amends: [ADR-0598](../0598-keep-an-owner-resident-from-waking-itself.md) (which events enter the fence), [ADR-0702](../../documents/capture/0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (a record's quiet time is a due time), [native skill observation](../../../../specifications/execution/provider-adapters/native-skill-observation.md) (how the terminal skill queue is drained)
+Related: [ADR-0595](../0595-back-off-held-and-failing-residents-and-refresh-health-only-on-change.md), [ADR-0602](../0602-wait-on-change-tokens-and-guard-idle-timers.md), [ADR-0660](../../../operations/storage/0660-keep-cas-retention-due-until-the-store-settles.md), [ADR-0675](../0675-give-background-knowledge-a-bounded-share-while-turns-run.md), [issue #762](https://github.com/kimjh96/lervo/issues/762)
 
 ## Context
 
