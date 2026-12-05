@@ -17,6 +17,7 @@ import { WorkingAgents } from "../src/features/conversation/view/WorkingAgents";
 import { everyMessage } from "./every-message";
 import {
   announcedAgents,
+  lineDot,
   lineWorks,
   type LineAgent,
   type LineForm,
@@ -220,6 +221,20 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     // A lead the team does not name yet still shows its state; another agent does not.
     expect(lineWorks([agent(null, "Thinking", { lead: true })])).toBe(true);
     expect(lineWorks([agent(null, "Thinking")])).toBe(false);
+  });
+
+  it("draws one dot for the whole line: working, faint for background only, none for waiting", () => {
+    const waitingLead = { ...yuna, needsYou: true };
+    // A turn runs: the working dot, whether or not work runs in the background too.
+    expect(lineDot([eight[1]!], false)).toBe("working");
+    expect(lineDot([eight[1]!], true)).toBe("working");
+    // Only work in the background: the same dot at its faintest.
+    expect(lineDot([], true)).toBe("background");
+    expect(lineDot([waitingLead], true)).toBe("background");
+    // Only someone waiting on the owner, or nothing: no working dot; the amber dot keeps its place.
+    expect(lineDot([waitingLead], false)).toBeNull();
+    expect(lineDot([waitingLead, orin], false)).toBeNull();
+    expect(lineDot([], false)).toBeNull();
   });
 
   it("reads the line aloud again only when who is on it changes, not at a retry", () => {

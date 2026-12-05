@@ -10,10 +10,11 @@ import { grouped } from "./messages";
 
 /**
  * The working line's quiet part while work the agents left runs on after their turns (Lervo ADE
- * rooms, "The working line"): who, and how many tasks of each kind, such as "Haru In background:
- * 1 command, 1 subagent", after the turns on the line or alone. Pressing it opens
- * the list above the line, outside the row, which hides what overflows it. The list offers no
- * actions; stopping the work stays the agent's.
+ * rooms, "The working line"), with no dot of its own: the line's one dot stands at its start, and
+ * the separator and the tertiary words set this part apart. It says who, and how many tasks of
+ * each kind, such as "Haru In background: 1 command, 1 subagent", after the turns on the line or
+ * alone. Pressing it opens the list above the line, outside the row, which hides what overflows
+ * it. The list offers no actions; stopping the work stays the agent's.
  */
 export function BackgroundWork(props: {
   line: BackgroundLine;
@@ -27,7 +28,6 @@ export function BackgroundWork(props: {
 }) {
   const label = (
     <>
-      <span className={styles.dot} aria-hidden="true" />
       <span className={styles.label}>
         {/* New words crossfade with the old in place; a part laid out only to measure shows its
             words at once. */}

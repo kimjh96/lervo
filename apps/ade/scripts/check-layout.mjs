@@ -254,7 +254,9 @@ const checks = {
  */
 const backgroundEllipsis = (page) =>
   page.evaluate((selector) => {
-    const label = document.querySelector(selector)?.children[1];
+    // The words are the toggle's one part read aloud; the caret beside them is hidden.
+    const toggle = document.querySelector(selector);
+    const label = [...(toggle?.children ?? [])].find((part) => !part.hasAttribute("aria-hidden"));
     if (label === undefined) return { overflows: false, ellipsis: true };
     const walker = document.createTreeWalker(label, globalThis.NodeFilter.SHOW_TEXT);
     let ellipsis = true;

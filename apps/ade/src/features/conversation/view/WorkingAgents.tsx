@@ -15,7 +15,7 @@ import {
   type LineGroup,
   type LineShape,
   type LineStage,
-  lineWorks,
+  lineDot,
 } from "../model/working-line";
 import { AgentList } from "./AgentList";
 import { BackgroundList } from "./BackgroundList";
@@ -63,8 +63,8 @@ export function WorkingAgents(props: {
   // The list closes with the chip that opened it, so a later fold never opens it unasked; words not
   // measured yet never close it.
   if (open === "agents" && listCloses(fresh, stage?.form.chip != null)) setOpen(null);
-  const works = lineWorks(props.agents);
   const background = props.background;
+  const dot = lineDot(props.agents, background !== null);
   if (open === "background" && background === null) setOpen(null);
   const toggle = (list: "agents" | "background") => (event: MouseEvent<HTMLElement>) => {
     const line = place.current?.getBoundingClientRect();
@@ -79,10 +79,11 @@ export function WorkingAgents(props: {
         <Announcement agents={props.agents} />
       </span>
       <div ref={row} className={styles.row}>
-        {/* The dot comes and goes with its space, so the words beside it slide instead of
-            jumping when someone starts or stops waiting on the person. */}
+        {/* The line's one dot comes and goes with its space, so the words beside it slide instead
+            of jumping when someone starts or stops waiting on the person; between a turn and work
+            left in the background it stays and only fades to its faintest. */}
         <Presence as="span" enterOnMount={false}>
-          {works ? <span className={styles.dot} aria-hidden="true" /> : null}
+          {dot === null ? null : <span className={styles.dot} data-dot={dot} aria-hidden="true" />}
         </Presence>
         <span ref={parts} className={styles.own}>
           <Presence as="span" enterOnMount={false}>
@@ -106,7 +107,7 @@ export function WorkingAgents(props: {
           {stages.map((candidate) => (
             <span key={stageKey(candidate)} className={styles.candidate}>
               {/* motion: Fixed parts */}
-              {works ? <span className={styles.dot} /> : null}
+              {dot === null ? null : <span className={styles.dot} />}
               <Form form={candidate.form} open={false} onToggle={toggle("agents")} measuring />
               {/* motion: Fixed parts */}
               {background === null || candidate.background === null ? null : (
