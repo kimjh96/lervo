@@ -1,5 +1,4 @@
 import {
-  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
@@ -57,9 +56,7 @@ export function InputCard(props: {
       data-glass={props.surface === "floating" ? "" : undefined}
       data-layout={props.layout}
       data-dropping={props.dropHint === undefined ? undefined : ""}
-      data-keyboard-focus={ring.shown ? "" : undefined}
-      onFocus={ring.onFocus}
-      onBlur={ring.onBlur}
+      data-keyboard-focus={ring ? "" : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         props.onSubmit();
@@ -98,39 +95,50 @@ function useKeyboardRing(
   onFocusWithin: ((focused: boolean) => void) | undefined,
 ) {
   const [shown, setShown] = useState(false);
+  const report = useRef(onFocusWithin);
+  useEffect(() => {
+    report.current = onFocusWithin;
+  });
   useEffect(() => {
     watchFocusModality();
     const element = card.current;
     if (element === null) return;
+    // Native focus events, as for keys and presses: a focus that an overlay gives back while React
+    // commits, such as the image viewer closing (`useFocusReturn`), reaches no React handler, and
+    // the reply card stayed on its line with the caret in its field (Orin, pli_dcf40d1d).
+    const focusIn = (event: FocusEvent) => {
+      if (isField(event.target)) setShown(focusFromKeyboard());
+      if (!element.contains(event.relatedTarget as Node | null)) report.current?.(true);
+    };
+    const focusOut = (event: FocusEvent) => {
+      if (isField(event.target)) setShown(false);
+      if (!element.contains(event.relatedTarget as Node | null)) report.current?.(false);
+    };
     const key = (event: Event) => {
       if (isField(event.target)) setShown(false);
     };
+    // A field focused before the card listened, such as one focused as it mounts, counts too.
+    if (element.contains(document.activeElement)) report.current?.(true);
+    element.addEventListener("focusin", focusIn);
+    element.addEventListener("focusout", focusOut);
     element.addEventListener("keydown", key);
     element.addEventListener("mousedown", pressCard);
     return () => {
+      element.removeEventListener("focusin", focusIn);
+      element.removeEventListener("focusout", focusOut);
       element.removeEventListener("keydown", key);
       element.removeEventListener("mousedown", pressCard);
     };
   }, [card]);
-  return {
-    shown,
-    onFocus: (event: FocusEvent<HTMLFormElement>) => {
-      if (isField(event.target)) setShown(focusFromKeyboard());
-      if (!event.currentTarget.contains(event.relatedTarget)) onFocusWithin?.(true);
-    },
-    onBlur: (event: FocusEvent<HTMLFormElement>) => {
-      if (isField(event.target)) setShown(false);
-      if (!event.currentTarget.contains(event.relatedTarget)) onFocusWithin?.(false);
-    },
-  };
+  return shown;
 }
 
 /**
  * A press on the card. Outside its controls, it puts the caret in the field, so the whole card,
  * such as the reply card resting on one line, takes the press as its field would. On a button while
- * the field has the caret, it keeps the caret there: WebKit gives a pressed button no focus, so the
- * focus would leave the card on the press, the reply card would close to its line before the
- * release, and the click would land beside the moved button (Orin, pli_c8cb2628).
+ * the focus is in the card, it keeps the focus where it is: WebKit gives a pressed button no focus,
+ * so the focus would leave the card on the press, the reply card would close to its line before
+ * the release, and the click would land beside the moved button (Orin, pli_c8cb2628).
  */
 function pressCard(event: MouseEvent) {
   const card = event.currentTarget;
@@ -139,7 +147,7 @@ function pressCard(event: MouseEvent) {
   const field = card.querySelector("textarea");
   if (field === null || field.disabled) return;
   if (target.closest("button") !== null) {
-    if (document.activeElement === field) event.preventDefault();
+    if (card.contains(document.activeElement)) event.preventDefault();
     return;
   }
   if (target.closest("a, input, textarea, select, [role]") !== null) return;

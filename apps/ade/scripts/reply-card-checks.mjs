@@ -2,7 +2,9 @@
 // while the pointer presses its button with the caret in its field, so the press reaches stop, or
 // send for an image alone. WebKit gives a pressed button no focus, so the focus left the card on the
 // press, the card closed to its line, and the release landed beside the moved button (Orin,
-// pli_c8cb2628).
+// pli_c8cb2628). An overlay opened from the card, such as the image viewer, gives the caret back
+// while React commits, so the card must follow native focus events and open again (Orin,
+// pli_dcf40d1d).
 /* global document */
 import assert from "node:assert/strict";
 
@@ -56,6 +58,24 @@ export function replyCardChecks(theme, { show, settle }) {
         [{ text: "", images: 1 }],
         `${theme}: the image did not go`,
       );
+    },
+    [`closing the image viewer gives the caret back and opens the card again, in ${theme}`]: async (
+      page,
+    ) => {
+      await show(page, "L2", theme);
+      await page.evaluate(() => globalThis.__questions.drop(["/Users/me/Pictures/a.png"]));
+      await settle(page);
+      await page.locator("textarea").click();
+      await settle(page);
+      const card = page.locator("form").filter({ has: page.locator("textarea") });
+      await card.locator("li button").first().click();
+      await settle(page);
+      assert.equal(await page.getByRole("dialog").count(), 1, `${theme}: no image viewer`);
+      await page.keyboard.press("Escape");
+      await settle(page);
+      const at = await page.evaluate(() => document.activeElement?.tagName);
+      assert.equal(at, "TEXTAREA", `${theme}: the caret went to ${at}`);
+      assert.equal(await replyLayout(page), "open", `${theme}: the card stayed on its line`);
     },
   };
 }
