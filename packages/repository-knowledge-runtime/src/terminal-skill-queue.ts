@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, lstatSync, readdirSync } from "node:fs";
 import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { requestKnowledgeResidentCycle } from "./knowledge-resident-request.js";
 import {
   validTranscriptPosition,
   type TranscriptPosition,
@@ -15,6 +16,8 @@ export {
 export const TERMINAL_SKILL_QUEUE = ".lervo/state/knowledge/terminal-skills/queue";
 const RETENTION_MS = 24 * 3_600_000;
 const MAXIMUM_RECORDS = 128;
+/** The most records the queue keeps; a drain that takes this many leaves none behind (ADR-0727). */
+export const TERMINAL_SKILL_QUEUE_MAXIMUM = MAXIMUM_RECORDS;
 const MAXIMUM_RECORD_BYTES = 12 * 1024;
 const EVENT = /^evt_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
@@ -134,6 +137,40 @@ export async function queuedTerminalSkillTurns(
   return result;
 }
 
+/**
+ * ADR-0727: how long a queued turn waits before the resident drains the queue. Turns end every few
+ * seconds while a team works; assessing them in one batch costs one cycle instead of one per turn.
+ */
+export const TERMINAL_SKILL_BATCH_MILLISECONDS = 10 * 60_000;
+
+/**
+ * When the queue is due: the oldest record's write time plus the batch delay, or null when the
+ * queue is empty or absent. Reads names and metadata only, so the fence can call it at every wake.
+ * A record the drain will delete as invalid still counts, so it is removed on time.
+ */
+export function terminalSkillQueueDueAt(root: string): number | null {
+  let names: string[];
+  try {
+    names = readdirSync(resolve(root, TERMINAL_SKILL_QUEUE));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  let oldest: number | null = null;
+  for (const name of names) {
+    if (!/^evt_[A-Za-z0-9_-]+\.json$/u.test(name)) continue;
+    let written: number;
+    try {
+      written = lstatSync(resolve(root, TERMINAL_SKILL_QUEUE, name)).mtimeMs;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    oldest = oldest === null ? written : Math.min(oldest, written);
+  }
+  return oldest === null ? null : oldest + TERMINAL_SKILL_BATCH_MILLISECONDS;
+}
+
 export async function removeTerminalSkillTurn(root: string, contextEventId: string): Promise<void> {
   if (!EVENT.test(contextEventId)) return;
   await rm(resolve(await directory(root, false), `${contextEventId}.json`), { force: true });
@@ -159,8 +196,14 @@ export async function enqueueTerminalSkillTurn(
     } finally {
       await handle.close();
     }
+    // ADR-0727: the queue is due by time, and nothing a turn writes wakes a resting resident, so
+    // the record that starts a batch asks for a cycle; one that joins a batch does not.
+    const startsBatch = !(await readdir(base)).some((name) =>
+      /^evt_[A-Za-z0-9_-]+\.json$/u.test(name),
+    );
     // Atomic publish without replacement. A concurrent duplicate cannot rewrite a queued turn.
     await link(temporary, resolve(base, `${record.contextEventId}.json`));
+    if (startsBatch) await requestKnowledgeResidentCycle(root);
   } catch {
     /* Skill telemetry cannot fail Stop. */
   } finally {

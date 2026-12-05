@@ -69,7 +69,7 @@ function destinationQueue(
  */
 export function observeConvergenceQueue(
   events: Queue,
-  options: { owner?: boolean } = {},
+  options: { owner?: boolean; exchangeWaiting?: boolean } = {},
 ): {
   eventsHead: string | null;
   outboxOutstanding: Record<string, number>;
@@ -90,7 +90,11 @@ export function observeConvergenceQueue(
       if (queue.outstanding === 0) continue;
       for (const at of queue.dueAt) consider(at);
     }
-  return { eventsHead: foreignEventsHead(events), outboxOutstanding, earliestAvailableAt };
+  return {
+    eventsHead: foreignEventsHead(events, { exchangeWaiting: options.exchangeWaiting === true }),
+    outboxOutstanding,
+    earliestAvailableAt,
+  };
 }
 
 /**
@@ -100,10 +104,14 @@ export function observeConvergenceQueue(
  * change neither. An unreadable outbox falls back to the event head alone. ADR-0601: a non-owner
  * is woken by foreign events only, never by a backlog that its owner drains elsewhere.
  */
-export function residentWakeKey(events: Queue, owner = true): string | null {
+export function residentWakeKey(
+  events: Queue,
+  owner = true,
+  exchangeWaiting = false,
+): string | null {
   try {
-    return canonicalJson(observeConvergenceQueue(events, { owner }));
+    return canonicalJson(observeConvergenceQueue(events, { owner, exchangeWaiting }));
   } catch {
-    return foreignEventsHead(events);
+    return foreignEventsHead(events, { exchangeWaiting });
   }
 }

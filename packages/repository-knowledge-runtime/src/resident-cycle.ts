@@ -34,6 +34,32 @@ function nextDueAt(observed: number | null, retryAt: number | null, now: number)
   return future.length === 0 ? observed : Math.min(...future);
 }
 
+function readLocalWake(observe: (() => number | null) | undefined): number | null {
+  try {
+    return observe?.() ?? null;
+  } catch {
+    // An unreadable input is the fence's to report; the due time read before the cycle stands.
+    return null;
+  }
+}
+
+/**
+ * ADR-0727: folds the local due moment read after the cycle into the next due time. A future one
+ * is scheduled. One that fell due while the cycle ran gets a cycle at once, because the cycle may
+ * have read the work before it was due. One already due before the cycle began is work the cycle
+ * saw and left, so it waits for a change, as a due delivery does, and never spins.
+ */
+function withLocalWakeAfter(
+  due: number | null,
+  after: number | null,
+  startedAt: number,
+  finishedAt: number,
+): number | null {
+  if (after === null || after <= startedAt) return due;
+  const at = after > finishedAt ? after : finishedAt + MINIMUM_DUE_DELAY_MILLISECONDS;
+  return due === null || due <= finishedAt ? at : Math.min(due, at);
+}
+
 export function classifyResidentCycle(result: WorkerResult, now: number): ResidentCycleResult {
   if (result.status === "waiting_owner")
     return ["waiting_owner", "ineligible", "yielding"].includes(result.owner.role)
@@ -223,6 +249,12 @@ export async function runResidentCycle(input: {
   now: () => number;
   observe: () => ConvergenceSourceFingerprint;
   runFull: () => Promise<WorkerResult>;
+  /**
+   * ADR-0727: the local time-based due moment, read again once the full cycle ends. A cycle can
+   * write one itself (a record's quiet time, a turn queued meanwhile), and the fence read before the
+   * cycle cannot know it.
+   */
+  observeLocalWake?: () => number | null;
 }): Promise<{
   outcome: ResidentCycleOutcome;
   state: Omit<ResidentCycleState, "nextReconcileAt">;
@@ -267,9 +299,14 @@ export async function runResidentCycle(input: {
         lastFailure: null,
         idleStreak: nextIdleStreak(previousStreak, lastResult),
       },
-      earliestAvailableAt: nextDueAt(
-        observed?.earliestAvailableAt ?? null,
-        parkedRetryAt(result, finishedAt),
+      earliestAvailableAt: withLocalWakeAfter(
+        nextDueAt(
+          observed?.earliestAvailableAt ?? null,
+          parkedRetryAt(result, finishedAt),
+          finishedAt,
+        ),
+        readLocalWake(input.observeLocalWake),
+        startedAt,
         finishedAt,
       ),
       observedAt: finishedAt,

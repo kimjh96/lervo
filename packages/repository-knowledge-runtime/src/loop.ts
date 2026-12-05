@@ -7,6 +7,7 @@ import { residentCycleHealth } from "./resident-cycle-health.js";
 import type { KnowledgeResidentState } from "./resident-health.js";
 import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
 import { residentFingerprint } from "./resident-fingerprint.js";
+import { residentLocalWakeAt } from "./resident-local-wake.js";
 import { startResidentRetention } from "./resident-retention.js";
 import { residentWakeOffset } from "./resident-wake-offset.js";
 import {
@@ -31,6 +32,27 @@ import { residentCycleTrigger } from "./resident-cycle-trigger.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { residentOwnershipWakes } from "./resident-ownership-wakes.js";
+
+/**
+ * The fence a cycle reads before it runs, and the local due time it reads again after (ADR-0727).
+ */
+function residentObservers(
+  storage: AutonomousKnowledgeWorkerInput["storage"],
+  wakeOffsetMilliseconds: number,
+  owner: ConvergenceOwnerVerdict | null,
+) {
+  const repositoryRoot = storage.paths.repositoryRoot;
+  return {
+    observe: () =>
+      residentFingerprint({
+        repositoryRoot,
+        events: storage.events,
+        wakeOffsetMilliseconds,
+        owner,
+      }),
+    observeLocalWake: () => residentLocalWakeAt(repositoryRoot, wakeOffsetMilliseconds),
+  };
+}
 
 /**
  * The standalone host needs no Hub. Startup, event and repository wakeups, and an adaptive
@@ -159,13 +181,7 @@ export function startAutonomousKnowledgeWorker(
         repositoryRoot: root,
         previous: observedPrevious,
         now: Date.now,
-        observe: () =>
-          residentFingerprint({
-            repositoryRoot: root,
-            events: input.storage.events,
-            wakeOffsetMilliseconds: wakeOffset,
-            owner: observedOwner,
-          }),
+        ...residentObservers(input.storage, wakeOffset, observedOwner),
         runFull,
       }),
     );
