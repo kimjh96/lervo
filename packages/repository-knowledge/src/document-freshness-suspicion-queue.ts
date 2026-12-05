@@ -45,6 +45,15 @@ export interface DocumentFreshnessSuspicionSetV1 {
   /** At most `MAXIMUM_SUSPECT_DOCUMENTS`; `truncatedCount` counts the rest. */
   documents: DocumentFreshnessSuspectDocument[];
   truncatedCount: number;
+  /** Additive: `sha256` of the provider session whose turn end or commit recorded the set. */
+  sessionDigest?: string;
+  /** Additive: `sha256` of the checkout the change was made in, so worktrees stay apart. */
+  checkoutDigest?: string;
+  /**
+   * Additive (turn end): every commit the turn created and this check covered, even when it found
+   * nothing, so the resident never checks them again.
+   */
+  checkedCommits?: string[];
 }
 
 /** One queued suspicion the freshness stage may send to a provider. */
