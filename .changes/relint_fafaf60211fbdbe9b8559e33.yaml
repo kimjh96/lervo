@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fafaf60211fbdbe9b8559e33"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn's end now reaches the session host within 10 seconds even when the work records are slow, so an idle agent is no longer held as working and new work reaches it; an agent's verdict on its own plain record is taken from any of its sessions."
