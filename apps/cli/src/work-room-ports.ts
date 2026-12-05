@@ -145,8 +145,8 @@ export function workRoomPorts(
   runs: (sessionId: string) => boolean,
   unreadable: WorkRoomPorts["unreadable"],
   mentioned: WorkRoomPorts["mentioned"],
+  unrecorded: WorkRoomPorts["unrecorded"],
   joinFailure: WorkRoomPorts["joinFailure"] = () => null,
-  unrecorded: WorkRoomPorts["unrecorded"] = () => undefined,
 ): WorkRoomPorts {
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {

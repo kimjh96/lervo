@@ -37,6 +37,6 @@ export async function judgeHeldEndsBehindCalls(
     if (!waiting.some((each) => sameParty(each, agent))) continue;
     await held
       .saving(sessionId, () => judge(context, sessionId, ended))
-      .catch(() => ports.unrecorded?.(sessionId));
+      .catch(() => ports.unrecorded(sessionId));
   }
 }

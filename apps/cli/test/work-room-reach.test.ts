@@ -73,6 +73,7 @@ class Host {
     lastMessage: async (sessionId) => `(read back) ${sessionId}`,
     note: () => undefined,
     mentioned: () => undefined,
+    unrecorded: () => undefined,
     newItemId: () => id(this.next++),
     landed: async () => ({ landed: new Map(), misses: new Map() }),
     joinFailure: () => null,
