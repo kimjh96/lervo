@@ -43,6 +43,10 @@
     "defaultMessage": "Effort",
     "description": "The menu of how much the model works before it answers."
   },
+  "agents.profile.effort.auto": {
+    "defaultMessage": "Auto effort",
+    "description": "An effort level: Lervo names none, and the model's provider picks its own."
+  },
   "agents.profile.effort.high": {
     "defaultMessage": "High effort",
     "description": "An effort level."

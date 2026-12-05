@@ -18,8 +18,9 @@ import { PauseSection } from "./PauseSection";
 import { ProfileMark } from "./ProfileMark";
 import { RoleSection } from "./RoleSection";
 
-/** Each effort's words, lowest first. */
+/** Each effort's words: the provider's own choice first, then lowest first. */
 const EFFORTS: readonly { value: string; message: MessageDescriptor }[] = [
+  { value: "auto", message: { id: "agents.profile.effort.auto" } },
   { value: "low", message: { id: "agents.profile.effort.low" } },
   { value: "medium", message: { id: "agents.profile.effort.medium" } },
   { value: "high", message: { id: "agents.profile.effort.high" } },
