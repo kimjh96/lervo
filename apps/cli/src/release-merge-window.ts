@@ -23,16 +23,30 @@ export const RELEASE_MERGE_WINDOW = "lervo/release-merge-window.json";
 const HEAD_LOOKBACK = 64;
 const COMMIT = /^[0-9a-f]{40,64}$/u;
 
-export interface ReleaseMergeWindow {
-  readonly schemaVersion: 1;
-  /** The release pull request the window waits for, or null when the merge named a branch. */
+/** Which release pull request a window waits for: its number, or its branch when unnumbered. */
+export interface ReleaseMergeKey {
   readonly pullRequest: number | null;
-  /** Its preparation commit; the window closes once the base contains it. */
+  readonly branch: string | null;
+}
+
+export interface ReleaseMergeWindow extends ReleaseMergeKey {
+  readonly schemaVersion: 1;
+  /** Its newest preparation seen; the window closes once the base contains it. */
   readonly preparation: string;
   readonly openedAt: string;
   readonly expiresAt: string;
   readonly sessionDigest: string;
   readonly agentId: string | null;
+}
+
+/** The record holds one window per release pull request, the CLI's and the ADE's apart. */
+const MAXIMUM_WINDOWS = 8;
+
+/** Whether a merge names the release pull request a window waits for. */
+export function sameRelease(window: ReleaseMergeKey, key: ReleaseMergeKey): boolean {
+  if (window.pullRequest !== null && key.pullRequest !== null)
+    return window.pullRequest === key.pullRequest;
+  return window.branch !== null && window.branch === key.branch;
 }
 
 async function git(root: string, args: string[]): Promise<{ status: number; stdout: string }> {
@@ -102,6 +116,7 @@ function parsedWindow(value: unknown): ReleaseMergeWindow | null {
   if (
     entry?.schemaVersion !== 1 ||
     (entry.pullRequest !== null && !Number.isSafeInteger(entry.pullRequest)) ||
+    (entry.branch !== null && typeof entry.branch !== "string") ||
     typeof entry.preparation !== "string" ||
     !COMMIT.test(entry.preparation) ||
     typeof entry.openedAt !== "string" ||
@@ -115,43 +130,64 @@ function parsedWindow(value: unknown): ReleaseMergeWindow | null {
   return entry as unknown as ReleaseMergeWindow;
 }
 
-/** The window open at `now`, or null when none is recorded, it expired, or it does not read. */
-/** The recorded window, open or not, or null when none is recorded or it does not read. */
-async function recordedWindow(root: string): Promise<ReleaseMergeWindow | null> {
-  const text = await readFile(await windowPath(root), "utf8").catch(() => null);
-  if (text === null) return null;
+/**
+ * Every recorded window, open or not. No record means none. A record that cannot be read or is not
+ * one Lervo wrote throws, so the merge is refused instead of passing (rule_71ba2fb3).
+ */
+async function recordedWindows(root: string): Promise<ReleaseMergeWindow[]> {
+  const path = await windowPath(root);
+  let text: string;
   try {
-    return parsedWindow(JSON.parse(text));
-  } catch {
-    return null;
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "ENOENT") return [];
+    throw new Error("release_window_unreadable", { cause: error });
   }
+  let windows: unknown;
+  try {
+    windows = (JSON.parse(text) as { windows?: unknown }).windows;
+  } catch (error) {
+    throw new Error("release_window_unreadable", { cause: error });
+  }
+  if (!Array.isArray(windows)) throw new Error("release_window_unreadable");
+  const parsed = windows.map(parsedWindow);
+  if (parsed.some((window) => window === null)) throw new Error("release_window_unreadable");
+  return parsed as ReleaseMergeWindow[];
 }
 
-/** The window open at `now`, or null when none is recorded, it expired, or it does not read. */
-export async function readReleaseMergeWindow(
+/** The windows open at `now`. */
+export async function readReleaseMergeWindows(
   root: string,
   now: Date,
-): Promise<ReleaseMergeWindow | null> {
-  const window = await recordedWindow(root);
-  return window !== null && Date.parse(window.expiresAt) > now.getTime() ? window : null;
+): Promise<ReleaseMergeWindow[]> {
+  return (await recordedWindows(root)).filter(
+    (window) => Date.parse(window.expiresAt) > now.getTime(),
+  );
+}
+
+async function writeWindows(root: string, windows: readonly ReleaseMergeWindow[]): Promise<void> {
+  const path = await windowPath(root);
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, `${JSON.stringify({ windows: windows.slice(-MAXIMUM_WINDOWS) })}\n`, {
+    mode: 0o600,
+  });
+  await rename(temporary, path);
 }
 
 /**
- * Opens the window for a release pull request, or moves the end of its window an hour past
- * `now`. The record of a preparation stays after its window ends, so one preparation never holds
- * merges for more than three hours in all, however often it is refused: past that, it returns
- * null and holds nothing. Written whole and then renamed, so a reader never sees half a record.
+ * Opens the window of a release pull request, or moves the end of its window an hour past `now`
+ * and records its newest preparation. A window stays recorded after it ends, so one release pull
+ * request holds merges for at most three hours in all; past that, it returns null.
  */
 export async function openReleaseMergeWindow(
   root: string,
   input: Omit<ReleaseMergeWindow, "schemaVersion" | "openedAt" | "expiresAt">,
   now: Date,
 ): Promise<ReleaseMergeWindow | null> {
-  const recorded = await recordedWindow(root);
-  const openedAt =
-    recorded !== null && recorded.preparation === input.preparation
-      ? recorded.openedAt
-      : now.toISOString();
+  const windows = await recordedWindows(root);
+  const recorded = windows.find((window) => sameRelease(window, input));
+  const openedAt = recorded?.openedAt ?? now.toISOString();
   const expiresAt = Math.min(
     now.getTime() + RELEASE_MERGE_WINDOW_MS,
     Date.parse(openedAt) + MAXIMUM_RELEASE_MERGE_WINDOW_MS,
@@ -163,12 +199,29 @@ export async function openReleaseMergeWindow(
     openedAt,
     expiresAt: new Date(expiresAt).toISOString(),
   };
-  const path = await windowPath(root);
-  await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(window)}\n`, { mode: 0o600 });
-  await rename(temporary, path);
+  await writeWindows(root, [...windows.filter((other) => other !== recorded), window]);
   return window;
+}
+
+/**
+ * Records a release pull request's newest preparation in its open window, when an up-to-date head
+ * merges: a refreshed candidate makes a new preparation, and the window closes once the base has it.
+ */
+export async function moveReleaseMergeWindow(
+  root: string,
+  key: ReleaseMergeKey,
+  preparation: string,
+  now: Date,
+): Promise<void> {
+  const windows = await recordedWindows(root);
+  const open = windows.find(
+    (window) => sameRelease(window, key) && Date.parse(window.expiresAt) > now.getTime(),
+  );
+  if (open === undefined || open.preparation === preparation) return;
+  await writeWindows(
+    root,
+    windows.map((window) => (window === open ? { ...open, preparation } : window)),
+  );
 }
 
 /** The subject the main guard gives its revert commits (ADR-0725, decision 2). */

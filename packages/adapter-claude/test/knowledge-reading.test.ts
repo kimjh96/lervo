@@ -68,8 +68,12 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
         { pullRequest: 9, repository: "o/r" },
       ],
       [
+        "gh api -X PUT https://api.github.com/repos/o/r/pulls/9/merge?merge_method=merge",
+        { pullRequest: 9, repository: "o/r" },
+      ],
+      [
         "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
-        {},
+        { targetUnknown: true },
       ],
     ] as const)
       expect(claudeKnowledgeToolCalls("Bash", { command }, cwd), command).toEqual([

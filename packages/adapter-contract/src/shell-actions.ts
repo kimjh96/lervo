@@ -129,7 +129,8 @@ const API_TAKES_VALUE = new Set([
   "--preview",
 ]);
 const API_FIELDS = new Set(["-f", "--raw-field", "-F", "--field", "--input"]);
-const PULL_MERGE = /^\/?(?:repos\/([^/]+\/[^/]+)\/)?pulls\/(\d{1,9})\/merge\/?$/u;
+const PULL_MERGE =
+  /^(?:https?:\/\/[^/]+(?:\/api\/v3)?)?\/?(?:repos\/([^/]+\/[^/]+)\/)?pulls\/(\d{1,9})\/merge\/?(?:[?#].*)?$/u;
 
 /**
  * A `gh api` call that merges a pull request (ADR-0725): a request to `…/pulls/<number>/merge`
@@ -137,7 +138,9 @@ const PULL_MERGE = /^\/?(?:repos\/([^/]+\/[^/]+)\/)?pulls\/(\d{1,9})\/merge\/?$/
  * unless a method is named or a field is given. The repository is the one the path names, unless
  * it is written with `{owner}/{repo}` placeholders, which name the checkout's own.
  */
-function apiMerge(words: readonly string[]): { pullRequest?: number; repository?: string } | null {
+function apiMerge(
+  words: readonly string[],
+): { pullRequest?: number; repository?: string; targetUnknown?: true } | null {
   let method: string | undefined;
   let fields = false;
   let endpoint: string | undefined;
@@ -150,8 +153,10 @@ function apiMerge(words: readonly string[]): { pullRequest?: number; repository?
     if (API_TAKES_VALUE.has(word)) at += 1;
     else if (!word.startsWith("-") && endpoint === undefined) endpoint = word;
   }
+  // A GraphQL merge names its pull request by node ID, which Git cannot read, so its target is
+  // unknown and a hold that needs it refuses the merge.
   if (endpoint === "graphql")
-    return words.some((word) => word.includes("mergePullRequest")) ? {} : null;
+    return words.some((word) => word.includes("mergePullRequest")) ? { targetUnknown: true } : null;
   const target = PULL_MERGE.exec(endpoint ?? "");
   if (target === null || (method ?? (fields ? "POST" : "GET")).toUpperCase() === "GET") return null;
   return {
