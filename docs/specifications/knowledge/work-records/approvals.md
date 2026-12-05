@@ -1,7 +1,7 @@
 # Which approvals count
 
 Status: `active`
-As of: 2026-12-04
+As of: 2026-12-05
 
 Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). A reviewed result closes only when no review of it is open and every reviewer's last word approves its commit. This page says when an approval approves a commit.
 
@@ -13,7 +13,7 @@ An approval that names no commit approves only the result it speaks of: the resu
 
 ## What a merge lands (pli_9d2c82ed)
 
-Git says what a merge lands. The CLI's Git port (`apps/cli/src/work-landed.ts`) reads it at the turn end, at `lervo work done`, and for the call, and passes the rules only the answer, as `landed`. The rules never run Git. Nothing new is stored.
+Git says what a merge lands. The CLI's Git port (`apps/cli/src/work-landed.ts`) reads it at the turn end, at `lervo work done`, and for the call, and passes the rules only the answer, as `landed`. At `lervo work done` it reads the commit named with `--commit`, the result the record already holds, and the results under the record. A requester that takes the result it holds names no commit, so before pli_1366198f its result's merge was never read and the take was refused, while the turn end accepted the same result. The rules never run Git. Nothing new is stored.
 
 - **The landing merge.** A result's merge commit with two parents lands its second parent, the head it merged in, when `git show --remerge-diff` (Git 2.36 or later) lists no file. That means its result is Git's own merge of its parents. A merge with a conflict resolved by hand, or a change added during the merge, lands nothing.
 - **Merges behind the head.** From that head, the CLI follows first parents back through each merge whose other parent the target branch already held (the landing merge's first parent has it in its history), and whose remerge-diff lists no file. Each such merge only took in the target's work, so it carries its first parent unchanged, and the merge lands that parent too. The walk stops at the first commit with one parent, and follows at most 32 merges.

@@ -551,6 +551,33 @@ describe("lervo work (ADR-0700)", () => {
       expect(refused.error!.message).toContain(`merge ${resolved}`);
       expect(refused.error!.message).toContain("(merge_resolved_by_hand)");
     });
+
+    // pli_1366198f: #1124's own result, the merge `0b65e6a4b` of the approved `85c733953`, was
+    // refused when its requester took it, because only a named --commit reached Git.
+    it("lets the requester take a result whose merge commit lands the approved head", async () => {
+      const at = await setup();
+      const work = await given(at);
+      const review = await at.run(
+        at.juno,
+        ...["assign", "--to", at.juno, "--title", "Review it", "--done-when", "A verdict"],
+        ...["--reviews", work.itemId, "--parent", ROOT],
+      );
+      expect(review.code, review.text).toBe(0);
+      await at.git("checkout", "-q", "-b", "feature");
+      const approved = await at.committed("reviewed");
+      const verdict = ["done", review.record!.itemId, "--approve", "--commit", approved];
+      expect((await at.run(at.juno, ...verdict)).code).toBe(0);
+      await at.git("checkout", "-q", "main");
+      await at.git("merge", "-q", "--no-ff", "-m", "Merge pull request", "feature");
+      const merge = await at.git("rev-parse", "HEAD");
+      const given_ = await at.run(at.orin, "done", work.itemId, "--commit", merge);
+      expect(given_.code, given_.text).toBe(0);
+      const taken = await at.run(at.juno, "done", work.itemId);
+      expect(taken, taken.text).toMatchObject({
+        code: 0,
+        record: { itemId: work.itemId, state: "done", result: { commit: merge } },
+      });
+    });
   });
 
   it("keeps a plan close in an agent's session as that agent's decision, and none outside one", async () => {
