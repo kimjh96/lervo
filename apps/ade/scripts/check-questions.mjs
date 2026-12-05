@@ -1,0 +1,213 @@
+// The questions check (Lervo ADE sessions, "Questions"; approved mockup "B", pli_bfbc69c6). It
+// builds the page of `harness/questions`, opens it in a headless WebKit, and shows each scene of the
+// mockup in light and dark: two agents asking at once, a question waiting two hours, a late answer,
+// and a withdrawn question. The card must stand docked above the reply card, show one question at
+// a time, send nothing until the last question's "Send answers", then send all of an agent's
+// answers at once; and the conversation must keep one line where each agent asked.
+//
+//   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
+//   node scripts/check-questions.mjs [--shots <directory>]
+//
+// With `--shots`, it writes each scene's capture, and the frames of the card as it changes asker,
+// to the directory. Headless WebKit draws no backdrop blur, so the glass shows its tint only.
+/* global document */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { buildPage, serve, webkit } from "./harness-page.mjs";
+
+const at = process.argv.indexOf("--shots");
+const shots = at === -1 ? null : resolve(process.argv[at + 1] ?? "questions-shots");
+if (shots !== null) mkdirSync(shots, { recursive: true });
+
+const CARD = 'section[aria-label^="Questions from"]';
+const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
+
+const settle = (page) => page.waitForTimeout(800);
+
+const show = async (page, scene, theme) => {
+  await page.evaluate(([shown, mode]) => globalThis.__questions.show(shown, mode), [scene, theme]);
+  await settle(page);
+};
+
+/** Captures the page once its controls' color changes have run. */
+const shoot = async (page, name, wait = 300) => {
+  if (shots === null) return;
+  await page.waitForTimeout(wait);
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+};
+
+/** Where the live card and the reply card stand. */
+const places = (page) =>
+  page.evaluate((card) => {
+    const live = (selector) =>
+      [...document.querySelectorAll(selector)].find(
+        (element) => !element.closest("[data-leaving]"),
+      );
+    const box = (element) => {
+      if (element === undefined) return null;
+      const { top, bottom, left, right } = element.getBoundingClientRect();
+      return { top, bottom, left, right };
+    };
+    return {
+      card: box(live(card)),
+      reply: box(live("textarea")?.closest("form")),
+      sent: globalThis.__questions.sent.length,
+      lines: [...document.querySelectorAll('[role="log"] button, [role="log"] span')]
+        .map((element) => element.textContent)
+        .filter((text) => /question|Answered|withdrew/u.test(text)),
+    };
+  }, CARD);
+
+const card = (page) => page.locator(`${CARD}:not([data-leaving] *)`);
+
+/** Answers Yuna's three questions as the mockup does, one at a time. */
+async function answerYuna(page, theme) {
+  const shown = card(page);
+  await shown.getByRole("tab", { name: /Yuna/u }).click();
+  await settle(page);
+  await shown.getByRole("radio", { name: /#1163 머지 뒤/u }).click();
+  assert.equal((await places(page)).sent, 0, `${theme}: a choice sent an answer`);
+  await shown.getByRole("button", { name: "Next" }).click();
+  await settle(page);
+  await shown
+    .getByRole("textbox", { name: "Your own answer" })
+    .fill("Sena가 알려 주면 제가 누를게요");
+  await shown.getByRole("button", { name: "Next" }).click();
+  await settle(page);
+  await shown.getByRole("checkbox", { name: "CLI 변경" }).click();
+  await shown.getByRole("checkbox", { name: "ADE 변경" }).click();
+  assert.equal((await places(page)).sent, 0, `${theme}: a question sent its answer alone`);
+}
+
+const checks = Object.fromEntries(
+  ["light", "dark"].flatMap((theme) => [
+    [
+      `two agents ask at once, and one Send answers all of one agent's questions, in ${theme}`,
+      async (page) => {
+        await show(page, "B", theme);
+        const before = await places(page);
+        assert.ok(before.card !== null && before.reply !== null, `${theme}: no card shows`);
+        assert.ok(
+          before.card.bottom <= before.reply.top && before.reply.top - before.card.bottom < 16,
+          `${theme}: the card stands at ${before.card.bottom}, the reply card at ${before.reply.top}`,
+        );
+        assert.equal(
+          await card(page).getByRole("tab").count(),
+          2,
+          `${theme}: not one tab per asker`,
+        );
+        assert.ok(
+          before.lines.some((line) => line.includes("3 questions · Answer below")) &&
+            before.lines.some((line) => line.includes("1 question · Answer below")),
+          `${theme}: the conversation keeps no line where each agent asked: ${before.lines}`,
+        );
+        await answerYuna(page, theme);
+        await shoot(page, `B-${theme}`);
+        await card(page).getByRole("button", { name: "Send answers" }).click();
+        const sent = await page.evaluate(() => globalThis.__questions.sent);
+        assert.deepEqual(
+          sent,
+          [
+            {
+              itemId: sent[0]?.itemId,
+              answers: {
+                "묶음 출시를 언제 할까요?": "#1163 머지 뒤",
+                "재시작은 언제가 좋으세요?": "Sena가 알려 주면 제가 누를게요",
+                "출시 노트에 무엇을 넣을까요? 여러 개 골라도 돼요.": "CLI 변경, ADE 변경",
+              },
+            },
+          ],
+          `${theme}: the answers went out otherwise`,
+        );
+        // The session shows the answer: Yuna's tab closes, and Sena's question takes the card.
+        await page.evaluate(() => globalThis.__questions.settle("answer"));
+        for (const ms of [0, 50, 100, 150, 250]) {
+          if (shots === null) break;
+          await shoot(page, `B-answered-${theme}-${String(ms).padStart(3, "0")}ms`, 0);
+          await page.waitForTimeout(50);
+        }
+        await settle(page);
+        assert.equal(await card(page).getByRole("tab").count(), 1, `${theme}: Yuna's tab stayed`);
+        await shoot(page, `B-answered-${theme}`);
+      },
+    ],
+    [
+      `a question that waits says how long ago it was asked, in ${theme}`,
+      async (page) => {
+        await show(page, "L1", theme);
+        assert.equal(await card(page).getByText("Asked 2 hours ago").count(), 1);
+        assert.equal(await card(page).getByText("1 of 3").count(), 1);
+        await shoot(page, `L1-${theme}`);
+      },
+    ],
+    [
+      `a late answer quotes the questions it answers, in ${theme}`,
+      async (page) => {
+        await show(page, "L2", theme);
+        const shown = await places(page);
+        assert.equal(shown.card, null, `${theme}: a card shows with nothing waiting`);
+        assert.ok(
+          shown.lines.some((line) => line.includes("Answered 2 hours later")),
+          `${theme}: ${shown.lines}`,
+        );
+        const quote = page.getByText(/Answers to Yuna · asked 2 hours earlier/u);
+        assert.equal(await quote.count(), 1, `${theme}: the answer quotes no question`);
+        await shoot(page, `L2-${theme}`);
+      },
+    ],
+    [
+      `a withdrawn question closes its card, in ${theme}`,
+      async (page) => {
+        await show(page, "L3", theme);
+        const shown = await places(page);
+        assert.equal(shown.card, null, `${theme}: the withdrawn question's card stayed`);
+        assert.ok(
+          shown.lines.some((line) => line.includes("Yuna withdrew the questions")),
+          `${theme}: ${shown.lines}`,
+        );
+        await shoot(page, `L3-${theme}`);
+      },
+    ],
+  ]),
+);
+
+const directory = mkdtempSync(join(tmpdir(), "lervo-questions-"));
+let failed = 0;
+try {
+  await buildPage("questions", directory);
+  const site = await serve(directory);
+  const browser = await (await webkit()).launch();
+  try {
+    for (const [name, check] of Object.entries(checks)) {
+      const page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: shots === null ? 1 : 2,
+      });
+      const errors = [];
+      page.on("pageerror", (error) => {
+        if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
+      });
+      try {
+        await page.goto(site.url);
+        await page.waitForFunction(() => globalThis.__questions !== undefined);
+        await check(page);
+        assert.deepEqual(errors, []);
+        process.stdout.write(`ok      ${name}\n`);
+      } catch (error) {
+        failed += 1;
+        process.stdout.write(`FAILED  ${name}\n        ${error.message}\n`);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    site.close();
+  }
+} finally {
+  rmSync(directory, { recursive: true, force: true });
+}
+process.exitCode = failed === 0 ? 0 : 1;

@@ -13,6 +13,8 @@ const WINDOWS = new Set([
   "src/ui/Sheet.module.css",
   "src/ui/ImageViewer.module.css",
   "src/ui/InputCard.module.css",
+  // The card of an agent's waiting questions, docked on the floating reply card's layer above it.
+  "src/features/conversation/view/QuestionCard.module.css",
 ]);
 
 /** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */

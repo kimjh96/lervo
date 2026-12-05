@@ -1,0 +1,38 @@
+/* The owner's answer to an agent's questions with choices: each question's header in the secondary
+   text beside what was chosen, and above them, for a late answer, whom it answers (approved mockup
+   "B", pli_bfbc69c6). */
+.quote {
+  margin: 0 0 var(--space-6);
+  padding-inline-start: var(--space-10);
+  border-inline-start: var(--border-width-strong) solid var(--color-border-default);
+  color: var(--color-text-secondary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2) var(--space-10);
+  margin: 0;
+}
+
+.row {
+  display: contents;
+}
+
+.asked {
+  color: var(--color-text-secondary);
+}
+
+.said {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

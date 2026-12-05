@@ -1,0 +1,302 @@
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { FormattedMessage, useIntl } from "react-intl";
+
+import { failureCode } from "../../../ports";
+import { CheckIcon } from "../../../ui/icons";
+import { InlineAlert } from "../../../ui/InlineAlert";
+import { Presence } from "../../../ui/Presence";
+import { AgentMark, useAgentStore } from "../../agents";
+import type { ChoiceQuestion } from "../model/question-fates";
+import { answerOf, answersOf, type Draft, EMPTY_DRAFT, EMPTY_PICK } from "../model/questions";
+import { QuestionText } from "./agent-text";
+import { HEADER_MARKS, line, Options } from "./QuestionOptions";
+import styles from "./QuestionCard.module.css";
+import { AskedAgo } from "./question-time";
+import { useAnswerQuestion, useQuestions } from "./questions-context";
+
+const text = (words: string) => <QuestionText text={words} />;
+
+/** The agent that asked a waiting question, as its tab names it. */
+function useAsker(itemId: string) {
+  const askerId = useQuestions().askerOf(itemId);
+  return useAgentStore((store) => store.agents.find((agent) => agent.agentId === askerId));
+}
+
+/** One asker's tab: its mark, its name, and how many questions it asks. */
+function AskerTab(props: { question: ChoiceQuestion; current: boolean; onShow: () => void }) {
+  const agent = useAsker(props.question.itemId);
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={props.current}
+      tabIndex={props.current ? 0 : -1}
+      className={styles.asker}
+      onClick={props.onShow}
+      onKeyDown={moveTab}
+    >
+      {/* motion: Fixed parts */}
+      {agent === undefined ? null : <AgentMark agent={agent} size="sm" />}
+      <span>{agent?.displayName ?? <FormattedMessage id="conversation.question.agent" />}</span>
+      <span className={styles.count}>{props.question.choices.questions.length}</span>
+    </button>
+  );
+}
+
+/** Moves between the askers' tabs with the arrow keys, as a tab list does. */
+function moveTab(event: KeyboardEvent<HTMLButtonElement>) {
+  const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+  const list = event.currentTarget.parentElement;
+  if (step === 0 || list === null) return;
+  const tabs = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  const at = tabs.findIndex((tab) => tab === document.activeElement);
+  const next = tabs[(at + step + tabs.length) % tabs.length];
+  if (next === undefined) return;
+  event.preventDefault();
+  next.click();
+  next.focus();
+}
+
+/** The question the card shows: its text, where the owner is among its asker's questions, and
+ * its options. */
+function Step(props: {
+  question: ChoiceQuestion;
+  draft: Draft;
+  sending: boolean;
+  onDraft: (draft: Draft) => void;
+  onEnter: () => void;
+}) {
+  const id = useId();
+  const { questions } = props.question.choices;
+  const { step } = props.draft;
+  const question = questions[step];
+  if (question === undefined) return null;
+  const pick = props.draft.picks.get(step) ?? EMPTY_PICK;
+  return (
+    <div className={styles.step}>
+      <div className={styles.head}>
+        <div id={id} className={styles.asked}>
+          {text(question.question)}
+        </div>
+        {/* motion: Fixed parts */}
+        {questions.length > 1 ? (
+          <div className={styles.steps}>
+            {questions.map((each, index) => {
+              const done =
+                index !== step &&
+                answerOf(each, props.draft.picks.get(index) ?? EMPTY_PICK) !== null;
+              return (
+                <button
+                  // A question has no identity beyond its place in one immutable item.
+                  key={index}
+                  type="button"
+                  className={styles.stepName}
+                  aria-current={index === step ? "step" : undefined}
+                  data-done={done ? "" : undefined}
+                  disabled={props.sending}
+                  onClick={() => props.onDraft({ ...props.draft, step: index })}
+                >
+                  {/* motion: Fixed parts */}
+                  {done ? <CheckIcon size="sm" /> : null}
+                  {each.header === "" ? String(index + 1) : line(each.header, HEADER_MARKS)}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+      <Options
+        question={question}
+        namedBy={id}
+        pick={pick}
+        sending={props.sending}
+        onPick={(next) => {
+          const picks = new Map(props.draft.picks);
+          picks.set(step, next);
+          props.onDraft({ ...props.draft, picks });
+        }}
+        onEnter={props.onEnter}
+      />
+    </div>
+  );
+}
+
+/**
+ * The card that holds the agents' waiting questions above the reply card (Lervo ADE sessions,
+ * "Questions"; approved mockup "B", pli_bfbc69c6). One question shows at a time. A tab names each
+ * agent that asks, with how many questions it asks, and "Asked 2 hours ago" says how long its
+ * questions have waited. "Back" and "Next" move between one agent's questions, and only the last
+ * one's "Send answers" sends them, all at once, so nothing goes out per question. The reply card
+ * stays under it, so the owner can answer in their own words or speak to anyone instead.
+ */
+function Card(props: {
+  question: ChoiceQuestion;
+  waiting: readonly ChoiceQuestion[];
+  draft: Draft;
+  onDraft: (draft: Draft) => void;
+  onShow: (itemId: string) => void;
+}) {
+  const intl = useIntl();
+  const { question, draft } = props;
+  const answer = useAnswerQuestion();
+  const { asks } = useQuestions();
+  const asker = useAsker(question.itemId);
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState<{ itemId: string; code: string } | null>(null);
+  const card = useRef<HTMLElement>(null);
+  const { questions } = question.choices;
+  const last = draft.step === questions.length - 1;
+  const current = questions[draft.step];
+  const answered =
+    current !== undefined && answerOf(current, draft.picks.get(draft.step) ?? EMPTY_PICK) !== null;
+  const complete = answersOf(question.choices, draft) !== null;
+  const shownFailure = failure?.itemId === question.itemId ? failure.code : null;
+  // The owner asked to see a question from its line: the focus goes to its options.
+  useEffect(() => {
+    if (asks === 0) return;
+    card.current?.querySelector<HTMLElement>('[data-option][tabindex="0"]')?.focus();
+  }, [asks]);
+  const send = async () => {
+    const answers = answersOf(question.choices, draft);
+    if (answers === null || answer === undefined) return;
+    setSending(true);
+    setFailure(null);
+    try {
+      await answer(question.itemId, question.choices.requestId, answers);
+    } catch (error) {
+      setFailure({ itemId: question.itemId, code: failureCode(error) });
+    } finally {
+      setSending(false);
+    }
+  };
+  const forward = () => {
+    if (!answered || sending) return;
+    if (last) void send();
+    else props.onDraft({ ...draft, step: draft.step + 1 });
+  };
+  return (
+    <section
+      ref={card}
+      className={styles.card}
+      // Glass, which a view never fades as a whole (ADE motion, "Changing views").
+      data-glass=""
+      aria-label={
+        asker === undefined
+          ? intl.formatMessage({ id: "conversation.question.cardAgent" })
+          : intl.formatMessage({ id: "conversation.question.card" }, { name: asker.displayName })
+      }
+    >
+      <div className={styles.top}>
+        <div
+          role="tablist"
+          aria-label={intl.formatMessage({ id: "conversation.question.askers" })}
+          className={styles.askers}
+        >
+          {props.waiting.map((each) => (
+            <AskerTab
+              key={each.itemId}
+              question={each}
+              current={each.itemId === question.itemId}
+              onShow={() => props.onShow(each.itemId)}
+            />
+          ))}
+        </div>
+        <span className={styles.age}>
+          <AskedAgo at={question.createdAtMs} />
+        </span>
+      </div>
+      {/* motion: Changing in place */}
+      <Presence contentKey={`${question.itemId}:${draft.step}`} enterOnMount={false}>
+        <Step
+          question={question}
+          draft={draft}
+          sending={sending}
+          onDraft={props.onDraft}
+          onEnter={forward}
+        />
+      </Presence>
+      <div className={styles.foot}>
+        {/* motion: Fixed parts */}
+        {questions.length > 1 ? (
+          <>
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={draft.step === 0 || sending}
+              onClick={() => props.onDraft({ ...draft, step: draft.step - 1 })}
+            >
+              <FormattedMessage id="conversation.question.back" />
+            </button>
+            <span className={styles.position}>
+              <FormattedMessage
+                id="conversation.question.position"
+                values={{ at: draft.step + 1, of: questions.length }}
+              />
+            </span>
+          </>
+        ) : null}
+        <button
+          type="button"
+          className={styles.primary}
+          disabled={sending || (last ? !complete : !answered)}
+          onClick={forward}
+        >
+          {/* motion: Changing in place */}
+          <Presence as="span" contentKey={last ? "send" : "next"} enterOnMount={false}>
+            {last ? (
+              <FormattedMessage id="conversation.question.send" />
+            ) : (
+              <FormattedMessage id="conversation.question.next" />
+            )}
+          </Presence>
+        </button>
+      </div>
+      <Presence>
+        {shownFailure === null ? null : (
+          <InlineAlert size="meta" className={styles.failure}>
+            {/* motion: Inline errors */}
+            {shownFailure === "question_not_open" ? (
+              <FormattedMessage id="conversation.question.closed" />
+            ) : (
+              <FormattedMessage id="conversation.question.failed" values={{ code: shownFailure }} />
+            )}
+          </InlineAlert>
+        )}
+      </Presence>
+    </section>
+  );
+}
+
+/**
+ * The place above the reply card that holds the waiting questions' card. The card floats on glass
+ * over the conversation, as the reply card does: it rises from its bottom edge with its glass from
+ * the first frame and leaves by its glass (ADE motion, principle 13). What the owner chose for each
+ * question stays while they move between askers, until its question no longer waits.
+ */
+export function QuestionDock() {
+  const { threads, shown, show } = useQuestions();
+  const answer = useAnswerQuestion();
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
+  const { waiting } = threads;
+  const question = waiting.find((each) => each.itemId === shown) ?? null;
+  return (
+    <Presence arrival="rise" className={styles.place}>
+      {answer === undefined || question === null ? null : (
+        <Card
+          question={question}
+          waiting={waiting}
+          draft={drafts.get(question.itemId) ?? EMPTY_DRAFT}
+          onDraft={(draft) =>
+            // A question that no longer waits forgets what was chosen for it.
+            setDrafts((all) =>
+              new Map(
+                [...all].filter(([itemId]) => waiting.some((each) => each.itemId === itemId)),
+              ).set(question.itemId, draft),
+            )
+          }
+          onShow={show}
+        />
+      )}
+    </Presence>
+  );
+}

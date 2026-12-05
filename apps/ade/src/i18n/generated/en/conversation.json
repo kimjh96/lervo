@@ -976,6 +976,246 @@
       }
     }
   ],
+  "conversation.question.agent": [
+    {
+      "type": 0,
+      "value": "Agent"
+    }
+  ],
+  "conversation.question.answered": [
+    {
+      "type": 0,
+      "value": "Answered"
+    }
+  ],
+  "conversation.question.answeredLater": [
+    {
+      "type": 0,
+      "value": "Answered "
+    },
+    {
+      "type": 1,
+      "value": "after"
+    },
+    {
+      "type": 0,
+      "value": " later · "
+    },
+    {
+      "type": 8,
+      "value": "link",
+      "children": [
+        {
+          "type": 0,
+          "value": "Show answer"
+        }
+      ]
+    }
+  ],
+  "conversation.question.answers": [
+    {
+      "type": 0,
+      "value": "Answers to "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": " · asked "
+    },
+    {
+      "type": 1,
+      "value": "before"
+    },
+    {
+      "type": 0,
+      "value": " earlier"
+    }
+  ],
+  "conversation.question.asked": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " question"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " questions"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "conversation.question.askedAgo": [
+    {
+      "type": 0,
+      "value": "Asked "
+    },
+    {
+      "type": 5,
+      "value": "unit",
+      "options": {
+        "minute": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " minute ago"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " minutes ago"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        },
+        "hour": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " hour ago"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " hours ago"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        },
+        "day": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " day ago"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " days ago"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "just now"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.question.askers": [
+    {
+      "type": 0,
+      "value": "Agents asking"
+    }
+  ],
+  "conversation.question.back": [
+    {
+      "type": 0,
+      "value": "Back"
+    }
+  ],
+  "conversation.question.card": [
+    {
+      "type": 0,
+      "value": "Questions from "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    }
+  ],
+  "conversation.question.cardAgent": [
+    {
+      "type": 0,
+      "value": "Questions from the agent"
+    }
+  ],
   "conversation.question.closed": [
     {
       "type": 0,
@@ -996,16 +1236,242 @@
       "value": ")."
     }
   ],
-  "conversation.question.reply": [
+  "conversation.question.next": [
     {
       "type": 0,
-      "value": "Or reply in your own words below"
+      "value": "Next"
+    }
+  ],
+  "conversation.question.other": [
+    {
+      "type": 0,
+      "value": "Other answer"
+    }
+  ],
+  "conversation.question.otherChoice": [
+    {
+      "type": 0,
+      "value": "Your own answer"
+    }
+  ],
+  "conversation.question.otherWords": [
+    {
+      "type": 0,
+      "value": "Your own answer"
+    }
+  ],
+  "conversation.question.position": [
+    {
+      "type": 1,
+      "value": "at"
+    },
+    {
+      "type": 0,
+      "value": " of "
+    },
+    {
+      "type": 1,
+      "value": "of"
     }
   ],
   "conversation.question.send": [
     {
       "type": 0,
       "value": "Send answers"
+    }
+  ],
+  "conversation.question.span": [
+    {
+      "type": 5,
+      "value": "unit",
+      "options": {
+        "minute": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " minute"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " minutes"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        },
+        "hour": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " hour"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " hours"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        },
+        "day": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " day"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " days"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "a moment"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.question.unanswered": [
+    {
+      "type": 0,
+      "value": "The turn ended before an answer"
+    }
+  ],
+  "conversation.question.waiting": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " question"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " questions"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": " · Answer below"
+    }
+  ],
+  "conversation.question.withdrawn": [
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": " withdrew the "
+    },
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "question"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "questions"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
     }
   ],
   "conversation.queued": [
