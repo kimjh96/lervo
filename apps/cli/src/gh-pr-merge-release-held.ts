@@ -178,7 +178,7 @@ export async function refuseHeldMerge(input: {
     { providerSessionId: input.providerSessionId, agentId },
     input.now,
   );
-  return refusal === null ? null : refuseGhPrMergeReleaseHeld({ ...input, refusal });
+  return refusal === null ? null : refuseGhPrMergeReleaseHeld({ ...input, refusal, agentId });
 }
 
 /** The session's agent for a merge window record, or null when none reads within a second. */
@@ -205,6 +205,8 @@ export async function refuseGhPrMergeReleaseHeld(input: {
   environment: NodeJS.ProcessEnv;
   now: Date;
   refusal: MergeRefusal;
+  /** The session's agent when the caller already looked it up; otherwise it is looked up here. */
+  agentId?: string | null;
 }): Promise<string> {
   const recorded = await withinTerminalDeadline(
     performance.now() + RECORD_BUDGET_MS,
@@ -212,16 +214,17 @@ export async function refuseGhPrMergeReleaseHeld(input: {
     async () => {
       const { evidenceRoot } = await resolveTerminalRoots(input.workingDirectory);
       // Read without counting a miss: a refusal delivers no memory, so it loses none.
-      const lookup = await lookUpSessionAgent(
-        input.provider,
-        input.providerSessionId,
-        input.environment,
-      ).catch(() => ({ status: "unreadable" }) as const);
+      const agentId =
+        input.agentId !== undefined
+          ? input.agentId
+          : await lookUpSessionAgent(input.provider, input.providerSessionId, input.environment)
+              .then((lookup) => (lookup.status === "agent" ? lookup.agent.agentId : null))
+              .catch(() => null);
       await recordGhPrMergeReleaseHeld(evidenceRoot, {
         at: input.now.toISOString(),
         provider: input.provider,
         sessionDigest: sha256(input.providerSessionId),
-        agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
+        agentId,
         pullRequest: input.refusal.pullRequest,
         reason: input.refusal.reason,
       });
@@ -254,7 +257,10 @@ function refusalText(refusal: MergeRefusal): string[] {
         "Lervo refused this merge: Git could not tell whether a release holds it, and a merge " +
           "cannot be undone (ADR-0712, ADR-0725).",
         "Try again; check the network, the `origin` remote, and the pull request's number or " +
-          "branch if it keeps failing.",
+          "branch if it keeps failing. A merge whose pull request the command does not name, such " +
+          "as a GraphQL one, cannot be read; name it with `gh pr merge <number>`. A release merge " +
+          "window record that does not read, `lervo/release-merge-window.json` under the clone's " +
+          "common Git directory, refuses too until it is removed.",
       ];
     case "release_pr_behind":
       return [

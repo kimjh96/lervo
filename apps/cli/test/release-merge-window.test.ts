@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { readGhPrMergeReleaseHeld } from "../src/gh-pr-merge-release-held.js";
 import {
   openReleaseMergeWindow,
-  readReleaseMergeWindow,
+  readReleaseMergeWindows,
   RELEASE_MERGE_WINDOW,
 } from "../src/release-merge-window.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
@@ -128,11 +128,9 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     expect(behind).toContain("release pull request #7 carries a release");
     expect(behind).toContain("gh workflow run release-preparation.yml");
     expect(behind).toContain(`until ${minutes(60).toISOString()}`);
-    expect(await readReleaseMergeWindow(root, now)).toMatchObject({
-      pullRequest: 7,
-      preparation,
-      expiresAt: minutes(60).toISOString(),
-    });
+    expect(await readReleaseMergeWindows(root, now)).toMatchObject([
+      { pullRequest: 7, preparation, expiresAt: minutes(60).toISOString() },
+    ]);
     // Every worktree of the clone reads the same window.
     const common = (await git("rev-parse", "--git-common-dir")).stdout.trim();
     expect(resolve(root, common, RELEASE_MERGE_WINDOW)).toMatch(
@@ -188,10 +186,67 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     expect(await answer(root, "gh pr merge 8 --merge")).not.toContain("Lervo refused");
   });
 
-  it("extends a window by an hour per refusal, at most three hours after it opened", async () => {
+  it("lets the release through after its candidate was prepared again, and closes once merged", async () => {
+    const { root, git } = await releaseBehind();
+    await answer(root, "gh pr merge 7 --merge");
+    // Release preparation refreshes the candidate on current main: a new preparation commit.
+    await git("switch", "-q", "-c", "refreshed", "origin/main");
+    await writeFile(resolve(root, "apps/release.txt"), "0.2.0 refreshed\n");
+    await git("add", "apps/release.txt");
+    await execute("git", ["-C", root, "commit", "-q", "-m", "chore(cli): prepare release"], {
+      env: { ...process.env, ...bot },
+    });
+    const refreshed = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("push", "-q", "-f", "origin", "HEAD:refs/pull/7/head");
+    expect(await answer(root, "gh pr merge 7 --merge")).not.toContain("Lervo refused");
+    // Its window now waits for the refreshed preparation, so it holds others until that lands.
+    expect((await readReleaseMergeWindows(root, now))[0]?.preparation).toBe(refreshed);
+    expect(await answer(root, "gh pr merge 8 --merge")).toContain("is being brought up to date");
+    await git("switch", "-q", "main");
+    await git("merge", "-q", "--no-ff", "-m", "Merge pull request #7", "refreshed");
+    await git("push", "-q", "origin", "main");
+    await git("tag", "-a", "v0.2.0", "-m", "Release", refreshed);
+    await git("push", "-q", "origin", "v0.2.0");
+    expect(await answer(root, "gh pr merge 8 --merge")).not.toContain("Lervo refused");
+  });
+
+  it("keeps the CLI's and the ADE's windows apart, and reads an ADE preparation by anyone", async () => {
+    const { root, git } = await releaseBehind();
+    await git("switch", "-q", "-c", "ade-release", "v0.1.0");
+    await writeFile(resolve(root, "apps/ade.txt"), "0.3.0\n");
+    await git("add", "apps/ade.txt");
+    await git("commit", "-q", "-m", "chore(ade): prepare release");
+    await git("push", "-q", "origin", "HEAD:refs/pull/11/head");
+    expect(await answer(root, "gh pr merge 7 --merge")).toContain("release pull request #7");
+    expect(await answer(root, "gh pr merge 11 --merge")).toContain("release pull request #11");
+    expect((await readReleaseMergeWindows(root, now)).map((window) => window.pullRequest)).toEqual([
+      7, 11,
+    ]);
+  });
+
+  it("refuses what it cannot read: a GraphQL merge, a missing head, and a broken window record", async () => {
+    const { root, git } = await releaseBehind();
+    const unreadable = "Git could not tell whether a release holds it";
+    expect(
+      await answer(
+        root,
+        `gh api graphql -f query='mutation { mergePullRequest(input: {}) { x } }'`,
+      ),
+    ).toContain(unreadable);
+    expect(await answer(root, "gh pr merge 404 --merge")).toContain(unreadable);
+    expect(
+      await answer(root, "gh api -X PUT https://api.github.com/repos/{owner}/{repo}/pulls/7/merge"),
+    ).toContain("release pull request #7 carries a release");
+    const common = (await git("rev-parse", "--git-common-dir")).stdout.trim();
+    await writeFile(resolve(root, common, RELEASE_MERGE_WINDOW), "{ not json");
+    expect(await answer(root, "gh pr merge 8 --merge")).toContain(unreadable);
+  });
+
+  it("extends a window by an hour per refusal, at most three hours in all per pull request", async () => {
     const root = await repository();
     const window = {
       pullRequest: 7,
+      branch: null,
       preparation: "c".repeat(40),
       sessionDigest: "sha256:s",
       agentId: null,
@@ -200,22 +255,21 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     expect((await openReleaseMergeWindow(root, window, minutes(50)))?.expiresAt).toBe(
       minutes(110).toISOString(),
     );
-    expect((await openReleaseMergeWindow(root, window, minutes(100)))?.expiresAt).toBe(
+    // A refreshed preparation of the same pull request keeps its window and its time.
+    const refreshed = { ...window, preparation: "e".repeat(40) };
+    expect((await openReleaseMergeWindow(root, refreshed, minutes(100)))?.expiresAt).toBe(
       minutes(160).toISOString(),
     );
-    const capped = await openReleaseMergeWindow(root, window, minutes(150));
-    expect(capped).toMatchObject({
+    expect(await openReleaseMergeWindow(root, window, minutes(150))).toMatchObject({
       openedAt: now.toISOString(),
       expiresAt: minutes(180).toISOString(),
     });
-    expect(await readReleaseMergeWindow(root, minutes(179))).not.toBeNull();
-    expect(await readReleaseMergeWindow(root, minutes(180))).toBeNull();
-    // After three hours the same preparation never opens a window again.
-    expect(await openReleaseMergeWindow(root, window, minutes(200))).toBeNull();
-    expect(await readReleaseMergeWindow(root, minutes(200))).toBeNull();
-    // Another preparation opens its own.
+    expect(await readReleaseMergeWindows(root, minutes(179))).toHaveLength(1);
+    expect(await readReleaseMergeWindows(root, minutes(180))).toEqual([]);
+    // After three hours the same pull request never opens a window again; another one does.
+    expect(await openReleaseMergeWindow(root, refreshed, minutes(200))).toBeNull();
     expect(
-      await openReleaseMergeWindow(root, { ...window, preparation: "d".repeat(40) }, minutes(200)),
+      await openReleaseMergeWindow(root, { ...window, pullRequest: 12 }, minutes(200)),
     ).toMatchObject({
       openedAt: minutes(200).toISOString(),
       expiresAt: minutes(260).toISOString(),
