@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 
 import { classifyCiChanges } from "./ci-change-classification.mjs";
 import { planReleaseMetadataVerification } from "./ci-release-metadata.mjs";
+import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
 
 export const CI_VERIFICATION_CONTRACT = "lervo-ci-v1";
 const revisionPattern = /^[a-f0-9]{40}$/u;
@@ -44,9 +45,13 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
     paths = null;
     baseRevision = currentBase ?? suppliedBase ?? "0".repeat(40);
   }
-  // ADR-0690: a pull request that adds release intent runs its tests like any other, because
-  // batched releases merge it unprepared.
   const classification = classifyCiChanges(paths, !["push", "pull_request"].includes(eventName));
+  // ADR-0725: a pull request runs the tests of what it affects, pending release intent included;
+  // its merge's main check runs the full suite before release preparation admits it.
+  const selection =
+    classification.coverage === "full"
+      ? planTestSelection(repositoryRoot, eventName, paths)
+      : { testSelection: "none", testUnits: [], testSelectionReason: classification.reason };
   return {
     schemaVersion: 1,
     verificationContract: CI_VERIFICATION_CONTRACT,
@@ -68,7 +73,21 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
           : undefined,
     }),
     changedPathCount: paths?.length ?? null,
+    testSelection: selection.testSelection,
+    testUnits: JSON.stringify(selection.testUnits),
+    testSelectionReason: selection.testSelectionReason,
   };
+}
+
+// A workspace that cannot be read selects the full suite rather than failing the plan.
+function planTestSelection(repositoryRoot, eventName, paths) {
+  let workspace;
+  try {
+    workspace = readCiTestWorkspace(repositoryRoot);
+  } catch {
+    return { testSelection: "full", testUnits: [], testSelectionReason: "workspace_unreadable" };
+  }
+  return selectCiTests({ eventName, paths, workspace });
 }
 
 // The first parent of a pull request's two-parent merge commit whose second parent is its head;
