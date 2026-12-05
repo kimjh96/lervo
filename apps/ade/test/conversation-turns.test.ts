@@ -97,6 +97,25 @@ describe("turns in the conversation", () => {
     expect(showsNothing(ended("e4", 1))).toBe(true);
   });
 
+  it("gives the message after a provider that ended mid-turn its own line (Orin, #1194)", () => {
+    const ended = (id: string, at: number) => notice(id, at, "turn_ended");
+    // The session host marks the end of a turn whose provider ended in the middle of it (forced
+    // stop, crash, or restart) as it marks a finished turn.
+    const items = [
+      ended("e0", 0),
+      user("u2", 1_000),
+      agent("a2", 2_000),
+      ended("e1", 2_500),
+      user("u3", 10_000),
+      agent("a3", 14_000),
+      ended("e2", 14_100),
+    ];
+    expect([...turnEnds(items, false).entries()]).toEqual([
+      [2, { turn: "u2", elapsedMs: 1_000, window: { startedAtMs: 1_000, endedAtMs: 2_500 } }],
+      [5, { turn: "u3", elapsedMs: 4_000, window: { startedAtMs: 10_000, endedAtMs: 14_100 } }],
+    ]);
+  });
+
   it("keeps the answer to a question with choices within the turn that asked it", () => {
     const asked: ConversationItem = {
       kind: "question",
