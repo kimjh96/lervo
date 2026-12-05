@@ -13,6 +13,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { type LandedReading, landedMissText } from "./work-landed.js";
+import { handedWaitWhy } from "./work-wait-text.js";
 
 const MARK = "[Lervo room]";
 
@@ -67,6 +68,7 @@ function why(
   record: WorkRecord,
   shown: readonly WorkRecord[],
   nameOf: NameOf,
+  waitOutput: string | null,
 ): string {
   if (record.result !== null && !leavingTakes(record))
     return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done\`, or send it back with \`lervo work return\`; leaving it sends it one step up.`;
@@ -75,6 +77,9 @@ function why(
   if (record.question)
     return `${nameOf(record.worker)} asks you. Answer with \`lervo work return\`.`;
   const wait = waitEnded(ledger, record);
+  // A wait the agent handed Lervo ended (ADR-0727): it says how.
+  const handed = wait?.on == null ? null : handedWaitWhy(wait, waitOutput);
+  if (handed !== null) return handed;
   const minutes = `${MAXIMUM_WAIT_MINUTES} minutes`;
   if (record.worker.kind === "agent" && nameOf(record.with) !== nameOf(record.worker))
     return `${nameOf(record.worker)} stopped without a result${wait?.ended === "timeout" ? `, after what its turn left running went past ${minutes}` : ""}. Send it back with what is missing, hand it to another agent, or drop it.`;
@@ -106,6 +111,8 @@ export function workCallText(input: {
   readonly landed: LandedReading;
   readonly message: WorkCallMessage;
   readonly nameOf: NameOf;
+  /** Where the program of a run wait the agent handed wrote, when that wait calls now. */
+  readonly waitOutput?: string | null;
 }): string {
   const { ledger, record, shown, landed, message, nameOf } = input;
   const from = message.from ?? { name: "Lervo", role: "Lervo" };
@@ -114,7 +121,7 @@ export function workCallText(input: {
     [
       `${MARK} Work ${record.itemId}: "${record.title}"`,
       `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,
-      why(ledger, record, shown, nameOf),
+      why(ledger, record, shown, nameOf, input.waitOutput ?? null),
     ].join("\n"),
   ];
   if (shown.length > 0)
