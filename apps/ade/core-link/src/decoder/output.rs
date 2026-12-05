@@ -24,7 +24,8 @@ impl LinkDecoder {
             .iter()
             .map(Vec::as_slice)
             .chain(bytes.chunks(OUTPUT_CHUNK_BYTES));
-        for chunk in chunks.collect::<Vec<_>>() {
+        let chunks: Vec<&[u8]> = chunks.collect();
+        for (index, chunk) in chunks.iter().copied().enumerate() {
             self.output_wait = self.core.patience.next_wait(started.elapsed());
             let request = json!({
                 "kind": "decoder.output",
@@ -44,6 +45,11 @@ impl LinkDecoder {
                 all.extend(self.answered(answered, chunk, None, slow));
             }
             all.extend(self.take_late());
+            // The output that follows goes after what is read again, never before it.
+            if self.reads_again() {
+                self.read_again_after(&chunks[index + 1..]);
+                break;
+            }
         }
         all
     }
