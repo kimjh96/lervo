@@ -124,20 +124,50 @@ it("checks again when its first timer fires a moment before the quiet time has p
   const root = await directory();
   const file = resolve(root, "context-warmth.json");
   await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
-  // Created, file read at start, warm-window check, then the quiet-time check.
-  const readings = [0, 0, 0, 9];
+  // The first check, however many times it reads the clock, sees 9 ms; time then moves on.
+  let started = false;
+  let early = 2;
   const firstWarm = firstCall();
   const warmth = terminalContextWarmth({
     busy: () => false,
     warm: async () => firstWarm.mark(),
     file,
-    now: () => readings.shift() ?? 10,
+    now: () => (!started ? 0 : early-- > 0 ? 9 : 10),
     intervalMs: 3_600_000,
     quietMs: 10,
   });
   await warmth.start();
+  started = true;
   await firstWarm.called;
   warmth.stop();
+});
+
+it("leaves a first check that a request beat to the minute's check, as before", async () => {
+  // Only a timer that fired early checks again; a request since the server listened restarts the
+  // quiet time, and the interval finds the next one (ADR-0722).
+  const root = await directory();
+  const file = resolve(root, "context-warmth.json");
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
+  // A request at 5 ms; the first check sees 8 ms, and later reads are long past the quiet time,
+  // so any check after the first would warm.
+  let clock = 0;
+  let firstReads = 3;
+  const warmed: string[] = [];
+  const warmth = terminalContextWarmth({
+    busy: () => false,
+    warm: async (cwd) => void warmed.push(cwd),
+    file,
+    now: () => (clock < 8 ? clock : firstReads-- > 0 ? 8 : 20),
+    intervalMs: 3_600_000,
+    quietMs: 10,
+  });
+  await warmth.start();
+  clock = 5;
+  await warmth.beforeRequest();
+  clock = 8;
+  await settle();
+  warmth.stop();
+  expect(warmed).toEqual([]);
 });
 
 it("lets a request stop waiting for warming that never ends, and says so", async () => {

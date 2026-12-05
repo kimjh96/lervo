@@ -95,23 +95,28 @@ export function terminalContextWarmth(input: {
       })
       .catch(() => undefined);
   };
+  /**
+   * The first check runs the quiet time after the server listens. A timer can fire a millisecond
+   * before the clock shows its delay; with no request since, that check alone runs again once the
+   * quiet time has passed, instead of leaving a new server cold until the next minute's check.
+   */
+  const firstCheck = (requestAtStart: number) => {
+    const waited = now() - lastRequest;
+    if (lastRequest === requestAtStart && waited < quietMs && timers.length > 0) {
+      recheck = setTimeout(() => {
+        recheck = null;
+        firstCheck(requestAtStart);
+      }, quietMs - waited);
+      recheck.unref();
+      return;
+    }
+    void warmLatest();
+  };
   const warmLatest = async () => {
     for (const [cwd, at] of recent) if (now() - at > WARM_WINDOW_MS) recent.delete(cwd);
     const latest = [...recent.keys()].at(-1);
     if (latest === undefined || warming !== null || input.busy()) return;
-    const waited = now() - lastRequest;
-    if (waited < quietMs) {
-      // A timer can fire a millisecond before the clock shows its delay. Check again once the
-      // quiet time has passed, not a whole interval later, so a new server does not stay cold.
-      if (recheck === null && timers.length > 0) {
-        recheck = setTimeout(() => {
-          recheck = null;
-          void warmLatest();
-        }, quietMs - waited);
-        recheck.unref();
-      }
-      return;
-    }
+    if (now() - lastRequest < quietMs) return;
     warming = warm(latest)
       // A checkout that cannot be prepared now is simply not warm; its next prompt says why.
       .catch(() => undefined)
@@ -153,7 +158,8 @@ export function terminalContextWarmth(input: {
         // Nothing remembered: the first request's checkout is warmed after it.
       }
       // The first check comes once a quiet time may have passed, not a whole interval later.
-      timers.push(setTimeout(() => void warmLatest(), quietMs));
+      const requestAtStart = lastRequest;
+      timers.push(setTimeout(() => firstCheck(requestAtStart), quietMs));
       timers.push(setInterval(() => void warmLatest(), input.intervalMs ?? WARM_INTERVAL_MS));
       for (const timer of timers) timer.unref();
     },
