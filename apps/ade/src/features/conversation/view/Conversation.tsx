@@ -92,6 +92,11 @@ function RowItem(props: {
   );
 }
 
+/** The notices that are over and the messages a later copy repeats: they show nothing any more. */
+function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
+  return useMemo(() => new Set([...noticesOver(items), ...repeatedMessages(items)]), [items]);
+}
+
 /**
  * An item's speaker line. It comes and goes with its space when agents join or a joined agent's
  * item lands between others. A row that mounts with it shows it at once, since the row arrives or
@@ -141,12 +146,7 @@ export function Conversation(props: {
   const window = room.window;
   const judgments = room.judgments;
   const { behind, shown } = useShownItems(window);
-  // The notices that say nothing any more, such as that messages wait once the core answered.
-  // Notices that are over and messages a later copy repeats show nothing any more.
-  const over = useMemo(
-    () => new Set([...noticesOver(window.items), ...repeatedMessages(window.items)]),
-    [window.items],
-  );
+  const over = useOver(window.items);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
