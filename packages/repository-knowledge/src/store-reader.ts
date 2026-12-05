@@ -266,20 +266,22 @@ export async function loadStoredRelations(
 
 /**
  * Each stored structural bundle's publication snapshot, by its entry path (the index it opens
- * with): the snapshot that index was compiled from. A bundle that does not read is left out, so
- * its index reads as unknown.
+ * with): the snapshot that index was compiled from. Like the concept registry, it never follows a
+ * link and reads each file within the registry's bound. A bundle directory or file that does not
+ * read leaves its bundle out, so its index reads as unknown and the query still answers.
  */
 export async function loadStoredBundleSnapshots(root: string): Promise<Map<string, string>> {
-  const files = await listKnowledgeArtifactPaths({
+  const snapshots = new Map<string, string>();
+  const inventory = await inventoryKnowledgeArtifactPaths({
     root,
     directory: structuralBundleDirectory,
     extension: "yaml",
     maximumFiles: 64,
-  });
-  const snapshots = new Map<string, string>();
-  for (const file of files) {
+  }).catch(() => ({ paths: [] as string[] }));
+  for (const file of inventory.paths) {
     try {
-      const value = parse(await readFile(resolve(root, file), "utf8")) as {
+      const bytes = await readConceptRegistryFile(resolve(root, file));
+      const value = parse(bytes.toString("utf8")) as {
         entryPath?: unknown;
         sourceSnapshotId?: unknown;
       };
