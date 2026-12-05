@@ -48,4 +48,38 @@ describe("messages a later copy repeats (pli_fa6680b3)", () => {
     ).toBe(0);
     expect(repeatedMessages([user("u1"), agent("a1", "One"), agent("a2", "Two")]).size).toBe(0);
   });
+
+  it("starts a teammate's words over at each delivered turn or turn end (Orin, #1205)", () => {
+    const peer = (id: string) =>
+      ({
+        kind: "peer_message",
+        itemId: id,
+        createdAtMs: 1,
+        state: "complete",
+        from: "Yuna",
+        text: "Review it.",
+      }) as ConversationItem;
+    const ended = (id: string) =>
+      ({
+        kind: "lervo_notice",
+        itemId: id,
+        createdAtMs: 1,
+        state: "complete",
+        code: "turn_ended",
+        parameters: {},
+      }) as ConversationItem;
+    // A teammate's session holds no copy of the owner's message, so its turns start with the
+    // message its turn delivered, and the same reply in a later turn stays.
+    const delivered = [
+      peer("s:p1"),
+      agent("s:a1", "Approved."),
+      peer("s:p2"),
+      agent("s:a2", "Approved."),
+    ];
+    expect(repeatedMessages(delivered).size).toBe(0);
+    const marked = [agent("s:a1", "Approved."), ended("s:e1"), agent("s:a2", "Approved.")];
+    expect(repeatedMessages(marked).size).toBe(0);
+    // The owner writing starts every session's words over.
+    expect(repeatedMessages([agent("s:a1", "OK"), user("u1"), agent("s:a2", "OK")]).size).toBe(0);
+  });
 });
