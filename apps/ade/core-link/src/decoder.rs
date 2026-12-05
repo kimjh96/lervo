@@ -1,6 +1,7 @@
 //! A native session's stream decoder in the resident process (ADE core link, "Failure meaning").
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -14,7 +15,12 @@ use serde_json::{Value, json};
 mod answer;
 mod close;
 mod open;
+mod output;
 mod stop;
+mod stretch;
+
+pub use stretch::OutputPatience;
+use stretch::Stretch;
 
 use crate::advertised::Ask;
 use crate::link::{LinkError, Pin, Route};
@@ -22,7 +28,7 @@ use crate::names::{DECODER_MESSAGE_ID, DECODER_PRESSED_AT};
 use crate::queued::queue;
 use crate::{
     CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_QUESTIONS,
-    DECODER_SESSION, OUTPUT_CHUNK_BYTES, failures,
+    DECODER_SESSION, failures,
 };
 
 /// One native session's decoder in the resident process. It opens there on first use and again
@@ -63,6 +69,10 @@ pub struct LinkDecoder {
     opened_before: bool,
     /// The reset the next answer reports first, and whether output may have been lost.
     reset: Option<bool>,
+    /// What the decoder told of the slow or failed reading it is in.
+    stretch: Stretch,
+    /// How long the next `decoder.output` answer is waited for, from the read's budget.
+    output_wait: Duration,
 }
 
 /// What a request carries: the delivery it performs, or the owner's message by its number.
@@ -102,6 +112,8 @@ impl LinkDecoder {
             reported_unrouted: false,
             opened_before: false,
             reset: None,
+            stretch: Stretch::default(),
+            output_wait: DECODE_DEADLINE,
         }
     }
 
@@ -170,8 +182,13 @@ impl LinkDecoder {
             let pin = self.core.link.pin(self.generation);
             let (core, route) = (self.core.clone(), Route::Holder(self.generation));
             let sends = request["kind"] == "decoder.send" || request["kind"] == "decoder.answer";
-            let asking =
-                async move { core.ask_along(request, DECODE_DEADLINE, route, false).await };
+            // The process holds output it was given, so its answer is waited for, not asked again.
+            let deadline = if request["kind"] == "decoder.output" {
+                self.output_wait
+            } else {
+                DECODE_DEADLINE
+            };
+            let asking = async move { core.ask_along(request, deadline, route, false).await };
             // A message for a provider is not queued between the lists of running turns and the
             // process (`Calls::sending`).
             let asked = if sends {
@@ -363,31 +380,6 @@ impl StreamDecoder for LinkDecoder {
     }
 
     async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {
-        let mut all = Vec::new();
-        for chunk in bytes.chunks(OUTPUT_CHUNK_BYTES) {
-            let request = json!({
-                "kind": "decoder.output",
-                "decoderId": self.decoder_id,
-                "data": STANDARD.encode(chunk),
-            });
-            match self.decode(request, Carries::Nothing).await {
-                Ok((decoded, replies, pin)) => {
-                    self.track(&decoded, Some(!chunk.ends_with(b"\n")), pin);
-                    // Replies that are not Base64 are lost; the provider then asks again or
-                    // waits for the person's next message.
-                    if let Some(bytes) = replies.and_then(|input| STANDARD.decode(input).ok()) {
-                        self.replies.extend(bytes);
-                    }
-                    all.extend(decoded);
-                }
-                // The output went undecoded, so what the decoder last reported may no longer hold.
-                Err(failure) => {
-                    all.push(answer::unavailable(&failure));
-                    all.push(Decoded::Reset { lost: true });
-                    break;
-                }
-            }
-        }
-        all
+        self.read(bytes).await
     }
 }
