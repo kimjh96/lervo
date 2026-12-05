@@ -1,17 +1,17 @@
-import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { failureCode } from "../../../ports";
 import { CheckIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Presence } from "../../../ui/Presence";
-import { enteringMs, leavingMs } from "../../../ui/reduced-motion";
 import { AgentMark, useAgentStore } from "../../agents";
 import type { ChoiceQuestion } from "../model/question-fates";
 import { answerOf, answersOf, type Draft, EMPTY_DRAFT, EMPTY_PICK } from "../model/questions";
 import { QuestionText } from "./agent-text";
 import { HEADER_MARKS, line, Options } from "./QuestionOptions";
 import styles from "./QuestionCard.module.css";
+import { useArmed, useAskedFocus, useStepFocus } from "./question-card-focus";
 import { AskedAgo } from "./question-time";
 import { useAnswerQuestion, useQuestions } from "./questions-context";
 
@@ -129,61 +129,6 @@ function Step(props: {
       />
     </div>
   );
-}
-
-/**
- * Moves the focus each time the owner asks to see a question: to its options, or to its tab. Only
- * an ask made while the card shows moves it, so a card that arrives never takes the focus from the
- * reply card's field; and it lands on what arrives, never on the agent's questions that fade out,
- * which take no focus (Orin, pli_18e385d1).
- */
-function useAskedFocus(card: RefObject<HTMLElement | null>): void {
-  const { focus } = useQuestions();
-  const handled = useRef(focus.seq);
-  useEffect(() => {
-    if (focus.seq === handled.current) return;
-    handled.current = focus.seq;
-    const selector =
-      focus.to === "tab" ? '[role="tab"][aria-selected="true"]' : '[data-option][tabindex="0"]';
-    const target = [...(card.current?.querySelectorAll<HTMLElement>(selector) ?? [])].find(
-      (element) => element.closest("[data-leaving]") === null,
-    );
-    target?.focus();
-  }, [card, focus]);
-}
-
-/**
- * Keeps the focus in the card when what holds it leaves with the shown question, such as "Back" at
- * the first question or the own-words field: once the step changes, the arriving question's options
- * take it. A step change nobody asked this for moves no focus. Returns the ask.
- */
-function useStepFocus(card: RefObject<HTMLElement | null>, step: number): () => void {
-  const asked = useRef(false);
-  useEffect(() => {
-    if (!asked.current) return;
-    asked.current = false;
-    const target = [
-      ...(card.current?.querySelectorAll<HTMLElement>('[data-option][tabindex="0"]') ?? []),
-    ].find((element) => element.closest("[data-leaving]") === null);
-    target?.focus();
-  }, [card, step]);
-  return () => {
-    asked.current = true;
-  };
-}
-
-/**
- * Whether the question `key` names has fully arrived, so its action can act: a question that
- * arrives in place of another takes the old one's half leave and its own enter to show. Until
- * then a press could act on what the owner has not read yet.
- */
-function useArmed(key: string): boolean {
-  const [armed, setArmed] = useState<string | null>(null);
-  useEffect(() => {
-    const timer = setTimeout(() => setArmed(key), leavingMs() / 2 + enteringMs());
-    return () => clearTimeout(timer);
-  }, [key]);
-  return armed === key;
 }
 
 /** One agent's waiting questions in the card, and what the owner chose for them. */
