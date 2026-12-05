@@ -425,7 +425,7 @@ describe("the core link's agent commands", () => {
     const listed = (await runCoreLinkAgentCommand("agents.list", { projectId })) as {
       agents: { agentId: string; model?: unknown }[];
     };
-    // Matched, not equal: the ADE's own fields, such as roleTier, may join the listed model.
+    // Matched, not equal: fields a later listing adds, such as roleTier (#1188), may join it.
     expect(listed.agents.find((agent) => agent.agentId === developer.agentId)?.model).toMatchObject(
       {
         tier: "strong",
