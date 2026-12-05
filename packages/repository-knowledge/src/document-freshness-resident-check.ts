@@ -24,7 +24,6 @@ import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-ins
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
 import { readCurrentRelationWeb } from "./relation-web-refresh.js";
-import type { RelationWeb } from "./relation-web.js";
 
 const execute = promisify(execFile);
 const RESIDENT_PATH = ".lervo/state/knowledge/freshness-suspicions/resident.json";
