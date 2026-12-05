@@ -46,6 +46,17 @@ describe("the elevation check", () => {
     ]);
   });
 
+  it("rejects a floating card that is not on the floating-card surface", () => {
+    expect(
+      elevationViolations(
+        `.card[data-surface="floating"] { ${glass} box-shadow: var(--shadow-menu); }`,
+        "src/ui/InputCard.module.css",
+      ),
+    ).toEqual([
+      "src/ui/InputCard.module.css: holds a floating card that is not on color.surface.floatingCard",
+    ]);
+  });
+
   it("rejects a surface over the window that does not take its layer from the stacking tokens", () => {
     expect(
       elevationViolations(

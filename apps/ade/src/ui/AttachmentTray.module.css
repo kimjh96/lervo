@@ -62,6 +62,10 @@
   object-fit: cover;
 }
 
+.tray[data-surface="floatingCard"] .image {
+  border: 0;
+}
+
 /* A thumbnail still being prepared is faint, and the working line's sweep passes over it (ADE
    motion, "Waiting"). Once it is ready, the faintness and the sweep fade out over leave. */
 .image {

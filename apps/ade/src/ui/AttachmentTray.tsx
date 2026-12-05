@@ -32,9 +32,11 @@ export interface TrayFile {
  * What waits in an input card to go with what is typed, on one row above its field: images as
  * small thumbnails, then files as chips of the same height (Lervo ADE sessions, "Images in a
  * message" and "Files in a message"). A thumbnail opens the image at full size, a chip shows the
- * file in Finder; each remove button shows on hover and keyboard focus.
+ * file in Finder; each remove button shows on hover and keyboard focus. On a floating card, the
+ * thumbnails and chips take no edge, as the card has none (ADE craft rules, 1).
  */
 export function AttachmentTray(props: {
+  surface?: "input" | "floatingCard" | undefined;
   images: readonly TrayImage[];
   files: readonly TrayFile[];
   onRemove: (key: string) => void;
@@ -49,7 +51,7 @@ export function AttachmentTray(props: {
     () => new Set([...props.images, ...props.files].map((item) => item.key)),
   );
   return (
-    <ul className={styles.tray}>
+    <ul className={styles.tray} data-surface={props.surface ?? "input"}>
       {images.map(({ item: image, leaving }) => (
         <TrayItem
           key={image.key}
@@ -92,6 +94,7 @@ export function AttachmentTray(props: {
         >
           <FileChip
             size="tray"
+            edge={props.surface !== "floatingCard"}
             name={file.name}
             detail={file.detail}
             badge={file.badge}
