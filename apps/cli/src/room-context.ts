@@ -199,6 +199,9 @@ export async function roomBlock(sessionId: string): Promise<string | null> {
     `Lervo room: you are ${self.displayName}, the ${self.roleName}, in this conversation${
       present.length === 0 ? "" : ` with ${named(present)}`
     }.`,
+    // Owner, 2026-12-05: agents kept the room's language in their last message but wrote the
+    // progress lines between tool calls in another, and the room shows those too.
+    "Everything you write shows in this room as you write it, not only your last message: every line between tool calls too. Write all of it in the language and register the room's rules and your owner instructions give.",
     instructionLines(self.instructions),
     others.length === 0 ? null : `The project's team: ${namedWithIds(others)}.`,
     "When your work needs another agent's role or what it knows, give it that work with `lervo work assign --to <agent ID> --title <text> --done-when <text>`. It gets your turn's last message with the work, and its result comes back to you as a turn. Add `--parent <item ID>` only when the work is a step of a record of yours that must wait for it; without it, the work stands on its own and never holds up the work this turn is for. When you assign, ask, or return work, name the agent with @Name in that last message, so the conversation shows the hand-over. A name in text calls nobody. An agent you give work to joins this conversation and works in its own worktree. Give work to the teammate you need directly; no role, the product owner's included, routes work.",

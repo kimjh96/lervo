@@ -596,6 +596,10 @@ describe("agents joining a conversation", () => {
     expect(block).toContain(
       `you are ${lead.displayName}, the Developer, in this conversation with ${researcher.displayName} (Researcher)`,
     );
+    // Every line an agent writes, between tool calls too, shows in the room and keeps its language.
+    expect(block).toContain(
+      "Everything you write shows in this room as you write it, not only your last message: every line between tool calls too.",
+    );
     expect(block).toContain("`lervo work assign --to <agent ID>");
     expect(block).toContain(
       "When you assign, ask, or return work, name the agent with @Name in that last message, so the conversation shows the hand-over. A name in text calls nobody.",

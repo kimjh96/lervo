@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e87a1f8eb0e9841f5bb458b2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Each agent's room context now says that every line it writes, between tool calls too, shows in the room and follows the room's language, not only its last message"

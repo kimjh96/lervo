@@ -46,6 +46,7 @@ Text calls no agent. An agent gives work to another with `lervo work`, and the c
 
 - At its start and at each turn, Lervo's hook context gives the session a room block:
   - who it is;
+  - that everything it writes shows in the room as it writes it, every line between tool calls as well as its last message, so all of it follows the language and register the room's rules and its owner instructions give (owner, 2026-12-05: agents wrote those progress lines in English while their last message kept `rule_177a0e8b`);
   - the conversation's participants;
   - the project's team agents with their roles and IDs;
   - how work is given (`lervo work assign`), that its result comes back as a turn, that an agent names the agent it assigns, asks, or returns work to with `@Name` in that message so the hand-over shows (rule_5a63f674), and that a name in text calls nobody;
