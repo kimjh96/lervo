@@ -116,6 +116,16 @@ const checks = Object.fromEntries(
         );
         await answerYuna(page, theme);
         await shoot(page, `B-${theme}`);
+        // While the reply card holds text, its send takes the accent; the card's still acts.
+        await page.locator("textarea").fill("잠깐만요");
+        await page.waitForTimeout(100);
+        assert.equal(
+          await card(page).locator("button[class*=action]").getAttribute("data-sends"),
+          null,
+          `${theme}: two accents while the reply card holds text`,
+        );
+        await shoot(page, `B-writing-${theme}`);
+        await page.locator("textarea").fill("");
         await card(page).getByRole("button", { name: "Send answers" }).click();
         // Until the session shows the answers, the card takes no second send.
         assert.ok(
@@ -190,6 +200,11 @@ const checks = Object.fromEntries(
       async (page) => {
         await show(page, "L1", theme);
         assert.equal(await card(page).getByText("Asked 2 hours ago").count(), 1);
+        assert.equal(
+          await card(page).getByRole("button", { name: "Back" }).count(),
+          0,
+          `${theme}: the first question offers Back`,
+        );
         const line = await page.evaluate(
           () => document.querySelector("[data-working-line]")?.textContent ?? "",
         );

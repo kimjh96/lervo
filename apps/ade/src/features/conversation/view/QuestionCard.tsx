@@ -173,6 +173,8 @@ interface CardProps {
   draft: Draft;
   /** Its answers went out, so it takes nothing more until the session shows them. */
   sent: boolean;
+  /** The reply card holds text, whose send then takes the accent: one accent at a time. */
+  replyWriting: boolean;
   onDraft: (draft: Draft) => void;
   onShow: (itemId: string) => void;
   onSent: (itemId: string) => void;
@@ -251,26 +253,30 @@ function CardBody(props: CardProps) {
         />
       </Presence>
       <div className={styles.foot}>
-        {/* motion: Fixed parts */}
-        {questions.length > 1 ? (
-          <button
-            type="button"
-            className={styles.quiet}
-            disabled={draft.step === 0 || busy}
-            onClick={() => props.onDraft({ ...draft, step: draft.step - 1 })}
-          >
-            <FormattedMessage id="conversation.question.back" />
-          </button>
-        ) : null}
         <span className={styles.age}>
           <AskedAgo at={question.createdAtMs} />
         </span>
+        {/* "Back" stands beside the action and only once there is a question to go back to, so
+            nothing else moves when it comes (Mira, pli_8d4a1b6b; craft rules, 13). */}
+        <Presence as="span" justify="end">
+          {draft.step === 0 ? null : (
+            <button
+              type="button"
+              className={styles.quiet}
+              disabled={busy}
+              onClick={() => props.onDraft({ ...draft, step: draft.step - 1 })}
+            >
+              <FormattedMessage id="conversation.question.back" />
+            </button>
+          )}
+        </Presence>
         {/* The accent is for the one action that sends now, as the reply card's send is; until
-            then the action sits on the quiet fill (Mira, composer mockup v5). */}
+            then, and while the reply card holds text whose send takes the accent, the action sits
+            on the quiet fill and still acts (Mira, composer mockup v5). */}
         <button
           type="button"
           className={styles.action}
-          data-sends={last && complete ? "" : undefined}
+          data-sends={last && complete && !props.replyWriting ? "" : undefined}
           disabled={busy || !armed || (last ? !complete : !answered)}
           onClick={forward}
         >
@@ -342,7 +348,10 @@ function Card(props: CardProps) {
  * the first frame and leaves by its glass (ADE motion, principle 13). What the owner chose for each
  * question stays while they move between askers, until its question no longer waits.
  */
-export function QuestionDock() {
+export function QuestionDock(props: {
+  /** The reply card holds text, so its send takes the accent and the card's action stays quiet. */
+  replyWriting?: boolean | undefined;
+}) {
   const { threads, shown, show } = useQuestions();
   const answer = useAnswerQuestion();
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
@@ -357,6 +366,7 @@ export function QuestionDock() {
           waiting={waiting}
           draft={drafts.get(question.itemId) ?? EMPTY_DRAFT}
           sent={sent.has(question.itemId)}
+          replyWriting={props.replyWriting === true}
           onSent={(itemId) => setSent((all) => new Set(all).add(itemId))}
           onDraft={(draft) =>
             // A question that no longer waits forgets what was chosen for it.

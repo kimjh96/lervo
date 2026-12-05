@@ -102,6 +102,8 @@ export function ConversationPane(props: {
   );
   // Each message the person sends returns the view to the conversation's end, where it lands.
   const [sends, setSends] = useState(0);
+  // Whether the reply card holds text: then its send, not the question card's, takes the accent.
+  const [writing, setWriting] = useState(false);
   const send =
     props.onSend ?? ((text, images, numbering) => source.send(text, sentImages(images), numbering));
   const ownCheck = useCallback((messageId: string) => source.checkMessage(messageId), [source]);
@@ -149,7 +151,7 @@ export function ConversationPane(props: {
                         paused={working ? null : (props.paused ?? null)}
                         live={live}
                       />
-                      <QuestionDock />
+                      <QuestionDock replyWriting={writing} />
                       <Composer
                         draftKey={props.draftKey}
                         onCheck={readsMessages ? checkMessage : undefined}
@@ -160,6 +162,7 @@ export function ConversationPane(props: {
                         }}
                         acceptsImages={props.acceptsImages}
                         mentionables={props.mentionables}
+                        onWriting={setWriting}
                         onStop={props.onStop}
                         waiting={props.waiting}
                       />
