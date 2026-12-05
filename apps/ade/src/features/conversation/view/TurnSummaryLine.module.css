@@ -59,6 +59,8 @@
 .failed {
   margin: 0;
   padding-block: var(--space-2);
+  /* No caret, but its place: the words start where the speaker's name does, as the summary's do. */
+  padding-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   color: var(--color-text-tertiary);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
