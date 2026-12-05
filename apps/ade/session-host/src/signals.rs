@@ -16,9 +16,10 @@ use lervo_session_protocol::{
 pub(crate) const UNCONFIRMED_HOLD: Duration = Duration::from_secs(30 * 60);
 
 /// How long background work keeps a session from resting at most, from when its newest task
-/// started running, confirmed or not. Agents left commands that wait on a pull request running for hours, and 22 of
-/// 24 Claude processes sat idle for two hours holding 3.3 to 6.1 GB (Sena, pli_80d8cda5); the
-/// product owner chose that a resting agent's provider ends and resumes with its next work.
+/// started running, confirmed or not. Agents left commands that wait on a pull request running
+/// for hours, and 22 of 24 Claude processes sat idle for two hours holding 3.3 to 6.1 GB (Sena,
+/// pli_80d8cda5); the product owner chose that a resting agent's provider ends and resumes with
+/// its next work.
 pub(crate) const BACKGROUND_HOLD: Duration = Duration::from_secs(30 * 60);
 
 /// Whether a session's background work keeps it from resting, and whether its provider still said
@@ -62,7 +63,8 @@ impl BackgroundHold {
     }
 
     /// Whether the provider's report still says it runs work at `now`: confirmed work always, and
-    /// unconfirmed work until `UNCONFIRMED_HOLD` passed. An ended provider may have left it running.
+    /// unconfirmed work until `UNCONFIRMED_HOLD` passed. An ended provider may have left it
+    /// running.
     pub(crate) fn reported(&self, signals: &Signals, now: tokio::time::Instant) -> bool {
         signals.runs_background()
             && self
