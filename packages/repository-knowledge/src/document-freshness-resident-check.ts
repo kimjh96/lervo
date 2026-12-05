@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 
 import { documentFreshnessKind } from "./document-freshness-kind.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
+import { updatedAfterSuspicion } from "./document-freshness-resident-order.js";
 import {
   MAXIMUM_SUSPECT_DOCUMENTS,
   type DocumentFreshnessSuspicionSetV1,
@@ -318,10 +319,23 @@ async function residentSets(input: {
       }),
     summaryMinimumAreas,
   });
-  // ADR-0716 section 4: a document whose bytes changed in the same range was updated there, as a
-  // staged living document is at the commit gate, so it is not queued.
-  const updated = new Set(changed);
-  const suspicions = all.filter((suspicion) => !updated.has(suspicion.documentPath));
+  // ADR-0716 section 4: a document the range changed at or after what made it suspect was updated
+  // there, as a staged living document is at the commit gate, so it is not queued.
+  const changedSet = new Set(changed);
+  const suspicions: typeof all = [];
+  for (const suspicion of all) {
+    const updated =
+      changedSet.has(suspicion.documentPath) &&
+      (await step("git_range", () =>
+        updatedAfterSuspicion({
+          git: (args) => git(input.root, args),
+          base: input.base,
+          head: input.head,
+          suspicion,
+        }),
+      ));
+    if (!updated) suspicions.push(suspicion);
+  }
   const occurredAt = input.now.toISOString();
   const sets: DocumentFreshnessSuspicionSetV1[] = [];
   for (let offset = 0; offset < suspicions.length; offset += MAXIMUM_SUSPECT_DOCUMENTS)

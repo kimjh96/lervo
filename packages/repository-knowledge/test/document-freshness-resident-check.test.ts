@@ -10,6 +10,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { observeDocumentFreshnessFindings } from "../src/document-freshness-observation.js";
 import { recordResidentDocumentFreshnessSuspicions } from "../src/document-freshness-resident-check.js";
 import {
+  suspicionTriggerPaths,
+  updatedAfterSuspicion,
+} from "../src/document-freshness-resident-order.js";
+import {
   readDocumentFreshnessSuspicionSets,
   readDocumentFreshnessUncheckedChanges,
   readDocumentFreshnessUncheckedStore,
@@ -195,6 +199,45 @@ describe("ADR-0716 resident check", () => {
     expect(observed.findings).toEqual([]);
   });
 
+  it("queues a document the range edited before the change that made it suspect", async () => {
+    const repo = await repository({
+      "src/runtime.ts": "export const alive = true;\n",
+      "docs/specs/runtime.md": "# Runtime\n\nThe runtime stays alive. See `src/runtime.ts`.\n",
+    });
+    repo.commit("start");
+    expect(await repo.check()).toEqual({ status: "initialized" });
+    await repo.write(
+      "docs/specs/runtime.md",
+      "# Runtime\n\nThe runtime stays alive, as it always has. See `src/runtime.ts`.\n",
+    );
+    repo.commit("docs: reword an unrelated sentence");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("change the runtime");
+    expect(await repo.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+  });
+
+  it("queues a document edited on a line of history that never saw the change", async () => {
+    const repo = await repository({
+      "src/runtime.ts": "export const alive = true;\n",
+      "docs/specs/runtime.md": "# Runtime\n\nThe runtime stays alive. See `src/runtime.ts`.\n",
+    });
+    repo.commit("start");
+    expect(await repo.check()).toEqual({ status: "initialized" });
+    repo.git("checkout", "-q", "-b", "docs");
+    await repo.write(
+      "docs/specs/runtime.md",
+      "# Runtime\n\nThe runtime stays alive, as it always has. See `src/runtime.ts`.\n",
+    );
+    repo.commit("docs: reword an unrelated sentence");
+    repo.git("checkout", "-q", "main");
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("change the runtime");
+    repo.git("merge", "-q", "--no-ff", "--no-edit", "docs");
+    expect(await repo.check()).toMatchObject({ status: "checked" });
+    expect(await suspectPaths(repo.root)).toEqual(["docs/specs/runtime.md"]);
+  });
+
   it("keeps the old start when the gap of a rewritten history cannot be recorded", async () => {
     const repo = await repository({ "docs/a.md": "# A\n" });
     repo.commit("start");
@@ -261,5 +304,54 @@ describe("ADR-0716 resident check", () => {
       uncheckedCount: 256,
       droppedUncheckedCount: 2,
     });
+  });
+
+  it("orders a suspicion that names no path against every other change", async () => {
+    const repo = await repository({
+      "src/commands.ts": "export const commands = ['old'];\n",
+      "docs/guide.md": "# Guide\n\nRun `lervo old`.\n",
+    });
+    const base = repo.commit("start");
+    const suspicion = {
+      documentPath: "docs/guide.md",
+      summary: false,
+      reasons: [{ reason: "command_removed" as const, target: "command:old", line: 3, via: null }],
+    };
+    expect(suspicionTriggerPaths(suspicion)).toEqual([]);
+    const updated = () =>
+      updatedAfterSuspicion({
+        git: async (args) => repo.git(...args),
+        base,
+        head: repo.git("rev-parse", "HEAD"),
+        suspicion,
+      });
+    await repo.write("docs/guide.md", "# Guide\n\nRun `lervo old` today.\n");
+    repo.commit("docs: reword the guide");
+    await repo.write("src/commands.ts", "export const commands = [];\n");
+    repo.commit("remove the old command");
+    expect(await updated()).toBe(false);
+    await repo.write("docs/guide.md", "# Guide\n\nThe old command is gone.\n");
+    repo.commit("docs: drop the old command");
+    expect(await updated()).toBe(true);
+  });
+
+  it("names only paths as what made a document suspect", () => {
+    expect(
+      suspicionTriggerPaths({
+        documentPath: "docs/a.md",
+        summary: false,
+        reasons: [
+          { reason: "path_changed", target: "path:src/", line: 2, via: "src/x.ts" },
+          { reason: "package_removed", target: "package:@lervo/x", line: 3, via: "packages/x" },
+          {
+            reason: "linked_document_suspect",
+            target: "path:docs/b.md",
+            line: 4,
+            via: "command:y",
+          },
+          { reason: "amended", target: "path:docs/a.md", line: 0, via: "docs/c.md" },
+        ],
+      }),
+    ).toEqual(["docs/b.md", "docs/c.md", "packages/x", "src/", "src/x.ts"]);
   });
 });
