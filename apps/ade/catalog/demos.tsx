@@ -68,7 +68,7 @@ export function CardDemo(props: {
         {stacked || writing ? (
           <IconButton
             type="submit"
-            round={!stacked}
+            round
             label="Send"
             icon={<ArrowUpIcon size="lg" />}
             disabled={text.length === 0}
