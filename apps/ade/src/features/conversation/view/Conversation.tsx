@@ -12,6 +12,7 @@ import { FormattedMessage } from "react-intl";
 import { FloatingButton } from "../../../ui/FloatingButton";
 import { Presence } from "../../../ui/Presence";
 import { goesWhenOver, noticesOver } from "../model/notices-over";
+import { repeatedMessages } from "../model/repeated-messages";
 import { openQuestions } from "../model/questions";
 import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
 import { roomView } from "../model/room";
@@ -142,7 +143,11 @@ export function Conversation(props: {
   // The questions whose choices still wait for the person (Lervo ADE sessions, "Questions").
   const openNow = useMemo(() => openQuestions(window.items, !window.hasLater), [window]);
   // The notices that say nothing any more, such as that messages wait once the core answered.
-  const over = useMemo(() => noticesOver(window.items), [window.items]);
+  // Notices that are over and messages a later copy repeats show nothing any more.
+  const over = useMemo(
+    () => new Set([...noticesOver(window.items), ...repeatedMessages(window.items)]),
+    [window.items],
+  );
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
