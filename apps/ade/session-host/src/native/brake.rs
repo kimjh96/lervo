@@ -1,5 +1,5 @@
 //! Stopping a provider's turn without the session's actor and without the core. The actor waits for
-//! the core's answer to each piece of output, up to half a minute while the core is slow, and a
+//! the core's answer to each piece of output, up to two minutes while the core is slow, and a
 //! stop must not (core link, "Turns the core starts").
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

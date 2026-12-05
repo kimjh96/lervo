@@ -3,97 +3,30 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
-/** What one scenario measured: milliseconds unless the name says otherwise. */
-type Report = Record<string, number | boolean | string>;
+import { longConversation } from "./layout";
+import {
+  LOG,
+  nextPaint,
+  openWorkspace,
+  quantile,
+  replyField,
+  type Report,
+  rounded,
+  startScreen,
+  type,
+  waitFor,
+} from "./page";
 
 /** The session host's messages, as the composition root's client delivers them. */
 interface HostMessages {
   onMessage(listener: (message: { kind: string } & Record<string, unknown>) => void): () => void;
 }
 
+const SAMPLE_LIMIT = 2000;
+
 /** The provider's wall-clock stamps, in milliseconds, in a streamed text. */
 function stamps(text: string): number[] {
   return [...text.matchAll(/t(\d{16}) streamed/gu)].map((match) => Number(match[1]) / 1000);
-}
-
-const LOG = '[role="log"]';
-const SAMPLE_LIMIT = 2000;
-
-/**
- * The time of the next frame. Its animation callbacks run right before it paints, so a change
- * made earlier is on screen at this time, give or take the compositor.
- */
-function nextPaint(): Promise<number> {
-  return new Promise((resolve) => requestAnimationFrame(resolve));
-}
-
-/** Resolves once `found` returns an element, checking once per frame, or rejects at `limitMs`. */
-async function waitFor<T>(found: () => T | null, limitMs = 15_000): Promise<T> {
-  const deadline = performance.now() + limitMs;
-  for (;;) {
-    const value = found();
-    if (value !== null) return value;
-    if (performance.now() > deadline) throw new Error("measure_wait_timeout");
-    await nextPaint();
-  }
-}
-
-function quantile(samples: readonly number[], q: number): number {
-  if (samples.length === 0) return Number.NaN;
-  const sorted = [...samples].sort((left, right) => left - right);
-  return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN;
-}
-
-function rounded(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-/** The start screen, once the launch view has left: the frame's navigation is on screen. */
-async function startScreen(): Promise<number> {
-  await waitFor(() => document.querySelector("nav"));
-  return nextPaint();
-}
-
-/** Opens the workspace whose row reads `title` in the workspace list. */
-async function openWorkspace(title: string): Promise<void> {
-  const row = await waitFor(
-    () =>
-      [...document.querySelectorAll<HTMLButtonElement>("nav button")].find((button) =>
-        (button.textContent ?? "").includes(title),
-      ) ?? null,
-  );
-  row.click();
-}
-
-/**
- * The opened conversation's reply field. The conversation is a lazy chunk, so the start screen's
- * card can still be the only field right after the click; the reply card counts once the
- * conversation's log is on the page and the start screen's card has left.
- */
-function replyField(): Promise<HTMLTextAreaElement> {
-  return waitFor(() => {
-    const fields = document.querySelectorAll<HTMLTextAreaElement>("main textarea");
-    return document.querySelector(LOG) !== null && fields.length === 1 ? (fields[0] ?? null) : null;
-  });
-}
-
-/**
- * Types `text` into the focused input card the way React reads it, then waits for its paint.
- * `workMs` is the interface's own work: React flushes an input event's update in a microtask
- * queued during the dispatch, which runs before this function continues.
- */
-async function type(
-  field: HTMLTextAreaElement,
-  text: string,
-): Promise<{ echoMs: number; workMs: number }> {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-  const started = performance.now();
-  setter?.call(field, text);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-  await Promise.resolve();
-  const worked = performance.now();
-  const painted = await nextPaint();
-  return { echoMs: painted - started, workMs: worked - started };
 }
 
 /** When the page's own steps happened, from navigation: the `lervo:` marks and its scripts. */
@@ -348,6 +281,8 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "idle-lone-field-opaque": (host) => idle("lone-field-opaque", host),
   "idle-hidden": (host) => idle("hidden", host),
   conversation,
+  "long-conversation-light": () => longConversation("light"),
+  "long-conversation-dark": () => longConversation("dark"),
   streaming,
   keystroke,
 };

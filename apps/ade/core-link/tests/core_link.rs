@@ -625,6 +625,40 @@ async fn swaps_at_once_and_lets_the_old_process_finish_the_turn_and_line_it_hold
 }
 
 #[tokio::test]
+async fn lets_the_old_process_end_while_an_idle_session_leaves_half_a_line() {
+    // pli_dba1a245: on 2026-12-04 a resident process ran v0.84.0 for eight hours after v0.85.0 was
+    // installed. Idle agents' terminals end their output at the prompt, without a newline, so each
+    // decoder held the old process for a line that never finished, and its sessions never moved.
+    let (core, program, _starts, trace) = traced("idle-prompt");
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut idle = core.decoder(&launch);
+    idle.send("hi").await;
+    idle.output(b"finish\n").await;
+    idle.output(b"> ").await;
+    upgrade(&program);
+    assert!(!core.follow_install().await, "the installed CLI started");
+    // The old process ends although the idle session writes nothing more.
+    let ended = exited(&trace, 1).await;
+    assert_eq!(ended, [opened_on(&trace, "dec_1")]);
+    // Its next output opens on the current process and says the half line was lost.
+    let decoded = idle.output(b"ok\n").await;
+    assert!(
+        decoded.contains(&Decoded::Reset { lost: true }),
+        "{decoded:?}"
+    );
+    let opens = trace_lines(&trace)
+        .into_iter()
+        .filter(|(_, kind, decoder)| kind == "decoder.open" && decoder == "dec_1")
+        .count();
+    assert_eq!(opens, 2);
+}
+
+#[tokio::test]
 async fn completes_each_swap_while_turns_overlap_without_pause() {
     // On 2026-11-30 a resident process ran v0.72.0 for hours after v0.74.0 was installed: it was
     // replaced only when no turn held it, and a working team always had one running.

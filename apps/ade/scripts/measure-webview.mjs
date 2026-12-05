@@ -31,6 +31,8 @@ const scenarios = [
   "idle-lone-field-opaque",
   "idle-hidden",
   "conversation",
+  "long-conversation-light",
+  "long-conversation-dark",
   "streaming",
   "keystroke",
 ];
@@ -230,6 +232,18 @@ function verdicts(results) {
     ],
     ["First paint of 100,000 items", by.conversation?.firstPaintMs, budgets.firstPaintMs],
     ["Longest frame while scrolling", by.conversation?.frameMaxMs, budgets.frameMaxMs],
+    // The header, the log, and the reply card stand in the window, the log scrolls, and the card
+    // takes typing; each miss counts once (`src/platform/measure/layout.ts`).
+    [
+      "Long conversation out of place, light (misses)",
+      by["long-conversation-light"]?.problemCount,
+      0,
+    ],
+    [
+      "Long conversation out of place, dark (misses)",
+      by["long-conversation-dark"]?.problemCount,
+      0,
+    ],
     ["Streamed delta to the page, p95", by.streaming?.deltaToPageP95Ms, budgets.deltaToPageP95Ms],
     ["Streamed delta to screen, p95", by.streaming?.deltaToScreenP95Ms, budgets.deltaToScreenP95Ms],
     ["Streamed text trailing its arrival, max", by.streaming?.trailMaxMs, budgets.trailMaxMs],

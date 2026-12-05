@@ -297,6 +297,7 @@ export async function sessionStartKnowledge(input: {
   deadline: number;
   now: Date;
 }): Promise<string | null> {
+  let answering = true;
   const answer = await withinTerminalDeadline(
     input.deadline,
     "session_start_knowledge",
@@ -327,9 +328,11 @@ export async function sessionStartKnowledge(input: {
           contextResets(input.provider, input.session.source)
             ? { ...current, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
             : current,
+        answering: () => answering,
       });
     },
   ).catch(() => null);
+  answering = false;
   return answer === null || answer.decision === "none" ? null : answer.text;
 }
 
@@ -348,6 +351,7 @@ export async function promptKnowledge(input: {
   deadline: number;
   now: Date;
 }): Promise<string | null> {
+  let answering = true;
   const answer = await withinTerminalDeadline(input.deadline, "prompt_knowledge", async () => {
     const current = await readTerminalKnowledgeSession(
       input.evidenceRoot,
@@ -388,7 +392,9 @@ export async function promptKnowledge(input: {
         contextResets(input.provider, "prompt")
           ? { ...stored, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
           : stored,
+      answering: () => answering,
     });
   }).catch(() => null);
+  answering = false;
   return answer === null || answer.decision === "none" ? null : answer.text;
 }

@@ -261,7 +261,7 @@ impl<D: StreamDecoder> Native<D> {
             return false;
         };
         // Work the provider said it left running and nothing was found of may run on.
-        let unseen = !ended.work && self.fanout.holds_background();
+        let unseen = !ended.work && self.fanout.reports_background();
         self.notice(if ended.left || unseen {
             STOPPED_WORK_LEFT
         } else if ended.work {
@@ -278,7 +278,7 @@ impl<D: StreamDecoder> Native<D> {
     pub(super) fn show_left(&mut self, ended: Option<Ended>) {
         let left = ended.is_none_or(|ended| {
             // Work the provider said it left running and nothing was found of may run on.
-            ended.left || (!ended.work && self.fanout.holds_background())
+            ended.left || (!ended.work && self.fanout.reports_background())
         });
         if left {
             self.notice(STOPPED_WORK_LEFT);

@@ -1,4 +1,4 @@
-import { askingSession, verdictSession, waitsForOwnerAnswer } from "./work-record-asker.js";
+import { askingSession, finishingSession, waitsForOwnerAnswer } from "./work-record-asker.js";
 import { workCircle } from "./work-record-circle.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { parentOfNewWork } from "./work-record-parent.js";
@@ -196,8 +196,11 @@ export function handWork(
   return draft.move(record.itemId);
 }
 
-/** A result its requester holds, which that requester may accept. */
-function heldResult(record: WorkRecord, by: WorkAgent): boolean {
+/**
+ * A result its requester holds, which that requester may accept. The CLI asks it too, so a refusal
+ * names the merges of the commit this rule judges (pli_9b0f6c60).
+ */
+export function heldResult(record: WorkRecord, by: WorkAgent): boolean {
   return (
     record.result !== null &&
     !sameParty(record.worker, by) &&
@@ -250,8 +253,8 @@ export function finishWork(
   if (stoppedAgent(ledger, input.by)) return refuseWork("work_you_are_stopped", record.itemId);
   if (heldResult(record, input.by)) return acceptResult(ledger, record, input);
   // pli_293d7c2c: a worker that asked the owner may end the work without the answer.
-  // pli_77e9d35f: a reviewer gives its verdict from any of its sessions.
-  const as = verdictSession(record, askingSession(record, input.by), input.result.verdict);
+  // pli_77e9d35f: an agent gives the result of its own work from any of its sessions.
+  const as = finishingSession(record, askingSession(record, input.by));
   if (stoppedAgent(ledger, as)) return refuseWork("work_you_are_stopped", record.itemId);
   if (!sameParty(record.worker, as) || !(waitsForOwnerAnswer(record) || sameParty(record.with, as)))
     return refuseWork("work_not_yours", record.itemId);
