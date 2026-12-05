@@ -20,6 +20,8 @@ const receipt = {
   revision: plan.revision ?? process.env.GITHUB_SHA,
   runId: process.env.GITHUB_RUN_ID,
   coverage: plan.coverage ?? "unknown",
+  // `affected`: the tests of the units the pull request affects ran (ADR-0725); `full`: all ran.
+  testSelection: plan.testSelection || "unknown",
   // Runs whose own jobs verified identical content; null means this run executed the component.
   reusedRuns: {
     build: plan.reuseBuild || null,

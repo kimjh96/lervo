@@ -117,6 +117,11 @@ describe("code-quality workflow", () => {
       runs.find((run) => run.startsWith("pnpm test")),
       "pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/4",
     );
+    // A pull request's plan hands the shards the units it affects (ADR-0725).
+    assert.equal(
+      job.env.LERVO_CI_TEST_UNITS,
+      "${{ needs.plan.outputs.testSelection == 'affected' && needs.plan.outputs.testUnits || '' }}",
+    );
     // Only the observe-only ledger salvage follows the tests.
     assert.equal(
       runs.at(-1),
@@ -277,6 +282,8 @@ it("reuses only components that an earlier run executed for identical content", 
       "lervo-ci-distribution-${{ needs.plan.outputs.tree }}",
     ],
   );
+  // Only a full selection publishes a tests receipt, so reuse never takes an affected run.
+  assert.match(uploads[1].if, /needs\.plan\.outputs\.testSelection == 'full'/u);
 });
 
 it("checks committed release metadata exactly or generates it, as the plan decides", async () => {
@@ -368,7 +375,7 @@ it("checks committed release metadata exactly or generates it, as the plan decid
   );
 });
 
-it("starts the build beside lint while shards and the aggregate still require lint", async () => {
+it("starts the build and shards beside lint while distribution and the aggregate require it", async () => {
   const source = await readFile(workflowPath, "utf8");
   const workflow = parse(source);
   const { plan, quality } = workflow.jobs;
@@ -377,10 +384,11 @@ it("starts the build beside lint while shards and the aggregate still require li
   assert.equal(workflow.jobs["native-runtime-reuse"].needs, "plan");
   assert.ok(!workflow.jobs["release-artifacts"].needs.includes("quality"));
   assert.doesNotMatch(JSON.stringify(workflow.jobs["release-artifacts"]), /needs\.quality\./u);
-  for (const job of ["test", "distribution"]) {
-    assert.ok(workflow.jobs[job].needs.includes("quality"));
-    assert.match(workflow.jobs[job].if, /needs\.quality\.result == 'success'/u);
-  }
+  // Lint takes longer than the build, so shards no longer wait for it (ADR-0725).
+  assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts"]);
+  assert.doesNotMatch(workflow.jobs.test.if, /needs\.quality\./u);
+  assert.ok(workflow.jobs.distribution.needs.includes("quality"));
+  assert.match(workflow.jobs.distribution.if, /needs\.quality\.result == 'success'/u);
   assert.ok(["plan", "quality"].every((job) => workflow.jobs.verification.needs.includes(job)));
   // Every plan output a job reads is declared, and no job reads outputs from the lint job.
   assert.doesNotMatch(source, /needs\.quality\.outputs/u);
@@ -459,6 +467,7 @@ it("compares predicted test reuse in a shadow job that can never fail the run", 
   for (const condition of [
     "!cancelled()",
     "needs.plan.outputs.coverage == 'full'",
+    "needs.plan.outputs.testSelection == 'full'",
     "needs.plan.outputs.reuseTests == ''",
     "needs.release-artifacts.result == 'success'",
     "vars.LERVO_CI_TEST_LEDGER != 'off'",
