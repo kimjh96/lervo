@@ -32,6 +32,19 @@ struct Opened {
 }
 
 impl LinkDecoder {
+    /// Whether `request` may go to the decoder as it stands. Between turns and lines the decoder
+    /// opens again on the current process when another one became current. Output behind a kept
+    /// request is read again with it, never alone on a decoder opened anew.
+    pub(super) fn may_send(&mut self, request: &Value) -> Result<(), Failure> {
+        if self.open && !self.holding() && self.generation != self.core.link.current_generation() {
+            self.open = false;
+        }
+        if !self.open && request["kind"] == "decoder.output" && self.kept() > 0 {
+            return Err(self.keep_again());
+        }
+        Ok(())
+    }
+
     /// Makes the decoder ready for a request: opens it when it is not open, and names an open one
     /// that its process can name by now.
     pub(super) async fn ready(&mut self) -> Result<(), Failure> {

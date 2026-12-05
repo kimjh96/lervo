@@ -165,12 +165,7 @@ impl LinkDecoder {
     /// process that advertised `decoder.message_id` hears a message's number.
     async fn decode(&mut self, request: Value, carries: Carries<'_>) -> Result<Answered, Failure> {
         for _ in 0..2 {
-            if self.open
-                && !self.holding()
-                && self.generation != self.core.link.current_generation()
-            {
-                self.open = false;
-            }
+            self.may_send(&request)?;
             self.ready().await?;
             let mut request = request.clone();
             match carries {

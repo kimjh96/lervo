@@ -43,6 +43,7 @@
 # Its fifth argument, when given, is a file that gets one line for each `workspace.list`.
 # Output "die\n" (`ZGllCg==`) ends the process with status 1 without an answer, once for each
 # file of starts: the process that starts next answers it as any other output.
+# Each `decoder.output` a process receives adds "<pid> <data>" to the file of starts with `.outputs` added.
 release="${1:-current}"
 reports="${2:-}"
 starts="${3:-}"
@@ -179,6 +180,8 @@ while IFS= read -r line; do
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"Blue"},"createdAtMs":4}],"input":"Qmx1ZQo="}\n' "$id" ;;
     decoder.output)
+      # Each output a process receives, as "<pid> <data>" beside the file of starts.
+      [ -n "$starts" ] && printf '%s %s\n' "$$" "$(printf '%s' "$line" | sed 's/.*"data":"\([^"]*\)".*/\1/')" >> "$starts.outputs"
       case "$line" in *ZGllCg==*)
         if [ -n "$starts" ] && [ ! -e "$starts.died" ]; then : > "$starts.died"; exit 1; fi ;;
       esac
