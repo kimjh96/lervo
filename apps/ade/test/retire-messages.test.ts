@@ -41,3 +41,25 @@ describe("what removing a workspace says when the core refuses", () => {
     );
   });
 });
+
+describe("what removing a workspace says when Lervo is slow or away (pli_fb018db9)", () => {
+  it("says the workspace is still here and that Lervo was busy or away, not that removing broke", () => {
+    expect(say("workspace.retire.failed.application_timeout")).toBe(
+      "Lervo is busy and did not answer in time, so the workspace is still here. Try again in a moment.",
+    );
+    expect(say("workspace.retire.failed.application_unavailable")).toBe(
+      "Lervo could not be reached, so the workspace is still here. Try again once Lervo is back.",
+    );
+  });
+});
+
+describe("what the start screen says after a removal Lervo finished while busy (pli_fb018db9)", () => {
+  it("says changes may be kept, and that none were when Restore finds none", () => {
+    expect(say("start.keptChanges.maybe")).toBe(
+      "Removed while Lervo was busy. If it had uncommitted changes, Lervo keeps them for up to 14 days.",
+    );
+    expect(say("start.keptChanges.none")).toBe(
+      "It had no uncommitted changes, so there is nothing to restore.",
+    );
+  });
+});

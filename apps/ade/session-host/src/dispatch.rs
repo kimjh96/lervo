@@ -206,6 +206,9 @@ impl<C: Core> Host<C> {
             ClientMessage::SessionStopMessage(stop) => {
                 self.request(&stop.session_id, &stop.request_id, Command::Stop, &reply)
                     .await;
+                let host = Arc::clone(self);
+                let session = stop.session_id.clone();
+                tokio::spawn(async move { host.end_unless_stopped(&session).await });
             }
             ClientMessage::ConversationRangeMessage(range) => {
                 let anchor = range.anchor_item_id.map(|item| item.to_string());
