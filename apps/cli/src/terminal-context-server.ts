@@ -16,6 +16,7 @@ import {
   type TerminalContextKind,
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
+import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
 const REQUEST_READ_MILLISECONDS = 1000;
@@ -57,11 +58,29 @@ function failedRunAnswer(kind: TerminalContextKind): string {
  */
 export type TerminalContextOverrunReason = "undrained" | "left_running" | "failed" | "run_limit";
 
+/**
+ * A run that could not start because work already running in the process, named in `running`,
+ * did not end in time. The hook fails, and the process exits naming that work.
+ */
+export class TerminalContextRunBlocked extends Error {
+  constructor(readonly running: readonly TerminalWorkName[]) {
+    super(`The hook waited for ${running.join(", ")} that did not end in time.`);
+  }
+}
+
 /** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
 export interface TerminalContextRunner {
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
-  /** The process must exit, for `reason`, after the hook of `kind`. */
-  onOverrun?: (reason: TerminalContextOverrunReason, kind: TerminalContextKind) => void;
+  /**
+   * The process must exit, for `reason`, after the hook of `kind`, which left the work named in
+   * `running` still running: `hook` while the hook itself or its records still ran, none after
+   * work after the drain, and, after a failed hook, only the work that kept it from starting.
+   */
+  onOverrun?: (
+    reason: TerminalContextOverrunReason,
+    kind: TerminalContextKind,
+    running: readonly TerminalWorkName[],
+  ) => void;
   /** How long the hook and its drain may take before the process exits. */
   runLimitMs?: number;
   /**
@@ -139,15 +158,18 @@ export function serveAcceptedTerminalContext(
     input.onOutcome?.("served", request);
     const committedAt = performance.now();
     const current = request;
+    // What the run left running, once it answered; until then, the hook itself.
+    let running = (): readonly TerminalWorkName[] => ["hook"];
     // A run that never settles would keep the server busy forever; the caller exits instead.
     let watchdog = setTimeout(
-      () => input.onOverrun?.("run_limit", current.kind),
+      () => input.onOverrun?.("run_limit", current.kind, running()),
       input.runLimitMs ?? 30_000,
     );
     void input
       .run(current)
       .then(
         async (answer) => {
+          running = answer.running ?? (() => []);
           const relayed = answer.pending === true && current.relay === true;
           const line = `${JSON.stringify({
             ok: true,
@@ -169,23 +191,27 @@ export function serveAcceptedTerminalContext(
           if (!drained) return "undrained" as const;
           if (answer.afterDrain === undefined) return null;
           clearTimeout(watchdog);
+          running = () => [];
           watchdog = setTimeout(
-            () => input.onOverrun?.("run_limit", current.kind),
+            () => input.onOverrun?.("run_limit", current.kind, running()),
             input.afterDrainLimitMs ?? 10_000,
           );
           return (await answer.afterDrain().catch(() => true)) === false
             ? ("left_running" as const)
             : null;
         },
-        () => {
+        (error: unknown) => {
           if (!socket.destroyed) socket.end(failedRunAnswer(current.kind));
+          const blocked = error instanceof TerminalContextRunBlocked ? error.running : [];
+          running = () => blocked;
           return "failed" as const;
         },
       )
       .then((reason) => {
         clearTimeout(watchdog);
         settle(reason !== null);
-        if (reason !== null) input.onOverrun?.(reason, current.kind);
+        if (reason !== null)
+          input.onOverrun?.(reason, current.kind, reason === "left_running" ? [] : running());
       });
   }
 }

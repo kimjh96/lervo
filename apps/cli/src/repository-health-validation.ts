@@ -76,6 +76,17 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
         ) &&
         nullable(v.blocked, (x) => typeof x === "boolean") &&
         (v.lifecycle === undefined || nullable(v.lifecycle, validLifecycle)) &&
+        (v.suspicionQueue === undefined ||
+          nullable(
+            v.suspicionQueue,
+            (queue) =>
+              object(queue) &&
+              count(queue.findings) &&
+              count(queue.unchecked) &&
+              count(queue.dropped) &&
+              nullable(queue.resident, text) &&
+              nullable(queue.stalledMilliseconds, count),
+          )) &&
         (v.debt === undefined ||
           nullable(
             v.debt,

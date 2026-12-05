@@ -43,6 +43,7 @@
 # Its fifth argument, when given, is a file that gets one line for each `workspace.list`.
 # Output "die\n" (`ZGllCg==`) ends the process with status 1 without an answer, once for each
 # file of starts: the process that starts next answers it as any other output.
+# Each `decoder.output` a process receives adds "<pid> <data>" to the file of starts with `.outputs` added.
 release="${1:-current}"
 reports="${2:-}"
 starts="${3:-}"
@@ -179,12 +180,23 @@ while IFS= read -r line; do
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"Blue"},"createdAtMs":4}],"input":"Qmx1ZQo="}\n' "$id" ;;
     decoder.output)
+      # Each output a process receives, as "<pid> <data>" beside the file of starts.
+      [ -n "$starts" ] && printf '%s %s\n' "$$" "$(printf '%s' "$line" | sed 's/.*"data":"\([^"]*\)".*/\1/')" >> "$starts.outputs"
       case "$line" in *ZGllCg==*)
         if [ -n "$starts" ] && [ ! -e "$starts.died" ]; then : > "$starts.died"; exit 1; fi ;;
       esac
       case "$line" in
         # A core under load: it answers "slow" after a while, and "stuck" later than a test waits.
         *c2xvdwo=*) sleep 0.4; printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"agent_message","text":"slow"},"createdAtMs":8}]}\n' "$id"; continue ;;
+        # Output whose first process ends after a read stopped waiting, without an answer; the
+        # process that starts next answers it (Orin on #1184).
+        *Z29uZQo=*)
+          if [ -n "$starts" ] && [ ! -e "$starts.gone" ]; then : > "$starts.gone"; sleep 0.4; exit 1; fi
+          printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"agent_message","text":"gone"},"createdAtMs":9}]}\n' "$id"; continue ;;
+        # A turn's end that answers after a read stopped waiting for it (pli_809926fe).
+        *bGF0ZQo=*) sleep 1; printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}]}\n' "$id"; continue ;;
+        # Output the process fails to decode, as when the core lost it.
+        *YnJva2VuCg==*) printf '{"kind":"core.failed","id":%s,"code":"decoding_failed"}\n' "$id"; continue ;;
         *c3R1Y2sK*) sleep 1; printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id"; continue ;;
         *YXNrCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"question","text":"Which color?","choices":{"requestId":"req_1","questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":""},{"label":"Blue","description":""}]}]}},"createdAtMs":3},{"kind":"status","event":"question_asked"}],"input":"YWxsb3cK"}\n' "$id"; continue ;;
         *c2VudGVuY2UK*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"lervo_notice","code":"room_from_a_newer_core","parameters":{"waiting":3,"sentence":"3 messages wait for Sena."}},"createdAtMs":6}]}\n' "$id"; continue ;;

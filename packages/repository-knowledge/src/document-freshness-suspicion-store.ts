@@ -5,11 +5,16 @@ import { dirname, resolve } from "node:path";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
-  DOCUMENT_FRESHNESS_SUSPICION_SET_ID,
-  MAXIMUM_SUSPECT_DOCUMENTS,
+  openDocumentFreshnessSuspicions,
   type DocumentFreshnessEnforcementPoint,
   type DocumentFreshnessSuspicionSetV1,
+  type DocumentFreshnessSuspicionSettlement,
 } from "./document-freshness-suspicion-queue.js";
+import {
+  documentFreshnessEnforcementPoints,
+  validDocumentFreshnessSuspicionSet,
+  validDocumentFreshnessTime,
+} from "./document-freshness-suspicion-validation.js";
 import { canonicalJson } from "./integrity.js";
 
 /** ADR-0716 section 7: private, rebuildable suspicion state. */
@@ -19,81 +24,9 @@ const MAXIMUM_BYTES = 8 * 1024 * 1024;
 /** Bounded retention: at most this many sets, and fully settled sets only for this long. */
 const MAXIMUM_SUSPICION_SETS = 512;
 const SETTLED_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60 * 1000;
+export { MAXIMUM_CHECKED_COMMITS } from "./document-freshness-suspicion-validation.js";
 /** Short, because the commit gate has 500 ms in all. */
 const STORE_LOCK_WAIT_MS = 200;
-const enforcementPoints = new Set(["commit_gate", "turn_end", "resident"]);
-const settlements = new Set(["updated", "confirmed", "unresolved", "queued", "superseded"]);
-
-function relativePath(path: unknown): path is string {
-  return (
-    typeof path === "string" &&
-    path.length > 0 &&
-    path.length <= 1024 &&
-    !path.startsWith("/") &&
-    !path.includes("\\") &&
-    !path.includes("\0") &&
-    !path.split("/").some((part) => part === ".." || part === "." || part === "")
-  );
-}
-
-function validTime(value: unknown): value is string {
-  return typeof value === "string" && Number.isFinite(Date.parse(value));
-}
-
-function validSettlement(value: unknown): boolean {
-  if (value === null) return true;
-  const item = value as Record<string, unknown> | undefined;
-  return (
-    typeof item === "object" &&
-    settlements.has(item.settlement as string) &&
-    (item.documentHash === null || typeof item.documentHash === "string") &&
-    validTime(item.occurredAt)
-  );
-}
-
-function validDocument(value: unknown): boolean {
-  const item = value as Record<string, unknown> | null;
-  return (
-    typeof item === "object" &&
-    item !== null &&
-    relativePath(item.documentPath) &&
-    typeof item.summary === "boolean" &&
-    Array.isArray(item.reasons) &&
-    item.reasons.length <= 256 &&
-    item.reasons.every(
-      (reason: Record<string, unknown>) =>
-        typeof reason?.reason === "string" &&
-        typeof reason.target === "string" &&
-        Number.isSafeInteger(reason.line) &&
-        (reason.via === null || typeof reason.via === "string"),
-    ) &&
-    validSettlement(item.settlement)
-  );
-}
-
-function validDocumentFreshnessSuspicionSet(
-  value: unknown,
-): value is DocumentFreshnessSuspicionSetV1 {
-  const set = value as Record<string, unknown> | null;
-  return (
-    typeof set === "object" &&
-    set !== null &&
-    set.schemaVersion === 1 &&
-    typeof set.suspicionSetId === "string" &&
-    DOCUMENT_FRESHNESS_SUSPICION_SET_ID.test(set.suspicionSetId) &&
-    enforcementPoints.has(set.enforcementPoint as string) &&
-    typeof set.changeDigest === "string" &&
-    (set.baseRevision === null || typeof set.baseRevision === "string") &&
-    (set.headRevision === null || typeof set.headRevision === "string") &&
-    (set.workId === null || typeof set.workId === "string") &&
-    validTime(set.occurredAt) &&
-    Array.isArray(set.documents) &&
-    set.documents.length <= MAXIMUM_SUSPECT_DOCUMENTS &&
-    set.documents.every(validDocument) &&
-    Number.isSafeInteger(set.truncatedCount)
-  );
-}
-
 /**
  * The stored sets and what retention had to drop to stay bounded. An unreadable store holds none,
  * and invalid sets prove nothing.
@@ -120,7 +53,7 @@ export async function readDocumentFreshnessSuspicionStore(
       droppedSetCount: Number.isSafeInteger(value.droppedSetCount)
         ? (value.droppedSetCount as number)
         : 0,
-      lastDroppedAt: validTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
+      lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
     };
   } catch {
     return empty;
@@ -242,14 +175,54 @@ export async function recordDocumentFreshnessSuspicionSet(
 }
 
 /**
+ * Settles the open suspicion of one document: the entry in the newest set naming it, when that
+ * entry is unsettled, `unresolved`, or `queued`. Returns the settled set's identifier, or null when
+ * the document has no open suspicion.
+ */
+export async function settleDocumentFreshnessSuspicion(
+  root: string,
+  now: Date,
+  documentPath: string,
+  settlement: DocumentFreshnessSuspicionSettlement,
+): Promise<string | null> {
+  let settled: string | null = null;
+  await updateDocumentFreshnessSuspicionSets(root, now, (sets) => {
+    const open = openDocumentFreshnessSuspicions(sets).find(
+      (item) => item.document.documentPath === documentPath,
+    );
+    if (open === undefined) return sets;
+    settled = open.suspicionSetId;
+    return sets.map((set) =>
+      set.suspicionSetId !== open.suspicionSetId
+        ? set
+        : {
+            ...set,
+            documents: set.documents.map((document) =>
+              document.documentPath === documentPath ? { ...document, settlement } : document,
+            ),
+          },
+    );
+  });
+  return settled;
+}
+
+/**
  * ADR-0716 section 6: a change a gate could not check (`document.freshness.gate.unchecked`, kept in
  * private state until the event joins the next schema). The turn end, else the resident, checks it.
  */
 export interface DocumentFreshnessUncheckedChange {
   enforcementPoint: DocumentFreshnessEnforcementPoint;
   changeDigest: string;
+  /**
+   * ADR-0716 section 7's codes, plus `staged_paths_unavailable`: Git could not list the paths a
+   * commit changes, so the commit gate checked nothing.
+   */
   reasonCode:
-    "relation_web_missing" | "relation_web_stale" | "deadline_exceeded" | "store_unavailable";
+    | "relation_web_missing"
+    | "relation_web_stale"
+    | "deadline_exceeded"
+    | "store_unavailable"
+    | "staged_paths_unavailable";
   occurredAt: string;
   /**
    * The revision the unchecked range starts at, for the resident: one record per start, which a
@@ -267,6 +240,7 @@ const reasonCodes = new Set([
   "relation_web_stale",
   "deadline_exceeded",
   "store_unavailable",
+  "staged_paths_unavailable",
 ]);
 
 function validUncheckedChange(item: unknown): item is DocumentFreshnessUncheckedChange {
@@ -274,10 +248,10 @@ function validUncheckedChange(item: unknown): item is DocumentFreshnessUnchecked
   return (
     typeof change === "object" &&
     change !== null &&
-    enforcementPoints.has(change.enforcementPoint as string) &&
+    documentFreshnessEnforcementPoints.has(change.enforcementPoint as string) &&
     typeof change.changeDigest === "string" &&
     reasonCodes.has(change.reasonCode as string) &&
-    validTime(change.occurredAt) &&
+    validDocumentFreshnessTime(change.occurredAt) &&
     ["baseRevision", "failedStep"].every(
       (key) => change[key] === undefined || typeof change[key] === "string",
     )
@@ -308,7 +282,7 @@ export async function readDocumentFreshnessUncheckedStore(
     return {
       changes: value.changes.filter(validUncheckedChange),
       droppedCount: Number.isSafeInteger(value.droppedCount) ? (value.droppedCount as number) : 0,
-      lastDroppedAt: validTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
+      lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
     };
   } catch {
     return empty;

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e76e95fc28fe71c8fcf83945"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Decide which merges a lervo work done refusal names with the same held-result rule the work records use."

@@ -157,8 +157,7 @@ export {
   documentFreshnessRecoveryEventId,
 } from "./document-freshness-event-identity.js";
 export * from "./document-freshness-policy.js";
-export * from "./document-freshness-kind.js";
-export { updateDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-store.js";
+export * from "./document-freshness-change-time.js";
 export {
   documentFreshnessFinding,
   documentFreshnessFindingActionable,

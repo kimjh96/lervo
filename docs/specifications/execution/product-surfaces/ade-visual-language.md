@@ -14,7 +14,7 @@ Values here supersede the mockup values where they differ. The glass follows the
 - **One tint for the window.** The whole window carries the `glass.tint` layer over the material, as in the mockups. The document draws it, so the launch view and the frame sit on the same surface. The workspace list and the selected workspace add their lighter surfaces on top.
 - **The shell names the material.** Before the page's first paint, the shell sets `data-material` on the document: `native` on macOS, where it draws the material, and `opaque` elsewhere. The first frame therefore already shows the right surface.
 - **Platforms without a material.** Linux and WSL draw the opaque surface tokens. The layout, behavior, and contrast stay the same; only the translucency differs.
-- **Floating controls.** The reply card and "Jump to latest" float over the conversation on `color.surface.floating` with the overlay blur, and the conversation runs beneath them to the bottom of the window, where it fades out. The owner asked for this on 2026-11-23, because a reply card that kept its own band looked rigid. S1.6b measures scrolling with them.
+- **Floating controls.** The reply card and "Jump to latest" float over the conversation with the overlay blur, the reply card on `color.surface.floatingCard` and "Jump to latest" on `color.surface.floating`, and the conversation runs beneath them to the bottom of the window, where it fades out. The owner asked for this on 2026-11-23, because a reply card that kept its own band looked rigid. S1.6b measures scrolling with them.
 - **In-app overlays.** Short-lived overlays, such as the command palette and menus, may use the same CSS `backdrop-filter` over app content.
 - **Fallbacks.** When the OS asks for reduced transparency or increased contrast, or when the device is in a low-power mode, every glass surface switches to its opaque token.
 
@@ -32,13 +32,14 @@ The veils set how strongly `glass.tint.color` covers the blurred window behind a
 
 When the platform asks for reduced transparency, these tokens change in both modes, and every glass layer becomes the opaque surface. The veils keep their strength, so the window still shows, unblurred and dimmed, behind a dialog or the image viewer.
 
-| Token                    | Value                  |
-| ------------------------ | ---------------------- |
-| `glass.tint.color`       | `color.surface.opaque` |
-| `glass.tint.opacity`     | `1`                    |
-| `glass.overlay.blur`     | `0px`                  |
-| `glass.overlay.saturate` | `1`                    |
-| `color.surface.floating` | `color.surface.opaque` |
+| Token                        | Value                  |
+| ---------------------------- | ---------------------- |
+| `glass.tint.color`           | `color.surface.opaque` |
+| `glass.tint.opacity`         | `1`                    |
+| `glass.overlay.blur`         | `0px`                  |
+| `glass.overlay.saturate`     | `1`                    |
+| `color.surface.floating`     | `color.surface.opaque` |
+| `color.surface.floatingCard` | `color.surface.opaque` |
 
 ## Color
 
@@ -49,7 +50,8 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.surface.opaque`         | `#1A1C23`                 | `#F4F5F8`                | The window when glass is off                                                       |
 | `color.surface.sidebar`        | `rgba(255,255,255,0.03)`  | `rgba(255,255,255,0.35)` | The workspace list over the window surface                                         |
 | `color.surface.input`          | `rgba(255,255,255,0.05)`  | `rgba(255,255,255,0.80)` | Instruction and reply inputs                                                       |
-| `color.surface.floating`       | `rgba(30,32,40,0.62)`     | `rgba(255,255,255,0.62)` | The reply card and controls over the conversation                                  |
+| `color.surface.floating`       | `rgba(30,32,40,0.62)`     | `rgba(255,255,255,0.62)` | Menus, popovers, dialogs, and controls over the conversation                       |
+| `color.surface.floatingCard`   | `rgba(46,49,60,0.80)`     | `rgba(255,255,255,0.86)` | The floating input card and the question card docked above it, with no edge        |
 | `color.surface.selected`       | `rgba(255,255,255,0.08)`  | `rgba(255,255,255,0.85)` | The selected workspace                                                             |
 | `color.surface.hover`          | `rgba(255,255,255,0.048)` | `rgba(255,255,255,0.51)` | A row under the pointer on the window or the sidebar                               |
 | `color.surface.hoverFilled`    | `rgba(255,255,255,0.048)` | `rgba(20,30,50,0.04)`    | A row or control under the pointer on a filled surface, such as an input or a card |
@@ -142,11 +144,12 @@ The palette (`palette.*`) holds the solid colors that the semantic color tokens 
 
 ## Elevation
 
-| Token           | Dark                                                        | Light                                                                                 |
-| --------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `shadow.window` | `0 30px 80px rgba(0,0,0,0.45)`                              | `0 30px 70px rgba(40,52,80,0.18)`, with a 1 px `rgba(20,30,50,0.06)` ring             |
-| `shadow.menu`   | `0 8px 24px rgba(0,0,0,0.40)`, `0 1px 3px rgba(0,0,0,0.30)` | `0 6px 20px rgba(40,52,80,0.14)`, `0 1px 3px rgba(40,52,80,0.08)`, with the 1 px ring |
-| `shadow.raised` | none; borders separate layers                               | `0 8px 24px rgba(40,52,80,0.08)`                                                      |
+| Token                 | Dark                                                        | Light                                                                                 |
+| --------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `shadow.window`       | `0 30px 80px rgba(0,0,0,0.45)`                              | `0 30px 70px rgba(40,52,80,0.18)`, with a 1 px `rgba(20,30,50,0.06)` ring             |
+| `shadow.menu`         | `0 8px 24px rgba(0,0,0,0.40)`, `0 1px 3px rgba(0,0,0,0.30)` | `0 6px 20px rgba(40,52,80,0.14)`, `0 1px 3px rgba(40,52,80,0.08)`, with the 1 px ring |
+| `shadow.floatingCard` | `0 12px 32px rgba(0,0,0,0.38)`                              | `0 1px 2px rgba(40,52,80,0.06)`, `0 8px 28px rgba(40,52,80,0.11)`, with no ring       |
+| `shadow.raised`       | none; borders separate layers                               | `0 8px 24px rgba(40,52,80,0.08)`                                                      |
 
 ## Motion
 

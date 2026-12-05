@@ -12,6 +12,7 @@ import type {
   ExecutionStagesObservedEventPayload,
 } from "@lervo/schemas";
 
+import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 import type { TerminalHookDelivery } from "./terminal-hook-delivery.js";
 
 export interface TerminalStageObservationPort {
@@ -20,9 +21,10 @@ export interface TerminalStageObservationPort {
   settle?(): Promise<void>;
   /**
    * Receives each stage's own work as it starts. A stage's deadline settles its measurement, not
-   * its work, so a long-lived caller can wait for the work before it reuses its process.
+   * its work, so a long-lived caller can wait for the work before it reuses its process. `name`
+   * says what the work is, should the caller exit for it.
    */
-  trackWork?(work: Promise<unknown>): void;
+  trackWork?(work: Promise<unknown>, name: TerminalWorkName): void;
   /** How the hook's answer reached the provider, recorded from writer schema 13. */
   delivery?(): TerminalHookDelivery | undefined;
   measure<T>(stageId: ExecutionStageId, operation: () => Promise<T>): Promise<T>;

@@ -80,7 +80,7 @@ export function startBranchSnapshot(
         new Promise<undefined>((resolve) => {
           timer = setTimeout(
             () => {
-              abandonTerminalWork(taken);
+              abandonTerminalWork(taken, "branch_snapshot");
               resolve(undefined);
             },
             Math.max(0, deadline - performance.now()),

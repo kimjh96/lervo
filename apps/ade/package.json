@@ -1,6 +1,6 @@
 {
   "name": "@lervo/ade",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "engines": {
     "lervo": ">=0.72.0"
   },
@@ -17,7 +17,8 @@
     "test:accessibility": "node scripts/check-accessibility.mjs",
     "test:layout": "node scripts/check-layout.mjs && node scripts/check-views.mjs && node scripts/check-main-area.mjs",
     "catalog": "vite --config vite.catalog.config.ts",
-    "check:real-app": "node scripts/check-real-app.mjs"
+    "check:real-app": "node scripts/check-real-app.mjs",
+    "prune:shared-target": "node scripts/prune-shared-target.mjs"
   },
   "dependencies": {
     "@tanstack/react-virtual": "3.14.26",

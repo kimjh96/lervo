@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 
 import { documentFreshnessKind } from "./document-freshness-kind.js";
+import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import { updatedAfterSuspicion } from "./document-freshness-resident-order.js";
 import {
@@ -22,16 +23,10 @@ import { documentFreshnessSuspicionsFor } from "./document-freshness-suspicion.j
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
-import { extractRelationDocument } from "./relation-web-extraction.js";
-import { gitDocumentLifecyclePort } from "./document-lifecycle-git.js";
-import type { RelationDocumentExtraction } from "./relation-web-model.js";
 import { readCurrentRelationWeb } from "./relation-web-refresh.js";
-import type { RelationWeb } from "./relation-web.js";
 
 const execute = promisify(execFile);
 const RESIDENT_PATH = ".lervo/state/knowledge/freshness-suspicions/resident.json";
-const markdownPattern = /\.mdx?$/iu;
-const declarationKinds = new Set(["supersedes", "supersedes_part", "amends"]);
 
 /**
  * - `initialized`: no revision was checked before and no resident state exists, so this one
@@ -139,7 +134,7 @@ async function writeCheckedRevision(root: string, checkedRevision: string): Prom
  * Every added, modified, and deleted path between two revisions, renames as delete and add. None
  * is left out: a range Git cannot list throws, and the check is recorded as unchecked.
  */
-async function changedPaths(
+async function diffPaths(
   root: string,
   base: string,
   head: string,
@@ -159,43 +154,38 @@ async function changedPaths(
 }
 
 /**
- * The extractions at the checked revision of every changed document that declares a header
- * relation now, so a declaration it already made is not new. Only such a document can have made
- * one, so no other document is read; a document absent there was added, and all it declares is
- * new. One batched read covers them all, and a read that fails throws.
+ * The paths the commits since `base` changed that no turn end checked. A commit a turn end
+ * recorded as checked adds nothing; when none was, the range is one diff. Otherwise each unchecked
+ * commit is compared with its first parent, and a path counts as deleted only when HEAD lacks it.
  */
-async function previousExtractions(
+async function changedPaths(
   root: string,
-  web: RelationWeb,
   base: string,
-  paths: readonly string[],
-): Promise<Map<string, RelationDocumentExtraction>> {
-  const declaring = paths.filter(
-    (path) =>
-      markdownPattern.test(path) &&
-      (web.documents
-        .get(path)
-        ?.edges.some(
-          (edge) => declarationKinds.has(edge.kind) && edge.evidence.sourceDocument === path,
-        ) ??
-        false),
-  );
-  const blobs = await gitDocumentLifecyclePort(root).blobs(
-    declaring.map((path) => `${base}:${path}`),
-  );
-  const previous = new Map<string, RelationDocumentExtraction>();
-  for (const path of declaring) {
-    const content = blobs.get(`${base}:${path}`);
-    if (content !== null && content !== undefined)
-      previous.set(path, extractRelationDocument({ path, content, observedRevision: base }));
+  head: string,
+  checked: ReadonlySet<string>,
+): Promise<{ changed: string[]; deleted: string[] }> {
+  const commits = (await git(root, ["rev-list", `${base}..${head}`])).split("\n").filter(Boolean);
+  const unchecked = commits.filter((commit) => !checked.has(commit));
+  if (unchecked.length === commits.length) return diffPaths(root, base, head);
+  const touched = new Set<string>();
+  for (const commit of unchecked) {
+    const { changed, deleted } = await diffPaths(root, `${commit}^`, commit);
+    for (const path of [...changed, ...deleted]) touched.add(path);
   }
-  return previous;
+  const atHead = new Set(
+    (await git(root, ["ls-tree", "-r", "-z", "--name-only", head])).split("\0").filter(Boolean),
+  );
+  const paths = [...touched].sort();
+  return {
+    changed: paths.filter((path) => atHead.has(path)),
+    deleted: paths.filter((path) => !atHead.has(path)),
+  };
 }
 
 /**
  * ADR-0716 section 4: the resident computes suspicions when HEAD advances with commits no turn end
- * checked, and they enter the queue at once. Until turn ends record the commits they check, every
- * commit since the checked revision is one no turn end checked.
+ * checked, and they enter the queue at once: commits by people, `unmanaged` sessions, turns that
+ * never reached `Stop`, and merges from other machines. A commit a turn end recorded is skipped.
  */
 export async function recordResidentDocumentFreshnessSuspicions(input: {
   root: string;
@@ -293,15 +283,20 @@ async function residentSets(input: {
   changeDigest: string;
   now: Date;
 }): Promise<DocumentFreshnessSuspicionSetV1[]> {
+  const checked = new Set(
+    (await readDocumentFreshnessSuspicionSets(input.root)).flatMap(
+      (set) => set.checkedCommits ?? [],
+    ),
+  );
   const { changed, deleted } = await step("git_range", () =>
-    changedPaths(input.root, input.base, input.head),
+    changedPaths(input.root, input.base, input.head, checked),
   );
   const web = await step("relation_web", () => readCurrentRelationWeb(input.root));
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
     await step("policy", () => loadRepositoryKnowledgePolicy(input.root)),
   );
   const previous = await step("headers", () =>
-    previousExtractions(input.root, web, input.base, changed),
+    previousHeaderExtractions(input.root, web, input.base, changed),
   );
   const { suspicions: all } = documentFreshnessSuspicionsFor({
     web,

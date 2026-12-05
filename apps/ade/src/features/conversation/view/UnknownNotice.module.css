@@ -40,7 +40,10 @@
   align-self: start;
   align-items: center;
   height: calc(var(--type-meta-size) * var(--type-meta-line-height));
-  width: var(--size-icon-sm);
+  /* As wide as a speaker's mark, with the caret at its middle, so the line's words start where the
+     speaker's name does (owner, 2026-12-05). */
+  justify-content: center;
+  width: var(--size-mark-sm);
   transform: rotate(-90deg);
   transition: transform var(--motion-duration-change) var(--motion-easing-standard);
 }
@@ -64,7 +67,7 @@
 .detail {
   margin: 0;
   padding-block-start: var(--space-4);
-  padding-inline-start: calc(var(--size-icon-sm) + var(--space-8));
+  padding-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   color: var(--color-text-tertiary);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
@@ -80,7 +83,7 @@
 .words {
   margin: 0;
   padding-block-start: var(--space-4);
-  padding-inline-start: calc(var(--size-icon-sm) + var(--space-8));
+  padding-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   color: var(--color-text-secondary);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
@@ -98,6 +101,8 @@
   min-width: 0;
   margin: 0;
   padding-block: var(--space-2);
+  /* No caret, but its place: the words start where the speaker's name does, as every line's do. */
+  padding-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   color: var(--color-text-tertiary);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
@@ -135,7 +140,7 @@
   justify-self: start;
   margin-block-start: var(--space-4);
   /* Its text starts where the message's beginning does; the padding is only its hover's room. */
-  margin-inline-start: calc(var(--size-icon-sm) + var(--space-8) - var(--space-4));
+  margin-inline-start: calc(var(--size-mark-sm) + var(--space-8) - var(--space-4));
   padding: var(--space-2) var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);

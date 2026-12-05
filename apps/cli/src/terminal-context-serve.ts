@@ -6,6 +6,7 @@ import { writeSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 import { TERMINAL_HOOK_BUDGET_MS } from "./terminal-hook-budget.js";
 import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
@@ -17,6 +18,7 @@ import {
 } from "./terminal-context-request.js";
 import {
   startTerminalContextServer,
+  TerminalContextRunBlocked,
   type TerminalContextOverrunReason,
 } from "./terminal-context-server.js";
 import {
@@ -46,13 +48,19 @@ async function runtimeHash(entry: string): Promise<string> {
 
 /**
  * What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. Only the
- * server warms the checkouts it served; a lane passes no `warmth`.
+ * server warms the checkout it served last; a lane passes no `warmth`.
  */
 function servedTerminalContextRun(
   store: string,
   warmth?: TerminalContextWarmth,
 ): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
-  return async (request) => {
+  return async (received) => {
+    // Warming never runs beside a hook, which applies its session's values to the whole process.
+    // The wait is part of the hook's time.
+    const waitStartedAt = performance.now();
+    if (warmth !== undefined && !(await warmth.beforeRequest()))
+      throw new TerminalContextRunBlocked(["warming"]);
+    const request = { ...received, elapsed: received.elapsed + performance.now() - waitStartedAt };
     // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
     if (request.kind === "tool" || request.kind === "tool_end" || request.kind === "tool_failure")
       return runServedTerminalHook(request);
@@ -78,15 +86,20 @@ function servedTerminalContextRun(
 
 /**
  * Exits so a fresh process takes the next hook: abandoned work must not reach it. First it writes
- * one line to the host's log naming the lane, the reason, and the hook's kind, and nothing of the
- * session, so a replacement can be explained later (resident-context-socket.md).
+ * one line to the host's log naming the lane, the reason, the hook's kind, and the work it left
+ * running, and nothing of the session, so a replacement can be explained later
+ * (resident-context-socket.md).
  */
 function exitAfterOverrun(
   lane: number,
   reason: TerminalContextOverrunReason,
   kind: TerminalContextKind,
+  running: readonly TerminalWorkName[],
 ): never {
-  const line = { at: new Date().toISOString(), contextServerExit: { lane, reason, kind } };
+  const line = {
+    at: new Date().toISOString(),
+    contextServerExit: { lane, reason, kind, running },
+  };
   try {
     writeSync(2, `${JSON.stringify(line)}\n`);
   } catch {
@@ -170,9 +183,9 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
     // lanes finish the hooks they hold and exit when their channel closes. The code tells the
     // supervisor that this exit followed served work, so it restarts the server without backing off.
-    onOverrun: (reason, kind) => {
+    onOverrun: (reason, kind, running) => {
       release();
-      exitAfterOverrun(1, reason, kind);
+      exitAfterOverrun(1, reason, kind, running);
     },
     runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
   });
@@ -219,7 +232,7 @@ export async function serveTerminalContextLaneProcess(entry: string, lane: numbe
       run: servedTerminalContextRun(store),
       // Exit so the server starts a fresh lane: abandoned work must not reach the next request. The
       // code tells the server that this lane did not crash, so it replaces the lane at once.
-      onOverrun: (reason, kind) => exitAfterOverrun(lane, reason, kind),
+      onOverrun: (reason, kind, running) => exitAfterOverrun(lane, reason, kind, running),
       runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
     },
     onFinish: stop,

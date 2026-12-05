@@ -104,7 +104,9 @@ export async function textHandoffAtStop(
 ): Promise<string | null> {
   if (typeof input.text !== "string" || !input.text.includes("@")) return null;
   try {
-    return await withinTerminalDeadline(input.deadline, () => check(input, ports));
+    return await withinTerminalDeadline(input.deadline, "text_handoff_check", () =>
+      check(input, ports),
+    );
   } catch (error) {
     const code =
       (error as { code?: unknown }).code === "hook_deadline_exceeded"

@@ -45,4 +45,20 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
     );
     expect(formatDocumentFreshnessStatus(status(undefined))).not.toContain("suspicion queue");
   });
+
+  it("lists the summary set with each document's margin", () => {
+    const report = {
+      ...status(undefined),
+      summarySet: {
+        minimumAreas: 4,
+        documents: [
+          { documentPath: "AGENTS.md", areas: 9, margin: 5 },
+          { documentPath: "docs/product/vision.md", areas: 4, margin: 0 },
+        ],
+      },
+    } as DocumentFreshnessStatusReport;
+    expect(formatDocumentFreshnessStatus(report)).toContain(
+      "summary set (4 areas): AGENTS.md 9 areas (+5), docs/product/vision.md 4 areas (+0)",
+    );
+  });
 });

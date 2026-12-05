@@ -147,3 +147,43 @@ describe("a merge that lands an approved head with only main merged on top (pli_
     expect([merge, merged]).toContain(read.misses.get(merge)![0]!.merge);
   });
 });
+
+// pli_2bf49ea0: #1178 was approved at its head, then rebased onto main before it landed, so the
+// merge carried copies with new hashes and the approval needed a second review record.
+describe("a merge that lands a rebased copy of an approved commit (pli_2bf49ea0)", () => {
+  /** Approves a change, rebases it onto a moved `main`, then lets `alter` change the copy. */
+  async function rebasedLanding(alter?: (directory: string) => Promise<void>) {
+    await writeFile(resolve(own, "image.bin"), Buffer.from([0, 1, 2, 255, 0, 3]));
+    const approved = await commitIn(own, "A\nb\nc\n");
+    await commitIn(root, "elsewhere", "other.txt");
+    await gitIn(own, "rebase", "-q", "main");
+    if (alter !== undefined) {
+      await alter(own);
+      await gitIn(own, "commit", "-q", "-a", "--amend", "--no-edit");
+    }
+    const copy = await gitIn(own, "rev-parse", "HEAD");
+    return { approved, copy, merge: await land() };
+  }
+
+  it("counts the approved commit when the copy changes exactly the same lines", async () => {
+    const { approved, copy, merge } = await rebasedLanding();
+    expect(copy).not.toBe(approved);
+    const read = await landedBy(root, [merge], [approved]);
+    expect(read.landed.get(merge)).toEqual([copy, approved]);
+    // Without the approved commits to compare, nothing new counts.
+    expect((await landedBy(root, [merge])).landed.get(merge)).toEqual([copy]);
+  });
+
+  it.each([
+    ["one line more", (at: string) => writeFile(resolve(at, "file.txt"), "A\nb\nC\n")],
+    ["only a trailing space", (at: string) => writeFile(resolve(at, "file.txt"), "A \nb\nc\n")],
+    [
+      "only a binary file's bytes",
+      (at: string) => writeFile(resolve(at, "image.bin"), Buffer.from([0, 1, 2, 254, 0, 3])),
+    ],
+  ])("does not count it when the copy changes %s", async (_name, alter) => {
+    const { approved, copy, merge } = await rebasedLanding(alter);
+    const read = await landedBy(root, [merge], [approved]);
+    expect(read.landed.get(merge)).toEqual([copy]);
+  });
+});

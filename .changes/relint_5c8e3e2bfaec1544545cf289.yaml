@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5c8e3e2bfaec1544545cf289"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "When an agent gives the result of its work from another of its sessions, the session that holds the work is told on its next tool call to stop working on it."

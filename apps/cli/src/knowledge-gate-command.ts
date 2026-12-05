@@ -1,11 +1,13 @@
 // `lervo knowledge gate`: the check Lervo's Git hooks run before a commit or push (ADR-0687,
 // delivery, "Lervo Git hooks"). It exits 0 to let the action run and `GATE_HELD_EXIT` to hold it,
 // with the pending change on stderr. Any failure lets the action run: the check is recorded as
-// `failed_open` where it can be, and otherwise a marker is left for the next Lervo call.
+// `failed_open` where it can be, and otherwise a marker is left for the next Lervo call. A commit
+// it lets run also prints the documents the commit makes suspect (ADR-0716), never holding it.
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
+import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
 import { heldOwnerRuleDeletion } from "./knowledge-rule-deletion-gate.js";
 import type { CliIo } from "./types.js";
@@ -57,11 +59,17 @@ export async function runKnowledgeGate(
       environment,
       now,
     });
-    if (checked.outcome !== "held") return 0;
-    io.stderr(`${checked.reason}\n`);
-    return GATE_HELD_EXIT;
+    if (checked.outcome === "held") {
+      io.stderr(`${checked.reason}\n`);
+      return GATE_HELD_EXIT;
+    }
   } catch {
     await recordFailedOpenCheck(workingDirectory, action, "git_hook", now);
-    return 0;
   }
+  // ADR-0716: every commit the gate lets run is checked for the documents it makes suspect.
+  if (action === "commit") {
+    const notice = await freshnessNoticeAtCommit({ workingDirectory, now });
+    if (notice !== null) io.stderr(`${notice}\n`);
+  }
+  return 0;
 }

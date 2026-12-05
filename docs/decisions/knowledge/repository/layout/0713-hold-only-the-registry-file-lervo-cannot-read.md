@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0658](../../../operations/storage/0658-name-what-stops-cas-retention-and-tombstone-what-it-prunes.md) (the reference walk enters only the store view's own `.lervo`)
 Related: [ADR-0583](0583-hold-moves-that-overfill-a-directory-and-report-existing-overflow.md), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0625](../../../execution/verification/0625-prepare-isolated-candidate-verification-workspaces.md)
+Amended by: [ADR-0724](0724-cite-what-the-index-shows-not-every-file-unit.md) (the index concept cites no file unit, so the hold in `pli_f40f2e2c` is not needed)
 
 ## Context
 

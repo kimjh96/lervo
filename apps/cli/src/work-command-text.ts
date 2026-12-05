@@ -2,6 +2,7 @@
 // done instead, and an agent's own records.
 import type {
   WorkAgent,
+  WorkLedgerEvent,
   WorkParty,
   WorkRecord,
   WorkRefusalCode,
@@ -24,6 +25,33 @@ export function answerJson(body: object, warnings: readonly string[]): string {
   return `${JSON.stringify({ schemaVersion: 1, ...body, ...said }, null, 2)}\n`;
 }
 
+/**
+ * Whom the change sent the record one step up to by rule 2, or null. A second send-back or hand-over
+ * with nothing new goes up instead of to the worker; read as "Gave back", the sender thinks its
+ * worker has it (pli_dc3a7f4a).
+ */
+export function movedUpTo(events: readonly WorkLedgerEvent[], itemId: string): WorkParty | null {
+  const up = events.filter(
+    (event) =>
+      event.type === "plan.work.changed" &&
+      event.payload.cause === "up" &&
+      event.payload.record.itemId === itemId,
+  );
+  const last = up.at(-1);
+  return last?.type === "plan.work.changed" ? last.payload.record.with : null;
+}
+
+const where = (party: WorkParty): string =>
+  party.kind === "owner" ? "the owner" : `${party.agentId} in ${party.workspaceId}`;
+
+/** Where rule 2 sent the record, why, and what keeps the next one with its worker. */
+function upText(action: WorkAction, record: WorkRecord, to: WorkParty): string {
+  const sent = `Sent ${record.itemId} "${record.title}" one step up to ${where(to)}, not to ${where(record.worker)}`;
+  if (action === "return")
+    return `${sent}: it was sent back before, and this send-back names no new commit (rule 2). Only a send-back that names the worker's new fix with --commit stays with the worker.\n`;
+  return `${sent}: it was handed over before, and nothing new came since (rule 2).\n`;
+}
+
 /** What a change says: its record as JSON, or one line as text. */
 export function changeAnswer(input: {
   json: boolean;
@@ -36,13 +64,17 @@ export function changeAnswer(input: {
   question: boolean;
   /** Why the change's memory was not kept; text callers are told on stderr instead. */
   memoryMiss: string | null;
+  /** Whom rule 2 sent the record up to instead of its worker, from `movedUpTo`. */
+  movedUpTo: WorkParty | null;
   warnings: readonly string[];
 }): string {
   const { action, changed, record, memoryMiss } = input;
   if (input.json) {
     const memory = memoryMiss === null ? {} : { memory: { kept: false, reason: memoryMiss } };
-    return answerJson({ action, changed, record, ...memory }, input.warnings);
+    const up = input.movedUpTo === null ? {} : { movedUpTo: input.movedUpTo };
+    return answerJson({ action, changed, record, ...up, ...memory }, input.warnings);
   }
+  if (input.movedUpTo !== null) return upText(action, record, input.movedUpTo);
   if (!changed)
     return `${record.itemId} "${record.title}" is already open; no second one was made.\n`;
   if (action === "ask" && input.question)

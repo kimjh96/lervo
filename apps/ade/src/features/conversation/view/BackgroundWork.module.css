@@ -40,16 +40,6 @@
   color: var(--color-text-secondary);
 }
 
-/* The working dot, still at the breath's faintest, as the sidebar's ring is for the same work. */
-.dot {
-  flex: none;
-  width: var(--size-dot-default);
-  height: var(--size-dot-default);
-  border-radius: var(--radius-full);
-  background: var(--color-status-working);
-  opacity: var(--motion-breathe-min-opacity);
-}
-
 .names {
   color: var(--color-text-secondary);
 }

@@ -30,6 +30,7 @@ import {
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import {
   checkoutMerges,
@@ -200,7 +201,8 @@ async function knowledgeHookAnswer(
     );
   let answering = true;
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
-  const answer = await withinTerminalDeadline(performance.now() + budgetMs, async () => {
+  const deadline = performance.now() + budgetMs;
+  const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async () => {
     const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
     // ADR-0693: the session's agent from its launch record; a served hook's environment is the
     // context server's. Records that do not read deliver no agent's rules or memory, and say so;
@@ -254,10 +256,12 @@ async function knowledgeHookAnswer(
     now,
   });
   const work = await workChangeWithin(session, provider, input.providerSessionId);
+  const freshness = await freshnessContextBeforeCommit({ workingDirectory, calls, now });
   const context = [
     answer?.decision === "context" ? answer.text : null,
     proposals.text,
     work,
+    freshness,
   ].filter((text): text is string => text !== null && text !== "");
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context);
   return context.length === 0
@@ -272,7 +276,7 @@ function workChangeWithin(
   providerSessionId: string,
 ): Promise<string | null> {
   if (session === null) return Promise.resolve(null);
-  return withinTerminalDeadline(performance.now() + WORK_CHANGE_BUDGET_MS, () =>
+  return withinTerminalDeadline(performance.now() + WORK_CHANGE_BUDGET_MS, "work_change", () =>
     workChangeBeforeTool({ ...session!, provider, providerSessionId }),
   ).catch(() => null);
 }
@@ -294,7 +298,8 @@ export async function sessionStartKnowledge(input: {
   now: Date;
 }): Promise<string | null> {
   let answering = true;
-  const answer = await withinTerminalDeadline(input.deadline, async () => {
+  const { deadline } = input;
+  const answer = await withinTerminalDeadline(deadline, "session_start_knowledge", async () => {
     const carry = await partHandlersCarry(
       input.provider,
       input.executionRoot,
@@ -344,7 +349,7 @@ export async function promptKnowledge(input: {
   now: Date;
 }): Promise<string | null> {
   let answering = true;
-  const answer = await withinTerminalDeadline(input.deadline, async () => {
+  const answer = await withinTerminalDeadline(input.deadline, "prompt_knowledge", async () => {
     const current = await readTerminalKnowledgeSession(
       input.evidenceRoot,
       input.provider,

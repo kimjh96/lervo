@@ -43,6 +43,10 @@
     "defaultMessage": "Effort",
     "description": "The menu of how much the model works before it answers."
   },
+  "agents.profile.effort.auto": {
+    "defaultMessage": "Auto effort",
+    "description": "An effort level: Lervo names none, and the model's provider picks its own."
+  },
   "agents.profile.effort.high": {
     "defaultMessage": "High effort",
     "description": "An effort level."
@@ -67,6 +71,10 @@
     "defaultMessage": "Lervo could not change the agent ({code}).",
     "description": "A rename or a model change failed; {code} is the protocol code."
   },
+  "agents.profile.failed.autoTier": {
+    "defaultMessage": "Auto effort runs only on the role's model. Choose that model first ({code}).",
+    "description": "Choosing Auto effort failed because the agent runs on another model than its role's; {code} is the core's code."
+  },
   "agents.profile.image.choose": {
     "defaultMessage": "Choose Image",
     "description": "The menu item in an agent's profile that opens the image panel to change the agent's image."
@@ -86,6 +94,10 @@
   "agents.profile.model": {
     "defaultMessage": "Model",
     "description": "The heading and the menu of the model an agent's sessions run on."
+  },
+  "agents.profile.model.auto": {
+    "defaultMessage": "Auto effort runs on {model}, the role's model. To use another model, choose an effort first.",
+    "description": "Under an agent's model while its effort is Auto; {model} is the provider's name for the model."
   },
   "agents.profile.model.owner": {
     "defaultMessage": "A change applies from the agent's next session.",
@@ -1203,6 +1215,10 @@
     "defaultMessage": "Acknowledged a freshness review",
     "description": "What Lervo did when the agent ran `lervo knowledge freshness acknowledge`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.freshness.confirm": {
+    "defaultMessage": "Confirmed a document still holds",
+    "description": "What Lervo did when the agent ran `lervo knowledge freshness confirm`, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.freshness.revert": {
     "defaultMessage": "Reverted a freshness edit",
     "description": "What Lervo did when the agent ran `lervo knowledge freshness revert`, as a quiet line in the conversation."
@@ -1214,6 +1230,10 @@
   "lervo.command.knowledge.freshness.status": {
     "defaultMessage": "Checked document freshness",
     "description": "What Lervo did when the agent ran `lervo knowledge freshness status`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.freshness.suspects": {
+    "defaultMessage": "Listed the documents that may be out of date",
+    "description": "What Lervo did when the agent ran `lervo knowledge freshness suspects`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.instruction.bridge": {
     "defaultMessage": "Connected the instruction files",

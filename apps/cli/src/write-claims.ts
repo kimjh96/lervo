@@ -33,7 +33,7 @@ import { decideClaim } from "./claim-decision.js";
 import { deferralCode, unverifiedClaim } from "./claim-deferral.js";
 import { type NewClaimLogEntry, recordClaimLogEntry } from "./claim-log.js";
 import type { ParsedPreToolUseInput } from "./terminal-hook-contract.js";
-import { abandonTerminalWork } from "./terminal-abandoned-work.js";
+import { abandonTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
 
 /**
  * Each hosted provider's claim reading. The hook runtime imports only these light entries, never
@@ -77,8 +77,12 @@ const CLAIM_RECORD_MS = 500;
  */
 export const CLAIM_SETTLE_MS = 5000;
 
-/** `work`, or nothing once `milliseconds` passed, reporting `work` as abandoned then. */
-function bounded(work: Promise<unknown>, milliseconds: number): Promise<void> {
+/** `work`, or nothing once `milliseconds` passed, reporting `work` as abandoned, as `name`, then. */
+function bounded(
+  work: Promise<unknown>,
+  milliseconds: number,
+  name: TerminalWorkName,
+): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   return Promise.race([
     work.then(
@@ -88,7 +92,7 @@ function bounded(work: Promise<unknown>, milliseconds: number): Promise<void> {
     new Promise<void>(
       (resolve) =>
         (timer = setTimeout(() => {
-          abandonTerminalWork(work);
+          abandonTerminalWork(work, name);
           resolve();
         }, milliseconds)),
     ),
@@ -182,7 +186,7 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
    * Receives a claim's work once it takes the scheduler lock, bounded by `settleMs`. The hook
    * waits for it before its process exits, and a context server drains it before the next request.
    */
-  readonly trackWork?: (work: Promise<unknown>) => void;
+  readonly trackWork?: (work: Promise<unknown>, name: TerminalWorkName) => void;
   /** Whether the session has branch claims that went ahead unchecked; none by default. */
   readonly uncheckedBranches?: (providerSessionId: string) => boolean;
   /**
@@ -237,7 +241,11 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
       session: found,
       deadline,
       signal: answered.signal,
-      lockTaken: () => input.trackWork?.(bounded(deciding!, input.settleMs ?? CLAIM_SETTLE_MS)),
+      lockTaken: () =>
+        input.trackWork?.(
+          bounded(deciding!, input.settleMs ?? CLAIM_SETTLE_MS, "claim_decision"),
+          "claim",
+        ),
     });
     return withNotice(claimed, await rechecking);
   };
@@ -251,7 +259,7 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
     deciding,
     new Promise<ClaimDecision>((resolve) => {
       timer = setTimeout(() => {
-        abandonTerminalWork(deciding!);
+        abandonTerminalWork(deciding!, "claim_decision");
         answered.abort(
           Object.assign(new Error("The claim was not decided in time."), {
             code: CLAIM_DEFERRED,
@@ -291,7 +299,7 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
       ))
         await record(entry);
     };
-    await bounded(recordAll(), CLAIM_RECORD_MS);
+    await bounded(recordAll(), CLAIM_RECORD_MS, "claim_record");
   }
   return answering.claimAnswer(hookDecision(decision));
 }
@@ -308,7 +316,7 @@ export function answerClaimHook(
   fallbackDirectory: string,
   options: {
     readonly ports?: ClaimingConversationPorts;
-    readonly trackWork?: (work: Promise<unknown>) => void;
+    readonly trackWork?: (work: Promise<unknown>, name: TerminalWorkName) => void;
     readonly hookStartedAt?: number;
     /** The core's decision; `decideClaim` unless a test replaces it. */
     readonly claim?: WriteClaimer<ClaimingConversation>;

@@ -1,3 +1,4 @@
+import type { DocumentFreshnessSettlementObservation } from "./document-freshness-pointer-edges.js";
 import {
   documentFreshnessSuspicionActionable,
   type DocumentFreshnessSuspicion,
@@ -18,10 +19,19 @@ export interface DocumentFreshnessSuspicionSettlement {
   /** `sha256` of the document when it was settled, or null when it no longer exists. */
   documentHash: string | null;
   occurredAt: string;
+  /** `sha256` of the provider session that confirmed it; absent for other settlements. */
+  sessionDigest?: string;
+  /** For a confirmation, the text hash of each line that names a reason's target. */
+  lines?: { target: string; lineHash: string }[];
 }
 
 export interface DocumentFreshnessSuspectDocument extends DocumentFreshnessSuspicion {
   settlement: DocumentFreshnessSuspicionSettlement | null;
+  /**
+   * Additive (turn end): `sha256` of the document when the set recorded it, or null when it could
+   * not be read, so a later `Stop` or turn tells an update from an entry left open.
+   */
+  suspectedHash?: string | null;
 }
 
 export interface DocumentFreshnessSuspicionSetV1 {
@@ -40,6 +50,20 @@ export interface DocumentFreshnessSuspicionSetV1 {
   /** At most `MAXIMUM_SUSPECT_DOCUMENTS`; `truncatedCount` counts the rest. */
   documents: DocumentFreshnessSuspectDocument[];
   truncatedCount: number;
+  /** Additive: `sha256` of the provider session whose turn end or commit recorded the set. */
+  sessionDigest?: string;
+  /** Additive: `sha256` of the checkout the change was made in, so worktrees stay apart. */
+  checkoutDigest?: string;
+  /**
+   * Additive (turn end): every commit the turn created and this check covered, even when it found
+   * nothing, so the resident never checks them again.
+   */
+  checkedCommits?: string[];
+  /**
+   * Additive (turn end): the summary-set change a turn end reported without blocking, naming paths
+   * and area counts only, so the session's next turn is told it.
+   */
+  summaryNotice?: string;
 }
 
 /** One queued suspicion the freshness stage may send to a provider. */
@@ -57,15 +81,24 @@ export const MAXIMUM_SUSPECT_DOCUMENTS = 64;
 /** An unresolved suspicion stays with its open work this long before it enters the queue. */
 export const DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS = 24 * 60 * 60 * 1000;
 
-function queuedAt(document: DocumentFreshnessSuspectDocument, now: Date): boolean {
+/**
+ * Whether the queue holds the entry at `now`: queued by the resident, or left `unresolved` (or
+ * unsettled at a turn end) past the grace period. From then on it is the freshness stage's, so the
+ * session's next-turn delta must leave it out too.
+ */
+export function documentFreshnessEntryQueued(
+  set: DocumentFreshnessSuspicionSetV1,
+  document: DocumentFreshnessSuspectDocument,
+  now: Date,
+): boolean {
   const settlement = document.settlement;
-  if (settlement === null) return false;
+  const pastGrace = (since: string) =>
+    now.getTime() - Date.parse(since) >= DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS;
+  // A turn end's entry no second `Stop` settled, as when the session ended, is left unresolved
+  // like one that `Stop` settled, and enters the queue after the same grace.
+  if (settlement === null) return set.enforcementPoint === "turn_end" && pastGrace(set.occurredAt);
   if (settlement.settlement === "queued") return true;
-  return (
-    settlement.settlement === "unresolved" &&
-    now.getTime() - Date.parse(settlement.occurredAt) >=
-      DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS
-  );
+  return settlement.settlement === "unresolved" && pastGrace(settlement.occurredAt);
 }
 
 /**
@@ -101,7 +134,7 @@ export function queuedDocumentFreshnessSuspicions(
     for (const document of set.documents) {
       if (decided.has(document.documentPath) || !decides(set, document)) continue;
       decided.add(document.documentPath);
-      if (!queuedAt(document, now)) continue;
+      if (!documentFreshnessEntryQueued(set, document, now)) continue;
       queued.push({
         suspicionSetId: set.suspicionSetId,
         occurredAt: set.occurredAt,
@@ -113,4 +146,73 @@ export function queuedDocumentFreshnessSuspicions(
   return queued.sort((left, right) =>
     left.document.documentPath < right.document.documentPath ? -1 : 1,
   );
+}
+
+/** One open suspicion an agent can settle, with the set it belongs to. */
+export interface OpenDocumentFreshnessSuspicion {
+  suspicionSetId: string;
+  enforcementPoint: DocumentFreshnessEnforcementPoint;
+  occurredAt: string;
+  document: DocumentFreshnessSuspectDocument;
+}
+
+/**
+ * The suspicions still open, one per document, newest first by path: the newest set naming the
+ * document left it unsettled, `unresolved`, or `queued`. `lervo knowledge freshness suspects`
+ * lists them and `confirm` settles them.
+ */
+export function openDocumentFreshnessSuspicions(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+): OpenDocumentFreshnessSuspicion[] {
+  const decided = new Set<string>();
+  const open: OpenDocumentFreshnessSuspicion[] = [];
+  for (const set of [...sets].sort((left, right) =>
+    left.occurredAt < right.occurredAt ? 1 : left.occurredAt > right.occurredAt ? -1 : 0,
+  ))
+    for (const document of set.documents) {
+      if (decided.has(document.documentPath)) continue;
+      decided.add(document.documentPath);
+      const settlement = document.settlement?.settlement ?? null;
+      if (settlement !== null && settlement !== "unresolved" && settlement !== "queued") continue;
+      open.push({
+        suspicionSetId: set.suspicionSetId,
+        enforcementPoint: set.enforcementPoint,
+        occurredAt: set.occurredAt,
+        document,
+      });
+    }
+  return open.sort((left, right) =>
+    left.document.documentPath < right.document.documentPath ? -1 : 1,
+  );
+}
+
+/** The confirmations and updates pointer edges learn from, oldest first. */
+export function documentFreshnessSettlementHistory(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+): DocumentFreshnessSettlementObservation[] {
+  const history: DocumentFreshnessSettlementObservation[] = [];
+  for (const set of sets)
+    for (const document of set.documents) {
+      const settlement = document.settlement;
+      if (settlement === null) continue;
+      if (settlement.settlement === "confirmed")
+        for (const line of settlement.lines ?? [])
+          history.push({
+            documentPath: document.documentPath,
+            target: line.target,
+            lineHash: line.lineHash,
+            settlement: "confirmed",
+            occurredAt: settlement.occurredAt,
+          });
+      else if (settlement.settlement === "updated")
+        for (const reason of document.reasons)
+          history.push({
+            documentPath: document.documentPath,
+            target: reason.target,
+            lineHash: "",
+            settlement: "updated",
+            occurredAt: settlement.occurredAt,
+          });
+    }
+  return history.sort((left, right) => (left.occurredAt < right.occurredAt ? -1 : 1));
 }

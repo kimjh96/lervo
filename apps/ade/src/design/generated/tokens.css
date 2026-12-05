@@ -13,6 +13,7 @@
   --color-surface-user-message: rgba(20,30,50,0.06);
   --color-surface-workspace: rgba(255,255,255,0.35);
   --color-surface-floating: rgba(255,255,255,0.62);
+  --color-surface-floating-card: rgba(255,255,255,0.86);
   --color-surface-hover: rgba(255,255,255,0.51);
   --color-surface-hover-filled: rgba(20,30,50,0.04);
   --color-surface-selected-filled: rgba(20,30,50,0.07);
@@ -145,6 +146,7 @@
   --layout-overlay-max-height: 50vh;
   --shadow-window: 0 30px 70px rgba(40,52,80,0.18), 0 0 0 1px rgba(20,30,50,0.06);
   --shadow-menu: 0 6px 20px rgba(40,52,80,0.14), 0 1px 3px rgba(40,52,80,0.08), 0 0 0 1px rgba(20,30,50,0.06);
+  --shadow-floating-card: 0 1px 2px rgba(40,52,80,0.06), 0 8px 28px rgba(40,52,80,0.11);
   --shadow-raised: 0 8px 24px rgba(40,52,80,0.08);
   --shadow-selected: 0 1px 2px rgba(20,30,50,0.08);
   --stack-dock: 1;
@@ -184,6 +186,7 @@
     --color-surface-user-message: rgba(255,255,255,0.08);
     --color-surface-workspace: rgba(255,255,255,0);
     --color-surface-floating: rgba(30,32,40,0.62);
+    --color-surface-floating-card: rgba(46,49,60,0.80);
     --color-surface-hover: rgba(255,255,255,0.048);
     --color-surface-hover-filled: rgba(255,255,255,0.048);
     --color-surface-selected-filled: rgba(255,255,255,0.08);
@@ -212,6 +215,7 @@
     --color-on-mark: #FFFFFF;
     --shadow-window: 0 30px 80px rgba(0,0,0,0.45);
     --shadow-menu: 0 8px 24px rgba(0,0,0,0.40), 0 1px 3px rgba(0,0,0,0.30);
+    --shadow-floating-card: 0 12px 32px rgba(0,0,0,0.38);
     --shadow-raised: none;
     --shadow-selected: none;
   }
@@ -229,6 +233,7 @@
   --color-surface-user-message: rgba(255,255,255,0.08);
   --color-surface-workspace: rgba(255,255,255,0);
   --color-surface-floating: rgba(30,32,40,0.62);
+  --color-surface-floating-card: rgba(46,49,60,0.80);
   --color-surface-hover: rgba(255,255,255,0.048);
   --color-surface-hover-filled: rgba(255,255,255,0.048);
   --color-surface-selected-filled: rgba(255,255,255,0.08);
@@ -257,6 +262,7 @@
   --color-on-mark: #FFFFFF;
   --shadow-window: 0 30px 80px rgba(0,0,0,0.45);
   --shadow-menu: 0 8px 24px rgba(0,0,0,0.40), 0 1px 3px rgba(0,0,0,0.30);
+  --shadow-floating-card: 0 12px 32px rgba(0,0,0,0.38);
   --shadow-raised: none;
   --shadow-selected: none;
 }
@@ -314,5 +320,6 @@
     --glass-overlay-blur: 0px;
     --glass-overlay-saturate: 1;
     --color-surface-floating: var(--color-surface-opaque);
+    --color-surface-floating-card: var(--color-surface-opaque);
   }
 }

@@ -48,7 +48,9 @@ export async function proposalGateWithin(
   },
 ): Promise<ProposalOfferAnswer> {
   try {
-    return await withinTerminalDeadline(deadline, () => offerDocumentProposals(input));
+    return await withinTerminalDeadline(deadline, "proposal_check", () =>
+      offerDocumentProposals(input),
+    );
   } catch {
     const reason = "knowledge_proposal_check_timed_out";
     await updateProposalGateState(input.evidenceRoot, (state) =>

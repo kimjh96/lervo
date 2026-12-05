@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_680d7b76fb83a2f6f611bd70"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A long conversation fits the window again: its header stays at the top, its messages scroll, and the reply card stays in view and takes typing"

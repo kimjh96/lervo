@@ -1,3 +1,5 @@
+import { sha256 } from "./integrity.js";
+
 /**
  * ADR-0716 document kinds. Only a living document can become suspect, reach an agent, or reach a
  * provider; the other kinds say why a document is outside freshness:
@@ -29,4 +31,12 @@ export function documentFreshnessKind(input: {
   if (input.historical) return "historical";
   if (input.toolGenerated) return "tool_generated";
   return "living";
+}
+
+/**
+ * The checkout a change was made in, as a digest, so the sets of linked worktrees that share one
+ * store stay apart. It matches the acknowledgement gate's checkout digest.
+ */
+export function documentFreshnessCheckoutDigest(executionRoot: string): string {
+  return sha256(`checkout\0${executionRoot}`);
 }

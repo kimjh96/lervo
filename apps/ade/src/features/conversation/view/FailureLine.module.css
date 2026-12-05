@@ -42,7 +42,10 @@
   align-self: start;
   align-items: center;
   height: calc(var(--type-meta-size) * var(--type-meta-line-height));
-  width: var(--size-icon-sm);
+  /* As wide as a speaker's mark, with the caret at its middle, so the line's words start where the
+     speaker's name does (owner, 2026-12-05). */
+  justify-content: center;
+  width: var(--size-mark-sm);
   transform: rotate(-90deg);
   transition: transform var(--motion-duration-change) var(--motion-easing-standard);
 }
@@ -59,7 +62,7 @@
 .detail {
   margin: 0;
   padding-block-start: var(--space-2);
-  padding-inline-start: calc(var(--size-icon-sm) + var(--space-8));
+  padding-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   color: var(--color-text-tertiary);
 }
 
