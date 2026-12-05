@@ -227,7 +227,7 @@ describe("a review ends with a verdict (ADR-0700)", () => {
 describe("an agent gives the result of its own work from any of its sessions (pli_77e9d35f)", () => {
   // Sena asked Orin for a re-review on pli_7855eeb5 as a plain record, without --reviews, and
   // Orin's verdict from another conversation was refused as not its move.
-  it("with a verdict on a plain record that asks for one", () => {
+  it("with a verdict on a plain record, which need not ask for one", () => {
     const room = new Room();
     const root = room.owner(yuna);
     const ask = room.given(yuna, orin, root);
