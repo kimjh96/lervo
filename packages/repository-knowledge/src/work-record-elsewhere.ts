@@ -19,7 +19,7 @@ import {
  */
 export type WorkReadFrom = { readonly after: number } | { readonly since: string };
 
-export type WorkElsewhereChange = "dropped" | "aside" | "stopped" | "waits";
+export type WorkElsewhereChange = "dropped" | "aside" | "stopped" | "waits" | "finished";
 
 export interface WorkElsewhere {
   readonly record: WorkRecord;
@@ -27,8 +27,23 @@ export interface WorkElsewhere {
   readonly by: WorkParty;
 }
 
+/**
+ * pli_9659098b: another session of the same agent gave the result of work this session holds, as
+ * it may since pli_77e9d35f. The holding session would otherwise go on with work that is done.
+ */
+export function finishedByOwnSession(record: WorkRecord, by: WorkParty, agent: WorkAgent): boolean {
+  return (
+    by.kind === "agent" &&
+    sameAgent(by, agent) &&
+    !sameParty(by, agent) &&
+    sameParty(record.worker, agent) &&
+    record.result !== null
+  );
+}
+
 /** What became of the agent's record, or null when the session need not be told. */
-function changeOf(record: WorkRecord, agent: WorkAgent): WorkElsewhereChange | null {
+function changeOf(record: WorkRecord, by: WorkParty, agent: WorkAgent): WorkElsewhereChange | null {
+  if (finishedByOwnSession(record, by, agent)) return "finished";
   if (sameAgent(record.worker, agent)) {
     if (record.state === "cancelled") return "dropped";
     if (record.state === "aside") return "aside";
@@ -69,7 +84,7 @@ export function workChangedElsewhere(
     const record = ledger.records.get(itemId)!;
     const by = ledger.causedBy.get(itemId);
     if (by === undefined || sameParty(by, agent)) continue;
-    const change = changeOf(record, agent);
+    const change = changeOf(record, by, agent);
     if (change !== null) changed.push({ record, change, by, order });
   }
   return changed
