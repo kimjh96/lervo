@@ -1,0 +1,68 @@
+// The ADE release gate's real-app check (ADE performance, "Measurement"; pli_27453b6f). It builds
+// the interface, the release shell, and the scripted core, opens the release shell's own window
+// over the scripted core's 100,000-item conversation in light and in dark, and fails unless the
+// header and the reply card stand in the window, the log scrolls, and the card takes typing. ADE
+// 0.22.1 was installed without opening the real app, and its long conversation could do none of
+// these. Install an ADE build only after this passes on its commit. It opens windows on the screen
+// and needs a Mac, so CI does not run it.
+//
+//   pnpm --filter @lervo/ade check:real-app
+import { spawnSync } from "node:child_process";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { GATE_SCENARIOS, judgeRealApp } from "./real-app-gate.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const shared = join(root, "scripts/with-shared-target.mjs");
+
+/** Runs one build step in the ADE package, and stops the check when it fails. */
+function step(command, args) {
+  process.stderr.write(`$ ${[command, ...args].join(" ")}\n`);
+  const run = spawnSync(command, args, { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
+  if (run.status !== 0) {
+    process.stderr.write(`real-app check: ${command} failed (${run.status ?? run.signal}).\n`);
+    process.exit(1);
+  }
+}
+
+step("pnpm", ["build"]);
+step(process.execPath, [
+  shared,
+  "cargo",
+  "build",
+  "--release",
+  "--locked",
+  "-p",
+  "lervo-session-host",
+  "--example",
+  "interface",
+]);
+step(process.execPath, [
+  shared,
+  "cargo",
+  "build",
+  "--release",
+  "--locked",
+  "-p",
+  "lervo-ade",
+  "--features",
+  "tauri/custom-protocol",
+]);
+const measured = spawnSync(
+  process.execPath,
+  [join(root, "scripts/measure-webview.mjs"), ...GATE_SCENARIOS],
+  { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 << 20 },
+);
+/** The measurement's report, or null when it printed none, which the gate fails. */
+function reportOf(stdout) {
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+}
+const verdict = judgeRealApp(reportOf(measured.stdout));
+for (const line of verdict.lines) process.stdout.write(`${line}\n`);
+process.stdout.write(`real-app check: ${verdict.passed ? "passed" : "FAILED"}\n`);
+process.exitCode = verdict.passed && measured.status === 0 ? 0 : 1;
