@@ -6,6 +6,8 @@ import {
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 
+/** Commits one turn end may record as checked; a turn that made more records them unchecked. */
+export const MAXIMUM_CHECKED_COMMITS = 256;
 export const documentFreshnessEnforcementPoints = new Set(["commit_gate", "turn_end", "resident"]);
 const settlements = new Set(["updated", "confirmed", "unresolved", "queued", "superseded"]);
 
@@ -83,6 +85,14 @@ export function validDocumentFreshnessSuspicionSet(
     Array.isArray(set.documents) &&
     set.documents.length <= MAXIMUM_SUSPECT_DOCUMENTS &&
     set.documents.every(validDocument) &&
-    Number.isSafeInteger(set.truncatedCount)
+    Number.isSafeInteger(set.truncatedCount) &&
+    (set.sessionDigest === undefined || typeof set.sessionDigest === "string") &&
+    (set.checkoutDigest === undefined || typeof set.checkoutDigest === "string") &&
+    (set.checkedCommits === undefined ||
+      (Array.isArray(set.checkedCommits) &&
+        set.checkedCommits.length <= MAXIMUM_CHECKED_COMMITS &&
+        set.checkedCommits.every(
+          (commit: unknown) => typeof commit === "string" && /^[a-f0-9]{40,64}$/u.test(commit),
+        )))
   );
 }

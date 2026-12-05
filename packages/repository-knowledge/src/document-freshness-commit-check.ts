@@ -2,7 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { documentFreshnessCommitSuspicions } from "./document-freshness-commit-gate.js";
-import { documentFreshnessKind } from "./document-freshness-kind.js";
+import {
+  documentFreshnessCheckoutDigest,
+  documentFreshnessKind,
+} from "./document-freshness-kind.js";
 import {
   documentFreshnessNotice,
   documentFreshnessUncheckedNotice,
@@ -97,6 +100,7 @@ function suspicionSet(input: {
   baseRevision: string | null;
   workId: string | null;
   now: Date;
+  checkoutDigest: string;
 }): DocumentFreshnessSuspicionSetV1 {
   const occurredAt = input.now.toISOString();
   return {
@@ -112,6 +116,7 @@ function suspicionSet(input: {
       .slice(0, MAXIMUM_SUSPECT_DOCUMENTS)
       .map((suspicion) => ({ ...suspicion, settlement: null })),
     truncatedCount: Math.max(0, input.suspicions.length - MAXIMUM_SUSPECT_DOCUMENTS),
+    checkoutDigest: input.checkoutDigest,
   };
 }
 
@@ -196,6 +201,7 @@ export async function checkDocumentFreshnessAtCommit(input: {
     baseRevision: web.observedRevision,
     workId: input.workId ?? null,
     now: input.now,
+    checkoutDigest: documentFreshnessCheckoutDigest(input.root),
   });
   try {
     await recordDocumentFreshnessSuspicionSet(stateRoot, input.now, set);

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c29f076f6a8facaee353ebea"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "When the Lervo process ends while it still owes an answer to an agent's output, the output that followed is read once, in order, so a turn's end is never recorded twice"

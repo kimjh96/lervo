@@ -89,6 +89,18 @@ describe("ADR-0716 suspicion queue", () => {
     ).toEqual(["docs/a.md", "docs/c.md"]);
   });
 
+  it("queues a turn end's entry no second Stop settled once its grace passes", () => {
+    const older = set("41", "2026-12-01T00:00:00.000Z", [
+      document("docs/a.md", settled("queued", "2026-12-01T00:00:00.000Z")),
+    ]);
+    const abandoned = set("42", "2026-12-03T11:00:00.000Z", [document("docs/a.md", null)]);
+    expect(
+      queuedDocumentFreshnessSuspicions([older, abandoned], now).map((item) => item.suspicionSetId),
+    ).toEqual([abandoned.suspicionSetId]);
+    const open = set("43", "2026-12-04T11:00:00.000Z", [document("docs/a.md", null)]);
+    expect(queuedDocumentFreshnessSuspicions([older, open], now)).toEqual([]);
+  });
+
   it("lets the newest set naming a document decide it", () => {
     const sets = [
       set("1", "2026-12-01T00:00:00.000Z", [

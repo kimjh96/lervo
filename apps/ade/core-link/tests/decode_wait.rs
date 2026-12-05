@@ -196,7 +196,13 @@ async fn ends_a_turn_whose_output_was_lost_once_its_provider_stays_quiet() {
 async fn reads_again_in_order_what_a_process_that_ended_had_not_answered() {
     let starts = std::env::temp_dir().join(format!("lervo-gone-starts-{}", std::process::id()));
     let gone = starts.with_extension("gone");
-    let _ = (std::fs::remove_file(&starts), std::fs::remove_file(&gone));
+    let outputs = starts.with_extension("outputs");
+    let clean = || {
+        for file in [&starts, &gone, &outputs] {
+            let _ = std::fs::remove_file(file);
+        }
+    };
+    clean();
     let path = format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR"));
     let core = CoreLink::new(
         path,
@@ -229,5 +235,17 @@ async fn reads_again_in_order_what_a_process_that_ended_had_not_answered() {
         .filter(|word| word.starts_with("says "))
         .collect();
     assert_eq!(words, ["says gone", "says slow"], "{decoded:?}");
-    let _ = (std::fs::remove_file(&starts), std::fs::remove_file(&gone));
+    // The process that starts next decodes each once, in order: "slow" never goes to it alone
+    // before "gone", so the core's records count neither twice (Bora, pli_c5e7a618).
+    let received = std::fs::read_to_string(&outputs).unwrap();
+    let started = std::fs::read_to_string(&starts).unwrap();
+    let pids: Vec<&str> = started.lines().collect();
+    let next: Vec<&str> = received
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(pid, _)| Some(pid) == pids.last())
+        .map(|(_, data)| data)
+        .collect();
+    assert_eq!(next, ["Z29uZQo=", "c2xvdwo="], "{received}");
+    clean();
 }

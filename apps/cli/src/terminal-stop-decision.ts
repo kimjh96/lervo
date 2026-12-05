@@ -1,10 +1,15 @@
 // What a `Stop` answers before the turn is recorded. Only the conversation's reconciliation (Lervo
-// ADE coordination, "Reconciliation") and a name no work backs (text-handoff-stop.ts) may refuse
-// the end of a turn, each once: neither work an agent holds nor a stored proposal does (ADR-0700).
+// ADE coordination, "Reconciliation"), a name no work backs (text-handoff-stop.ts), and living
+// documents the turn's own change left suspect (ADR-0716) may refuse the end of a turn, together
+// and once: neither work an agent holds nor a stored proposal does (ADR-0700).
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
 import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
+import {
+  freshnessBlockAtStop,
+  settleFreshnessAtReenteredStop,
+} from "./terminal-freshness-turn-end.js";
 import type { ParsedTerminalHookInput } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
@@ -47,16 +52,20 @@ export function reconcileStop(
 }
 
 /**
- * The first `Stop`'s block: the reconciliation's reason, and the names in the turn's last message
- * that no work change of the turn reached (pli_e3e1ed02), in one answer; null to let the turn end.
- * The turn starts when its prompt's context was prepared, when one was.
+ * The first `Stop`'s block: the reconciliation's reason, the names in the turn's last message
+ * that no work change of the turn reached (pli_e3e1ed02), and the living documents the turn's own
+ * change left suspect (ADR-0716), in one answer; null to let the turn end. The turn starts when
+ * its prompt's context was prepared; a turn without one, or a call without the session's
+ * checkout, is not checked for documents.
  */
-export async function withTextHandoffBlock(
+export async function stopBlockReason(
   reconciliationBlock: string | null,
   root: string,
   provider: TerminalIntegrationProvider,
   input: Pick<ParsedTerminalHookInput, "providerSessionId" | "lastAssistantMessage">,
-  expectation: { readonly preparedAt: string } | null,
+  expectation: { readonly preparedAt: string; readonly observationId: string } | null,
+  /** The session's checkout, where the turn end checks documents; absent checks none. */
+  io?: Pick<CliIo, "cwd">,
 ): Promise<string | null> {
   const handoffBlock = await textHandoffAtStop({
     root,
@@ -66,7 +75,19 @@ export async function withTextHandoffBlock(
     since: expectation?.preparedAt ?? null,
     deadline: performance.now() + TEXT_HANDOFF_CHECK_MS,
   });
-  const blocks = [reconciliationBlock, handoffBlock].filter((reason) => reason !== null);
+  const freshnessBlock =
+    expectation === null || io === undefined
+      ? null
+      : await freshnessBlockAtStop({
+          workingDirectory: io.cwd,
+          providerSessionId: input.providerSessionId,
+          observationId: expectation.observationId,
+          turnStartedAt: new Date(expectation.preparedAt),
+          now: new Date(),
+        });
+  const blocks = [reconciliationBlock, handoffBlock, freshnessBlock].filter(
+    (reason) => reason !== null,
+  );
   return blocks.length === 0 ? null : blocks.join("\n\n");
 }
 
@@ -81,6 +102,12 @@ export async function answerReenteredStop(
   startedAt: number,
 ): Promise<number> {
   await reconcileStop(input, provider, io.cwd, startedAt, true);
+  // ADR-0716: the turn ends; suspicions its first Stop listed stay with its work as unresolved.
+  await settleFreshnessAtReenteredStop({
+    workingDirectory: io.cwd,
+    providerSessionId: input.providerSessionId,
+    now: new Date(),
+  });
   io.stdout(stopAnswer(null));
   return 0;
 }

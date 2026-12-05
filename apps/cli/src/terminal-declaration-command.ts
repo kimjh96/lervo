@@ -22,6 +22,7 @@ import {
   readPreparedRepositorySnapshot,
   type PreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
+import { freshnessOpenAtDeclaration } from "./terminal-freshness-turn-end.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { turnAuthoredFiles } from "./terminal-turn-authored-files.js";
 import { terminalDeliberationDeclarationMatches } from "./terminal-turn-observation.js";
@@ -126,6 +127,60 @@ function declaredFiles(
   });
 }
 
+/** A declaration's dispositions must match whether the turn changed the repository's bytes. */
+function assertDeclarationMatchesChange(
+  draft: TerminalTurnDeclarationDraft,
+  repositoryChanged: boolean,
+): void {
+  if (repositoryChanged && draft.taskMode === "inquiry")
+    throw new Error("An inquiry declaration cannot bind changed repository bytes.");
+  if (
+    repositoryChanged &&
+    (draft.canonicalizationDisposition === "not_applicable_read_only" ||
+      draft.knowledgeDisposition === "not_applicable_read_only")
+  )
+    throw new Error(
+      "A repository-changing turn requires canonicalization and knowledge dispositions.",
+    );
+  if (
+    !repositoryChanged &&
+    (draft.canonicalizationDisposition !== "not_applicable_read_only" ||
+      draft.knowledgeDisposition !== "not_applicable_read_only")
+  )
+    throw new Error(
+      "An unchanged turn must use read-only canonicalization and knowledge dispositions.",
+    );
+  if (repositoryChanged && draft.canonicalizationOutcome === null)
+    throw new Error("A repository-changing turn requires a canonicalizationOutcome.");
+  if (!repositoryChanged && draft.canonicalizationOutcome !== null)
+    throw new Error("An unchanged turn must use a null canonicalizationOutcome.");
+}
+
+/**
+ * ADR-0716: canonical sources are not current while the turn's change leaves living documents
+ * suspect. A check that cannot run here leaves the claim to the turn end.
+ */
+async function refuseCurrentSourcesWithOpenDocuments(
+  root: string,
+  draft: TerminalTurnDeclarationDraft,
+  repositoryChanged: boolean,
+  turn: { observationId: string; turnStartedAt: string },
+): Promise<void> {
+  if (!repositoryChanged || draft.canonicalizationDisposition !== "canonical_sources_current")
+    return;
+  const open = await freshnessOpenAtDeclaration({
+    workingDirectory: root,
+    observationId: turn.observationId,
+    turnStartedAt: new Date(turn.turnStartedAt),
+    now: new Date(),
+  });
+  if (open.documents.length === 0) return;
+  const listed = open.documents.slice(0, 8).join(", ");
+  throw new Error(
+    `canonical_sources_current is refused: this turn leaves ${open.documents.length} living document${open.documents.length === 1 ? "" : "s"} suspect (${listed}${open.documents.length > 8 ? ", ..." : ""}). Update them, or confirm each with lervo knowledge freshness confirm <path>.`,
+  );
+}
+
 export async function runTerminalDeclareCommand(args: string[], io: CliIo): Promise<number> {
   let storage: ProjectStorage | undefined;
   try {
@@ -171,28 +226,11 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
       throw new Error("The prepared terminal observation has no repository revision.");
     const repository = await captureTerminalRepositorySnapshot(root);
     const repositoryChanged = contextRevision !== repository.revision;
-    if (repositoryChanged && draft.taskMode === "inquiry")
-      throw new Error("An inquiry declaration cannot bind changed repository bytes.");
-    if (
-      repositoryChanged &&
-      (draft.canonicalizationDisposition === "not_applicable_read_only" ||
-        draft.knowledgeDisposition === "not_applicable_read_only")
-    )
-      throw new Error(
-        "A repository-changing turn requires canonicalization and knowledge dispositions.",
-      );
-    if (
-      !repositoryChanged &&
-      (draft.canonicalizationDisposition !== "not_applicable_read_only" ||
-        draft.knowledgeDisposition !== "not_applicable_read_only")
-    )
-      throw new Error(
-        "An unchanged turn must use read-only canonicalization and knowledge dispositions.",
-      );
-    if (repositoryChanged && draft.canonicalizationOutcome === null)
-      throw new Error("A repository-changing turn requires a canonicalizationOutcome.");
-    if (!repositoryChanged && draft.canonicalizationOutcome !== null)
-      throw new Error("An unchanged turn must use a null canonicalizationOutcome.");
+    assertDeclarationMatchesChange(draft, repositoryChanged);
+    await refuseCurrentSourcesWithOpenDocuments(root, draft, repositoryChanged, {
+      observationId: parsed.values.observation,
+      turnStartedAt: context.occurredAt,
+    });
     const preparedSnapshot = await readPreparedRepositorySnapshot(root, parsed.values.observation);
     const supplementalSources = repositoryChanged ? await collectLocalKnowledgeSources(root) : [];
     const canonicalizationAssessment =

@@ -28,12 +28,14 @@ pub(super) const LATE_ANSWER: Duration = Duration::from_secs(10 * 60);
 type Asked = Result<(CoreLinkResponse, u64), LinkError>;
 
 /// A request until its answer comes, in a task of its own that the session may wait on beside its
-/// other work; what the process answered; or the answer to a request sent behind a late one, and
-/// whether it was slow, which waits for that one.
+/// other work; what the process answered; the answer to a request sent behind a late one, and
+/// whether it was slow, which waits for that one; or output behind a late one that was not sent,
+/// because its decoder had to open anew, and is read again from there.
 enum Answer {
     Waiting(JoinHandle<Asked>),
     Came(Box<Asked>),
     Behind(Result<Answered, Failure>, bool),
+    Again,
 }
 
 /// One `decoder.output` request whose answer waits to be read in order.
@@ -64,6 +66,31 @@ impl LinkDecoder {
             chunk: Vec::new(),
         });
         Failure::new(FailureCode::ApplicationTimeout)
+    }
+
+    /// Keeps output behind a late request that could not go to the decoder that holds it. Sent
+    /// alone to a decoder opened anew, it would be decoded without what came before it, and once
+    /// more when everything from the late request is read again: the core's work link keeps its
+    /// state by session, so a turn's end in it would count twice (Bora, pli_c5e7a618).
+    pub(super) fn keep_again(&mut self) -> Failure {
+        self.late.queue.push_back(Kept {
+            answer: Answer::Again,
+            pin: None,
+            chunk: Vec::new(),
+        });
+        Failure::new(FailureCode::ApplicationUnavailable)
+    }
+
+    /// Whether output waits to be read again.
+    pub(super) fn reads_again(&self) -> bool {
+        !self.late.again.is_empty()
+    }
+
+    /// Puts `rest`, output after what waits to be read again, behind it.
+    pub(super) fn read_again_after(&mut self, rest: &[&[u8]]) {
+        self.late
+            .again
+            .extend(rest.iter().map(|chunk| chunk.to_vec()));
     }
 
     /// How many requests wait to be read.
@@ -140,6 +167,10 @@ impl LinkDecoder {
             };
             let (answered, slow) = match kept.answer {
                 Answer::Waiting(_) => continue,
+                Answer::Again => {
+                    self.read_again_from(kept.chunk);
+                    break;
+                }
                 Answer::Behind(answered, slow) => (answered, slow),
                 Answer::Came(came) => match self.came(*came) {
                     Some(answered) => (answered, true),

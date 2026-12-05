@@ -24,6 +24,7 @@ const MAXIMUM_BYTES = 8 * 1024 * 1024;
 /** Bounded retention: at most this many sets, and fully settled sets only for this long. */
 const MAXIMUM_SUSPICION_SETS = 512;
 const SETTLED_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60 * 1000;
+export { MAXIMUM_CHECKED_COMMITS } from "./document-freshness-suspicion-validation.js";
 /** Short, because the commit gate has 500 ms in all. */
 const STORE_LOCK_WAIT_MS = 200;
 /**

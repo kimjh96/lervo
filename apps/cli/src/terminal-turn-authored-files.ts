@@ -20,7 +20,7 @@ const MOVING_ENTRY = /Fast-forward|\((?:start|finish)\)/u;
  * host's own time of each step, even when a rebase keeps author dates as commit dates. Null means
  * the reflog cannot be read, and the commit dates of unpublished commits decide alone.
  */
-async function reflogCreated(root: string, started: number): Promise<Set<string> | null> {
+export async function reflogCreated(root: string, started: number): Promise<Set<string> | null> {
   try {
     const created = new Set<string>();
     const entries = await git(root, [
