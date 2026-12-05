@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2ce1faf59e693a5e2b0a9bf4"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Track a contract-stable hook launcher stub that runs the host launcher, and leave hook refreshes uncommitted: lervo upgrade --apply leaves them in the working tree, and the host follower reports them as needs_foreground_upgrade."

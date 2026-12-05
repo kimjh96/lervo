@@ -20,8 +20,6 @@ apps/ade/src/i18n/generated/
 
 # lervo:begin knowledge-format-frozen schema=2
 # Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.
-# sha256:89b3abc273ea787aa8faa2c3e08f6b063d233b0679de97f5fdadc9b690edb10f
-/.agents/skills/deploy-lervo-release/SKILL.md
 # sha256:13250a1c1e05a4a47a25f6b6715cd9fb31829c23fafcb916d78f84127125cfce
 /AGENTS.md
 # sha256:734caedbc45974ccc3dd027b13e5977d73c95905466292919c705c9cf1426622
@@ -1776,13 +1774,11 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/onboarding/agent-workspace-lifecycle.md
 # sha256:5e9d285beddd2218719abbaf787f0b78edc94b27a7e3cb6c1e7e1abb9186444d
 /docs/roadmap/onboarding/provider-entrypoint-bootstrap.md
-# sha256:b55d646e4aa54acfe7691990e9aced5cfdc3b241f857eaf0bdfed6b5c431f1ba
-/docs/roadmap/onboarding/repository-upgrade.md
 # sha256:40ea42e94d23e6c9b72fcaf120ec90eb7658262229becfb9bdb818943e4e87d0
 /docs/roadmap/open-collaboration-platform.md
 # sha256:73a005a51b930b217effff119b78ead9f42de2394f9e6aefefdb6bdc207fae4c
 /docs/roadmap/open-collaboration-platform/acceptance-and-evidence.md
-# sha256:715bbc2bc7be2d4b4bc8386e7dc51bf030fc66a6a4c7447ced048991d5178dca
+# sha256:7d836a9666fda992f5789558245a39f0df84c5e2b373ff230afb90e4f1b7e50a
 /docs/roadmap/open-collaboration-platform/delivery-sequence.md
 # sha256:0eb33c51d3d168b7dc1356e86e8b52869b7601d87d873af7e7cea9f4f2911790
 /docs/roadmap/open-collaboration-platform/slice-0-delivery-notes.md
@@ -2670,8 +2666,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/provider-adapters/telemetry/native-events-and-usage/stored-login-contexts.md
 # sha256:36f33aff9f1d7dbef8f5b4afc7f3c78c39ad9393ac79a8dd79b3fd0a6782c44d
 /docs/specifications/execution/provider-adapters/telemetry/selection-only-responses-transport.md
-# sha256:4212209206b84fbd157c6ebae72ef25b925a6f8fc7a69caa946871c3b24e87e0
-/docs/specifications/execution/provider-adapters/terminal-integration.md
 # sha256:00281343f16d27eb5d015d13da8ca9d8f13b08a8acdf0435793fe9001327bab4
 /docs/specifications/execution/repository-change-adapter-boundaries.md
 # sha256:c0965835fc37f7163965d6f2fc28a228ec6396b9ea85879e6aa71ce3961c99ea

@@ -12,7 +12,10 @@ import {
   type StatePruneReceipt,
 } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
-import { assertNoKnowledgeMaterializationTransaction } from "@lervo/repository-knowledge";
+import {
+  assertNoKnowledgeMaterializationTransaction,
+  recordRevertedRepositoryLayoutMoves,
+} from "@lervo/repository-knowledge";
 import { repositoryReleaseCommand } from "@lervo/repository-registry";
 import { visitEventSnapshot } from "@lervo/storage-contract";
 
@@ -208,6 +211,40 @@ async function runPrune(input: {
   }
 }
 
+/**
+ * `lervo state restore <backup-id>` (ADR-0561): puts the backed-up paths back, then keeps what the
+ * owner undid from being done again. A restored layout move stays in place while the document's
+ * bytes stay; a restored provider hook merge waits until `lervo repository release`.
+ */
+async function runRestore(
+  repositoryRoot: string,
+  backupId: string,
+  json: boolean | undefined,
+  io: CliIo,
+): Promise<number> {
+  const restored = await restoreEffectBackup({ repositoryRoot, backupId });
+  if (restored.layoutMoves.length > 0)
+    await recordRevertedRepositoryLayoutMoves({
+      repositoryRoot,
+      moves: restored.layoutMoves.map((move) => ({ ...move, commit: restored.backupId })),
+      now: new Date(),
+    });
+  const ownerHold = restored.effect === "terminal_integration";
+  if (ownerHold)
+    await holdEffect({
+      repositoryRoot,
+      effect: "upgrade_terminal_integration",
+      subject: restored.backupId,
+      reasonCode: "owner_restored",
+    });
+  io.stdout(
+    json
+      ? `${JSON.stringify({ schemaVersion: 1, operation: "effect_backup_restored", ...restored, ownerHold }, null, 2)}\n`
+      : `Restored backup ${restored.backupId} (${restored.effect}): ${restored.restoredPaths} path(s).${ownerHold ? ` Lervo does not merge the provider hooks again until ${repositoryReleaseCommand(repositoryRoot)}.` : ""}\n`,
+  );
+  return 0;
+}
+
 export async function runStateCommand(
   args: string[],
   io: CliIo,
@@ -241,28 +278,8 @@ export async function runStateCommand(
     )
       throw new Error("Specify state status, prune, reset, or restore <backup-id>.");
     const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
-    if (action === "restore") {
-      const restored = await restoreEffectBackup({
-        repositoryRoot,
-        backupId: parsed.positionals[1]!,
-      });
-      // ADR-0561: an owner who undid the provider hook merge does not want it again; the next
-      // upgrade holds it until lervo repository release.
-      const ownerHold = restored.effect === "terminal_integration";
-      if (ownerHold)
-        await holdEffect({
-          repositoryRoot,
-          effect: "upgrade_terminal_integration",
-          subject: restored.backupId,
-          reasonCode: "owner_restored",
-        });
-      io.stdout(
-        parsed.values.json
-          ? `${JSON.stringify({ schemaVersion: 1, operation: "effect_backup_restored", ...restored, ownerHold }, null, 2)}\n`
-          : `Restored backup ${restored.backupId} (${restored.effect}): ${restored.restoredPaths} path(s).${ownerHold ? ` Lervo does not merge the provider hooks again until ${repositoryReleaseCommand(repositoryRoot)}.` : ""}\n`,
-      );
-      return 0;
-    }
+    if (action === "restore")
+      return await runRestore(repositoryRoot, parsed.positionals[1]!, parsed.values.json, io);
     // Retention and reset classify any remaining marker; a live owner settles first.
     await foregroundKnowledgeMaterializationSettlement({
       repositoryRoot,

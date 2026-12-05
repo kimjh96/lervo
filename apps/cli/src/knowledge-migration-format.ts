@@ -57,7 +57,7 @@ export function formatRepositoryLayoutMigrationPlan(plan: RepositoryLayoutMigrat
   if (plan.status === "review_required")
     lines.push(
       "No files have been changed.",
-      `The background knowledge resident cross-checks and applies this plan on its own. To apply it now, use --apply ${plan.planId}; an independent cross-check reviews it first, and the commit it creates is the undo point.`,
+      `The background knowledge resident cross-checks and applies this plan on its own. To apply it now, use --apply ${plan.planId}; an independent cross-check reviews it first, a backup is its undo, and the change stays in the working tree for you to commit.`,
     );
   if (plan.status === "ready")
     lines.push("No files have been changed.", `To apply, use --apply ${plan.planId}.`);
