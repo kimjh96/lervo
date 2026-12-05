@@ -56,6 +56,10 @@ ADR-0701 measured why no background reader can do this: agents make up to 118 tu
 - A lesson's text is delivered once per session within the per-action budget that rules share, as today.
 - Storage: no fixed cap. Work records no longer add an entry per plan item, so live entries grow only with lessons, and merging, superseding, and retirement take them out.
 
+## Performance
+
+Merged is not done. This decision is done only when a report on real agent turns after install meets every target in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md) (pli_3590b35e): corrections and redos on paths with a lesson against the same paths before it, lessons used, delivery size and CPU, and store size over time. `lervo agent memory report` gives the baseline and the result from the same events. The report runs 14 and 28 days after install; until it meets the targets, the work stays open.
+
 ## Alternatives considered
 
 - **A background reader for flagged turns only.** Reading only turns with a problem verdict or a send-back fits the four calls an hour on a quiet day, but it competes with owner-rule capture, and the reader sees less of the turn than the agent that lived it.
@@ -75,6 +79,7 @@ ADR-0701 measured why no background reader can do this: agents make up to 118 tu
   - `agent_memory_growing` fires in a variant where retirement is switched off, and not in the normal run.
 - After install, `lervo agent memory usage` shows the retired `result` and verdict `feedback` entries out of every agent's live count.
 - In a real session after install: an agent receives a review problem, records a lesson, and in a later turn touches the same path, receives the lesson, and acknowledges it, so its `used` count is 1 or more.
+- After install, `lervo agent memory report` at 14 and 28 days meets every target in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md).
 
 ## Consequences
 
