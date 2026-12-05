@@ -41,12 +41,26 @@ describe("an agent's model and effort (ADR-0647)", () => {
       roleId: "researcher",
       origin: "lervo",
     });
-    expect(developer.model).toEqual({ tier: "strong", effort: "xhigh", source: "role" });
-    expect(writer.model).toEqual({ tier: "balanced", effort: "medium", source: "role" });
+    // The role chooses the model; the provider chooses the effort (ADR-0723).
+    expect(developer.model).toEqual({ tier: "strong", effort: "auto", source: "role" });
+    expect(writer.model).toEqual({ tier: "balanced", effort: "auto", source: "role" });
     expect(worker.model).toBeUndefined();
     // A role the table does not name, and a record from before the field, get a strong model.
-    expect(roleModel("data-steward")).toEqual({ tier: "strong", effort: "high", source: "role" });
+    expect(roleModel("data-steward")).toEqual({ tier: "strong", effort: "auto", source: "role" });
     expect(agentModel({ roleId: "writer" })).toEqual(writer.model);
+    // An effort a role chose before ADR-0723 reads as auto; only the owner's choice stands.
+    expect(
+      agentModel({
+        roleId: "developer",
+        model: { tier: "strong", effort: "xhigh", source: "role" },
+      }),
+    ).toEqual({ tier: "strong", effort: "auto", source: "role" });
+    expect(
+      agentModel({
+        roleId: "developer",
+        model: { tier: "strong", effort: "max", source: "owner" },
+      }),
+    ).toEqual({ tier: "strong", effort: "max", source: "owner" });
   });
 
   it("records the owner's choice once, and refuses Lervo's own agents and stale revisions", async () => {

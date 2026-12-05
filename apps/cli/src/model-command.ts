@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
-  DEFAULT_ROLE_REASONING_EFFORT,
   MODEL_PROVIDERS,
   MODEL_REASONING_EFFORTS,
   MODEL_ROLES,
@@ -29,7 +28,7 @@ export const modelUsage = [
 ].join("\n");
 
 /** `claude`, `claude/claude-opus-5-5`, or `claude/claude-opus-5-5@high`. */
-export function parseModelRoute(role: ModelRole, text: string): ModelRoute {
+export function parseModelRoute(text: string): ModelRoute {
   const at = text.lastIndexOf("@");
   const head = at < 0 ? text : text.slice(0, at);
   const effort = at < 0 ? null : text.slice(at + 1);
@@ -41,7 +40,7 @@ export function parseModelRoute(role: ModelRole, text: string): ModelRoute {
       "model_route_invalid",
       `A reasoning effort is one of ${MODEL_REASONING_EFFORTS.join(", ")}.`,
     );
-  return validateModelRoute(role, {
+  return validateModelRoute({
     provider,
     model: model === "" ? null : model,
     reasoningEffort: effort,
@@ -55,9 +54,8 @@ function routeText(route: ModelRoute): string {
 function formatSelection(selection: ModelSelection, path: string, issue: string | null): string {
   const lines = MODEL_ROLES.map((role) => {
     const routes = selection.roles[role];
-    const fallback = DEFAULT_ROLE_REASONING_EFFORT[role];
     return routes === undefined
-      ? `${role}: provider defaults${fallback === null ? "" : ` (effort ${fallback})`}`
+      ? `${role}: provider defaults`
       : `${role}: ${routes.map(routeText).join(", then ")}`;
   });
   return [
@@ -144,7 +142,7 @@ export async function runModelCommand(
     const next = await writeModelSelectionRole({
       stateDirectory: directory,
       role: role as ModelRole,
-      routes: routes.map((text) => parseModelRoute(role as ModelRole, text)),
+      routes: routes.map((text) => parseModelRoute(text)),
     });
     io.stdout(
       json

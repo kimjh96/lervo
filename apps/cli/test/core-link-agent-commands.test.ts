@@ -104,9 +104,10 @@ describe("the core link's agent commands", () => {
       projectId,
       role: "product-owner",
     })) as { agent: { agentId: string; revision: number; model: unknown } };
+    // A new hire leaves the effort to the provider (ADR-0723).
     expect(hired.agent.model).toEqual({
       tier: "strong",
-      effort: "high",
+      effort: "auto",
       source: "role",
       displayName: "Opus",
     });

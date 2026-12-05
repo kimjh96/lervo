@@ -26,19 +26,20 @@ async function directory(): Promise<string> {
 }
 
 describe("model selection (ADR-0612)", () => {
-  it("defaults every role to the provider defaults, with low effort for background work", async () => {
+  it("defaults every role to the provider defaults, effort included (ADR-0723)", async () => {
     const state = await directory();
     expect(await readModelSelection(state)).toEqual({
       selection: DEFAULT_MODEL_SELECTION,
       issue: null,
     });
+    // No role chooses an effort: each runs at the provider's default.
     expect(modelRouteFor(DEFAULT_MODEL_SELECTION, "background", "claude")).toEqual({
       model: null,
-      reasoningEffort: "low",
+      reasoningEffort: null,
     });
     expect(modelRouteFor(DEFAULT_MODEL_SELECTION, "reasoning", "claude")).toEqual({
       model: null,
-      reasoningEffort: "high",
+      reasoningEffort: null,
     });
     expect(modelRouteFor(DEFAULT_MODEL_SELECTION, "routine", "claude")).toEqual({
       model: null,
@@ -75,7 +76,7 @@ describe("model selection (ADR-0612)", () => {
     expect(read.selection.revision).toBe(2);
     expect(modelRouteFor(read.selection, "background", "claude")).toEqual({
       model: "claude-opus-5-5",
-      reasoningEffort: "low",
+      reasoningEffort: null,
     });
     const unset = await writeModelSelectionRole({
       stateDirectory: state,
@@ -125,15 +126,16 @@ describe("model selection (ADR-0612)", () => {
     });
   });
 
-  it("keeps the quality floor of reasoning and review and refuses malformed routes", () => {
+  it("keeps the owner's effort for every role and refuses malformed routes", () => {
+    // No role has an effort floor (ADR-0723): a review route may run at low effort.
+    expect(validateModelRoute({ provider: "claude", model: null, reasoningEffort: "low" })).toEqual(
+      { provider: "claude", model: null, reasoningEffort: "low" },
+    );
     expect(() =>
-      validateModelRoute("review", { provider: "claude", model: null, reasoningEffort: "low" }),
-    ).toThrow(/needs reasoning effort high/u);
-    expect(() =>
-      validateModelRoute("routine", { provider: "gemini", model: null, reasoningEffort: null }),
+      validateModelRoute({ provider: "gemini", model: null, reasoningEffort: null }),
     ).toThrow(/provider is one of/u);
     expect(() =>
-      validateModelRoute("routine", {
+      validateModelRoute({
         provider: "claude",
         model: "bad model",
         reasoningEffort: null,

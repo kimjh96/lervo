@@ -79,7 +79,28 @@ describe("an agent's effort left to the provider ('auto')", () => {
     const left = await launchArguments(root, auto.agentId);
     expect(left).toContain("--model");
     expect(left).not.toContain("--effort");
-    // An agent with a named effort still launches with it.
+    // A new hire starts at auto too (ADR-0723); an effort the owner names is kept and passed.
+    expect(await launchArguments(root, chosen.agentId)).not.toContain("--effort");
+    expect(
+      await runCli(
+        [
+          "agent",
+          "model",
+          "--agent",
+          chosen.agentId,
+          "--tier",
+          "strong",
+          "--effort",
+          "xhigh",
+          "--revision",
+          String(chosen.revision),
+          "--write",
+          "--root",
+          root,
+        ],
+        io,
+      ),
+    ).toBe(0);
     const named = await launchArguments(root, chosen.agentId);
     expect(named.slice(named.indexOf("--effort"), named.indexOf("--effort") + 2)).toEqual([
       "--effort",

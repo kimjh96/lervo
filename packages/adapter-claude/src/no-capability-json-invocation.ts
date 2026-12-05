@@ -52,8 +52,7 @@ export const claudeNoCapabilityJsonInvocationStrategy: NoCapabilityJsonInvocatio
   instructedRun: (request) => ({
     arguments: [
       ...claudeNoCapabilityArguments(),
-      "--effort",
-      request.reasoningEffort,
+      ...(request.reasoningEffort === undefined ? [] : ["--effort", request.reasoningEffort]),
       ...(request.systemPrompt === undefined ? [] : ["--system-prompt", request.systemPrompt]),
       "--json-schema",
       request.responseSchema.requested,

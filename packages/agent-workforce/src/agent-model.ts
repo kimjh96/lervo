@@ -1,5 +1,5 @@
-// Each team agent's model and effort (ADR-0647): chosen by its role when it is hired, and changed
-// by the owner.
+// Each team agent's model and effort (ADR-0647): its role chooses the model when it is hired, the
+// provider chooses the effort (ADR-0723), and the owner may change both.
 import { registry } from "./agent-registry.js";
 import {
   type AgentModel,
@@ -15,29 +15,35 @@ import { transition } from "./workforce-state-io.js";
 
 /**
  * What each built-in role's work asks of a model. Deciding and researching weigh judgment over
- * speed; code repays extra effort most; writing and ideas do well on a balanced model. A role the
- * table does not name, such as a repository's own, gets a strong model at high effort.
+ * speed; writing and ideas do well on a balanced model. A role the table does not name, such as a
+ * repository's own, gets a strong model.
  */
-const ROLE_MODELS: Readonly<Record<string, { tier: ModelTier; effort: ModelEffort }>> = {
-  "product-owner": { tier: "strong", effort: "high" },
-  ceo: { tier: "strong", effort: "high" },
-  developer: { tier: "strong", effort: "xhigh" },
-  researcher: { tier: "strong", effort: "high" },
-  designer: { tier: "strong", effort: "high" },
-  ideation: { tier: "balanced", effort: "high" },
-  writer: { tier: "balanced", effort: "medium" },
-  marketer: { tier: "balanced", effort: "medium" },
+const ROLE_TIERS: Readonly<Record<string, ModelTier>> = {
+  "product-owner": "strong",
+  ceo: "strong",
+  developer: "strong",
+  researcher: "strong",
+  designer: "strong",
+  ideation: "balanced",
+  writer: "balanced",
+  marketer: "balanced",
 };
-const OTHER_ROLES = { tier: "strong", effort: "high" } as const;
 
-/** The model and effort a role's agents start with. */
+/**
+ * The model and effort a role's agents start with: the role's tier, and `auto`, so the provider
+ * picks the effort. Lervo never chooses an effort by role (ADR-0723).
+ */
 export function roleModel(roleId: string): AgentModel {
-  return { ...(ROLE_MODELS[roleId] ?? OTHER_ROLES), source: "role" };
+  return { tier: ROLE_TIERS[roleId] ?? "strong", effort: "auto", source: "role" };
 }
 
-/** The model and effort an agent's sessions run with: its own, or its role's. */
+/**
+ * The model and effort an agent's sessions run with: its own, or its role's. An effort its role
+ * chose before ADR-0723, recorded with `source: role`, reads as `auto`; only the owner's stands.
+ */
 export function agentModel(agent: Pick<WorkforceAgent, "roleId" | "model">): AgentModel {
-  return agent.model ?? roleModel(agent.roleId);
+  if (agent.model === undefined) return roleModel(agent.roleId);
+  return agent.model.source === "role" ? { ...agent.model, effort: "auto" } : agent.model;
 }
 
 /**

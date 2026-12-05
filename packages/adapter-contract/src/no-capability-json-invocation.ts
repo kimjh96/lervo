@@ -33,9 +33,12 @@ export interface NoCapabilityJsonRunRequest {
   model?: string;
 }
 
-/** A run whose system prompt travels out of band and whose reasoning effort is explicit. */
+/**
+ * A run whose system prompt travels out of band. Its reasoning effort is the caller's; without one
+ * the run names none, so the provider's default runs (ADR-0723).
+ */
 export interface NoCapabilityInstructedJsonRunRequest extends NoCapabilityJsonRunRequest {
-  reasoningEffort: NoCapabilityJsonReasoningEffort;
+  reasoningEffort?: NoCapabilityJsonReasoningEffort;
   systemPrompt?: string;
 }
 
