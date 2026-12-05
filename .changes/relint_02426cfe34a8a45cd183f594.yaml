@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_02426cfe34a8a45cd183f594"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Leave command-run effects uncommitted: back up their paths, keep the change in the working tree, undo with lervo state restore, and hold the follower's knowledge stage as needs_foreground_upgrade."

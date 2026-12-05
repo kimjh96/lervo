@@ -109,9 +109,9 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:ae7613f1bd00f9fc4e32c1419ffdd8a97879be00de63e38030e9f483f3a90929",
+      "contentHash": "sha256:11392274dbf3a6879e8b35b86e0bc59d90597dc9ee8861651127dfa1782434d8",
       "responsibility": "Repository knowledge runtime public surface",
-      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose, and ADR-0708 removed the knowledge publication entries in favor of the local base alignment ones.",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose, and ADR-0708 removed the knowledge publication entries in favor of the local base alignment ones and exposes the store view lookup that command-run effects use.",
       "disposition": "cohesive"
     },
     {

@@ -39,32 +39,33 @@ export async function applyTerminalStages(
     terminalNow.stage.planId !== approved.stages.terminalIntegration.planId
   )
     throw new Error("The terminal integration plan changed before apply.");
-  // ADR-0610: a checkout that left the base branch since planning holds the stage instead.
+  // A hold that started since planning holds the stage instead.
   if (terminalNow !== null && terminalNow.stage.disposition !== "safe_apply")
     skippedStages.push({ stage: "terminal_integration", reason: terminalNow.stage.reason });
   else if (terminalNow !== null) {
     const terminal = terminalNow;
     await confirmExclusion("terminal_integration");
     try {
-      const { backupId, commit } = await applyTerminalIntegrationStage({
+      const { backupId, changedPaths } = await applyTerminalIntegrationStage({
         repositoryRoot: root,
         prepared: terminal.prepared,
         now: new Date(),
       });
       appliedStages.push("terminal_integration");
-      if (commit.status === "not_committed" && commit.reason !== "nothing_to_commit")
-        notices.push({
-          stage: "terminal_integration",
-          summary: `The refreshed launcher and hook files verified current but were not committed (${commit.reason}); the next upgrade on the base branch commits them.`,
-          undo: "git restore -- .lervo/generated/terminal-hooks",
-        });
       await releaseHeldEffects(root, "upgrade_terminal_integration");
+      // ADR-0708: Lervo commits nothing on its own; whoever ran the upgrade commits the change.
+      const left = `left in the working tree for you to commit: ${changedPaths.join(", ")}`;
       if (backupId !== null)
         notices.push({
           stage: "terminal_integration",
-          summary:
-            "Merged the Lervo hooks into the provider hook files after backing them up; the result verified current.",
+          summary: `Merged the Lervo hooks into the provider hook files after backing them up; the result verified current and is ${left}.`,
           undo: effectBackupUndoCommand(backupId),
+        });
+      else if (changedPaths.length > 0)
+        notices.push({
+          stage: "terminal_integration",
+          summary: `Refreshed the tracked hook launcher; it is ${left}.`,
+          undo: "git restore -- .lervo/generated/terminal-hooks",
         });
     } catch (error) {
       if (!(

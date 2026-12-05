@@ -4,6 +4,8 @@ import {
 } from "./host-follow-failure-detail.js";
 import { execFile } from "node:child_process";
 
+import { UPGRADE_ACTOR_VARIABLE } from "./upgrade-actor.js";
+
 /**
  * ADR-0575: one `lervo upgrade` invocation, translated from the command's JSON output. `failed`
  * carries the command's own error code; `unreadable` means it exited without a JSON result,
@@ -175,7 +177,8 @@ export function parseRepositoryUpgradeOutput(stdout: string): RepositoryUpgradeI
 
 /**
  * Runs the active CLI through its `lervo` link, as the owner's shell would, so a pass always
- * exercises the CLI that is active now, whichever version the follower process itself runs.
+ * exercises the CLI that is active now, whichever version the follower process itself runs. Each
+ * run names the follower as its actor, so it writes no repository byte (ADR-0708).
  */
 export function createLinkedCliUpgradeRunner(
   executable: string,
@@ -187,7 +190,7 @@ export function createLinkedCliUpgradeRunner(
         executable,
         [...args],
         {
-          env: environment,
+          env: { ...environment, [UPGRADE_ACTOR_VARIABLE]: "host_follower" },
           encoding: "utf8",
           maxBuffer: maximumOutputBytes,
           timeout: upgradeTimeoutMilliseconds,

@@ -1,0 +1,124 @@
+import { lstat } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import {
+  applyCommittedKnowledgeEffect,
+  knowledgeStoreViewOf,
+  readRepositoryHold,
+  type KnowledgeEffectNotice,
+} from "@lervo/repository-knowledge-runtime";
+
+import { CommandFailure } from "./command-error-output.js";
+import {
+  effectBackupKeptUntil,
+  effectBackupUndoCommand,
+  restoreEffectBackup,
+  sealEffectBackup,
+  takeEffectBackup,
+  type BackedUpLayoutMove,
+} from "./effect-backup.js";
+
+/**
+ * Where a command-run effect left its change. `working_tree`: in the checkout, for whoever ran the
+ * command to commit, with the backup that undoes it. `store_view`: in a knowledge store view,
+ * whose harvest carries it (ADR-0687).
+ */
+export type WorkingTreeEffect =
+  | { status: "working_tree"; changedPaths: string[]; backupId: string; keptUntil: string }
+  | { status: "store_view" };
+
+/** The owner holds the repository; a command applies nothing either (ADR-0561). */
+export async function assertNoOwnerHold(repositoryRoot: string, planId: string): Promise<void> {
+  if ((await readRepositoryHold(repositoryRoot)) !== null)
+    throw new CommandFailure(
+      "repository_owner_hold",
+      `Plan ${planId} was not applied, because the owner holds this repository; lervo repository release --root <repository> ends the hold.`,
+      { planId },
+    );
+}
+
+/** The paths a file backup can hold: files and absent paths, never a directory. */
+async function backupFiles(repositoryRoot: string, paths: readonly string[]): Promise<string[]> {
+  const files: string[] = [];
+  for (const path of new Set(paths)) {
+    const absolute = resolve(repositoryRoot, path);
+    const found = await lstat(absolute).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (found === null || !found.isDirectory()) files.push(absolute);
+  }
+  return files;
+}
+
+/**
+ * ADR-0708 for an effect a person or agent runs: Lervo commits nothing on its own. The effect's
+ * paths are backed up first (ADR-0561 step two), the effect applies in the working tree, and the
+ * change stays there for whoever ran the command to commit. The backup holds every path's exact
+ * bytes, uncommitted edits included, so `lervo state restore <backup-id>` undoes the effect
+ * without Git, and an apply that throws part-way is restored from it. The owner's hold is read
+ * right before the first write. In a knowledge store view the effect applies as it always has,
+ * without a commit, for harvest to carry.
+ */
+export async function applyWorkingTreeEffect<T>(input: {
+  repositoryRoot: string;
+  paths: readonly string[];
+  notice: Omit<KnowledgeEffectNotice, "crossCheck"> & { crossCheck?: string };
+  /** The document moves of a layout effect, which a restore of its backup records as reverted. */
+  layoutMoves?: readonly BackedUpLayoutMove[];
+  apply(): Promise<T>;
+}): Promise<{ receipt: T; effect: WorkingTreeEffect; undo: string | null }> {
+  const { repositoryRoot, notice } = input;
+  await assertNoOwnerHold(repositoryRoot, notice.planId);
+  if ((await knowledgeStoreViewOf(repositoryRoot)) !== null) {
+    const { receipt } = await applyCommittedKnowledgeEffect({
+      repositoryRoot,
+      paths: input.paths,
+      notice: { ...notice, crossCheck: notice.crossCheck ?? "store view" },
+      apply: input.apply,
+    });
+    return { receipt, effect: { status: "store_view" }, undo: null };
+  }
+  const now = new Date();
+  const backup = await takeEffectBackup({
+    repositoryRoot,
+    effect: "working_tree_effect",
+    reason: `${notice.effect} plan ${notice.planId}: ${notice.reason}`,
+    files: await backupFiles(repositoryRoot, input.paths),
+    ...(input.layoutMoves === undefined ? {} : { layoutMoves: input.layoutMoves }),
+    now,
+  });
+  let receipt: T;
+  try {
+    receipt = await input.apply();
+  } catch (error) {
+    // A restore that fails too keeps both causes, so the effect's own error is never hidden.
+    await restoreEffectBackup({ repositoryRoot, backupId: backup.backupId }).catch(
+      (restoreError: unknown) => {
+        throw new AggregateError(
+          [error, restoreError],
+          `The effect failed and its backup ${backup.backupId} could not be restored.`,
+        );
+      },
+    );
+    throw error;
+  }
+  await sealEffectBackup(repositoryRoot, backup);
+  return {
+    receipt,
+    effect: {
+      status: "working_tree",
+      changedPaths: [...new Set(input.paths)].sort(),
+      backupId: backup.backupId,
+      keptUntil: effectBackupKeptUntil(now),
+    },
+    undo: effectBackupUndoCommand(backup.backupId),
+  };
+}
+
+/** The after-the-fact notice line of a command-run effect: where its change is and its undo. */
+export function workingTreeEffectLine(effect: WorkingTreeEffect, undo: string | null): string {
+  return effect.status === "store_view"
+    ? "Applied in the knowledge store view; harvest carries the change."
+    : `Left ${effect.changedPaths.length} changed paths in the working tree for you to commit.\nUndo: ${undo} (kept until ${effect.keptUntil})`;
+}

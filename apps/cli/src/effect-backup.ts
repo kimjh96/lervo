@@ -9,11 +9,14 @@ import { CommandFailure } from "./command-error-output.js";
 
 /**
  * ADR-0561 step two for effects Git does not hold: provider hook files, a derived-state reset,
- * capability packages, and skill authorization manifests. A backup is taken before the write,
- * sealed with the written result, and restored by `lervo state restore <backup-id>`.
+ * capability packages, skill authorization manifests, and since ADR-0708 every command-run effect
+ * Lervo leaves in the working tree instead of committing (`working_tree_effect`). A backup is
+ * taken before the write, sealed with the written result, and restored by
+ * `lervo state restore <backup-id>`.
  */
 export type EffectBackupKind =
   | "terminal_integration"
+  | "working_tree_effect"
   | "state_reset"
   | "capability_install"
   | "capability_migration"
@@ -44,6 +47,16 @@ interface MovedDirectoryEntry {
 
 type BackupEntry = FileEntry | CreatedDirectoryEntry | MovedDirectoryEntry;
 
+/**
+ * A document move a working-tree layout effect made. A restore records it as reverted, so no
+ * later layout plan moves the same bytes again (ADR-0561, ADR-0708).
+ */
+export interface BackedUpLayoutMove {
+  fromPath: string;
+  toPath: string;
+  contentHash: string;
+}
+
 interface BackupManifest {
   schemaVersion: 1;
   backupId: string;
@@ -52,6 +65,8 @@ interface BackupManifest {
   createdAt: string;
   state: "taken" | "sealed" | "restored";
   entries: BackupEntry[];
+  /** At most 256; present only for a layout effect that moved documents. */
+  layoutMoves?: BackedUpLayoutMove[];
 }
 
 export interface EffectBackup {
@@ -63,6 +78,8 @@ export interface EffectBackupRestore {
   backupId: string;
   effect: EffectBackupKind;
   restoredPaths: number;
+  /** The layout moves the restore undid; empty for any other effect. */
+  layoutMoves: BackedUpLayoutMove[];
 }
 
 /**
@@ -209,6 +226,7 @@ export async function takeEffectBackup(input: {
   files?: readonly string[];
   createdDirectories?: readonly string[];
   movedDirectories?: readonly string[];
+  layoutMoves?: readonly BackedUpLayoutMove[];
   now?: Date;
 }): Promise<EffectBackup> {
   const backupId = `lbk_${randomBytes(12).toString("hex")}`;
@@ -246,6 +264,13 @@ export async function takeEffectBackup(input: {
     createdAt: (input.now ?? new Date()).toISOString(),
     state: "taken",
     entries,
+    ...(input.layoutMoves === undefined || input.layoutMoves.length === 0
+      ? {}
+      : {
+          layoutMoves: input.layoutMoves
+            .slice(0, 256)
+            .map(({ fromPath, toPath, contentHash }) => ({ fromPath, toPath, contentHash })),
+        }),
   });
   await pruneBackups(input.repositoryRoot, input.now ?? new Date());
   return { backupId, effect: input.effect };
@@ -327,6 +352,7 @@ export async function restoreEffectBackup(input: {
     backupId: input.backupId,
     effect: manifest.effect,
     restoredPaths: manifest.entries.length,
+    layoutMoves: manifest.layoutMoves ?? [],
   };
 }
 

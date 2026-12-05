@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { commitKnowledgeEffect } from "@lervo/repository-knowledge-runtime";
+
 import { runCli } from "../src/main.js";
 import { planCrossCheck } from "./plan-cross-check-fixture.js";
 
@@ -58,8 +60,9 @@ async function repository() {
 }
 
 describe("cross-checked repository layout (ADR-0561)", () => {
-  it("applies the layout after agreement, commits it, and reverts it with one command that holds", async () => {
+  it("applies the layout after agreement, leaves it uncommitted, and restores it with one command that holds", async () => {
     const { root, io, messages, errors, plan } = await repository();
+    const head = git(root, ["rev-parse", "HEAD"]);
     const crossCheck = planCrossCheck("agree");
     expect(
       await runCli(["migrate", "knowledge", "--apply", plan.planId], io, crossCheck.services),
@@ -72,14 +75,11 @@ describe("cross-checked repository layout (ADR-0561)", () => {
     );
     const output = messages.join("");
     expect(output).toContain("Cross-check: fixture no-capability session agreed.");
-    const commit = git(root, ["rev-parse", "HEAD"]);
-    expect(output).toContain(`Undo: lervo knowledge revert ${commit}`);
-    expect(git(root, ["log", "-1", "--format=%ae%n%s%n%b"])).toContain(
-      "knowledge@lervo.invalid\ndocs: apply the cross-checked repository layout",
-    );
-    expect(git(root, ["log", "-1", "--format=%(trailers:key=Lervo-Effect,valueonly)"])).toBe(
-      "repository_layout",
-    );
+    expect(output).toContain("changed paths in the working tree for you to commit.");
+    // ADR-0708: Lervo committed nothing; the move stays for whoever ran the command.
+    expect(git(root, ["rev-parse", "HEAD"])).toBe(head);
+    const backupId = /Undo: lervo state restore (lbk_[a-f0-9]{24})/u.exec(output)?.[1];
+    expect(backupId).toBeDefined();
     await expect(access(resolve(root, "ARCHITECTURE.md"))).rejects.toMatchObject({
       code: "ENOENT",
     });
@@ -88,12 +88,10 @@ describe("cross-checked repository layout (ADR-0561)", () => {
     );
 
     messages.length = 0;
-    expect(await runCli(["knowledge", "revert", commit, "--json"], io), errors.join("")).toBe(0);
+    expect(await runCli(["state", "restore", backupId!, "--json"], io), errors.join("")).toBe(0);
     expect(JSON.parse(messages.join(""))).toMatchObject({
-      effect: "repository_layout",
-      revertedCommit: commit,
-      heldMoves: 1,
-      commit: expect.stringMatching(/^[a-f0-9]{40}$/u),
+      effect: "working_tree_effect",
+      layoutMoves: [expect.objectContaining({ fromPath: "ARCHITECTURE.md" })],
     });
     expect(await readFile(resolve(root, "ARCHITECTURE.md"), "utf8")).toContain("Runtime design.");
     expect(await readFile(resolve(root, "README.md"), "utf8")).toContain("See ARCHITECTURE.md.");
@@ -108,6 +106,36 @@ describe("cross-checked repository layout (ADR-0561)", () => {
     expect(replanned.moves ?? []).not.toContainEqual(
       expect.objectContaining({ fromPath: "ARCHITECTURE.md" }),
     );
+  }, 30_000);
+
+  it("reverts an effect commit an earlier release made, leaving the restore uncommitted", async () => {
+    const { root, io, messages, errors } = await repository();
+    await writeFile(resolve(root, "README.md"), "# Example\n\nRewritten by an earlier release.\n");
+    const effect = await commitKnowledgeEffect({
+      repositoryRoot: root,
+      paths: ["README.md"],
+      notice: {
+        effect: "repository_layout",
+        planId: "klayout_earlier",
+        reason: "rewrote a reference",
+        crossCheck: "fixture agreed",
+      },
+    });
+    expect(effect.status).toBe("committed");
+    const head = git(root, ["rev-parse", "HEAD"]);
+    expect(await runCli(["knowledge", "revert", head, "--json"], io), errors.join("")).toBe(0);
+    expect(JSON.parse(messages.join(""))).toEqual({
+      effect: "repository_layout",
+      revertedCommit: head,
+      paths: ["README.md"],
+      heldMoves: 0,
+    });
+    // ADR-0708: the restore stays for whoever ran the command to commit.
+    expect(git(root, ["rev-parse", "HEAD"])).toBe(head);
+    expect(await readFile(resolve(root, "README.md"), "utf8")).toBe(
+      "# Example\n\nSee ARCHITECTURE.md.\n",
+    );
+    expect(git(root, ["status", "--porcelain", "--", "README.md"])).toBe("M README.md");
   }, 30_000);
 
   it("changes nothing when the independent cross-check disagrees", async () => {
@@ -138,7 +166,7 @@ describe("cross-checked repository layout (ADR-0561)", () => {
     ]) {
       errors.length = 0;
       expect(await runCli(["migrate", "knowledge", ...args], io)).toBe(1);
-      expect(errors.join("")).toContain("lervo knowledge revert <commit>");
+      expect(errors.join("")).toContain("lervo state restore <backup-id>");
     }
     for (const args of [
       ["knowledge", "normalize", "--candidate", "knorm_x", "--approve-item", "x=y"],
