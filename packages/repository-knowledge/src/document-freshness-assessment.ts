@@ -3,7 +3,7 @@ import { canonicalJson, sha256 } from "./integrity.js";
 import type { DocumentFreshnessCandidateV1 } from "./document-freshness-contract.js";
 
 export const DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT = sha256(
-  "lervo.document-freshness.evidence.v2.file-tree-bounded",
+  "lervo.document-freshness.evidence.v3.relation-suspicions",
 );
 export const DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT = sha256(
   canonicalJson([

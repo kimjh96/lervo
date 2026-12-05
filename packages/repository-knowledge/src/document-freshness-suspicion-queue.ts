@@ -1,0 +1,116 @@
+import {
+  documentFreshnessSuspicionActionable,
+  type DocumentFreshnessSuspicion,
+} from "./document-freshness-suspicion.js";
+
+/**
+ * ADR-0716 section 7 suspicion sets: what one enforcement point found for one change, and how each
+ * document was settled. They are private, rebuildable state; payloads never hold document or diff
+ * text. `unresolved` means the agent left the suspicion and `confirmed` is the agent's unverified
+ * statement.
+ */
+export type DocumentFreshnessEnforcementPoint = "commit_gate" | "turn_end" | "resident";
+export type DocumentFreshnessSettlement =
+  "updated" | "confirmed" | "unresolved" | "queued" | "superseded";
+
+export interface DocumentFreshnessSuspicionSettlement {
+  settlement: DocumentFreshnessSettlement;
+  /** `sha256` of the document when it was settled, or null when it no longer exists. */
+  documentHash: string | null;
+  occurredAt: string;
+}
+
+export interface DocumentFreshnessSuspectDocument extends DocumentFreshnessSuspicion {
+  settlement: DocumentFreshnessSuspicionSettlement | null;
+}
+
+export interface DocumentFreshnessSuspicionSetV1 {
+  schemaVersion: 1;
+  /** `kfsus_` plus 24 lowercase hex characters. */
+  suspicionSetId: string;
+  enforcementPoint: DocumentFreshnessEnforcementPoint;
+  /** `sha256` of the change's paths and revisions. */
+  changeDigest: string;
+  /** The revision before the change, for the evidence diff; null when unknown. */
+  baseRevision: string | null;
+  /** The revision the change produced; null for uncommitted turn changes. */
+  headRevision: string | null;
+  workId: string | null;
+  occurredAt: string;
+  /** At most `MAXIMUM_SUSPECT_DOCUMENTS`; `truncatedCount` counts the rest. */
+  documents: DocumentFreshnessSuspectDocument[];
+  truncatedCount: number;
+}
+
+/** One queued suspicion the freshness stage may send to a provider. */
+export interface QueuedDocumentFreshnessSuspicion {
+  suspicionSetId: string;
+  /** When the set was recorded; a later verified no-change assessment answers it. */
+  occurredAt: string;
+  baseRevision: string | null;
+  headRevision: string | null;
+  document: DocumentFreshnessSuspectDocument;
+}
+
+export const DOCUMENT_FRESHNESS_SUSPICION_SET_ID = /^kfsus_[a-f0-9]{24}$/u;
+export const MAXIMUM_SUSPECT_DOCUMENTS = 64;
+/** An unresolved suspicion stays with its open work this long before it enters the queue. */
+export const DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS = 24 * 60 * 60 * 1000;
+
+function queuedAt(document: DocumentFreshnessSuspectDocument, now: Date): boolean {
+  const settlement = document.settlement;
+  if (settlement === null) return false;
+  if (settlement.settlement === "queued") return true;
+  return (
+    settlement.settlement === "unresolved" &&
+    now.getTime() - Date.parse(settlement.occurredAt) >=
+      DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS
+  );
+}
+
+/**
+ * Whether an entry decides its document for the queue. An entry with only informational reasons
+ * (`target_amended`) makes no claim that the document needs action, so it must not hide an older
+ * actionable suspicion. A commit gate leaves its entries open for the turn end to settle; when no
+ * turn end does, as when a turn never reaches `Stop`, such an entry must not hide one either.
+ */
+function decides(
+  set: DocumentFreshnessSuspicionSetV1,
+  document: DocumentFreshnessSuspectDocument,
+): boolean {
+  if (!documentFreshnessSuspicionActionable(document)) return false;
+  return document.settlement !== null || set.enforcementPoint !== "commit_gate";
+}
+
+/**
+ * ADR-0716 section 5: the suspicions the freshness stage reads, one per document: those queued at
+ * once (commits no turn end checked) and those a turn left unresolved after their work's grace
+ * period. The newest entry that decides a document wins, so a later update, confirmation, or open
+ * turn keeps an older suspicion away from the provider.
+ */
+export function queuedDocumentFreshnessSuspicions(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+  now: Date,
+): QueuedDocumentFreshnessSuspicion[] {
+  const decided = new Set<string>();
+  const queued: QueuedDocumentFreshnessSuspicion[] = [];
+  const newestFirst = [...sets].sort((left, right) =>
+    left.occurredAt < right.occurredAt ? 1 : left.occurredAt > right.occurredAt ? -1 : 0,
+  );
+  for (const set of newestFirst)
+    for (const document of set.documents) {
+      if (decided.has(document.documentPath) || !decides(set, document)) continue;
+      decided.add(document.documentPath);
+      if (!queuedAt(document, now)) continue;
+      queued.push({
+        suspicionSetId: set.suspicionSetId,
+        occurredAt: set.occurredAt,
+        baseRevision: set.baseRevision,
+        headRevision: set.headRevision,
+        document,
+      });
+    }
+  return queued.sort((left, right) =>
+    left.document.documentPath < right.document.documentPath ? -1 : 1,
+  );
+}

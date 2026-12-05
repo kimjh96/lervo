@@ -11,18 +11,20 @@ import { writeFreshnessCandidate } from "./freshness-state-store.js";
 import { freshnessDependenciesCurrent } from "./freshness-dependencies.js";
 import { supersedeFreshnessCandidate } from "./freshness-apply.js";
 import { applyVerifiedFreshness } from "./freshness-auto-apply.js";
+import { retireRecordFreshnessWork } from "./freshness-record-retirement.js";
 
 /**
  * Technical invalidation preserves old evidence and never creates approval or an owner hold. A
  * candidate Lervo cannot finish under ADR-0561, such as a record that waited for owner authority,
- * is superseded as `candidate_invalid` so its finding regenerates under the current rules.
+ * is superseded as `candidate_invalid` so its finding regenerates under the current rules. A
+ * record's candidate is retired first (ADR-0716).
  */
 export async function recoverFreshnessCandidates(
   context: FreshnessGenerationContext,
   candidates: DocumentFreshnessCandidateV1[],
 ): Promise<DocumentFreshnessCandidateV1[]> {
   const result = [];
-  for (const candidate of candidates) {
+  for (const candidate of await retireRecordFreshnessWork(context, candidates)) {
     if (documentFreshnessCandidateNeedsRegeneration(candidate)) {
       const next: DocumentFreshnessCandidateV1 = {
         ...candidate,
