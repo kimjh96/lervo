@@ -73,6 +73,7 @@ class Host {
     lastMessage: async (sessionId) => `(read back) ${sessionId}`,
     note: () => undefined,
     mentioned: () => undefined,
+    unrecorded: () => undefined,
     newItemId: () => id(this.next++),
     landed: async () => ({ landed: new Map(), misses: new Map() }),
     joinFailure: () => null,
@@ -158,7 +159,7 @@ describe("a call reaches a session whose end waits for its watch (pli_98646d07)"
     expect(host.ledger.records.get(watched)).toMatchObject({ with: agent("haru"), again: false });
   });
 
-  it("still holds calls for an end the records do not hold as a wait", async () => {
+  it("judges an end the records do not hold as a wait before a call goes out (pli_76a1a262)", async () => {
     const host = new Host();
     const root = await host.owner("yuna");
     const given = host.assign("yuna", "haru", root, "Give a result");
@@ -168,7 +169,16 @@ describe("a call reaches a session whose end waits for its watch (pli_98646d07)"
     host.background.add(session("haru"));
     await host.end("haru", "Done; a command still runs.");
     expect(host.ledger.waits.size).toBe(0);
-    host.assign("yuna", "haru", root, "More work");
-    expect(items(await host.room.due())).toEqual([]);
+    // The held end holds no call yet: none is due for Haru.
+    expect(items(await host.room.due())).toEqual([root]);
+    const more = host.assign("yuna", "haru", root, "More work");
+    // Rule 2 judges the held end first, so its result went to Yuna, and the new work goes out.
+    expect(items(await host.room.due())).toContain(more);
+    expect(host.ledger.records.get(given)).toMatchObject({ with: agent("yuna") });
+    // The command's end later judges nothing again.
+    host.background.clear();
+    expect(items(await host.room.backgroundEnded(context("haru"), session("haru")))).toContain(
+      more,
+    );
   });
 });
