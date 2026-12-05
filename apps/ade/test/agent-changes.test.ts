@@ -1,3 +1,4 @@
+// Probe for ADR-0725 affected test selection; this pull request is closed unmerged.
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
