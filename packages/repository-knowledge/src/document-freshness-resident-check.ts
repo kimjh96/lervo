@@ -332,6 +332,7 @@ async function residentSets(input: {
           base: input.base,
           head: input.head,
           suspicion,
+          packages: web.packages,
         }),
       ));
     if (!updated) suspicions.push(suspicion);

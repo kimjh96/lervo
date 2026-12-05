@@ -3,19 +3,40 @@ import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.
 /** Runs one Git command in the repository and returns its standard output. */
 export type ResidentGit = (args: string[]) => Promise<string>;
 
+/** The workspace package directories by package name, from the relation web of HEAD. */
+export type PackageDirectories = ReadonlyMap<string, string>;
+
+/** A node or path a reason names, as a repository path, or null when it names no path. */
+function nodePath(node: string, packages: PackageDirectories): string | null {
+  if (node.startsWith("command:")) return null;
+  if (node.startsWith("package:")) return packages.get(node.slice("package:".length)) ?? null;
+  const path = node.startsWith("path:") ? node.slice("path:".length) : node;
+  return path === "" ? null : path;
+}
+
 /**
- * The repository paths whose change made a document suspect: a path target, and a `via` that is a
- * path (the changed path, the move destination, the declaring document, a package directory). A
- * package or command node is no path; a suspicion that names none returns an empty list.
+ * The repository paths whose change made a document suspect, reason by reason: a path target, and
+ * a `via` that is a path or a package with a known directory (the changed path, the move
+ * destination, the declaring document, the linked document's own target). The document itself is
+ * no trigger. Null when any reason names no other path, such as a removed command or a package
+ * HEAD no longer knows, because that reason's change cannot be found by path.
  */
-export function suspicionTriggerPaths(suspicion: DocumentFreshnessSuspicion): string[] {
+export function suspicionTriggerPaths(
+  suspicion: DocumentFreshnessSuspicion,
+  packages: PackageDirectories,
+): string[] | null {
   const paths = new Set<string>();
   for (const reason of suspicion.reasons) {
-    if (reason.target.startsWith("path:")) paths.add(reason.target.slice("path:".length));
-    if (reason.via !== null && !/^(?:package|command):/u.test(reason.via)) paths.add(reason.via);
+    // A removed command, or a package HEAD no longer knows, is no path a pathspec can find.
+    if (reason.reason === "command_removed") return null;
+    const via = reason.via === null ? null : nodePath(reason.via, packages);
+    if (reason.via !== null && via === null) return null;
+    const found = [nodePath(reason.target, packages), via].filter(
+      (path): path is string => path !== null && path !== suspicion.documentPath,
+    );
+    if (found.length === 0) return null;
+    for (const path of found) paths.add(path);
   }
-  paths.delete("");
-  paths.delete(suspicion.documentPath);
   return [...paths].sort();
 }
 
@@ -28,14 +49,16 @@ function literal(path: string): string {
  * ADR-0716 section 4: a document the range changed was updated for its suspicion only when that
  * edit came at or after every change that made it suspect. The range holds many commits, so an
  * earlier edit, or one on a parallel line of history, saw none of the later change and leaves the
- * suspicion standing. A suspicion that names no path (a removed command) is compared with every
- * other path. A Git read that fails throws, so the caller records the range as unchecked.
+ * suspicion standing. A suspicion with any reason that names no path (a removed command) is
+ * compared with every other path. A Git read that fails throws, so the caller records the range
+ * as unchecked.
  */
 export async function updatedAfterSuspicion(input: {
   git: ResidentGit;
   base: string;
   head: string;
   suspicion: DocumentFreshnessSuspicion;
+  packages: PackageDirectories;
 }): Promise<boolean> {
   const { git, base, head, suspicion } = input;
   const document = suspicion.documentPath;
@@ -43,9 +66,9 @@ export async function updatedAfterSuspicion(input: {
     await git(["rev-list", "--topo-order", "-1", `${base}..${head}`, "--", literal(document)])
   ).trim();
   if (edit === "") return false;
-  const named = suspicionTriggerPaths(suspicion);
+  const named = suspicionTriggerPaths(suspicion, input.packages);
   const triggers =
-    named.length > 0 ? named.map(literal) : [":(top)", `:(exclude,literal)${document}`];
+    named === null ? [":(top)", `:(exclude,literal)${document}`] : named.map(literal);
   // Commits HEAD reaches but the edit does not: later ones, and ones on a parallel line.
   const later = (await git(["rev-list", "-1", `${edit}..${head}`, "--", ...triggers])).trim();
   return later === "";

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { observeDocumentFreshnessFindings } from "../src/document-freshness-observation.js";
 import { recordResidentDocumentFreshnessSuspicions } from "../src/document-freshness-resident-check.js";
+import type { DocumentFreshnessSuspicion } from "../src/document-freshness-suspicion.js";
 import {
   suspicionTriggerPaths,
   updatedAfterSuspicion,
@@ -306,52 +307,102 @@ describe("ADR-0716 resident check", () => {
     });
   });
 
-  it("orders a suspicion that names no path against every other change", async () => {
+  type OrderReason = DocumentFreshnessSuspicion["reasons"][number];
+  /** Commit 1 edits the document (and `alongside`), commit 2 removes a command. */
+  async function editThenRemoveCommand(
+    documentPath: string,
+    reasons: OrderReason[],
+    alongside: Record<string, string> = {},
+  ) {
     const repo = await repository({
       "src/commands.ts": "export const commands = ['old'];\n",
-      "docs/guide.md": "# Guide\n\nRun `lervo old`.\n",
+      "src/x.ts": "export const x = 1;\n",
+      [documentPath]: "# Doc\n\nRun `lervo old`. See `src/x.ts`.\n",
     });
     const base = repo.commit("start");
-    const suspicion = {
-      documentPath: "docs/guide.md",
-      summary: false,
-      reasons: [{ reason: "command_removed" as const, target: "command:old", line: 3, via: null }],
-    };
-    expect(suspicionTriggerPaths(suspicion)).toEqual([]);
+    const suspicion: DocumentFreshnessSuspicion = { documentPath, summary: false, reasons };
     const updated = () =>
       updatedAfterSuspicion({
         git: async (args) => repo.git(...args),
         base,
         head: repo.git("rev-parse", "HEAD"),
         suspicion,
+        packages: new Map([["@lervo/x", "packages/x"]]),
       });
-    await repo.write("docs/guide.md", "# Guide\n\nRun `lervo old` today.\n");
-    repo.commit("docs: reword the guide");
+    await repo.write(documentPath, "# Doc\n\nRun `lervo old` today. See `src/x.ts`.\n");
+    for (const [path, content] of Object.entries(alongside)) await repo.write(path, content);
+    repo.commit("docs: reword the document");
     await repo.write("src/commands.ts", "export const commands = [];\n");
     repo.commit("remove the old command");
+    return { repo, updated };
+  }
+
+  it("orders a suspicion that names no path against every other change", async () => {
+    const { repo, updated } = await editThenRemoveCommand("docs/guide.md", [
+      { reason: "command_removed", target: "command:old", line: 3, via: null },
+    ]);
     expect(await updated()).toBe(false);
-    await repo.write("docs/guide.md", "# Guide\n\nThe old command is gone.\n");
+    await repo.write("docs/guide.md", "# Doc\n\nThe old command is gone.\n");
     repo.commit("docs: drop the old command");
     expect(await updated()).toBe(true);
   });
 
-  it("names only paths as what made a document suspect", () => {
+  it("orders a summary whose linked document lost a command against every other change", async () => {
+    const { updated } = await editThenRemoveCommand("docs/summary.md", [
+      {
+        reason: "linked_document_suspect",
+        target: "path:docs/guide.md",
+        line: 3,
+        via: "command:old",
+      },
+    ]);
+    expect(await updated()).toBe(false);
+  });
+
+  it("orders against every change when one reason of several names no path", async () => {
+    const { updated } = await editThenRemoveCommand(
+      "docs/guide.md",
+      [
+        { reason: "command_removed", target: "command:old", line: 3, via: null },
+        { reason: "path_changed", target: "path:src/x.ts", line: 3, via: null },
+      ],
+      { "src/x.ts": "export const x = 2;\n" },
+    );
+    expect(await updated()).toBe(false);
+  });
+
+  it("names the paths behind each reason, and none when a reason names no path", () => {
+    const packages = new Map([["@lervo/x", "packages/x"]]);
+    const triggers = (reasons: OrderReason[]) =>
+      suspicionTriggerPaths({ documentPath: "docs/a.md", summary: false, reasons }, packages);
     expect(
-      suspicionTriggerPaths({
-        documentPath: "docs/a.md",
-        summary: false,
-        reasons: [
-          { reason: "path_changed", target: "path:src/", line: 2, via: "src/x.ts" },
-          { reason: "package_removed", target: "package:@lervo/x", line: 3, via: "packages/x" },
-          {
-            reason: "linked_document_suspect",
-            target: "path:docs/b.md",
-            line: 4,
-            via: "command:y",
-          },
-          { reason: "amended", target: "path:docs/a.md", line: 0, via: "docs/c.md" },
-        ],
-      }),
-    ).toEqual(["docs/b.md", "docs/c.md", "packages/x", "src/", "src/x.ts"]);
+      triggers([
+        { reason: "path_changed", target: "path:src/", line: 2, via: "src/x.ts" },
+        { reason: "package_removed", target: "package:@lervo/gone", line: 3, via: "packages/gone" },
+        {
+          reason: "linked_document_suspect",
+          target: "path:docs/b.md",
+          line: 4,
+          via: "package:@lervo/x",
+        },
+        { reason: "amended", target: "path:docs/a.md", line: 0, via: "docs/c.md" },
+      ]),
+    ).toEqual(["docs/b.md", "docs/c.md", "packages/gone", "packages/x", "src/", "src/x.ts"]);
+    // A linked document's removed command, or a package HEAD no longer knows, names no path.
+    expect(
+      triggers([
+        { reason: "linked_document_suspect", target: "path:docs/b.md", line: 4, via: "command:y" },
+      ]),
+    ).toBeNull();
+    expect(
+      triggers([
+        {
+          reason: "linked_document_suspect",
+          target: "path:docs/b.md",
+          line: 4,
+          via: "package:@lervo/gone",
+        },
+      ]),
+    ).toBeNull();
   });
 });
