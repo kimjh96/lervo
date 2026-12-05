@@ -70,7 +70,7 @@ The built-in roles are Lervo's central templates. A project adds its own roles f
 - **Pausing.** "Pause agent" sets the agent suspended through `agent.status`; it takes no new work, keeps its conversations, and shows quieter in the sidebar. "Resume agent" undoes it. Retiring cannot be undone, so the profile does not offer it (invariant 10); `lervo agent status` retires an agent.
 - **Image.** Pressing the agent's large mark opens the image panel, as a project's logo does; an agent with an image first offers "Choose Image" and "Remove Image" in a menu. The image shows wherever the agent's mark does: the sidebar, the conversation's header, the speaker lines, the mention suggestions, and the participants chip.
 - **What it has learned and the paths it holds** do not show. On 2026-11-28 the owner found the learned entries were whole final messages with their Markdown as raw text, and the paths internal write leases, neither of use to them. The core still answers `agent.context`, and the agent's own sessions still receive its notes ([Lervo ADE rooms](ade-rooms.md), "Memory from conversation").
-- **Failure.** A failed rename or model change shows one line under the profile: "Lervo could not change the agent (<code>)."
+- **Failure.** A failed rename or model change shows one line under the profile: "Lervo could not change the agent (<code>)." The code is the core's own when the core refused the change, and otherwise the session host's.
 
 ## Model and effort
 
@@ -81,7 +81,7 @@ The built-in roles are Lervo's central templates. A project adds its own roles f
 - `agents.list` also reports `models`, the provider's model for each tier with its name, most capable first, which the profile offers.
 - `agent.rename` (`projectId`, `agentId`, `revision`, `name`) renames an agent in place, as `lervo agent rename` does, and records the existing `agent.identity.changed` event.
 - `agent.status` (`projectId`, `agentId`, `revision`, `status`) pauses an agent (`suspended`) or lets it work again (`active`), as `lervo agent status` does. Retiring cannot be undone, so it stays a terminal command (invariant 10), and the core link refuses `retired` with `agent_argument_invalid`.
-- The agent's profile (slice 3) shows the model and effort and changes them.
+- The agent's profile (slice 3) shows the model and effort and changes them. Its effort menu lists Auto effort first, then the named efforts from lowest to highest, so a new hire shows Auto effort. When the core refuses a change, the profile's failure line names the core's own code, such as `agent_invalid` for Auto effort at a tier other than the role's.
 
 ## What an agent has learned
 

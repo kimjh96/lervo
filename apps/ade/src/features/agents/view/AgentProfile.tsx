@@ -2,7 +2,7 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 
-import { failureCode, useApplicationCommands } from "../../../ports";
+import { useApplicationCommands } from "../../../ports";
 import { useDepartingInPlace } from "../../../ui/departing";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { ListRow } from "../../../ui/ListRow";
@@ -12,6 +12,7 @@ import { Select } from "../../../ui/Select";
 import { useItemSpace } from "../../../ui/space";
 import { useWorkspaceStore } from "../../workspaces";
 import { renameAgent, setAgentModel, setAgentStatus } from "../model/controller";
+import { changeFailureCode } from "../model/roles";
 import { useAgentStore } from "../model/store";
 import styles from "./AgentProfile.module.css";
 import { PauseSection } from "./PauseSection";
@@ -106,7 +107,9 @@ export function AgentProfile(props: { agentId: string }) {
   if (agent === undefined || projectId === null) return null;
   const run = (change: () => Promise<void>) => {
     setFailure(null);
-    change().catch((error: unknown) => setFailure(failureCode(error)));
+    // The core's own code, such as `agent_invalid` for Auto effort at another tier than the role's
+    // while the core stores no auto there (ADR-0723).
+    change().catch((error: unknown) => setFailure(changeFailureCode(error)));
   };
   const renames = advertised?.includes("agent.rename") === true;
   const pauses = advertised?.includes("agent.status") === true;

@@ -1,6 +1,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { changeFailureCode } from "../src/features/agents/model/roles";
 import {
   renameAgent,
   setAgentModel,
@@ -24,14 +25,14 @@ const ciel: AgentSummary = {
  * A core that answers a change only when `answer` is called, so a test can look at the agents in
  * between, and lists `listed` afterwards.
  */
-function slowCore(listed: () => AgentSummary[], refuse = false) {
+function slowCore(listed: () => AgentSummary[], refuse: string | false = false) {
   let answer: () => void = () => undefined;
   const commands: ApplicationCommands = {
     async run(command) {
       if (command === "agents.list")
         return { projectId: "prj_a", agents: listed(), roles: [] } as never;
       await new Promise<void>((resolve) => (answer = resolve));
-      if (refuse) throw new RequestFailure("application_failed", { coreCode: "agent_conflict" });
+      if (refuse !== false) throw new RequestFailure("application_failed", { coreCode: refuse });
       return {} as never;
     },
   };
@@ -57,7 +58,7 @@ describe("a change to an agent", () => {
   });
 
   it("shows the agent as it was when the core refuses, and rejects", async () => {
-    const core = slowCore(() => [ciel], true);
+    const core = slowCore(() => [ciel], "agent_conflict");
     const renaming = renameAgent(core.commands, "prj_a", ciel, "Nova");
     expect(shownName()).toBe("Nova");
     core.answer();
@@ -74,5 +75,21 @@ describe("a change to an agent", () => {
     });
     void setAgentStatus(core.commands, "prj_a", ciel, "suspended");
     expect(useAgentStore.getState().agents[0]?.status).toBe("suspended");
+  });
+
+  it("shows Auto effort at once, and the core's code when it refuses Auto at another tier", async () => {
+    const core = slowCore(() => [ciel], "agent_invalid");
+    const changing = setAgentModel(core.commands, "prj_a", ciel, {
+      tier: "frontier",
+      effort: "auto",
+    });
+    expect(useAgentStore.getState().agents[0]?.model).toMatchObject({ effort: "auto" });
+    core.answer();
+    const failure = await changing.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(changeFailureCode(failure)).toBe("agent_invalid");
+    expect(useAgentStore.getState().agents[0]?.model).toMatchObject({ effort: "medium" });
   });
 });
