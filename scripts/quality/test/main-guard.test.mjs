@@ -464,9 +464,55 @@ describe("main guard effects", () => {
     expect(action.action).toBe("mark");
     expect(readMainRed(real).marker).toMatchObject({
       failedFiles: ["apps/ade/test/b.test.ts", "apps/cli/test/a.test.ts"],
-      // The revert this run opened before it lost the race is kept.
-      revertPullRequest: 1300,
+      // The run that wrote first owns the revert; the one that lost only adds its files.
+      revertPullRequest: null,
     });
+  });
+
+  it("marks main red before the revert, so a failed pull request call leaves the mark", async () => {
+    const { work, red } = await repository();
+    const { gh } = fakeGh({ ledgerFiles: ["apps/cli/test/a.test.ts"] });
+    const failing = (args) => {
+      if (args[0] === "pr" && args[1] === "create") throw new Error("main_guard_gh_failed");
+      return gh(args);
+    };
+    expect(
+      guard(work, failing, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" }),
+    ).toEqual({ action: "mark", cause: "combined", revert: "main_guard_revert_failed" });
+    expect(readMainRed(gitPort(work)).marker).toMatchObject({
+      redCommit: red,
+      revertPullRequest: null,
+    });
+  });
+
+  it("only comments when the revert conflicts, and keeps the mark", async () => {
+    const { work, red, git, write } = await repository();
+    // A later commit on main touches the same lines, so reverting the red merge conflicts.
+    await write("apps/cli/src/a.ts", "export const a = 3;\n");
+    git("commit", "--quiet", "-am", "fix(cli): later");
+    git("push", "--quiet", "origin", "HEAD:main");
+    const { gh, calls } = fakeGh({ ledgerFiles: ["apps/cli/test/a.test.ts"] });
+    expect(guard(work, gh, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" }).revert).toBe(
+      "main_guard_revert_conflict",
+    );
+    expect(readMainRed(gitPort(work)).marker).toMatchObject({
+      redCommit: red,
+      revertPullRequest: null,
+    });
+    const note = calls.find(([command, sub]) => command === "pr" && sub === "comment");
+    expect(note?.at(-1)).toContain("main_guard_revert_conflict");
+    expect(calls.some(([command, sub]) => command === "pr" && sub === "create")).toBe(false);
+  });
+
+  it("fails visibly and changes nothing when the marker does not read", async () => {
+    const { work, red, git } = await repository();
+    // A marker someone else wrote by hand is not one the guard wrote.
+    git("push", "--quiet", "origin", `${red}:refs/lervo/main-red`);
+    const { gh, calls } = fakeGh();
+    expect(() =>
+      guard(work, gh, { HEAD_SHA: red, CONCLUSION: "success", RUN_ATTEMPT: "1" }),
+    ).toThrow("main_guard_marker_unreadable");
+    expect(calls.some(([command]) => command === "pr")).toBe(false);
   });
 
   it("adds a red main's failing files to a pull request tested on it", async () => {
@@ -497,6 +543,15 @@ describe("main guard effects", () => {
       testSelection: "full",
       testSelectionReason: "main_red_not_tests",
     });
+    // A marker that does not read never passes silently: the whole suite runs (rule_71ba2fb3).
+    git("push", "--quiet", "--force", "origin", `${red}:refs/lervo/main-red`);
+    expect(plan()).toMatchObject({
+      testSelection: "full",
+      testSelectionReason: "main_red_unreadable",
+    });
+    const unreadable = readMainRed(gitPort(work));
+    expect(unreadable).toEqual({ status: "unreadable" });
+    writeMainRed(gitPort(work), { ...marker, redCommit: red }, red);
     // Once main is green again, the same pull request runs only what it affects.
     deleteMainRed(gitPort(work), readMainRed(gitPort(work)).commit);
     expect(JSON.parse(plan().testUnits)).toEqual(["apps/ade", "scripts/quality"]);

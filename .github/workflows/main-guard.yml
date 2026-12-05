@@ -18,10 +18,9 @@ permissions:
   # Opens, comments on, and closes the revert pull request.
   pull-requests: write
 
-# One guard at a time, in run order; a marker write also leases the ref it read.
-concurrency:
-  group: main-guard
-  cancel-in-progress: false
+# No concurrency group: GitHub keeps one pending run per group and cancels the one before it, so a
+# guard run would be lost. Runs may overlap; each marker write leases the marker it read, and a run
+# that loses reads it again and decides again.
 
 jobs:
   guard:

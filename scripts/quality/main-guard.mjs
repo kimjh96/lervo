@@ -15,4 +15,13 @@ const action = runMainGuard({
   now: new Date(),
   ledgerDirectory: mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "main-guard-ledgers-")),
 });
-process.stdout.write(`main guard: ${action.action}${action.cause ? ` (${action.cause})` : ""}\n`);
+const revert = action.revert === undefined ? "" : `, revert ${action.revert}`;
+process.stdout.write(
+  `main guard: ${action.action}${action.cause ? ` (${action.cause})` : ""}${revert}\n`,
+);
+// The mark stands; a revert step that failed after it fails the run visibly.
+if (
+  action.revert !== undefined &&
+  !["opened", "main_guard_revert_conflict"].includes(action.revert)
+)
+  process.exitCode = 1;

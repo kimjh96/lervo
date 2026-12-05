@@ -257,7 +257,6 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     ledgerDirectory,
     repositoryRoot,
   });
-  let openedRevert;
   for (let write = 1; ; write += 1) {
     const read = readMainRed(git);
     if (read.status === "unreadable") throw new Error("main_guard_marker_unreadable");
@@ -272,7 +271,7 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
       now,
       runId: Number(runId),
       parentPassed:
-        seen.parentCommit !== null && marker === null && openedRevert === undefined
+        seen.parentCommit !== null && marker === null
           ? parentPassed(gh, repository, seen.parentCommit)
           : false,
     });
@@ -281,34 +280,58 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     if (decision.action === "rerun_all") gh(["run", "rerun", String(runId), "--repo", repository]);
     if (decision.action === "clear") clear({ git, gh, repository, read, commit });
     if (decision.action !== "mark") return { action: decision.action, cause: decision.cause };
-    const next = { ...decision.marker };
-    if (decision.revert && openedRevert === undefined) {
-      openedRevert = openRevert({
-        git,
-        gh,
-        repository,
-        revert: decision.revert,
-        runId,
-        jobs: seen.failedJobs,
-      });
-      comment({
-        gh,
-        repository,
-        revert: decision.revert,
-        runId,
-        commit,
-        jobs: seen.failedJobs,
-        revertPullRequest: openedRevert,
-      });
-    }
-    if (openedRevert !== undefined && next.revertPullRequest === null)
-      next.revertPullRequest = openedRevert;
+    // The marker is written first, so a failed revert or comment can never leave `main` unmarked.
+    let written;
     try {
-      writeMainRed(git, next, read.status === "read" ? read.commit : null);
-      return { action: "mark", cause: decision.cause };
+      written = writeMainRed(git, decision.marker, read.status === "read" ? read.commit : null);
     } catch (error) {
       if (error?.message !== "main_guard_marker_push_rejected" || write >= WRITE_ATTEMPTS)
         throw error;
+      continue;
     }
+    const revert = decision.revert
+      ? revertAfterMark({ git, gh, repository, runId, commit, seen, decision, written })
+      : null;
+    return { action: "mark", cause: decision.cause, ...(revert === null ? {} : { revert }) };
   }
+}
+
+/**
+ * Opens the revert and comments after the marker is written. Each step may fail without undoing
+ * the mark; a failure is returned as a closed code, and the run fails visibly after the mark.
+ */
+function revertAfterMark({ git, gh, repository, runId, commit, seen, decision, written }) {
+  let revertPullRequest;
+  try {
+    revertPullRequest = openRevert({
+      git,
+      gh,
+      repository,
+      revert: decision.revert,
+      runId,
+      jobs: seen.failedJobs,
+    });
+  } catch {
+    return "main_guard_revert_failed";
+  }
+  try {
+    comment({
+      gh,
+      repository,
+      revert: decision.revert,
+      runId,
+      commit,
+      jobs: seen.failedJobs,
+      revertPullRequest,
+    });
+  } catch {
+    return "main_guard_comment_failed";
+  }
+  if (revertPullRequest === null) return "main_guard_revert_conflict";
+  try {
+    writeMainRed(git, { ...decision.marker, revertPullRequest }, written);
+  } catch {
+    return "main_guard_revert_unrecorded";
+  }
+  return "opened";
 }

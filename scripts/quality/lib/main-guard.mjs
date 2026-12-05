@@ -170,7 +170,13 @@ function mark({
     at: now.toISOString(),
   };
   // An earlier commit that failed late moves the mark back to it; its revert is not certain.
-  if (marker !== null && precedesRed) return { action: "mark", cause, marker: next };
+  // Its revert pull request, if any, stays recorded, so a passing commit still closes it.
+  if (marker !== null && precedesRed)
+    return {
+      action: "mark",
+      cause,
+      marker: { ...next, revertPullRequest: marker.revertPullRequest ?? null },
+    };
   // A release merge is never reverted: its tag may already name its preparation (decision 4).
   const revertable = parentPassed && pullRequest !== null && marker === null && !carriesRelease;
   return {
