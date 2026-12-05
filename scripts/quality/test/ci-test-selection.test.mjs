@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -6,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   ciTestInclude,
+  importedUnits,
   namedPackages,
   namedUnits,
   readCiTestWorkspace,
@@ -24,6 +26,8 @@ const workspace = {
     "packages/knowledge": { name: "@lervo/knowledge", dependencies: ["@lervo/core"] },
     "apps/cli": { name: "@lervo/cli", dependencies: ["@lervo/knowledge"] },
     "apps/ade": { name: "@lervo/ade", dependencies: [] },
+    // Imports core by an alias without declaring it.
+    "packages/plugin": { name: "@lervo/plugin", dependencies: [] },
     // Declares no dependency on the CLI, but its tests run the CLI's built bundle.
     "apps/runtime": { name: "@lervo/runtime", dependencies: [] },
   },
@@ -31,7 +35,10 @@ const workspace = {
     "scripts/quality": [],
     "scripts/release": ["apps/cli"],
     "scripts/evaluation": [],
+    "scripts/shared": [],
   },
+  // Code imports outside tests, followed transitively: release imports shared.
+  imports: { "scripts/release": ["scripts/shared"], "packages/plugin": ["packages/core"] },
   packageTests: {
     "apps/runtime": ["apps/cli"],
     "apps/cli": ["scripts/quality"],
@@ -49,6 +56,7 @@ describe("affected test selection (ADR-0725)", () => {
         "apps/runtime",
         "packages/core",
         "packages/knowledge",
+        "packages/plugin",
         "scripts/quality",
         "scripts/release",
       ],
@@ -121,6 +129,62 @@ describe("affected test selection (ADR-0725)", () => {
     expect(select(["scripts/quality/lib/ci-test-shadow-run.mjs"]).testSelection).toBe("affected");
   });
 
+  it("follows code imports, declared or not, but never a test's or a script's names", () => {
+    expect(select(["scripts/shared/hash.mjs"]).testUnits).toEqual([
+      "scripts/quality",
+      "scripts/release",
+      "scripts/shared",
+    ]);
+    expect(select(["packages/core/src/a.ts"]).testUnits).toContain("packages/plugin");
+    // apps/runtime's tests load the CLI, but nothing that imports apps/runtime follows from it.
+    expect(select(["apps/cli/src/main.ts"]).testUnits).not.toContain("packages/plugin");
+  });
+
+  it("selects the full suite when the planner itself changes", () => {
+    for (const path of [
+      "scripts/quality/ci-plan.mjs",
+      "scripts/quality/lib/ci-verification-plan.mjs",
+      "scripts/quality/lib/ci-change-classification.mjs",
+      "scripts/quality/lib/main-red-marker.mjs",
+      "scripts/quality/lib/main-guard.mjs",
+    ])
+      expect(select([path]).testSelectionReason, path).toBe("test_toolchain_changed");
+  });
+
+  it("covers every import between units in this repository", () => {
+    // Orin's check: a change to any unit that code imports selects the importing unit's tests.
+    const root = resolve(import.meta.dirname, "../../..");
+    const real = readCiTestWorkspace(root);
+    const scripts = new Set(Object.keys(real.scripts));
+    const files = execFileSync("git", ["ls-files", "apps", "packages", "scripts"], {
+      cwd: root,
+      encoding: "utf8",
+    })
+      .split("\n")
+      .filter((path) => /\.(?:[cm]?[jt]sx?)$/u.test(path));
+    const selected = new Map();
+    const misses = [];
+    for (const path of files) {
+      const unit = /^((?:apps|packages|scripts)\/[^/]+)\//u.exec(path)?.[1];
+      if (unit === undefined) continue;
+      const text = readFileSync(resolve(root, path), "utf8");
+      for (const imported of importedUnits(text, dirname(path), real.packages, scripts)) {
+        if (imported === unit) continue;
+        if (!selected.has(imported))
+          selected.set(
+            imported,
+            selectCiTests({
+              eventName: "pull_request",
+              paths: [`${imported}/x.mjs`],
+              workspace: real,
+            }).testUnits,
+          );
+        if (!selected.get(imported).includes(unit)) misses.push(`${imported} -> ${path}`);
+      }
+    }
+    expect(misses).toEqual([]);
+  });
+
   it("names a unit a test loads or runs, never one in fixture data", () => {
     const scripts = new Set(["scripts/distribution"]);
     const packages = { ...workspace.packages };
@@ -172,6 +236,7 @@ describe("affected test selection (ADR-0725)", () => {
       },
       scripts: { "scripts/quality": [], "scripts/release": ["apps/cli"] },
       packageTests: { "apps/cli": ["scripts/release"] },
+      imports: { "scripts/release": ["apps/cli"] },
     });
   });
 

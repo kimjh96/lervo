@@ -13,7 +13,10 @@ const UNIT = /^(?:apps|packages|scripts)\/[a-z0-9][a-z0-9._-]*$/u;
 const PACKAGE_PATH = /^((?:apps|packages)\/[^/]+)\//u;
 const SCRIPTS_PATH = /^(scripts\/[^/]+)\//u;
 const DOCUMENTATION = /^docs\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.md$/u;
-// What the Vitest configuration and the CI planner load: a change there can change every result.
+// What the Vitest configuration loads, and the planner that chooses the selection: a change
+// there can change every result or which tests run, so it is verified against the full suite.
+const PLANNER =
+  /^scripts\/quality\/(?:ci-plan\.mjs|lib\/(?:ci-verification-plan|ci-change-classification|main-red-marker|main-guard)\.mjs)$/u;
 const TEST_TOOLCHAIN =
   /^scripts\/quality\/(?:ci-vitest\.config\.mjs|ci-test-durations\.json|lib\/test-[a-z-]+\.mjs|lib\/ci-test-(?!shadow-)[a-z-]+\.[cm]?js)$/u;
 const DEPENDENCY_FIELDS = [
@@ -80,6 +83,7 @@ export function readCiTestWorkspace(repositoryRoot) {
   const scriptsDirectories = new Set(tracked.flatMap((path) => SCRIPTS_PATH.exec(path)?.[1] ?? []));
   const scripts = {};
   const packageTests = {};
+  const imports = {};
   for (const path of tracked) {
     if (!/\.(?:[cm]?[jt]sx?|json|sh)$/u.test(path)) continue;
     const scriptsDirectory = SCRIPTS_PATH.exec(path)?.[1];
@@ -87,22 +91,35 @@ export function readCiTestWorkspace(repositoryRoot) {
     const testFile =
       packageDirectory !== undefined &&
       (path.startsWith(`${packageDirectory}/test/`) || /\.test\.tsx?$/u.test(path));
-    if (scriptsDirectory === undefined && !testFile) continue;
+    if (scriptsDirectory === undefined && packageDirectory === undefined) continue;
     const absolute = resolve(repositoryRoot, path);
     if (!existsSync(absolute)) continue;
     const text = readFileSync(absolute, "utf8");
+    const unit = scriptsDirectory ?? packageDirectory;
+    // Code outside tests imports another unit by scope or relative path: a dependency, followed
+    // transitively. A test's imports only run that test (below), so they never chain further.
+    const test = testFile || /(?:^|\/)test\/|\.test\.[cm]?[jt]sx?$/u.test(path);
+    if (!test)
+      for (const imported of importedUnits(text, dirname(path), packages, scriptsDirectories))
+        if (imported !== unit) (imports[unit] ??= new Set()).add(imported);
     if (scriptsDirectory !== undefined) {
       const named = (scripts[scriptsDirectory] ??= new Set());
       for (const directory of namedPackages(text, packages)) named.add(directory);
       continue;
     }
+    if (!testFile) continue;
     const named = (packageTests[packageDirectory] ??= new Set());
-    for (const unit of namedUnits(text, dirname(path), packages, scriptsDirectories))
-      if (unit !== packageDirectory) named.add(unit);
+    for (const loaded of namedUnits(text, dirname(path), packages, scriptsDirectories))
+      if (loaded !== packageDirectory) named.add(loaded);
   }
   const sorted = (map) =>
     Object.fromEntries(Object.entries(map).map(([unit, named]) => [unit, [...named].sort()]));
-  return { packages, scripts: sorted(scripts), packageTests: sorted(packageTests) };
+  return {
+    packages,
+    scripts: sorted(scripts),
+    packageTests: sorted(packageTests),
+    imports: sorted(imports),
+  };
 }
 
 /** The package directories a text names, by `@lervo/<name>` or by an `apps/` or `packages/` path. */
@@ -116,6 +133,29 @@ export function namedPackages(text, packages) {
   for (const [, directory] of text.matchAll(/\b((?:apps|packages)\/[a-z0-9][a-z0-9-]*)/gu))
     if (directory in packages) named.add(directory);
   return named;
+}
+
+/** The units a module at `directory` imports, by `@lervo/<name>` or by a relative specifier. */
+export function importedUnits(text, directory, packages, scriptsDirectories) {
+  const byName = new Map(Object.entries(packages).map(([unit, { name }]) => [name, unit]));
+  const imported = new Set();
+  for (const [, specifier] of text.matchAll(
+    /(?:\bfrom|\bimport\(|\brequire\(|\bvi\.mock\(|^\s*import)\s*["'`]([^"'`]+)["'`]/gmu,
+  )) {
+    const scoped = /^(@lervo\/[a-z0-9][a-z0-9-]*)/u.exec(specifier)?.[1];
+    const target = specifier.startsWith(".")
+      ? posix.normalize(posix.join(directory, specifier))
+      : undefined;
+    const unit =
+      scoped !== undefined
+        ? byName.get(scoped)
+        : target === undefined
+          ? undefined
+          : (PACKAGE_PATH.exec(target)?.[1] ?? SCRIPTS_PATH.exec(target)?.[1]);
+    if (unit !== undefined && (unit in packages || scriptsDirectories.has(unit)))
+      imported.add(unit);
+  }
+  return imported;
 }
 
 /**
@@ -153,17 +193,23 @@ function full(reason) {
   return { testSelection: "full", testUnits: [], testSelectionReason: reason };
 }
 
-/** Every package directory that depends on one in `selected`, directly or through others. */
-function dependents(selected, packages) {
+/**
+ * Every unit that depends on one in `selected`, directly or through others: by a `workspace:`
+ * entry or by an import in code outside tests. Names in scripts and loads in tests only run
+ * those tests; they never chain further.
+ */
+function dependents(selected, workspace) {
   const byName = new Map(
-    Object.entries(packages).map(([directory, { name }]) => [name, directory]),
+    Object.entries(workspace.packages).map(([directory, { name }]) => [name, directory]),
   );
   const users = new Map();
-  for (const [directory, { dependencies }] of Object.entries(packages))
-    for (const name of dependencies) {
-      const used = byName.get(name);
-      if (used !== undefined) users.set(used, [...(users.get(used) ?? []), directory]);
-    }
+  const use = (user, used) => {
+    if (used !== undefined && used !== user) users.set(used, [...(users.get(used) ?? []), user]);
+  };
+  for (const [directory, { dependencies }] of Object.entries(workspace.packages))
+    for (const name of dependencies) use(directory, byName.get(name));
+  for (const [directory, named] of Object.entries(workspace.imports ?? {}))
+    for (const unit of named) use(directory, unit);
   const closed = new Set(selected);
   const pending = [...selected];
   while (pending.length > 0)
@@ -192,7 +238,7 @@ export function selectCiTests({ eventName, paths, workspace }) {
       if (ADE_SPECIFICATION.test(path)) readers.add("apps/ade");
       continue;
     }
-    if (TEST_TOOLCHAIN.test(path)) return full("test_toolchain_changed");
+    if (TEST_TOOLCHAIN.test(path) || PLANNER.test(path)) return full("test_toolchain_changed");
     if (Object.hasOwn(RECORDED_READERS, path)) {
       // The reading test files run; nothing a package exports changed, so no dependent runs.
       for (const unit of RECORDED_READERS[path]) readers.add(unit);
@@ -218,15 +264,17 @@ export function selectCiTests({ eventName, paths, workspace }) {
     }
     return full("path_outside_units");
   }
-  const selectedPackages = dependents(packages, workspace.packages);
+  // Changed units and every unit that depends on them; the always-selected units start nothing.
+  const closed = dependents(new Set([...packages, ...changedScripts]), workspace);
+  const selectedPackages = new Set([...closed].filter((unit) => unit in workspace.packages));
+  for (const unit of closed) if (unit in workspace.scripts) scripts.add(unit);
+  // A `scripts/` directory's tests also run when a package its files name is selected.
   for (const [directory, named] of Object.entries(workspace.scripts))
-    if (named.some((packageDirectory) => selectedPackages.has(packageDirectory)))
-      scripts.add(directory);
+    if (named.some((unit) => closed.has(unit))) scripts.add(directory);
   // A package's tests also run when a unit they load or run changed, declared or not. The
   // always-selected `scripts/quality` pulls in nothing unless it changed itself.
   for (const [directory, named] of Object.entries(workspace.packageTests ?? {}))
-    if (named.some((unit) => selectedPackages.has(unit) || changedScripts.has(unit)))
-      readers.add(directory);
+    if (named.some((unit) => closed.has(unit))) readers.add(directory);
   const testUnits = [...new Set([...selectedPackages, ...scripts, ...readers])].sort();
   if (!validCiTestUnits(testUnits)) return full("selection_invalid");
   return { testSelection: "affected", testUnits, testSelectionReason: "affected_units" };
