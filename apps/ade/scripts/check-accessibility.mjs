@@ -43,7 +43,7 @@ async function axeViolations(page) {
   );
 }
 
-/** How many keyboard stops the walk reached, so a check that saw nothing never passes in silence. */
+/** How many keyboard stops the walk reached, so a check that saw nothing never passes silently. */
 const covered = { stops: 0 };
 
 /**
@@ -229,12 +229,12 @@ try {
 if (measured.texts === 0) failures.push("contrast: no text was measured");
 if (covered.stops === 0) failures.push("keyboard: Tab reached no control");
 for (const line of failures) process.stdout.write(`FAILED  ${line}\n`);
+const skippedTexts = Object.entries(measured.skipped)
+  .map(([reason, count]) => `${count} ${reason}`)
+  .join(", ");
 process.stdout.write(
-  `measured ${measured.texts} texts in both modes and ${covered.stops} keyboard stops; skipped ${Object.entries(
-    measured.skipped,
-  )
-    .map(([reason, count]) => `${count} ${reason}`)
-    .join(", ")}\n`,
+  `measured ${measured.texts} texts in both modes and ${covered.stops} keyboard stops; ` +
+    `skipped ${skippedTexts}\n`,
 );
 process.stdout.write(`accessibility pass: ${failures.length} finding(s)\n`);
 process.exitCode = failures.length === 0 ? 0 : 1;
