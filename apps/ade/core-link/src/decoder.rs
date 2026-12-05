@@ -254,6 +254,9 @@ impl LinkDecoder {
         // again, routed, so the conversation's mentions start reaching other agents. The process
         // running now is asked first when the record does not describe it, unless it already
         // failed an asking.
+        if request["kind"] == "decoder.send" {
+            self.read_before_send().await;
+        }
         if self.open && !(self.named && self.routed) && !self.holding() {
             let _ = self.core.learn_current(DECODE_DEADLINE, Ask::Once).await;
             let renamed = !self.named && self.core.advertiser_of(DECODER_SESSION).is_some();
@@ -267,7 +270,7 @@ impl LinkDecoder {
             .await
             .map(|(decoded, input, pin)| {
                 self.track(&decoded, None, pin);
-                (decoded, input)
+                (self.take_read().into_iter().chain(decoded).collect(), input)
             });
         match answer? {
             (decoded, Some(input)) => STANDARD

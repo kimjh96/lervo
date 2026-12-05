@@ -18,7 +18,8 @@ impl LinkDecoder {
         if !bytes.is_empty() {
             self.heard_provider();
         }
-        let mut all = self.take_late();
+        let mut all = self.take_read();
+        all.extend(self.take_late());
         let again = self.take_again();
         let chunks = again
             .iter()
