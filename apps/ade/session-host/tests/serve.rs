@@ -3266,6 +3266,28 @@ async fn press_stop(client: &mut Client, session: &str, gone: impl Fn() -> bool)
     pressed.elapsed()
 }
 
+/// Whether the session's stored conversation holds a `turn_ended` mark, which `texts` leaves out.
+async fn marked(client: &mut Client, session: &str) -> bool {
+    for _ in 0..100 {
+        client
+            .send(json!({"kind": "conversation.range", "requestId": "req_marks", "sessionId": session, "direction": "before", "limit": 50}))
+            .await;
+        loop {
+            match client.next_message().await {
+                HostMessage::ConversationPageMessage(page) if page.items.iter().any(turn_ended) => {
+                    return true;
+                }
+                HostMessage::ConversationPageMessage(_) | HostMessage::RequestFailedMessage(_) => {
+                    break;
+                }
+                _ => {}
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
 /// Waits until the session's conversation holds a notice of `code`.
 async fn noticed(client: &mut Client, session: &str, code: &str) -> Vec<String> {
     let mut items = Vec::new();
@@ -3304,6 +3326,12 @@ async fn ends_a_provider_that_does_not_stop_with_its_command_and_nothing_else() 
     assert!(
         items.iter().any(|item| item.contains("stopped_with_work")),
         "{items:?}"
+    );
+    // The turn it was ended in is marked as ended, so the next message starts a turn of its own
+    // (Orin on #1194).
+    assert!(
+        marked(&mut client, &session).await,
+        "no turn_ended after the forced end"
     );
     other.kill().unwrap();
     other.wait().unwrap();

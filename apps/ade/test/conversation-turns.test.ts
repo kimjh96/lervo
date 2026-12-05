@@ -99,8 +99,8 @@ describe("turns in the conversation", () => {
 
   it("gives the message after a provider that ended mid-turn its own line (Orin, #1194)", () => {
     const ended = (id: string, at: number) => notice(id, at, "turn_ended");
-    // The session host marks the end of a turn whose provider ended in the middle of it (forced
-    // stop, crash, or restart) as it marks a finished turn.
+    // The session host marks the end of a turn whose provider ended in the middle of it (a forced
+    // stop or a crash) as it marks a finished turn.
     const items = [
       ended("e0", 0),
       user("u2", 1_000),
