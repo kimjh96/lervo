@@ -6,6 +6,7 @@
 // conversation, is said beside it (pli_98646d07, terminal-work-elsewhere.ts).
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
+  finishedByOwnSession,
   sameParty,
   workChangedElsewhere,
   type TerminalIntegrationProvider,
@@ -33,6 +34,8 @@ export interface ChangedWork {
 function whatBecame(ledger: WorkLedger, itemId: string, agent: WorkAgent): string | null {
   const record = ledger.records.get(itemId)!;
   const by = ledger.causedBy.get(itemId) ?? { kind: "owner" };
+  // pli_9659098b: the agent's other session gave the result, not somebody else.
+  if (finishedByOwnSession(record, by, agent)) return became.finished(by);
   if (record.state === "cancelled") return became.dropped(by);
   if (record.state === "aside") return became.aside(by);
   if (record.state === "done") return `${who(by)} closed it; nothing more is asked of it.`;

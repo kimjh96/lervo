@@ -99,6 +99,7 @@ class Host {
       joinFailure: () => null,
       note: () => undefined,
       mentioned: () => undefined,
+      unrecorded: () => undefined,
       runs: () => false,
       changedFiles: async () => false,
       landed: async () => ({ landed: new Map(), misses: new Map() }),
