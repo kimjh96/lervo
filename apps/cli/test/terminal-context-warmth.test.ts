@@ -18,6 +18,13 @@ async function directory() {
 
 const settle = () => new Promise((done) => setTimeout(done, 60));
 
+/** A promise kept the first time `mark` runs, so a test waits for an event and never for a clock. */
+function firstCall(): { called: Promise<void>; mark: () => void } {
+  let mark!: () => void;
+  const called = new Promise<void>((done) => (mark = done));
+  return { called, mark };
+}
+
 it("remembers the latest checkout, owner-only, and warms only it after a restart", async () => {
   const root = await directory();
   const file = resolve(root, "context-warmth.json");
@@ -57,9 +64,13 @@ it("warms nothing at a restart until requests have stopped for the quiet time", 
   await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
   let clock = 0;
   const warmed: string[] = [];
+  const firstWarm = firstCall();
   const warmth = terminalContextWarmth({
     busy: () => false,
-    warm: async (cwd) => void warmed.push(cwd),
+    warm: async (cwd) => {
+      warmed.push(cwd);
+      firstWarm.mark();
+    },
     file,
     now: () => clock,
     intervalMs: 10,
@@ -74,7 +85,7 @@ it("warms nothing at a restart until requests have stopped for the quiet time", 
   await settle();
   expect(warmed).toEqual([]);
   clock = 2_000;
-  await vi.waitFor(() => expect(warmed.length).toBeGreaterThan(0));
+  await firstWarm.called;
   warmth.stop();
   expect(new Set(warmed)).toEqual(new Set(["/repository"]));
 });
@@ -85,11 +96,11 @@ it("holds a request until the warming in flight finished, so the two never share
   const file = resolve(root, "context-warmth.json");
   await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
   let finishWarm!: () => void;
-  const warmStarted = vi.fn();
+  const warmStarted = firstCall();
   const warmth = terminalContextWarmth({
     busy: () => false,
     warm: () => {
-      warmStarted();
+      warmStarted.mark();
       return new Promise<void>((done) => (finishWarm = done));
     },
     file,
@@ -97,7 +108,7 @@ it("holds a request until the warming in flight finished, so the two never share
     quietMs: 10,
   });
   await warmth.start();
-  await vi.waitFor(() => expect(warmStarted).toHaveBeenCalledTimes(1));
+  await warmStarted.called;
   let admitted = false;
   const request = warmth.beforeRequest().then(() => (admitted = true));
   await settle();
@@ -114,11 +125,11 @@ it("lets a request stop waiting for warming that never ends, and says so", async
   const root = await directory();
   const file = resolve(root, "context-warmth.json");
   await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
-  const warmStarted = vi.fn();
+  const warmStarted = firstCall();
   const warmth = terminalContextWarmth({
     busy: () => false,
     warm: () => {
-      warmStarted();
+      warmStarted.mark();
       return new Promise<void>(() => undefined);
     },
     file,
@@ -127,7 +138,7 @@ it("lets a request stop waiting for warming that never ends, and says so", async
     waitMs: 50,
   });
   await warmth.start();
-  await vi.waitFor(() => expect(warmStarted).toHaveBeenCalledTimes(1));
+  await warmStarted.called;
   expect(await warmth.beforeRequest()).toBe(false);
   warmth.stop();
 });
