@@ -1,9 +1,4 @@
-import {
-  sameAgent,
-  sameParty,
-  type WorkAgent,
-  type WorkRecord,
-} from "./work-record.js";
+import { sameAgent, sameParty, type WorkAgent, type WorkRecord } from "./work-record.js";
 
 /**
  * pli_293d7c2c: a question for the owner belongs to the agent that asked it, not to one of its
