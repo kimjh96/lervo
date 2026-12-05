@@ -25,21 +25,22 @@ That purpose was cut twice. ADR-0701 took entries from work records to fit the b
 
 ## What this replaces
 
-| Decision                           | Was                                                            | Now                                                                     |
-| ---------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| ADR-0701 decision 2                | A `result` entry per finished work, built from its title       | No entry; the closed work record already holds it. Existing ones retire |
-| ADR-0701 decision 4                | A `feedback` entry per `problem` verdict, built from fields    | No entry; the worker's own `--learned` on the fix (decision 1)          |
-| ADR-0701 decision 5                | The agent's own words only through `lervo agent memory record` | The agent's own words at every change of its work (decision 1)          |
-| ADR-0693 decision 3, session start | Subject lines only, no text                                    | The text of the entries nearest the session's work (decision 2)         |
-| ADR-0693 decision 5, retirement    | Dormant only on a revert of the cited commit                   | Also when its paths are gone or it went unused (decision 4)             |
-| ADR-0693 decisions 3 and 7, notes  | Removed on paper, still written and injected                   | Removed in code (decision 5)                                            |
+| Decision                           | Was                                                            | Now                                                                                                            |
+| ---------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| ADR-0701 decision 2                | A new `result` entry per finished work, built from its title   | One state entry per piece of work, overwritten at every exchange and retired when the work closes (decision 1) |
+| ADR-0701 decision 4                | A new `feedback` entry per `problem` verdict                   | The verdict overwrites the work's state entry; the worker's own `--learned` keeps the lesson (decision 1)      |
+| ADR-0701 decision 5                | The agent's own words only through `lervo agent memory record` | The agent's own words at every change of its work (decision 1)                                                 |
+| ADR-0693 decision 3, session start | Subject lines only, no text                                    | The text of the entries nearest the session's work (decision 2)                                                |
+| ADR-0693 decision 5, retirement    | Dormant only on a revert of the cited commit                   | Also when its paths are gone or it went unused (decision 4)                                                    |
+| ADR-0693 decisions 3 and 7, notes  | Removed on paper, still written and injected                   | Removed in code (decision 5)                                                                                   |
 
 ADR-0701 decisions 1 (no AI reads an agent's turn), 3 (decisions from records of a choice), 6, and 7 stay.
 
 ## Decision
 
-1. **The agent writes what its next session needs, in its own turn.** An entry is what the agent learned, decided, or was corrected on, that a later session would otherwise have to find out again or be told again: a fact about the code or the host, a decision and its reason, a pitfall, or where its work stands.
-   - **At every change of its work.** `lervo work done`, `lervo work return`, and `lervo work ask` take `--learned <text>` with optional `--subject`, `--path`, and `--kind`, or `--learned none`. An agent session gives one or the other, in the same command, so no turn is added. Paths default to the files of the commit the command names. Kinds keep the store's four: `result` for what it found out, `decision` for what it chose and why, `feedback` for a correction, and `commitment` for where unfinished work stands, closed when that work closes. Work ended 976 times in lervo from 2026-12-03 to 05, so this is where most knowledge enters.
+1. **Memory is kept at every exchange, as the current state of what it concerns.** Collaboration happens between the start and the end of work, so capture happens at each exchange, and each one overwrites the state of its subject instead of adding an entry.
+   - **The work's state, from the record.** When work is assigned, asked about, answered, sent back, given a verdict, handed over, dropped, or its plan changes (`lervo work` and `lervo plan`), Lervo overwrites one `commitment` entry per involved agent with subject `work/<item ID>`, built from record fields with no AI call: what changed, from whom, when, and the record's current title, finished-when condition, verdicts, and commits. The entry merges by subject, so a piece of work holds one entry per agent however many exchanges it has, and it retires when the work closes. A new session therefore starts knowing who gave it what, what was asked and answered, what a reviewer found, and why the plan changed.
+   - **What the agent learned, in its own words.** Every exchange command (`lervo work assign`, `ask`, `return`, `done`, and `lervo plan` changes) also takes `--learned <text>` with optional `--subject`, `--path`, and `--kind`. `lervo work done` and `lervo work return` with a fix require it or `--learned none`, in the same command, so no turn is added. Paths default to the files of the commit the command names. A topic subject, such as `plan/where-verdicts-live`, is overwritten when the agent learns more on it. Kinds keep the store's four: `result` for what it found out, `decision` for what it chose and why, `feedback` for a correction, and `commitment` for work state. These entries outlive the work.
    - **After a correction without a command.** After an owner correction captured for this agent (ADR-0693 decision 2), or a check that failed in the agent's turn and later passed, the `Stop` hook holds the turn once, as it does for an unbacked mention, and names `lervo agent memory record`. It never holds the same moment twice, and never a turn with no such moment.
    - Before a new subject is stored, the command lists the agent's entries whose paths overlap, so the agent extends one instead of adding a near copy. Lervo maintenance agents are exempt (rule_2996940d).
 
@@ -60,7 +61,7 @@ ADR-0701 decisions 1 (no AI reads an agent's turn), 3 (decisions from records of
 
 ADR-0675 admits four background AI calls an hour for every knowledge stage together, and agents make up to 118 turns an hour (ADR-0701). This decision uses none of the four:
 
-- Capture is written by the agent's own session, which is already running a model and holds the work's context. It costs words in a `lervo work` command the agent runs anyway; only a correction without a command adds a turn, a few times a day across the team.
+- Work state is built from record fields by the command that changes the record. Lessons are written by the agent's own session, which already runs a model and holds the work's context, in a command it runs anyway; only a correction without a command adds a turn, a few times a day across the team.
 - Choosing what to deliver is structural: paths, anchors, and open work. No model ranks entries.
 - Merging, superseding, and retiring are driven by subjects, commands, `git`, and delivery counts.
 
@@ -80,6 +81,7 @@ Merged is not done. The acceptance is the owner's purpose, tested on real agents
 ## Verification
 
 - Work ended with `--learned` stores an entry scoped to the commit's files; work ended with neither `--learned` nor `--learned none` is refused, naming both forms.
+- Assigning, asking, answering, sending back, and a verdict on one piece of work leave one `work/<item ID>` entry per involved agent, whose text names the latest change and who made it; closing the work retires it.
 - An owner correction makes the next `Stop` hold once and name the record command; a turn with no such moment is never held.
 - A session whose worktree changed files that an entry names starts with that entry's text, its memory ID, and the acknowledge line, within the 1,500-character share.
 - The room block and the room's result path write and recall no conversation note.
