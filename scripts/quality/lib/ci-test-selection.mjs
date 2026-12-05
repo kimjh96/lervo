@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, posix, resolve } from "node:path";
 
 /**
  * ADR-0725, decision 1: which test units a pull request runs. A unit is a workspace package under
@@ -54,7 +54,9 @@ export function validCiTestUnits(units) {
 
 /**
  * The workspace graph at `repositoryRoot`: each package directory with its name and workspace
- * dependencies, and each `scripts/` directory with the package directories its files name.
+ * dependencies; each `scripts/` directory with the package directories its files name; and each
+ * package with the units its test files name, since a test can run another unit's built files
+ * without declaring it, as node-runtime's supervision tests run `apps/cli/dist/bin.js`.
  */
 export function readCiTestWorkspace(repositoryRoot) {
   const tracked = execFileSync("git", ["ls-files", "-z", "apps", "packages", "scripts"], {
@@ -75,22 +77,32 @@ export function readCiTestWorkspace(repositoryRoot) {
         if (String(version).startsWith("workspace:")) dependencies.add(name);
     packages[match[1]] = { name: manifest.name, dependencies: [...dependencies].sort() };
   }
+  const scriptsDirectories = new Set(tracked.flatMap((path) => SCRIPTS_PATH.exec(path)?.[1] ?? []));
   const scripts = {};
+  const packageTests = {};
   for (const path of tracked) {
-    const match = SCRIPTS_PATH.exec(path);
-    if (!match || !/\.(?:[cm]?[jt]s|json|sh)$/u.test(path)) continue;
+    if (!/\.(?:[cm]?[jt]sx?|json|sh)$/u.test(path)) continue;
+    const scriptsDirectory = SCRIPTS_PATH.exec(path)?.[1];
+    const packageDirectory = PACKAGE_PATH.exec(path)?.[1];
+    const testFile =
+      packageDirectory !== undefined &&
+      (path.startsWith(`${packageDirectory}/test/`) || /\.test\.tsx?$/u.test(path));
+    if (scriptsDirectory === undefined && !testFile) continue;
     const absolute = resolve(repositoryRoot, path);
     if (!existsSync(absolute)) continue;
-    const named = (scripts[match[1]] ??= new Set());
-    for (const directory of namedPackages(readFileSync(absolute, "utf8"), packages))
-      named.add(directory);
+    const text = readFileSync(absolute, "utf8");
+    if (scriptsDirectory !== undefined) {
+      const named = (scripts[scriptsDirectory] ??= new Set());
+      for (const directory of namedPackages(text, packages)) named.add(directory);
+      continue;
+    }
+    const named = (packageTests[packageDirectory] ??= new Set());
+    for (const unit of namedUnits(text, dirname(path), packages, scriptsDirectories))
+      if (unit !== packageDirectory) named.add(unit);
   }
-  return {
-    packages,
-    scripts: Object.fromEntries(
-      Object.entries(scripts).map(([directory, named]) => [directory, [...named].sort()]),
-    ),
-  };
+  const sorted = (map) =>
+    Object.fromEntries(Object.entries(map).map(([unit, named]) => [unit, [...named].sort()]));
+  return { packages, scripts: sorted(scripts), packageTests: sorted(packageTests) };
 }
 
 /** The package directories a text names, by `@lervo/<name>` or by an `apps/` or `packages/` path. */
@@ -103,6 +115,37 @@ export function namedPackages(text, packages) {
     if (byName.has(name)) named.add(byName.get(name));
   for (const [, directory] of text.matchAll(/\b((?:apps|packages)\/[a-z0-9][a-z0-9-]*)/gu))
     if (directory in packages) named.add(directory);
+  return named;
+}
+
+/**
+ * The units a test file at `directory` loads or runs: a package it imports or mocks by scope, a
+ * package's built files by repository path (`apps/cli/dist/bin.js`), a script it runs by
+ * repository path, and any unit by a relative path such as `../../cli/src/main.js`. Paths in
+ * fixture data, such as `"apps/ade/src/app.tsx"`, name no unit.
+ */
+export function namedUnits(text, directory, packages, scriptsDirectories) {
+  const byName = new Map(Object.entries(packages).map(([unit, { name }]) => [name, unit]));
+  const named = new Set();
+  const add = (unit) => {
+    if (unit !== undefined && (unit in packages || scriptsDirectories.has(unit))) named.add(unit);
+  };
+  for (const [, name] of text.matchAll(
+    /(?:\bfrom|\bimport\(|\brequire\(|\bvi\.mock\(|\bimport)\s*["'`](@lervo\/[a-z0-9][a-z0-9-]*)/gu,
+  ))
+    add(byName.get(name));
+  for (const [, unit] of text.matchAll(
+    /\b((?:apps|packages)\/[a-z0-9][a-z0-9-]*)\/(?:dist|bin)\//gu,
+  ))
+    add(unit);
+  for (const [, unit] of text.matchAll(
+    /\b(scripts\/[a-z0-9][a-z0-9._-]*)\/[\w./-]+\.(?:[cm]?js|sh)\b/gu,
+  ))
+    add(unit);
+  for (const [, relative] of text.matchAll(/["'`]((?:\.\.\/)+[^"'`\s]+)/gu)) {
+    const target = posix.normalize(posix.join(directory, relative));
+    add(PACKAGE_PATH.exec(target)?.[1] ?? SCRIPTS_PATH.exec(target)?.[1]);
+  }
   return named;
 }
 
@@ -141,6 +184,7 @@ export function selectCiTests({ eventName, paths, workspace }) {
   if (!Array.isArray(paths) || paths.length === 0) return full("changed_paths_unknown");
   const packages = new Set();
   const scripts = new Set(ALWAYS_SELECTED);
+  const changedScripts = new Set();
   const readers = new Set();
   for (const path of paths) {
     if (DOCUMENTATION.test(path)) {
@@ -156,6 +200,7 @@ export function selectCiTests({ eventName, paths, workspace }) {
     }
     if (RELEASE_INTENT.test(path)) {
       scripts.add("scripts/release");
+      changedScripts.add("scripts/release");
       continue;
     }
     const packageDirectory = PACKAGE_PATH.exec(path)?.[1];
@@ -168,6 +213,7 @@ export function selectCiTests({ eventName, paths, workspace }) {
     const scriptsDirectory = SCRIPTS_PATH.exec(path)?.[1];
     if (scriptsDirectory !== undefined && scriptsDirectory in workspace.scripts) {
       scripts.add(scriptsDirectory);
+      changedScripts.add(scriptsDirectory);
       continue;
     }
     return full("path_outside_units");
@@ -176,6 +222,11 @@ export function selectCiTests({ eventName, paths, workspace }) {
   for (const [directory, named] of Object.entries(workspace.scripts))
     if (named.some((packageDirectory) => selectedPackages.has(packageDirectory)))
       scripts.add(directory);
+  // A package's tests also run when a unit they load or run changed, declared or not. The
+  // always-selected `scripts/quality` pulls in nothing unless it changed itself.
+  for (const [directory, named] of Object.entries(workspace.packageTests ?? {}))
+    if (named.some((unit) => selectedPackages.has(unit) || changedScripts.has(unit)))
+      readers.add(directory);
   const testUnits = [...new Set([...selectedPackages, ...scripts, ...readers])].sort();
   if (!validCiTestUnits(testUnits)) return full("selection_invalid");
   return { testSelection: "affected", testUnits, testSelectionReason: "affected_units" };

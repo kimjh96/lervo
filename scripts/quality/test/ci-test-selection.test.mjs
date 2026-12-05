@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   ciTestInclude,
   namedPackages,
+  namedUnits,
   readCiTestWorkspace,
   selectCiTests,
 } from "../lib/ci-test-selection.mjs";
@@ -23,11 +24,17 @@ const workspace = {
     "packages/knowledge": { name: "@lervo/knowledge", dependencies: ["@lervo/core"] },
     "apps/cli": { name: "@lervo/cli", dependencies: ["@lervo/knowledge"] },
     "apps/ade": { name: "@lervo/ade", dependencies: [] },
+    // Declares no dependency on the CLI, but its tests run the CLI's built bundle.
+    "apps/runtime": { name: "@lervo/runtime", dependencies: [] },
   },
   scripts: {
     "scripts/quality": [],
     "scripts/release": ["apps/cli"],
     "scripts/evaluation": [],
+  },
+  packageTests: {
+    "apps/runtime": ["apps/cli"],
+    "apps/cli": ["scripts/quality"],
   },
 };
 const select = (paths, eventName = "pull_request") =>
@@ -39,6 +46,7 @@ describe("affected test selection (ADR-0725)", () => {
       testSelection: "affected",
       testUnits: [
         "apps/cli",
+        "apps/runtime",
         "packages/core",
         "packages/knowledge",
         "scripts/quality",
@@ -56,9 +64,18 @@ describe("affected test selection (ADR-0725)", () => {
     ]);
     expect(select(["apps/cli/src/main.ts"]).testUnits).toEqual([
       "apps/cli",
+      "apps/runtime",
       "scripts/quality",
       "scripts/release",
     ]);
+  });
+
+  it("runs a package's tests when a unit they load or run changed, declared or not", () => {
+    // Bora's finding: node-runtime's supervision tests run apps/cli/dist/bin.js undeclared.
+    expect(select(["apps/cli/src/main.ts"]).testUnits).toContain("apps/runtime");
+    // The always-selected scripts/quality pulls in nothing until it changes itself.
+    expect(select(["apps/ade/src/app.tsx"]).testUnits).not.toContain("apps/cli");
+    expect(select(["scripts/quality/check-docs.mjs"]).testUnits).toContain("apps/cli");
   });
 
   it("runs the recorded readers of root files and documentation without their dependents", () => {
@@ -104,6 +121,18 @@ describe("affected test selection (ADR-0725)", () => {
     expect(select(["scripts/quality/lib/ci-test-shadow-run.mjs"]).testSelection).toBe("affected");
   });
 
+  it("names a unit a test loads or runs, never one in fixture data", () => {
+    const scripts = new Set(["scripts/distribution"]);
+    const packages = { ...workspace.packages };
+    const names = (text) => [...namedUnits(text, "apps/runtime/test", packages, scripts)];
+    expect(names('spawn(resolve("apps/cli/dist/bin.js"))')).toEqual(["apps/cli"]);
+    expect(names('import { x } from "../../cli/src/main.js";')).toEqual(["apps/cli"]);
+    expect(names('import "../../../packages/core/src/a.js"')).toEqual(["packages/core"]);
+    expect(names('vi.mock("@lervo/knowledge")')).toEqual(["packages/knowledge"]);
+    expect(names('run("scripts/distribution/render.mjs")')).toEqual(["scripts/distribution"]);
+    expect(names('const fixture = ["apps/ade/src/app.tsx", "@lervo/core is a name"];')).toEqual([]);
+  });
+
   it("reads package names by scope or path, never by a prefix of another name", () => {
     expect([...namedPackages('import "@lervo/core"; "apps/cli/dist"', workspace.packages)]).toEqual(
       ["packages/core", "apps/cli"],
@@ -125,6 +154,7 @@ describe("affected test selection (ADR-0725)", () => {
       },
       "scripts/release/lib/pack.mjs": 'import "../../../apps/cli/dist/index.js";',
       "scripts/quality/test/a.test.mjs": "export {};",
+      "apps/cli/test/run.test.ts": 'spawn("scripts/release/lib/pack.mjs"); "apps/ade/src/x.ts";',
     };
     for (const [path, content] of Object.entries(files)) {
       await mkdir(dirname(resolve(root, path)), { recursive: true });
@@ -141,6 +171,7 @@ describe("affected test selection (ADR-0725)", () => {
         "packages/core": { name: "@lervo/core", dependencies: [] },
       },
       scripts: { "scripts/quality": [], "scripts/release": ["apps/cli"] },
+      packageTests: { "apps/cli": ["scripts/release"] },
     });
   });
 
