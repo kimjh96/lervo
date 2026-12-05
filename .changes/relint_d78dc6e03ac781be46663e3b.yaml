@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d78dc6e03ac781be46663e3b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Warm a newly started context server once its quiet time has passed, even when the first check fires a moment early, instead of leaving it cold until the next one-minute interval."

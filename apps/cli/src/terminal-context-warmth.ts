@@ -34,6 +34,8 @@ const WARM_WINDOW_MS = 30 * 60_000;
 export interface TerminalContextWarmth {
   /** Notes a served prompt's or Stop's checkout. */
   served(cwd: string): void;
+  /** Resolves once every checkout noted so far is on disk; a failed write is not retried. */
+  written(): Promise<void>;
   /**
    * Notes a request and resolves once no warming runs, or false when warming still runs after
    * the wait. A served hook applies its session's values to the whole process, so it never runs
@@ -82,6 +84,7 @@ export function terminalContextWarmth(input: {
   let lastRequest = now();
   let warming: Promise<void> | null = null;
   const timers: NodeJS.Timeout[] = [];
+  let recheck: NodeJS.Timeout | null = null;
   let persisting = Promise.resolve();
   const persist = () => {
     const bytes = `${JSON.stringify({ schemaVersion: 1, checkouts: [...recent.keys()] })}\n`;
@@ -96,7 +99,19 @@ export function terminalContextWarmth(input: {
     for (const [cwd, at] of recent) if (now() - at > WARM_WINDOW_MS) recent.delete(cwd);
     const latest = [...recent.keys()].at(-1);
     if (latest === undefined || warming !== null || input.busy()) return;
-    if (now() - lastRequest < quietMs) return;
+    const waited = now() - lastRequest;
+    if (waited < quietMs) {
+      // A timer can fire a millisecond before the clock shows its delay. Check again once the
+      // quiet time has passed, not a whole interval later, so a new server does not stay cold.
+      if (recheck === null && timers.length > 0) {
+        recheck = setTimeout(() => {
+          recheck = null;
+          void warmLatest();
+        }, quietMs - waited);
+        recheck.unref();
+      }
+      return;
+    }
     warming = warm(latest)
       // A checkout that cannot be prepared now is simply not warm; its next prompt says why.
       .catch(() => undefined)
@@ -111,6 +126,9 @@ export function terminalContextWarmth(input: {
       recent.set(cwd, now());
       while (recent.size > REMEMBERED) recent.delete(recent.keys().next().value!);
       persist();
+    },
+    written() {
+      return persisting;
     },
     async beforeRequest() {
       lastRequest = now();
@@ -141,6 +159,8 @@ export function terminalContextWarmth(input: {
     },
     stop() {
       for (const timer of timers.splice(0)) clearTimeout(timer);
+      if (recheck !== null) clearTimeout(recheck);
+      recheck = null;
     },
   };
 }

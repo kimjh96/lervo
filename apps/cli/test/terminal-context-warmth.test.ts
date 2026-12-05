@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
 import { terminalContextWarmth } from "../src/terminal-context-warmth.js";
 
@@ -31,28 +31,27 @@ it("remembers the latest checkout, owner-only, and warms only it after a restart
   const first = terminalContextWarmth({ busy: () => false, warm: async () => undefined, file });
   for (const cwd of ["/a", "/b", "/c", "/b"]) first.served(cwd);
   // The writes follow one another; on a loaded host they take longer than any fixed wait.
-  await vi.waitFor(
-    async () =>
-      expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
-        schemaVersion: 1,
-        checkouts: ["/b"],
-      }),
-    { timeout: 5_000 },
-  );
+  await first.written();
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ schemaVersion: 1, checkouts: ["/b"] });
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   // A file an earlier release wrote lists four; only the most recent is the one in use.
   await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/c", "/d", "/e", "/b"] }));
   const warmed: string[] = [];
+  const restartedWarm = firstCall();
   const restarted = terminalContextWarmth({
     busy: () => false,
-    warm: async (cwd) => void warmed.push(cwd),
+    warm: async (cwd) => {
+      warmed.push(cwd);
+      restartedWarm.mark();
+    },
     file,
     intervalMs: 3_600_000,
     quietMs: 10,
   });
   await restarted.start();
-  await vi.waitFor(() => expect(warmed).toEqual(["/b"]), { timeout: 5_000 });
+  await restartedWarm.called;
   restarted.stop();
+  expect(warmed).toEqual(["/b"]);
 });
 
 it("warms nothing at a restart until requests have stopped for the quiet time", async () => {
@@ -119,6 +118,28 @@ it("holds a request until the warming in flight finished, so the two never share
   warmth.stop();
 });
 
+it("checks again when its first timer fires a moment before the quiet time has passed", async () => {
+  // A 10 ms timer can fire when the clock shows 9 ms. The first check then saw no quiet time and
+  // left the next one to the interval, a minute in production and an hour here.
+  const root = await directory();
+  const file = resolve(root, "context-warmth.json");
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
+  // Created, file read at start, warm-window check, then the quiet-time check.
+  const readings = [0, 0, 0, 9];
+  const firstWarm = firstCall();
+  const warmth = terminalContextWarmth({
+    busy: () => false,
+    warm: async () => firstWarm.mark(),
+    file,
+    now: () => readings.shift() ?? 10,
+    intervalMs: 3_600_000,
+    quietMs: 10,
+  });
+  await warmth.start();
+  await firstWarm.called;
+  warmth.stop();
+});
+
 it("lets a request stop waiting for warming that never ends, and says so", async () => {
   // A request that waited without a bound sat out its 20-second run limit, and the exit line
   // then blamed the hook instead of the warming.
@@ -147,9 +168,13 @@ it("warms the latest checkout while idle, never while a request holds the server
   const root = await directory();
   let busy = true;
   const warmed: string[] = [];
+  const warmedOnce = firstCall();
   const warmth = terminalContextWarmth({
     busy: () => busy,
-    warm: async (cwd) => void warmed.push(cwd),
+    warm: async (cwd) => {
+      warmed.push(cwd);
+      warmedOnce.mark();
+    },
     file: resolve(root, "context-warmth.json"),
     intervalMs: 10,
     quietMs: 0,
@@ -159,9 +184,8 @@ it("warms the latest checkout while idle, never while a request holds the server
   await settle();
   expect(warmed).toEqual([]);
   busy = false;
-  await settle();
+  await warmedOnce.called;
   warmth.stop();
-  expect(warmed.length).toBeGreaterThan(0);
   expect(new Set(warmed)).toEqual(new Set(["/repository"]));
 });
 
@@ -169,10 +193,12 @@ it("lets a checkout go cold half an hour after its last request, and survives a 
   const root = await directory();
   let clock = 0;
   const warmed: string[] = [];
+  const firstWarm = firstCall();
   const warmth = terminalContextWarmth({
     busy: () => false,
     warm: async (cwd) => {
       warmed.push(cwd);
+      firstWarm.mark();
       throw new Error("cannot prepare");
     },
     file: resolve(root, "context-warmth.json"),
@@ -182,8 +208,8 @@ it("lets a checkout go cold half an hour after its last request, and survives a 
   });
   await warmth.start();
   warmth.served("/old");
-  await settle();
-  expect(warmed.length).toBeGreaterThan(0);
+  await firstWarm.called;
+  expect(warmed).toContain("/old");
   clock += 30 * 60_000 + 1;
   warmed.length = 0;
   await settle();
