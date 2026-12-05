@@ -76,9 +76,10 @@ fn term_marker() -> PathBuf {
     std::env::temp_dir().join(format!("lervo-term-marker-{}", std::process::id()))
 }
 
-/// Where the provider of `ses_call_hang` keeps what it is given.
-fn hang_marker() -> PathBuf {
-    std::env::temp_dir().join(format!("lervo-hang-marker-{}", std::process::id()))
+/// Where the provider of a session the core never answers for, `ses_call_hang` or
+/// `ses_call_unread`, keeps what it is given. Each has its own, as their tests run at once.
+fn hang_marker(session: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("lervo-{session}-given-{}", std::process::id()))
 }
 
 /// Where the provider of a `ses_call_force_` session notes its own process and its command's.
@@ -309,6 +310,7 @@ impl StreamDecoder for LineDecoder {
         // The core does not answer for this session's output.
         let hangs = [
             "dec_ses_call_hang",
+            "dec_ses_call_unread",
             "dec_ses_call_force_full",
             "dec_ses_call_force_kill",
         ];
@@ -832,6 +834,7 @@ impl Core for FakeCore {
             "wks_call_full" => "ses_call_full",
             "wks_call_kept" => "ses_call_kept",
             "wks_call_hang" => "ses_call_hang",
+            "wks_call_unread" => "ses_call_unread",
             "wks_call_unkept" => "ses_call_unkept",
             "wks_call_slow" => "ses_call_slow",
             "wks_call_late_end" => "ses_call_late_end",
@@ -852,11 +855,11 @@ impl Core for FakeCore {
         } else if matches!(session_id, "ses_call_stop" | "ses_old_stop") {
             // Its first turn runs until the owner stops it.
             "read line; read stop; while :; do printf 'reply:%s\\n' \"$line\"; read line || exit; done"
-        } else if session_id == "ses_call_hang" {
+        } else if matches!(session_id, "ses_call_hang" | "ses_call_unread") {
             // It streams while it works, and keeps what it is given.
             let script = format!(
                 "while read line; do printf '%s\\n' \"$line\" >> {}; printf 'working\\n'; done",
-                hang_marker().display()
+                hang_marker(session_id).display()
             );
             Box::leak(script.into_boxed_str())
         } else if matches!(session_id, "ses_lost_arin" | "ses_call_end") {
@@ -907,10 +910,11 @@ impl Core for FakeCore {
         true
     }
 
-    /// The core saves the stop unless it is deaf, and never answers for `ses_call_hang`.
+    /// The core saves the stop unless it is deaf, and never answers for `ses_call_hang` or
+    /// `ses_call_unread`.
     async fn owner_stopped(&self, session_id: &str) -> StopHeard {
         TOLD.lock().unwrap().push(format!("stopped:{session_id}"));
-        if session_id == "ses_call_hang" {
+        if matches!(session_id, "ses_call_hang" | "ses_call_unread") {
             std::future::pending::<()>().await;
         }
         if self.deaf.load(std::sync::atomic::Ordering::SeqCst) {
@@ -3095,14 +3099,14 @@ async fn keeps_a_stop_the_core_did_not_save_and_says_so() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stops_the_provider_at_once_while_the_core_answers_nothing() {
-    let _ = std::fs::remove_file(hang_marker());
-    let given = || std::fs::read_to_string(hang_marker()).unwrap_or_default();
+    let session = "ses_call_hang";
+    let _ = std::fs::remove_file(hang_marker(session));
+    let given = || std::fs::read_to_string(hang_marker(session)).unwrap_or_default();
     let directory = tempfile::tempdir().unwrap();
     let core = FakeCore::default();
     let calls = Arc::clone(&core.calls);
     let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
     let mut client = Client::connect(&layout).await;
-    let session = "ses_call_hang";
     says(&calls, call("hang_1", "wks_call_hang", "agt_arin", None)).await;
     told_with("hang_1", 1).await;
     says(
@@ -3131,7 +3135,7 @@ async fn stops_the_provider_at_once_while_the_core_answers_nothing() {
     assert_eq!(told(session), [format!("stopped:{session}")]);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(given(), "hang_1\nstop-turn\n");
-    let _ = std::fs::remove_file(hang_marker());
+    let _ = std::fs::remove_file(hang_marker(session));
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
@@ -3140,18 +3144,22 @@ async fn stops_the_provider_at_once_while_the_core_answers_nothing() {
 async fn ends_a_stopped_session_whose_output_the_core_does_not_read() {
     // Removing a conversation stops its sessions first. A stop waited behind the core's reading
     // of the output, which a loaded core answers late, so removing failed (pli_fb018db9).
-    let _ = std::fs::remove_file(hang_marker());
+    let session = "ses_call_unread";
+    let _ = std::fs::remove_file(hang_marker(session));
     let directory = tempfile::tempdir().unwrap();
     let core = FakeCore::default();
     let calls = Arc::clone(&core.calls);
     let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
     let mut client = Client::connect(&layout).await;
-    let session = "ses_call_hang";
-    says(&calls, call("hang_1", "wks_call_hang", "agt_arin", None)).await;
-    told_with("hang_1", 1).await;
     says(
         &calls,
-        call("hang_2", "wks_call_hang", "agt_arin", Some(session)),
+        call("unread_1", "wks_call_unread", "agt_arin", None),
+    )
+    .await;
+    told_with("unread_1", 1).await;
+    says(
+        &calls,
+        call("unread_2", "wks_call_unread", "agt_arin", Some(session)),
     )
     .await;
     // The provider streams, and the session waits for the core to read it, for good.
@@ -3173,7 +3181,7 @@ async fn ends_a_stopped_session_whose_output_the_core_does_not_read() {
     .await
     .expect("the stopped session ends within the interface's wait");
     assert!(pressed.elapsed() < Duration::from_secs(14));
-    let _ = std::fs::remove_file(hang_marker());
+    let _ = std::fs::remove_file(hang_marker(session));
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
@@ -3319,6 +3327,44 @@ async fn press_stop(client: &mut Client, session: &str, gone: impl Fn() -> bool)
     pressed.elapsed()
 }
 
+/// Waits until the turns file says that a message of the owner's is being written to its provider.
+async fn writes_a_message(turns: &std::path::Path) -> bool {
+    for _ in 0..200 {
+        let kept = std::fs::read_to_string(turns).unwrap_or_default();
+        let kept: Value = serde_json::from_str(&kept).unwrap_or_default();
+        let writing = |entry: &Value| {
+            entry["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("msg_"))
+                && entry["phase"] == "writing"
+        };
+        if kept["turns"]
+            .as_array()
+            .is_some_and(|turns| turns.iter().any(writing))
+        {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
+/// Waits until a fake core heard the owner's message `text`.
+async fn heard(text: &str) -> bool {
+    for _ in 0..200 {
+        if NUMBERED
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, words)| words == text)
+        {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
 /// Waits until the session's conversation holds a notice of `code`.
 async fn noticed(client: &mut Client, session: &str, code: &str) -> Vec<String> {
     let mut items = Vec::new();
@@ -3381,13 +3427,19 @@ async fn ends_a_provider_that_reads_nothing() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ends_a_resting_provider_that_never_reads_the_message_stopped_on_its_way() {
-    let (session, mut client, _calls, _directory, stop, serving) = forced("deaf").await;
+    let (session, mut client, _calls, directory, stop, serving) = forced("deaf").await;
     let processes = forced_processes(&session);
     conversation_with(&mut client, &session, 2).await;
     // More than its input holds, so the message is still on its way when the owner presses Stop.
     client
         .send(json!({"kind": "session.send", "requestId": "req_1", "sessionId": session, "text": "x".repeat(200_000)}))
         .await;
+    // A stop before the provider has any of it ends only the asking, so it waits for the writing.
+    let turns = Layout::at(directory.path().join("host")).turns;
+    assert!(
+        writes_a_message(&turns).await,
+        "the message was never written"
+    );
     tokio::time::sleep(Duration::from_millis(300)).await;
     let pressed = std::time::Instant::now();
     client
@@ -4122,6 +4174,9 @@ async fn ends_no_resting_agent_whose_message_the_core_is_slow_over() {
     client
         .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": session, "text": "slower words"}))
         .await;
+    // A stop before the core is asked finds the agent resting; the message is then refused before
+    // the core hears it, so nothing is reported.
+    assert!(heard("slower words").await, "the core was never asked");
     tokio::time::sleep(Duration::from_millis(200)).await;
     let pressed = std::time::Instant::now();
     client
