@@ -31,6 +31,21 @@ describe("the elevation check", () => {
     ]);
   });
 
+  it("holds a floating card to its own shadow and no drawn edge", () => {
+    const card = "background: var(--color-surface-floating-card);";
+    expect(
+      elevationViolations(
+        `.ok { ${card} border: 0; box-shadow: var(--shadow-floating-card); }\n` +
+          `.flat { ${card} }\n` +
+          `.edged { ${card} border: 1px solid var(--color-border-window); box-shadow: var(--shadow-floating-card); }`,
+        "src/features/conversation/view/QuestionCard.module.css",
+      ),
+    ).toEqual([
+      "src/features/conversation/view/QuestionCard.module.css: .flat is a floating card without shadow.floatingCard",
+      "src/features/conversation/view/QuestionCard.module.css: .edged is a floating card with a drawn edge",
+    ]);
+  });
+
   it("rejects a surface over the window that does not take its layer from the stacking tokens", () => {
     expect(
       elevationViolations(

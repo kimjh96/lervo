@@ -1260,20 +1260,6 @@
       "value": "Your own answer"
     }
   ],
-  "conversation.question.position": [
-    {
-      "type": 1,
-      "value": "at"
-    },
-    {
-      "type": 0,
-      "value": " of "
-    },
-    {
-      "type": 1,
-      "value": "of"
-    }
-  ],
   "conversation.question.send": [
     {
       "type": 0,

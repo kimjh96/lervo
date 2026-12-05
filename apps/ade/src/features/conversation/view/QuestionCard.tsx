@@ -58,8 +58,45 @@ function moveTab(event: KeyboardEvent<HTMLButtonElement>) {
   next.click();
 }
 
-/** The question the card shows: its text, where the owner is among its asker's questions, and
- * its options. */
+/**
+ * Where the owner is among one agent's questions: each question's header, the shown one on a
+ * quiet fill and each answered one with a check. Pressing one shows it.
+ */
+function Steps(props: {
+  question: ChoiceQuestion;
+  draft: Draft;
+  busy: boolean;
+  onDraft: (draft: Draft) => void;
+}) {
+  const { questions } = props.question.choices;
+  const { step } = props.draft;
+  return (
+    <div className={styles.steps}>
+      {questions.map((each, index) => {
+        const done =
+          index !== step && answerOf(each, props.draft.picks.get(index) ?? EMPTY_PICK) !== null;
+        return (
+          <button
+            // A question has no identity beyond its place in one immutable item.
+            key={index}
+            type="button"
+            className={styles.stepName}
+            aria-current={index === step ? "step" : undefined}
+            data-done={done ? "" : undefined}
+            disabled={props.busy}
+            onClick={() => props.onDraft({ ...props.draft, step: index })}
+          >
+            {/* motion: Fixed parts */}
+            {done ? <CheckIcon size="sm" /> : null}
+            {each.header === "" ? String(index + 1) : line(each.header, HEADER_MARKS)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The question the card shows: its text and its options. */
 function Step(props: {
   question: ChoiceQuestion;
   draft: Draft;
@@ -75,36 +112,8 @@ function Step(props: {
   const pick = props.draft.picks.get(step) ?? EMPTY_PICK;
   return (
     <div className={styles.step}>
-      <div className={styles.head}>
-        <div id={id} className={styles.asked}>
-          {text(question.question)}
-        </div>
-        {/* motion: Fixed parts */}
-        {questions.length > 1 ? (
-          <div className={styles.steps}>
-            {questions.map((each, index) => {
-              const done =
-                index !== step &&
-                answerOf(each, props.draft.picks.get(index) ?? EMPTY_PICK) !== null;
-              return (
-                <button
-                  // A question has no identity beyond its place in one immutable item.
-                  key={index}
-                  type="button"
-                  className={styles.stepName}
-                  aria-current={index === step ? "step" : undefined}
-                  data-done={done ? "" : undefined}
-                  disabled={props.sending}
-                  onClick={() => props.onDraft({ ...props.draft, step: index })}
-                >
-                  {/* motion: Fixed parts */}
-                  {done ? <CheckIcon size="sm" /> : null}
-                  {each.header === "" ? String(index + 1) : line(each.header, HEADER_MARKS)}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
+      <div id={id} className={styles.asked}>
+        {text(question.question)}
       </div>
       <Options
         question={question}
@@ -225,9 +234,10 @@ function CardBody(props: CardProps) {
             />
           ))}
         </div>
-        <span className={styles.age}>
-          <AskedAgo at={question.createdAtMs} />
-        </span>
+        {/* motion: Fixed parts */}
+        {questions.length > 1 ? (
+          <Steps question={question} draft={draft} busy={busy} onDraft={props.onDraft} />
+        ) : null}
       </div>
       {/* One agent's next question crossfades in place. */}
       {/* motion: Changing in place */}
@@ -243,26 +253,24 @@ function CardBody(props: CardProps) {
       <div className={styles.foot}>
         {/* motion: Fixed parts */}
         {questions.length > 1 ? (
-          <>
-            <button
-              type="button"
-              className={styles.secondary}
-              disabled={draft.step === 0 || busy}
-              onClick={() => props.onDraft({ ...draft, step: draft.step - 1 })}
-            >
-              <FormattedMessage id="conversation.question.back" />
-            </button>
-            <span className={styles.position}>
-              <FormattedMessage
-                id="conversation.question.position"
-                values={{ at: draft.step + 1, of: questions.length }}
-              />
-            </span>
-          </>
+          <button
+            type="button"
+            className={styles.quiet}
+            disabled={draft.step === 0 || busy}
+            onClick={() => props.onDraft({ ...draft, step: draft.step - 1 })}
+          >
+            <FormattedMessage id="conversation.question.back" />
+          </button>
         ) : null}
+        <span className={styles.age}>
+          <AskedAgo at={question.createdAtMs} />
+        </span>
+        {/* The accent is for the one action that sends now, as the reply card's send is; until
+            then the action sits on the quiet fill (Mira, composer mockup v5). */}
         <button
           type="button"
-          className={styles.primary}
+          className={styles.action}
+          data-sends={last && complete ? "" : undefined}
           disabled={busy || !armed || (last ? !complete : !answered)}
           onClick={forward}
         >

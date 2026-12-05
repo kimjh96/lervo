@@ -623,10 +623,6 @@
     "defaultMessage": "Your own answer",
     "description": "The accessible name of the field where the owner writes their own answer to an agent's question."
   },
-  "conversation.question.position": {
-    "defaultMessage": "{at} of {of}",
-    "description": "In the card above the reply card: which of the agent's questions shows, such as 2 of 3."
-  },
   "conversation.question.send": {
     "defaultMessage": "Send answers",
     "description": "On the last of an agent's questions in the card above the reply card: sends the answers to all of them at once."

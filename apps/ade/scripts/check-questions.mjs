@@ -77,9 +77,19 @@ async function answerYuna(page, theme) {
     .fill("Sena가 알려 주면 제가 누를게요");
   await shown.getByRole("button", { name: "Next" }).click();
   await settle(page);
+  assert.equal(
+    await shown.locator("button[class*=action]").getAttribute("data-sends"),
+    null,
+    `${theme}: the action took the accent before it could send`,
+  );
   await shown.getByRole("checkbox", { name: "CLI 변경" }).click();
   await shown.getByRole("checkbox", { name: "ADE 변경" }).click();
   assert.equal((await places(page)).sent, 0, `${theme}: a question sent its answer alone`);
+  assert.equal(
+    await shown.locator("button[class*=action]").getAttribute("data-sends"),
+    "",
+    `${theme}: the action that sends now is not on the accent`,
+  );
 }
 
 const checks = Object.fromEntries(
@@ -140,7 +150,7 @@ const checks = Object.fromEntries(
                 leaving: layer.closest("[data-leaving]") !== null,
                 tabs: tabs.textContent,
                 shown: layer.textContent,
-                send: layer.querySelector("button[class*=primary]")?.disabled ?? true,
+                send: layer.querySelector("button[class*=action]")?.disabled ?? true,
               };
             }),
           );
@@ -184,7 +194,11 @@ const checks = Object.fromEntries(
           () => document.querySelector("[data-working-line]")?.textContent ?? "",
         );
         assert.equal(line, "", `${theme}: the working line repeats the card: ${line}`);
-        assert.equal(await card(page).getByText("1 of 3").count(), 1);
+        assert.equal(
+          await card(page).locator('[aria-current="step"]').textContent(),
+          "Release",
+          `${theme}: the first question is not the shown step`,
+        );
         await shoot(page, `L1-${theme}`);
       },
     ],

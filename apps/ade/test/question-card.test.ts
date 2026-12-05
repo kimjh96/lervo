@@ -148,7 +148,6 @@ describe("the card above the reply card and the agent's Markdown", () => {
     expect(html).toMatch(/>2<\/button>/u);
     expect(html).toContain("<p>하나</p>");
     expect(html).not.toContain("<p>둘</p>");
-    expect(html).toContain("1 of 2");
     expect(html).toContain(">Next<");
     expect(html).not.toContain("Send answers");
     expect(html).not.toContain("*");
