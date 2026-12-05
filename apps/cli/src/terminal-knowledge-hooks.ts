@@ -32,12 +32,7 @@ import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
-import {
-  checkoutMerges,
-  mergeRefusal,
-  readCheckoutReleaseHold,
-  refuseGhPrMergeReleaseHeld,
-} from "./gh-pr-merge-release-held.js";
+import { refuseHeldMerge } from "./gh-pr-merge-release-held.js";
 import {
   refuseGitPushVerifySkipped,
   repositoryHooksOptedIn,
@@ -179,26 +174,16 @@ async function knowledgeHookAnswer(
         }),
       ),
     );
-  // ADR-0712: between a release merge and its tag, a merge into the checkout's repository is
-  // refused, so main stays still until the release is tagged. Only a merge reads the signal.
-  const merges = await checkoutMerges(calls, workingDirectory);
-  const mergeHeld =
-    merges.length === 0
-      ? null
-      : mergeRefusal(merges, await readCheckoutReleaseHold(workingDirectory));
-  if (mergeHeld !== null)
-    return only(
-      reading.denyAnswer(
-        await refuseGhPrMergeReleaseHeld({
-          workingDirectory,
-          provider,
-          providerSessionId: input.providerSessionId,
-          environment,
-          now,
-          refusal: mergeHeld,
-        }),
-      ),
-    );
+  // ADR-0712 and ADR-0725: a merge into the checkout's repository waits while a release holds it.
+  const mergeHeld = await refuseHeldMerge({
+    calls,
+    workingDirectory,
+    provider,
+    providerSessionId: input.providerSessionId,
+    environment,
+    now,
+  });
+  if (mergeHeld !== null) return only(reading.denyAnswer(mergeHeld));
   let answering = true;
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
   const deadline = performance.now() + budgetMs;

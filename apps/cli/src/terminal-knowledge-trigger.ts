@@ -16,6 +16,10 @@ export type TerminalKnowledgeCall =
       hooksSkipped?: true;
       /** The pull request a `gh pr merge` names (ADR-0712). */
       pullRequest?: number;
+      /** The branch a `gh pr merge` names instead of a number (ADR-0725). */
+      branch?: string;
+      /** A merge whose pull request cannot be told from the command (ADR-0725). */
+      targetUnknown?: true;
       /** The repository a `gh pr merge` names with `--repo` or `-R`, as written. */
       repository?: string;
     };
