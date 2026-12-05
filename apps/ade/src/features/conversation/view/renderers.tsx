@@ -135,6 +135,7 @@ function Question({ item }: { item: Extract<ConversationItem, { kind: "question"
 const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_item_invalid: { id: "notice.conversation_item_invalid" },
   core_decoding_failed: { id: "notice.core_decoding_failed" },
+  core_decoding_slow: { id: "notice.core_decoding_slow" },
   core_link_unavailable: { id: "notice.core_link_unavailable" },
   message_not_given: { id: "notice.message_not_given" },
   provider_turn_failed: { id: "notice.provider_turn_failed" },
