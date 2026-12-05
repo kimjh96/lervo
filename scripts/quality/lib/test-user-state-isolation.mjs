@@ -34,3 +34,6 @@ isolate("LERVO_USER_CAPABILITY_ROOT", "lervo-test-user-capabilities-");
 delete process.env.LERVO_AGENT_ID;
 delete process.env.LERVO_CONVERSATION_ID;
 delete process.env.LERVO_SESSION_LABEL;
+// A pull request's shard runs with the units its plan selected (ADR-0725). A test that loads the
+// CI configuration itself must see the configuration as written, not that shard's selection.
+delete process.env.LERVO_CI_TEST_UNITS;
