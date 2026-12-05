@@ -3546,6 +3546,12 @@
       "value": "Lervo could not read part of the agent's output."
     }
   ],
+  "notice.core_decoding_slow": [
+    {
+      "type": 0,
+      "value": "Lervo was slow to read the agent's output while this Mac was busy. Nothing was lost."
+    }
+  ],
   "notice.core_link_unavailable": [
     {
       "type": 0,

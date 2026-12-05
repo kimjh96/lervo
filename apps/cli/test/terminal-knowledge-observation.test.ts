@@ -1,4 +1,5 @@
-import { appendFile, mkdtemp, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -8,11 +9,17 @@ import {
   observeTerminalKnowledgeDeliveries,
   settleKnowledgeObservations,
 } from "../src/terminal-knowledge-observation.js";
+import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
 import {
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
+  type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
+import {
+  MAXIMUM_REDELIVERIES,
+  withoutUnobservedDeliveries,
+} from "../src/terminal-knowledge-unobserved.js";
 import { pathRule, repository, required, storeEvents, tool } from "./knowledge-delivery-fixture.js";
 
 /** A Claude Code transcript record of the context a hook added, as the model received it. */
@@ -182,5 +189,144 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     // The cut falls in the last rule delivered, the rule for every action that follows the path
     // rule (ADR-0719); the one before it arrived whole.
     expect(observed).toMatchObject({ observedRuleIds: [pathRule], unknownRuleIds: [required] });
+  });
+
+  it("sends a delivery again when the transcript never showed it, as after a hook's deadline", async () => {
+    const root = await repository();
+    const transcriptPath = resolve(
+      await mkdtemp(resolve(tmpdir(), "lervo-observe-transcript-")),
+      "session-1.jsonl",
+    );
+    await writeFile(transcriptPath, "");
+    let call = 0;
+    // Each call is its own tool use, as the provider numbers them.
+    const read = () =>
+      tool(
+        root,
+        "Read",
+        { file_path: resolve(root, "apps/a.ts") },
+        { transcript_path: transcriptPath, tool_use_id: `toolu_read_${(call += 1)}` },
+      );
+    // The hook recorded its delivery, but past its deadline it printed nothing: the transcript
+    // grows with the call and holds no context from it.
+    await read();
+    await appendFile(transcriptPath, `${JSON.stringify({ type: "user", message: "ran" })}\n`);
+    expect((await read()).hookSpecificOutput?.additionalContext ?? "").not.toContain(required);
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
+    const [missed] = await storeEvents(root, "knowledge.delivery.observed");
+    expect(missed).toMatchObject({ observedRuleIds: [], unknownRuleIds: [required, pathRule] });
+    const after = await readTerminalKnowledgeSession(root, "claude", "session-1");
+    expect(after.delivered[required]).toBeUndefined();
+    expect(after.delivered[pathRule]).toBeUndefined();
+
+    // The next call sends both again, and once they show, the session keeps them.
+    const again = (await read()).hookSpecificOutput!.additionalContext!;
+    expect(again).toContain(`Owner rule ${required}:`);
+    expect(again).toContain(`Owner rule ${pathRule}:`);
+    await appendFile(transcriptPath, contextRecord(again));
+    expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
+    const kept = await readTerminalKnowledgeSession(root, "claude", "session-1");
+    expect(Object.keys(kept.delivered)).toEqual(expect.arrayContaining([required, pathRule]));
+    expect((await read()).hookSpecificOutput?.additionalContext ?? "").not.toContain(
+      `Owner rule ${required}:`,
+    );
+  });
+
+  it("releases only what the session still holds, at most a bounded number of times", () => {
+    const pending = {
+      turnDigest: `sha256:${"b".repeat(64)}`,
+      version: 3,
+      transcriptOffset: 0,
+      rules: [
+        { ruleId: "rule_a", contentHash: "sha256:a" },
+        { ruleId: "rule_b", contentHash: "sha256:b-old" },
+      ],
+      memory: [
+        { itemId: "memory_s", contentHash: "sha256:s", form: "subject" as const },
+        { itemId: "memory_t", contentHash: "sha256:t", form: "text" as const },
+      ],
+    };
+    const session: TerminalKnowledgeSession = {
+      delivered: {
+        rule_a: "sha256:a",
+        // Delivered again with a newer text since: what the session holds now stays.
+        rule_b: "sha256:b-new",
+        memory_s: "subject:sha256:s",
+        memory_t: "sha256:t",
+      },
+      deniedScopes: [],
+      preToolHookObservedAt: null,
+    };
+    const settled = [
+      { pending, unknown: ["rule_a", "rule_b"], unknownMemory: ["memory_s", "memory_t"] },
+    ];
+    const once = withoutUnobservedDeliveries(session, settled);
+    expect(once.redelivered).toEqual(["rule_a", "memory_s", "memory_t"]);
+    expect(once.session.delivered).toEqual({ rule_b: "sha256:b-new" });
+    expect(once.session.redelivered).toEqual({
+      "rule_a@sha256:a": 1,
+      "memory_s@sha256:s": 1,
+      "memory_t@sha256:t": 1,
+    });
+    // An item that never shows goes again a bounded number of times, then stays delivered.
+    let current = session;
+    for (let attempt = 0; attempt < MAXIMUM_REDELIVERIES; attempt += 1) {
+      const next = withoutUnobservedDeliveries(current, settled).session;
+      expect(next.delivered.rule_a).toBeUndefined();
+      current = { ...next, delivered: { ...next.delivered, rule_a: "sha256:a" } };
+    }
+    const settledAfter = withoutUnobservedDeliveries(current, settled);
+    expect(settledAfter.session.delivered.rule_a).toBe("sha256:a");
+    expect(settledAfter.redelivered).not.toContain("rule_a");
+  });
+
+  it("reads a delivered set from before revision 2 as empty, once", async () => {
+    const root = await repository();
+    const directory = resolve(root, ".lervo/state/terminal-integration/knowledge-delivery");
+    await mkdir(directory, { recursive: true });
+    const digest = createHash("sha256").update("claude\0old-session").digest("hex").slice(0, 32);
+    await writeFile(
+      resolve(directory, `${digest}.json`),
+      `${JSON.stringify({ delivered: { [required]: "sha256:never-shown" }, deniedScopes: ["action:x"], preToolHookObservedAt: "2026-12-04T00:00:00.000Z" })}\n`,
+    );
+    const old = await readTerminalKnowledgeSession(root, "claude", "old-session");
+    expect(old.delivered).toEqual({});
+    expect(old.deniedScopes).toEqual(["action:x"]);
+    await writeTerminalKnowledgeSession(root, "claude", "old-session", {
+      ...old,
+      delivered: { [required]: "sha256:shown" },
+    });
+    expect((await readTerminalKnowledgeSession(root, "claude", "old-session")).delivered).toEqual({
+      [required]: "sha256:shown",
+    });
+  });
+
+  it("records nothing as delivered once the hook no longer answers with it", async () => {
+    const root = await repository();
+    const deliver = (answering: () => boolean, occasion: string) =>
+      deliverTerminalKnowledge({
+        evidenceRoot: root,
+        executionRoot: root,
+        provider: "claude",
+        providerSessionId: "session-late",
+        calls: [{ kind: "read", paths: [] }],
+        characterLimit: 1500,
+        occasion,
+        agentId: null,
+        now: new Date(),
+        answering,
+      });
+    // Past its deadline the hook prints nothing, whatever the delivery work went on to choose.
+    expect((await deliver(() => false, "late")).text).toContain(`Owner rule ${required}:`);
+    expect((await readTerminalKnowledgeSession(root, "claude", "session-late")).delivered).toEqual(
+      {},
+    );
+    expect(await storeEvents(root, "knowledge.delivery.recorded")).toEqual([]);
+    // An answer the hook gives is recorded and kept.
+    expect((await deliver(() => true, "on-time")).text).toContain(`Owner rule ${required}:`);
+    expect(
+      (await readTerminalKnowledgeSession(root, "claude", "session-late")).delivered[required],
+    ).toBeDefined();
+    expect(await storeEvents(root, "knowledge.delivery.recorded")).toHaveLength(1);
   });
 });
