@@ -7,6 +7,27 @@ This page holds the measures, baselines, and targets that decide whether [ADR-07
 
 Merged is not done. ADR-0693 shipped a store, delivery, and a usage count, and its usage count read `used: 0` for days without anyone looking. ADR-0726 is done only when a report on real agent turns after install meets every target below (pli_3590b35e). Until then its work stays open.
 
+## Continuity: the acceptance
+
+The owner's purpose is the acceptance: each hired agent's own context and knowledge carry over naturally across sessions and keep building (pli_f9cbb952). The measures below support it; they do not replace it.
+
+A **continuity probe** takes one entry that a real agent recorded in an earlier session, with the evidence of how it found it out or why it decided it, and a later new session of the same agent that meets real work needing it. The probe passes when the new session's transcript shows all of:
+
+- the entry was delivered to that session (a delivery event names its memory ID);
+- the session acted on it: it acknowledged the entry, and what it did matches the entry;
+- it did not find the same thing out again: it did not repeat the discovery steps in the entry's evidence, nor ask to be told;
+- nobody explained it again: neither the prompt that started the work nor any later message in the session restates it.
+
+Targets:
+
+- **One week after install:** at least 10 probes across at least 3 agents, at least 8 of them passing.
+- **Four weeks after install:** the same again, and at least 4 of the 10 probes use entries recorded in the first week, so what was kept still carries after weeks.
+- A failed probe is reported with its transcript and cause, and fixed, never left out of the count.
+
+The first probe is already chosen. On 2026-12-05, Juno found that verdicts and send-backs are `plan.work.changed` events, with `cause` set to `problem` or `returned`, in `.lervo/data/events.sqlite`. Juno then queried them read-only for the baseline below. A later Juno session that builds `lervo agent memory report` should use that without searching again.
+
+## Supporting measures
+
 `lervo agent memory report --since <time>` computes every measure from the event store (`plan.work.changed`, delivery events), the knowledge store, and `git`, so the same command gives the baseline and the result.
 
 | Measure                            | Definition                                                                                                                                                                                                | Baseline before install                                                                                                              | Target after install                                                                                        |

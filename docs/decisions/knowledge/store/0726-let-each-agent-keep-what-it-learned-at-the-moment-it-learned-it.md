@@ -6,7 +6,9 @@ Amends: [ADR-0693](0693-keep-agent-memory-as-merged-entries-in-the-knowledge-sto
 
 ## Context
 
-Agent memory exists so that each hired agent builds its own context and expertise in its role: a release engineer keeps the release pitfalls it met, an ADE engineer what it learned in the ADE ([agent memory](../../../specifications/knowledge/knowledge-store/agent-memory.md)).
+The owner's purpose for agent memory, from the start: each hired agent's own context and knowledge carry over naturally across sessions and keep building (pli_f9cbb952). A new session of the same agent continues from what its earlier sessions learned and decided, with no one explaining it again, and that still holds after weeks of use ([agent memory](../../../specifications/knowledge/knowledge-store/agent-memory.md)).
+
+That purpose was cut twice. ADR-0701 took entries from work records to fit the background budget, and work records hold only what was finished, not what was learned or decided. The first draft of this decision cut it again, asking for a lesson only after a correction, so what an agent found out or decided without being corrected was still lost. Every pull request since ADR-0693 tested that the parts work (stored, delivered, counted), and none tested that a new session continues.
 
 It does not do that today. Measured on 2026-12-05 in lervo:
 
@@ -20,17 +22,15 @@ ADR-0701 measured why no background reader can do this: agents make up to 118 tu
 
 ## Decision
 
-1. **The agent writes its own lesson, in its own turn.** The agent's session is already running a model and already holds the turn's context; asking it costs no background call. Lervo asks at the moments a lesson exists, which work records and hooks already observe without reading prose:
-   - a `problem` verdict on the agent's work, once the agent has sent back the fix;
-   - work the agent's requester sent back to it, once it is done again;
-   - a check that failed in the agent's turn and passed later in the same work, such as a CI shard or the pre-push check;
-   - an owner correction captured for this agent (ADR-0693 decision 2, feedback).
+1. **The agent writes what its next session needs, in its own turn.** The agent's session is already running a model and holds the work's context; writing costs no background call. An entry is what the agent learned or decided that a later session would otherwise have to find out again or be told again: a fact about the code or the host, a decision and its reason, a pitfall. Lervo asks at two kinds of moment:
+   - **Every end of a piece of work.** `lervo work done`, and `lervo work return` with a fix, take `--learned <text>` with optional `--subject`, `--path`, and `--kind decision|feedback`, or `--learned none`. An agent session must give one or the other, in the same command, so no extra turn is spent. Paths default to the files of the commit the command names. In lervo, work ended 976 times from 2026-12-03 to 05, so this is where most knowledge is kept.
+   - **A correction without a command.** After an owner correction captured for this agent (ADR-0693 decision 2), or a check that failed in the agent's turn and later passed, the `Stop` hook holds the turn once, as it does for an unbacked mention, and names `lervo agent memory record`. It never holds the same moment twice, and never a turn with no such moment.
 
-   At the end of such a turn, the `Stop` hook holds the turn once, as it does for an unbacked mention, and says what happened and how to keep it: `lervo agent memory record --kind feedback|decision --subject <topic> --path <glob>... --evidence <ref>`. The agent records one lesson, in one or two sentences, or says why there is none. The hook never holds the same moment twice, and it never holds a turn with no such moment. Juno's memory holds 4 problem verdicts from 2026-12-03 to 04, about two a day, so the hold is rare.
+   Lervo maintenance agents are exempt (rule_2996940d).
 
-2. **A lesson is scoped to where it applies.** The record names the paths its lesson is about, defaulting to the files of the fix commit it cites, and a topic subject the agent chooses, such as `release/ci-gap-hold`. Its text then arrives, through the existing delivery, before the agent next reads or changes those paths. A lesson about an action, such as `merge` or `push`, names the action instead.
+2. **An entry reaches the session that needs it.** An entry with paths arrives, through the existing delivery, before the agent next reads or changes them; one about an action, such as `merge`, names the action. An entry with only a topic subject, such as `plan/where-verdicts-live`, arrives when a prompt or the agent's open work names its subject words. Session start lists the subjects nearest the session's open work (its paths, titles, and conversation), not the newest.
 
-3. **Memory holds only what no other record holds.** A closed plan item already records what was done, with its commit, and a verdict already records who found a problem with what. Work records stop writing `result` and verdict `feedback` entries into agent memory; the verdict becomes the moment that asks for a lesson (decision 1), not an entry of its own. `lervo agent memory recall` also searches the agent's closed work records, so what was done is still found. Session start lists lessons, then open commitments. The `result` and verdict `feedback` entries already written retire, with their plan items as the reason.
+3. **Memory holds only what no other record holds.** A closed plan item already records what was done, with its commit, and a verdict already records who found a problem with what. Work records stop writing `result` and verdict `feedback` entries into agent memory; the fix sent back after a verdict carries the worker's own `--learned` instead (decision 1). `lervo agent memory recall` also searches the agent's closed work records, so what was done is still found. Session start lists lessons, then open commitments. The `result` and verdict `feedback` entries already written retire, with their plan items as the reason.
 
 4. **Every delivered entry says how to count it.** A delivered text names its memory ID and ends with how to acknowledge it: `lervo knowledge ack --applied-memory <memory-id>`. The acknowledgement records it as used (ADR-0693 decision 4), so `lervo agent memory usage` measures lessons that actually changed what an agent did.
 
@@ -52,23 +52,24 @@ ADR-0701 measured why no background reader can do this: agents make up to 118 tu
 ## Budget
 
 - No background AI call is added. The four calls an hour stay with owner-rule capture and document freshness.
-- Each lesson costs the agent one command in a turn that already earned it, a few times a day per agent, not once per turn.
+- An entry at the end of work costs words in a command the agent runs anyway; only a correction without a command adds a turn, a few times a day across the team.
 - A lesson's text is delivered once per session within the per-action budget that rules share, as today.
 - Storage: no fixed cap. Work records no longer add an entry per plan item, so live entries grow only with lessons, and merging, superseding, and retirement take them out.
 
-## Performance
+## Performance and acceptance
 
-Merged is not done. This decision is done only when a report on real agent turns after install meets every target in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md) (pli_3590b35e): corrections and redos on paths with a lesson against the same paths before it, lessons used, delivery size and CPU, and store size over time. `lervo agent memory report` gives the baseline and the result from the same events. The report runs 14 and 28 days after install; until it meets the targets, the work stays open.
+Merged is not done. The acceptance is the owner's purpose, tested on real agents: a new session, with no re-explaining, continues from what earlier sessions of the same agent learned and decided, shown in transcripts, at one week and again at four weeks after install. The probes and their target are in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md). This decision is done only when a report on real agent turns after install meets every target in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md) (pli_3590b35e): corrections and redos on paths with a lesson against the same paths before it, lessons used, delivery size and CPU, and store size over time. `lervo agent memory report` gives the baseline and the result from the same events. The report runs 14 and 28 days after install; until it meets the targets, the work stays open.
 
 ## Alternatives considered
 
 - **A background reader for flagged turns only.** Reading only turns with a problem verdict or a send-back fits the four calls an hour on a quiet day, but it competes with owner-rule capture, and the reader sees less of the turn than the agent that lived it.
 - **Lessons from the verdict message text.** ADR-0701 keeps turn and message prose out of records; copying a reviewer's message would bring it back, and a finding is not yet the worker's lesson.
-- **Asking at every turn's end.** A reminder that fires 118 times an hour is noise agents learn to ignore; holding only at observed moments keeps it meaningful.
+- **Asking at every turn's end.** A reminder that fires 118 times an hour is noise agents learn to ignore, and each costs a turn. The end of work comes in a command the agent runs anyway.
+- **Asking only after corrections.** The first draft of this decision. It keeps pitfalls but loses what an agent found out or decided without being corrected, which is most of what a new session needs.
 
 ## Verification
 
-- A test drives a `problem` verdict, the fix sent back, and the worker's next `Stop`: the hook holds once and names the record command; after `lervo agent memory record`, the next `Stop` passes; a turn with no such moment is never held.
+- A test drives an owner correction for an agent and its next `Stop`: the hook holds once and names the record command; after `lervo agent memory record`, the next `Stop` passes; a turn with no such moment is never held.
 - A test records a lesson with `--path` and shows its text, with its memory ID and the acknowledge line, delivered before a later read of that path, and `lervo agent memory usage` counting it once it is acknowledged.
 - The room block and the room's result path write and recall no conversation note.
 - A simulated six-month run drives the real record, delivery, acknowledgement, and retirement code for 9 agents, day by day. Each agent meets about two lessons a day, mostly on subjects it already has; some are contradicted later; and repository changes delete paths. A set of useful lessons is acknowledged whenever delivered, and a set of useless ones never is. The run shows:
@@ -78,12 +79,14 @@ Merged is not done. This decision is done only when a report on real agent turns
   - no superseded lesson is still delivered;
   - `agent_memory_growing` fires in a variant where retirement is switched off, and not in the normal run.
 - After install, `lervo agent memory usage` shows the retired `result` and verdict `feedback` entries out of every agent's live count.
-- In a real session after install: an agent receives a review problem, records a lesson, and in a later turn touches the same path, receives the lesson, and acknowledges it, so its `used` count is 1 or more.
+- A test ends work with `--learned` and with neither `--learned` nor `--learned none`: the first stores an entry scoped to the commit's files, the second is refused naming both forms.
+- Continuity probes on real agents at one and four weeks after install meet their target (see Performance and acceptance).
 - After install, `lervo agent memory report` at 14 and 28 days meets every target in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md).
 
 ## Consequences
 
-- Each agent accumulates lessons in its own words, scoped to the code they concern, so its expertise grows with its work.
+- Each agent keeps what it learned and decided in its own words, so a new session picks up where the last one left off and its knowledge builds with its work.
+- Every end of work asks for one more field. An agent that answers `none` every time shows in the continuity probes and in `used`, not as a passing check.
 - Session start shows fewer lines, and the ones it shows are lessons a session can judge.
 - An agent's memory levels off instead of growing with its work; what changes over time is which lessons it holds.
 - Nothing useful is evicted to make room. The cost is that size depends on the ways out working, so a broken one shows as a growing agent in the alarm rather than as refused lessons.
