@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
 import { repeatedMessages } from "../src/features/conversation/model/repeated-messages";
+import { roomView } from "../src/features/conversation/model/room";
 import { showsNothing } from "../src/features/conversation/model/shown-items";
 
 const user = (id: string): ConversationItem => ({
@@ -81,5 +82,45 @@ describe("messages a later copy repeats (pli_fa6680b3)", () => {
     expect(repeatedMessages(marked).size).toBe(0);
     // The owner writing starts every session's words over.
     expect(repeatedMessages([agent("s:a1", "OK"), user("u1"), agent("s:a2", "OK")]).size).toBe(0);
+  });
+
+  it("keeps a teammate's same words in two turns of a room's timeline (Orin, #1205)", () => {
+    const window = (items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
+    const mark = (id: string, at: number) =>
+      ({
+        kind: "lervo_notice",
+        itemId: id,
+        createdAtMs: at,
+        state: "complete",
+        code: "turn_ended",
+        parameters: {},
+      }) as ConversationItem;
+    const delivered = (id: string, at: number) =>
+      ({
+        kind: "peer_message",
+        itemId: id,
+        createdAtMs: at,
+        state: "complete",
+        from: "Ciel",
+        text: "Review it.",
+      }) as ConversationItem;
+    const at = (entry: ConversationItem, ms: number) => ({ ...entry, createdAtMs: ms });
+    // The room drops the delivered messages that start the teammate's turns, so its words start
+    // over at the session host's turn_ended mark (#1194), which this pull request merges after.
+    const member = {
+      agentId: "agt_arin",
+      sessionId: "ses_arin",
+      window: window([
+        delivered("p1", 1_000),
+        at(agent("b1", "Approved."), 2_000),
+        mark("e1", 2_100),
+        delivered("p2", 5_000),
+        at(agent("b2", "Approved."), 6_000),
+        mark("e2", 6_100),
+      ]),
+    };
+    const items = roomView(window([at(user("u1"), 500)]), "agt_ciel", [member]).window.items;
+    expect(items.some((entry) => entry.kind === "peer_message")).toBe(false);
+    expect(repeatedMessages(items).size).toBe(0);
   });
 });
