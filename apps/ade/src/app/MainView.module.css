@@ -16,9 +16,11 @@
 
 /* The column takes its grid area's height by a percentage, not by stretching: WebKit gives a
    stretched grid item no definite height for what it holds, so the conversation's `height: 100%`
-   fell back to the list's own height. On 2026-12-05 ADE 0.22.1 grew a long conversation's log to
-   its whole height, which pushed the header and the reply card out of the window and stopped the
-   list from scrolling. */
+   fell back to the list's own height. The view's zero minimum size above is needed as well: with
+   only one of the two, the log still grows. On 2026-12-05 ADE 0.22.1 grew a long conversation's
+   log to its whole height, which put the reply card out of the window and stopped the list from
+   scrolling; focusing the reply card then scrolled the main area and the header out of the window
+   too. */
 .column {
   display: flex;
   flex-direction: column;

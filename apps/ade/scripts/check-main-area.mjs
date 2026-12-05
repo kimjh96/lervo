@@ -111,6 +111,11 @@ async function assertWorks(page, scene) {
   await field.click();
   await page.keyboard.type("Ship it");
   assert.equal(await field.inputValue(), "Ship it", `${scene}: the reply card took no typing`);
+  // Focusing a reply card out of the window scrolls the main area, though it hides overflow, and
+  // takes the header with it (2026-12-05).
+  const typed = await read(page);
+  assert.equal(typed.main, 0, `${scene}: typing scrolled the main area ${typed.main} px`);
+  assert.ok(typed.header.top < 0.5, `${scene}: typing moved the header ${typed.header.top} px`);
 }
 
 const checks = Object.fromEntries(
