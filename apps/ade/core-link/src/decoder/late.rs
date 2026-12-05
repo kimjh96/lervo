@@ -144,8 +144,8 @@ impl LinkDecoder {
                 Answer::Came(came) => match self.came(*came) {
                     Some(answered) => (answered, true),
                     None => {
-                        self.late.again.push(kept.chunk);
-                        continue;
+                        self.read_again_from(kept.chunk);
+                        break;
                     }
                 },
             };
@@ -161,6 +161,21 @@ impl LinkDecoder {
             }
         }
         all
+    }
+
+    /// Reads `chunk` again on the process running now, and every output sent after it with it, in
+    /// order: their answers came from a decoder that never had `chunk`, and applying them first put
+    /// the output out of order and decoded a line cut between chunks without its start (Orin on
+    /// #1184). The decoder opens anew for them, so nothing it read before counts twice.
+    fn read_again_from(&mut self, chunk: Vec<u8>) {
+        self.late.again.push(chunk);
+        for rest in self.late.queue.drain(..) {
+            if let Answer::Waiting(waiting) = &rest.answer {
+                waiting.abort();
+            }
+            self.late.again.push(rest.chunk);
+        }
+        self.open = false;
     }
 
     /// What a late answer means, or `None` when its process ended or forgot the decoder before it

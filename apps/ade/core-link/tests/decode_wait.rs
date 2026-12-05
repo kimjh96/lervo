@@ -191,3 +191,43 @@ async fn ends_a_turn_whose_output_was_lost_once_its_provider_stays_quiet() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn reads_again_in_order_what_a_process_that_ended_had_not_answered() {
+    let starts = std::env::temp_dir().join(format!("lervo-gone-starts-{}", std::process::id()));
+    let gone = starts.with_extension("gone");
+    let _ = (std::fs::remove_file(&starts), std::fs::remove_file(&gone));
+    let path = format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR"));
+    let core = CoreLink::new(
+        path,
+        vec![
+            "current".to_owned(),
+            String::new(),
+            starts.display().to_string(),
+        ],
+    )
+    .unwrap()
+    .with_output_patience(OutputPatience {
+        slow: Duration::from_millis(200),
+        most: Duration::from_millis(300),
+        quiet: Duration::from_millis(300),
+    });
+    let mut decoder = core.decoder(&launch());
+    // "gone" waits past its read and its process ends without answering; "slow" was sent behind
+    // it. Both are read again on the process that starts next, in the order they were sent, and
+    // neither twice (Orin on #1184).
+    let mut decoded = decoder.output(b"gone\n").await;
+    decoded.extend(decoder.output(b"slow\n").await);
+    let both = |all: &[Decoded]| {
+        let words = shown(all).0;
+        words.contains(&"says gone".to_owned()) && words.contains(&"says slow".to_owned())
+    };
+    decoded.extend(read_waiting(&mut decoder, both).await);
+    let words: Vec<String> = shown(&decoded)
+        .0
+        .into_iter()
+        .filter(|word| word.starts_with("says "))
+        .collect();
+    assert_eq!(words, ["says gone", "says slow"], "{decoded:?}");
+    let _ = (std::fs::remove_file(&starts), std::fs::remove_file(&gone));
+}

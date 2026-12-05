@@ -181,6 +181,11 @@ while IFS= read -r line; do
       case "$line" in
         # A core under load: it answers "slow" after a while, and "stuck" later than a test waits.
         *c2xvdwo=*) sleep 0.4; printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"agent_message","text":"slow"},"createdAtMs":8}]}\n' "$id"; continue ;;
+        # Output whose first process ends after a read stopped waiting, without an answer; the
+        # process that starts next answers it (Orin on #1184).
+        *Z29uZQo=*)
+          if [ -n "$starts" ] && [ ! -e "$starts.gone" ]; then : > "$starts.gone"; sleep 0.4; exit 1; fi
+          printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"agent_message","text":"gone"},"createdAtMs":9}]}\n' "$id"; continue ;;
         # A turn's end that answers after a read stopped waiting for it (pli_809926fe).
         *bGF0ZQo=*) sleep 1; printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}]}\n' "$id"; continue ;;
         # Output the process fails to decode, as when the core lost it.
