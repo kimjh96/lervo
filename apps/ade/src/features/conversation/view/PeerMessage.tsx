@@ -14,10 +14,11 @@ type PeerMessageItem = Extract<ConversationItem, { kind: "peer_message" }>;
 type Origin = NonNullable<PeerMessageItem["origin"]>;
 
 /**
- * The message, as Markdown like any message's, and its line. The line names the conversation it came from by relation between one
- * agent's own conversations ("From the parent conversation Rebuild plan") and by sender otherwise
- * ("From Bora, in Rebuild plan"); the title opens that conversation. `title` is null for one the
- * list no longer holds, which shows as a closed conversation without a link.
+ * The message, as Markdown like any message's, and its line. The line names the conversation it
+ * came from by relation between one agent's own conversations ("From the parent conversation
+ * Rebuild plan") and by sender otherwise ("From Bora, in Rebuild plan"); the title opens that
+ * conversation. `title` is null for one the list no longer holds, which shows as a closed
+ * conversation without a link.
  */
 export function CrossedPeerMessageView({
   item,
