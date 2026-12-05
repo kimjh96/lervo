@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { failureCode } from "../../../ports";
@@ -54,8 +54,8 @@ function moveTab(event: KeyboardEvent<HTMLButtonElement>) {
   const next = tabs[(at + step + tabs.length) % tabs.length];
   if (next === undefined) return;
   event.preventDefault();
+  // Showing its agent's questions puts the focus on the arriving tab (`Card`).
   next.click();
-  next.focus();
 }
 
 /** The question the card shows: its text, where the owner is among its asker's questions, and
@@ -123,6 +123,27 @@ function Step(props: {
 }
 
 /**
+ * Moves the focus each time the owner asks to see a question: to its options, or to its tab. Only
+ * an ask made while the card shows moves it, so a card that arrives never takes the focus from the
+ * reply card's field; and it lands on what arrives, never on the agent's questions that fade out,
+ * which take no focus (Orin, pli_18e385d1).
+ */
+function useAskedFocus(card: RefObject<HTMLElement | null>): void {
+  const { focus } = useQuestions();
+  const handled = useRef(focus.seq);
+  useEffect(() => {
+    if (focus.seq === handled.current) return;
+    handled.current = focus.seq;
+    const selector =
+      focus.to === "tab" ? '[role="tab"][aria-selected="true"]' : '[data-option][tabindex="0"]';
+    const target = [...(card.current?.querySelectorAll<HTMLElement>(selector) ?? [])].find(
+      (element) => element.closest("[data-leaving]") === null,
+    );
+    target?.focus();
+  }, [card, focus]);
+}
+
+/**
  * Whether the question `key` names has fully arrived, so its action can act: a question that
  * arrives in place of another takes the old one's half leave and its own enter to show. Until
  * then a press could act on what the owner has not read yet.
@@ -157,10 +178,8 @@ function CardBody(props: CardProps) {
   const intl = useIntl();
   const { question, draft } = props;
   const answer = useAnswerQuestion();
-  const { asks } = useQuestions();
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<{ itemId: string; code: string } | null>(null);
-  const card = useRef<HTMLDivElement>(null);
   const { questions } = question.choices;
   const last = draft.step === questions.length - 1;
   const current = questions[draft.step];
@@ -170,11 +189,6 @@ function CardBody(props: CardProps) {
   const shownFailure = failure?.itemId === question.itemId ? failure.code : null;
   const armed = useArmed(`${question.itemId}:${draft.step}`);
   const busy = sending || props.sent;
-  // The owner asked to see a question from its line: the focus goes to its options.
-  useEffect(() => {
-    if (asks === 0) return;
-    card.current?.querySelector<HTMLElement>('[data-option][tabindex="0"]')?.focus();
-  }, [asks]);
   const send = async () => {
     const answers = answersOf(question.choices, draft);
     if (answers === null || answer === undefined) return;
@@ -195,7 +209,7 @@ function CardBody(props: CardProps) {
     else props.onDraft({ ...draft, step: draft.step + 1 });
   };
   return (
-    <div ref={card}>
+    <div>
       <div className={styles.top}>
         <div
           role="tablist"
@@ -292,8 +306,11 @@ function CardBody(props: CardProps) {
 function Card(props: CardProps) {
   const intl = useIntl();
   const asker = useAsker(props.question.itemId);
+  const section = useRef<HTMLElement>(null);
+  useAskedFocus(section);
   return (
     <section
+      ref={section}
       className={styles.card}
       // Glass, which a view never fades as a whole (ADE motion, "Changing views").
       data-glass=""
@@ -341,7 +358,7 @@ export function QuestionDock() {
               ).set(question.itemId, draft),
             )
           }
-          onShow={show}
+          onShow={(itemId) => show(itemId, "tab")}
         />
       )}
     </Presence>

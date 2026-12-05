@@ -78,10 +78,16 @@ interface Pending {
  * session's items between them make the answer late. Lervo lines that end no turn, such as a room
  * line, change nothing. A question nothing follows waits only while the window reaches the
  * conversation's end, as `openQuestions` once said.
+ *
+ * `items` holds every session's items, the copies of the owner's turn the timeline folds included:
+ * an answer the same as one the owner gave another agent shortly before is such a copy, and still
+ * answers its own session's question (Orin, pli_18e385d1). `copies` names the copy the timeline
+ * shows for each folded one, so the answer points to a message on screen.
  */
 export function questionThreads(
   items: readonly ConversationItem[],
   reachesEnd: boolean,
+  copies: ReadonlyMap<string, string> = new Map(),
 ): QuestionThreads {
   const fates = new Map<string, QuestionFate>();
   const answers = new Map<string, AnswerOf>();
@@ -92,13 +98,14 @@ export function questionThreads(
     if (asked !== undefined) {
       const { question } = asked;
       if (item.kind === "user_message") {
+        const answerId = copies.get(item.itemId) ?? item.itemId;
         fates.set(question.itemId, {
           kind: "answered",
-          answerId: item.itemId,
+          answerId,
           afterMs: Math.max(0, item.createdAtMs - question.createdAtMs),
           late: asked.passed,
         });
-        answers.set(item.itemId, { question, late: asked.passed });
+        if (!answers.has(answerId)) answers.set(answerId, { question, late: asked.passed });
         pending.delete(lane);
       } else if (spoken(item)) {
         fates.set(question.itemId, { kind: "withdrawn" });

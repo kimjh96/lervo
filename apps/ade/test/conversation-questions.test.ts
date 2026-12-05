@@ -7,6 +7,7 @@ import {
   questionThreads,
   spanOf,
 } from "../src/features/conversation/model/question-fates";
+import { roomView } from "../src/features/conversation/model/room";
 import {
   answersOf,
   chose,
@@ -111,6 +112,28 @@ describe("questions with choices in one timeline", () => {
     // A Lervo line between them is no one speaking.
     const quiet = questionThreads([question("i1"), notice("i2", "room_joined"), said("i3")], true);
     expect(quiet.fates.get("i1")).toMatchObject({ kind: "answered", late: false });
+  });
+
+  it("answers a joined agent's question with the same words the lead got just before", () => {
+    // Orin's case (pli_18e385d1): the timeline folds the second "Yes" as a copy of the first.
+    const lead = {
+      items: [question("a1", 1_000), said("a2", 2_000, "Yes")],
+      hasEarlier: false,
+      hasLater: false,
+    };
+    const yuna = {
+      items: [question("b1", 1_500), said("b2", 11_000, "Yes")],
+      hasEarlier: false,
+      hasLater: false,
+    };
+    const view = roomView(lead, "agt_lead", [
+      { agentId: "agt_yuna", sessionId: "ses_yuna", window: yuna },
+    ]);
+    expect(view.window.items.map((item) => item.itemId)).not.toContain("ses_yuna:b2");
+    const threads = questionThreads(view.lanes, true, view.copies);
+    expect(threads.waiting).toEqual([]);
+    expect(threads.fates.get("ses_yuna:b1")).toMatchObject({ kind: "answered", answerId: "a2" });
+    expect(threads.fates.get("a1")).toMatchObject({ kind: "answered", answerId: "a2" });
   });
 
   it("withdraws a question its agent went on from, and closes one its turn ended on", () => {

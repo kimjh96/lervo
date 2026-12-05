@@ -349,8 +349,19 @@ function settle(how: "answer" | "withdraw"): void {
   );
 }
 
+/** Yuna asks her questions again, live, as a new turn would. */
+function ask(): void {
+  const lead = useConversationStore.getState().window.items;
+  const last = lead.at(-1)?.createdAtMs ?? NOW;
+  const again = { ...asked(last + 1000, YUNA), itemId: `live_${lead.length}` };
+  useConversationStore.setState({
+    window: windowOf([...lead, again]),
+    arrived: new Set([again.itemId]),
+  });
+}
+
 (
   globalThis as {
-    __questions?: { show: typeof show; settle: typeof settle; sent: typeof sent };
+    __questions?: { show: typeof show; settle: typeof settle; ask: typeof ask; sent: typeof sent };
   }
-).__questions = { show, settle, sent };
+).__questions = { show, settle, ask, sent };

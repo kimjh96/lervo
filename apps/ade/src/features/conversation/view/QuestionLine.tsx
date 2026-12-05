@@ -25,7 +25,11 @@ function FateWords(props: { question: ChoiceQuestion; fate: QuestionFate }) {
   switch (fate.kind) {
     case "waiting":
       return (
-        <button type="button" className={styles.waiting} onClick={() => show(question.itemId)}>
+        <button
+          type="button"
+          className={styles.waiting}
+          onClick={() => show(question.itemId, "options")}
+        >
           <span className={styles.dot} aria-hidden="true" />
           <FormattedMessage id="conversation.question.waiting" values={{ count }} />
         </button>

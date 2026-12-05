@@ -34,7 +34,7 @@ function viewOf(items: readonly ConversationItem[]): QuestionsView {
     shown: threads.waiting[0]?.itemId ?? null,
     show: () => undefined,
     reveal: () => undefined,
-    asks: 0,
+    focus: { seq: 0, to: "options" as const },
   };
 }
 

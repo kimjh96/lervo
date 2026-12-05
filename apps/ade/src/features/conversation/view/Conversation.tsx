@@ -15,7 +15,7 @@ import { Presence } from "../../../ui/Presence";
 import { goesWhenOver, noticesOver } from "../model/notices-over";
 import { questionThreads } from "../model/question-fates";
 import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
-import { roomView } from "../model/room";
+import { type RoomView, roomView } from "../model/room";
 import { withAnswers } from "../model/room-answers";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
@@ -140,9 +140,6 @@ export function Conversation(props: {
   const window = room.window;
   const judgments = room.judgments;
   const { behind, shown } = useShownItems(window);
-  // What became of each question with choices, and which still wait for the person (Lervo ADE
-  // sessions, "Questions").
-  const threads = useMemo(() => questionThreads(window.items, !window.hasLater), [window]);
   // The notices that say nothing any more, such as that messages wait once the core answered.
   const over = useMemo(() => noticesOver(window.items), [window.items]);
   const arrived = useConversationStore((store) => store.arrived);
@@ -188,7 +185,7 @@ export function Conversation(props: {
   });
   const totalSize = virtualizer.getTotalSize();
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
-  const questions = useQuestionsView(threads, room.speakers, (itemId) => {
+  const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
     if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });
   });
@@ -273,22 +270,29 @@ export function Conversation(props: {
  * by its line or its asker's tab, while it waits, and otherwise the first one asked.
  */
 function useQuestionsView(
-  threads: QuestionsView["threads"],
-  speakers: ReadonlyMap<string, string>,
+  room: Pick<RoomView, "lanes" | "copies" | "speakers">,
+  reachesEnd: boolean,
   scrollTo: (itemId: string) => void,
 ): QuestionsView {
+  const { speakers } = room;
+  // What became of each question with choices, and which still wait for the person (Lervo ADE
+  // sessions, "Questions").
+  const threads = useMemo(
+    () => questionThreads(room.lanes, reachesEnd, room.copies),
+    [room.lanes, room.copies, reachesEnd],
+  );
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [asks, setAsks] = useState(0);
+  const [focus, setFocus] = useState<QuestionsView["focus"]>({ seq: 0, to: "options" });
   // `reveal` stays one function while the rows it scrolls change.
   const scrolls = useRef(scrollTo);
   useLayoutEffect(() => {
     scrolls.current = scrollTo;
   });
   const reveal = useCallback((itemId: string) => scrolls.current(itemId), []);
-  const show = useCallback((itemId: string) => {
+  const show = useCallback((itemId: string, to: QuestionsView["focus"]["to"]) => {
     setChosen(itemId);
-    setAsks((count) => count + 1);
+    setFocus((last) => ({ seq: last.seq + 1, to }));
   }, []);
   const { waiting } = threads;
   const shown = waiting.some((question) => question.itemId === chosen)
@@ -301,9 +305,9 @@ function useQuestionsView(
       shown,
       show,
       reveal,
-      asks,
+      focus,
     }),
-    [threads, speakers, leadAgentId, shown, show, reveal, asks],
+    [threads, speakers, leadAgentId, shown, show, reveal, focus],
   );
 }
 

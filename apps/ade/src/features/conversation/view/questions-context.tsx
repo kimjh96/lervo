@@ -20,13 +20,19 @@ export interface QuestionsView {
   readonly askerOf: (itemId: string) => string | null;
   /** The waiting question the card shows; the first one asked when none was chosen. */
   readonly shown: string | null;
-  /** Shows a waiting question in the card and moves the focus to it. */
-  readonly show: (itemId: string) => void;
+  /**
+   * Shows a waiting question in the card and moves the focus there: to its options from its line
+   * in the conversation, or to its tab from the card's tabs.
+   */
+  readonly show: (itemId: string, to: FocusTarget) => void;
   /** Scrolls the conversation to an item, such as the answer a question's line points to. */
   readonly reveal: (itemId: string) => void;
-  /** Counts the times the owner asked to see a question, so the card takes the focus each time. */
-  readonly asks: number;
+  /** The owner's latest ask to see a question: counted, so the card moves the focus once for each. */
+  readonly focus: { readonly seq: number; readonly to: FocusTarget };
 }
+
+/** Where the card puts the focus when the owner asks to see a question. */
+export type FocusTarget = "options" | "tab";
 
 const EMPTY: QuestionsView = {
   threads: { fates: new Map(), answers: new Map(), waiting: [] },
@@ -34,7 +40,7 @@ const EMPTY: QuestionsView = {
   shown: null,
   show: () => undefined,
   reveal: () => undefined,
-  asks: 0,
+  focus: { seq: 0, to: "options" },
 };
 
 const AnswerContext = createContext<AnswerQuestion | undefined>(undefined);
