@@ -149,6 +149,9 @@ describe("the profile's model menu", () => {
     // A named effort keeps the agent's own model.
     expect(effortChange(owned, "high")).toEqual({ tier: "frontier", effort: "high" });
     // A core that does not list the role's tier gets the agent's own, and its refusal explains.
-    expect(effortChange({ tier: "frontier" }, "auto")).toEqual({ tier: "frontier", effort: "auto" });
+    expect(effortChange({ tier: "frontier" }, "auto")).toEqual({
+      tier: "frontier",
+      effort: "auto",
+    });
   });
 });
