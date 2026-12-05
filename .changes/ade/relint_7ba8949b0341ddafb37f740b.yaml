@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7ba8949b0341ddafb37f740b"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A message from another conversation renders its Markdown and no longer reads as the words of the agent whose tools it lands among"
