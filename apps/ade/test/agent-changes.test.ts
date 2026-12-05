@@ -1,6 +1,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { tierChangeable, tierChoices } from "../src/features/agents/model/model-choices";
 import { changeFailureCode } from "../src/features/agents/model/roles";
 import {
   renameAgent,
@@ -77,10 +78,10 @@ describe("a change to an agent", () => {
     expect(useAgentStore.getState().agents[0]?.status).toBe("suspended");
   });
 
-  it("shows Auto effort at once, and the core's code when it refuses Auto at another tier", async () => {
+  it("names the core's code when the core refuses Auto, and shows the agent as it was", async () => {
     const core = slowCore(() => [ciel], "agent_invalid");
     const changing = setAgentModel(core.commands, "prj_a", ciel, {
-      tier: "frontier",
+      tier: "strong",
       effort: "auto",
     });
     expect(useAgentStore.getState().agents[0]?.model).toMatchObject({ effort: "auto" });
@@ -91,5 +92,29 @@ describe("a change to an agent", () => {
     );
     expect(changeFailureCode(failure)).toBe("agent_invalid");
     expect(useAgentStore.getState().agents[0]?.model).toMatchObject({ effort: "medium" });
+  });
+});
+
+describe("the profile's model menu", () => {
+  const models = [
+    { tier: "frontier", displayName: "Opus 4.7" },
+    { tier: "strong", displayName: "Opus" },
+    { tier: "balanced", displayName: "Sonnet" },
+  ];
+  const disabled = (model: { tier: string; effort: string }) =>
+    tierChoices(model, models)
+      .filter((choice) => choice.disabled)
+      .map((choice) => choice.value);
+
+  it("keeps a new hire at Auto on its role's tier, so it never sends a change the core refuses", () => {
+    const hire = { tier: "balanced", effort: "auto" };
+    expect(tierChangeable(hire)).toBe(false);
+    expect(disabled(hire)).toEqual(["frontier", "strong"]);
+  });
+
+  it("lets every tier be chosen once an effort is named", () => {
+    const named = { tier: "balanced", effort: "high" };
+    expect(tierChangeable(named)).toBe(true);
+    expect(disabled(named)).toEqual([]);
   });
 });
