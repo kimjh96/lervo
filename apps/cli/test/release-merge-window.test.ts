@@ -1,0 +1,179 @@
+// ADR-0725, decision 3: an agent's merge of a release pull request runs only when its head contains
+// the base. Refusing one behind the base opens a release merge window that holds every other merge
+// until the release's preparation is on the base or the window ends. A `gh api` merge is a merge.
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+import { describe, expect, it } from "vitest";
+
+import { readGhPrMergeReleaseHeld } from "../src/gh-pr-merge-release-held.js";
+import {
+  openReleaseMergeWindow,
+  readReleaseMergeWindow,
+  RELEASE_MERGE_WINDOW,
+} from "../src/release-merge-window.js";
+import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
+import { repository } from "./knowledge-delivery-fixture.js";
+
+const execute = promisify(execFile);
+const now = new Date("2026-12-05T10:00:00.000Z");
+const minutes = (count: number) => new Date(now.getTime() + count * 60_000);
+const bot = {
+  GIT_AUTHOR_NAME: "lervo-release[bot]",
+  GIT_AUTHOR_EMAIL: "lervo-release[bot]@users.noreply.github.com",
+  GIT_COMMITTER_NAME: "lervo-release[bot]",
+  GIT_COMMITTER_EMAIL: "lervo-release[bot]@users.noreply.github.com",
+};
+
+/**
+ * A checkout whose `origin/main` carries the release workflows and a tagged release, with release
+ * pull request 7 prepared on that base, ordinary pull request 8, and one later commit on `main`
+ * that leaves 7 behind.
+ */
+async function releaseBehind() {
+  const root = await repository();
+  const remote = resolve(await mkdtemp(resolve(tmpdir(), "lervo-merge-window-")), "remote.git");
+  await execute("git", ["init", "--quiet", "--bare", "-b", "main", remote]);
+  const git = (...args: string[]) =>
+    execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
+  const head = async () => (await git("rev-parse", "HEAD")).stdout.trim();
+  await mkdir(resolve(root, ".github/workflows"), { recursive: true });
+  await writeFile(resolve(root, ".github/workflows/release-preparation.yml"), "name: CLI\n");
+  await git("add", ".github");
+  await git("commit", "-q", "-m", "ci: release tooling");
+  await git("tag", "-a", "v0.1.0", "-m", "Release");
+  await git("remote", "add", "origin", remote);
+  await git("push", "-q", "origin", "main", "v0.1.0");
+  const base = await head();
+  // Release pull request 7: the bot's preparation on the base as it was.
+  await git("switch", "-q", "-c", "lervo/release-cli");
+  await writeFile(resolve(root, "apps/release.txt"), "0.2.0\n");
+  await git("add", "apps/release.txt");
+  await execute("git", ["-C", root, "commit", "-q", "-m", "chore(cli): prepare release"], {
+    env: { ...process.env, ...bot },
+  });
+  const preparation = await head();
+  await git("push", "-q", "origin", "HEAD:refs/pull/7/head");
+  // Ordinary pull request 8, and a later commit on main.
+  await git("switch", "-q", "-c", "feature", base);
+  await writeFile(resolve(root, "apps/feature.txt"), "x\n");
+  await git("add", "apps/feature.txt");
+  await git("commit", "-q", "-m", "feat: x");
+  await git("push", "-q", "origin", "HEAD:refs/pull/8/head", "HEAD:refs/heads/feature");
+  await git("switch", "-q", "main");
+  await writeFile(resolve(root, "apps/later.txt"), "later\n");
+  await git("add", "apps/later.txt");
+  await git("commit", "-q", "-m", "fix: later");
+  await git("push", "-q", "origin", "main");
+  return { root, remote, git, head, preparation };
+}
+
+async function answer(root: string, command: string, at = now) {
+  const output: string[] = [];
+  await answerKnowledgeHook(
+    {
+      event: "PreToolUse",
+      providerSessionId: "session-1",
+      toolName: "Bash",
+      toolInput: { command },
+      toolUseId: "toolu_merge",
+      workingDirectory: root,
+    },
+    "claude",
+    { cwd: root, stdout: (line) => output.push(line) },
+    at,
+  );
+  const parsed = JSON.parse(output.join("")) as {
+    hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+  };
+  return parsed.hookSpecificOutput?.permissionDecisionReason ?? "";
+}
+
+describe("a release pull request merges only up to date (ADR-0725)", () => {
+  it("refuses one behind the base, holds other merges in its window, and lets it merge once current", async () => {
+    const { root, git, preparation } = await releaseBehind();
+    const behind = await answer(root, "gh pr merge 7 --merge");
+    expect(behind).toContain("release pull request #7 carries a release");
+    expect(behind).toContain("gh workflow run release-preparation.yml");
+    expect(behind).toContain(`until ${minutes(60).toISOString()}`);
+    expect(await readReleaseMergeWindow(root, now)).toMatchObject({
+      pullRequest: 7,
+      preparation,
+      expiresAt: minutes(60).toISOString(),
+    });
+    // Every worktree of the clone reads the same window.
+    const common = (await git("rev-parse", "--git-common-dir")).stdout.trim();
+    expect(resolve(root, common, RELEASE_MERGE_WINDOW)).toMatch(
+      /lervo\/release-merge-window\.json$/u,
+    );
+
+    for (const command of [
+      "gh pr merge 8 --merge",
+      "gh api -X PUT repos/{owner}/{repo}/pulls/8/merge",
+      "gh pr merge feature --merge",
+    ])
+      expect(await answer(root, command), command).toContain(
+        "release pull request #7 is being brought up to date",
+      );
+    expect((await readGhPrMergeReleaseHeld(root, now)).map((attempt) => attempt.reason)).toEqual([
+      "release_pr_behind",
+      "release_merge_window",
+      "release_merge_window",
+      "release_merge_window",
+    ]);
+
+    // Brought up to date: main merged into the release branch, so the head contains the base.
+    await git("switch", "-q", "lervo/release-cli");
+    await git("merge", "-q", "--no-ff", "-m", "Merge branch 'main'", "origin/main");
+    await git("push", "-q", "-f", "origin", "HEAD:refs/pull/7/head");
+    expect(await answer(root, "gh pr merge 7 --merge")).not.toContain("Lervo refused");
+    // The window ends when it expires, even if the release never merged.
+    expect(await answer(root, "gh pr merge 8 --merge", minutes(61))).not.toContain("Lervo refused");
+  });
+
+  it("closes the window once the base contains the preparation", async () => {
+    const { root, git } = await releaseBehind();
+    await answer(root, "gh pr merge 7 --merge");
+    await git("switch", "-q", "main");
+    await git("fetch", "-q", "origin", "refs/pull/7/head");
+    await git("merge", "-q", "--no-ff", "-m", "Merge pull request #7", "FETCH_HEAD");
+    await git("push", "-q", "origin", "main");
+    // The merged release now has no tag, so ADR-0712's hold applies instead of the window.
+    expect(await answer(root, "gh pr merge 8 --merge")).toContain("has no tag yet");
+    await git("tag", "-a", "v0.2.0", "-m", "Release", "HEAD^2");
+    await git("push", "-q", "origin", "v0.2.0");
+    expect(await answer(root, "gh pr merge 8 --merge")).not.toContain("Lervo refused");
+  });
+
+  it("extends a window by an hour per refusal, at most three hours after it opened", async () => {
+    const root = await repository();
+    const window = {
+      pullRequest: 7,
+      preparation: "c".repeat(40),
+      sessionDigest: "sha256:s",
+      agentId: null,
+    };
+    await openReleaseMergeWindow(root, window, now);
+    expect((await openReleaseMergeWindow(root, window, minutes(50))).expiresAt).toBe(
+      minutes(110).toISOString(),
+    );
+    expect((await openReleaseMergeWindow(root, window, minutes(100))).expiresAt).toBe(
+      minutes(160).toISOString(),
+    );
+    const capped = await openReleaseMergeWindow(root, window, minutes(150));
+    expect(capped).toMatchObject({
+      openedAt: now.toISOString(),
+      expiresAt: minutes(180).toISOString(),
+    });
+    expect(await readReleaseMergeWindow(root, minutes(179))).not.toBeNull();
+    expect(await readReleaseMergeWindow(root, minutes(180))).toBeNull();
+    // A refusal after the window ended opens a new one.
+    expect(await openReleaseMergeWindow(root, window, minutes(200))).toMatchObject({
+      openedAt: minutes(200).toISOString(),
+      expiresAt: minutes(260).toISOString(),
+    });
+  });
+});

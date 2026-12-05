@@ -54,15 +54,34 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
       ["gh pr merge --merge --match-head-commit 1234567 1098", { pullRequest: 1098 }],
       ["gh pr merge -t 42 '#77' --merge", { pullRequest: 77 }],
       ["gh pr merge https://github.com/o/r/pull/1055 --merge", { pullRequest: 1055 }],
-      ["gh pr merge feature/branch --merge", {}],
+      // ADR-0725: a branch is kept as written, so the hook can read that pull request's head.
+      ["gh pr merge feature/branch --merge", { branch: "feature/branch" }],
       ["gh pr merge --merge", {}],
       ["gh pr merge 5 -R other/repo", { pullRequest: 5, repository: "other/repo" }],
       ["gh pr merge --repo=o/r 5", { pullRequest: 5, repository: "o/r" }],
       ["gh pr merge 5 --repo github.com/o/r", { pullRequest: 5, repository: "github.com/o/r" }],
+      // ADR-0725: an API call that merges is a merge too; reading a pull request is not.
+      ["gh api -X PUT repos/o/r/pulls/9/merge", { pullRequest: 9, repository: "o/r" }],
+      ["gh api --method=put /repos/{owner}/{repo}/pulls/9/merge", { pullRequest: 9 }],
+      [
+        "gh api repos/o/r/pulls/9/merge -f merge_method=merge",
+        { pullRequest: 9, repository: "o/r" },
+      ],
+      [
+        "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+        {},
+      ],
     ] as const)
       expect(claudeKnowledgeToolCalls("Bash", { command }, cwd), command).toEqual([
         { kind: "action", action: "merge", ...target },
       ]);
+    for (const command of [
+      "gh api repos/o/r/pulls/9/merge",
+      "gh api -X GET repos/o/r/pulls/9/merge -f x=1",
+      "gh api -X PUT repos/o/r/pulls/9",
+      "gh api graphql -f query='{ viewer { login } }'",
+    ])
+      expect(claudeKnowledgeToolCalls("Bash", { command }, cwd), command).toEqual([]);
     expect(
       claudeKnowledgeToolCalls("Bash", { command: "lervo assignment claim --write" }, cwd),
     ).toEqual([{ kind: "action", action: "claim" }]);

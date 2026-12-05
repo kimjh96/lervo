@@ -1,0 +1,208 @@
+// Whether an agent's merge into the checkout's repository must wait, read from local Git after one
+// fetch, so it costs no GitHub request and asks no forge (ADR-0700):
+// - ADR-0712, decision 5: a merged CLI release has no tag yet;
+// - ADR-0725, decision 3: the merge is of a release pull request whose head does not contain the
+//   base, or another release pull request is being brought up to date in a merge window.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+import { sha256 } from "@lervo/repository-knowledge";
+
+import type { GhPrMergeReleaseHeldReason } from "./gh-pr-merge-release-held.js";
+import {
+  readReleaseMergeHold,
+  RELEASE_TAGS,
+  releaseTooling,
+  type ReleaseMergeHold,
+} from "./release-merge-hold.js";
+import {
+  gitContains,
+  openReleaseMergeWindow,
+  readReleaseMergeWindow,
+  releasePreparation,
+  type ReleaseMergeWindow,
+} from "./release-merge-window.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+
+const execute = promisify(execFile);
+
+/** How long reading the signals may take; one that does not answer refuses the merge. */
+export const RELEASE_HOLD_BUDGET_MS = 5000;
+/** The remote whose base the signals read, as the release tooling pushes to it. */
+const REMOTE = "origin";
+/** Where each merged pull request's head is fetched for reading. */
+const HEAD_REFS = "refs/lervo/merge-check";
+
+type MergeCall = Extract<TerminalKnowledgeCall, { kind: "action" }>;
+
+export interface MergeRefusal {
+  readonly reason: GhPrMergeReleaseHeldReason;
+  readonly pullRequest: number | null;
+  /** The release merge window the refusal opened or waits for. */
+  readonly window?: ReleaseMergeWindow;
+  /** False when the window a `release_pr_behind` refusal opens could not be recorded. */
+  readonly windowRecorded?: boolean;
+}
+
+/** Who asks, for the window record; it holds the session only as a digest. */
+export interface MergeAsker {
+  readonly providerSessionId: string;
+  readonly agentId: string | null;
+}
+
+/**
+ * Why merges must wait while a merged release has no tag, with the pull request the first one
+ * names, or null when they may run.
+ */
+export function mergeRefusal(
+  merges: readonly MergeCall[],
+  hold: ReleaseMergeHold,
+): { reason: GhPrMergeReleaseHeldReason; pullRequest: number | null } | null {
+  if (merges.length === 0 || hold === "clear") return null;
+  return { reason: hold, pullRequest: merges[0]!.pullRequest ?? null };
+}
+
+async function gitOutput(directory: string, args: string[]): Promise<string | null> {
+  return execute("git", args, { cwd: directory, timeout: 1000 }).then(
+    ({ stdout }) => stdout.trim(),
+    () => null,
+  );
+}
+
+/** The base the signals read: the remote's default branch, or `main` when none is set. */
+async function remoteBase(directory: string): Promise<string> {
+  const name = await gitOutput(directory, [
+    "symbolic-ref",
+    "--quiet",
+    "--short",
+    `refs/remotes/${REMOTE}/HEAD`,
+  ]);
+  return name?.startsWith(`${REMOTE}/`) ? name.slice(REMOTE.length + 1) : "main";
+}
+
+/** The remote ref of the head a merge names: its pull request, its branch, or the current one. */
+async function mergedHead(directory: string, merge: MergeCall): Promise<string | null> {
+  if (merge.pullRequest !== undefined) return `refs/pull/${merge.pullRequest}/head`;
+  const branch = merge.branch ?? (await gitOutput(directory, ["symbolic-ref", "--short", "HEAD"]));
+  if (branch === null || branch === "") return null;
+  const valid = await gitOutput(directory, ["check-ref-format", "--branch", branch]);
+  return valid === null ? null : `refs/heads/${valid}`;
+}
+
+/**
+ * A release pull request behind the base opens the window and is refused. A merge whose head
+ * cannot be named cannot be judged, so it is refused as unreadable.
+ */
+async function behindRelease(
+  directory: string,
+  merges: readonly MergeCall[],
+  heads: readonly (string | null)[],
+  base: string,
+  asker: MergeAsker,
+  now: Date,
+): Promise<MergeRefusal | null> {
+  for (const [index, merge] of merges.entries()) {
+    const head = heads[index];
+    const pullRequest = merge.pullRequest ?? null;
+    if (head === null) return { reason: "release_unreadable", pullRequest };
+    const preparation = await releasePreparation(directory, base, head!);
+    if (preparation === null || (await gitContains(directory, base, head!))) continue;
+    const opened = await openReleaseMergeWindow(
+      directory,
+      {
+        pullRequest,
+        preparation,
+        sessionDigest: sha256(asker.providerSessionId),
+        agentId: asker.agentId,
+      },
+      now,
+    ).catch(() => null);
+    return opened === null
+      ? { reason: "release_pr_behind", pullRequest, windowRecorded: false }
+      : { reason: "release_pr_behind", pullRequest, window: opened, windowRecorded: true };
+  }
+  return null;
+}
+
+/** An open window holds every merge but its own release pull request's, until the base has it. */
+async function windowHold(
+  directory: string,
+  merges: readonly MergeCall[],
+  heads: readonly (string | null)[],
+  base: string,
+  now: Date,
+): Promise<MergeRefusal | null> {
+  const window = await readReleaseMergeWindow(directory, now);
+  if (window === null || (await gitContains(directory, window.preparation, base))) return null;
+  for (const head of heads)
+    if (head === null || !(await gitContains(directory, window.preparation, head)))
+      return {
+        reason: "release_merge_window",
+        pullRequest: merges[0]!.pullRequest ?? null,
+        window,
+      };
+  return null;
+}
+
+/** Fetches into the checkout within the deadline; false when the fetch fails or times out. */
+async function fetchRefs(
+  directory: string,
+  refspecs: string[],
+  deadline: number,
+): Promise<boolean> {
+  return execute("git", ["fetch", "--quiet", "--no-tags", REMOTE, ...refspecs], {
+    cwd: directory,
+    timeout: Math.max(1, Math.floor(deadline - performance.now())),
+  }).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * Why the merges into the checkout at `directory` must wait, or null when they may run. The first
+ * fetch brings the base and the release tags, so a release merged or tagged since the last fetch
+ * is seen. Only a base that carries the release workflows has release pull requests, and only
+ * there a second fetch brings each merged head. The fetches and every read share the budget; a
+ * fetch or Git read that fails, or a timeout, refuses as unreadable. A checkout without an
+ * `origin` holds none.
+ */
+export async function readCheckoutMergeRefusal(
+  directory: string,
+  merges: readonly MergeCall[],
+  asker: MergeAsker,
+  now: Date,
+): Promise<MergeRefusal | null> {
+  if (merges.length === 0) return null;
+  const pullRequest = merges[0]!.pullRequest ?? null;
+  const unreadable: MergeRefusal = { reason: "release_unreadable", pullRequest };
+  const deadline = performance.now() + RELEASE_HOLD_BUDGET_MS;
+  return withinTerminalDeadline(deadline, "release_hold", async () => {
+    if ((await gitOutput(directory, ["remote", "get-url", REMOTE])) === null) return null;
+    const baseBranch = await remoteBase(directory);
+    const base = `refs/remotes/${REMOTE}/${baseBranch}`;
+    const target = { remote: REMOTE, baseBranch };
+    if (
+      !(await fetchRefs(
+        directory,
+        [`+refs/heads/${baseBranch}:${base}`, `${RELEASE_TAGS}:${RELEASE_TAGS}`],
+        deadline,
+      ))
+    )
+      return unreadable;
+    const inFlight = mergeRefusal(merges, await readReleaseMergeHold({ root: directory, target }));
+    if (inFlight !== null) return inFlight;
+    if (!(await releaseTooling(directory, target))) return null;
+    const named = await Promise.all(merges.map((merge) => mergedHead(directory, merge)));
+    const heads = named.map((ref, index) => (ref === null ? null : `${HEAD_REFS}/${index}`));
+    const refspecs = named.flatMap((ref, index) =>
+      ref === null ? [] : [`+${ref}:${heads[index]}`],
+    );
+    if (refspecs.length > 0 && !(await fetchRefs(directory, refspecs, deadline))) return unreadable;
+    return (
+      (await behindRelease(directory, merges, heads, base, asker, now)) ??
+      (await windowHold(directory, merges, heads, base, now))
+    );
+  }).catch(() => unreadable);
+}
