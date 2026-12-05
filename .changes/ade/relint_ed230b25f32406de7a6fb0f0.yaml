@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ed230b25f32406de7a6fb0f0"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "When Lervo is slow to read an agent's output because the Mac is busy, the conversation waits for it instead of losing it, and says so once instead of repeating a notice for every chunk"

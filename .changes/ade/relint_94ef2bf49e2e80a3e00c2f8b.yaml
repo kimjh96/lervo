@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_94ef2bf49e2e80a3e00c2f8b"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "An agent that rests no longer keeps its Claude process for hours because of a background command it left running: after 30 minutes its session rests as any other, and its next work resumes it"

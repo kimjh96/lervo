@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8cc4621706b643d4530917d1"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "After a CLI upgrade, idle sessions no longer keep the replaced core running: only a running turn holds it, so every session moves to the new core between turns."
