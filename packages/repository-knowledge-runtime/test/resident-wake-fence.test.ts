@@ -43,7 +43,8 @@ it("lets a queued terminal turn fall due ten minutes after it was written, not w
   await mkdir(queue, { recursive: true });
   const record = resolve(queue, "evt_queuedturn0001.json");
   await writeFile(record, "{}\n");
-  const written = Date.now();
+  // Whole seconds, so every filesystem stores the time exactly.
+  const written = Math.floor(Date.now() / 1000) * 1000;
   await utimes(record, written / 1000, written / 1000);
   const queued = observe();
   // Before ADR-0727 the queue directory's metadata was in the fence, so each turn's end woke a cycle.
