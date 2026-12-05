@@ -126,8 +126,12 @@ describe("CLI release preparation workflow", () => {
       ...tagStep,
       run: await readFile(resolve(import.meta.dirname, "../lib/reconcile-release-tag.sh"), "utf8"),
     };
-    // Every admitted run tags a merged, untagged release, whatever the candidate step did.
-    assert.equal(tag.if, "${{ !cancelled() && steps.admission.outputs.status == 'ready' }}");
+    // Every admitted run tags a merged, untagged release, whatever the candidate step did, and so
+    // does a run after a main check that did not pass (ADR-0725, decision 4).
+    assert.equal(
+      tag.if,
+      "${{ !cancelled() && (steps.admission.outputs.status == 'ready' || env.TAG_ONLY == 'true') }}",
+    );
     assert.ok(steps.indexOf(tagStep) > steps.indexOf(prepareStep));
     assert.ok(
       tag.run.indexOf("check-release-ci.mjs --full --prepared") <
@@ -164,6 +168,49 @@ it("admits only same-repository successful push evidence and serializes effects"
     workflow.jobs.reconcile.steps.some(
       ({ run }) => run === "node scripts/release/commands/check-release-ci.mjs --plan",
     ),
+  );
+});
+
+it("runs only the tag step after a main check that did not pass (ADR-0725)", async () => {
+  const workflow = await readWorkflow();
+  assert.equal(
+    workflow.env.TAG_ONLY,
+    "${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' }}",
+  );
+  for (const job of ["route", "reconcile"])
+    assert.doesNotMatch(workflow.jobs[job].if, /conclusion == 'success'/u, job);
+  const steps = workflow.jobs.reconcile.steps;
+  const step = (name) => steps.find((candidate) => candidate.name === name);
+  // Admission, and with it every candidate effect, needs a passing main check.
+  assert.equal(step("Admit a verified commit on main").if, "env.TAG_ONLY != 'true'");
+  for (const name of [
+    "Install dependencies",
+    "Check source release completion",
+    "Prepare or update the release pull request",
+  ])
+    assert.equal(step(name).if, "steps.admission.outputs.status == 'ready'", name);
+  // The tag still verifies its preparation's own dispatched run before it creates anything.
+  const tag = await readFile(
+    resolve(import.meta.dirname, "../lib/reconcile-release-tag.sh"),
+    "utf8",
+  );
+  assert.ok(tag.indexOf("check-release-ci.mjs --full --prepared") < tag.indexOf("git push origin"));
+  assert.match(workflow.jobs.route.steps.at(-1).run, /\[ "\$\{TAG_ONLY\}" = true \]/u);
+  // Once it tags, the step reruns the main check that failed on `exact` metadata, in full.
+  assert.equal(step("Tag a merged release at its preparation commit").id, "tag");
+  assert.match(
+    tag,
+    /git push origin "\$\{tag\}"\n\s*#[^\n]*\n\s*#[^\n]*\n\s*echo 'tagged=true' >>"\$\{GITHUB_OUTPUT/u,
+  );
+  const rerun = step("Rerun the failed main check now that its release is tagged");
+  assert.equal(
+    rerun.if,
+    "${{ !cancelled() && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
+  );
+  assert.equal(rerun["continue-on-error"], true);
+  assert.equal(rerun.run, 'gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"');
+  assert.ok(
+    steps.indexOf(rerun) > steps.indexOf(step("Tag a merged release at its preparation commit")),
   );
 });
 
