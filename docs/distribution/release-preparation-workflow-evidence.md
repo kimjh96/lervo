@@ -2,7 +2,7 @@
 
 ## Current configuration and authority
 
-[ADR-0496](../decisions/operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md) amends [ADR-0221](../decisions/release/packaging/0221-reviewed-cli-release-preparation.md). `.github/workflows/release-preparation.yml` now follows completed successful Code quality **push** runs on main, or explicit main-only dispatch. The former every-push, 120-minute whole-repository check is replaced by a 30-minute generation/handoff job. This is a source configuration change, not an observed hosted duration.
+[ADR-0496](../decisions/operations/services/0496-share-exact-ci-builds-and-separate-release-generation-from-verification.md) amends [ADR-0221](../decisions/release/packaging/0221-reviewed-cli-release-preparation.md). `.github/workflows/release-preparation.yml` now follows completed successful Code quality **push** runs on main, or explicit main-only dispatch. After a push run that did not pass, it runs only the tag step (`TAG_ONLY`, [ADR-0725](../decisions/operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), decision 4): admission and every candidate effect are skipped, and the tag still requires its preparation's own passing dispatched run. The former every-push, 120-minute whole-repository check is replaced by a 30-minute generation/handoff job. This is a source configuration change, not an observed hosted duration.
 
 The `cli-release-preparation` group serializes effects without cancellation. The job retains actions, contents, and pull-request write permissions, full-history checkout, frozen installation, and Node 22.13.0. It contains no npm publication or staging command.
 
