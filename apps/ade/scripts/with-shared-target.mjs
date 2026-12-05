@@ -5,8 +5,11 @@
 // exited 0, so a check passed without running (Orin on #1132).
 import { spawnSync } from "node:child_process";
 
+import { join } from "node:path";
+
 import { cargoEnvironment } from "./shared-target.mjs";
-import { runLocked } from "./target-lock.mjs";
+import { pruneDue } from "./shared-target-prune.mjs";
+import { HOLDS, runLocked } from "./target-lock.mjs";
 
 const [command, ...args] = process.argv.slice(2);
 if (command === undefined) {
@@ -15,6 +18,17 @@ if (command === undefined) {
 } else {
   const env = cargoEnvironment(process.cwd());
   const target = env.CARGO_TARGET_DIR;
+  // At most once a day the shared cache drops what no worktree uses, under its lock; a prune that
+  // fails holds up no build (`shared-target-prune.mjs`).
+  if (target !== undefined && env[HOLDS] !== target && pruneDue(target))
+    runLocked(
+      target,
+      process.execPath,
+      [join(import.meta.dirname, "prune-shared-target.mjs"), target],
+      {
+        env,
+      },
+    );
   // The whole command holds the build cache, so its tests run the binaries it built
   // (`target-lock.mjs`).
   const run =
