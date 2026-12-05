@@ -23,7 +23,7 @@ import { callOf } from "../src/work-room-deliveries.js";
 import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
 import { CommandFailure } from "../src/command-error-output.js";
 import { RoomJoinFailures } from "../src/room-join-failures.js";
-import type { HandedRunReading } from "../src/work-wait-files.js";
+import type { HandedRunFiles, HandedRunReading } from "../src/work-wait-files.js";
 
 const at = "2026-12-02T10:00:00.000Z";
 const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
@@ -91,6 +91,9 @@ class Host {
   readonly joinFailures = new RoomJoinFailures();
   /** What each run wait's runner left, by record; alive and unended when absent. */
   readonly runners = new Map<string, HandedRunReading>();
+  /** The run waits whose files this host keeps, and the records whose runner was asked to stop. */
+  runFiles: HandedRunFiles[] = [];
+  readonly stoppedRunners: string[] = [];
   private next = 1;
   room = this.start();
 
@@ -155,6 +158,11 @@ class Host {
       },
       now: () => this.now,
       handedRun: async (_root, itemId) => this.runners.get(itemId) ?? { exit: null, alive: true },
+      handedRuns: async () => this.runFiles,
+      stopRunner: async (_root, { itemId, sinceMs }) => {
+        this.stoppedRunners.push(`${itemId}@${sinceMs}`);
+        return true;
+      },
     };
     return new WorkRoom(ports);
   }
@@ -1605,6 +1613,42 @@ describe("a wait the agent hands Lervo (ADR-0727)", () => {
     host.now = grace;
     expect(of(await host.room.due())).toEqual(["juno"]);
     expect(host.ledger.waits.get(work)).toMatchObject({ ended: "lost" });
+  });
+
+  it("stops the runner nobody waits for once the record leaves the worker, and calls nobody for it", async () => {
+    const { host, work, since } = await handed("run");
+    host.runFiles = [{ itemId: work, sinceMs: Date.parse(since) }];
+    expect(await host.room.due()).toEqual([]);
+    expect(host.stoppedRunners).toEqual([]);
+    host.done("juno", work);
+    host.now = later(2);
+    const turns = await host.room.due();
+    expect(host.stoppedRunners).toEqual([`${work}@${Date.parse(since)}`]);
+    // Only the requester is called, for the result; nothing calls the worker for the runner.
+    expect(of(turns)).toEqual(["yuna"]);
+  });
+
+  it("stops a replaced wait's runner, and leaves one whose wait is still being written", async () => {
+    const { host, work, since } = await handed("run");
+    host.apply(
+      handWait(host.ledger, {
+        itemId: work,
+        agent: agent("juno"),
+        on: "time",
+        now: later(5),
+        until: later(30),
+      }),
+    );
+    // A runner `lervo work wait` started 10 seconds ago, whose wait is not written yet.
+    const starting = { itemId: work, sinceMs: Date.parse(later(6)) };
+    host.runFiles = [{ itemId: work, sinceMs: Date.parse(since) }, starting];
+    host.now = new Date(starting.sinceMs + 10_000).toISOString();
+    await host.room.due();
+    expect(host.stoppedRunners).toEqual([`${work}@${Date.parse(since)}`]);
+    // A minute on, with no wait of its own, nobody waits for it either.
+    host.now = new Date(starting.sinceMs + 61_000).toISOString();
+    await host.room.due();
+    expect(host.stoppedRunners.at(-1)).toBe(`${work}@${starting.sinceMs}`);
   });
 
   it("is not ended by the session's own background work, and keeps the record from going up", async () => {

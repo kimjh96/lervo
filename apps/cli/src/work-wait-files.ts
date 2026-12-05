@@ -8,6 +8,8 @@ import { replaceFile } from "@lervo/filesystem-durability";
 import { resolveProjectPaths } from "@lervo/project";
 import { localProcessAlive, type LocalProcessIdentity } from "@lervo/project-storage";
 
+import { hostProcessStartedAt } from "./check-slot-host.js";
+
 /** What the runner is asked to run, written before it starts. */
 export interface HandedRunRequest {
   readonly itemId: string;
@@ -104,6 +106,35 @@ const isExit = (value: HandedRunExit | null): value is HandedRunExit =>
   typeof value.endedAt === "string" &&
   typeof value.timedOut === "boolean";
 
+interface RunnerRecord {
+  readonly identity: LocalProcessIdentity;
+  /** When the runner started, as `ps` prints it; null when `ps` could not say. */
+  readonly started?: string | null;
+}
+
+/**
+ * Whether the runner that wrote `runner.json` is alive: its number runs on this boot, and when its
+ * start time was kept, the process of that number started then, so a reused number reads as gone.
+ * False without the file: a wait starts only after its runner wrote it. Null when this host cannot
+ * tell.
+ */
+async function runnerAlive(
+  directory: string,
+): Promise<{ alive: boolean | null; pid: number | null }> {
+  const runner = await readJson<RunnerRecord>(runnerPath(directory));
+  if (runner?.identity === undefined) return { alive: false, pid: null };
+  const { pid } = runner.identity;
+  const alive = localProcessAlive(runner.identity);
+  if (alive !== true || typeof runner.started !== "string") return { alive, pid };
+  const started = hostProcessStartedAt(pid);
+  return { alive: started === null ? null : started === runner.started, pid };
+}
+
+async function exitOf(directory: string): Promise<HandedRunExit | null> {
+  const exit = await readJson<HandedRunExit>(exitPath(directory));
+  return isExit(exit) ? exit : null;
+}
+
 /**
  * What a run wait's runner left. The exit is read before the runner, and once more after a runner
  * found gone, so a runner that wrote its exit and then ended is never read as lost.
@@ -114,15 +145,44 @@ export async function readHandedRun(
   since: string,
 ): Promise<HandedRunReading> {
   const directory = handedWaitDirectory(root, itemId, since);
-  const exitOf = async () => {
-    const exit = await readJson<HandedRunExit>(exitPath(directory));
-    return isExit(exit) ? exit : null;
-  };
-  const exit = await exitOf();
+  const exit = await exitOf(directory);
   if (exit !== null) return { exit, alive: false };
-  const runner = await readJson<{ identity: LocalProcessIdentity }>(runnerPath(directory));
-  // A wait starts only after its runner wrote this, so a missing one means the files are gone.
-  const alive = runner?.identity === undefined ? false : localProcessAlive(runner.identity);
+  const { alive } = await runnerAlive(directory);
   if (alive !== false) return { exit: null, alive };
-  return { exit: await exitOf(), alive: false };
+  return { exit: await exitOf(directory), alive: false };
+}
+
+/** A run wait's directory on this host: its record and when its wait began. */
+export interface HandedRunFiles {
+  readonly itemId: string;
+  readonly sinceMs: number;
+}
+
+const WAIT_DIRECTORY = /^(pli_[a-f0-9]{24})-(\d{1,15})$/u;
+
+/** Every run wait whose files this host keeps, ended or not. */
+export async function listHandedRuns(root: string): Promise<HandedRunFiles[]> {
+  const names = await readdir(waitsDirectory(root)).catch(() => [] as string[]);
+  return names.flatMap((name) => {
+    const match = WAIT_DIRECTORY.exec(name);
+    return match === null ? [] : [{ itemId: match[1]!, sinceMs: Number(match[2]) }];
+  });
+}
+
+/**
+ * Asks the runner of a wait nobody waits for any more to end its program, which it then ends with
+ * its whole group, `SIGKILL` after the grace. Only a runner known alive, by number and start time,
+ * and without an exit is signalled, so no other process is. True when it was signalled.
+ */
+export async function stopHandedRunner(root: string, files: HandedRunFiles): Promise<boolean> {
+  const directory = join(waitsDirectory(root), `${files.itemId}-${files.sinceMs}`);
+  if ((await exitOf(directory)) !== null) return false;
+  const { alive, pid } = await runnerAlive(directory);
+  if (alive !== true || pid === null) return false;
+  try {
+    process.kill(pid, "SIGTERM");
+    return true;
+  } catch {
+    return false;
+  }
 }

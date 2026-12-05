@@ -7,7 +7,7 @@ Related: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (pro
 
 ## Context
 
-An agent's long wait lives only inside its provider process. Juno's two-hour measurement and an agent's watch on its own pull request's checks (rule_0336b0ee) both run as the provider's background work. Since 2026-12-05 a session that rests ends its provider after 30 minutes at most, together with that work (pli_80d8cda5). The product owner chose that, because 22 of 24 idle Claude processes held 3.3 to 6.1 GB each while they waited.
+An agent's long wait lives only inside its provider process. Juno's two-hour measurement and an agent's watch on its own pull request's checks (rule_0336b0ee) both run as the provider's background work. Since 2026-12-05 such work holds a session for 30 minutes at most. After that the session rests, and a session that rests for 10 minutes ends its provider together with that work (pli_80d8cda5). The product owner chose that, because 22 of 24 idle Claude processes held 3.3 to 6.1 GB each while they waited.
 
 So when the wait would end, nothing is left to wake the agent:
 
@@ -57,12 +57,13 @@ An agent that forgets the command loses nothing that works today. The core's own
 ### 3. Lervo runs the program apart from the session
 
 - **A runner, marked as Lervo's.** The command starts a small Lervo runner in its own process group. The runner carries `LERVO_BACKGROUND=1`. So the session host never ends it or what it starts when the provider ends (ADR-0703, decision 5).
-- **The order.** The command checks the record first, so no program starts for work that is not the caller's. It then starts the runner and waits up to 10 seconds for it to say that the program started. Only then does it write the wait's start. When the runner cannot start, nothing is written, and the command fails with `work_wait_not_started`. When the start cannot be written, or the record changed meanwhile, the command stops the runner, which ends its program, and fails with `work_wait_unsaved` or the record's refusal. A program that ends before its wait is written leaves `exit.json`, which the core reads once the wait is written (decision 4).
+- **The order.** The command checks the record first, so no program starts for work that is not the caller's. It then starts the runner and waits up to 10 seconds for it to say that the program started. Only then does it write the wait's start. When the runner cannot start, nothing is written, and the command fails with `work_wait_not_started`. When the start cannot be written, or the record changed meanwhile, the command stops the runner, which ends its program as below, and fails with `work_wait_unsaved` or the record's refusal. A program that ends before its wait is written leaves `exit.json`, which the core reads once the wait is written (decision 4).
 - **What the runner keeps.** The runner's files live under the repository's Lervo state, in a directory for the wait (record ID and start time):
-  - `runner.json`: the runner's process identity (host key, boot key, process number) and the program's argument list;
+  - `runner.json`: the runner's process identity (host key, boot key, process number) and its start time, so a later process of the same number is never taken for it;
   - `output.log`: the program's standard output and standard error;
   - `exit.json`: the exit code or the signal, and when it ended. It is written before the record changes.
-- **The program's own deadline.** At the wait's deadline the runner ends the program's process group with `SIGTERM`, and with `SIGKILL` 10 seconds later. The wait then ends as `timeout`. Lervo started the program, so Lervo does not leave it running without anyone waiting for it.
+- **The program's own deadline.** At the wait's deadline the runner ends the program's process group with `SIGTERM`, and with `SIGKILL` 10 seconds later. The wait then ends as `timeout`.
+- **Nobody waits any more.** Lervo started the program, so Lervo does not leave it running without anyone waiting for it (Bora, #1225). At each look at the records, the core asks the runner of every wait the records no longer hold to stop, with `SIGTERM`: its record left the worker, a new wait replaced it, or it was never written and a minute has passed since the runner started. The runner then ends the program's process group the same way, `SIGKILL` 10 seconds after `SIGTERM`, and writes `exit.json`. Its end changes no record. The core signals only a runner it knows alive by number and start time, and without `exit.json`, so no other process is signalled. It polls nothing: it reads the wait directories when it reads the run waits.
 - **The end.** When the program exits, the runner writes `exit.json` and then the wait's end as `met`. The same write sets the record `ready` and calls the worker, as the end of background work does today.
 
 ### 4. The core starts the next turn, and never guesses an end
@@ -85,7 +86,7 @@ The call says why it came:
 
 ### 5. The other ends are as they are today
 
-- **The record leaves the worker** (a result, a question, a hand-over, a drop, or the owner's stop): the wait ends for good. A program still running ends at its own deadline, and its end changes nothing.
+- **The record leaves the worker** (a result, a question, a hand-over, a drop, or the owner's stop): the wait ends for good. The core stops a program still running at its next look at the records (decision 3), and its end changes nothing.
 - **The owner's stop** holds the agent. A wait met meanwhile calls the worker only after the owner writes there again, as every call to a stopped agent does.
 - **No core runs** when the wait is met: the end is in the records, and the next core delivers it.
 
@@ -117,13 +118,14 @@ The call says why it came:
 - Juno's two-hour measurement, handed with `--run`, ends with its exit code in the records. Juno's next turn starts with no provider held meanwhile and no person.
 - A watch on an agent's own checks no longer dies with the provider. It ends the wait when the checks end, within the agent's own deadline.
 - The record no longer climbs for a wait the agent declared. The agent decides how long to wait, up to 24 hours.
+- A runner that vanishes changes no record, so the core notices it at its next look at the records, or at the deadline at the latest. An agent gives `--within` the time its program really needs, so that bound is short.
 - The runner's files take disk space under the repository's Lervo state. Each wait's directory is small apart from `output.log`, which holds what the program printed. Each new run wait removes the directories that last changed more than 7 days before, so they stay bounded; no wait lasts more than a day.
 - Lervo still calls no forge, and nothing polls. The only timer is for a known moment: a time, or a deadline.
 
 ## Verification
 
 - `packages/repository-knowledge/test/work-record-handed-wait.test.ts`: a handed wait holds through a normal, failed, interrupted, and cut-off end without rule 2; `met`, `timeout`, and `lost` ends call the worker once and say why; the core's own wait neither replaces a handed wait nor ends it; a later call leaves it holding; the record leaving the worker ends it; handed waits do not count toward the three.
-- `apps/cli/test/work-wait-runner.test.ts`: the runner runs a real program, keeps its output, writes `exit.json` and then the end with its exit code; it ends the program's whole process group at the deadline as `timeout`; it starts in a process group of its own with `LERVO_BACKGROUND=1`; the core reads an exit, a live runner, and a runner gone without an exit, and an unreadable exit never counts.
+- `apps/cli/test/work-wait-runner.test.ts`: the runner runs a real program, keeps its output, writes `exit.json` and then the end with its exit code; it ends the program's whole process group at the deadline as `timeout`; it starts in a process group of its own with `LERVO_BACKGROUND=1`; the core reads an exit, a live runner, and a runner gone without an exit, and an unreadable exit never counts; a program nobody waits for ends with its group, by `SIGKILL` when it ignores `SIGTERM`; only a runner known alive by number and start time, and without an exit, is signalled.
 - `apps/cli/test/work-command.test.ts`: `lervo work wait --run` and `--until` hand a wait on the turn's record, and a run wait's end, written to the real records, calls the worker with the exit code; they refuse a record that is not the caller's move before any runner starts, a runner that cannot start, a time out of bounds, and both forms at once; `--pr` is still no option.
-- `apps/cli/test/work-room.test.ts`: the core starts the worker's turn when a time wait comes and when a runner's end is written; it writes the end from `exit.json` when the runner could not; a dead runner without `exit.json` ends as `lost`; a runner whose liveness it cannot tell ends as `lost` a minute past the deadline; the session's own background work neither ends a handed wait nor lets the record go up.
+- `apps/cli/test/work-room.test.ts`: the core starts the worker's turn when a time wait comes and when a runner's end is written; it writes the end from `exit.json` when the runner could not; a dead runner without `exit.json` ends as `lost`; a runner whose liveness it cannot tell ends as `lost` a minute past the deadline; the session's own background work neither ends a handed wait nor lets the record go up; once the record leaves the worker or a new wait replaces the old one, the core asks the old runner to stop and calls nobody for it, while a runner whose wait is still being written is left a minute.
 - After release: Juno's next two-hour measurement, handed with `lervo work wait --run`, ends with its record closed and no person in between.

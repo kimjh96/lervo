@@ -10,6 +10,7 @@ import { localProcessIdentity, openProjectStorage } from "@lervo/project-storage
 import { handedWaitEnded } from "@lervo/repository-knowledge";
 import { moveWork } from "@lervo/repository-knowledge-runtime";
 
+import { hostProcessStartedAt } from "./check-slot-host.js";
 import {
   exitPath,
   outputPath,
@@ -36,6 +37,11 @@ export interface RunnerPorts {
   readonly killGraceMs?: number;
   /** How long each try to write the end waits after the one before. */
   readonly endRetryMs?: readonly number[];
+  /**
+   * Registers what stops the program when nobody waits for it any more: the core, or the command
+   * whose wait could not be written, sends the runner `SIGTERM`. Tests call it themselves.
+   */
+  readonly onStop?: (stop: () => void) => void;
 }
 
 /** Signals the program's process group, which it leads; nothing when it is gone. */
@@ -74,8 +80,10 @@ export async function runHandedProgram(directory: string, ports: RunnerPorts): P
     ports.tell("failed work_wait_request_unreadable");
     return 1;
   }
+  // Its start time tells it from a later process of the same number, before anyone signals it.
   await writeJson(runnerPath(directory), {
     identity: localProcessIdentity(),
+    started: hostProcessStartedAt(process.pid),
     startedAt: ports.now().toISOString(),
   });
   const output = await open(outputPath(directory), "a", 0o600);
@@ -97,19 +105,21 @@ export async function runHandedProgram(directory: string, ports: RunnerPorts): P
     ports.tell(`failed ${failed.code ?? "work_wait_spawn_failed"}`);
     return 1;
   }
-  // The process that started it ends the runner only when the wait could not begin.
-  process.once("SIGTERM", () => signalGroup(child, "SIGTERM"));
-  ports.tell("started");
   let timedOut = false;
   let kill: NodeJS.Timeout | undefined;
+  // The program's whole group is asked to end, and killed if it is still there after the grace.
+  const end = () => {
+    if (kill !== undefined) return;
+    signalGroup(child, "SIGTERM");
+    kill = setTimeout(() => signalGroup(child, "SIGKILL"), ports.killGraceMs ?? RUN_KILL_GRACE_MS);
+  };
+  // Nobody waits for it any more: its wait ended, was replaced, or was never written (Bora, #1225).
+  (ports.onStop ?? ((stop) => process.once("SIGTERM", stop)))(end);
+  ports.tell("started");
   const deadline = setTimeout(
     () => {
       timedOut = true;
-      signalGroup(child, "SIGTERM");
-      kill = setTimeout(
-        () => signalGroup(child, "SIGKILL"),
-        ports.killGraceMs ?? RUN_KILL_GRACE_MS,
-      );
+      end();
     },
     Math.max(0, Date.parse(request.until) - ports.now().getTime()),
   );

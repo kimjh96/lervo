@@ -21,8 +21,13 @@ import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
-import { endHandedRunWaits, endWaitsRunOut } from "./work-room-waits.js";
-import { handedWaitDirectory, outputPath, type HandedRunReading } from "./work-wait-files.js";
+import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
+import {
+  handedWaitDirectory,
+  outputPath,
+  type HandedRunFiles,
+  type HandedRunReading,
+} from "./work-wait-files.js";
 import type { TurnWords } from "./work-room-words.js";
 
 export interface WorkRoomPorts {
@@ -30,6 +35,10 @@ export interface WorkRoomPorts {
   roots(): Promise<readonly string[]>;
   /** What the runner of a run wait left (ADR-0727); its files by default. */
   handedRun?(root: string, itemId: string, since: string): Promise<HandedRunReading>;
+  /** The run waits whose files this host keeps; its files by default. */
+  handedRuns?(root: string): Promise<readonly HandedRunFiles[]>;
+  /** Asks the runner of a wait nobody waits for to end its program; true when it was asked. */
+  stopRunner?(root: string, files: HandedRunFiles): Promise<boolean>;
   ledger(root: string): Promise<WorkLedger>;
   /** The records of a repository could not be read; the owner's list says so. */
   unreadable(root: string, error: unknown): void;
@@ -195,6 +204,7 @@ export class WorkDeliveries {
         root,
         await endWaitsRunOut(this.ports, root, read),
       );
+      await stopUnwaitedRunners(this.ports, root, ledger);
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);

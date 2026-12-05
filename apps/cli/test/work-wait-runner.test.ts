@@ -1,4 +1,4 @@
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,8 +11,10 @@ import {
   exitPath,
   handedWaitDirectory,
   HANDED_WAIT_KEPT_DAYS,
+  listHandedRuns,
   outputPath,
   pruneHandedWaits,
+  stopHandedRunner,
   readHandedRun,
   readJson,
   requestPath,
@@ -21,6 +23,7 @@ import {
   type HandedRunExit,
   type HandedRunRequest,
 } from "../src/work-wait-files.js";
+import { hostProcessStartedAt } from "../src/check-slot-host.js";
 import { runHandedProgram, type RunnerPorts } from "../src/work-wait-runner.js";
 import { startRunner } from "../src/work-wait.js";
 
@@ -109,6 +112,58 @@ describe("the runner of a wait the agent handed Lervo (ADR-0727)", () => {
     const child = Number((await readFile(outputPath(path), "utf8")).trim());
     await new Promise((settle) => setTimeout(settle, 100));
     expect(() => process.kill(child, 0)).toThrow();
+  });
+
+  it("ends a program nobody waits for, with its group, even one that ignores SIGTERM", async () => {
+    const { path } = await requested(
+      node("process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 60000)"),
+    );
+    let stop: (() => void) | null = null;
+    const runner = ports();
+    const running = runHandedProgram(path, { ...runner.value, onStop: (end) => (stop = end) });
+    // Once the program printed, it has its handler; then the core asks the runner to stop.
+    for (let tries = 0; tries < 100; tries += 1) {
+      if ((await readFile(outputPath(path), "utf8").catch(() => "")).includes("up")) break;
+      await new Promise((settle) => setTimeout(settle, 20));
+    }
+    expect(stop).not.toBeNull();
+    const asked = Date.now();
+    stop!();
+    expect(await running).toBe(0);
+    expect(Date.now() - asked).toBeLessThan(2_000);
+    expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({
+      exitCode: null,
+      signal: "SIGKILL",
+      timedOut: false,
+    });
+  });
+
+  it("signals only a runner it knows alive by number and start time, and without an exit", async () => {
+    const root = await directory();
+    const files = { itemId: `pli_${"e".repeat(24)}`, sinceMs: Date.now() };
+    const at = handedWaitDirectory(root, files.itemId, new Date(files.sinceMs).toISOString());
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+      stdio: "ignore",
+    });
+    const gone = new Promise((settle) => child.once("exit", settle));
+    try {
+      await new Promise((settle) => child.once("spawn", settle));
+      const identity = { ...localProcessIdentity(), pid: child.pid! };
+      // Another process once had this number: its start time differs.
+      await writeJson(runnerPath(at), { identity, started: "Thu Jan  1 00:00:00 1970" });
+      expect(await stopHandedRunner(root, files)).toBe(false);
+      const started = hostProcessStartedAt(child.pid!);
+      await writeJson(runnerPath(at), { identity, started });
+      await writeJson(exitPath(at), { exitCode: 0, signal: null, endedAt: "x", timedOut: false });
+      expect(await stopHandedRunner(root, files)).toBe(false);
+      await rm(exitPath(at));
+      expect(await stopHandedRunner(root, files)).toBe(true);
+      await gone;
+      expect(child.signalCode).toBe("SIGTERM");
+      expect(await listHandedRuns(root)).toEqual([files]);
+    } finally {
+      child.kill("SIGKILL");
+    }
   });
 
   it("says why when the program cannot start, and writes no end", async () => {
