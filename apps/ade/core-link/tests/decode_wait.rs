@@ -249,3 +249,60 @@ async fn reads_again_in_order_what_a_process_that_ended_had_not_answered() {
     assert_eq!(next, ["Z29uZQo=", "c2xvdwo="], "{received}");
     clean();
 }
+
+#[tokio::test]
+async fn reads_what_an_ended_process_left_before_a_message_and_opens_once() {
+    let starts = std::env::temp_dir().join(format!("lervo-resend-starts-{}", std::process::id()));
+    let reports = starts.with_extension("reports");
+    let clean = || {
+        for extension in ["", "gone", "outputs", "reports"] {
+            let _ = std::fs::remove_file(if extension.is_empty() {
+                starts.clone()
+            } else {
+                starts.with_extension(extension)
+            });
+        }
+    };
+    clean();
+    let path = format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR"));
+    let core = CoreLink::new(
+        path,
+        vec![
+            "current".to_owned(),
+            reports.display().to_string(),
+            starts.display().to_string(),
+        ],
+    )
+    .unwrap()
+    .with_output_patience(OutputPatience {
+        slow: Duration::from_millis(200),
+        most: Duration::from_millis(300),
+        quiet: Duration::from_millis(300),
+    });
+    let mut decoder = core.decoder(&launch());
+    // "gone" waits past its read, and its process ends without answering while the session rests.
+    let mut decoded = decoder.output(b"gone\n").await;
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    // The owner's message goes out after "gone" is read again on the next process, on the decoder
+    // that opens for both, so the message's turn is not lost to a second opening (Bora,
+    // pli_2466513e).
+    let (bytes, sent) = decoder.send("hi").await;
+    decoded.extend(sent);
+    decoded.extend(decoder.output(b"").await);
+    assert_eq!(bytes, b"hi\n");
+    let words = shown(&decoded).0;
+    assert!(words.contains(&"says gone".to_owned()), "{decoded:?}");
+    let opens = std::fs::read_to_string(&reports)
+        .unwrap()
+        .lines()
+        .filter(|line| line.contains("\"decoder.open\""))
+        .count();
+    // Once on the process that ended, and once on the next one.
+    assert_eq!(opens, 2, "{}", std::fs::read_to_string(&reports).unwrap());
+    let (_, still) = decoder.send("again").await;
+    assert!(
+        !shown(&still).0.contains(&"says gone".to_owned()),
+        "{still:?}"
+    );
+    clean();
+}

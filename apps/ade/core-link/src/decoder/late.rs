@@ -55,6 +55,8 @@ pub(super) struct Late {
     again: Vec<Vec<u8>>,
     /// When a turn whose output was lost counts as ended, unless its provider writes again.
     unsure: Option<Instant>,
+    /// What was read before a message went out and has not been shown yet.
+    read: Vec<Decoded>,
 }
 
 impl LinkDecoder {
@@ -286,5 +288,30 @@ impl LinkDecoder {
     /// The output to read again, oldest first.
     pub(super) fn take_again(&mut self) -> Vec<Vec<u8>> {
         std::mem::take(&mut self.late.again)
+    }
+
+    /// Reads, before a message goes out, the answers that already came and the output to read
+    /// again. Read after it, output a process that ended had not answered opened the decoder
+    /// anew a second time, and the message's turn was lost with the decoder it opened (Bora,
+    /// pli_2466513e). What is read is shown with the message, or with the next read.
+    pub(super) async fn read_before_send(&mut self) {
+        for kept in &mut self.late.queue {
+            if let Answer::Waiting(waiting) = &mut kept.answer
+                && waiting.is_finished()
+            {
+                let came = waiting.await.unwrap_or(Err(LinkError::Timeout));
+                kept.answer = Answer::Came(Box::new(came));
+            }
+        }
+        if self.late.again.is_empty() && (self.late.queue.is_empty() || self.front_waits()) {
+            return;
+        }
+        let read = self.read(&[]).await;
+        self.late.read.extend(read);
+    }
+
+    /// What was read before a message went out, once.
+    pub(super) fn take_read(&mut self) -> Vec<Decoded> {
+        std::mem::take(&mut self.late.read)
     }
 }
