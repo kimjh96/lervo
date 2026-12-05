@@ -75,8 +75,11 @@
   color: var(--color-status-needs-you);
 }
 
-/* The needs-you dot, at the size it takes everywhere (ADE design system, `size.dot.attention`). */
+/* The needs-you dot, at the size it takes everywhere (ADE design system, `size.dot.attention`). A
+   block, as the working dot is: in the chip it sits in its own place's layer, where an inline span
+   took no width and the dot did not show. */
 .attention {
+  display: block;
   flex: none;
   width: var(--size-dot-attention);
   height: var(--size-dot-attention);
