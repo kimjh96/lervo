@@ -38,7 +38,7 @@ pub(crate) struct Process {
     pending: Pending,
     /// Cleared by the reader when the process ends, before it fails the waiting requests.
     alive: Arc<AtomicBool>,
-    /// Stream decoders in the middle of a turn or a line on this process, whose state another
+    /// Stream decoders in the middle of a turn on this process, whose state another
     /// process would lack.
     holders: AtomicUsize,
     /// Tells the process's watch that the session host let it go.
