@@ -68,8 +68,12 @@ function hasChoices(item: ConversationItem): item is ChoiceQuestion {
 
 interface Pending {
   readonly question: ChoiceQuestion;
-  /** Another session's spoken item came after the question. */
-  passed: boolean;
+  /**
+   * What other sessions said after the question: each item by its ID, and each of the owner's
+   * turns by the copy the timeline shows, so another session's copy of the very turn that answers
+   * the question never makes the answer late (Orin, pli_18e385d1).
+   */
+  readonly passed: Set<string>;
 }
 
 /**
@@ -99,13 +103,14 @@ export function questionThreads(
       const { question } = asked;
       if (item.kind === "user_message") {
         const answerId = copies.get(item.itemId) ?? item.itemId;
+        const late = [...asked.passed].some((said) => said !== answerId);
         fates.set(question.itemId, {
           kind: "answered",
           answerId,
           afterMs: Math.max(0, item.createdAtMs - question.createdAtMs),
-          late: asked.passed,
+          late,
         });
-        if (!answers.has(answerId)) answers.set(answerId, { question, late: asked.passed });
+        if (!answers.has(answerId)) answers.set(answerId, { question, late });
         pending.delete(lane);
       } else if (spoken(item)) {
         fates.set(question.itemId, { kind: "withdrawn" });
@@ -116,8 +121,9 @@ export function questionThreads(
       }
     }
     if (spoken(item))
-      for (const [other, waiting] of pending) if (other !== lane) waiting.passed = true;
-    if (hasChoices(item)) pending.set(lane, { question: item, passed: false });
+      for (const [other, waiting] of pending)
+        if (other !== lane) waiting.passed.add(copies.get(item.itemId) ?? item.itemId);
+    if (hasChoices(item)) pending.set(lane, { question: item, passed: new Set() });
   }
   const waiting: ChoiceQuestion[] = [];
   for (const { question } of pending.values()) {

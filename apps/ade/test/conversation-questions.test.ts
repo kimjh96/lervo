@@ -136,6 +136,26 @@ describe("questions with choices in one timeline", () => {
     expect(threads.fates.get("a1")).toMatchObject({ kind: "answered", answerId: "a2" });
   });
 
+  it("never makes an answer late by another session's copy of the same turn", () => {
+    // Orin's case (pli_18e385d1): one message to the lead and Yuna, Yuna's copy stored 200 ms first.
+    const lead = {
+      items: [question("a1", 1_000), said("a2", 5_200, "Both")],
+      hasEarlier: false,
+      hasLater: false,
+    };
+    const yuna = { items: [said("b1", 5_000, "Both")], hasEarlier: false, hasLater: false };
+    const view = roomView(lead, "agt_lead", [
+      { agentId: "agt_yuna", sessionId: "ses_yuna", window: yuna },
+    ]);
+    const threads = questionThreads(view.lanes, true, view.copies);
+    expect(threads.fates.get("a1")).toEqual({
+      kind: "answered",
+      answerId: "ses_yuna:b1",
+      afterMs: 4_200,
+      late: false,
+    });
+  });
+
   it("withdraws a question its agent went on from, and closes one its turn ended on", () => {
     expect(questionThreads([question("i1"), reply("i2")], true).fates.get("i1")).toEqual({
       kind: "withdrawn",
