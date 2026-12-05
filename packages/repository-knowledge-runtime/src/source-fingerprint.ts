@@ -12,6 +12,8 @@ import { nextUtcDayAt, observePracticeSchedule } from "./practice-schedule.js";
 import { PRACTICE_ROOT } from "./practice-store.js";
 import { repositoryHeadIdentity } from "./repository-head-identity.js";
 import { convergenceSourceCaptureSettings } from "./source-capture-settings.js";
+import { readCaptureExchangeWait } from "./instruction-capture-exchange-wait.js";
+import { terminalSkillQueueDueAt } from "./terminal-skill-queue.js";
 
 const MAXIMUM_OBSERVED_PATHS = 20_000;
 const KNOWLEDGE_STATE = ".lervo/state/knowledge";
@@ -242,7 +244,12 @@ export function convergenceSourceFingerprint(input: {
   owner?: boolean;
 }): ConvergenceSourceFingerprint {
   const sourceDigest = residentRepositoryDigest(input.repositoryRoot, input.owner !== false);
-  const queue = observeConvergenceQueue(input.events, { owner: input.owner !== false });
+  // ADR-0727: work records count only while an owner's messages wait for their open record.
+  const exchange = readCaptureExchangeWait(input.repositoryRoot);
+  const queue = observeConvergenceQueue(input.events, {
+    owner: input.owner !== false,
+    exchangeWaiting: exchange.waiting,
+  });
   const now = Date.now();
   const offset = input.wakeOffsetMilliseconds ?? 0;
   // ADR-0595: practice enters the fence by what is due, not by a 30-minute clock window.
@@ -262,21 +269,21 @@ export function convergenceSourceFingerprint(input: {
     ];
     practiceWakeAt = null;
   }
-  const localWakeAt = earliestMoment(
-    earliestMoment(practiceWakeAt, nextUtcDayAt(now, offset)),
+  // ADR-0727: queued terminal skill turns and a record's quiet time fall due by time, not by arrival.
+  const localWakeAt = [
+    nextUtcDayAt(now, offset),
     freshnessUsagePauseEndsAt(input.repositoryRoot, now),
-  );
+    terminalSkillQueueDueAt(input.repositoryRoot),
+    exchange.releaseAt,
+  ].reduce(earliestMoment, practiceWakeAt);
   return {
     fingerprint: sha256(
       canonicalJson({
         sourceDigest,
         ...queue,
-        terminalSkills: metadata(
-          resolve(input.repositoryRoot, KNOWLEDGE_STATE, "terminal-skills", "queue"),
-        ),
-        practice: metadata(
-          resolve(input.repositoryRoot, KNOWLEDGE_STATE, "practice", "state.json"),
-        ),
+        // ADR-0727: neither the terminal skill queue nor the practice state enters by metadata.
+        // Only the resident's own cycle writes the practice state, and `practiceDue` reads what in
+        // it is due; queued turns are due by time, through `localWakeAt` below.
         practiceDue,
         // ADR-0595: the host hold store lives outside the repository, so a hold or its release
         // changes the fence explicitly and wakes a backed-off held resident.

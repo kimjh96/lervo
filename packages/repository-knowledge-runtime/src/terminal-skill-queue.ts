@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, lstatSync, readdirSync } from "node:fs";
 import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
@@ -132,6 +132,40 @@ export async function queuedTerminalSkillTurns(
   for (const item of result.splice(0, Math.max(0, result.length - MAXIMUM_RECORDS)))
     await removeTerminalSkillTurn(root, item.contextEventId);
   return result;
+}
+
+/**
+ * ADR-0727: how long a queued turn waits before the resident drains the queue. Turns end every few
+ * seconds while a team works; assessing them in one batch costs one cycle instead of one per turn.
+ */
+export const TERMINAL_SKILL_BATCH_MILLISECONDS = 10 * 60_000;
+
+/**
+ * When the queue is due: the oldest record's write time plus the batch delay, or null when the
+ * queue is empty or absent. Reads names and metadata only, so the fence can call it at every wake.
+ * A record the drain will delete as invalid still counts, so it is removed on time.
+ */
+export function terminalSkillQueueDueAt(root: string): number | null {
+  let names: string[];
+  try {
+    names = readdirSync(resolve(root, TERMINAL_SKILL_QUEUE));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  let oldest: number | null = null;
+  for (const name of names) {
+    if (!/^evt_[A-Za-z0-9_-]+\.json$/u.test(name)) continue;
+    let written: number;
+    try {
+      written = lstatSync(resolve(root, TERMINAL_SKILL_QUEUE, name)).mtimeMs;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    oldest = oldest === null ? written : Math.min(oldest, written);
+  }
+  return oldest === null ? null : oldest + TERMINAL_SKILL_BATCH_MILLISECONDS;
 }
 
 export async function removeTerminalSkillTurn(root: string, contextEventId: string): Promise<void> {

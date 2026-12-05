@@ -332,4 +332,15 @@ describe("grouping the queue by record", () => {
     expect(later.queue.map((item) => item.captureId)).toEqual([capture(19).captureId]);
     expect(exchangeMembers(later.queue[0]!)).toHaveLength(3);
   });
+
+  it("names when an open record's quiet time releases its messages, so the fence can wake then", () => {
+    const rest = Array.from({ length: 3 }, (_, index) => capture(index));
+    const open = groupOwnerRecordExchanges(recordLedger("open", 3), rest, at("04:00:30"));
+    expect(open.queue).toEqual([]);
+    // The last message was said at 04:00:02; the record goes quiet ten minutes later (ADR-0727).
+    expect(open.releaseAt).toBe(at("04:10:02").getTime());
+    expect(groupOwnerRecordExchanges(recordLedger("done", 3), rest, at("04:00:30")).releaseAt).toBe(
+      null,
+    );
+  });
 });

@@ -31,6 +31,12 @@ function matches(
   );
 }
 
+/**
+ * ADR-0727: the queue is drained in batches every ten minutes, so one cycle takes a batch's worth.
+ * A longer queue stays due and the next cycle takes the rest.
+ */
+export const TERMINAL_SKILL_TURNS_PER_CYCLE = 32;
+
 /** Runs under the resident worker lock on every host, before any provider or convergence stage. */
 export async function runTerminalSkillObservationCycle(input: {
   storage: ProjectStorage;
@@ -44,7 +50,7 @@ export async function runTerminalSkillObservationCycle(input: {
     installedTerminalSkills(root).catch(() => null),
   );
   let assessedCount = 0;
-  for (const turn of queue.slice(0, 4)) {
+  for (const turn of queue.slice(0, TERMINAL_SKILL_TURNS_PER_CYCLE)) {
     const assessedId = terminalSkillEventId(turn.contextEventId, "assessed");
     if (storage.events.get(assessedId) !== null) {
       await removeTerminalSkillTurn(root, turn.contextEventId);

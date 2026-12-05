@@ -9,6 +9,7 @@ import { settleInstructionCapture } from "./instruction-capture-settlement.js";
 import { captureTurnRequest } from "./instruction-capture-turn-request.js";
 import { inspectStoreAwareInstructionCatalog } from "./instruction-store-planning.js";
 import { exchangeMembers, groupOwnerRecordExchanges } from "./instruction-capture-exchange.js";
+import { writeCaptureExchangeWait } from "./instruction-capture-exchange-wait.js";
 import { readWorkLedger } from "./work-record-store.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
@@ -100,7 +101,13 @@ async function assessableCaptures(
   const listed = await listAssessableInstructionCaptures(root);
   // ADR-0702: one record's messages wait for each other; waiting never lets one expire. A batch's
   // earlier messages are renewed too: its last may wait for budget, and they settle with it.
-  const { queue, waiting } = groupOwnerRecordExchanges(readWorkLedger(storage), listed, now);
+  const { queue, waiting, releaseAt } = groupOwnerRecordExchanges(
+    readWorkLedger(storage),
+    listed,
+    now,
+  );
+  // ADR-0727: the fence wakes for work records only while a record holds messages.
+  await writeCaptureExchangeWait(root, releaseAt);
   const held = [...waiting, ...queue.flatMap((capture) => exchangeMembers(capture))];
   for (const capture of held) await renewQueuedInstructionCapture(root, capture, now);
   return queue;

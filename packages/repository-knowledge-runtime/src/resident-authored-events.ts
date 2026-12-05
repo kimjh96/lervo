@@ -23,9 +23,79 @@ export const RESIDENT_AUTHORED_EVENT_TYPES: readonly string[] = Object.freeze([
   "knowledge.instruction_capture.cycle.completed",
 ]);
 
-/** The head hash of events a resident must react to: everything but its own outcome records. */
+/**
+ * ADR-0727: event types that give a full cycle no work, whoever appends them. A team writes them
+ * for its own record at every prompt, tool call, mention, and lease change, and the resident writes
+ * its own skill assessments. A full cycle reads them only for a projection, prompt input, an
+ * idempotency check, or retention roots, or their work reaches it through a queue the fence reads:
+ *
+ * - context, execution, document load, and resource usage records: read by no stage that makes work;
+ * - terminal turn, context, session, and skill records: a turn's work is queued in the terminal skill
+ *   and owner-turn capture queues, and practice usage is read once a day through `practiceDue`;
+ * - mentions, agent and workstream snapshots, application workspaces, and plan items: projections and
+ *   prompt input only;
+ * - assignment records: read inside a claimed convergence stage, whose work is the knowledge outbox,
+ *   and as retention roots, which the retention-only slice of ADR-0660 rechecks on its own due time;
+ * - work-record facts other than a record's change: calls, deliveries, holds, waits, and backing
+ *   never change a record's state, which is the only thing an owner's waiting messages (ADR-0702)
+ *   wait for. `plan.work.changed` is handled below.
+ *
+ * A type not listed here still wakes the resident, so a new type can only wake it more often.
+ */
+export const UNWORKED_EVENT_TYPES: readonly string[] = Object.freeze([
+  "context.selected",
+  "context.quality.prepared",
+  "execution.stages.observed",
+  "document.loaded",
+  "resource.usage.recorded",
+  "terminal.context.prepared",
+  "terminal.context.base_delivered",
+  "terminal.turn.observed",
+  "terminal.turn.cached_base_observed",
+  "terminal.session.launch_prepared",
+  "terminal.session.launched",
+  "terminal.session.ended",
+  "terminal.skill.observed",
+  "terminal.skill.turn_assessed",
+  "room.mention.recorded",
+  "room.mention.delivered",
+  "agent.context.promoted",
+  "agent.identity.changed",
+  "workstream.snapshot.recorded",
+  "application.workspace.started",
+  "plan.item.captured",
+  "plan.item.updated",
+  "plan.item.closed",
+  "assignment.created",
+  "assignment.claimed",
+  "assignment.completed",
+  "assignment.reopened",
+  "assignment.lease.renewed",
+  "assignment.lease.widened",
+  "assignment.lease.narrowed",
+  "assignment.convergence.archived",
+  "plan.work.called",
+  "plan.work.undelivered",
+  "plan.work.held",
+  "plan.work.unbacked",
+  "plan.work.backed",
+  "plan.work.waiting",
+]);
+
+/** The one work-record event that changes a record's state or joins a message to it (ADR-0702). */
+export const WORK_RECORD_CHANGE_EVENT_TYPE = "plan.work.changed";
+
+/**
+ * The head hash of events a resident must react to. ADR-0727: a record's change gives a full cycle
+ * work only while an owner's messages wait for their open record (ADR-0702), so it counts only then.
+ */
 export function foreignEventsHead(
   events: Pick<EventStore, "latest" | "latestHash" | "latestHashExcluding">,
+  options: { exchangeWaiting?: boolean } = {},
 ): string | null {
-  return latestEventHashExcluding(events, RESIDENT_AUTHORED_EVENT_TYPES);
+  return latestEventHashExcluding(events, [
+    ...RESIDENT_AUTHORED_EVENT_TYPES,
+    ...UNWORKED_EVENT_TYPES,
+    ...(options.exchangeWaiting === true ? [] : [WORK_RECORD_CHANGE_EVENT_TYPE]),
+  ]);
 }
