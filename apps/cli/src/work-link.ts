@@ -200,8 +200,11 @@ export class WorkLink {
     for (const event of events) followTurn(session.turn, event);
     if (events.some((event) => event.kind === "status" && event.event === "turn_started"))
       session.began();
+    // Every end is taken before any is saved: once the answer goes at its bound, the next output
+    // may arrive while a save waits, and must not lend its words or its turn to an end (Bora, #1167).
+    const ending = ends.map((end) => this.ended(sessionId, session, end));
     const due: RoomDelivery[] = [];
-    for (const end of ends) due.push(...(await this.ended(sessionId, session, end)));
+    for (const turns of ending) due.push(...(await turns));
     if (ends.length === 0 && had > 0 && session.tasks === 0)
       due.push(
         ...(await this.turned(sessionId, (context) =>
