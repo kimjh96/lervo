@@ -13,6 +13,10 @@ import {
 
 import { CommandFailure } from "./command-error-output.js";
 import {
+  HOST_FOLLOW_LAUNCHD_LABEL,
+  HOST_FOLLOW_SYSTEMD_UNIT,
+} from "./host-follow-service-identity.js";
+import {
   pointFollowRuntime,
   readActiveCli,
   recordedInstallRepository,
@@ -281,8 +285,7 @@ async function prepareFollowService(
     plan: {
       request: input.operation,
       manager,
-      serviceIdentity:
-        manager === "launchd" ? "com.lervo.host.follow" : "lervo-host-follow.service",
+      serviceIdentity: manager === "launchd" ? HOST_FOLLOW_LAUNCHD_LABEL : HOST_FOLLOW_SYSTEMD_UNIT,
       action,
       definitionHash,
       installedDefinitionHash,

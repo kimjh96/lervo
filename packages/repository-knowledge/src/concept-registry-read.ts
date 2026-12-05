@@ -10,6 +10,14 @@ import { structuralConceptDirectory } from "./structural-projection.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
 /**
+ * Opens a registry file for reading without following a link and without waiting: O_NONBLOCK
+ * keeps a FIFO from blocking the open until a writer appears, so the caller's regular-file check
+ * refuses it instead of hanging the plan.
+ */
+export const REGISTRY_READ_FLAGS =
+  constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
+/**
  * The largest structural concept file the registry holds. A concept lists every source unit of
  * its document, so an index that names every page grows with the repository: the concept of
  * `docs/knowledge/index.md` passed 256 KiB on 2026-12-04, when a stricter sidecar bound here kept
@@ -32,13 +40,36 @@ export interface StructuralConceptNearBound {
 
 const HEAD_BYTES = 4096;
 
-/** The `path:` field near the top of a concept file; its keys are sorted, so it is in the head. */
-async function documentPathOf(path: string): Promise<string | null> {
-  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+/**
+ * A `path:` value from a file Lervo could not read safely is untrusted text: it is used to name
+ * and match a document only when it is a plain repository-relative path, never an absolute path,
+ * a path that leaves the repository, or one that carries control characters into a report.
+ */
+function repositoryRelativePathOrNull(value: string): string | null {
+  return value.length === 0 ||
+    value.length > 1024 ||
+    value.startsWith("/") ||
+    value.includes("\\") ||
+    /^[A-Za-z]:/u.test(value) ||
+    value.split("/").some((part) => part === "" || part === "." || part === "..") ||
+    /[\u0000-\u001f\u007f]/u.test(value)
+    ? null
+    : value;
+}
+
+/**
+ * The `path:` field near the top of a concept file, read without following a link or reading past
+ * the head; its keys are sorted, so it precedes the long unit list.
+ */
+export async function conceptDocumentPathInHead(path: string): Promise<string | null> {
+  const handle = await open(path, REGISTRY_READ_FLAGS);
   try {
+    if (!(await handle.stat()).isFile()) return null;
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(HEAD_BYTES), 0, HEAD_BYTES, 0);
     const line = /^path: (.+)$/mu.exec(buffer.subarray(0, bytesRead).toString("utf8"))?.[1];
-    return line === undefined ? null : line.replace(/^["']|["']$/gu, "");
+    return line === undefined
+      ? null
+      : repositoryRelativePathOrNull(line.replace(/^["']|["']$/gu, ""));
   } finally {
     await handle.close();
   }
@@ -66,7 +97,7 @@ export async function structuralConceptsNearBound(
       continue;
     found.push({
       conceptId: basename(path, ".yaml"),
-      documentPath: await documentPathOf(absolute).catch(() => null),
+      documentPath: await conceptDocumentPathInHead(absolute).catch(() => null),
       bytes: stats.size,
     });
   }
@@ -74,7 +105,8 @@ export async function structuralConceptsNearBound(
 }
 
 /** Why a concept registry file was refused, named in the conflict it raises. */
-type RefusalReason =
+export type ConceptRegistryRefusalReason =
+  | "a symbolic link"
   | "not a regular file"
   | "over the 1 MiB concept bound"
   | "changed while it was read"
@@ -87,9 +119,9 @@ type RefusalReason =
  */
 export async function readConceptRegistryFile(path: string): Promise<Buffer> {
   let handle;
-  let reason: RefusalReason = "not readable";
+  let reason: ConceptRegistryRefusalReason = "not readable";
   try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    handle = await open(path, REGISTRY_READ_FLAGS);
     const before = await handle.stat();
     if (!before.isFile()) {
       reason = "not a regular file";
@@ -113,7 +145,10 @@ export async function readConceptRegistryFile(path: string): Promise<Buffer> {
     }
     return bytes;
   } catch (error) {
-    throw conceptRegistryConflict(path, reason, error);
+    // O_NOFOLLOW refuses a link at open with ELOOP; name it rather than call it unreadable.
+    if (handle === undefined && (error as NodeJS.ErrnoException).code === "ELOOP")
+      reason = "a symbolic link";
+    throw new ConceptRegistryRefusalError(path, reason, error);
   } finally {
     await handle?.close();
   }
@@ -128,28 +163,31 @@ export async function readConceptRegistryObject(
   try {
     value = parse(bytes.toString("utf8"));
   } catch (error) {
-    throw conceptRegistryConflict(path, "not a YAML mapping", error);
+    throw new ConceptRegistryRefusalError(path, "not a YAML mapping", error);
   }
   if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw conceptRegistryConflict(path, "not a YAML mapping", new Error("not a mapping"));
+    throw new ConceptRegistryRefusalError(path, "not a YAML mapping", new Error("not a mapping"));
   return { bytes, value: value as Record<string, unknown> };
 }
 
 /**
  * The conflict a refused file raises. It names the file by its name alone, which is the concept's
- * ID, so the message carries no path of the user's home into upgrade output.
+ * ID, so the message carries no path of the user's home into upgrade output. A reader that can
+ * hold the one file and go on reads `reason` instead of the message.
  */
-function conceptRegistryConflict(
-  path: string,
-  reason: RefusalReason,
-  cause: unknown,
-): RepositoryKnowledgeError {
-  return new RepositoryKnowledgeError(
-    "knowledge_reconciliation_conflict",
-    `The knowledge registry cannot be read safely: ${basename(path)} is ${reason}.`,
-    undefined,
-    { cause },
-  );
+export class ConceptRegistryRefusalError extends RepositoryKnowledgeError {
+  constructor(
+    path: string,
+    readonly reason: ConceptRegistryRefusalReason,
+    cause: unknown,
+  ) {
+    super(
+      "knowledge_reconciliation_conflict",
+      `The knowledge registry cannot be read safely: ${basename(path)} is ${reason}.`,
+      undefined,
+      { cause },
+    );
+  }
 }
 
 /** The digest of one concept registry file. */

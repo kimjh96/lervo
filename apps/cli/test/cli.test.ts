@@ -140,17 +140,17 @@ describe("lervo init CLI", () => {
         stderr: (message: string) => messages.push(message),
       }),
     ).toBe(0);
-    // ADR-0561: a reviewed stage that cannot land as its own undo commit, here outside Git, is
-    // Lervo debt, never owner authority.
+    // ADR-0561: a reviewed stage no provider can cross-check here is Lervo debt, never owner
+    // authority. ADR-0708: no stage needs a commit, so outside Git the generated stage applies.
     expect(messages.join("")).toContain("Onboarding: lervo_debt");
     expect(messages.join("")).toContain(
-      "(Lervo debt: commit_unavailable; lervo upgrade --apply retries it, no owner action)",
+      "(Lervo debt: cross_check_unavailable; lervo upgrade --apply retries it, no owner action)",
     );
     expect(messages.join("")).not.toContain("authority");
     // ADR-0709: onboarding hires no agent; its stages run without one.
     expect(messages.join("")).not.toContain("initial agent");
     expect(messages.join("")).toContain(
-      "completed: project_identity, capability_repository_migration",
+      "completed: project_identity, capability_repository_migration, knowledge_materialization",
     );
     expect(await listAgents(root)).toEqual([]);
     await expect(access(resolve(root, "docs/knowledge/index.md"))).resolves.toBeUndefined();
@@ -283,6 +283,30 @@ describe("lervo repository knowledge CLI", () => {
     expect(await readFile(resolve(root, documentPath), "utf8")).toContain("Exact user bytes");
   });
 
+  it("brings a deleted user document back byte for byte with the backup's undo", async () => {
+    const { root, git, documentPath, messages, errors, io, plan } =
+      await planRegisteredUserDocumentDeletion();
+    const before = await readFile(resolve(root, documentPath));
+    messages.length = 0;
+    errors.length = 0;
+    expect(
+      await runCli(
+        ["knowledge", "structure", "delete", documentPath, "--apply", plan.planId, "--json"],
+        io,
+        agreeingCrossCheck,
+      ),
+      errors.join(""),
+    ).toBe(0);
+    const { undo } = (JSON.parse(messages.join("")) as { notice: { undo: string } }).notice;
+    await expect(access(resolve(root, documentPath))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await runCli(["state", "restore", undo.split(" ").at(-1)!], io), errors.join("")).toBe(
+      0,
+    );
+    // The document was never committed, so only the backup held its bytes.
+    expect(await readFile(resolve(root, documentPath))).toEqual(before);
+    expect(git("log", "--format=%s", "-1")).toBe("chore: start");
+  });
+
   it("deletes an exact registered user document and deprecates its concept atomically", async () => {
     const { root, git, documentPath, messages, errors, io, plan } =
       await planRegisteredUserDocumentDeletion();
@@ -310,14 +334,15 @@ describe("lervo repository knowledge CLI", () => {
     );
     expect(conceptBytes).toContain("publicationStatus: deprecated");
     expect(conceptBytes).toContain("kind: document_deleted");
-    // Git held the bytes first, and the deletion is its own revertable Lervo commit.
-    expect(git("log", "--format=%ae %s", "-2")).toBe(
-      [
-        "knowledge@lervo.invalid docs: apply a cross-checked document structure change",
-        `knowledge@lervo.invalid docs: preserve ${documentPath} before deletion`,
-      ].join("\n"),
-    );
-    expect(git("show", `HEAD^:${documentPath}`)).toContain("Exact user bytes to remove.");
+    // ADR-0708: Lervo committed nothing; the deletion stays for whoever ran the command, and the
+    // backup taken first holds the document's bytes.
+    expect(git("log", "--format=%ae %s", "-1")).toBe("dev@example.invalid chore: start");
+    const applied = JSON.parse(messages.join("")) as {
+      notice: { effect: { status: string; changedPaths: string[] }; undo: string };
+    };
+    expect(applied.notice.effect).toMatchObject({ status: "working_tree" });
+    expect(applied.notice.effect.changedPaths).toContain(documentPath);
+    expect(applied.notice.undo).toMatch(/^lervo state restore lbk_[a-f0-9]{24}$/u);
 
     messages.length = 0;
     expect(await runCli(["knowledge", "lint", "--json"], io)).toBe(0);
@@ -341,9 +366,9 @@ describe("lervo repository knowledge CLI", () => {
             item.type === "knowledge.materialization.applied" &&
             item.payload.operation === "document_structure_delete",
         );
-      // Preserving the uncommitted document moved the snapshot, so the same deletion was replanned.
+      // Nothing is committed before the deletion, so the applied plan is the one cross-checked.
       expect(event?.payload).toMatchObject({
-        planId: expect.not.stringMatching(plan.planId),
+        planId: plan.planId,
         deprecatedConceptIds: plan.deprecatedConceptIds,
       });
       expect(JSON.stringify(event?.payload)).not.toContain(documentPath);

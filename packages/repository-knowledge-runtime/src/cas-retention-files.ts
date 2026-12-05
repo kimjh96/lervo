@@ -9,8 +9,10 @@ import { constants, type Dirent } from "node:fs";
 import { lstat, open, readdir, realpath, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { resolveProjectPaths } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { inspectRepositoryCoordinationHome } from "@lervo/project-storage";
+import { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
 import { casReferences } from "./cas-retention-references.js";
 import { recordTombstone, withdrawTombstone } from "./cas-retention-tombstones.js";
 import type { EventWriterBackupMirror } from "./cas-retention-backups.js";
@@ -103,6 +105,12 @@ async function referenceDirectoryEntries(path: string): Promise<Dirent[]> {
  * Inventory metadata only. Bodies are scanned in resumable, bounded chunks. Links fail closed. A
  * path that vanishes while listed is skipped: the final inventory comparison before any unlink
  * still observes its replacement (ADR-0584).
+ *
+ * The store view under `.lervo/state` is a whole checkout of the repository (knowledge-store.md
+ * "Convergence under store authority"). Its source tree names no object, as the checkout's own
+ * source tree does not, and verification installs and builds there, leaving thousands of
+ * `node_modules` links (pli_0feb3466). So the walk enters only the view's own `.lervo`, with the
+ * same exclusions as the checkout's.
  */
 export async function casReferenceFiles(storage: ProjectStorage): Promise<CasReferenceFile[]> {
   const files: CasReferenceFile[] = [];
@@ -130,10 +138,14 @@ export async function casReferenceFiles(storage: ProjectStorage): Promise<CasRef
   const home = await inspectRepositoryCoordinationHome(storage.paths.repositoryRoot);
   const pending = [storage.paths.lervoRoot, ...(home === null ? [] : [home.root])];
   const visited = new Set<string>();
+  const viewRoot = knowledgeStoreViewLocation(storage.paths.repositoryRoot).viewRoot;
+  const view = resolveProjectPaths(viewRoot);
   const excluded = new Set([
     storage.paths.cas,
     resolve(storage.paths.knowledgeState, "convergence-workspaces"),
     storage.paths.knowledgeIndexes,
+    resolve(view.knowledgeState, "convergence-workspaces"),
+    view.knowledgeIndexes,
     ...(home === null ? [] : [home.locks]),
   ]);
   while (pending.length) {
@@ -153,7 +165,7 @@ export async function casReferenceFiles(storage: ProjectStorage): Promise<CasRef
       )
         continue;
       if (entry.isSymbolicLink()) throw new CasRetentionReferenceError("unsafe_reference", child);
-      if (entry.isDirectory()) pending.push(child);
+      if (entry.isDirectory()) pending.push(child === viewRoot ? view.lervoRoot : child);
       else if (entry.isFile()) {
         if (!(await isAppleDouble(child, entry.name))) await add(child, null);
       }

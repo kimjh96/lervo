@@ -202,6 +202,28 @@ describe("a review ends with a verdict (ADR-0700)", () => {
     expect(room.done(orin, review, X)).toMatchObject({ code: "work_verdict_needed" });
     expect(room.done(orin, review, X, "approve").ok).toBe(true);
   });
+
+  // pli_77e9d35f: Bora and Orin were refused (work_not_yours) giving verdicts from another session.
+  it("from any session of the reviewing agent, but ends nothing else from there", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    room.done(haru, work, X);
+    const review = room.review(yuna, orin, root, work);
+    const elsewhere = agent("orin", "wsp_other");
+    expect(room.done(elsewhere, review, X)).toMatchObject({ code: "work_not_yours" });
+    expect(room.done(agent("juno", "wsp_other"), review, X, "approve")).toMatchObject({
+      code: "work_not_yours",
+    });
+    expect(room.done(elsewhere, review, X, "approve").ok).toBe(true);
+    expect(room.record(review)).toMatchObject({
+      result: { verdict: "approve" },
+      verdicts: [{ by: elsewhere, verdict: "approve" }],
+    });
+    // Other work of the same agent still needs the session it is with.
+    const other = room.given(yuna, orin, root);
+    expect(room.done(elsewhere, other, X)).toMatchObject({ code: "work_not_yours" });
+  });
 });
 
 describe("a result that is being reviewed waits (ADR-0700)", () => {

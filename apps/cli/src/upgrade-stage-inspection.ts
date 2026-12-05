@@ -3,6 +3,7 @@ import { readWorkerProviderSelection } from "@lervo/repository-knowledge-runtime
 import type {
   RepositoryLayoutCapacityFinding,
   RepositoryLayoutDeferredDocument,
+  RepositoryLayoutHeldRegistryItem,
   RepositoryLayoutMigrationPlan,
   DocumentRouteDeferralResolution,
 } from "@lervo/repository-knowledge";
@@ -11,7 +12,7 @@ import { CommandFailure } from "./command-error-output.js";
 import { layoutDeferrals } from "./upgrade-deferred-documents.js";
 import { heldUpgradeKnowledgeReason } from "./held-effect-debt.js";
 import { knowledgeBackgroundOwner } from "./knowledge-background-owner.js";
-import { MAXIMUM_LAYOUT_CAPACITY_ITEMS } from "./layout-capacity-lines.js";
+import { upgradeLayoutFindings } from "./upgrade-layout-findings.js";
 import { runKnowledgeCommand, runKnowledgeMigration } from "./knowledge-command.js";
 import type { CliIo, CliServices } from "./types.js";
 import type { StageDisposition } from "./upgrade-stage-policy.js";
@@ -50,6 +51,10 @@ export interface KnowledgeStage {
   layoutCapacity?: RepositoryLayoutCapacityFinding[];
   /** The full number of directories over capacity; `layoutCapacity` lists at most 16. */
   layoutCapacityCount?: number;
+  /** Registry files held one by one instead of failing the stage (owner rule rule_71ba2fb3). */
+  heldRegistryItems?: RepositoryLayoutHeldRegistryItem[];
+  /** The full number of held registry files; `heldRegistryItems` lists at most 16. */
+  heldRegistryItemCount?: number;
 }
 
 export { inspectTerminalIntegration } from "./upgrade-terminal-inspection.js";
@@ -192,18 +197,12 @@ export async function inspectKnowledge(root: string): Promise<KnowledgeStage> {
   );
   const stage = await knowledgeDisposition(root, result);
   const deferred = await layoutDeferrals(root, result.value, planned);
-  const capacity = (planned as RepositoryLayoutMigrationPlan | null)?.layoutCapacity ?? [];
   return {
     ...stage,
     ...(deferred.length === 0
       ? {}
       : { deferredDocuments: deferred.slice(0, maximumReportedBlockers) }),
-    ...(capacity.length === 0
-      ? {}
-      : {
-          layoutCapacity: capacity.slice(0, MAXIMUM_LAYOUT_CAPACITY_ITEMS),
-          layoutCapacityCount: capacity.length,
-        }),
+    ...upgradeLayoutFindings(planned),
   };
 }
 
@@ -351,7 +350,7 @@ export async function inspectWorkforce(root: string): Promise<WorkforceStage> {
 
 /**
  * Applies one knowledge stage through `lervo migrate knowledge --apply`. A reviewed plan is
- * cross-checked there first; the undo command its effect commit carries is returned.
+ * cross-checked there first; the undo command of its backup is returned (ADR-0708).
  */
 export async function applyKnowledgeStage(
   root: string,

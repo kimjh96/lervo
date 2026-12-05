@@ -558,7 +558,7 @@ describe("lervo upgrade", () => {
     expect(await readFile(resolve(root, ".gitignore"), "utf8")).toContain("docs/knowledge/\n");
   }, 60_000);
 
-  it("changes nothing when an owner command's cross-check disagrees or the file is unsaved", async () => {
+  it("changes nothing when an owner command's cross-check disagrees, and its backup keeps unsaved edits", async () => {
     const root = await ignoreFixture();
     commitRepository(root);
     const errors: string[] = [];
@@ -575,12 +575,14 @@ describe("lervo upgrade", () => {
     ).toBe(1);
     expect(errors.join("")).toContain("disagreed with plan");
     expect(await readFile(resolve(root, ".gitignore"), "utf8")).toBe("coverage/\n");
-    // An unsaved edit to a file the plan rewrites would enter its commit and be lost on undo.
+    // ADR-0708: nothing is committed, and the backup taken first holds an unsaved edit exactly,
+    // so the effect applies over it and its undo brings the edit back.
     errors.length = 0;
     await writeFile(resolve(root, ".gitignore"), "coverage/\ndist/\n");
     const agree = planCrossCheck("agree");
     const replanned: string[] = [];
     expect(await runCli(["migrate", "knowledge", "--json"], io(root, replanned, errors))).toBe(0);
+    const applied: string[] = [];
     expect(
       await runCli(
         [
@@ -589,12 +591,16 @@ describe("lervo upgrade", () => {
           "--apply",
           (JSON.parse(replanned.join("")) as { planId: string }).planId,
         ],
-        io(root, [], errors),
+        io(root, applied, errors),
         agree.services,
       ),
-    ).toBe(1);
-    expect(errors.join("")).toContain("hold uncommitted work");
-    expect(agree.checked).toEqual([]);
+      errors.join(""),
+    ).toBe(0);
+    expect(agree.checked).toHaveLength(1);
+    expect(await readFile(resolve(root, ".gitignore"), "utf8")).not.toBe("coverage/\ndist/\n");
+    const backupId = /Undo: lervo state restore (lbk_[a-f0-9]{24})/u.exec(applied.join(""))?.[1];
+    expect(backupId).toBeDefined();
+    expect(await runCli(["state", "restore", backupId!], io(root, [], errors))).toBe(0);
     expect(await readFile(resolve(root, ".gitignore"), "utf8")).toBe("coverage/\ndist/\n");
   }, 60_000);
 });

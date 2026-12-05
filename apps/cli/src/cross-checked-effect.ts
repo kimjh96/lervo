@@ -1,39 +1,29 @@
-import {
-  applyCommittedKnowledgeEffect,
-  knowledgeEffectUndoCommand,
-  KnowledgeEffectOwnerHoldError,
-  KnowledgeEffectUncommittedError,
-  type KnowledgeCommitResult,
-  type KnowledgeEffectNotice,
-} from "@lervo/repository-knowledge-runtime";
+import type { KnowledgeEffectNotice } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
-import { assertKnowledgeEffectApplicable } from "./generated-effect.js";
+import type { BackedUpLayoutMove } from "./effect-backup.js";
 import type { CrossCheckPlan, PlanCrossCheckVerdict } from "./plan-cross-check.js";
-
-/** ADR-0561: the owner holds the repository; an owner command applies nothing either. */
-function ownerHoldFailure(planId: string): CommandFailure {
-  return new CommandFailure(
-    "repository_owner_hold",
-    `Plan ${planId} was not applied, because the owner holds this repository; lervo repository release --root <repository> ends the hold.`,
-    { planId },
-  );
-}
+import {
+  applyWorkingTreeEffect,
+  assertNoOwnerHold,
+  workingTreeEffectLine,
+  type WorkingTreeEffect,
+} from "./working-tree-effect.js";
 
 export interface CrossCheckedEffectReport {
   crossCheck: PlanCrossCheckVerdict;
-  commit: KnowledgeCommitResult;
-  /** The one command that undoes the effect, or null when no commit holds it. */
+  /** Where the change stays: the working tree with its backup, or a knowledge store view. */
+  effect: WorkingTreeEffect;
+  /** The one command that undoes the effect, or null in a store view. */
   undo: string | null;
 }
 
 /**
  * ADR-0561 for a foreground plan that changes user-owned bytes: an independent cross-check, then
- * the effect, then its own `Lervo Knowledge` commit as the undo point. A disagreement changes
- * nothing and is reported to the caller; it never becomes an owner decision. A deterministic plan
- * regenerates identically, so the caller does not retry it. Nothing applies when the commit is
- * impossible or a user path the plan touches holds uncommitted work, and a commit that does not
- * land restores every changed path, so no effect is left without its undo.
+ * the effect, backed up first. A disagreement changes nothing and is reported to the caller; it
+ * never becomes an owner decision. A deterministic plan regenerates identically, so the caller
+ * does not retry it. Lervo commits nothing (ADR-0708): the change stays in the working tree for
+ * whoever ran the command, and the backup is its undo.
  */
 export async function applyCrossCheckedEffect<T>(input: {
   crossCheckPlan: CrossCheckPlan;
@@ -43,17 +33,12 @@ export async function applyCrossCheckedEffect<T>(input: {
   paths: readonly string[];
   /** Unchanged files the plan derives its content from, which the cross-check also reads. */
   evidencePaths?: readonly string[];
-  /** Paths the apply itself commits before changing them, such as a document it deletes. */
-  preservedPaths?: readonly string[];
   notice: Omit<KnowledgeEffectNotice, "crossCheck">;
+  /** The document moves of a layout effect, which a restore of its backup records as reverted. */
+  layoutMoves?: readonly BackedUpLayoutMove[];
   apply(crossCheck: PlanCrossCheckVerdict): Promise<T>;
 }): Promise<{ receipt: T; report: CrossCheckedEffectReport }> {
-  const preserved = new Set(input.preservedPaths ?? []);
-  await assertKnowledgeEffectApplicable(
-    input.repositoryRoot,
-    input.paths.filter((path) => !preserved.has(path)),
-    input.notice.planId,
-  );
+  await assertNoOwnerHold(input.repositoryRoot, input.notice.planId);
   const crossCheck = await input.crossCheckPlan({
     repositoryRoot: input.repositoryRoot,
     ...(input.provider === undefined ? {} : { provider: input.provider }),
@@ -67,35 +52,20 @@ export async function applyCrossCheckedEffect<T>(input: {
       `An independent cross-check (${crossCheck.reviewer}) disagreed with plan ${input.notice.planId}, so nothing was changed: ${crossCheck.rationale}`,
       { planId: input.notice.planId, reviewer: crossCheck.reviewer },
     );
-  const { receipt, commit } = await applyCommittedKnowledgeEffect({
+  const { receipt, effect, undo } = await applyWorkingTreeEffect({
     repositoryRoot: input.repositoryRoot,
     paths: input.paths,
+    ...(input.layoutMoves === undefined ? {} : { layoutMoves: input.layoutMoves }),
     notice: { ...input.notice, crossCheck: `${crossCheck.reviewer} agreed` },
     apply: () => input.apply(crossCheck),
-  }).catch((error: unknown) => {
-    if (error instanceof KnowledgeEffectOwnerHoldError) throw ownerHoldFailure(input.notice.planId);
-    if (error instanceof KnowledgeEffectUncommittedError)
-      throw new CommandFailure("knowledge_effect_commit_failed", error.message, {
-        planId: input.notice.planId,
-      });
-    throw error;
   });
-  return {
-    receipt,
-    report: {
-      crossCheck,
-      commit,
-      undo: commit.status === "committed" ? knowledgeEffectUndoCommand(commit.after) : null,
-    },
-  };
+  return { receipt, report: { crossCheck, effect, undo } };
 }
 
 /** The after-the-fact notice lines a foreground effect prints: what agreed and how to undo it. */
 export function crossCheckedEffectLines(report: CrossCheckedEffectReport): string[] {
   return [
     `Cross-check: ${report.crossCheck.reviewer} agreed.`,
-    report.commit.status === "committed"
-      ? `Commit: ${report.commit.after}\nUndo: ${report.undo}`
-      : `Not committed (${report.commit.reason}); undo by restoring the changed paths from Git.`,
+    workingTreeEffectLine(report.effect, report.undo),
   ];
 }

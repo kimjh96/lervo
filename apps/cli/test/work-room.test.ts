@@ -1416,6 +1416,46 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     expect(host.ledger.records.get(root)).toMatchObject({ again: true });
   });
 
+  // pli_809926fe, pli_f4f22d8d: on 2026-12-04 the room sessions of Haru, Orin, and Bora got no new
+  // work after a turn end that could not be saved (work_turn_unrecorded), though they were idle.
+  it("keeps no agent from its next work when its held end could not be saved", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const first = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    host.background.add(session("juno"));
+    // The link tries an end twice, then shows that it was not saved.
+    host.failing = 2;
+    await expect(host.end("juno", "Watching CI.")).rejects.toThrow();
+    await expect(host.end("juno", "Watching CI.")).rejects.toThrow();
+    host.assign("yuna", "juno", root);
+    expect(of(await host.room.due())).toEqual(["juno"]);
+    // Its watcher's end still judges the held end: the turn brought nothing, so its work comes again.
+    expect(host.ledger.records.get(first)).toMatchObject({ again: false });
+    host.background.clear();
+    await host.room.backgroundEnded(context("juno"), session("juno"));
+    expect(host.ledger.records.get(first)).toMatchObject({ again: true });
+    expect(of(await host.room.due())).toEqual(["juno"]);
+  });
+
+  it("keeps no agent from its next work when its watcher's end could not be saved either", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    host.background.add(session("juno"));
+    host.failing = 1;
+    await expect(host.end("juno", "Watching CI.")).rejects.toThrow();
+    host.background.clear();
+    host.failing = 2;
+    await expect(host.room.backgroundEnded(context("juno"), session("juno"))).rejects.toThrow();
+    await expect(host.room.backgroundEnded(context("juno"), session("juno"))).rejects.toThrow();
+    host.assign("yuna", "juno", root);
+    expect(of(await host.room.due())).toEqual(["juno"]);
+  });
+
   it("says nothing of a turn that names no other agent", async () => {
     const host = new Host();
     await host.owner("juno");

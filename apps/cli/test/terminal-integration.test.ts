@@ -43,6 +43,7 @@ import {
 import { commitRepository } from "./committed-repository.js";
 import { agreeingCrossCheck } from "./plan-cross-check-fixture.js";
 import { holdEffect } from "../src/held-effect-debt.js";
+import { NEEDS_FOREGROUND_UPGRADE } from "../src/upgrade-actor.js";
 import {
   inspectTerminalIntegration,
   terminalIntegrationHoldSubject,
@@ -621,7 +622,8 @@ describe("terminal integration CLI", () => {
     );
   });
 
-  it("keeps lifecycle planning failures observable without blocking unmanaged completion", async () => {
+  // ADR-0713: an invalid concept is held by name; it neither fails the layout inspection nor blocks.
+  it("keeps an unreadable concept observable without failing planning or blocking completion", async () => {
     const root = await initializedRepository();
     await runCli(["terminal", "hook", "--provider", "claude", "--contract", "2"], {
       cwd: root,
@@ -634,14 +636,21 @@ describe("terminal integration CLI", () => {
           prompt: "repository guidance",
         }),
     });
+    // CLAUDE.md's concept is the hard case: the layout plan also rebinds its instruction bridge.
+    const conceptPaths = await listKnowledgeArtifactPaths({
+      root,
+      directory: structuralConceptDirectory,
+      extension: "yaml",
+      maximumFiles: 20_000,
+    });
     const conceptPath = (
-      await listKnowledgeArtifactPaths({
-        root,
-        directory: structuralConceptDirectory,
-        extension: "yaml",
-        maximumFiles: 20_000,
-      })
-    )[0]!;
+      await Promise.all(
+        conceptPaths.map(async (path) => ({
+          path,
+          text: await readFile(resolve(root, path), "utf8"),
+        })),
+      )
+    ).find((concept) => /^path: CLAUDE\.md$/mu.test(concept.text))!.path;
     await writeFile(resolve(root, conceptPath), "schemaVersion: 1\nmergeResolved: true\n");
     const messages: string[] = [];
     const errors: string[] = [];
@@ -664,14 +673,25 @@ describe("terminal integration CLI", () => {
 
     messages.length = 0;
     expect(
-      await runCli(["terminal", "status"], {
+      await runCli(["terminal", "status", "--json"], {
         cwd: root,
         stdout: (message) => messages.push(message),
         stderr: (message) => errors.push(message),
       }),
     ).toBe(1);
-    expect(messages.join("")).toContain("repository_layout_inspection_failed");
-    expect(messages.join("")).toContain("The knowledge concept registry is incomplete");
+    const status = JSON.parse(messages.join("")) as {
+      issues: Array<{ code: string }>;
+      knowledgeAdvisories: Array<{ code: string; detail?: string }>;
+    };
+    expect(status.issues.map((issue) => issue.code)).not.toContain(
+      "repository_layout_inspection_failed",
+    );
+    expect(status.knowledgeAdvisories).toContainEqual(
+      expect.objectContaining({
+        code: "knowledge_registry_item_held",
+        detail: `${conceptPath}: not a valid concept`,
+      }),
+    );
     expect(errors).toEqual([]);
   });
 
@@ -813,17 +833,40 @@ describe("terminal integration CLI", () => {
       reason: "owner_restored",
     });
     expect(await runCli(["repository", "release", "--root", root], io), errors.join("")).toBe(0);
-    // ADR-0610: the merge landed as a commit, so the restored file is the owner's uncommitted
-    // change; Lervo waits over it and applies again once the owner commits it.
-    expect((await inspectTerminalIntegration(root)).stage).toMatchObject({
-      disposition: "lervo_debt",
-      reason: "paths_uncommitted",
-    });
-    commitRepository(root);
+    // ADR-0708: nothing was committed, so the released merge applies again at once.
     expect((await inspectTerminalIntegration(root)).stage).toMatchObject({
       disposition: "safe_apply",
     });
   }, 15_000);
+
+  it("leaves a refresh in the working tree, and the host follower leaves it for a foreground upgrade", async () => {
+    const root = await initializedRepository();
+    await writeFile(resolve(root, ".claude/settings.json"), '{"permissions":{"deny":["Bash"]}}\n');
+    commitRepository(root);
+    const head = async () =>
+      (await execute("git", ["-C", root, "rev-parse", "HEAD"])).stdout.trim();
+    const before = await head();
+    // ADR-0708: the follower writes no repository byte; it reports the stage as pending.
+    expect((await inspectTerminalIntegration(root, "host_follower")).stage).toMatchObject({
+      disposition: "lervo_debt",
+      reason: NEEDS_FOREGROUND_UPGRADE,
+    });
+    const { stage, prepared } = await inspectTerminalIntegration(root);
+    expect(stage.disposition).toBe("safe_apply");
+    const applied = await applyTerminalIntegrationStage({
+      repositoryRoot: root,
+      prepared,
+      now: new Date(),
+    });
+    expect(applied.changedPaths).toContain(".claude/settings.json");
+    // The change stays for whoever ran the command to commit; Lervo made no commit.
+    expect(await head()).toBe(before);
+    const { stdout } = await execute("git", ["-C", root, "status", "--porcelain"]);
+    expect(stdout).toContain(".claude/settings.json");
+    // The settings the owner wrote stay as they were.
+    const settings = JSON.parse(await readFile(resolve(root, ".claude/settings.json"), "utf8"));
+    expect(settings.permissions).toEqual({ deny: ["Bash"] });
+  });
 
   it("restores the provider hook files from the backup when the applied integration does not verify", async () => {
     const root = await initializedRepository();

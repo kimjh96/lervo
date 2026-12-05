@@ -44,6 +44,11 @@ describe("the host launcher beside the runtime store", () => {
     expect((await stat(path)).isFile()).toBe(true);
     expect(await readFile(path, "utf8")).toBe(launcher);
     expect(await readFile(elsewhere, "utf8")).toBe("// someone else's file\n");
+    // An exact copy others may write is replaced too: the tracked stub refuses it (ADR-0708).
+    await chmod(path, 0o620);
+    await ensureHostTerminalLauncher(root);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(await trustedHostTerminalLauncher(path)).toBe(true);
   });
 
   it("is trusted only as an exact, unlinked, owner-only copy", async () => {

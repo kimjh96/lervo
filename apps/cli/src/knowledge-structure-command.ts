@@ -27,7 +27,7 @@ import { crossCheckPlan } from "./plan-cross-check.js";
 import { REMOVED_APPROVE_ITEM } from "./removed-approval-options.js";
 
 const APPLY =
-  "an independent cross-check reviews it first, and the commit it creates is the undo point";
+  "an independent cross-check reviews it first, a backup is its undo, and the change stays in the working tree for you to commit";
 
 function operationCounts(plan: DocumentStructurePlan, extraUpdates = 0) {
   return {
@@ -134,23 +134,12 @@ async function planStructureOperation(
     supplementalSources,
   });
   return {
-    text: `User document deletion plan created.\nplan: ${plan.planId}\ntarget: ${plan.document.path} · ${plan.document.contentHash} · ${plan.document.byteCount} bytes\ndeprecated concepts: ${plan.deprecatedConceptIds.length}\nDocuments and sidecars have not been changed. Apply with --apply ${plan.planId}; ${APPLY}, and Git holds the document's bytes before it is deleted.\n`,
+    text: `User document deletion plan created.\nplan: ${plan.planId}\ntarget: ${plan.document.path} · ${plan.document.contentHash} · ${plan.document.byteCount} bytes\ndeprecated concepts: ${plan.deprecatedConceptIds.length}\nDocuments and sidecars have not been changed. Apply with --apply ${plan.planId}; ${APPLY}, and a backup holds the document's bytes before it is deleted.\n`,
     json: serializableKnowledgeDocumentDeletionPlan(plan),
     structure: {
       operation,
       plan,
       reason: `deleted ${plan.document.path} and deprecated its concepts`,
-      deletedPath: plan.document.path,
-      replan: async () =>
-        (
-          await planStructureOperation(
-            operation,
-            positionals,
-            headingLocator,
-            repositoryRoot,
-            supplementalSources,
-          )
-        ).structure,
       conceptIds: { created: [], updated: [], deprecated: plan.deprecatedConceptIds },
       counts: (receipt: Awaited<ReturnType<typeof applyKnowledgeDocumentDeletionPlan>>) => ({
         created: 0,

@@ -1,35 +1,41 @@
-import { constants } from "node:fs";
-import { open, readFile } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { stringify } from "yaml";
 
-import {
-  conceptRegistryFileHash,
-  KNOWLEDGE_CONCEPT_MAXIMUM_BYTES,
-} from "./concept-registry-read.js";
-import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
+import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES, REGISTRY_READ_FLAGS } from "./concept-registry-read.js";
+import { inventoryKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import type { DurableKnowledgeMoveOperation } from "./durable-apply.js";
-import { canonicalJson, sha256 } from "./integrity.js";
+import { sha256 } from "./integrity.js";
 import { legacyNormalizationRecord } from "./normalization-record-version.js";
 import { repositoryPathExists } from "./repository-layout-destinations.js";
 import type {
+  RepositoryLayoutHeldRegistryItem,
   RepositoryLayoutMachineMove,
   RepositoryLayoutMigrationPlan,
 } from "./repository-layout-plan.js";
-import type { StoredConcept, StoredValue } from "./store-reader.js";
-import { RepositoryKnowledgeError, type KnowledgeFileOperation } from "./types.js";
+import type { KnowledgeFileOperation } from "./types.js";
 
-async function safeFile(
+/**
+ * One registry file's bytes, read as a regular file within its bound that does not change while it
+ * is read; otherwise the reason it is held. Never a guessed read.
+ */
+async function safeRegistryBytes(
   path: string,
-  maximumBytes = 256 * 1024,
-): Promise<{ contentHash: string; byteCount: number }> {
+  maximumBytes: number,
+): Promise<{ bytes: Buffer } | { heldReason: string }> {
   let handle;
   try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    handle = await open(path, REGISTRY_READ_FLAGS);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { heldReason: code === "ELOOP" ? "a symbolic link" : "not readable" };
+  }
+  try {
     const before = await handle.stat();
-    if (!before.isFile() || before.isSymbolicLink() || before.size > maximumBytes)
-      throw new Error("unsafe registry item");
+    if (!before.isFile()) return { heldReason: "not a regular file" };
+    if (before.size > maximumBytes)
+      return { heldReason: `over the ${maximumBytes}-byte registry bound` };
     const bytes = await handle.readFile();
     const after = await handle.stat();
     if (
@@ -39,21 +45,18 @@ async function safeFile(
       before.mtimeMs !== after.mtimeMs ||
       bytes.byteLength !== before.size
     )
-      throw new Error("registry changed");
-    return { contentHash: sha256(bytes), byteCount: bytes.byteLength };
-  } catch (error) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The knowledge registry cannot be read safely.",
-      undefined,
-      { cause: error },
-    );
+      return { heldReason: "changed while it was read" };
+    return { bytes };
+  } catch {
+    return { heldReason: "not readable" };
   } finally {
-    await handle?.close();
+    await handle.close();
   }
 }
 
-async function machineArtifactMoves(root: string): Promise<RepositoryLayoutMachineMove[]> {
+async function machineArtifactMoves(
+  root: string,
+): Promise<{ moves: RepositoryLayoutMachineMove[]; held: RepositoryLayoutHeldRegistryItem[] }> {
   const registries = [
     {
       directory: ".lervo/knowledge/bundles",
@@ -111,39 +114,109 @@ async function machineArtifactMoves(root: string): Promise<RepositoryLayoutMachi
     },
   ];
   const moves: RepositoryLayoutMachineMove[] = [];
+  const held: RepositoryLayoutHeldRegistryItem[] = [];
   for (const item of registries) {
-    const paths = await listKnowledgeArtifactPaths({
+    const inventory = await inventoryKnowledgeArtifactPaths({
       root,
       directory: item.directory,
       extension: item.extension,
       maximumFiles: 20_000,
     });
-    for (const fromPath of paths.filter(
+    // A held entry is a link, a special file, or a misplaced file: it moves nowhere, by name.
+    for (const entry of inventory.held)
+      held.push({
+        registry: item.registry,
+        path: entry.path,
+        reason: entry.reason,
+        holds: "machine_move",
+      });
+    for (const fromPath of inventory.paths.filter(
       (path) => !path.slice(item.directory.length + 1).includes("/"),
     )) {
       const name = fromPath.split("/").at(-1)!;
       const id = name.slice(0, -(item.extension.length + 1));
-      const toPath = shardedKnowledgeArtifactPath(item.directory, id, item.extension);
-      const file = await safeFile(resolve(root, fromPath), item.maximumBytes);
-      moves.push({ fromPath, toPath, ...file, registry: item.registry });
+      let toPath: string;
+      try {
+        toPath = shardedKnowledgeArtifactPath(item.directory, id, item.extension);
+      } catch {
+        held.push({
+          registry: item.registry,
+          path: fromPath,
+          reason: "not a valid artifact ID",
+          holds: "machine_move",
+        });
+        continue;
+      }
+      const file = await safeRegistryBytes(resolve(root, fromPath), item.maximumBytes);
+      if ("heldReason" in file)
+        held.push({
+          registry: item.registry,
+          path: fromPath,
+          reason: file.heldReason,
+          holds: "machine_move",
+        });
+      else
+        moves.push({
+          fromPath,
+          toPath,
+          contentHash: sha256(file.bytes),
+          byteCount: file.bytes.byteLength,
+          registry: item.registry,
+        });
     }
   }
-  return moves.sort((left, right) => left.fromPath.localeCompare(right.fromPath));
+  return {
+    moves: moves.sort((left, right) => left.fromPath.localeCompare(right.fromPath)),
+    held: held.sort((left, right) => left.path.localeCompare(right.path)),
+  };
 }
 
-export async function normalizationOwnershipUpgradeOperations(
-  root: string,
-): Promise<KnowledgeFileOperation[]> {
+/**
+ * Upgrades each legacy normalization record to reviewed byte ownership. A record that cannot be
+ * read safely holds only its own upgrade, by name.
+ */
+export async function normalizationOwnershipUpgradeOperations(root: string): Promise<{
+  operations: KnowledgeFileOperation[];
+  held: RepositoryLayoutHeldRegistryItem[];
+}> {
   const operations: KnowledgeFileOperation[] = [];
-  const paths = await listKnowledgeArtifactPaths({
+  const directory = ".lervo/knowledge/document-normalizations";
+  const inventory = await inventoryKnowledgeArtifactPaths({
     root,
-    directory: ".lervo/knowledge/document-normalizations",
+    directory,
     extension: "yaml",
     maximumFiles: 20_000,
   });
-  for (const path of paths) {
-    const source = await readFile(resolve(root, path), "utf8");
-    const value = legacyNormalizationRecord(source);
+  const held: RepositoryLayoutHeldRegistryItem[] = inventory.held.map((entry) => ({
+    registry: "document_normalizations",
+    path: entry.path,
+    reason: entry.reason,
+    holds: "ownership_upgrade",
+  }));
+  for (const path of inventory.paths) {
+    const file = await safeRegistryBytes(resolve(root, path), 1024 * 1024);
+    if ("heldReason" in file) {
+      held.push({
+        registry: "document_normalizations",
+        path,
+        reason: file.heldReason,
+        holds: "ownership_upgrade",
+      });
+      continue;
+    }
+    const source = file.bytes.toString("utf8");
+    let value: Record<string, unknown> | null;
+    try {
+      value = legacyNormalizationRecord(source);
+    } catch {
+      held.push({
+        registry: "document_normalizations",
+        path,
+        reason: "not a YAML mapping",
+        holds: "ownership_upgrade",
+      });
+      continue;
+    }
     if (value === null) continue;
     const content = stringify(
       {
@@ -164,27 +237,13 @@ export async function normalizationOwnershipUpgradeOperations(
       reason: "upgrade_document_rewrite_ownership",
     });
   }
-  return operations;
-}
-
-/** The digest of every stored concept file's exact bytes, in path order. */
-export async function repositoryLayoutRegistryDigest(
-  root: string,
-  storedConcepts: Array<StoredValue<StoredConcept>>,
-): Promise<string> {
-  const registryMaterials = await Promise.all(
-    storedConcepts.map(async (item) => ({
-      file: item.file,
-      contentHash: await conceptRegistryFileHash(resolve(root, item.file)),
-    })),
-  );
-  registryMaterials.sort((left, right) => left.file.localeCompare(right.file));
-  return sha256(canonicalJson(registryMaterials));
+  return { operations, held };
 }
 
 /**
  * Moves flat legacy registry artifacts into their sharded paths, except paths the structural
- * plan already writes, and blocks each move whose destination already exists.
+ * plan already writes, and blocks each move whose destination already exists. A file that cannot
+ * be read safely holds only its own move.
  */
 export async function planRepositoryLayoutMachineMoves(
   root: string,
@@ -193,8 +252,10 @@ export async function planRepositoryLayoutMachineMoves(
   machineMoves: RepositoryLayoutMachineMove[];
   machineMoveOperations: DurableKnowledgeMoveOperation[];
   blockers: RepositoryLayoutMigrationPlan["blockers"];
+  held: RepositoryLayoutHeldRegistryItem[];
 }> {
-  const machineMoves = (await machineArtifactMoves(root)).filter(
+  const inventory = await machineArtifactMoves(root);
+  const machineMoves = inventory.moves.filter(
     (move) => !structuralPaths.has(move.fromPath) && !structuralPaths.has(move.toPath),
   );
   const blockers: RepositoryLayoutMigrationPlan["blockers"] = [];
@@ -208,5 +269,5 @@ export async function planRepositoryLayoutMachineMoves(
     action: "move",
     expectedCurrentHash: move.contentHash,
   }));
-  return { machineMoves, machineMoveOperations, blockers };
+  return { machineMoves, machineMoveOperations, blockers, held: inventory.held };
 }

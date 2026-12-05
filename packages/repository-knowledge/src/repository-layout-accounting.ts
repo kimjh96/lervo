@@ -23,27 +23,35 @@ function assertRepositoryLayoutCandidateAccounting(input: {
 
 /**
  * Destination conflicts keep their source outcome even though no operation can execute; moves
- * held for destination capacity (ADR-0583) stay in place the same way.
+ * held for destination capacity (ADR-0583), and moves of a document whose concept file cannot be
+ * read safely, stay in place the same way.
  */
 export function accountRepositoryLayoutCandidates(input: {
   classified: RepositoryLayoutCandidates;
   blockedDestinations: ReadonlySet<string>;
   heldDestinations?: ReadonlySet<string>;
+  /** Source paths whose concept file the registry held. */
+  heldSources?: ReadonlySet<string>;
 }) {
   const { classified, blockedDestinations } = input;
   const heldDestinations = input.heldDestinations ?? new Set<string>();
+  const heldSources = input.heldSources ?? new Set<string>();
   const { candidates } = classified;
-  const executableCandidates = candidates.filter(
-    (item) => !blockedDestinations.has(item.toPath) && !heldDestinations.has(item.toPath),
-  );
+  const deferralReason = (item: RepositoryLayoutCandidates["candidates"][number]) =>
+    blockedDestinations.has(item.toPath)
+      ? ("destination_conflict" as const)
+      : heldDestinations.has(item.toPath)
+        ? ("destination_capacity" as const)
+        : heldSources.has(item.source.path)
+          ? ("registry_unreadable" as const)
+          : null;
+  const executableCandidates = candidates.filter((item) => deferralReason(item) === null);
   const deferredDocuments = [
     ...classified.deferredDocuments,
     ...candidates
-      .filter((item) => blockedDestinations.has(item.toPath) || heldDestinations.has(item.toPath))
+      .filter((item) => deferralReason(item) !== null)
       .map((item) => {
-        const reason = blockedDestinations.has(item.toPath)
-          ? ("destination_conflict" as const)
-          : ("destination_capacity" as const);
+        const reason = deferralReason(item)!;
         return {
           classificationId:
             item.semanticClassification?.classificationId ??

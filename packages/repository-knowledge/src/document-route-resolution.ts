@@ -35,7 +35,9 @@ export type DocumentRouteDeferralReason =
   | "semantic_classification_pending"
   | "semantic_classification_uncertain"
   | "destination_conflict"
-  | "destination_capacity";
+  | "destination_capacity"
+  /** The document's concept file cannot be read safely, so its move waits on that one file. */
+  | "registry_unreadable";
 
 export type DocumentRouteDeferralResolution =
   | "background_classification"
@@ -44,7 +46,8 @@ export type DocumentRouteDeferralResolution =
   | "route_metadata"
   | "provider_unavailable"
   | "destination_conflict"
-  | "destination_capacity";
+  | "destination_capacity"
+  | "registry_unreadable";
 
 /** Readers of plans predating ADR-0540 retain their original background resolution. */
 export function documentRouteDeferralResolution(document: {

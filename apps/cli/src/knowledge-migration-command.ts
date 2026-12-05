@@ -16,7 +16,8 @@ import {
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
-import { applyGeneratedEffect, assertKnowledgeEffectApplicable } from "./generated-effect.js";
+import { applyGeneratedEffect } from "./generated-effect.js";
+import { assertNoOwnerHold } from "./working-tree-effect.js";
 import { planKnowledgeMigrationRouting } from "./knowledge-migration-routing.js";
 import { migrationDeferralOutput } from "./knowledge-migration-deferrals.js";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
@@ -243,11 +244,7 @@ export async function runKnowledgeMigration(input: {
           throw new Error(
             "The requested plan ID does not match the current terminal integration plan.",
           );
-        await assertKnowledgeEffectApplicable(
-          repositoryRoot,
-          terminal.operations.map((operation) => operation.path),
-          terminal.planId,
-        );
+        await assertNoOwnerHold(repositoryRoot, terminal.planId);
         const { receipt, backupId } = await applyTerminalIntegrationStage({
           repositoryRoot,
           prepared,
@@ -337,8 +334,7 @@ export async function runKnowledgeMigration(input: {
     const storage = await openProjectStorage(plan.repositoryRoot);
     let receipt;
     try {
-      // ADR-0610: generated knowledge outputs land as their own commit on the base branch; ignored
-      // projections leave nothing to commit.
+      // ADR-0708: generated knowledge outputs stay in the working tree for whoever ran the command.
       ({ receipt } = await applyGeneratedEffect({
         repositoryRoot: plan.repositoryRoot,
         paths: lifecycleChangedPaths(plan),
