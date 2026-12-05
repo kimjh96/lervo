@@ -23,32 +23,28 @@ function asksWithChoices(item: ConversationItem | undefined): boolean {
 }
 
 /**
- * Where each finished turn ends, by item index. Each session's items count on their own, since a
- * room's conversation interleaves the sessions of its agents and one agent's end is not another's.
- * A turn starts at a message the user sent, or after a mark at the message another agent's turn
- * delivered (a `peer_message`) or, where a room's timeline left that message out, at the first
- * item that shows (`roomView` keeps one copy of the owner's message and drops delivered
- * messages; Orin, #1194). It ends at the last item that shows before the session host's
- * `turn_ended` mark, where the agent stopped, so a reply sent while the agent worked stays inside
- * its turn (pli_f6518b82). Items before a session's first mark, which a session host before the
- * mark recorded, end a turn at the next message instead, and the last turn ends at its last item
- * once the agent stopped working. A turn that starts at an item is named by it, so no two lines
- * name one message.
- * The answer to a question with choices goes on with the turn that asked it. A line that shows
- * nothing, such as the core's `work_mentions` after a message, never ends a turn, so the summary
- * stays with what shows.
+ * Where each finished turn of the conversation's own session ends, by item index. A room's
+ * timeline interleaves its agents' sessions, and only the lead's turns get a line: a teammate's
+ * records are kept by its own session, which the turn summary does not read, and a room shows no
+ * message that started a teammate's turn, so its time could not be told (Orin, #1194). The lead's
+ * items count on their own, so a teammate's items and marks never end the lead's turn.
+ * A turn starts at a message the user sent, or after a mark at a delivered message (a
+ * `peer_message`) or, where the timeline has none, at the first item that shows. It ends at the
+ * last item that shows before the session host's `turn_ended` mark, where the agent stopped, so a
+ * reply sent while the agent worked stays inside its turn (pli_f6518b82). Items before the first
+ * mark, which a session host before the mark recorded, end a turn at the next message instead, and
+ * the last turn ends at its last item once the agent stopped working. A turn that starts at an item
+ * is named by it, so no two lines name one message. The answer to a question with choices goes on
+ * with the turn that asked it. A line that shows nothing, such as the core's `work_mentions` after
+ * a message, never ends a turn, so the summary stays with what shows.
  */
 export function turnEnds(
   items: readonly ConversationItem[],
   turnOpen: boolean,
 ): ReadonlyMap<number, TurnEnd> {
   const ends = new Map<number, TurnEnd>();
-  const lanes = new Map<string, number[]>();
-  items.forEach((item, index) => {
-    const lane = laneOf(item.itemId);
-    lanes.set(lane, [...(lanes.get(lane) ?? []), index]);
-  });
-  for (const indices of lanes.values()) laneEnds(items, indices, turnOpen, ends);
+  const own = items.flatMap((item, index) => (laneOf(item.itemId) === "" ? [index] : []));
+  laneEnds(items, own, turnOpen, ends);
   return ends;
 }
 

@@ -118,7 +118,7 @@ describe("turns in the conversation", () => {
     ]);
   });
 
-  it("ends each agent's turns in its own session, from the message its turn delivered", () => {
+  it("keeps the lead's turn whole whatever a teammate marks, and starts one at a delivered message", () => {
     const ended = (id: string, at: number) => notice(id, at, "turn_ended");
     const peer = (id: string, at: number): ConversationItem => ({
       kind: "peer_message",
@@ -128,32 +128,28 @@ describe("turns in the conversation", () => {
       from: "Yuna",
       text: "Review the fix.",
     });
-    // The lead's session and a joined agent's interleave in a room; the lead's mark does not end
-    // the joined agent's turn, which its delivered message started.
+    // A joined agent's session interleaves with the lead's; its mark in the middle of the lead's
+    // turn ends nothing of the lead's, and its own turns get no line.
     const items = [
       ended("e0", 0),
       ended("ses_b:e0", 0),
       user("u1", 1_000),
-      peer("ses_b:p1", 2_000),
-      agent("a1", 3_000),
-      ended("e1", 3_100),
-      agent("ses_b:a1", 6_000),
-      ended("ses_b:e1", 6_100),
+      agent("a1", 2_000),
+      agent("ses_b:b1", 2_200),
+      ended("ses_b:e1", 2_300),
+      agent("a2", 4_000),
+      ended("e1", 4_100),
+      peer("p2", 6_000),
+      agent("a3", 9_000),
+      ended("e2", 9_100),
     ];
     expect([...turnEnds(items, false).entries()]).toEqual([
-      [4, { turn: "u1", elapsedMs: 2_000, window: { startedAtMs: 1_000, endedAtMs: 3_100 } }],
-      [
-        6,
-        {
-          turn: "ses_b:p1",
-          elapsedMs: 4_000,
-          window: { startedAtMs: 2_000, endedAtMs: 6_100 },
-        },
-      ],
+      [6, { turn: "u1", elapsedMs: 3_000, window: { startedAtMs: 1_000, endedAtMs: 4_100 } }],
+      [9, { turn: "p2", elapsedMs: 3_000, window: { startedAtMs: 6_000, endedAtMs: 9_100 } }],
     ]);
   });
 
-  it("gives a teammate's turn its line in a room's timeline, which drops its message (Orin, #1194)", () => {
+  it("gives only the lead's turns a line in a room's timeline (Orin, #1194)", () => {
     const ended = (id: string, at: number) => notice(id, at, "turn_ended");
     const window = (items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
     // The owner writes to both agents; the room keeps one copy of the message, and the teammate's
@@ -186,12 +182,10 @@ describe("turns in the conversation", () => {
     };
     const items = roomView(lead, "agt_ciel", [member]).window.items;
     expect(items.map((each) => each.itemId)).not.toContain("ses_arin:p2");
+    // A teammate's records are its own session's, which the turn summary does not read, and the
+    // room shows no message that started its turns, so they get no line.
     const ends = [...turnEnds(items, false).values()].map((end) => [end.turn, end.elapsedMs]);
-    expect(ends).toEqual([
-      ["u1", 2_000],
-      ["ses_arin:b1", 0],
-      ["ses_arin:b2", 0],
-    ]);
+    expect(ends).toEqual([["u1", 2_000]]);
   });
 
   it("keeps the answer to a question with choices within the turn that asked it", () => {
