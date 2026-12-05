@@ -89,6 +89,7 @@ An open release pull request holds nothing. With decisions 2 to 4 a merge no lon
 
 - The refusal covers only sessions whose provider hook runs Lervo. It does not see a merge from GitHub's web interface, an auto-merge armed earlier with `gh pr merge --auto` that GitHub completes later, or a merge through `gh api …/pulls/<number>/merge`.
 - The release merge can still leave `main` with release metadata that later merges outdated. The next main check reports it, and the next release refreshes it.
+- **This limit deadlocked v0.86.0 on 2026-12-05.** Decision 3 kept #1153's candidate from `eab00acb1` while #1203 and #1204 landed. Its merge, `8b7418d15`, failed `release_artifact_mismatch` and the direct-main release completion check. The next main check did not just report the drift: it held the metadata `exact` until the tag existed, and it failed. Preparation runs only after a passing main check, so decision 4 never tagged. Sena created annotated tag `8bc81ab5f` at the preparation commit `c48b5e43c` by hand, after `check-release-ci --full --prepared` reported ready on run 47498164630. [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) removes both causes. Decision 4 runs the tag step after a main check that did not pass. Decision 3 merges a release pull request only when its head contains `main`.
 
 ## Verification
 
