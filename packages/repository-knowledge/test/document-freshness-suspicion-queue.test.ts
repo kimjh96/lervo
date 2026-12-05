@@ -1,0 +1,328 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  documentFreshnessConnected,
+  documentFreshnessUnconnected,
+} from "../src/document-freshness-connection.js";
+import { defaultDocumentFreshnessPolicy } from "../src/document-freshness-contract.js";
+import { parseDocumentHeader } from "../src/document-header-grammar.js";
+import {
+  documentFreshnessPointerEdges,
+  documentFreshnessPointerKey,
+  type DocumentFreshnessSettlementObservation,
+} from "../src/document-freshness-pointer-edges.js";
+import {
+  documentFreshnessPolicy,
+  documentFreshnessPolicySectionValid,
+} from "../src/document-freshness-policy.js";
+import {
+  queuedDocumentFreshnessSuspicions,
+  type DocumentFreshnessSuspicionSetV1,
+  type DocumentFreshnessSuspectDocument,
+} from "../src/document-freshness-suspicion-queue.js";
+import {
+  readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessSuspicionStore,
+  retainDocumentFreshnessSuspicionSets,
+  updateDocumentFreshnessSuspicionSets,
+} from "../src/document-freshness-suspicion-store.js";
+import { documentUnconnectedIssue } from "../src/document-unconnected-lint.js";
+import { buildRelationWeb } from "../src/relation-web.js";
+
+const now = new Date("2026-12-04T12:00:00.000Z");
+
+function document(
+  documentPath: string,
+  settlement: DocumentFreshnessSuspectDocument["settlement"],
+  reason = "path_changed",
+): DocumentFreshnessSuspectDocument {
+  return {
+    documentPath,
+    summary: false,
+    reasons: [{ reason: reason as "path_changed", target: "path:src/a.ts", line: 3, via: null }],
+    settlement,
+  };
+}
+
+function set(
+  id: string,
+  occurredAt: string,
+  documents: DocumentFreshnessSuspectDocument[],
+): DocumentFreshnessSuspicionSetV1 {
+  return {
+    schemaVersion: 1,
+    suspicionSetId: `kfsus_${id.padStart(24, "0")}`,
+    enforcementPoint: "turn_end",
+    changeDigest: `sha256:${"a".repeat(64)}`,
+    baseRevision: "b".repeat(40),
+    headRevision: "c".repeat(40),
+    workId: null,
+    occurredAt,
+    documents,
+    truncatedCount: 0,
+  };
+}
+
+const settled = (settlement: string, occurredAt: string) =>
+  ({
+    settlement,
+    documentHash: null,
+    occurredAt,
+  }) as DocumentFreshnessSuspectDocument["settlement"];
+
+describe("ADR-0716 suspicion queue", () => {
+  it("queues resident suspicions at once and unresolved ones after the 24-hour grace", () => {
+    const sets = [
+      set("1", "2026-12-04T11:00:00.000Z", [
+        document("docs/a.md", settled("queued", "2026-12-04T11:00:00.000Z")),
+        document("docs/b.md", settled("unresolved", "2026-12-04T11:00:00.000Z")),
+        document("docs/c.md", settled("unresolved", "2026-12-03T11:00:00.000Z")),
+        document("docs/d.md", null),
+        document("docs/e.md", settled("queued", "2026-12-04T11:00:00.000Z"), "target_amended"),
+      ]),
+    ];
+    expect(
+      queuedDocumentFreshnessSuspicions(sets, now).map((item) => item.document.documentPath),
+    ).toEqual(["docs/a.md", "docs/c.md"]);
+  });
+
+  it("lets the newest set naming a document decide it", () => {
+    const sets = [
+      set("1", "2026-12-01T00:00:00.000Z", [
+        document("docs/a.md", settled("queued", "2026-12-01T00:00:00.000Z")),
+        document("docs/b.md", settled("queued", "2026-12-01T00:00:00.000Z")),
+      ]),
+      set("2", "2026-12-04T11:00:00.000Z", [
+        document("docs/a.md", settled("confirmed", "2026-12-04T11:00:00.000Z")),
+        document("docs/b.md", null),
+      ]),
+    ];
+    expect(queuedDocumentFreshnessSuspicions(sets, now)).toEqual([]);
+  });
+
+  it("stores sets in one bounded file and drops settled sets after retention", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
+    directories.push(root);
+    expect(await readDocumentFreshnessSuspicionSets(root)).toEqual([]);
+    const open = set("1", "2026-10-01T00:00:00.000Z", [document("docs/a.md", null)]);
+    const old = set("2", "2026-10-01T00:00:00.000Z", [
+      document("docs/b.md", settled("updated", "2026-10-01T00:00:00.000Z")),
+    ]);
+    const recent = set("3", "2026-12-04T00:00:00.000Z", [
+      document("docs/c.md", settled("confirmed", "2026-12-04T00:00:00.000Z")),
+    ]);
+    await updateDocumentFreshnessSuspicionSets(root, now, () => [open, old, recent]);
+    expect(
+      (await readDocumentFreshnessSuspicionSets(root)).map((item) => item.suspicionSetId),
+    ).toEqual([recent.suspicionSetId, open.suspicionSetId]);
+  });
+
+  it("lets an older actionable suspicion through a newer informational one (25 hours later)", () => {
+    const sets = [
+      set("1", "2026-12-03T10:00:00.000Z", [
+        document("docs/a.md", settled("unresolved", "2026-12-03T10:00:00.000Z"), "path_removed"),
+      ]),
+      set("2", "2026-12-04T11:00:00.000Z", [
+        document("docs/a.md", settled("unresolved", "2026-12-04T11:00:00.000Z"), "target_amended"),
+      ]),
+    ];
+    const queued = queuedDocumentFreshnessSuspicions(sets, new Date("2026-12-04T11:00:00.000Z"));
+    expect(queued.map((item) => [item.document.documentPath, item.suspicionSetId])).toEqual([
+      ["docs/a.md", sets[0]!.suspicionSetId],
+    ]);
+    expect(queued[0]!.document.reasons[0]!.reason).toBe("path_removed");
+  });
+
+  it("keeps two overlapping writers' sets", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
+    directories.push(root);
+    const first = set("31", "2026-12-04T00:00:01.000Z", [document("docs/a.md", null)]);
+    const second = set("32", "2026-12-04T00:00:02.000Z", [document("docs/b.md", null)]);
+    await Promise.all([
+      updateDocumentFreshnessSuspicionSets(root, now, async (sets) => {
+        await new Promise((done) => setTimeout(done, 50));
+        return [...sets, first];
+      }),
+      updateDocumentFreshnessSuspicionSets(root, now, (sets) => [...sets, second]),
+    ]);
+    expect(
+      (await readDocumentFreshnessSuspicionSets(root)).map((item) => item.suspicionSetId).sort(),
+    ).toEqual([first.suspicionSetId, second.suspicionSetId]);
+  });
+
+  it("counts the sets past 512 it drops, keeping open sets before settled ones", async () => {
+    const at = (index: number) =>
+      new Date(Date.parse("2026-12-04T00:00:00.000Z") + index * 1000).toISOString();
+    const many = Array.from({ length: 600 }, (_, index) =>
+      set(
+        String(index + 100),
+        at(index),
+        index < 100
+          ? [document("docs/open.md", null)]
+          : [document("docs/done.md", settled("updated", at(index)))],
+      ),
+    );
+    const retained = retainDocumentFreshnessSuspicionSets(many, now);
+    expect(retained.kept).toHaveLength(512);
+    expect(retained.dropped).toBe(88);
+    expect(retained.kept.filter((item) => item.documents[0]!.settlement === null)).toHaveLength(
+      100,
+    );
+    const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
+    directories.push(root);
+    expect((await updateDocumentFreshnessSuspicionSets(root, now, () => many)).dropped).toBe(88);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      droppedSetCount: 88,
+      lastDroppedAt: now.toISOString(),
+    });
+  });
+});
+
+const directories: string[] = [];
+afterEach(async () => {
+  for (const directory of directories.splice(0))
+    await rm(directory, { recursive: true, force: true });
+});
+
+describe("ADR-0716 pointer edges", () => {
+  const entry = (
+    settlement: DocumentFreshnessSettlementObservation["settlement"],
+    minute: number,
+    lineHash = "sha256:line",
+  ): DocumentFreshnessSettlementObservation => ({
+    documentPath: "docs/foundation/code-convention.md",
+    target: "path:scripts/code-convention-reviews.json",
+    lineHash,
+    settlement,
+    occurredAt: `2026-12-04T00:${String(minute).padStart(2, "0")}:00.000Z`,
+  });
+  const key = documentFreshnessPointerKey(
+    "docs/foundation/code-convention.md",
+    "path:scripts/code-convention-reviews.json",
+    "sha256:line",
+  );
+
+  it("becomes a pointer after three confirmations in a row of the same line", () => {
+    expect(documentFreshnessPointerEdges([entry("confirmed", 1), entry("confirmed", 2)]).size).toBe(
+      0,
+    );
+    expect(
+      documentFreshnessPointerEdges([
+        entry("confirmed", 1),
+        entry("confirmed", 2),
+        entry("confirmed", 3),
+      ]),
+    ).toEqual(new Set([key]));
+  });
+
+  it("breaks the streak on an update or an edit to the naming line", () => {
+    expect(
+      documentFreshnessPointerEdges([
+        entry("confirmed", 1),
+        entry("updated", 2),
+        entry("confirmed", 3),
+        entry("confirmed", 4),
+      ]).size,
+    ).toBe(0);
+    expect(
+      documentFreshnessPointerEdges([
+        entry("confirmed", 1),
+        entry("confirmed", 2),
+        entry("confirmed", 3, "sha256:edited"),
+      ]).size,
+    ).toBe(0);
+  });
+});
+
+describe("ADR-0716 header grammar and policy", () => {
+  it("reads Changes: and Contract: as outgoing amends", () => {
+    const header = parseDocumentHeader({
+      path: "docs/decisions/0687-store.md",
+      content: [
+        "# ADR-0687: Store",
+        "",
+        "Status: `accepted`",
+        "Changes: [AGENTS.md invariant 4](../../AGENTS.md#invariants) (what is canonical)",
+        "Contract: [Freshness](../specifications/freshness.md), ADR-0463",
+      ].join("\n"),
+    });
+    expect(header.targets).toEqual([
+      {
+        relation: "amends",
+        direction: "outgoing",
+        target: { kind: "path", path: "AGENTS.md" },
+        line: 4,
+      },
+      {
+        relation: "amends",
+        direction: "outgoing",
+        target: { kind: "path", path: "docs/specifications/freshness.md" },
+        line: 5,
+      },
+      {
+        relation: "amends",
+        direction: "outgoing",
+        target: { kind: "adr", number: "0463" },
+        line: 5,
+      },
+    ]);
+  });
+
+  it("validates record roots and the summary threshold", () => {
+    expect(
+      documentFreshnessPolicySectionValid({ recordRoots: ["docs/decisions", ".changes"] }),
+    ).toBe(true);
+    expect(documentFreshnessPolicySectionValid({ recordRoots: ["../outside"] })).toBe(false);
+    expect(documentFreshnessPolicySectionValid({ recordRoots: [".lervo/state"] })).toBe(false);
+    expect(documentFreshnessPolicySectionValid({ summaryMinimumAreas: 1 })).toBe(false);
+    expect(documentFreshnessPolicySectionValid({ summaryMinimumAreas: 3 })).toBe(true);
+    expect(documentFreshnessPolicy({}).recordRoots).toEqual(
+      defaultDocumentFreshnessPolicy.recordRoots,
+    );
+    expect(
+      documentFreshnessPolicy({ documentFreshness: { recordRoots: ["notes"] } }).recordRoots,
+    ).toEqual(["notes"]);
+  });
+});
+
+describe("ADR-0716 document_unconnected", () => {
+  it("separates documents a code change reaches from those it never reaches", () => {
+    const web = buildRelationWeb({
+      documents: [
+        { path: "docs/a.md", content: "# A\n\nRun `src/a.ts`.\n", role: "canonical_documents" },
+        { path: "docs/b.md", content: "# B\n\nUses @lervo/core.\n", role: "canonical_documents" },
+        { path: "docs/c.md", content: "# C\n\nSee [A](a.md).\n", role: "canonical_documents" },
+        {
+          path: "docs/decisions/0001-d.md",
+          content: "# ADR-0001: D\n",
+          role: "canonical_documents",
+        },
+      ],
+      trackedFiles: ["src/a.ts", "packages/core/package.json"],
+      packages: [{ name: "@lervo/core", directory: "packages/core" }],
+      commands: [],
+      lineage: [],
+      archiveScopes: [],
+      observedRevision: null,
+    }).web;
+    expect(documentFreshnessConnected(web, "docs/a.md")).toBe(true);
+    expect(documentFreshnessConnected(web, "docs/b.md")).toBe(true);
+    expect(
+      documentFreshnessUnconnected(web, (path) => !path.startsWith("docs/decisions/")),
+    ).toEqual(["docs/c.md"]);
+  });
+
+  it("aggregates into one finding with the count and at most 8 paths", () => {
+    expect(documentUnconnectedIssue([])).toBeNull();
+    const issue = documentUnconnectedIssue(
+      Array.from({ length: 10 }, (_, index) => `docs/${index}.md`),
+    );
+    expect(issue).toMatchObject({ code: "document_unconnected", severity: "warning", path: "." });
+    expect(issue!.message).toContain("10 living documents");
+    expect(issue!.message).toContain("docs/7.md and 2 more");
+    expect(issue!.message).not.toContain("docs/8.md");
+  });
+});

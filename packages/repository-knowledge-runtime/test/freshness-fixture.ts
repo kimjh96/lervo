@@ -3,6 +3,8 @@ import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { updateDocumentFreshnessSuspicionSets } from "@lervo/repository-knowledge";
+
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
 import { fixture } from "./fixture.js";
 import { isolateProviderCliDetection } from "./provider-cli-detection-isolation.js";
@@ -86,6 +88,37 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
       return (await git(["rev-parse", "HEAD"])).trim();
     },
     git,
+    /**
+     * ADR-0716: queues one suspicion for the last commit, as the resident does for a commit no
+     * turn end checked; the freshness stage reads findings only from this queue.
+     */
+    async queueSuspicion(documentPath: string, target: string, via: string | null = null) {
+      const head = (await git(["rev-parse", "HEAD"])).trim();
+      const baseRevision = (await git(["rev-parse", "HEAD^"])).trim();
+      const occurredAt = new Date().toISOString();
+      await updateDocumentFreshnessSuspicionSets(root, new Date(), (sets) => [
+        ...sets,
+        {
+          schemaVersion: 1,
+          suspicionSetId: `kfsus_${head.slice(0, 24)}`,
+          enforcementPoint: "resident",
+          changeDigest: `sha256:${head.padEnd(64, "0").slice(0, 64)}`,
+          baseRevision,
+          headRevision: head,
+          workId: null,
+          occurredAt,
+          truncatedCount: 0,
+          documents: [
+            {
+              documentPath,
+              summary: false,
+              reasons: [{ reason: "path_changed", target: `path:${target}`, line: 3, via }],
+              settlement: { settlement: "queued", documentHash: null, occurredAt },
+            },
+          ],
+        },
+      ]);
+    },
     async plan(entries: Record<string, FreshnessPlanEntry>) {
       await writeFile(
         resolve(providerDirectory, "document-freshness-plan.json"),

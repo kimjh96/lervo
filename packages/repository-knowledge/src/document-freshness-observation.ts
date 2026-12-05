@@ -15,6 +15,17 @@ import type {
   DocumentFreshnessReference,
 } from "./document-freshness-contract.js";
 import { documentFreshnessFinding } from "./document-freshness-finding.js";
+import { documentFreshnessRecord } from "./document-freshness-kind.js";
+import { documentFreshnessPolicy } from "./document-freshness-policy.js";
+import {
+  queuedLivingSuspicions,
+  type DocumentFreshnessQueueHealth,
+  suspicionChangedPaths,
+  suspicionInput,
+  suspicionSettled,
+} from "./document-freshness-queued-findings.js";
+import type { QueuedDocumentFreshnessSuspicion } from "./document-freshness-suspicion-queue.js";
+import { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
 import { filesystemDocumentFreshnessOracle } from "./document-freshness-filesystem-oracle.js";
 import { documentFreshnessPublicationGroup } from "./document-freshness-publication-group.js";
 import { neverTrackedReferenceTargets } from "./document-freshness-reference-history.js";
@@ -24,18 +35,14 @@ import {
   freshnessReferenceMissing,
   markNeverTrackedReferences,
 } from "./document-freshness-references.js";
-import type { DocumentStalenessFinding } from "./document-staleness-evaluation.js";
 import { gitDocumentStalenessPort } from "./document-staleness-git.js";
-import { readRecordedDocumentStalenessReport } from "./document-staleness-state.js";
 import { archiveScopes } from "./historical-documents.js";
 import { observeToolGeneratedDocuments } from "./document-tool-ownership-observation.js";
 import { sha256 } from "./integrity.js";
 import { lintRepositoryKnowledge } from "./lint-query.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
-import { buildRepositoryRelationWeb } from "./relation-web-refresh.js";
-import { readRelationWebStore, RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
+import { readCurrentRelationWeb } from "./relation-web-refresh.js";
 import { relationWebSuccessors } from "./relation-web-supersession.js";
-import { RELATION_WEB_EXTRACTOR_VERSION } from "./relation-web-model.js";
 import type { KnowledgeLintResult } from "./types.js";
 
 const execute = promisify(execFile);
@@ -49,8 +56,10 @@ const findingCodes: ReadonlyMap<string, DocumentFreshnessFindingSource> = new Ma
 export interface DocumentFreshnessObservation {
   status: "observed" | "unavailable";
   currentRevision: string | null;
-  /** True when the staleness projection matched the current revision and contributed findings. */
-  stalenessReportCurrent: boolean;
+  /** ADR-0716: queued suspicions read from the suspicion queue, records excluded. */
+  queuedSuspicions: number;
+  /** ADR-0716: the resident check and capacity drops behind the queue; null when unobserved. */
+  suspicionQueue: DocumentFreshnessQueueHealth | null;
   findings: DocumentFreshnessFindingV1[];
   truncated: number;
 }
@@ -96,24 +105,25 @@ async function renameTarget(
 async function connectedPathChanges(input: {
   root: string;
   head: string;
-  staleness: DocumentStalenessFinding | undefined;
+  queued: QueuedDocumentFreshnessSuspicion | undefined;
   missingTargets: readonly string[];
 }): Promise<DocumentFreshnessPathChange[]> {
   const changes = new Map<string, DocumentFreshnessPathChange>();
-  const verified = input.staleness?.verifiedRevision ?? null;
-  const changed = input.staleness?.changedPaths ?? [];
+  const verified = input.queued?.baseRevision ?? null;
+  const after = input.queued?.headRevision ?? input.head;
+  const changed = suspicionChangedPaths(input.queued);
   if (verified !== null && changed.length > 0) {
-    const lookups = changed.flatMap((path) => [`${verified}:${path}`, `${input.head}:${path}`]);
+    const lookups = changed.flatMap((path) => [`${verified}:${path}`, `${after}:${path}`]);
     const objects = await gitDocumentStalenessPort(input.root).objectNames(lookups);
     for (const path of changed) {
       const before = objects.get(`${verified}:${path}`) ?? null;
-      const after = objects.get(`${input.head}:${path}`) ?? null;
-      const removed = before !== null && after === null;
+      const afterObject = objects.get(`${after}:${path}`) ?? null;
+      const removed = before !== null && afterObject === null;
       const rename = removed ? await renameTarget(input.root, path) : null;
       changes.set(path, {
         path,
         beforeHash: before === null ? null : sha256(before),
-        afterHash: after === null ? null : sha256(after),
+        afterHash: afterObject === null ? null : sha256(afterObject),
         disposition:
           before === null
             ? "added"
@@ -141,22 +151,12 @@ async function connectedPathChanges(input: {
 }
 
 /**
- * Superseded documents and their successors, from the relation web that describes HEAD: the
- * stored web when it does under this extractor version, otherwise one built without writing. A web that cannot be read or built
- * gives none, as the drift findings still stand without them.
+ * Superseded documents and their successors, from the relation web that describes HEAD. A web that
+ * cannot be read or built gives none, as the other findings still stand without them.
  */
-async function supersededDocuments(root: string, head: string): Promise<Map<string, string>> {
+async function supersededDocuments(root: string): Promise<Map<string, string>> {
   try {
-    const stored = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
-    const web =
-      stored !== null &&
-      stored.observedRevision === head &&
-      [...stored.documents.values()].every(
-        (document) => document.extractorVersion === RELATION_WEB_EXTRACTOR_VERSION,
-      )
-        ? stored
-        : (await buildRepositoryRelationWeb(root, { commands: "stored" })).web;
-    return relationWebSuccessors(web);
+    return relationWebSuccessors(await readCurrentRelationWeb(root));
   } catch {
     return new Map();
   }
@@ -180,9 +180,10 @@ export async function documentFreshnessOwnershipResolver(
 }
 
 /**
- * Detection-side enrichment of the ADR-0464 outputs into freshness findings. It runs the drift
- * lint in `evaluate_and_record` mode, reads the recorded staleness projection, and adds Git and
- * reference facts. It writes only the rebuildable staleness projection that lint already owns.
+ * Detection-side enrichment into freshness findings. ADR-0716: findings come from the suspicion
+ * queue and from the link and entrypoint lint codes, in living documents only; the ADR-0464
+ * staleness projection is no longer a source. The drift lint still runs in
+ * `evaluate_and_record` mode for its own report, and this adds Git and reference facts.
  */
 export async function observeDocumentFreshnessFindings(input: {
   repositoryRoot: string;
@@ -197,7 +198,8 @@ export async function observeDocumentFreshnessFindings(input: {
     return {
       status: "unavailable",
       currentRevision: null,
-      stalenessReportCurrent: false,
+      queuedSuspicions: 0,
+      suspicionQueue: null,
       findings: [],
       truncated: 0,
     };
@@ -208,31 +210,26 @@ export async function observeDocumentFreshnessFindings(input: {
     // ADR-0562 shadow: the lifecycle records beside the reading; it never changes the findings.
     await recordDocumentLifecycle({ root, now: input.now }).catch(() => undefined);
   }
-  const report = await readRecordedDocumentStalenessReport(root);
-  const reportCurrent =
-    lint.coverage === "complete" &&
-    report?.coverage === "complete" &&
-    report.status === "observed" &&
-    report.currentRevision === head;
+  const policy = await loadRepositoryKnowledgePolicy(root);
+  const { recordRoots } = documentFreshnessPolicy(policy);
   const sources = new Map<string, Set<DocumentFreshnessFindingSource>>();
-  const add = (path: string, source: DocumentFreshnessFindingSource) =>
-    sources.set(path, (sources.get(path) ?? new Set()).add(source));
-  const staleness = new Map<string, DocumentStalenessFinding>();
-  if (reportCurrent)
-    for (const finding of report!.stale) {
-      staleness.set(finding.path, finding);
-      add(finding.path, "document_stale");
-    }
+  // ADR-0716: a record is never suspect, notified, or sent to a provider.
+  const add = (path: string, source: DocumentFreshnessFindingSource) => {
+    if (!documentFreshnessRecord(path, recordRoots))
+      sources.set(path, (sources.get(path) ?? new Set()).add(source));
+  };
+  const reading = await queuedLivingSuspicions(root, head, input.now, recordRoots);
+  const queued = reading.queued;
+  for (const path of queued.keys()) add(path, "document_suspect");
   for (const issue of lint.issues) {
     const source = findingCodes.get(issue.code);
     if (source !== undefined) add(issue.path, source);
   }
-  const policy = await loadRepositoryKnowledgePolicy(root);
   const taxonomy: DecisionTaxonomy | null = await loadDecisionTaxonomy(root).catch(() => null);
   const scopes = archiveScopes(taxonomy);
   const rolePaths = new Set((taxonomy?.documentPolicy.roles ?? []).map((role) => role.path));
   const oracle = filesystemDocumentFreshnessOracle(root);
-  const successors = await supersededDocuments(root, head);
+  const successors = await supersededDocuments(root);
   // ADR-0473: a repository tool owns these bytes, so no refresh is ever proposed for them.
   const toolGenerated = await observeToolGeneratedDocuments({
     repositoryRoot: root,
@@ -284,8 +281,24 @@ export async function observeDocumentFreshnessFindings(input: {
     ),
   });
   const findings: DocumentFreshnessFindingV1[] = [];
+  const assessments = queued.size === 0 ? [] : await readDocumentFreshnessAssessments(root);
   for (const document of documents) {
     const { path } = document;
+    const suspicion = queued.get(path);
+    const open =
+      suspicion === undefined ||
+      (await suspicionSettled({
+        root,
+        suspicion,
+        documentHash: document.documentHash,
+        assessments,
+      }))
+        ? undefined
+        : suspicion;
+    const documentSources = [...sources.get(path)!].filter(
+      (source) => source !== "document_suspect" || open !== undefined,
+    );
+    if (documentSources.length === 0) continue;
     const references = markNeverTrackedReferences(document.references, neverTracked);
     const missingTargets = [
       ...new Set(references.filter(freshnessReferenceMissing).map((item) => item.target)),
@@ -294,12 +307,12 @@ export async function observeDocumentFreshnessFindings(input: {
       documentPath: path,
       documentHash: document.documentHash,
       currentRevision: head,
-      staleness: staleness.get(path) ?? null,
-      sources: [...sources.get(path)!],
+      suspicion: suspicionInput(open),
+      sources: documentSources,
       connectedPathChanges: await connectedPathChanges({
         root,
         head,
-        staleness: staleness.get(path),
+        queued: open,
         missingTargets,
       }),
       references,
@@ -313,7 +326,8 @@ export async function observeDocumentFreshnessFindings(input: {
   return {
     status: "observed",
     currentRevision: head,
-    stalenessReportCurrent: reportCurrent,
+    queuedSuspicions: queued.size,
+    suspicionQueue: reading.health,
     findings,
     truncated: Math.max(0, paths.length - MAXIMUM_FINDINGS),
   };

@@ -21,7 +21,8 @@ import { relationNodeDocument, type RelationWeb } from "./relation-web.js";
  * - `command_removed`: a CLI command or command group it names left the catalog.
  * - `moved_target`: a path it names moved, split, or merged under a lineage record.
  * - `target_superseded` / `target_amended`: a document it names was superseded or amended by a
- *   header declaration that is new in a changed document.
+ *   header declaration that is new in a changed document. ADR-0716: acceptance makes a record's
+ *   declarations new again, and a line restating the other record's declaration is not new.
  * - `superseded_in_part` / `amended`: a header declaration that is new in another changed document
  *   supersedes a named part of this document or amends it, so this document needs a reverse header
  *   line or a refresh.
@@ -245,22 +246,79 @@ function flagRemovedCommands({ web, flag }: SuspectScope, commands: readonly str
   return groups;
 }
 
+const headerEdgeKinds = new Set<RelationEdgeKind>(["supersedes", "supersedes_part", "amends"]);
+
+/** The edge with both ends resolved to documents, or null when either end is no document. */
+function resolvedHeaderKey(web: RelationWeb, edge: RelationEdge): string | null {
+  const from = relationNodeDocument(web, edge.from);
+  const to = relationNodeDocument(web, edge.to);
+  return from === null || to === null ? null : `${edge.kind}\u0000${from}\u0000${to}`;
+}
+
+/**
+ * The header declarations each changed document makes new. ADR-0716: when a document's `Status:`
+ * becomes `accepted`, every declaration in it is new again, because a proposal declared nothing.
+ */
+function newHeaderDeclarations(
+  web: RelationWeb,
+  change: RelationChange,
+): Map<string, RelationEdge[]> {
+  const declarations = new Map<string, RelationEdge[]>();
+  for (const path of change.changedPaths) {
+    const declaring = web.documents.get(path);
+    if (declaring === undefined) continue;
+    const previous = change.previousExtractions?.get(path);
+    const accepted =
+      previous !== undefined && previous.status !== "accepted" && declaring.status === "accepted";
+    const declaredBefore = new Set(accepted ? [] : (previous?.edges ?? []).map(headerEdgeKey));
+    declarations.set(
+      path,
+      declaring.edges.filter(
+        (edge) => headerEdgeKinds.has(edge.kind) && !declaredBefore.has(headerEdgeKey(edge)),
+      ),
+    );
+  }
+  return declarations;
+}
+
+/**
+ * ADR-0716: a declaration restates when the document at its other end already declares the same
+ * relation and that declaration is not itself new in this change, such as an ADR-0631 `Amended by`
+ * line answering an existing `Amends:`. A restating line is not new and makes nothing suspect.
+ */
+function restating(
+  web: RelationWeb,
+  path: string,
+  edge: RelationEdge,
+  declarations: ReadonlyMap<string, readonly RelationEdge[]>,
+): boolean {
+  const key = resolvedHeaderKey(web, edge);
+  if (key === null) return false;
+  const declaringNode = edge.from === pathNode(path) ? edge.to : edge.from;
+  const other = relationNodeDocument(web, declaringNode);
+  if (other === null || other === path) return false;
+  const newInOther = new Set(
+    (declarations.get(other) ?? []).map((item) => resolvedHeaderKey(web, item)),
+  );
+  return (web.documents.get(other)?.edges ?? []).some(
+    (item) =>
+      item.kind === edge.kind &&
+      item.evidence.sourceDocument === other &&
+      resolvedHeaderKey(web, item) === key &&
+      !newInOther.has(key),
+  );
+}
+
 /** Header declarations new in changed documents, and the documents that name their subjects. */
 function closeOverHeaders(
   { web, flag }: SuspectScope,
   change: RelationChange,
 ): RelationSuspectSet["superseded"] {
   const superseded = new Map<string, { document: string; by: string; line: number }>();
-  for (const path of change.changedPaths) {
-    const declaring = web.documents.get(path);
-    if (declaring === undefined) continue;
-    const declaredBefore = new Set(
-      (change.previousExtractions?.get(path)?.edges ?? []).map(headerEdgeKey),
-    );
-    for (const edge of declaring.edges) {
-      if (edge.kind !== "supersedes" && edge.kind !== "supersedes_part" && edge.kind !== "amends")
-        continue;
-      if (declaredBefore.has(headerEdgeKey(edge))) continue;
+  const declarations = newHeaderDeclarations(web, change);
+  for (const [path, edges] of declarations) {
+    for (const edge of edges) {
+      if (restating(web, path, edge, declarations)) continue;
       const subject = relationNodeDocument(web, edge.to);
       const by = relationNodeDocument(web, edge.from);
       if (subject === null || by === null || subject === by) continue;

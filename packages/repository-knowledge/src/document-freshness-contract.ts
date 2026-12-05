@@ -10,7 +10,11 @@ export type DocumentFreshnessReason =
   | "reference_target_missing"
   | "review_interval_elapsed"
   | "managed_input_changed"
-  | "superseded_by";
+  | "superseded_by"
+  /** ADR-0716: a document this document names was superseded, amended, or became suspect. */
+  | "related_document_changed"
+  /** ADR-0716: a CLI command or command group this document names left the catalog. */
+  | "connected_command_removed";
 
 export type DocumentFreshnessPublicationGroup =
   "entrypoint" | "canonical" | "historical" | "generated" | "other";
@@ -38,9 +42,25 @@ export interface DocumentFreshnessReference {
   neverTracked: boolean;
 }
 
-/** Where a finding came from: the ADR-0464 staleness projection or its drift lint codes. */
+/**
+ * Where a finding came from. ADR-0716: `document_suspect` is a queued relation suspicion; the
+ * ADR-0464 `document_stale` source is no longer produced and stays readable on older records.
+ */
 export type DocumentFreshnessFindingSource =
-  "document_stale" | "entrypoint_reference_missing" | "markdown_link_target_missing";
+  | "document_suspect"
+  | "document_stale"
+  | "entrypoint_reference_missing"
+  | "markdown_link_target_missing";
+
+/** ADR-0716: one queued suspicion behind a finding; it names what changed, never document text. */
+export interface DocumentFreshnessFindingSuspicion {
+  reason: string;
+  /** The named node, such as `path:packages/cli/`. */
+  target: string;
+  /** One-based line in the document, or zero when the evidence is in another document. */
+  line: number;
+  via: string | null;
+}
 
 export interface DocumentFreshnessFindingV1 {
   schemaVersion: 1;
@@ -56,6 +76,8 @@ export interface DocumentFreshnessFindingV1 {
   references: DocumentFreshnessReference[];
   publicationGroup: DocumentFreshnessPublicationGroup;
   supersededBy: string | null;
+  /** Additive (ADR-0716): the queued suspicions this finding carries; absent on older findings. */
+  suspicions?: DocumentFreshnessFindingSuspicion[];
   detectedAt: string;
 }
 
@@ -126,6 +148,8 @@ export const documentFreshnessFailureCodes = [
   "candidate_invalid",
   "owner_rejected",
   "write_failed",
+  /** ADR-0716: the candidate's document is a record, which is never refreshed for freshness. */
+  "document_kind_record",
 ] as const;
 export type DocumentFreshnessFailureCode = (typeof documentFreshnessFailureCodes)[number];
 
@@ -333,6 +357,10 @@ export interface DocumentFreshnessPolicy {
   historicalRoot: string;
   holdDays: number;
   crossCheck: "required_for_consequential" | "always" | "never";
+  /** ADR-0716: roots whose documents are records, never suspect, notified, or refreshed. */
+  recordRoots: string[];
+  /** ADR-0716: the distinct areas a living document's links must reach to be a summary. */
+  summaryMinimumAreas: number;
 }
 
 export const defaultDocumentFreshnessPolicy: DocumentFreshnessPolicy = {
@@ -356,6 +384,15 @@ export const defaultDocumentFreshnessPolicy: DocumentFreshnessPolicy = {
   historicalRoot: "docs/archive",
   holdDays: 7,
   crossCheck: "required_for_consequential",
+  recordRoots: [
+    "docs/decisions",
+    "docs/adr",
+    "docs/evidence",
+    "docs/research",
+    "docs/migrations",
+    ".changes",
+  ],
+  summaryMinimumAreas: 4,
 };
 
 export const DOCUMENT_FRESHNESS_EXPLANATION_BYTES = 1_024;

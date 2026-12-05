@@ -95,7 +95,7 @@
     "packages/repository-knowledge-runtime/src/freshness-assessment.ts:reviewPendingFreshnessAssessment": 213,
     "packages/repository-knowledge-runtime/src/freshness-candidate-generation.ts:generateFreshnessCandidate": 166,
     "packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle": 211,
-    "packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle": 320,
+    "packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle": 318,
     "packages/repository-knowledge-runtime/src/full-cycle-admission.ts:acquireFullCycleAdmission": 162,
     "packages/repository-knowledge-runtime/src/host.ts:createConvergenceRuntimeHost": 277,
     "packages/repository-knowledge-runtime/src/instruction-capture-stage.ts:runInstructionCaptureCycle": 158,

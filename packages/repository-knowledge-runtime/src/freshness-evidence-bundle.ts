@@ -40,6 +40,8 @@ export interface FreshnessEvidenceBundleV1 {
   kind: "document_freshness.evidence_bundle";
   document: { path: string; hash: string; text: string };
   reasons: DocumentFreshnessFindingV1["reasons"];
+  /** ADR-0716: the relation suspicions behind the finding, without document text. */
+  suspicions: NonNullable<DocumentFreshnessFindingV1["suspicions"]>;
   unresolvedReferences: Array<{ line: number; target: string; symbol: string | null }>;
   changedPaths: Array<{
     path: string;
@@ -126,6 +128,24 @@ async function basenameReplacements(root: string, path: string): Promise<string[
     .split("\n")
     .filter((candidate) => candidate !== "" && candidate !== path)
     .slice(0, MAXIMUM_REPLACEMENTS);
+}
+
+/**
+ * The documents a finding cites: its successor, and the documents its ADR-0716 relation
+ * suspicions name, such as the superseding record.
+ */
+function relatedPaths(finding: DocumentFreshnessFindingV1): string[] {
+  const paths = finding.supersededBy === null ? [] : [finding.supersededBy];
+  for (const suspicion of finding.suspicions ?? [])
+    for (const path of [suspicion.target.replace(/^path:/u, ""), suspicion.via])
+      if (path !== null && /\.mdx?$/iu.test(path) && !paths.includes(path)) paths.push(path);
+  return paths;
+}
+
+function findingReasons(
+  finding: DocumentFreshnessFindingV1,
+): Pick<FreshnessEvidenceBundleV1, "reasons" | "suspicions"> {
+  return { reasons: finding.reasons, suspicions: finding.suspicions ?? [] };
 }
 
 /**
@@ -280,7 +300,7 @@ export async function buildFreshnessEvidenceBundle(input: {
     if (addEvidence(path, hash, `${path}\n${excerpt}`))
       relatedDocuments.push({ path, hash, excerpt });
   };
-  if (finding.supersededBy !== null) await addRelated(finding.supersededBy, [finding.documentPath]);
+  for (const path of relatedPaths(finding)) await addRelated(path, [finding.documentPath]);
   for (const replacement of [...replacementPaths].sort()) {
     const output = await git(root, [
       "grep",
@@ -310,7 +330,7 @@ export async function buildFreshnessEvidenceBundle(input: {
       hash: documentHash,
       text: input.content.toString("utf8"),
     },
-    reasons: finding.reasons,
+    ...findingReasons(finding),
     unresolvedReferences: finding.references.filter(freshnessReferenceMissing).map((reference) => ({
       line: reference.line,
       target: reference.target,
