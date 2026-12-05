@@ -12,7 +12,7 @@ import { Select } from "../../../ui/Select";
 import { useItemSpace } from "../../../ui/space";
 import { useWorkspaceStore } from "../../workspaces";
 import { renameAgent, setAgentModel, setAgentStatus } from "../model/controller";
-import { effortChange, tierChangeable, tierChoices } from "../model/model-choices";
+import { autoModelName, effortChange, tierChangeable, tierChoices } from "../model/model-choices";
 import { changeFailureCode } from "../model/roles";
 import { useAgentStore } from "../model/store";
 import styles from "./AgentProfile.module.css";
@@ -197,7 +197,7 @@ export function AgentProfile(props: { agentId: string }) {
               <p className={styles.note}>
                 <FormattedMessage
                   id="agents.profile.model.auto"
-                  values={{ model: model.displayName ?? model.tier }}
+                  values={{ model: autoModelName(model, models) }}
                 />
               </p>
             ) : null}

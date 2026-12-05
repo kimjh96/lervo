@@ -2,6 +2,7 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  autoModelName,
   effortChange,
   tierChangeable,
   tierChoices,
@@ -140,6 +141,20 @@ describe("the profile's model menu", () => {
     const named = { tier: "balanced", effort: "high" };
     expect(tierChangeable(named)).toBe(true);
     expect(disabled(named)).toEqual([]);
+  });
+
+  it("offers only the role's model at Auto on another tier, and names it (Orin, #1188)", () => {
+    // Recorded at Auto on frontier, as a role could leave it before ADR-0723; its role runs on strong.
+    const stale = { tier: "frontier", effort: "auto", roleTier: "strong" } as const;
+    expect(
+      tierChoices(stale, models)
+        .filter((choice) => !choice.disabled)
+        .map((choice) => choice.value),
+    ).toEqual(["strong"]);
+    expect(autoModelName({ ...stale, displayName: "Opus 4.7" }, models)).toBe("Opus");
+    // A core that lists no role tier keeps the agent's own.
+    expect(disabled({ tier: "balanced", effort: "auto" })).toEqual(["frontier", "strong"]);
+    expect(autoModelName({ tier: "balanced", displayName: "Sonnet" }, [])).toBe("Sonnet");
   });
 
   it("moves an agent on another model to its role's model when Auto is chosen (Bora, #1188)", () => {

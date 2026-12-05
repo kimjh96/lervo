@@ -12,18 +12,38 @@ export function tierChangeable(model: Pick<AgentModel, "effort">): boolean {
 }
 
 /**
+ * The tier Auto effort runs on: the role's, as the core lists it, or the agent's own from a core
+ * that does not. An agent recorded at Auto on another tier, as before ADR-0723 a role could leave
+ * one, still runs Auto only on its role's.
+ */
+export function autoTier(model: Pick<AgentModel, "tier" | "roleTier">): string {
+  return model.roleTier ?? model.tier;
+}
+
+/** The provider's name for the model Auto effort runs on, such as "Opus". */
+export function autoModelName(
+  model: Pick<AgentModel, "tier" | "roleTier" | "displayName">,
+  models: readonly { tier: string; displayName: string }[],
+): string {
+  const tier = autoTier(model);
+  const listed = models.find((choice) => choice.tier === tier)?.displayName;
+  return listed ?? (tier === model.tier ? model.displayName : undefined) ?? tier;
+}
+
+/**
  * The profile's model menu: each tier of the provider's line-up, and the tiers the agent cannot
- * move to now shown but not chosen, so the menu never sends a change the core refuses.
+ * move to now shown but not chosen, so the menu never sends a change the core refuses. At Auto only
+ * the tier Auto runs on can be chosen.
  */
 export function tierChoices(
-  model: Pick<AgentModel, "tier" | "effort">,
+  model: Pick<AgentModel, "tier" | "effort" | "roleTier">,
   models: readonly { tier: string; displayName: string }[],
 ): { value: string; text: string; disabled: boolean }[] {
   const changeable = tierChangeable(model);
   return models.map((choice) => ({
     value: choice.tier,
     text: choice.displayName,
-    disabled: !changeable && choice.tier !== model.tier,
+    disabled: !changeable && choice.tier !== autoTier(model),
   }));
 }
 
@@ -37,6 +57,6 @@ export function effortChange(
   model: Pick<AgentModel, "tier" | "roleTier">,
   effort: string,
 ): { tier: string; effort: string } {
-  const tier = effort === "auto" ? (model.roleTier ?? model.tier) : model.tier;
+  const tier = effort === "auto" ? autoTier(model) : model.tier;
   return { tier, effort };
 }
