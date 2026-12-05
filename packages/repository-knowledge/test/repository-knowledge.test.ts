@@ -211,6 +211,36 @@ describe("repository knowledge migration", () => {
     expect(paths).toContain("apps/app/ios/app/App.swift");
   });
 
+  it("reads the index as current for its compiled snapshot and stale once the repository changes", async () => {
+    const root = await repository();
+    await writeFile(resolve(root, "guide.md"), "# Guide\n\nHow the repository works.\n");
+    await initialize(root);
+    await applyKnowledgeMigrationPlan(
+      await createKnowledgeMigrationPlan({ repositoryRoot: root }),
+      new Date("2026-12-05T00:00:00Z"),
+      () => undefined,
+    );
+    const index = async () =>
+      (
+        await queryRepositoryKnowledge({ repositoryRoot: root, query: "Repository knowledge" })
+      ).hits.find((hit) => hit.path === "docs/knowledge/index.md");
+    // The index cites no file unit; its freshness is its bundle's snapshot against the current one.
+    expect(await index()).toMatchObject({ freshness: "current" });
+    await writeFile(resolve(root, "notes.md"), "# Notes\n\nA document added after the compile.\n");
+    expect(await index()).toMatchObject({ freshness: "stale" });
+    // A bundle file that is a link is never followed: the query still answers, and the index it
+    // opens with reads as unknown instead of failing every query.
+    const bundles = resolve(root, ".lervo/state/knowledge/current/structural/bundles");
+    const bundle = (await readdir(bundles, { recursive: true })).find((name) =>
+      name.endsWith(".yaml"),
+    )!;
+    const copy = resolve(root, "bundle-copy.yaml");
+    await writeFile(copy, await readFile(resolve(bundles, bundle)));
+    await rm(resolve(bundles, bundle));
+    await symlink(copy, resolve(bundles, bundle));
+    expect(await index()).toMatchObject({ freshness: "unknown" });
+  });
+
   it("materializes a cited structural bundle for a new repository with no documents", async () => {
     const root = await repository();
     await mkdir(resolve(root, "src"));

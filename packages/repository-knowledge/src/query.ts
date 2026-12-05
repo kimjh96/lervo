@@ -17,7 +17,14 @@ import { ConceptSidecarCache } from "./concept-sidecar-cache.js";
 import { generatedKnowledgePaths } from "./repository-publication-files.js";
 import { scanRepositoryKnowledge } from "./scanner.js";
 import { observedOnlySource } from "./scan-retention.js";
-import { loadStoredClaims, loadStoredConcepts, type StoredClaim } from "./store-reader.js";
+import { citedFreshness } from "./concept-freshness.js";
+import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
+import {
+  loadStoredBundleSnapshots,
+  loadStoredClaims,
+  loadStoredConcepts,
+  type StoredClaim,
+} from "./store-reader.js";
 import type {
   KnowledgeQueryHit,
   KnowledgeQueryResult,
@@ -135,6 +142,8 @@ export class RepositoryKnowledgeQueryIndex {
     // Unchanged packed units need not stay alive during impact analysis and index construction.
     sourceUnitCache?.release();
     const currentUnits = new Set(scan.units.map((unit) => unit.unitVersionId));
+    const currentPublication = repositoryKnowledgePublicationSnapshotId(scan);
+    const bundleSnapshots = await loadStoredBundleSnapshots(root);
     const impact = await analyzeRepositoryKnowledgeImpact({ repositoryRoot: root, scan });
     const conceptImpact = new Map(
       impact.items
@@ -170,18 +179,14 @@ export class RepositoryKnowledgeQueryIndex {
         linkedClaims.length > 0 || concept.assurance === "human_reviewed"
           ? "human_reviewed"
           : "unreviewed";
-      // ADR-0544: Lervo-generated concepts cite only whole-file units, which observed-only sources
-      // keep, so a missing version is a change. Other concepts may cite inner units that were not
-      // extracted, so a missing version is unknown while any source is observed-only.
       const freshness =
         conceptImpact.get(concept.conceptId) ??
-        (concept.sourceUnitVersionIds.length === 0
-          ? "unknown"
-          : concept.sourceUnitVersionIds.every((id) => currentUnits.has(id))
-            ? "current"
-            : skippedPaths.size > 0 && concept.ownership !== "lervo_generated"
-              ? "unknown"
-              : "stale");
+        citedFreshness(concept, {
+          currentUnits,
+          observedOnly: skippedPaths.size > 0,
+          compiledFrom: bundleSnapshots.get(concept.path),
+          currentPublication,
+        });
       const searchText = `${content}\n${linkedClaims.map((claim) => claim.statement).join("\n")}`;
       entries.push({
         hit: {
