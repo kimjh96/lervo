@@ -4,12 +4,15 @@
 // could not be saved holds no calls (pli_809926fe).
 import type { BackedName } from "@lervo/repository-knowledge";
 
+import type { RoomContext } from "./room-delivery.js";
 import type { EndedWorkTurn } from "./work-room.js";
 import type { TurnEndPart } from "./work-room-turn-end.js";
 
 interface HeldEnd {
   readonly ended: EndedWorkTurn;
   readonly at: string;
+  /** The session's conversation as the end arrived, to judge it before a call (pli_76a1a262). */
+  readonly context: RoomContext;
   /** Its names part recorded that the turn waits for what it started. */
   waited: boolean;
   /** A part of it could not be saved: it no longer holds the session's calls (pli_809926fe). */
@@ -28,8 +31,15 @@ export class HeldEnds {
   private readonly ends = new Map<string, HeldEnd>();
 
   /** The session's turn ended while what it started runs; it replaces an end held before. */
-  hold(sessionId: string, ended: EndedWorkTurn, at: string): void {
-    this.ends.set(sessionId, { ended, at, waited: false });
+  hold(sessionId: string, ended: EndedWorkTurn, at: string, context: RoomContext): void {
+    this.ends.set(sessionId, { ended, at, context, waited: false });
+  }
+
+  /** The held ends that hold their session's calls ({@link holdsCalls}), with their sessions. */
+  holdingCalls(): { sessionId: string; ended: EndedWorkTurn; context: RoomContext }[] {
+    return [...this.ends]
+      .filter(([sessionId]) => this.holdsCalls(sessionId))
+      .map(([sessionId, { ended, context }]) => ({ sessionId, ended, context }));
   }
 
   get(sessionId: string): EndedWorkTurn | undefined {
