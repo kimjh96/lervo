@@ -196,6 +196,22 @@ it("runs only the tag step after a main check that did not pass (ADR-0725)", asy
   );
   assert.ok(tag.indexOf("check-release-ci.mjs --full --prepared") < tag.indexOf("git push origin"));
   assert.match(workflow.jobs.route.steps.at(-1).run, /\[ "\$\{TAG_ONLY\}" = true \]/u);
+  // Once it tags, the step reruns the main check that failed on `exact` metadata, in full.
+  assert.equal(step("Tag a merged release at its preparation commit").id, "tag");
+  assert.match(
+    tag,
+    /git push origin "\$\{tag\}"\n\s*#[^\n]*\n\s*#[^\n]*\n\s*echo 'tagged=true' >>"\$\{GITHUB_OUTPUT/u,
+  );
+  const rerun = step("Rerun the failed main check now that its release is tagged");
+  assert.equal(
+    rerun.if,
+    "${{ !cancelled() && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}",
+  );
+  assert.equal(rerun["continue-on-error"], true);
+  assert.equal(rerun.run, 'gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"');
+  assert.ok(
+    steps.indexOf(rerun) > steps.indexOf(step("Tag a merged release at its preparation commit")),
+  );
 });
 
 // Fakes for the candidate script: git answers the candidate's parent and ancestry, gh the open pull

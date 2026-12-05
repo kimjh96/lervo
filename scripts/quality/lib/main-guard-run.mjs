@@ -219,7 +219,7 @@ function observe({
   const failed = conclusion === "failure" || conclusion === "timed_out";
   const jobs = failed ? failedJobs(gh, repository, runId, attempt) : [];
   const kind = failed ? classifyFailure(jobs) : null;
-  const red = failed && kind !== "release_metadata" && attempt >= 2;
+  const red = failed && attempt >= 2;
   const files = red ? failedLedgerFiles(ledgers(gh, repository, runId, ledgerDirectory)) : [];
   return {
     kind,

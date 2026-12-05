@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 import { createCiVerificationPlan } from "../lib/ci-verification-plan.mjs";
 import {
@@ -115,17 +116,38 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
     expect(earlier.revert).toBeUndefined();
   });
 
-  it("never marks a release metadata failure and reruns the whole run once the tag exists", () => {
+  it("leaves release metadata failures to the tag, and marks one that outlives it", () => {
+    // Before the tag, the tag step reruns the whole run once it tags; nothing is red.
     for (const attempt of [1, 2])
       expect(decide({ kind: "release_metadata", attempt })).toEqual({
         action: "none",
         cause: "release_metadata",
       });
+    // With the tag in place, a first failure reruns the whole run, plan included.
     expect(decide({ kind: "release_metadata", attempt: 1, tagged: true })).toEqual({
       action: "rerun_all",
       cause: "release_metadata",
     });
-    expect(decide({ kind: "release_metadata", attempt: 3, tagged: true }).action).toBe("none");
+    // A failure that survives a full rerun with the tag in place is a real break.
+    expect(
+      decide({ kind: "release_metadata", attempt: 2, tagged: true, failedFiles: [] }),
+    ).toMatchObject({
+      action: "mark",
+      cause: "release_metadata",
+      marker: { selectFull: true, cause: "release_metadata" },
+      revert: null,
+    });
+  });
+
+  it("keeps the guard workflow free of any concurrency group, which would lose runs", async () => {
+    const workflow = parse(
+      await readFile(
+        resolve(import.meta.dirname, "../../../.github/workflows/main-guard.yml"),
+        "utf8",
+      ),
+    );
+    expect(workflow.concurrency).toBeUndefined();
+    for (const job of Object.values(workflow.jobs)) expect(job.concurrency).toBeUndefined();
   });
 
   it("asks for the full suite when the failure is not in the tests or names no file", () => {

@@ -93,8 +93,8 @@ export function failedLedgerFiles(ledgers) {
  * - `selectionMiss`: whether the merged pull request's own affected selection skipped a failing
  *   file; null when that cannot be told.
  *
- * Actions: `none`; `rerun` the failed jobs once; `rerun_all`, plan included, once a release
- * metadata failure's tag exists; `mark` with `marker` and, for a new break, `revert`; `clear`.
+ * Actions: `none`; `rerun` the failed jobs once; `rerun_all`, plan included, for a release
+ * metadata failure whose tag exists; `mark` with `marker` and, for a new break, `revert`; `clear`.
  */
 export function decideMainGuard(input) {
   const { conclusion, attempt, marker, kind } = input;
@@ -106,12 +106,15 @@ export function decideMainGuard(input) {
   }
   if (conclusion !== "failure" && conclusion !== "timed_out")
     return { action: "none", cause: null };
-  // The plan fixed `exact` metadata, so rerunning failed jobs fails again. Once the tag-only
-  // reconcile has tagged the release, a full rerun plans `generated` metadata; nothing is red.
-  if (kind === "release_metadata")
-    return input.tagged && attempt < 3
-      ? { action: "rerun_all", cause: "release_metadata" }
-      : { action: "none", cause: "release_metadata" };
+  // A release merge fails its `exact` metadata until the tag exists, and rerunning failed jobs
+  // keeps that plan. Before the tag, nothing is red: the tag step reruns the whole run once it
+  // tags. With the tag in place, a first failure reruns the whole run here; a metadata failure
+  // that survives a full rerun with the tag in place is a real break and marks `main` red.
+  if (kind === "release_metadata") {
+    if (!input.tagged) return { action: "none", cause: "release_metadata" };
+    if (attempt < 2) return { action: "rerun_all", cause: "release_metadata" };
+    return mark(input);
+  }
   if (attempt < 2) return { action: "rerun", cause: null };
   return mark(input);
 }
@@ -139,11 +142,13 @@ function mark({
   // break, so a pull request on this base runs the full suite.
   const selectFull = (marker?.selectFull ?? false) || kind !== "tests" || failedFiles.length === 0;
   const cause =
-    kind !== "tests" || failedFiles.length === 0 || selectionMiss === null
-      ? "unknown"
-      : selectionMiss
-        ? "selection_miss"
-        : "combined";
+    kind === "release_metadata"
+      ? "release_metadata"
+      : kind !== "tests" || failedFiles.length === 0 || selectionMiss === null
+        ? "unknown"
+        : selectionMiss
+          ? "selection_miss"
+          : "combined";
   const bounded = { failedJobs: jobs, failedFiles: files.slice(0, MAXIMUM_FILES), selectFull };
   // A later commit of an already red `main` adds what it saw and becomes the latest red commit.
   if (marker !== null && containsRed)
@@ -178,7 +183,13 @@ function mark({
       marker: { ...next, revertPullRequest: marker.revertPullRequest ?? null },
     };
   // A release merge is never reverted: its tag may already name its preparation (decision 4).
-  const revertable = parentPassed && pullRequest !== null && marker === null && !carriesRelease;
+  // Stale release metadata is fixed by refreshing it, not by undoing the merge that outdated it.
+  const revertable =
+    parentPassed &&
+    pullRequest !== null &&
+    marker === null &&
+    !carriesRelease &&
+    kind !== "release_metadata";
   return {
     action: "mark",
     cause,

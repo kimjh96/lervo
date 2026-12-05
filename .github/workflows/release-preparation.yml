@@ -189,8 +189,19 @@ jobs:
       # Every run tags a merged release that has no tag yet at its preparation commit (ADR-0712), so
       # neither a cancelled check of the release merge nor intent merged after it leaves it untagged.
       - name: Tag a merged release at its preparation commit
+        id: tag
         if: ${{ !cancelled() && (steps.admission.outputs.status == 'ready' || env.TAG_ONLY == 'true') }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/commands/reconcile-release-workflow.mjs tag
+      # A main check that ran before the tag held its release metadata `exact` and failed. Now that
+      # the tag exists, a full rerun plans again and verifies `generated` metadata (ADR-0725). A
+      # rerun that GitHub refuses, as for a run already rerunning, leaves the main guard to judge.
+      - name: Rerun the failed main check now that its release is tagged
+        if: ${{ !cancelled() && env.TAG_ONLY == 'true' && steps.tag.outputs.tagged == 'true' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run rerun "${RELEASE_CI_RUN_ID}" --repo "${GITHUB_REPOSITORY}"
