@@ -14,11 +14,13 @@ use serde_json::{Value, json};
 
 mod answer;
 mod close;
+mod late;
 mod open;
 mod output;
 mod stop;
 mod stretch;
 
+use late::{LATE_ANSWER, Late};
 pub use stretch::OutputPatience;
 use stretch::Stretch;
 
@@ -73,6 +75,8 @@ pub struct LinkDecoder {
     stretch: Stretch,
     /// How long the next `decoder.output` answer is waited for, from the read's budget.
     output_wait: Duration,
+    /// The `decoder.output` answer that came later than its read waited, which still counts.
+    late: Option<Late>,
 }
 
 /// What a request carries: the delivery it performs, or the owner's message by its number.
@@ -114,6 +118,7 @@ impl LinkDecoder {
             reset: None,
             stretch: Stretch::default(),
             output_wait: DECODE_DEADLINE,
+            late: None,
         }
     }
 
@@ -182,12 +187,10 @@ impl LinkDecoder {
             let pin = self.core.link.pin(self.generation);
             let (core, route) = (self.core.clone(), Route::Holder(self.generation));
             let sends = request["kind"] == "decoder.send" || request["kind"] == "decoder.answer";
-            // The process holds output it was given, so its answer is waited for, not asked again.
-            let deadline = if request["kind"] == "decoder.output" {
-                self.output_wait
-            } else {
-                DECODE_DEADLINE
-            };
+            // The process holds output it was given, so its answer is waited for, not asked again,
+            // and one later than the read waits is kept (`late`).
+            let output = request["kind"] == "decoder.output";
+            let deadline = if output { LATE_ANSWER } else { DECODE_DEADLINE };
             let asking = async move { core.ask_along(request, deadline, route, false).await };
             // A message for a provider is not queued between the lists of running turns and the
             // process (`Calls::sending`).
@@ -197,7 +200,10 @@ impl LinkDecoder {
             } else {
                 queue(asking).await
             };
-            let answer = asked.answer().await;
+            let answer = match asked.within(output.then_some(self.output_wait)).await {
+                Ok(answer) => answer,
+                Err(waiting) => return Err(self.keep_late(waiting, pin)),
+            };
             let response = match answer {
                 Ok((response, _)) => response,
                 // Its process ended, before the request or while it waited; the decoder's state
@@ -381,5 +387,9 @@ impl StreamDecoder for LinkDecoder {
 
     async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {
         self.read(bytes).await
+    }
+
+    async fn late(&mut self) {
+        self.late_came().await;
     }
 }

@@ -10,9 +10,11 @@ use std::time::Duration;
 
 use lervo_core_link::{CoreLink, OutputPatience};
 use lervo_session_core::ports::{ConversationMode, Core, Decoded, Launch, StreamDecoder};
+use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
 
-/// The stand-in resident process, which answers "slow" after 0.4 s and "stuck" after 1 s.
+/// The stand-in resident process, which answers "slow" after 0.4 s, and "stuck" and "late", a
+/// turn's end, after 1 s.
 fn core(most: Duration) -> CoreLink {
     let path = format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR"));
     CoreLink::new(path, vec!["current".to_owned()])
@@ -80,11 +82,70 @@ async fn waits_for_a_late_answer_and_says_once_that_reading_was_slow() {
 async fn shows_one_failure_for_a_stretch_of_answers_that_never_come_in_time() {
     let core = core(Duration::from_millis(300));
     let mut decoder = core.decoder(&launch());
+    // A late answer is kept, so its read shows nothing yet.
+    assert_eq!(
+        shown(&decoder.output(b"stuck\n").await),
+        (Vec::new(), false)
+    );
+    // The next read waits for it within its own budget, and then counts it lost.
     let (first, lost) = shown(&decoder.output(b"stuck\n").await);
     assert_eq!(first, ["core_decoding_failed"]);
     assert!(lost);
-    // A second chunk that fails in the same stretch still resets, without a second notice.
+    // A second loss in the same stretch still resets, without a second notice.
     let (second, lost) = shown(&decoder.output(b"stuck\n").await);
     assert!(second.is_empty(), "{second:?}");
     assert!(lost);
+}
+
+/// Whether `decoded` holds a turn's end.
+fn ends_turn(decoded: &[Decoded]) -> bool {
+    decoded
+        .iter()
+        .any(|item| matches!(item, Decoded::Status(SessionEvent::TurnFinished)))
+}
+
+#[tokio::test]
+async fn keeps_a_turn_end_that_answers_after_its_read_stopped_waiting() {
+    let core = core(Duration::from_millis(300));
+    let mut decoder = core.decoder(&launch());
+    // The read gives up without a notice or a reset: the answer still comes.
+    let (shown_now, lost) = shown(&decoder.output(b"late\n").await);
+    assert!(shown_now.is_empty() && !lost, "{shown_now:?}");
+    tokio::time::timeout(Duration::from_secs(5), decoder.late())
+        .await
+        .expect("the late answer comes");
+    let decoded = decoder.output(b"").await;
+    assert!(ends_turn(&decoded), "{decoded:?}");
+    assert_eq!(
+        shown(&decoded),
+        (vec!["core_decoding_slow".to_owned()], false)
+    );
+    // Nothing else waits.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), decoder.late())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn reads_a_late_answer_before_the_output_after_it() {
+    let core = core(Duration::from_millis(600));
+    let mut decoder = core.decoder(&launch());
+    assert!(decoder.output(b"late\n").await.is_empty());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let decoded = decoder.output(b"slow\n").await;
+    let end = decoded
+        .iter()
+        .position(|item| matches!(item, Decoded::Status(SessionEvent::TurnFinished)));
+    let words = decoded.iter().position(|item| {
+        matches!(
+            item,
+            Decoded::Conversation(Input::Item {
+                content: Content::AgentMessage(_),
+                ..
+            })
+        )
+    });
+    assert!(end.is_some() && end < words, "{decoded:?}");
 }
