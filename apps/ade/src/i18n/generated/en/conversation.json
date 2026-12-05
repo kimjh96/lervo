@@ -2776,6 +2776,12 @@
       "value": "Acknowledged a freshness review"
     }
   ],
+  "lervo.command.knowledge.freshness.confirm": [
+    {
+      "type": 0,
+      "value": "Confirmed a document still holds"
+    }
+  ],
   "lervo.command.knowledge.freshness.revert": [
     {
       "type": 0,
@@ -2792,6 +2798,12 @@
     {
       "type": 0,
       "value": "Checked document freshness"
+    }
+  ],
+  "lervo.command.knowledge.freshness.suspects": [
+    {
+      "type": 0,
+      "value": "Listed the documents that may be out of date"
     }
   ],
   "lervo.command.knowledge.gate": [

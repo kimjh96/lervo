@@ -1199,6 +1199,10 @@
     "defaultMessage": "Acknowledged a freshness review",
     "description": "What Lervo did when the agent ran `lervo knowledge freshness acknowledge`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.freshness.confirm": {
+    "defaultMessage": "Confirmed a document still holds",
+    "description": "What Lervo did when the agent ran `lervo knowledge freshness confirm`, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.freshness.revert": {
     "defaultMessage": "Reverted a freshness edit",
     "description": "What Lervo did when the agent ran `lervo knowledge freshness revert`, as a quiet line in the conversation."
@@ -1210,6 +1214,10 @@
   "lervo.command.knowledge.freshness.status": {
     "defaultMessage": "Checked document freshness",
     "description": "What Lervo did when the agent ran `lervo knowledge freshness status`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.freshness.suspects": {
+    "defaultMessage": "Listed the documents that may be out of date",
+    "description": "What Lervo did when the agent ran `lervo knowledge freshness suspects`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.instruction.bridge": {
     "defaultMessage": "Connected the instruction files",
