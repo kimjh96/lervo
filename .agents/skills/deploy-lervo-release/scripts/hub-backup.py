@@ -5,7 +5,8 @@ Usage: python3 -I hub-backup.py <label>   (writes ~/.local/state/lervo/hub-backu
 After a backup that passes its integrity check, the backups this script made
 (`hub-backup-before-*`) keep only the newest KEEP by modification time, and any whose name
 contains "retire" stays. Backups made another way, such as `hub-backup-after-stop-*`, are never
-touched. A failed check removes nothing, and a backup that cannot be removed only warns.
+touched. A failed check removes nothing. Once the new backup is good, retention only warns
+about what it cannot list or remove, and the run still succeeds.
 """
 import os
 import shutil
@@ -21,8 +22,13 @@ def retained(state_dir, current):
     own = []
     for name in os.listdir(state_dir):
         path = os.path.join(state_dir, name)
-        if name.startswith(PREFIX) and os.path.isdir(path) and not os.path.islink(path):
+        if not name.startswith(PREFIX) or os.path.islink(path) or not os.path.isdir(path):
+            continue
+        try:
             own.append((os.path.getmtime(path), name))
+        except OSError:
+            # Gone or unreadable since the listing, such as removed by another run: skip it.
+            continue
     own.sort(reverse=True)
     newest = {name for _, name in own[:KEEP]} | {current}
     return [name for _, name in own if name not in newest and "retire" not in name]
@@ -48,11 +54,20 @@ check = sqlite3.connect(target_path).execute("pragma integrity_check").fetchone(
 print("backup", target_path, os.path.getsize(target_path), check)
 if check != "ok":
     sys.exit(1)
-# The new backup is good, so a backup that cannot be removed only warns: the deploy goes on, and
-# the next run tries again.
-for name in retained(state_dir, target_name):
+# The new backup is good, so retention never fails the run: what it cannot do is warned about,
+# the deploy goes on, and the next run tries again.
+try:
+    old = retained(state_dir, target_name)
+except OSError as error:
+    old = []
+    print("retention skipped: could not list", state_dir, f"({error.strerror})", file=sys.stderr)
+for name in old:
     try:
         shutil.rmtree(os.path.join(state_dir, name))
         print("removed", name)
     except OSError as error:
-        print("kept", name, "could not remove:", error.strerror, file=sys.stderr)
+        # rmtree does not put back what it already removed, so the backup may be incomplete.
+        print(
+            "partly removed", name, f"({error.strerror}); the next run removes the rest",
+            file=sys.stderr,
+        )
