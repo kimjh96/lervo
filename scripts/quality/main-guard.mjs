@@ -15,4 +15,4 @@ const action = runMainGuard({
   now: new Date(),
   ledgerDirectory: mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "main-guard-ledgers-")),
 });
-process.stdout.write(`main guard: ${action}\n`);
+process.stdout.write(`main guard: ${action.action}${action.cause ? ` (${action.cause})` : ""}\n`);

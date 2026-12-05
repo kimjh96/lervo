@@ -24,13 +24,46 @@ export function parseMainRed(text) {
   if (
     value?.schemaVersion !== 1 ||
     !COMMIT.test(value.redCommit ?? "") ||
+    !COMMIT.test(value.lastRedCommit ?? value.redCommit) ||
     !Array.isArray(value.failedFiles) ||
     !value.failedFiles.every(validTestFile) ||
     !Array.isArray(value.failedJobs) ||
     !value.failedJobs.every((job) => typeof job === "string")
   )
     return null;
-  return value;
+  return {
+    ...value,
+    lastRedCommit: value.lastRedCommit ?? value.redCommit,
+    selectFull: value.selectFull === true,
+  };
+}
+
+/** Jobs whose failure follows from another job's: the aggregate and the observe-only shadow. */
+const CONSEQUENT_JOBS = new Set(["CI verification (lervo-ci-v1)", "Test reuse shadow"]);
+/** Steps that check committed CLI release metadata, which stays `exact` until the tag exists. */
+export const RELEASE_METADATA_STEPS = new Set([
+  "Verify release manifest",
+  "Verify release SBOM",
+  "Check direct-main release completion",
+]);
+const TEST_JOB = /^Tests \(shard \d+\/\d+\)$/u;
+
+/**
+ * What failed in a run, from its failed jobs and each one's failed steps:
+ * - `release_metadata`: only release metadata steps, which a release merge fails until its tag;
+ * - `tests`: only test shards, so the failing files say what broke;
+ * - `other`: anything else, such as lint, the build, or distribution checks.
+ */
+export function classifyFailure(jobs) {
+  const failed = jobs.filter((job) => !CONSEQUENT_JOBS.has(job.name));
+  if (failed.length === 0) return "other";
+  if (
+    failed.every(
+      (job) => job.steps.length > 0 && job.steps.every((step) => RELEASE_METADATA_STEPS.has(step)),
+    )
+  )
+    return "release_metadata";
+  return failed.every((job) => TEST_JOB.test(job.name)) ? "tests" : "other";
 }
 
 /** The pull request number of a GitHub merge subject, or null for any other commit. */
@@ -49,60 +82,101 @@ export function failedLedgerFiles(ledgers) {
 }
 
 /**
- * The guard's decision. `marker` is the current marker or null. `relation` says how the finished
- * commit relates to the marker's red commit: `contains`, `precedes`, or `unrelated`. `parentPassed`
- * is true only when the first parent's own push check passed.
+ * The guard's decision for one finished push run on `main` (ADR-0725, decision 2).
  *
- * - `none`: nothing to do.
- * - `rerun`: rerun the failed jobs once, as a flaky test should not turn `main` red.
- * - `mark`: write `marker`; with `revert`, also open a revert of that merge.
- * - `clear`: delete the marker and close its revert pull request, if one is open.
+ * - `marker`: the current marker or null. `containsRed`, `precedesRed`, and `containsLastRed` say
+ *   whether the finished commit contains or precedes the marker's first red commit, and whether it
+ *   contains its latest. Checks finish out of order, so only a passing commit that contains the
+ *   latest red one clears the mark.
+ * - `kind`: `classifyFailure` of a failed run. `tagged`: whether the commit's CLI version is
+ *   tagged now. `carriesRelease`: whether the merge brings a release preparation.
+ * - `selectionMiss`: whether the merged pull request's own affected selection skipped a failing
+ *   file; null when that cannot be told.
+ *
+ * Actions: `none`; `rerun` the failed jobs once; `rerun_all`, plan included, once a release
+ * metadata failure's tag exists; `mark` with `marker` and, for a new break, `revert`; `clear`.
  */
-export function decideMainGuard({
-  conclusion,
+export function decideMainGuard(input) {
+  const { conclusion, attempt, marker, kind } = input;
+  if (conclusion === "success") {
+    const cause = attempt >= 2 ? "flake" : null;
+    return marker !== null && input.containsLastRed
+      ? { action: "clear", marker, cause }
+      : { action: "none", cause };
+  }
+  if (conclusion !== "failure" && conclusion !== "timed_out")
+    return { action: "none", cause: null };
+  // The plan fixed `exact` metadata, so rerunning failed jobs fails again. Once the tag-only
+  // reconcile has tagged the release, a full rerun plans `generated` metadata; nothing is red.
+  if (kind === "release_metadata")
+    return input.tagged && attempt < 3
+      ? { action: "rerun_all", cause: "release_metadata" }
+      : { action: "none", cause: "release_metadata" };
+  if (attempt < 2) return { action: "rerun", cause: null };
+  return mark(input);
+}
+
+function mark({
   attempt,
   commit,
   subject,
   marker,
-  relation,
+  containsRed,
+  precedesRed,
+  containsLastRed,
   parentPassed,
+  carriesRelease,
+  kind,
   failedJobs,
   failedFiles,
+  selectionMiss,
   runId,
   now,
 }) {
-  if (conclusion === "success")
-    return marker !== null && relation === "contains"
-      ? { action: "clear", marker }
-      : { action: "none" };
-  if (conclusion !== "failure" && conclusion !== "timed_out") return { action: "none" };
-  if (attempt < 2) return { action: "rerun" };
   const files = [...new Set([...(marker?.failedFiles ?? []), ...failedFiles])].sort();
   const jobs = [...new Set([...(marker?.failedJobs ?? []), ...failedJobs])].sort();
-  // A later commit of an already red `main` only adds what it saw; it is not a new break.
-  if (marker !== null && relation === "contains")
+  // Without failing files, or with a failure outside the tests, the files cannot stand for the
+  // break, so a pull request on this base runs the full suite.
+  const selectFull = (marker?.selectFull ?? false) || kind !== "tests" || failedFiles.length === 0;
+  const cause =
+    kind !== "tests" || failedFiles.length === 0 || selectionMiss === null
+      ? "unknown"
+      : selectionMiss
+        ? "selection_miss"
+        : "combined";
+  const bounded = { failedJobs: jobs, failedFiles: files.slice(0, MAXIMUM_FILES), selectFull };
+  // A later commit of an already red `main` adds what it saw and becomes the latest red commit.
+  if (marker !== null && containsRed)
     return {
       action: "mark",
-      marker: { ...marker, failedFiles: files.slice(0, MAXIMUM_FILES), failedJobs: jobs },
+      cause,
+      marker: {
+        ...marker,
+        ...bounded,
+        lastRedCommit: containsLastRed ? commit : marker.lastRedCommit,
+      },
     };
   const pullRequest = mergedPullRequest(subject);
   const next = {
     schemaVersion: 1,
     redCommit: commit,
+    lastRedCommit: marker !== null && precedesRed ? marker.lastRedCommit : commit,
     run: runId,
     attempt,
-    failedJobs: jobs,
-    failedFiles: files.slice(0, MAXIMUM_FILES),
+    ...bounded,
     pullRequest,
     revertPullRequest: null,
+    cause,
     at: now.toISOString(),
   };
   // An earlier commit that failed late moves the mark back to it; its revert is not certain.
-  if (marker !== null && relation === "precedes") return { action: "mark", marker: next };
+  if (marker !== null && precedesRed) return { action: "mark", cause, marker: next };
+  // A release merge is never reverted: its tag may already name its preparation (decision 4).
+  const revertable = parentPassed && pullRequest !== null && marker === null && !carriesRelease;
   return {
     action: "mark",
+    cause,
     marker: next,
-    revert:
-      parentPassed && pullRequest !== null && marker === null ? { pullRequest, commit } : null,
+    revert: revertable ? { pullRequest, commit } : null,
   };
 }

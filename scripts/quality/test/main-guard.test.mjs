@@ -6,7 +6,12 @@ import { dirname, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createCiVerificationPlan } from "../lib/ci-verification-plan.mjs";
-import { decideMainGuard, failedLedgerFiles, mergedPullRequest } from "../lib/main-guard.mjs";
+import {
+  classifyFailure,
+  decideMainGuard,
+  failedLedgerFiles,
+  mergedPullRequest,
+} from "../lib/main-guard.mjs";
 import { runMainGuard } from "../lib/main-guard-run.mjs";
 import { deleteMainRed, gitPort, readMainRed, writeMainRed } from "../lib/main-red-marker.mjs";
 
@@ -16,6 +21,7 @@ afterEach(async () =>
 );
 
 const RED = "a".repeat(40);
+const FIX = "c".repeat(40);
 const LATER = "b".repeat(40);
 const now = new Date("2026-12-05T10:00:00Z");
 const decide = (overrides) =>
@@ -25,10 +31,16 @@ const decide = (overrides) =>
     commit: RED,
     subject: "Merge pull request #1201 from kimjh96/x",
     marker: null,
-    relation: "unrelated",
+    containsRed: false,
+    precedesRed: false,
+    containsLastRed: false,
     parentPassed: true,
+    carriesRelease: false,
+    kind: "tests",
+    tagged: false,
     failedJobs: ["Tests (shard 2/4)"],
     failedFiles: ["apps/cli/test/a.test.ts"],
+    selectionMiss: false,
     runId: 7,
     now,
     ...overrides,
@@ -36,25 +48,29 @@ const decide = (overrides) =>
 const marker = {
   schemaVersion: 1,
   redCommit: RED,
+  lastRedCommit: RED,
   run: 7,
   attempt: 2,
   failedJobs: ["Tests (shard 2/4)"],
   failedFiles: ["apps/cli/test/a.test.ts"],
+  selectFull: false,
   pullRequest: 1201,
   revertPullRequest: 1300,
+  cause: "combined",
   at: now.toISOString(),
 };
 
 describe("main guard decisions (ADR-0725, decision 2)", () => {
   it("reruns a first failure once instead of marking main red", () => {
-    expect(decide({ attempt: 1 })).toEqual({ action: "rerun" });
+    expect(decide({ attempt: 1 })).toEqual({ action: "rerun", cause: null });
     for (const conclusion of ["cancelled", "skipped", "action_required"])
-      expect(decide({ conclusion })).toEqual({ action: "none" });
+      expect(decide({ conclusion }).action).toBe("none");
   });
 
   it("marks a second failure red and reverts the merge only when its parent passed", () => {
     expect(decide({})).toEqual({
       action: "mark",
+      cause: "combined",
       marker: { ...marker, revertPullRequest: null },
       revert: { pullRequest: 1201, commit: RED },
     });
@@ -65,37 +81,90 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
     });
   });
 
-  it("adds a later red commit's files to the mark and moves it back to an earlier one", () => {
+  it("marks a red release merge and comments, but never reverts it", () => {
+    expect(decide({ carriesRelease: true })).toMatchObject({ action: "mark", revert: null });
+  });
+
+  it("keeps the mark until a passing commit contains the latest red one", () => {
+    // A is red, then G after the fix F turns red too: G becomes the latest red commit.
+    const g = decide({ commit: LATER, marker, containsRed: true, containsLastRed: true });
+    expect(g.marker).toMatchObject({ redCommit: RED, lastRedCommit: LATER });
+    // F contains A but not G, and its check finishes late: the mark stays.
     expect(
       decide({
-        commit: LATER,
-        marker,
-        relation: "contains",
-        failedJobs: ["Tests (shard 1/4)"],
-        failedFiles: ["apps/ade/test/b.test.ts"],
+        conclusion: "success",
+        attempt: 1,
+        commit: FIX,
+        marker: g.marker,
+        containsRed: true,
       }),
-    ).toEqual({
-      action: "mark",
-      marker: {
-        ...marker,
-        failedJobs: ["Tests (shard 1/4)", "Tests (shard 2/4)"],
-        failedFiles: ["apps/ade/test/b.test.ts", "apps/cli/test/a.test.ts"],
-      },
-    });
-    const earlier = decide({ commit: LATER, marker, relation: "precedes" });
-    expect(earlier).toMatchObject({ action: "mark", marker: { redCommit: LATER } });
+    ).toEqual({ action: "none", cause: null });
+    // A commit after G passes: main is green again.
+    expect(
+      decide({
+        conclusion: "success",
+        attempt: 1,
+        marker: g.marker,
+        containsRed: true,
+        containsLastRed: true,
+      }),
+    ).toEqual({ action: "clear", marker: g.marker, cause: null });
+    // An earlier commit that fails late moves the first red commit back and keeps the latest.
+    const earlier = decide({ commit: FIX, marker: g.marker, precedesRed: true });
+    expect(earlier.marker).toMatchObject({ redCommit: FIX, lastRedCommit: LATER });
     expect(earlier.revert).toBeUndefined();
   });
 
-  it("clears the mark only on a passing commit that contains the red one", () => {
-    expect(decide({ conclusion: "success", marker, relation: "contains" })).toEqual({
-      action: "clear",
-      marker,
+  it("never marks a release metadata failure and reruns the whole run once the tag exists", () => {
+    for (const attempt of [1, 2])
+      expect(decide({ kind: "release_metadata", attempt })).toEqual({
+        action: "none",
+        cause: "release_metadata",
+      });
+    expect(decide({ kind: "release_metadata", attempt: 1, tagged: true })).toEqual({
+      action: "rerun_all",
+      cause: "release_metadata",
     });
-    expect(decide({ conclusion: "success", marker, relation: "precedes" })).toEqual({
+    expect(decide({ kind: "release_metadata", attempt: 3, tagged: true }).action).toBe("none");
+  });
+
+  it("asks for the full suite when the failure is not in the tests or names no file", () => {
+    expect(
+      decide({ kind: "other", failedJobs: ["Release manifest and SBOM"], failedFiles: [] }).marker,
+    ).toMatchObject({ selectFull: true, cause: "unknown" });
+    expect(decide({ failedFiles: [] }).marker).toMatchObject({ selectFull: true });
+    expect(decide({}).marker.selectFull).toBe(false);
+  });
+
+  it("names the cause: a selection miss, a combination, or a flake", () => {
+    expect(decide({ selectionMiss: true }).cause).toBe("selection_miss");
+    expect(decide({ selectionMiss: false }).cause).toBe("combined");
+    expect(decide({ conclusion: "success", attempt: 2 })).toEqual({
       action: "none",
+      cause: "flake",
     });
-    expect(decide({ conclusion: "success" })).toEqual({ action: "none" });
+  });
+
+  it("classifies a run by its failed jobs and steps", () => {
+    const aggregate = { name: "CI verification (lervo-ci-v1)", steps: ["Record"] };
+    expect(
+      classifyFailure([
+        { name: "Release manifest and SBOM", steps: ["Verify release manifest"] },
+        aggregate,
+      ]),
+    ).toBe("release_metadata");
+    expect(
+      classifyFailure([
+        { name: "ESLint and Prettier", steps: ["Check direct-main release completion"] },
+      ]),
+    ).toBe("release_metadata");
+    expect(classifyFailure([{ name: "Tests (shard 3/4)", steps: ["Run tests"] }, aggregate])).toBe(
+      "tests",
+    );
+    expect(
+      classifyFailure([{ name: "Release manifest and SBOM", steps: ["Build release artifact"] }]),
+    ).toBe("other");
+    expect(classifyFailure([aggregate])).toBe("other");
   });
 
   it("reads failing files from ledgers and pull requests from merge subjects", () => {
@@ -155,7 +224,7 @@ async function repository() {
 }
 
 /** Answers the guard's gh calls from fixtures and records every call. */
-function fakeGh({ parentConclusion = "success", ledgerFiles = [] } = {}) {
+function fakeGh({ parentConclusion = "success", ledgerFiles = [], jobs = null } = {}) {
   const calls = [];
   const gh = (args) => {
     calls.push(args);
@@ -164,11 +233,17 @@ function fakeGh({ parentConclusion = "success", ledgerFiles = [] } = {}) {
       return JSON.stringify({
         workflow_runs: [{ status: "completed", conclusion: parentConclusion }],
       });
+    if (args[0] === "api" && path.includes("/jobs") && jobs !== null)
+      return JSON.stringify({ jobs });
     if (args[0] === "api" && path.includes("/jobs"))
       return JSON.stringify({
         jobs: [
-          { name: "Tests (shard 2/4)", conclusion: "failure" },
-          { name: "ESLint and Prettier", conclusion: "success" },
+          {
+            name: "Tests (shard 2/4)",
+            conclusion: "failure",
+            steps: [{ name: "Run tests", conclusion: "failure" }],
+          },
+          { name: "ESLint and Prettier", conclusion: "success", steps: [] },
         ],
       });
     if (args[0] === "run" && args[1] === "download") {
@@ -225,23 +300,25 @@ describe("main guard effects", () => {
   it("reruns a first failure, then marks main red, opens the revert, and clears on a pass", async () => {
     const { work, red, git } = await repository();
     const first = fakeGh();
-    expect(guard(work, first.gh, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "1" })).toBe(
-      "rerun",
-    );
+    expect(
+      guard(work, first.gh, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "1" }).action,
+    ).toBe("rerun");
     expect(first.calls).toContainEqual(["run", "rerun", "7", "--repo", "o/r", "--failed"]);
 
     const second = fakeGh({ ledgerFiles: ["apps/cli/test/a.test.ts"] });
-    expect(guard(work, second.gh, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" })).toBe(
-      "mark",
-    );
+    expect(
+      guard(work, second.gh, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" }).action,
+    ).toBe("mark");
     expect(readMainRed(gitPort(work)).marker).toMatchObject({
       redCommit: red,
       failedJobs: ["Tests (shard 2/4)"],
       failedFiles: ["apps/cli/test/a.test.ts"],
       pullRequest: 1201,
       revertPullRequest: 1300,
+      lastRedCommit: red,
+      selectFull: false,
       // The merged change was in apps/cli, so its own selection ran the failing file.
-      selectionMiss: false,
+      cause: "combined",
     });
     const branch = `lervo/main-guard/revert-${red.slice(0, 12)}`;
     git("fetch", "--quiet", "origin", branch);
@@ -259,9 +336,9 @@ describe("main guard effects", () => {
     ).toBe(true);
 
     const third = fakeGh();
-    expect(guard(work, third.gh, { HEAD_SHA: red, CONCLUSION: "success", RUN_ATTEMPT: "3" })).toBe(
-      "clear",
-    );
+    expect(
+      guard(work, third.gh, { HEAD_SHA: red, CONCLUSION: "success", RUN_ATTEMPT: "3" }).action,
+    ).toBe("clear");
     expect(readMainRed(gitPort(work))).toEqual({ status: "none" });
     expect(third.calls.find(([command, sub]) => command === "pr" && sub === "close")).toContain(
       "1300",
@@ -271,16 +348,125 @@ describe("main guard effects", () => {
   it("marks without a revert when the parent's check did not pass", async () => {
     const { work, red } = await repository();
     const { gh, calls } = fakeGh({ parentConclusion: "failure" });
-    expect(guard(work, gh, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" })).toBe(
+    expect(guard(work, gh, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" }).action).toBe(
       "mark",
     );
     expect(readMainRed(gitPort(work)).marker).toMatchObject({
       redCommit: red,
       failedFiles: [],
       revertPullRequest: null,
-      selectionMiss: null,
+      // No ledger names a failing file, so pull requests on this base run the full suite.
+      selectFull: true,
+      cause: "unknown",
     });
     expect(calls.some(([command]) => command === "pr")).toBe(false);
+  });
+
+  it("marks a release merge red without reverting it, and leaves release metadata failures unmarked", async () => {
+    const { work, git, write } = await repository();
+    git("switch", "--quiet", "-c", "release");
+    await write("apps/cli/package.json", JSON.stringify({ name: "@lervo/cli", version: "0.2.0" }));
+    git("add", ".");
+    execFileSync("git", ["commit", "--quiet", "-m", "chore(cli): prepare release"], {
+      cwd: work,
+      env: { ...process.env, GIT_AUTHOR_NAME: "lervo-release[bot]", GIT_AUTHOR_EMAIL: "b@x" },
+    });
+    git("switch", "--quiet", "main");
+    git(
+      "merge",
+      "--quiet",
+      "--no-ff",
+      "-m",
+      "Merge pull request #1153 from kimjh96/lervo/release-cli",
+      "release",
+    );
+    git("push", "--quiet", "origin", "HEAD:main");
+    const release = git("rev-parse", "HEAD");
+    const metadata = fakeGh({
+      jobs: [
+        {
+          name: "Release manifest and SBOM",
+          conclusion: "failure",
+          steps: [{ name: "Verify release manifest", conclusion: "failure" }],
+        },
+        {
+          name: "CI verification (lervo-ci-v1)",
+          conclusion: "failure",
+          steps: [{ name: "Record", conclusion: "failure" }],
+        },
+      ],
+    });
+    expect(
+      guard(work, metadata.gh, { HEAD_SHA: release, CONCLUSION: "failure", RUN_ATTEMPT: "1" }),
+    ).toEqual({
+      action: "none",
+      cause: "release_metadata",
+    });
+    // Once the tag-only reconcile tagged the release, the whole run reruns with a new plan.
+    git("tag", "-a", "v0.2.0", "-m", "Release", "release");
+    git("push", "--quiet", "origin", "v0.2.0");
+    git("tag", "-d", "v0.2.0");
+    expect(
+      guard(work, metadata.gh, { HEAD_SHA: release, CONCLUSION: "failure", RUN_ATTEMPT: "1" })
+        .action,
+    ).toBe("rerun_all");
+    expect(metadata.calls).toContainEqual(["run", "rerun", "7", "--repo", "o/r"]);
+    expect(readMainRed(gitPort(work))).toEqual({ status: "none" });
+
+    const tests = fakeGh({ ledgerFiles: ["apps/cli/test/a.test.ts"] });
+    expect(
+      guard(work, tests.gh, { HEAD_SHA: release, CONCLUSION: "failure", RUN_ATTEMPT: "2" }).action,
+    ).toBe("mark");
+    expect(readMainRed(gitPort(work)).marker).toMatchObject({
+      redCommit: release,
+      revertPullRequest: null,
+    });
+    expect(tests.calls.some(([command, sub]) => command === "pr" && sub === "create")).toBe(false);
+  });
+
+  it("reads again and merges the files when another guard run wrote the marker first", async () => {
+    const { work, red } = await repository();
+    const real = gitPort(work);
+    let raced = false;
+    // Between this run's read and its write, another run marks the same red commit.
+    const racing = (args, input) => {
+      if (!raced && args[0] === "push" && args.at(-1)?.endsWith(":refs/lervo/main-red")) {
+        raced = true;
+        writeMainRed(
+          real,
+          {
+            ...marker,
+            redCommit: red,
+            lastRedCommit: red,
+            failedFiles: ["apps/ade/test/b.test.ts"],
+            revertPullRequest: null,
+          },
+          null,
+        );
+      }
+      return real(args, input);
+    };
+    const { gh } = fakeGh({ ledgerFiles: ["apps/cli/test/a.test.ts"] });
+    const action = runMainGuard({
+      git: racing,
+      gh,
+      repositoryRoot: work,
+      environment: {
+        GITHUB_REPOSITORY: "o/r",
+        RUN_ID: "7",
+        HEAD_SHA: red,
+        CONCLUSION: "failure",
+        RUN_ATTEMPT: "2",
+      },
+      now,
+      ledgerDirectory: resolve(work, "..", "ledgers-race"),
+    });
+    expect(action.action).toBe("mark");
+    expect(readMainRed(real).marker).toMatchObject({
+      failedFiles: ["apps/ade/test/b.test.ts", "apps/cli/test/a.test.ts"],
+      // The revert this run opened before it lost the race is kept.
+      revertPullRequest: 1300,
+    });
   });
 
   it("adds a red main's failing files to a pull request tested on it", async () => {
@@ -304,6 +490,13 @@ describe("main guard effects", () => {
       "apps/cli/test/a.test.ts",
       "scripts/quality",
     ]);
+    // A failure outside the tests has no files to stand for it, so the whole suite runs.
+    const full = readMainRed(gitPort(work));
+    writeMainRed(gitPort(work), { ...full.marker, selectFull: true }, full.commit);
+    expect(plan()).toMatchObject({
+      testSelection: "full",
+      testSelectionReason: "main_red_not_tests",
+    });
     // Once main is green again, the same pull request runs only what it affects.
     deleteMainRed(gitPort(work), readMainRed(gitPort(work)).commit);
     expect(JSON.parse(plan().testUnits)).toEqual(["apps/ade", "scripts/quality"]);

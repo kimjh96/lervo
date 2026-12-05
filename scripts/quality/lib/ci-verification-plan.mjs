@@ -103,6 +103,8 @@ function planTestSelection(repositoryRoot, eventName, paths, revision) {
   const onRed = contains(git, red.marker.redCommit, revision);
   if (onRed === null) return full("main_red_unreadable");
   if (!onRed) return selection;
+  // A failure outside the tests, or one without failing files, has no files to stand for it.
+  if (red.marker.selectFull) return full("main_red_not_tests");
   return selectCiTests({ eventName, paths, workspace, failingFiles: red.marker.failedFiles });
 }
 

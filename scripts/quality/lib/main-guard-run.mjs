@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readCiTestWorkspace, selectCiTests } from "./ci-test-selection.mjs";
-import { decideMainGuard, failedLedgerFiles } from "./main-guard.mjs";
+import { classifyFailure, decideMainGuard, failedLedgerFiles } from "./main-guard.mjs";
 import { contains, deleteMainRed, readMainRed, writeMainRed } from "./main-red-marker.mjs";
 
 /**
@@ -28,11 +28,33 @@ const BOT = [
   "user.email=41898282+github-actions[bot]@users.noreply.github.com",
 ];
 
-function relationTo(git, marker, commit) {
-  if (marker === null) return "unrelated";
-  if (contains(git, marker.redCommit, commit)) return "contains";
-  if (contains(git, commit, marker.redCommit)) return "precedes";
-  return "unrelated";
+/** How the finished commit relates to the marker's first and latest red commits. */
+function relations(git, marker, commit) {
+  if (marker === null) return { containsRed: false, precedesRed: false, containsLastRed: false };
+  return {
+    containsRed: contains(git, marker.redCommit, commit) === true,
+    precedesRed: contains(git, commit, marker.redCommit) === true,
+    containsLastRed: contains(git, marker.lastRedCommit, commit) === true,
+  };
+}
+
+/** Whether the commit's CLI version has its `v<version>` tag now, after fetching the tags. */
+function tagged(git, commit) {
+  git(["fetch", "--quiet", "origin", "+refs/tags/v*:refs/tags/v*"]);
+  const manifest = git(["show", `${commit}:apps/cli/package.json`]);
+  if (manifest.status !== 0) return false;
+  const version = JSON.parse(manifest.stdout).version;
+  return git(["rev-parse", "--verify", "--quiet", `refs/tags/v${version}^{commit}`]).status === 0;
+}
+
+/** Whether the merge brings a release preparation, which the guard never reverts. */
+function carriesRelease(git, commit) {
+  const subjects = git(["log", "--format=%an%x00%s", `${commit}^1..${commit}`]).stdout.split("\n");
+  return subjects.some(
+    (line) =>
+      line === "lervo-release[bot]\0chore(cli): prepare release" ||
+      line.endsWith("\0chore(ade): prepare release"),
+  );
 }
 
 /** Whether the first parent's own Code quality push run passed; unknown counts as not passed. */
@@ -47,11 +69,19 @@ function parentPassed(gh, repository, commit) {
   return newest?.status === "completed" && newest.conclusion === "success";
 }
 
+/** The run attempt's failed jobs, each with the names of its failed steps. */
 function failedJobs(gh, repository, runId, attempt) {
   const { jobs } = JSON.parse(
     gh(["api", `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]),
   );
-  return (jobs ?? []).filter((job) => job.conclusion === "failure").map((job) => job.name);
+  return (jobs ?? [])
+    .filter((job) => job.conclusion === "failure")
+    .map((job) => ({
+      name: job.name,
+      steps: (job.steps ?? [])
+        .filter((step) => step.conclusion === "failure")
+        .map((step) => step.name),
+    }));
 }
 
 /** The run's shard ledgers; a run whose shards never ran has none, and only its jobs are named. */
@@ -158,6 +188,55 @@ function clear({ git, gh, repository, read, commit }) {
     ]);
 }
 
+function comment({ gh, repository, revert, runId, commit, jobs, revertPullRequest }) {
+  const note =
+    revertPullRequest === null
+      ? `The main guard could not revert ${commit} cleanly (main_guard_revert_conflict); fix main or revert it by hand.`
+      : `The main guard opened #${revertPullRequest} to revert it.`;
+  gh([
+    "pr",
+    "comment",
+    String(revert.pullRequest),
+    "--repo",
+    repository,
+    "--body",
+    `Code quality run ${runId} failed twice on this merge (${commit}): ${jobs.join(", ")}. Main is marked red in \`refs/lervo/main-red\`, so pull requests on it also run the failing tests, or the full suite. ${note}`,
+  ]);
+}
+
+/** What the run saw, read once: it does not change between marker write attempts. */
+function observe({
+  git,
+  gh,
+  repository,
+  runId,
+  attempt,
+  conclusion,
+  commit,
+  ledgerDirectory,
+  repositoryRoot,
+}) {
+  const failed = conclusion === "failure" || conclusion === "timed_out";
+  const jobs = failed ? failedJobs(gh, repository, runId, attempt) : [];
+  const kind = failed ? classifyFailure(jobs) : null;
+  const red = failed && kind !== "release_metadata" && attempt >= 2;
+  const files = red ? failedLedgerFiles(ledgers(gh, repository, runId, ledgerDirectory)) : [];
+  return {
+    kind,
+    failedJobs: jobs.map((job) => job.name),
+    failedFiles: files,
+    tagged: kind === "release_metadata" ? tagged(git, commit) : false,
+    carriesRelease: red ? carriesRelease(git, commit) : false,
+    selectionMiss:
+      red && kind === "tests" ? selectionMiss(git, repositoryRoot, commit, files) : null,
+    parentCommit: red ? git(["rev-parse", `${commit}^1`]).stdout.trim() : null,
+    subject: git(["log", "-1", "--format=%s", commit]).stdout.trim(),
+  };
+}
+
+/** Marker writes lease the marker they read; a lost race reads again and decides again. */
+const WRITE_ATTEMPTS = 3;
+
 export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledgerDirectory }) {
   const {
     GITHUB_REPOSITORY: repository,
@@ -167,65 +246,69 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
   } = environment;
   const attempt = Number(environment.RUN_ATTEMPT);
   git(["fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
-  const read = readMainRed(git);
-  if (read.status === "unreadable") throw new Error("main_guard_marker_unreadable");
-  const marker = read.status === "read" ? read.marker : null;
-  const red = (conclusion === "failure" || conclusion === "timed_out") && attempt >= 2;
-  const jobs = red ? failedJobs(gh, repository, runId, attempt) : [];
-  const files = red ? failedLedgerFiles(ledgers(gh, repository, runId, ledgerDirectory)) : [];
-  const decision = decideMainGuard({
-    conclusion,
+  const seen = observe({
+    git,
+    gh,
+    repository,
+    runId,
     attempt,
+    conclusion,
     commit,
-    marker,
-    now,
-    runId: Number(runId),
-    failedJobs: jobs,
-    failedFiles: files,
-    subject: git(["log", "-1", "--format=%s", commit]).stdout.trim(),
-    relation: relationTo(git, marker, commit),
-    parentPassed:
-      red && marker === null
-        ? parentPassed(gh, repository, git(["rev-parse", `${commit}^1`]).stdout.trim())
-        : false,
+    ledgerDirectory,
+    repositoryRoot,
   });
-  if (decision.action === "rerun")
-    gh(["run", "rerun", String(runId), "--repo", repository, "--failed"]);
-  if (decision.action === "clear") clear({ git, gh, repository, read, commit });
-  if (decision.action === "mark") {
-    const next = {
-      ...decision.marker,
-      selectionMiss: selectionMiss(
-        git,
-        repositoryRoot,
-        decision.marker.redCommit,
-        decision.marker.failedFiles,
-      ),
-    };
-    if (decision.revert) {
-      next.revertPullRequest = openRevert({
+  let openedRevert;
+  for (let write = 1; ; write += 1) {
+    const read = readMainRed(git);
+    if (read.status === "unreadable") throw new Error("main_guard_marker_unreadable");
+    const marker = read.status === "read" ? read.marker : null;
+    const decision = decideMainGuard({
+      ...seen,
+      ...relations(git, marker, commit),
+      conclusion,
+      attempt,
+      commit,
+      marker,
+      now,
+      runId: Number(runId),
+      parentPassed:
+        seen.parentCommit !== null && marker === null && openedRevert === undefined
+          ? parentPassed(gh, repository, seen.parentCommit)
+          : false,
+    });
+    if (decision.action === "rerun")
+      gh(["run", "rerun", String(runId), "--repo", repository, "--failed"]);
+    if (decision.action === "rerun_all") gh(["run", "rerun", String(runId), "--repo", repository]);
+    if (decision.action === "clear") clear({ git, gh, repository, read, commit });
+    if (decision.action !== "mark") return { action: decision.action, cause: decision.cause };
+    const next = { ...decision.marker };
+    if (decision.revert && openedRevert === undefined) {
+      openedRevert = openRevert({
         git,
         gh,
         repository,
         revert: decision.revert,
         runId,
-        jobs,
+        jobs: seen.failedJobs,
       });
-      const note =
-        next.revertPullRequest === null
-          ? `The main guard could not revert ${commit} cleanly (main_guard_revert_conflict); fix main or revert it by hand.`
-          : `The main guard opened #${next.revertPullRequest} to revert it.`;
-      gh([
-        "pr",
-        "comment",
-        String(decision.revert.pullRequest),
-        "--repo",
+      comment({
+        gh,
         repository,
-        "--body",
-        `Code quality run ${runId} failed twice on this merge (${commit}): ${jobs.join(", ")}. Main is marked red in \`refs/lervo/main-red\`, so pull requests on it also run the failing tests. ${note}`,
-      ]);
+        revert: decision.revert,
+        runId,
+        commit,
+        jobs: seen.failedJobs,
+        revertPullRequest: openedRevert,
+      });
     }
-    writeMainRed(git, next, read.status === "read" ? read.commit : null);
+    if (openedRevert !== undefined && next.revertPullRequest === null)
+      next.revertPullRequest = openedRevert;
+    try {
+      writeMainRed(git, next, read.status === "read" ? read.commit : null);
+      return { action: "mark", cause: decision.cause };
+    } catch (error) {
+      if (error?.message !== "main_guard_marker_push_rejected" || write >= WRITE_ATTEMPTS)
+        throw error;
+    }
   }
-  return decision.action;
 }
