@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b061984e763227b04953bf96"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An approval now covers a rebased copy of the approved commit when the landed merge changes exactly the same lines."

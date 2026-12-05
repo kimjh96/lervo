@@ -2,7 +2,7 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 
-import { failureCode, useApplicationCommands } from "../../../ports";
+import { useApplicationCommands } from "../../../ports";
 import { useDepartingInPlace } from "../../../ui/departing";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { ListRow } from "../../../ui/ListRow";
@@ -12,14 +12,23 @@ import { Select } from "../../../ui/Select";
 import { useItemSpace } from "../../../ui/space";
 import { useWorkspaceStore } from "../../workspaces";
 import { renameAgent, setAgentModel, setAgentStatus } from "../model/controller";
+import { autoModelName, effortChange, tierChangeable, tierChoices } from "../model/model-choices";
+import { changeFailureCode } from "../model/roles";
 import { useAgentStore } from "../model/store";
 import styles from "./AgentProfile.module.css";
 import { PauseSection } from "./PauseSection";
 import { ProfileMark } from "./ProfileMark";
 import { RoleSection } from "./RoleSection";
 
-/** Each effort's words, lowest first. */
+/** A failed change's line; Auto at another tier than the role's says what to choose first. */
+const failedMessage = (failure: { code: string; auto: boolean }): MessageDescriptor =>
+  failure.auto && failure.code === "agent_invalid"
+    ? { id: "agents.profile.failed.autoTier" }
+    : { id: "agents.profile.failed" };
+
+/** Each effort's words: the provider's own choice first, then lowest first. */
 const EFFORTS: readonly { value: string; message: MessageDescriptor }[] = [
+  { value: "auto", message: { id: "agents.profile.effort.auto" } },
   { value: "low", message: { id: "agents.profile.effort.low" } },
   { value: "medium", message: { id: "agents.profile.effort.medium" } },
   { value: "high", message: { id: "agents.profile.effort.high" } },
@@ -101,15 +110,17 @@ export function AgentProfile(props: { agentId: string }) {
     [workspaces, projectId, props.agentId],
   );
   const select = useWorkspaceStore((store) => store.select);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ code: string; auto: boolean } | null>(null);
   if (agent === undefined || projectId === null) return null;
-  const run = (change: () => Promise<void>) => {
+  /** Runs a change and shows the core's own code if it fails; `auto` when it asked for Auto. */
+  const run = (change: () => Promise<void>, auto = false) => {
     setFailure(null);
-    change().catch((error: unknown) => setFailure(failureCode(error)));
+    change().catch((error: unknown) => setFailure({ code: changeFailureCode(error), auto }));
   };
   const renames = advertised?.includes("agent.rename") === true;
   const pauses = advertised?.includes("agent.status") === true;
   const { model } = agent;
+  const autoHolds = model !== undefined && !tierChangeable(model);
   const choosesModel =
     advertised?.includes("agent.model") === true && model !== undefined && models.length > 0;
   const choosesMark = advertised?.includes("agent.mark.set") === true;
@@ -141,10 +152,7 @@ export function AgentProfile(props: { agentId: string }) {
                 <Select
                   label={intl.formatMessage({ id: "agents.profile.model" })}
                   value={model.tier}
-                  options={models.map((choice) => ({
-                    value: choice.tier,
-                    text: choice.displayName,
-                  }))}
+                  options={tierChoices(model, models)}
                   onChange={(tier) =>
                     run(() =>
                       setAgentModel(commands, projectId, agent, { tier, effort: model.effort }),
@@ -159,8 +167,9 @@ export function AgentProfile(props: { agentId: string }) {
                     text: intl.formatMessage(effort.message),
                   }))}
                   onChange={(effort) =>
-                    run(() =>
-                      setAgentModel(commands, projectId, agent, { tier: model.tier, effort }),
+                    run(
+                      () => setAgentModel(commands, projectId, agent, effortChange(model, effort)),
+                      effort === "auto",
                     )
                   }
                 />
@@ -182,6 +191,16 @@ export function AgentProfile(props: { agentId: string }) {
                 <FormattedMessage id="agents.profile.model.owner" />
               </p>
             )}
+          </Presence>
+          <Presence>
+            {choosesModel && autoHolds ? (
+              <p className={styles.note}>
+                <FormattedMessage
+                  id="agents.profile.model.auto"
+                  values={{ model: autoModelName(model, models) }}
+                />
+              </p>
+            ) : null}
           </Presence>
         </section>
       )}
@@ -211,7 +230,7 @@ export function AgentProfile(props: { agentId: string }) {
       <Presence>
         {failure === null ? null : (
           <InlineAlert size="meta">
-            <FormattedMessage id="agents.profile.failed" values={{ code: failure }} />
+            <FormattedMessage {...failedMessage(failure)} values={{ code: failure.code }} />
           </InlineAlert>
         )}
       </Presence>

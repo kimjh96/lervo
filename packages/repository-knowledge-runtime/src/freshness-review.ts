@@ -6,12 +6,14 @@ import {
   documentFreshnessCrossCheckRetryAt,
   documentFreshnessHeldStates,
   documentFreshnessPolicy,
+  documentFreshnessSummaryStatus,
   loadRepositoryKnowledgePolicy,
   sha256,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
   type DocumentFreshnessHold,
   type DocumentFreshnessSummary,
+  type DocumentFreshnessSummaryStatus,
 } from "@lervo/repository-knowledge";
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 
@@ -37,6 +39,8 @@ export interface DocumentFreshnessStatusReport {
   enabled: boolean;
   /** Additive (ADR-0716): the suspicion queue's health from the last observed cycle. */
   suspicionQueue?: FreshnessCycleState["suspicionQueue"];
+  /** Additive (ADR-0716): the summary set with margins; null when the web cannot be read. */
+  summarySet?: DocumentFreshnessSummaryStatus | null;
   counts: { byState: Record<string, number>; byPriority: Record<string, number> };
   oldestOpen: { candidateId: string; documentPath: string; ageSeconds: number } | null;
   budget: {
@@ -88,6 +92,7 @@ export async function inspectDocumentFreshnessStatus(
     kind: "document_freshness.status",
     enabled: policy.enabled,
     ...(cycle.suspicionQueue === undefined ? {} : { suspicionQueue: cycle.suspicionQueue }),
+    summarySet: await documentFreshnessSummaryStatus(root),
     technicalRecovery: {
       pending: Object.values(cycle.evidenceRecovery ?? {}).filter(
         (item) => item.attempts < 2 || item.nextCursor !== null,

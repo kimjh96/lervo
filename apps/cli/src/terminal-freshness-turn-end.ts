@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import {
   checkDocumentFreshnessAtTurnEnd,
   documentFreshnessCheckoutDigest,
+  documentFreshnessTurnDelta,
   documentFreshnessSuspicionActionable,
   documentFreshnessUncheckedNotice,
   recordDocumentFreshnessUncheckedChange,
@@ -195,7 +196,10 @@ export async function freshnessBlockAtStop(input: {
   return checked.blockReason;
 }
 
-/** The second `Stop`: the session's open suspicions become `unresolved`. */
+/**
+ * The second `Stop`: the session's open suspicions become `unresolved`, except documents the agent
+ * changed after the first `Stop`, which become `updated`.
+ */
 export async function settleFreshnessAtReenteredStop(input: {
   workingDirectory: string;
   providerSessionId: string;
@@ -205,6 +209,7 @@ export async function settleFreshnessAtReenteredStop(input: {
     const roots = await resolveTerminalRoots(input.workingDirectory);
     await settleDocumentFreshnessTurnEndUnresolved({
       stateRoot: roots.evidenceRoot,
+      root: roots.executionRoot,
       sessionDigest: sha256(input.providerSessionId),
       workId: null,
       now: input.now,
@@ -233,4 +238,23 @@ export async function freshnessOpenAtDeclaration(input: {
       .map((item) => item.documentPath),
     unchecked: null,
   };
+}
+
+/**
+ * ADR-0716 section 6: the next turn's delta lines for documents the session's earlier turn left
+ * suspect and the summary-set change it reported; none when they cannot be read, since the queue
+ * takes the suspicions after their grace anyway.
+ */
+export async function freshnessTurnDeltaLines(input: {
+  root: string;
+  executionRoot: string;
+  providerSessionId: string;
+  now: Date;
+}): Promise<string[]> {
+  return documentFreshnessTurnDelta({
+    stateRoot: input.root,
+    root: input.executionRoot,
+    sessionDigest: sha256(input.providerSessionId),
+    now: input.now,
+  }).catch(() => []);
 }

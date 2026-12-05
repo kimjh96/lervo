@@ -13,7 +13,7 @@ import {
 
 import { CommandFailure } from "./command-error-output.js";
 import { refusalText } from "./work-command-text.js";
-import { landedBy, type LandedMiss, landedMissText } from "./work-landed.js";
+import { approvedCommitsOf, landedBy, type LandedMiss, landedMissText } from "./work-landed.js";
 
 /** The merges Git would not count as carrying an approved commit, by the refusal they explain. */
 export type RefusalMisses = Map<WorkRefusalCode, readonly LandedMiss[]>;
@@ -46,7 +46,8 @@ export async function readDoneLanded(
   ];
   const asked = resultsOf(ledger);
   const [, ...under] = asked;
-  const read = await landedBy(root, [commit, ...asked]);
+  const judged = [itemId, ...childrenOf(ledger, itemId).map((item) => item.itemId)];
+  const read = await landedBy(root, [commit, ...asked], approvedCommitsOf(ledger, judged));
   const missesOf = (commits: readonly (string | null)[]) =>
     [...new Set(commits)].flatMap((one) => read.misses.get(one ?? "") ?? []);
   return {

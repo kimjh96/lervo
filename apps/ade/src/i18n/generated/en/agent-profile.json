@@ -11,6 +11,12 @@
       "value": "Effort"
     }
   ],
+  "agents.profile.effort.auto": [
+    {
+      "type": 0,
+      "value": "Auto effort"
+    }
+  ],
   "agents.profile.effort.high": [
     {
       "type": 0,
@@ -45,6 +51,20 @@
     {
       "type": 0,
       "value": "Lervo could not change the agent ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "agents.profile.failed.autoTier": [
+    {
+      "type": 0,
+      "value": "Auto effort runs only on the role's model. Choose that model first ("
     },
     {
       "type": 1,
@@ -95,6 +115,20 @@
     {
       "type": 0,
       "value": "Model"
+    }
+  ],
+  "agents.profile.model.auto": [
+    {
+      "type": 0,
+      "value": "Auto effort runs on "
+    },
+    {
+      "type": 1,
+      "value": "model"
+    },
+    {
+      "type": 0,
+      "value": ", the role's model. To use another model, choose an effort first."
     }
   ],
   "agents.profile.model.owner": [
