@@ -56,7 +56,7 @@ export async function readDoneLanded(
     current: (latest) => resultsOf(latest).join() === asked.join(),
     missesFor: (latest, by) => {
       const record = latest.records.get(itemId);
-      const takes = record !== undefined && heldResult(record, by);
+      const takes = record !== undefined && heldResult(latest, record, by);
       return new Map([
         ["work_not_approved", missesOf([takes ? record.result!.commit : commit])],
         ["work_result_unapproved", missesOf(under)],
