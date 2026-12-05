@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { createClaudeHostedSessionAdapter } from "@lervo/adapter-claude";
-import { listAgents } from "@lervo/agent-workforce";
+import { agentModel, listAgents } from "@lervo/agent-workforce";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hireAgent } from "../src/agent-hire.js";
@@ -72,9 +72,36 @@ describe("an agent's effort left to the provider ('auto')", () => {
       ),
     ).toBe(0);
     expect(out.join("")).toContain("at the effort the provider chooses");
-    expect((await listAgents(root)).find((agent) => agent.agentId === auto.agentId)?.model).toEqual(
-      { tier: "strong", effort: "auto", source: "owner" },
-    );
+    // Stored as no model, which an older Lervo reads, and derived as the role's tier at auto.
+    const stored = (await listAgents(root)).find((agent) => agent.agentId === auto.agentId)!;
+    expect(stored.model).toBeUndefined();
+    expect(agentModel(stored)).toEqual({ tier: "strong", effort: "auto", source: "role" });
+    // Auto at a tier other than the role's waits for a later release; nothing changes.
+    const err: string[] = [];
+    expect(
+      await runCli(
+        [
+          "agent",
+          "model",
+          "--agent",
+          auto.agentId,
+          "--tier",
+          "frontier",
+          "--effort",
+          "auto",
+          "--revision",
+          String(stored.revision),
+          "--write",
+          "--root",
+          root,
+        ],
+        { ...io, stderr: (line: string) => err.push(line) },
+      ),
+    ).not.toBe(0);
+    expect(err.join("")).toContain("role's own tier");
+    expect((await listAgents(root)).find((agent) => agent.agentId === auto.agentId)).toMatchObject({
+      revision: stored.revision,
+    });
 
     const left = await launchArguments(root, auto.agentId);
     expect(left).toContain("--model");

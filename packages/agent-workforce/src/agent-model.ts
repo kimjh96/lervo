@@ -46,6 +46,25 @@ export function agentModel(agent: Pick<WorkforceAgent, "roleId" | "model">): Age
   return agent.model.source === "role" ? { ...agent.model, effort: "auto" } : agent.model;
 }
 
+function withoutModel(agent: WorkforceAgent): WorkforceAgent {
+  const { model: _model, ...rest } = agent;
+  return rest;
+}
+
+/**
+ * ADR-0723: an agent at effort `auto` stores no model, as a new hire does, so a record older Lervo
+ * reads stays valid: its readers accept only named efforts. That is the role's tier, so `auto` at
+ * another tier waits until every reader accepts a stored `auto`.
+ */
+function autoAtRoleTier(roleId: string, tier: ModelTier): Record<string, never> {
+  if (tier !== roleModel(roleId).tier)
+    fail(
+      "agent_invalid",
+      `Auto effort runs on the role's own tier (${roleModel(roleId).tier}) until a later release stores it with any tier; choose that tier or a named effort.`,
+    );
+  return {};
+}
+
 /**
  * Sets a team agent's model and effort as the owner chose them. The change applies from the
  * agent's next session; a running session keeps the model it started with.
@@ -79,8 +98,10 @@ export async function changeAgentModel(input: {
   )
     fail("agent_state_conflict", "The agent revision, lifecycle, or origin conflicts.");
   const agent: WorkforceAgent = {
-    ...existing,
-    model: { tier: input.tier, effort: input.effort, source: "owner" },
+    ...withoutModel(existing),
+    ...(input.effort === "auto"
+      ? autoAtRoleTier(existing.roleId, input.tier)
+      : { model: { tier: input.tier, effort: input.effort, source: "owner" } }),
     revision: existing.revision + 1,
     updatedAt: now.toISOString(),
   };
