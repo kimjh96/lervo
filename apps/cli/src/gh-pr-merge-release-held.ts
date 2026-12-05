@@ -268,7 +268,9 @@ function refusalText(refusal: MergeRefusal): string[] {
           "`gh pr update-branch <number>`.",
         refusal.windowRecorded === true
           ? `Other agents' merges wait for it until ${until}.`
-          : "Lervo could not record the release merge window, so other merges are not held.",
+          : refusal.windowCapped === true
+            ? "This release already held other merges for three hours, so they are not held again."
+            : "Lervo could not record the release merge window, so other merges are not held.",
       ];
     case "release_merge_window":
       return [

@@ -116,45 +116,69 @@ function parsedWindow(value: unknown): ReleaseMergeWindow | null {
 }
 
 /** The window open at `now`, or null when none is recorded, it expired, or it does not read. */
+/** The recorded window, open or not, or null when none is recorded or it does not read. */
+async function recordedWindow(root: string): Promise<ReleaseMergeWindow | null> {
+  const text = await readFile(await windowPath(root), "utf8").catch(() => null);
+  if (text === null) return null;
+  try {
+    return parsedWindow(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+/** The window open at `now`, or null when none is recorded, it expired, or it does not read. */
 export async function readReleaseMergeWindow(
   root: string,
   now: Date,
 ): Promise<ReleaseMergeWindow | null> {
-  const text = await readFile(await windowPath(root), "utf8").catch(() => null);
-  if (text === null) return null;
-  let window: ReleaseMergeWindow | null;
-  try {
-    window = parsedWindow(JSON.parse(text));
-  } catch {
-    return null;
-  }
+  const window = await recordedWindow(root);
   return window !== null && Date.parse(window.expiresAt) > now.getTime() ? window : null;
 }
 
 /**
- * Opens the window for a release pull request, or moves the end of its open window an hour past
- * `now`, never more than three hours after it first opened. Written whole and then renamed, so a
- * reader never sees half a record.
+ * Opens the window for a release pull request, or moves the end of its window an hour past
+ * `now`. The record of a preparation stays after its window ends, so one preparation never holds
+ * merges for more than three hours in all, however often it is refused: past that, it returns
+ * null and holds nothing. Written whole and then renamed, so a reader never sees half a record.
  */
 export async function openReleaseMergeWindow(
   root: string,
   input: Omit<ReleaseMergeWindow, "schemaVersion" | "openedAt" | "expiresAt">,
   now: Date,
-): Promise<ReleaseMergeWindow> {
-  const open = await readReleaseMergeWindow(root, now);
+): Promise<ReleaseMergeWindow | null> {
+  const recorded = await recordedWindow(root);
   const openedAt =
-    open !== null && open.preparation === input.preparation ? open.openedAt : now.toISOString();
-  const expiresAt = new Date(
-    Math.min(
-      now.getTime() + RELEASE_MERGE_WINDOW_MS,
-      Date.parse(openedAt) + MAXIMUM_RELEASE_MERGE_WINDOW_MS,
-    ),
-  ).toISOString();
-  const window: ReleaseMergeWindow = { schemaVersion: 1, ...input, openedAt, expiresAt };
+    recorded !== null && recorded.preparation === input.preparation
+      ? recorded.openedAt
+      : now.toISOString();
+  const expiresAt = Math.min(
+    now.getTime() + RELEASE_MERGE_WINDOW_MS,
+    Date.parse(openedAt) + MAXIMUM_RELEASE_MERGE_WINDOW_MS,
+  );
+  if (expiresAt <= now.getTime()) return null;
+  const window: ReleaseMergeWindow = {
+    schemaVersion: 1,
+    ...input,
+    openedAt,
+    expiresAt: new Date(expiresAt).toISOString(),
+  };
   const path = await windowPath(root);
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${process.pid}.tmp`;
   await writeFile(temporary, `${JSON.stringify(window)}\n`, { mode: 0o600 });
   await rename(temporary, path);
   return window;
+}
+
+/** The subject the main guard gives its revert commits (ADR-0725, decision 2). */
+const GUARD_REVERT = /^revert: undo #\d+, which turned main red$/u;
+const GUARD_AUTHOR = "github-actions[bot]";
+
+/** Whether `head` is a main guard revert, which a release merge window never holds. */
+export async function guardRevert(root: string, head: string): Promise<boolean> {
+  const { status, stdout } = await git(root, ["log", "-1", "--format=%an%x00%s", head]);
+  if (status !== 0) throw new Error("release_window_git_failed");
+  const [author, subject] = stdout.trim().split("\0");
+  return author === GUARD_AUTHOR && GUARD_REVERT.test(subject ?? "");
 }

@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { describe, expect, it } from "vitest";
+import { chmod } from "node:fs/promises";
+
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { readGhPrMergeReleaseHeld } from "../src/gh-pr-merge-release-held.js";
 import {
@@ -63,6 +65,22 @@ async function releaseBehind() {
   await git("add", "apps/feature.txt");
   await git("commit", "-q", "-m", "feat: x");
   await git("push", "-q", "origin", "HEAD:refs/pull/8/head", "HEAD:refs/heads/feature");
+  await git("push", "-q", "origin", "HEAD:refs/pull/9/head");
+  // Pull request 10: the main guard's revert of an earlier merge.
+  await writeFile(resolve(root, "apps/feature.txt"), "reverted\n");
+  await git("add", "apps/feature.txt");
+  await execute(
+    "git",
+    ["-C", root, "commit", "-q", "-m", "revert: undo #1201, which turned main red"],
+    {
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "github-actions[bot]",
+        GIT_AUTHOR_EMAIL: "41898282+github-actions[bot]@users.noreply.github.com",
+      },
+    },
+  );
+  await git("push", "-q", "origin", "HEAD:refs/pull/10/head");
   await git("switch", "-q", "main");
   await writeFile(resolve(root, "apps/later.txt"), "later\n");
   await git("add", "apps/later.txt");
@@ -91,6 +109,17 @@ async function answer(root: string, command: string, at = now) {
   };
   return parsed.hookSpecificOutput?.permissionDecisionReason ?? "";
 }
+
+// A fake `gh` that answers a pull request's base: #9 is stacked on another branch, the rest on main.
+beforeAll(async () => {
+  const bin = await mkdtemp(resolve(tmpdir(), "lervo-merge-window-gh-"));
+  await writeFile(
+    resolve(bin, "gh"),
+    '#!/bin/sh\ncase "$*" in *"view 9 "*) echo sena/stack ;; *) echo main ;; esac\n',
+  );
+  await chmod(resolve(bin, "gh"), 0o755);
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+});
 
 describe("a release pull request merges only up to date (ADR-0725)", () => {
   it("refuses one behind the base, holds other merges in its window, and lets it merge once current", async () => {
@@ -134,6 +163,17 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     expect(await answer(root, "gh pr merge 8 --merge", minutes(61))).not.toContain("Lervo refused");
   });
 
+  it("lets a guard revert and a merge into another branch run, and pauses on a red main", async () => {
+    const { root, git } = await releaseBehind();
+    await answer(root, "gh pr merge 7 --merge");
+    expect(await answer(root, "gh pr merge 10 --merge")).not.toContain("Lervo refused");
+    expect(await answer(root, "gh pr merge 9 --merge")).not.toContain("Lervo refused");
+    expect(await answer(root, "gh pr merge 8 --merge")).toContain("is being brought up to date");
+    // The main guard marks main red: the release cannot be brought up to date, so nothing waits.
+    await git("push", "-q", "origin", "HEAD:refs/lervo/main-red");
+    expect(await answer(root, "gh pr merge 8 --merge")).not.toContain("Lervo refused");
+  });
+
   it("closes the window once the base contains the preparation", async () => {
     const { root, git } = await releaseBehind();
     await answer(root, "gh pr merge 7 --merge");
@@ -157,10 +197,10 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
       agentId: null,
     };
     await openReleaseMergeWindow(root, window, now);
-    expect((await openReleaseMergeWindow(root, window, minutes(50))).expiresAt).toBe(
+    expect((await openReleaseMergeWindow(root, window, minutes(50)))?.expiresAt).toBe(
       minutes(110).toISOString(),
     );
-    expect((await openReleaseMergeWindow(root, window, minutes(100))).expiresAt).toBe(
+    expect((await openReleaseMergeWindow(root, window, minutes(100)))?.expiresAt).toBe(
       minutes(160).toISOString(),
     );
     const capped = await openReleaseMergeWindow(root, window, minutes(150));
@@ -170,8 +210,13 @@ describe("a release pull request merges only up to date (ADR-0725)", () => {
     });
     expect(await readReleaseMergeWindow(root, minutes(179))).not.toBeNull();
     expect(await readReleaseMergeWindow(root, minutes(180))).toBeNull();
-    // A refusal after the window ended opens a new one.
-    expect(await openReleaseMergeWindow(root, window, minutes(200))).toMatchObject({
+    // After three hours the same preparation never opens a window again.
+    expect(await openReleaseMergeWindow(root, window, minutes(200))).toBeNull();
+    expect(await readReleaseMergeWindow(root, minutes(200))).toBeNull();
+    // Another preparation opens its own.
+    expect(
+      await openReleaseMergeWindow(root, { ...window, preparation: "d".repeat(40) }, minutes(200)),
+    ).toMatchObject({
       openedAt: minutes(200).toISOString(),
       expiresAt: minutes(260).toISOString(),
     });

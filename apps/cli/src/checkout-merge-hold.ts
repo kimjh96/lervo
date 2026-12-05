@@ -17,6 +17,7 @@ import {
 } from "./release-merge-hold.js";
 import {
   gitContains,
+  guardRevert,
   openReleaseMergeWindow,
   readReleaseMergeWindow,
   releasePreparation,
@@ -31,6 +32,8 @@ const execute = promisify(execFile);
 export const RELEASE_HOLD_BUDGET_MS = 5000;
 /** The remote whose base the signals read, as the release tooling pushes to it. */
 const REMOTE = "origin";
+/** The main guard's red marker (ADR-0725, decision 2). */
+const MAIN_RED_REF = "refs/lervo/main-red";
 /** Where each merged pull request's head is fetched for reading. */
 const HEAD_REFS = "refs/lervo/merge-check";
 
@@ -43,6 +46,8 @@ export interface MergeRefusal {
   readonly window?: ReleaseMergeWindow;
   /** False when the window a `release_pr_behind` refusal opens could not be recorded. */
   readonly windowRecorded?: boolean;
+  /** True when the preparation already held merges for three hours, so no window opened. */
+  readonly windowCapped?: boolean;
 }
 
 /** Who asks, for the window record; it holds the session only as a digest. */
@@ -117,31 +122,87 @@ async function behindRelease(
         agentId: asker.agentId,
       },
       now,
-    ).catch(() => null);
-    return opened === null
+    ).then(
+      (window) => ({ window, failed: false }),
+      () => ({ window: null, failed: true }),
+    );
+    if (opened.window !== null)
+      return {
+        reason: "release_pr_behind",
+        pullRequest,
+        window: opened.window,
+        windowRecorded: true,
+      };
+    return opened.failed
       ? { reason: "release_pr_behind", pullRequest, windowRecorded: false }
-      : { reason: "release_pr_behind", pullRequest, window: opened, windowRecorded: true };
+      : { reason: "release_pr_behind", pullRequest, windowCapped: true };
   }
   return null;
 }
 
-/** An open window holds every merge but its own release pull request's, until the base has it. */
+/**
+ * Whether `main` is marked red (ADR-0725, decision 2). A red `main` pauses the window, since the
+ * release cannot be brought up to date then, and the guard's revert must be able to merge.
+ */
+async function mainRed(directory: string, deadline: number): Promise<boolean> {
+  return execute(
+    "git",
+    ["fetch", "--quiet", "--no-tags", REMOTE, `+${MAIN_RED_REF}:${MAIN_RED_REF}`],
+    { cwd: directory, timeout: Math.max(1, Math.floor(deadline - performance.now())) },
+  ).then(
+    () => true,
+    (error: { stderr?: string }) => {
+      if (/couldn't find remote ref/iu.test(error.stderr ?? "")) return false;
+      throw new Error("release_window_git_failed");
+    },
+  );
+}
+
+/** The branch a pull request merges into, as `gh` reports it; any failure throws. */
+async function mergeBase(directory: string, merge: MergeCall, deadline: number): Promise<string> {
+  const target = merge.pullRequest === undefined ? merge.branch : String(merge.pullRequest);
+  const { stdout } = await execute(
+    "gh",
+    [
+      "pr",
+      "view",
+      ...(target === undefined ? [] : [target]),
+      "--json",
+      "baseRefName",
+      "--jq",
+      ".baseRefName",
+    ],
+    { cwd: directory, timeout: Math.max(1, Math.floor(deadline - performance.now())) },
+  );
+  const branch = stdout.trim();
+  if (branch === "") throw new Error("release_window_base_unreadable");
+  return branch;
+}
+
+/**
+ * An open window holds every merge into the base until the base contains its preparation, except
+ * the release pull request itself, a main guard revert, and a pull request into another branch.
+ * A red `main` pauses it. Only a merge the window would hold asks `gh` for its base.
+ */
 async function windowHold(
   directory: string,
   merges: readonly MergeCall[],
   heads: readonly (string | null)[],
-  base: string,
+  target: { base: string; baseBranch: string },
   now: Date,
+  deadline: number,
 ): Promise<MergeRefusal | null> {
   const window = await readReleaseMergeWindow(directory, now);
-  if (window === null || (await gitContains(directory, window.preparation, base))) return null;
-  for (const head of heads)
-    if (head === null || !(await gitContains(directory, window.preparation, head)))
-      return {
-        reason: "release_merge_window",
-        pullRequest: merges[0]!.pullRequest ?? null,
-        window,
-      };
+  if (window === null || (await gitContains(directory, window.preparation, target.base)))
+    return null;
+  if (await mainRed(directory, deadline)) return null;
+  for (const [index, merge] of merges.entries()) {
+    const head = heads[index];
+    if (head !== null && (await gitContains(directory, window.preparation, head!))) continue;
+    if (head !== null && (await guardRevert(directory, head!))) continue;
+    if ((await mergeBase(directory, merge, deadline)) !== target.baseBranch) continue;
+    return { reason: "release_merge_window", pullRequest: merge.pullRequest ?? null, window };
+  }
   return null;
 }
 
@@ -202,7 +263,7 @@ export async function readCheckoutMergeRefusal(
     if (refspecs.length > 0 && !(await fetchRefs(directory, refspecs, deadline))) return unreadable;
     return (
       (await behindRelease(directory, merges, heads, base, asker, now)) ??
-      (await windowHold(directory, merges, heads, base, now))
+      (await windowHold(directory, merges, heads, { base, baseBranch }, now, deadline))
     );
   }).catch(() => unreadable);
 }
