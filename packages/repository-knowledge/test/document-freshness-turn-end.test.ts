@@ -18,6 +18,7 @@ import {
   documentFreshnessTurnDelta,
   settleDocumentFreshnessTurnEndUnresolved,
 } from "../src/document-freshness-unresolved.js";
+import { queuedDocumentFreshnessSuspicions } from "../src/document-freshness-suspicion-queue.js";
 import { refreshRelationWeb } from "../src/relation-web-refresh.js";
 
 const roots: string[] = [];
@@ -308,6 +309,22 @@ describe("ADR-0716 turn end", () => {
     expect(await still()).toEqual([
       "Lervo: docs/specs/runtime.md is still suspect (names src/runtime.ts); update it in this work or run lervo knowledge freshness confirm docs/specs/runtime.md.",
     ]);
+    // Once the grace period ends the queue holds it, and the line drops at the same moment.
+    const later = new Date(now.getTime() + 25 * 60 * 60 * 1000);
+    expect(
+      queuedDocumentFreshnessSuspicions(
+        await readDocumentFreshnessSuspicionSets(repo.root),
+        later,
+      ).map((item) => item.document.documentPath),
+    ).toEqual(["docs/specs/runtime.md"]);
+    expect(
+      await documentFreshnessTurnDelta({
+        stateRoot: repo.root,
+        root: repo.root,
+        sessionDigest: "sha256:session",
+        now: later,
+      }),
+    ).toEqual([]);
     // Another session is told nothing, and an update in a later turn drops the line.
     expect(
       await documentFreshnessTurnDelta({

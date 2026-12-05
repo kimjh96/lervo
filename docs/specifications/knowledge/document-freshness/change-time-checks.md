@@ -55,5 +55,6 @@ The section 7 events (`document.freshness.suspicion.recorded`, `.suspicion.settl
 
 - The second `Stop` does not bind its open entries to the session's work record, so the next-turn line reaches the same provider session only. A new session for the same work is not told. The queue still takes the entries after 24 hours.
 - The resident does not report summary-set changes. It has no web from before the range, and the `summary_set.changed` event that would carry its notice is not in the schema yet.
+- A stage that dies after a cycle that closed its fence is not reported as stalled, even while HEAD moves on. The resident check runs inside the stage, so the queue stops filling too, and health shows `within_target` until the cycle value expires after 24 hours. Comparing the last cycle's HEAD with the current HEAD would catch it.
 - The stall is reported only as a repository health line. Its stop-ledger entry (ADR-0562 section 3) waits for the section 7 events.
 - A document counts as updated when the turn changed it at all, even when it changed before the commit that made it suspect.

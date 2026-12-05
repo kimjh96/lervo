@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import {
   DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS,
+  documentFreshnessEntryQueued,
   openDocumentFreshnessSuspicions,
   type DocumentFreshnessSuspectDocument,
   type DocumentFreshnessSuspicionSetV1,
@@ -143,13 +144,17 @@ export async function documentFreshnessTurnDelta(input: {
   const sessionSets = sets.filter(
     (set) => set.enforcementPoint === "turn_end" && set.sessionDigest === input.sessionDigest,
   );
-  const ofSession = new Set(sessionSets.map((set) => set.suspicionSetId));
-  const still = openDocumentFreshnessSuspicions(sets).filter(
-    (open) =>
-      ofSession.has(open.suspicionSetId) &&
+  const ofSession = new Map(sessionSets.map((set) => [set.suspicionSetId, set]));
+  const still = openDocumentFreshnessSuspicions(sets).filter((open) => {
+    const set = ofSession.get(open.suspicionSetId);
+    return (
+      set !== undefined &&
       open.document.settlement?.settlement === "unresolved" &&
-      !changedSinceSuspected(input.root, open.document),
-  );
+      // Past the grace period the queue holds it, by the same rule the queue reads.
+      !documentFreshnessEntryQueued(set, open.document, input.now) &&
+      !changedSinceSuspected(input.root, open.document)
+    );
+  });
   const summary = summaryChangeLine(sessionSets, input.now);
   const lines = summary === null ? [] : [summary];
   for (const { document } of still.slice(0, MAXIMUM_STILL_SUSPECT_LINES)) {

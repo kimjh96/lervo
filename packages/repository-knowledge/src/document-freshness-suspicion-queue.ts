@@ -81,7 +81,12 @@ export const MAXIMUM_SUSPECT_DOCUMENTS = 64;
 /** An unresolved suspicion stays with its open work this long before it enters the queue. */
 export const DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS = 24 * 60 * 60 * 1000;
 
-function queuedAt(
+/**
+ * Whether the queue holds the entry at `now`: queued by the resident, or left `unresolved` (or
+ * unsettled at a turn end) past the grace period. From then on it is the freshness stage's, so the
+ * session's next-turn delta must leave it out too.
+ */
+export function documentFreshnessEntryQueued(
   set: DocumentFreshnessSuspicionSetV1,
   document: DocumentFreshnessSuspectDocument,
   now: Date,
@@ -129,7 +134,7 @@ export function queuedDocumentFreshnessSuspicions(
     for (const document of set.documents) {
       if (decided.has(document.documentPath) || !decides(set, document)) continue;
       decided.add(document.documentPath);
-      if (!queuedAt(set, document, now)) continue;
+      if (!documentFreshnessEntryQueued(set, document, now)) continue;
       queued.push({
         suspicionSetId: set.suspicionSetId,
         occurredAt: set.occurredAt,
