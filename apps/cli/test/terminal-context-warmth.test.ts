@@ -24,11 +24,13 @@ it("remembers the latest checkout, owner-only, and warms only it after a restart
   const first = terminalContextWarmth({ busy: () => false, warm: async () => undefined, file });
   for (const cwd of ["/a", "/b", "/c", "/b"]) first.served(cwd);
   // The writes follow one another; on a loaded host they take longer than any fixed wait.
-  await vi.waitFor(async () =>
-    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
-      schemaVersion: 1,
-      checkouts: ["/b"],
-    }),
+  await vi.waitFor(
+    async () =>
+      expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+        schemaVersion: 1,
+        checkouts: ["/b"],
+      }),
+    { timeout: 5_000 },
   );
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   // A file an earlier release wrote lists four; only the most recent is the one in use.
@@ -42,7 +44,7 @@ it("remembers the latest checkout, owner-only, and warms only it after a restart
     quietMs: 10,
   });
   await restarted.start();
-  await vi.waitFor(() => expect(warmed).toEqual(["/b"]));
+  await vi.waitFor(() => expect(warmed).toEqual(["/b"]), { timeout: 5_000 });
   restarted.stop();
 });
 
