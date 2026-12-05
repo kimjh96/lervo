@@ -5,13 +5,16 @@ import { dirname, resolve } from "node:path";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
-  DOCUMENT_FRESHNESS_SUSPICION_SET_ID,
-  MAXIMUM_SUSPECT_DOCUMENTS,
   openDocumentFreshnessSuspicions,
   type DocumentFreshnessEnforcementPoint,
   type DocumentFreshnessSuspicionSetV1,
   type DocumentFreshnessSuspicionSettlement,
 } from "./document-freshness-suspicion-queue.js";
+import {
+  documentFreshnessEnforcementPoints,
+  validDocumentFreshnessSuspicionSet,
+  validDocumentFreshnessTime,
+} from "./document-freshness-suspicion-validation.js";
 import { canonicalJson } from "./integrity.js";
 
 /** ADR-0716 section 7: private, rebuildable suspicion state. */
@@ -23,87 +26,6 @@ const MAXIMUM_SUSPICION_SETS = 512;
 const SETTLED_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60 * 1000;
 /** Short, because the commit gate has 500 ms in all. */
 const STORE_LOCK_WAIT_MS = 200;
-const enforcementPoints = new Set(["commit_gate", "turn_end", "resident"]);
-const settlements = new Set(["updated", "confirmed", "unresolved", "queued", "superseded"]);
-
-function relativePath(path: unknown): path is string {
-  return (
-    typeof path === "string" &&
-    path.length > 0 &&
-    path.length <= 1024 &&
-    !path.startsWith("/") &&
-    !path.includes("\\") &&
-    !path.includes("\0") &&
-    !path.split("/").some((part) => part === ".." || part === "." || part === "")
-  );
-}
-
-function validTime(value: unknown): value is string {
-  return typeof value === "string" && Number.isFinite(Date.parse(value));
-}
-
-function validSettlement(value: unknown): boolean {
-  if (value === null) return true;
-  const item = value as Record<string, unknown> | undefined;
-  return (
-    typeof item === "object" &&
-    settlements.has(item.settlement as string) &&
-    (item.documentHash === null || typeof item.documentHash === "string") &&
-    validTime(item.occurredAt) &&
-    (item.sessionDigest === undefined || typeof item.sessionDigest === "string") &&
-    (item.lines === undefined ||
-      (Array.isArray(item.lines) &&
-        item.lines.length <= 256 &&
-        item.lines.every(
-          (line: Record<string, unknown>) =>
-            typeof line?.target === "string" && typeof line.lineHash === "string",
-        )))
-  );
-}
-
-function validDocument(value: unknown): boolean {
-  const item = value as Record<string, unknown> | null;
-  return (
-    typeof item === "object" &&
-    item !== null &&
-    relativePath(item.documentPath) &&
-    typeof item.summary === "boolean" &&
-    Array.isArray(item.reasons) &&
-    item.reasons.length <= 256 &&
-    item.reasons.every(
-      (reason: Record<string, unknown>) =>
-        typeof reason?.reason === "string" &&
-        typeof reason.target === "string" &&
-        Number.isSafeInteger(reason.line) &&
-        (reason.via === null || typeof reason.via === "string"),
-    ) &&
-    validSettlement(item.settlement)
-  );
-}
-
-function validDocumentFreshnessSuspicionSet(
-  value: unknown,
-): value is DocumentFreshnessSuspicionSetV1 {
-  const set = value as Record<string, unknown> | null;
-  return (
-    typeof set === "object" &&
-    set !== null &&
-    set.schemaVersion === 1 &&
-    typeof set.suspicionSetId === "string" &&
-    DOCUMENT_FRESHNESS_SUSPICION_SET_ID.test(set.suspicionSetId) &&
-    enforcementPoints.has(set.enforcementPoint as string) &&
-    typeof set.changeDigest === "string" &&
-    (set.baseRevision === null || typeof set.baseRevision === "string") &&
-    (set.headRevision === null || typeof set.headRevision === "string") &&
-    (set.workId === null || typeof set.workId === "string") &&
-    validTime(set.occurredAt) &&
-    Array.isArray(set.documents) &&
-    set.documents.length <= MAXIMUM_SUSPECT_DOCUMENTS &&
-    set.documents.every(validDocument) &&
-    Number.isSafeInteger(set.truncatedCount)
-  );
-}
-
 /**
  * The stored sets and what retention had to drop to stay bounded. An unreadable store holds none,
  * and invalid sets prove nothing.
@@ -130,7 +52,7 @@ export async function readDocumentFreshnessSuspicionStore(
       droppedSetCount: Number.isSafeInteger(value.droppedSetCount)
         ? (value.droppedSetCount as number)
         : 0,
-      lastDroppedAt: validTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
+      lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
     };
   } catch {
     return empty;
@@ -325,10 +247,10 @@ function validUncheckedChange(item: unknown): item is DocumentFreshnessUnchecked
   return (
     typeof change === "object" &&
     change !== null &&
-    enforcementPoints.has(change.enforcementPoint as string) &&
+    documentFreshnessEnforcementPoints.has(change.enforcementPoint as string) &&
     typeof change.changeDigest === "string" &&
     reasonCodes.has(change.reasonCode as string) &&
-    validTime(change.occurredAt) &&
+    validDocumentFreshnessTime(change.occurredAt) &&
     ["baseRevision", "failedStep"].every(
       (key) => change[key] === undefined || typeof change[key] === "string",
     )
@@ -359,7 +281,7 @@ export async function readDocumentFreshnessUncheckedStore(
     return {
       changes: value.changes.filter(validUncheckedChange),
       droppedCount: Number.isSafeInteger(value.droppedCount) ? (value.droppedCount as number) : 0,
-      lastDroppedAt: validTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
+      lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
     };
   } catch {
     return empty;
