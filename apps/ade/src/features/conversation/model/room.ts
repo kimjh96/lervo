@@ -106,7 +106,10 @@ export function roomView(
   const changes = new Set<string>();
   let previous: string | null = null;
   for (const { item, agentId } of kept) {
-    if (item.kind === "user_message") {
+    // The owner's message and a message from another conversation name their own senders, so the
+    // agent's next item names its speaker again: a message landing among an agent's tools read as
+    // that agent's (owner, 2026-12-05).
+    if (item.kind === "user_message" || item.kind === "peer_message") {
       previous = null;
       continue;
     }
