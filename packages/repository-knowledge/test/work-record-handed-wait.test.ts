@@ -1,0 +1,208 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  backgroundWorkEnded,
+  handedWaitEnded,
+  handWait,
+  heldRunWaits,
+  heldWait,
+  MAXIMUM_HANDED_WAIT_HOURS,
+  MAXIMUM_WAITS,
+  nextWaitEnd,
+  RUN_WAIT_GRACE_SECONDS,
+  waitForBackground,
+  waitsRunOut,
+} from "../src/work-record-waits.js";
+import { at, haru, juno, Room, yuna } from "./work-record-fixture.js";
+
+const later = (minutes: number): string =>
+  new Date(Date.parse(at) + minutes * 60_000).toISOString();
+
+/** Yuna gives Haru work; Haru's call is taken, and at +1 minute it hands Lervo a wait. */
+function handed(on: "run" | "time", hours = 2) {
+  const room = new Room();
+  const root = room.owner(yuna);
+  const work = room.given(yuna, haru, root);
+  room.calls();
+  const since = later(1);
+  const until = later(1 + hours * 60);
+  const move = room.apply(
+    handWait(room.ledger, { itemId: work, agent: haru, on, now: since, until }),
+  );
+  return { room, root, work, since, until, move };
+}
+
+describe("a wait the agent hands Lervo (ADR-0727)", () => {
+  it("holds the record with its worker and calls nobody", () => {
+    const { room, work, until, move } = handed("run");
+    expect(move.ok).toBe(true);
+    expect(heldWait(room.ledger, work)).toMatchObject({ agent: haru, on: "run", until, count: 0 });
+    expect(room.record(work)).toMatchObject({ with: haru, again: false });
+    expect(room.calls()).toEqual([]);
+  });
+
+  it("holds through every end of the worker's turn, and rule 2 does not judge it", () => {
+    for (const kind of ["normal", "failed", "interrupted", "cut_off"] as const) {
+      const { room, work } = handed("run");
+      room.end(haru, work, { ending: { kind } });
+      room.end(haru, work, { ending: { kind } });
+      expect(heldWait(room.ledger, work)).toMatchObject({ on: "run" });
+      expect(room.record(work)).toMatchObject({ with: haru, again: false });
+      expect(room.calls()).toEqual([]);
+    }
+  });
+
+  it("wakes the worker once with the program's exit when it is met", () => {
+    const { room, work, since } = handed("run");
+    const exit = { exitCode: 3, signal: null };
+    room.apply(handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit }));
+    const record = room.record(work);
+    expect(record).toMatchObject({ with: haru, again: false });
+    expect(room.ledger.waits.get(work)).toMatchObject({
+      ended: "met",
+      exit,
+      endedAt: record.revision,
+    });
+    expect(room.calls()).toEqual([`haru:${work}`]);
+    // The same end written again, as by the core after the runner, changes nothing.
+    expect(handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit })).toMatchObject(
+      { ok: true, events: [] },
+    );
+  });
+
+  it("wakes the worker once at the time it handed", () => {
+    const { room, work, until } = handed("time");
+    expect(nextWaitEnd(room.ledger)).toBe(until);
+    expect(waitsRunOut(room.ledger, later(60))).toMatchObject({ ok: true, events: [] });
+    room.apply(waitsRunOut(room.ledger, until));
+    expect(room.ledger.waits.get(work)).toMatchObject({ ended: "met", exit: null });
+    expect(room.record(work)).toMatchObject({ with: haru, again: false });
+    expect(room.calls()).toEqual([`haru:${work}`]);
+    expect(nextWaitEnd(room.ledger)).toBeNull();
+  });
+
+  it("leaves a run wait's deadline to its runner, and to the core a minute after it", () => {
+    const { room, work, until } = handed("run");
+    const grace = new Date(Date.parse(until) + RUN_WAIT_GRACE_SECONDS * 1000).toISOString();
+    expect(nextWaitEnd(room.ledger)).toBe(grace);
+    expect(waitsRunOut(room.ledger, grace)).toMatchObject({ ok: true, events: [] });
+    expect(heldRunWaits(room.ledger)).toEqual([
+      { itemId: work, agent: haru, since: later(1), until },
+    ]);
+  });
+
+  it("says when it timed out or its end could not be seen, and calls the worker once", () => {
+    for (const ended of ["timeout", "lost"] as const) {
+      const { room, work, since } = handed("run");
+      const exit = ended === "timeout" ? { exitCode: null, signal: "SIGTERM" } : null;
+      room.apply(handedWaitEnded(room.ledger, { itemId: work, since, ended, exit }));
+      expect(room.ledger.waits.get(work)).toMatchObject({ ended, exit });
+      expect(room.record(work)).toMatchObject({ with: haru, again: false });
+      expect(room.calls()).toEqual([`haru:${work}`]);
+    }
+  });
+
+  it("is neither replaced nor ended by the core's own wait for background work", () => {
+    const { room, work } = handed("run");
+    expect(waitForBackground(room.ledger, { itemId: work, agent: haru, now: later(2) })).toEqual(
+      [],
+    );
+    room.apply(backgroundWorkEnded(room.ledger, haru, null));
+    expect(heldWait(room.ledger, work)).toMatchObject({ on: "run" });
+    expect(room.calls()).toEqual([]);
+  });
+
+  it("keeps holding after a later call on the record reaches the worker", () => {
+    const { room, work } = handed("run");
+    const record = room.record(work);
+    room.deliver({ itemId: work, revision: record.revision + 1, agent: haru });
+    expect(heldWait(room.ledger, work)).toMatchObject({ on: "run" });
+  });
+
+  it("ends for good when the record leaves the worker; its late end changes nothing", () => {
+    const { room, work, since } = handed("run");
+    room.done(haru, work);
+    expect(heldWait(room.ledger, work)).toBeNull();
+    expect(room.ledger.waits.get(work)).toMatchObject({ ended: "left" });
+    room.calls();
+    const exit = { exitCode: 0, signal: null };
+    expect(handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit })).toMatchObject(
+      { ok: true, events: [] },
+    );
+    expect(heldRunWaits(room.ledger)).toEqual([]);
+  });
+
+  it("is replaced by a new one, and the end of the old one changes nothing", () => {
+    const { room, work, since } = handed("run");
+    room.apply(
+      handWait(room.ledger, {
+        itemId: work,
+        agent: haru,
+        on: "time",
+        now: later(5),
+        until: later(30),
+      }),
+    );
+    expect(heldWait(room.ledger, work)).toMatchObject({ on: "time", since: later(5) });
+    const exit = { exitCode: 0, signal: null };
+    expect(handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit })).toMatchObject(
+      { ok: true, events: [] },
+    );
+    expect(room.calls()).toEqual([]);
+  });
+
+  it("replaces the core's own wait, and does not count toward its bound", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    room.calls();
+    room.apply({
+      ok: true,
+      itemId: work,
+      events: waitForBackground(room.ledger, { itemId: work, agent: haru, now: later(1) }),
+    });
+    room.apply(
+      handWait(room.ledger, {
+        itemId: work,
+        agent: haru,
+        on: "time",
+        now: later(2),
+        until: later(30),
+      }),
+    );
+    expect(heldWait(room.ledger, work)).toMatchObject({ on: "time", count: 1 });
+    for (let n = 0; n < MAXIMUM_WAITS + 1; n += 1)
+      room.apply(
+        handWait(room.ledger, {
+          itemId: work,
+          agent: haru,
+          on: "run",
+          now: later(3 + n),
+          until: later(60),
+        }),
+      );
+    expect(heldWait(room.ledger, work)).toMatchObject({ on: "run", count: 1 });
+  });
+
+  it("is refused on a record that is not the caller's move as its worker", () => {
+    const { room, work } = handed("run");
+    const input = { itemId: work, on: "run", now: later(2), until: later(60) } as const;
+    expect(handWait(room.ledger, { ...input, agent: juno })).toMatchObject({
+      ok: false,
+      code: "work_not_yours",
+    });
+    room.done(haru, work);
+    expect(handWait(room.ledger, { ...input, agent: haru })).toMatchObject({ ok: false });
+  });
+
+  it("is refused past its longest time", () => {
+    const { room, work } = handed("time");
+    const now = later(2);
+    const until = new Date(
+      Date.parse(now) + MAXIMUM_HANDED_WAIT_HOURS * 3_600_000 + 60_000,
+    ).toISOString();
+    expect(() =>
+      handWait(room.ledger, { itemId: work, agent: haru, on: "run", now, until }),
+    ).toThrow(/24 hours/u);
+  });
+});

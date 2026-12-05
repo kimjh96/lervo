@@ -1,6 +1,8 @@
 import {
   sameParty,
   withWorker,
+  type HandedWaitExit,
+  type HandedWaitKind,
   type WorkAgent,
   type WorkLedger,
   type WorkLedgerEvent,
@@ -8,7 +10,7 @@ import {
   type WorkWaitEnd,
 } from "./work-record.js";
 import { waitingFor } from "./work-record-links.js";
-import { moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
+import { moveUp, refuseWork, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
 /**
  * pli_cd30d7e1: a turn that ends while commands or subagents it started still run, such as a watch
@@ -21,6 +23,17 @@ export const MAXIMUM_WAIT_MINUTES = 60;
 
 /** How many waits one record may have in all, so waiting cannot stand in for work. */
 export const MAXIMUM_WAITS = 3;
+
+/** The longest wait an agent may hand Lervo (ADR-0727). */
+export const MAXIMUM_HANDED_WAIT_HOURS = 24;
+
+/**
+ * A run wait's runner ends its program at the deadline and writes the end. The core judges one
+ * whose end is still unwritten only this long after the deadline, so the two never race.
+ */
+export const RUN_WAIT_GRACE_SECONDS = 60;
+
+const handed = (wait: WorkWait): boolean => wait.on !== null;
 
 /** The wait that holds the record now: its worker has the move and has not been woken. */
 export function heldWait(ledger: WorkLedger, itemId: string): WorkWait | null {
@@ -37,13 +50,24 @@ function endWait(
   wait: WorkWait,
   ended: WorkWaitEnd,
   changed = false,
+  exit: HandedWaitExit | null = null,
 ): void {
-  const { agent, since, until } = wait;
+  const { agent, since, until, on } = wait;
   const { agentId, workspaceId } = agent;
   const revision = changed ? draft.ledger.records.get(itemId)!.revision : null;
   draft.add({
     type: "plan.work.waiting",
-    payload: { itemId, agentId, workspaceId, since, until, ended, revision },
+    payload: {
+      itemId,
+      agentId,
+      workspaceId,
+      since,
+      until,
+      ended,
+      revision,
+      ...(on === null ? {} : { on }),
+      ...(exit === null ? {} : exit),
+    },
   });
 }
 
@@ -59,6 +83,9 @@ export function waitForBackground(
   const { itemId, agent, now } = input;
   const record = ledger.records.get(itemId);
   if (record === undefined || !withWorker(record, agent)) return [];
+  // A wait the agent handed answers for the end; the core's own wait does not replace it.
+  const held = heldWait(ledger, itemId);
+  if (held !== null && handed(held)) return [];
   if ((ledger.waits.get(itemId)?.count ?? 0) >= MAXIMUM_WAITS) return [];
   const until = new Date(Date.parse(now) + MAXIMUM_WAIT_MINUTES * 60_000).toISOString();
   const { agentId, workspaceId } = agent;
@@ -103,6 +130,8 @@ export function waitAtTurnEnd(draft: WorkDraft, itemId: string, end: WaitTurnEnd
   if (isOwn && own.ended !== null) return true;
   const wait = heldWait(draft.ledger, itemId);
   if (wait === null || !sameParty(wait.agent, end.agent)) return false;
+  // A handed wait holds through every end of the worker's turn; only its own end judges it.
+  if (handed(wait)) return true;
   if (isOwn && end.normal) {
     draft.change(itemId, "ready", {}, true);
     endWait(draft, itemId, wait, "watch", true);
@@ -126,7 +155,7 @@ export function backgroundWorkEnded(
   const draft = new WorkDraft(ledger, agent);
   for (const itemId of ledger.waits.keys()) {
     const wait = heldWait(draft.ledger, itemId);
-    if (wait === null || !sameParty(wait.agent, agent)) continue;
+    if (wait === null || handed(wait) || !sameParty(wait.agent, agent)) continue;
     const woken = itemId !== running;
     if (woken) draft.change(itemId, "ready", {}, true);
     endWait(draft, itemId, wait, "watch", woken);
@@ -134,13 +163,89 @@ export function backgroundWorkEnded(
   return draft.move(agent.workspaceId);
 }
 
-/** The earliest deadline of a wait that holds, or null. */
+const plusSeconds = (time: string, seconds: number): string =>
+  new Date(Date.parse(time) + seconds * 1000).toISOString();
+
+/**
+ * The earliest time a wait that holds is judged, or null: its deadline, or for a run wait the grace
+ * after it, since its runner ends the program at the deadline and writes that end itself.
+ */
 export function nextWaitEnd(ledger: WorkLedger): string | null {
   const deadlines = [...ledger.waits.keys()].flatMap((itemId) => {
     const wait = heldWait(ledger, itemId);
-    return wait === null ? [] : [wait.until];
+    if (wait === null) return [];
+    return [wait.on === "run" ? plusSeconds(wait.until, RUN_WAIT_GRACE_SECONDS) : wait.until];
   });
   return deadlines.toSorted()[0] ?? null;
+}
+
+/**
+ * The worker hands its record a wait that outlives its session (ADR-0727): a program Lervo runs
+ * apart from it, or a time. Only on its own move as the worker, and within the longest wait. It
+ * replaces the wait that holds.
+ */
+export function handWait(
+  ledger: WorkLedger,
+  input: {
+    readonly itemId: string;
+    readonly agent: WorkAgent;
+    readonly on: HandedWaitKind;
+    readonly now: string;
+    readonly until: string;
+  },
+): WorkMove {
+  const { itemId, agent, on, now, until } = input;
+  const longest = Date.parse(now) + MAXIMUM_HANDED_WAIT_HOURS * 3_600_000;
+  if (!(Date.parse(until) > Date.parse(now) && Date.parse(until) <= longest))
+    throw new RangeError(
+      `A handed wait ends after now and within ${MAXIMUM_HANDED_WAIT_HOURS} hours.`,
+    );
+  const record = ledger.records.get(itemId);
+  if (record === undefined) return refuseWork("work_unknown", itemId);
+  if (record.state !== "open") return refuseWork("work_ended", itemId);
+  if (!withWorker(record, agent)) return refuseWork("work_not_yours", itemId);
+  const { agentId, workspaceId } = agent;
+  const payload = { itemId, agentId, workspaceId, since: now, until, ended: null, on };
+  return {
+    ok: true,
+    itemId,
+    events: [{ type: "plan.work.waiting", payload: { ...payload, revision: record.revision } }],
+  };
+}
+
+/** A handed wait's end: met, timed out, or not seen. Its worker is woken once and told why. */
+export interface HandedWaitEnd {
+  readonly itemId: string;
+  /** When the wait began, so an end of a wait replaced since changes nothing. */
+  readonly since: string;
+  readonly ended: "met" | "timeout" | "lost";
+  /** How a run wait's program ended, when that is known. */
+  readonly exit: HandedWaitExit | null;
+}
+
+/**
+ * Ends the handed wait that began at `since`, when it still holds: the worker is called once, and
+ * `again` does not change, so the wake is no step of rule 2. Otherwise nothing is written: its
+ * record left the worker, a new wait replaced it, or its end was written already.
+ */
+export function handedWaitEnded(ledger: WorkLedger, end: HandedWaitEnd): WorkMove {
+  const wait = heldWait(ledger, end.itemId);
+  const draft = new WorkDraft(ledger, wait?.agent ?? { kind: "owner" });
+  if (wait === null || !handed(wait) || wait.since !== end.since) return draft.move(end.itemId);
+  draft.change(end.itemId, "ready", {}, true);
+  endWait(draft, end.itemId, wait, end.ended, true, end.exit);
+  return draft.move(end.itemId);
+}
+
+/** The run waits that hold, for the core to read what their runners left. */
+export function heldRunWaits(
+  ledger: WorkLedger,
+): { itemId: string; agent: WorkAgent; since: string; until: string }[] {
+  return [...ledger.waits.keys()].flatMap((itemId) => {
+    const wait = heldWait(ledger, itemId);
+    if (wait?.on !== "run") return [];
+    return [{ itemId, agent: wait.agent, since: wait.since, until: wait.until }];
+  });
 }
 
 /**
@@ -153,8 +258,18 @@ export function waitsRunOut(ledger: WorkLedger, now: string): WorkMove {
   const ran: string[] = [];
   for (const itemId of ledger.waits.keys()) {
     const wait = heldWait(current, itemId);
-    if (wait === null || Date.parse(now) < Date.parse(wait.until)) continue;
+    // A run wait's end is its runner's to write, or the core's from what the runner left.
+    if (wait === null || wait.on === "run" || Date.parse(now) < Date.parse(wait.until)) continue;
     const draft = new WorkDraft(current, wait.agent);
+    if (wait.on === "time") {
+      // The time the agent handed has come: the wait is met.
+      draft.change(itemId, "ready", {}, true);
+      endWait(draft, itemId, wait, "met", true);
+      events.push(...draft.events);
+      ran.push(itemId);
+      current = draft.ledger;
+      continue;
+    }
     const record = current.records.get(itemId)!;
     // Work under it is open, or a call is still to come: it has not stopped.
     const moving =

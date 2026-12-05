@@ -3,6 +3,7 @@
 import {
   heldWait,
   openReviews,
+  type HandedWaitKind,
   sameParty,
   waitingFor,
   workOf,
@@ -10,6 +11,8 @@ import {
   type WorkLedger,
   type WorkRecord,
 } from "@lervo/repository-knowledge";
+
+import { handedWaitHint } from "./work-wait-text.js";
 
 export interface OwnWork {
   /** Its move now. */
@@ -22,6 +25,14 @@ export interface OwnWork {
   readonly given: readonly WorkRecord[];
   /** The records whose last turn waits for what it left running (pli_cd30d7e1). IDs only. */
   readonly background: readonly string[];
+  /** The records that hold a wait the agent handed Lervo (ADR-0727): what for, and until when. */
+  readonly handed: readonly HandedWaitLine[];
+}
+
+export interface HandedWaitLine {
+  readonly itemId: string;
+  readonly on: HandedWaitKind;
+  readonly until: string;
 }
 
 function waits(ledger: WorkLedger, record: WorkRecord): boolean {
@@ -48,11 +59,17 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent): OwnWork {
       sameParty(record.worker, agent) &&
       !sameParty(record.with, agent),
   );
-  const background = mine.flatMap(({ itemId }) =>
-    heldWait(ledger, itemId) === null ? [] : [itemId],
+  const held = mine.flatMap(({ itemId }) => {
+    const wait = heldWait(ledger, itemId);
+    return wait === null ? [] : [{ itemId, wait }];
+  });
+  const background = held.flatMap(({ itemId, wait }) => (wait.on === null ? [itemId] : []));
+  const handed = held.flatMap(({ itemId, wait: { on, until } }) =>
+    on === null ? [] : [{ itemId, on, until }],
   );
   return {
     background,
+    handed,
     move: oldest(move),
     waits: oldest([...mine.filter((record) => !move.includes(record)), ...withOther]),
     forOwner: oldest(waitingForOwner),
@@ -79,9 +96,11 @@ export function moveHint(record: WorkRecord): string {
 export function waitHint(
   record: WorkRecord,
   agent: WorkAgent,
-  own: Pick<OwnWork, "background">,
+  own: Pick<OwnWork, "background" | "handed">,
 ): string {
   if (own.background.includes(record.itemId)) return "waits for what your last turn left running";
+  const handed = own.handed.find(({ itemId }) => itemId === record.itemId);
+  if (handed !== undefined) return handedWaitHint(handed);
   if (record.with.kind === "agent" && !sameParty(record.with, agent))
     return `with ${record.with.agentId}`;
   return record.result === null ? "waits for work under it" : "its result is under review";

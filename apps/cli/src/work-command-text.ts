@@ -17,6 +17,7 @@ const SAID: Readonly<Record<WorkAction, string>> = {
   ask: "Asked about",
   return: "Gave back",
   drop: "Dropped",
+  wait: "Handed a wait for",
 };
 
 /** One `--json` answer, with what a text caller reads on stderr as its `warnings`. */

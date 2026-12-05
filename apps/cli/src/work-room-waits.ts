@@ -3,15 +3,20 @@
 // ends a wait whose worker is already in a later turn. The records decide; this only finds the times
 // and writes.
 import {
+  handedWaitEnded,
+  heldRunWaits,
   heldWait,
   nextWaitEnd,
+  RUN_WAIT_GRACE_SECONDS,
   waitsRunOut,
   backgroundWorkEnded,
+  type HandedWaitEnd,
   type WorkAgent,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
 
 import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import { readHandedRun } from "./work-wait-files.js";
 
 type WaitPorts = Pick<WorkRoomPorts, "ledger" | "move" | "now">;
 
@@ -45,4 +50,40 @@ export async function endWatchedWaits(
   const ledger = await ports.ledger(root);
   const held = [...ledger.waits.keys()].some((itemId) => heldWait(ledger, itemId) !== null);
   if (held) await ports.move(root, (latest) => backgroundWorkEnded(latest, agent, running));
+}
+
+/**
+ * Ends each run wait the agent handed Lervo whose end its runner left unwritten (ADR-0727): from its
+ * exit file when the program ended, as `lost` when the runner is gone without one or is still not
+ * done a grace after the deadline. Only the exit file makes a wait met (rule_71ba2fb3). A write that
+ * fails leaves the wait held, and the next look tries again.
+ */
+export async function endHandedRunWaits(
+  ports: WaitPorts & Pick<WorkRoomPorts, "handedRun">,
+  root: string,
+  ledger: WorkLedger,
+): Promise<WorkLedger> {
+  const held = heldRunWaits(ledger);
+  if (held.length === 0) return ledger;
+  const read = ports.handedRun ?? readHandedRun;
+  let moved = false;
+  for (const { itemId, since, until } of held) {
+    const { exit, alive } = await read(root, itemId, since);
+    const late = Date.parse(ports.now()) >= Date.parse(until) + RUN_WAIT_GRACE_SECONDS * 1000;
+    const end: HandedWaitEnd | null =
+      exit !== null
+        ? {
+            itemId,
+            since,
+            ended: exit.timedOut ? "timeout" : "met",
+            exit: { exitCode: exit.exitCode, signal: exit.signal },
+          }
+        : alive === false || late
+          ? { itemId, since, ended: "lost", exit: null }
+          : null;
+    if (end === null) continue;
+    const move = await ports.move(root, (latest) => handedWaitEnded(latest, end)).catch(() => null);
+    moved ||= move?.ok === true && move.events.length > 0;
+  }
+  return moved ? ports.ledger(root) : ledger;
 }
