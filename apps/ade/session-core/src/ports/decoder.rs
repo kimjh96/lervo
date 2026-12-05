@@ -38,6 +38,15 @@ pub trait StreamDecoder: Send + 'static {
     /// records until their end arrives.
     fn output(&mut self, bytes: &[u8]) -> impl Future<Output = Vec<Decoded>> + Send;
 
+    /// Resolves once the answer to output that the decoder stopped waiting for has come; the
+    /// session then reads what it decoded with `output` of no bytes. It may hold the turn's end,
+    /// without which the session would wait for a turn that finished. Dropping the future loses
+    /// nothing, so the session waits on it beside its other work. A decoder that waits for every
+    /// answer never resolves it.
+    fn late(&mut self) -> impl Future<Output = ()> + Send {
+        std::future::pending()
+    }
+
     /// Encodes the owner's message, which `_message` numbers for the core (core link, "Turns the
     /// core starts"), with what to show for it. It fails when the core gave nothing to write.
     /// A decoder that cannot carry images fails with `ImagesUnsupported`.
