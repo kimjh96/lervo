@@ -24,6 +24,8 @@ Targets:
 - **Four weeks after install:** the same again, and at least 4 of the 10 probes use entries recorded in the first week, so what was kept still carries after weeks.
 - A failed probe is reported with its transcript and cause, and fixed, never left out of the count.
 
+A **handover probe** compacts or restarts a real agent in the middle of a multi-step task, such as after a push and before the merge. It passes when the agent's next turn, with no message restating the task, starts with the next step: its first action matches the checkpoint or the workstream's next action, it does not ask what to do, and it does not redo a finished step. Targets: 5 of 5 compaction probes and at least 4 of 5 restart probes, across at least 2 agents, after install and again at four weeks.
+
 The first probe is already chosen. On 2026-12-05, Juno found that verdicts and send-backs are `plan.work.changed` events, with `cause` set to `problem` or `returned`, in `.lervo/data/events.sqlite`. Juno then queried them read-only for the baseline below. A later Juno session that builds `lervo agent memory report` should use that without searching again.
 
 ## Supporting measures

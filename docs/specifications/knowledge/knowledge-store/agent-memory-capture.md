@@ -5,6 +5,33 @@ As of: 2026-12-05
 
 This page details what [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) captures at each exchange: the work's state with the words exchanged, the agent's own entries, and how concurrent writers keep every update. No part of it calls an AI.
 
+## Handover of work in progress
+
+ADR-0726 ranks this first: after compaction or a new session, the agent continues the step it was on.
+
+**What reaches a session today.** Every provider `SessionStart` (`startup`, `resume`, `clear`, `compact`) gets the base block from `terminal-degraded-context.ts`: the workstream's title and revision, and the line "Workstream freshness was not inspected; next actions, blockers, decisions, and approvals are not presented as current." A prompt adds the first next action, cut short (`terminal-compact-format.ts`), and up to six open work records. Nothing carries the last step, the last commands, or the background tasks the session had running. After compaction, only the provider's own summary holds them; after a new session, nothing does.
+
+**The checkpoint.** At `PreCompact` and at each `Stop`, the hook writes one checkpoint per session from the transcript, with no AI call, overwriting the last:
+
+- the agent's last message, at most 600 characters;
+- its last five commands, each the first line at most 120 characters, with exit status;
+- the background tasks it started and had not seen end, with their command line;
+- the open work records it touched in that turn.
+
+Checkpoints are private host state beside the launch records, never in the repository or the knowledge store. One is removed when its session's agent has had no live session for 30 days.
+
+**The handover block** comes first in every `SessionStart`, in its own 1,500-character share, before memory entries:
+
+1. **Where you left off:** the newest checkpoint of this agent in this worktree, or of the session being resumed.
+2. **The workstream:** title, objective, every next action, blockers, and pending decisions. Instead of withholding them, Lervo checks the snapshot: when its `repositoryHead` is not the worktree's `HEAD`, or the agent's work records changed after its `updatedAt`, it is shown marked stale, followed by the commits and work changes since.
+3. **Open exchanges:** each open piece of work in its current state, those waiting on this agent first.
+4. **Other live sessions of this agent:** each one's checkpoint headline and the records it touched.
+5. One line: "You are continuing your own work. Pick up from where you left off without waiting to be told, unless a newer message says otherwise."
+
+After compaction, the provider continues the turn that was running, so the block lands where that turn resumes. In a new session, Lervo's first prompt is often only a delivery ("Lervo gives you this work again"); the block lets that turn continue the step instead of starting over.
+
+**The workstream stays the agent's plan.** The agent still records it at the end of each terminal turn, as AGENTS.md requires. The checkpoint covers the steps between two such records, such as a compaction in the middle of a long turn.
+
 ## The work's state
 
 A session receives each of its open pieces of work as one current state, folded from the work ledger's `plan.work.changed` and `plan.item.*` events. Each event already names who made the change, when, and the record's new revision.
@@ -54,3 +81,4 @@ One agent may run several sessions at once, and several agents share a piece of 
 - `--learned` on a commit touching files that an entry names joins that entry; on new files it creates a subject named from their common directory; with no paths and no `--new-subject`, it is refused with the near matches.
 - A `--learned` text that restates the work's title, or is under 40 characters, is refused with its reason; `--learned none` is accepted.
 - Two sessions write one subject from the same base at once: the result is one `unmerged` version holding both texts; across a run of concurrent writers, no write is lost.
+- A compaction in the middle of a turn that pushed a branch and started a CI watch is followed by a `SessionStart` whose handover names the push, the watch, and the next action; a new session of the same agent gets the same block; a snapshot older than `HEAD` is shown stale with the commits since, never withheld.
