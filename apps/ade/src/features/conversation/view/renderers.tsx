@@ -79,7 +79,13 @@ function AgentMessage({ item }: { item: Extract<ConversationItem, { kind: "agent
   const text = usePacedText(item.text, arrivedAt);
   // The reply streams until its item completes and the pacer has shown all of it.
   const live = item.state === "streaming" || text.length < item.text.length;
-  return <AgentText text={text} live={live} className={styles.agent} />;
+  // A message a later copy repeats gives its space back (`repeatedMessages`).
+  const repeated = useNoticeOver(item.itemId);
+  return (
+    <Presence enterOnMount={false}>
+      {repeated ? null : <AgentText text={text} live={live} className={styles.agent} />}
+    </Presence>
+  );
 }
 
 /**

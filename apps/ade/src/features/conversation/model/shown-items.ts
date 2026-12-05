@@ -30,7 +30,7 @@ const NONE_OVER: ReadonlySet<string> = new Set();
 export const showsNothing = (
   item: ConversationItem,
   over: ReadonlySet<string> = NONE_OVER,
-): boolean => item.kind === "lervo_notice" && (SILENT.has(item.code) || over.has(item.itemId));
+): boolean => over.has(item.itemId) || (item.kind === "lervo_notice" && SILENT.has(item.code));
 
 /**
  * The kind of the nearest item before `index` that shows, which sets the room above an item: a
