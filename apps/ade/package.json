@@ -16,7 +16,8 @@
     "test": "vitest run --root ../.. apps/ade",
     "test:accessibility": "node scripts/check-accessibility.mjs",
     "test:layout": "node scripts/check-layout.mjs && node scripts/check-views.mjs && node scripts/check-main-area.mjs",
-    "catalog": "vite --config vite.catalog.config.ts"
+    "catalog": "vite --config vite.catalog.config.ts",
+    "check:real-app": "node scripts/check-real-app.mjs"
   },
   "dependencies": {
     "@tanstack/react-virtual": "3.14.26",
