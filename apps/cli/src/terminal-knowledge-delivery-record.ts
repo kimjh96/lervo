@@ -1,0 +1,157 @@
+// What one terminal knowledge delivery records (delivery, "Observing injection and use"): the
+// `knowledge.delivery.recorded` event, the rule texts a later change shows, and the delivery the
+// observer later checks against the transcript. A delivery the hook no longer answers with records
+// nothing, since it never reaches the model.
+import { lstat } from "node:fs/promises";
+
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  selectKnowledgeDelivery,
+  sha256,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
+import {
+  knowledgeStoreWritable,
+  recordKnowledgeDelivery,
+  type DeliverableKnowledgeRules,
+  type KnowledgeDeliveryRecord,
+} from "@lervo/repository-knowledge-runtime";
+
+import { retainDeliveredRuleTexts } from "./terminal-knowledge-enforcement.js";
+import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+import {
+  withPendingObservation,
+  type PendingKnowledgeObservation,
+  type TerminalKnowledgeSession,
+} from "./terminal-knowledge-session.js";
+import type { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
+
+/** One delivery as `knowledge.delivery.recorded` keeps it, before its session digests are added. */
+export type TerminalDeliveryRecord = Pick<
+  KnowledgeDeliveryRecord,
+  | "trigger"
+  | "decision"
+  | "selectedRuleIds"
+  | "loadedRuleIds"
+  | "omittedRules"
+  | "outputCharacters"
+  | "memory"
+> & {
+  session: TerminalKnowledgeSession;
+  /** Loaded memory with each entry's content hash, observed in the transcript as rules are. */
+  observedMemory?: NonNullable<PendingKnowledgeObservation["memory"]>;
+  /** Where the transcript stood when the text was given, when an earlier hook gave it. */
+  transcriptOffset?: number;
+};
+
+/**
+ * Records one delivery that selected rules or memory while the hook still answers with it, keeps
+ * each loaded rule file's text where a later change can show it, and queues a context delivery to
+ * observe. A deny reason is not context the hook
+ * adds, so only context deliveries wait to be observed.
+ */
+export function knowledgeDeliveryRecorder(
+  storage: KnowledgeStoreStorage,
+  rules: DeliverableKnowledgeRules,
+  input: {
+    provider: TerminalIntegrationProvider;
+    providerSessionId: string;
+    occasion: string;
+    agentId: string | null;
+    now: Date;
+    transcriptPath?: string;
+  },
+  /** Whether the hook still answers; a delivery it no longer gives never reaches the model. */
+  answering: () => boolean,
+): (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession> {
+  const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
+  const transcriptOffset =
+    input.transcriptPath === undefined
+      ? Promise.resolve(null)
+      : lstat(input.transcriptPath).then(
+          (stats) => stats.size,
+          () => 0,
+        );
+  return async ({ session, observedMemory = [], transcriptOffset: at, ...delivery }) => {
+    if (
+      !answering() ||
+      (delivery.selectedRuleIds.length === 0 &&
+        (delivery.memory?.selectedMemoryIds.length ?? 0) === 0)
+    )
+      return session;
+    await retainDeliveredRuleTexts(storage, rules, delivery.loadedRuleIds).catch(() => undefined);
+    if (knowledgeStoreWritable(storage))
+      recordKnowledgeDelivery(
+        storage,
+        {
+          ...delivery,
+          sessionDigest: sha256(input.providerSessionId),
+          agentId: input.agentId,
+          adapter: input.provider,
+          turnDigest,
+          version: rules.version,
+        },
+        input.now,
+      );
+    // Only a hook that knows the transcript queues an observation, whoever gave the text.
+    const offset = input.transcriptPath === undefined ? null : (at ?? (await transcriptOffset));
+    if (offset === null || delivery.decision !== "context") return session;
+    return withPendingObservation(session, {
+      provider: input.provider,
+      providerSessionId: input.providerSessionId,
+      transcriptPath: input.transcriptPath!,
+      pending: {
+        turnDigest,
+        version: rules.version,
+        transcriptOffset: offset,
+        rules: rules.rules
+          .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
+          .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+        ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
+      },
+    });
+  };
+}
+
+/** What one call's selection records, or null when it chose no rule and no memory. */
+export function selectionRecord(
+  call: TerminalKnowledgeCall,
+  selection: ReturnType<typeof selectKnowledgeDelivery>,
+  remembered: ReturnType<typeof memoryForTrigger> | null,
+  memory: Awaited<ReturnType<typeof readSessionMemory>> | null,
+  memoryText: string,
+): Omit<TerminalDeliveryRecord, "session"> | null {
+  const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
+  if (selection.selectedRuleIds.length === 0 && !memoryChosen) return null;
+  return {
+    trigger: call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
+    decision: selection.decision === "deny" ? "deny" : "context",
+    selectedRuleIds: selection.selectedRuleIds,
+    loadedRuleIds: selection.loadedRuleIds,
+    omittedRules: selection.omittedRules,
+    outputCharacters: selection.text.length + memoryText.length,
+    observedMemory: observedMemoryOf(remembered, memory),
+    ...(remembered === null || !memoryChosen
+      ? {}
+      : {
+          memory: {
+            selectedMemoryIds: remembered.selectedMemoryIds,
+            loadedMemory: remembered.loadedMemory,
+            omittedMemory: remembered.omittedMemory,
+          },
+        }),
+  };
+}
+
+/** Memory that reached the model, by content hash, so it is observed as rules are (ADR-0693). */
+function observedMemoryOf(
+  remembered: { loadedMemory: readonly { itemId: string; form: "subject" | "text" }[] } | null,
+  memory: { entries: readonly { itemId: string; contentHash: string }[] } | null,
+): NonNullable<PendingKnowledgeObservation["memory"]> {
+  return (remembered?.loadedMemory ?? []).flatMap((load) => {
+    const stored = memory?.entries.find((entry) => entry.itemId === load.itemId);
+    return stored === undefined
+      ? []
+      : [{ itemId: load.itemId, contentHash: stored.contentHash, form: load.form }];
+  });
+}

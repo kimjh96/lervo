@@ -56,6 +56,20 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
       memoryMiss.reason ?? actual.recordWorkMemory(...args),
   };
 });
+/** When set, runs once just before Git is next asked what merges land, as another command would. */
+const beforeLanded = vi.hoisted(() => ({ run: null as (() => Promise<void>) | null }));
+vi.mock("../src/work-landed.js", async (original) => {
+  const actual = await original<typeof import("../src/work-landed.js")>();
+  return {
+    ...actual,
+    landedBy: async (...args: Parameters<typeof actual.landedBy>) => {
+      const run = beforeLanded.run;
+      beforeLanded.run = null;
+      await run?.();
+      return actual.landedBy(...args);
+    },
+  };
+});
 
 const execute = promisify(execFile);
 const party = (agentId: string): WorkAgent => ({
@@ -550,6 +564,135 @@ describe("lervo work (ADR-0700)", () => {
       });
       expect(refused.error!.message).toContain(`merge ${resolved}`);
       expect(refused.error!.message).toContain("(merge_resolved_by_hand)");
+    });
+
+    // pli_1366198f: #1124's own result, the merge `0b65e6a4b` of the approved `85c733953`, was
+    // refused when its requester took it, because only a named --commit reached Git.
+    it("lets the requester take a result whose merge commit lands the approved head", async () => {
+      const at = await setup();
+      const work = await given(at);
+      const review = await at.run(
+        at.juno,
+        ...["assign", "--to", at.juno, "--title", "Review it", "--done-when", "A verdict"],
+        ...["--reviews", work.itemId, "--parent", ROOT],
+      );
+      expect(review.code, review.text).toBe(0);
+      await at.git("checkout", "-q", "-b", "feature");
+      const approved = await at.committed("reviewed");
+      const verdict = ["done", review.record!.itemId, "--approve", "--commit", approved];
+      expect((await at.run(at.juno, ...verdict)).code).toBe(0);
+      await at.git("checkout", "-q", "main");
+      await at.git("merge", "-q", "--no-ff", "-m", "Merge pull request", "feature");
+      const merge = await at.git("rev-parse", "HEAD");
+      const result = await at.run(at.orin, "done", work.itemId, "--commit", merge);
+      expect(result.code, result.text).toBe(0);
+      const taken = await at.run(at.juno, "done", work.itemId);
+      expect(taken, taken.text).toMatchObject({
+        code: 0,
+        record: { itemId: work.itemId, state: "done", result: { commit: merge } },
+      });
+    });
+
+    /** A merge of `branch` into the checkout that adds a file Git's own merge would not. */
+    async function mergeWithExtra(at: Setup, branch: string, extra: string): Promise<string> {
+      await at.git("merge", "-q", "--no-ff", "--no-commit", branch);
+      await writeFile(resolve(at.root, extra), "slipped in");
+      await at.git("add", ".");
+      await at.git("commit", "-q", "--no-edit");
+      return at.git("rev-parse", "HEAD");
+    }
+
+    /**
+     * Orin's work for Juno, whose head Juno's review approved, then took main by a merge with an
+     * added change, and landed by a clean merge commit that Orin gives as its result.
+     */
+    async function heldWithChangedUpdate() {
+      const at = await setup();
+      const work = await given(at);
+      const review = await at.run(
+        at.juno,
+        ...["assign", "--to", at.juno, "--title", "Review it", "--done-when", "A verdict"],
+        ...["--reviews", work.itemId, "--parent", ROOT],
+      );
+      expect(review.code, review.text).toBe(0);
+      await at.git("checkout", "-q", "-b", "feature");
+      const approved = await at.committed("reviewed");
+      const verdict = ["done", review.record!.itemId, "--approve", "--commit", approved];
+      expect((await at.run(at.juno, ...verdict)).code).toBe(0);
+      await at.git("checkout", "-q", "main");
+      await writeFile(resolve(at.root, "other.txt"), "theirs");
+      await at.git("add", ".");
+      await at.git("commit", "-q", "-m", "main moves");
+      await at.git("checkout", "-q", "feature");
+      const update = await mergeWithExtra(at, "main", "unreviewed.txt");
+      await at.git("checkout", "-q", "main");
+      await at.git("merge", "-q", "--no-ff", "-m", "Merge pull request", "feature");
+      const landed = await at.git("rev-parse", "HEAD");
+      const result = await at.run(at.orin, "done", work.itemId, "--commit", landed);
+      expect(result.code, result.text).toBe(0);
+      return { at, work, update };
+    }
+
+    // pli_9b0f6c60 (Bora on 44c7f7e1f): the take #1165 fixed says why it is refused (rule_71ba2fb3).
+    it("names the held result's merge when its requester's take is refused", async () => {
+      const { at, work, update } = await heldWithChangedUpdate();
+      const refused = await at.run(at.juno, "done", work.itemId);
+      expect(refused).toMatchObject({
+        code: 1,
+        error: {
+          code: "work_not_approved",
+          merges: [{ merge: update, code: "merge_resolved_by_hand" }],
+        },
+      });
+      expect(refused.error!.message).toContain("(merge_resolved_by_hand)");
+    });
+
+    // Bora on d0ecbe70b: a result given while Git read the old one starts the take over, so its
+    // refusal names the merge of the result the rules judged.
+    it("reads again a result given while Git read the one before", async () => {
+      const { at, work } = await heldWithChangedUpdate();
+      await at.git("checkout", "-q", "-b", "second");
+      await writeFile(resolve(at.root, "second.txt"), "second");
+      await at.git("add", ".");
+      await at.git("commit", "-q", "-m", "second");
+      await at.git("checkout", "-q", "main");
+      const again = await mergeWithExtra(at, "second", "second-extra.txt");
+      beforeLanded.run = async () => {
+        expect((await at.run(at.juno, "return", work.itemId)).code).toBe(0);
+        const given = await at.run(at.orin, "done", work.itemId, "--commit", again);
+        expect(given.code, given.text).toBe(0);
+      };
+      const refused = await at.run(at.juno, "done", work.itemId);
+      expect(beforeLanded.run).toBeNull();
+      expect(refused).toMatchObject({
+        code: 1,
+        error: {
+          code: "work_not_approved",
+          merges: [{ merge: again, code: "merge_resolved_by_hand" }],
+        },
+      });
+    });
+
+    // pli_9b0f6c60 (Bora on 48cd7b006): a refusal names only the misses of the commits it judged.
+    it("names in each refusal only the merges of the commits it judged", async () => {
+      const { at, work, update } = await heldWithChangedUpdate();
+      // Juno ends its own record with a merge of its own that Git would not count either.
+      await at.git("checkout", "-q", "-b", "side");
+      await writeFile(resolve(at.root, "side.txt"), "side");
+      await at.git("add", ".");
+      await at.git("commit", "-q", "-m", "side");
+      await at.git("checkout", "-q", "main");
+      const own = await mergeWithExtra(at, "side", "own-extra.txt");
+      const refused = await at.run(at.juno, "done", ROOT, "--commit", own);
+      expect(refused).toMatchObject({
+        code: 1,
+        error: {
+          code: "work_result_unapproved",
+          involves: [work.itemId],
+          merges: [{ merge: update, code: "merge_resolved_by_hand" }],
+        },
+      });
+      expect(refused.error!.message).not.toContain(own);
     });
   });
 

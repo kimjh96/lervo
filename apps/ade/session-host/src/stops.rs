@@ -17,12 +17,31 @@ use crate::turns::Turns;
 
 /// How long a provider has to stop its turn before it is ended.
 const TIME_TO_STOP: Duration = Duration::from_secs(2);
+/// How long a stopped session's actor has to end before its provider is ended without it. The actor
+/// may be waiting for the core to read the provider's output, which a loaded core answers late,
+/// so a stop waited behind it and removing a conversation failed (pli_fb018db9). The interface
+/// waits 15 seconds for the end.
+const STOP_GRACE: Duration = Duration::from_secs(8);
 /// The notice of a stop the core did not answer for. It holds, and the next core saves it.
 const STOP_UNSAVED: &str = "stop_unsaved";
 /// The notice of a stop that nothing saved, so it may not outlast a restart.
 const STOP_UNKEPT: &str = "stop_unkept";
 
 impl<C: Core> Host<C> {
+    /// Ends the session's provider, as a host that shuts down does, when the stop its actor was
+    /// sent has not ended it within `STOP_GRACE`.
+    pub(crate) async fn end_unless_stopped(&self, session: &Identifier) {
+        let Some(handle) = self.registry().sessions.get(session).cloned() else {
+            return;
+        };
+        if handle.ended_within(STOP_GRACE).await {
+            return;
+        }
+        if let Some(brake) = handle.brake() {
+            brake.force().await;
+        }
+    }
+
     /// The owner wrote in the session, so its agent may go on. It counts from when the words
     /// arrive: a stop after them holds, also while they wait for the core.
     pub(crate) fn go_on_for_owner(&self, session: &Identifier) {

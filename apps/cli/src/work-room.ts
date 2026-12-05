@@ -18,6 +18,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
 import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
+import { judgeHeldEndsBehindCalls } from "./work-room-held-calls.js";
 import { HeldEnds } from "./work-room-held-ends.js";
 import { endWatchedWaits } from "./work-room-waits.js";
 import { TurnWords } from "./work-room-words.js";
@@ -223,7 +224,7 @@ export class WorkRoom {
     // (pli_5258517c). It is held first, so a names write that fails loses no end. That write also
     // records that the turn waits for what it started, so rule 2 does not send it up (pli_cd30d7e1).
     if (ended.background && ended.end.kind === "normal") {
-      this.held.hold(sessionId, ended, this.ports.now());
+      this.held.hold(sessionId, ended, this.ports.now(), context);
       await this.held.saving(sessionId, () => this.save(context, sessionId, ended, "names"));
     } else await this.judge(context, sessionId, ended, "whole");
     return this.dueNow();
@@ -236,6 +237,9 @@ export class WorkRoom {
 
   /** Turns cut off before are settled first; a repository still owed gives out nothing yet. */
   private async dueAfterCutOffs(): Promise<RoomDelivery[]> {
+    const judge = (context: RoomContext, id: string, ended: EndedWorkTurn) =>
+      this.judge(context, id, ended, "held");
+    await judgeHeldEndsBehindCalls(this.ports, this.held, judge);
     return this.deliveries.due(await this.cutOffs.settle());
   }
 
