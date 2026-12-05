@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_96391731aeb6d3faee4a71cb"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A reply sent while an agent works stays inside its turn, so the turn's time runs to the agent's stop and its line no longer shows early"

@@ -34,6 +34,22 @@ function textBytes(item: HostedTranscriptItem): number {
 }
 
 /**
+ * The session host's `turn_ended` mark, which it records live where the agent stopped: the
+ * transcript places it after the item its turn ended with, so a rebuilt conversation keeps where
+ * each turn ended and a reply sent mid-turn stays inside its turn (pli_f6518b82).
+ */
+async function* withTurnEnds(
+  items: AsyncIterator<HostedTranscriptItem>,
+): AsyncGenerator<HostedTranscriptItem, void, undefined> {
+  for (let next = await items.next(); next.done !== true; next = await items.next()) {
+    const { content, createdAtMs, endsTurn } = next.value;
+    yield next.value;
+    if (endsTurn === true && content.kind !== "lervo_notice")
+      yield { content: { kind: "lervo_notice", code: "turn_ended", parameters: {} }, createdAtMs };
+  }
+}
+
+/**
  * Reads transcript pages in order. A request that continues the previous page resumes its reader,
  * so reading a transcript page by page reads its file once.
  */
@@ -74,8 +90,9 @@ export class WorkspaceTranscripts {
       (cursor) => cursor.workspaceId === workspaceId && cursor.offset === offset,
     );
     if (kept !== undefined) return kept;
-    const items = await this.open(workspaceId);
-    if (items === null) return null;
+    const read = await this.open(workspaceId);
+    if (read === null) return null;
+    const items = withTurnEnds(read);
     const cursor: Cursor = { workspaceId, items, held: undefined, offset: 0 };
     for (let skipped = 0; skipped < offset; skipped += 1)
       if ((await items.next()).done === true) return { ...cursor, offset };

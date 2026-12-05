@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a060a1a0d2b9b32d5f10808c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A conversation rebuilt from the provider's transcript keeps where each turn ended, so the ADE keeps a reply sent mid-turn inside its turn"
