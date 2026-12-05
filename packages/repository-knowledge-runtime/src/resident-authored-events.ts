@@ -74,6 +74,7 @@ export const UNWORKED_EVENT_TYPES: readonly string[] = Object.freeze([
   "assignment.lease.widened",
   "assignment.lease.narrowed",
   "assignment.convergence.archived",
+  "assignment.claim.refused",
   "plan.work.called",
   "plan.work.undelivered",
   "plan.work.held",

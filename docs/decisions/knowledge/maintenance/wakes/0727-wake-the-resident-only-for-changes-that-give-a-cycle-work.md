@@ -23,7 +23,7 @@ A full cycle reads few of these events for work. An inventory of every event rea
 - context, execution, document-load and resource-usage records are read by no stage that makes work;
 - terminal turn, context, session and skill records reach the cycle through the terminal skill and owner-turn capture queues, and practice usage reads them once a day through `practiceDue`;
 - mentions, agent and workstream snapshots, application workspaces and plan items are projections or prompt input;
-- assignment records are read inside a claimed convergence stage, whose work is the knowledge outbox, and as retention roots, which the retention-only slice of ADR-0660 rechecks on its own due time;
+- assignment records, including a refused claim, are read inside a claimed convergence stage, whose work is the knowledge outbox, and as retention roots, which the retention-only slice of ADR-0660 rechecks on its own due time;
 - work records give work in one case only. An owner's messages in an open record wait for it (ADR-0702), and a record's change can release them. Only `plan.work.changed` changes a record's state or joins a message to it. The other work-record facts (calls, deliveries, holds, waits and backing) do not.
 
 ## Decision
@@ -43,7 +43,18 @@ A file that cannot be read counts as waiting with no release time. Work records 
 
 ### Queued terminal turns fall due by time
 
-The terminal skill queue no longer enters the fence by its directory's metadata. The queue is due ten minutes after its oldest record was written, and that time enters `localWakeAt`. A due queue is due work, so no cycle is skipped while it waits. A cycle drains up to 32 records; a longer queue stays due, and the next cycle takes the rest.
+The terminal skill queue no longer enters the fence by its directory's metadata. The queue is due ten minutes after its oldest record was written, and that time enters `localWakeAt`. A due queue is due work, so no cycle is skipped while it waits.
+
+- A cycle drains the whole queue, up to its 128-record bound. A record left behind would already have been due when the cycle began, so it would wait for the next change instead of the next batch.
+- Nothing a turn writes wakes a resting resident any more. So the hook that writes the record starting a batch, into a queue that held no record, asks the resident for a cycle (`requestKnowledgeResidentCycle`, ADR-0606). A record that joins a batch asks nothing. The hook only checks whether another record exists; it still scans no record and cleans nothing.
+
+### A cycle's own due times are read after it
+
+The resident's next wake used the due time that the fence read before the cycle. A cycle can write a due time itself: the capture stage's release time, or a turn queued while it ran. Earlier, the cycle's own writes woke the next cycle and hid this; without that self-wake, the due time was lost. So once the full cycle ends, the resident reads the local due time again (`residentLocalWake`):
+
+- a future one is scheduled;
+- one that fell due while the cycle ran gets a cycle at once, because the cycle may have read the work before it was due;
+- one already due before the cycle began is work the cycle saw and left, so it waits for a change, as a due delivery does, and never spins.
 
 ### The resident's own practice state does not wake it
 
@@ -60,6 +71,7 @@ The terminal skill queue no longer enters the fence by its directory's metadata.
 - A team's prompts, tool calls, mentions, lease changes and work-record bookkeeping no longer start full cycles.
 - The resident's own skill assessments, queue drains and practice writes no longer start the next cycle.
 - Skill usage attribution now lags a turn by up to ten minutes. Nothing reads it sooner.
+- A batch costs one request write from the hook that starts it, and one fence observation that is skipped until the batch falls due.
 - Replaying the 23 cycle starts of the 0.86.0 window against this fence leaves one start that an event would still cause (a baseline request at 09:43Z), if no owner message waited on an open record. If one did, `plan.work.changed` would still wake 12 of the 23.
 - This decision does not change what a foreground yield does. A delivery the share refuses stays due, so the queue's due time, a capture, or the backoff timer still runs a full cycle that cannot do the delivery. That cost must be measured after the release that carries this decision.
 
@@ -73,3 +85,9 @@ Each test below fails on origin/main.
   - A practice state write that changes nothing due leaves the fingerprint unchanged.
   - A written release time becomes `localWakeAt`, and an unreadable file counts as waiting.
 - `instruction-capture-exchange.test.ts`: an open record's waiting messages name their release time; a closed record names none.
+- `resident-cycle.test.ts`:
+  - a release time the cycle wrote is the next wake, not the next UTC day the fence read before it;
+  - a due time that passed during the cycle runs another at once;
+  - one due before the cycle began does not.
+- `terminal-skill-queue.test.ts`: the record that starts a batch writes the resident request; the next record does not.
+- `terminal-skill-cost-scopes.test.ts`: one cycle drains 40 due records; origin/main's drain left 36.

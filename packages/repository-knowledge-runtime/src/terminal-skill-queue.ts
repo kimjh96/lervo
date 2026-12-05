@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants, lstatSync, readdirSync } from "node:fs";
 import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { requestKnowledgeResidentCycle } from "./knowledge-resident-request.js";
 import {
   validTranscriptPosition,
   type TranscriptPosition,
@@ -15,6 +16,8 @@ export {
 export const TERMINAL_SKILL_QUEUE = ".lervo/state/knowledge/terminal-skills/queue";
 const RETENTION_MS = 24 * 3_600_000;
 const MAXIMUM_RECORDS = 128;
+/** The most records the queue keeps; a drain that takes this many leaves none behind (ADR-0727). */
+export const TERMINAL_SKILL_QUEUE_MAXIMUM = MAXIMUM_RECORDS;
 const MAXIMUM_RECORD_BYTES = 12 * 1024;
 const EVENT = /^evt_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
@@ -193,8 +196,14 @@ export async function enqueueTerminalSkillTurn(
     } finally {
       await handle.close();
     }
+    // ADR-0727: the queue is due by time, and nothing a turn writes wakes a resting resident, so
+    // the record that starts a batch asks for a cycle; one that joins a batch does not.
+    const startsBatch = !(await readdir(base)).some((name) =>
+      /^evt_[A-Za-z0-9_-]+\.json$/u.test(name),
+    );
     // Atomic publish without replacement. A concurrent duplicate cannot rewrite a queued turn.
     await link(temporary, resolve(base, `${record.contextEventId}.json`));
+    if (startsBatch) await requestKnowledgeResidentCycle(root);
   } catch {
     /* Skill telemetry cannot fail Stop. */
   } finally {
