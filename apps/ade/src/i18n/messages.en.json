@@ -1635,6 +1635,10 @@
     "defaultMessage": "Lervo could not read part of the agent's output.",
     "description": "The provider adapter could not decode a chunk."
   },
+  "notice.core_decoding_slow": {
+    "defaultMessage": "Lervo was slow to read the agent's output while this Mac was busy. Nothing was lost.",
+    "description": "The resident Lervo process answered a chunk of the agent's output late, under load; the session host waited for it, so the output is whole. Shown once per stretch of slow reading."
+  },
   "notice.core_link_unavailable": {
     "defaultMessage": "Lervo could not read the agent's output for a moment. The agent keeps working.",
     "description": "The resident Lervo process was unreachable while decoding."

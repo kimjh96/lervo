@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e1a86105b7e80a2fad078e6d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let a requester take a result whose merge commit lands the approved commit with lervo work done, as its turn end already does."
