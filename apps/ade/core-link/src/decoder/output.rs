@@ -12,7 +12,9 @@ impl LinkDecoder {
     /// Reads `bytes` of the provider's output a chunk at a time, waiting for each answer.
     pub(super) async fn read(&mut self, bytes: &[u8]) -> Vec<Decoded> {
         let mut all = Vec::new();
+        let started = tokio::time::Instant::now();
         for chunk in bytes.chunks(OUTPUT_CHUNK_BYTES) {
+            self.output_wait = self.core.patience.next_wait(started.elapsed());
             let request = json!({
                 "kind": "decoder.output",
                 "decoderId": self.decoder_id,

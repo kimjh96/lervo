@@ -9,9 +9,11 @@ use std::time::Duration;
 use lervo_session_core::ports::Decoded;
 use lervo_session_core::transcript::{Content, Input};
 
-/// How long reading one chunk of output takes before it counts as slow, and how long the session
-/// host waits for its answer at most. Waiting is the retry: the resident process already holds
-/// the chunk, so sending it again would decode it twice.
+/// How long reading one chunk of output takes before it counts as slow, and how long one read of
+/// the provider's output waits for answers in all. Waiting is the retry: the resident process
+/// already holds the chunk, so sending it again would decode it twice. While a read waits, the
+/// session's other commands, such as opening the conversation or sending a message, wait behind
+/// it, so the whole read shares one budget, and a chunk after the budget waits as long as before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutputPatience {
     pub slow: Duration,
@@ -22,8 +24,16 @@ impl Default for OutputPatience {
     fn default() -> Self {
         Self {
             slow: Duration::from_secs(30),
-            most: Duration::from_secs(5 * 60),
+            most: Duration::from_secs(2 * 60),
         }
+    }
+}
+
+impl OutputPatience {
+    /// How long the next chunk's answer is waited for, once the read already waited `spent`: what
+    /// is left of the budget, and never less than the usual deadline.
+    pub(super) fn next_wait(self, spent: Duration) -> Duration {
+        self.most.saturating_sub(spent).max(self.slow)
     }
 }
 
@@ -64,7 +74,27 @@ fn notice(code: &str) -> Decoded {
 
 #[cfg(test)]
 mod tests {
-    use super::Stretch;
+    use std::time::Duration;
+
+    use super::{OutputPatience, Stretch};
+
+    #[test]
+    fn shares_one_budget_across_a_read_and_waits_as_usual_once_it_is_spent() {
+        let patience = OutputPatience::default();
+        assert_eq!(patience.next_wait(Duration::ZERO), Duration::from_secs(120));
+        assert_eq!(
+            patience.next_wait(Duration::from_secs(100)),
+            Duration::from_secs(30)
+        );
+        assert_eq!(
+            patience.next_wait(Duration::from_secs(70)),
+            Duration::from_secs(50)
+        );
+        assert_eq!(
+            patience.next_wait(Duration::from_secs(600)),
+            Duration::from_secs(30)
+        );
+    }
 
     #[test]
     fn tells_one_slow_reading_per_stretch_and_one_failure_until_an_answer() {

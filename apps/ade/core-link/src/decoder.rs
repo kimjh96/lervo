@@ -1,6 +1,7 @@
 //! A native session's stream decoder in the resident process (ADE core link, "Failure meaning").
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -70,6 +71,8 @@ pub struct LinkDecoder {
     reset: Option<bool>,
     /// What the decoder told of the slow or failed reading it is in.
     stretch: Stretch,
+    /// How long the next `decoder.output` answer is waited for, from the read's budget.
+    output_wait: Duration,
 }
 
 /// What a request carries: the delivery it performs, or the owner's message by its number.
@@ -110,6 +113,7 @@ impl LinkDecoder {
             opened_before: false,
             reset: None,
             stretch: Stretch::default(),
+            output_wait: DECODE_DEADLINE,
         }
     }
 
@@ -180,7 +184,7 @@ impl LinkDecoder {
             let sends = request["kind"] == "decoder.send" || request["kind"] == "decoder.answer";
             // The process holds output it was given, so its answer is waited for, not asked again.
             let deadline = if request["kind"] == "decoder.output" {
-                self.core.patience.most
+                self.output_wait
             } else {
                 DECODE_DEADLINE
             };
