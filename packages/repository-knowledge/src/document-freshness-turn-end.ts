@@ -161,6 +161,11 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
   workId: string | null;
   now: Date;
   record: boolean;
+  /**
+   * `performance.now()` after which nothing is recorded: a check its caller stopped waiting for
+   * must not leave open entries the turn never saw, so it records `deadline_exceeded` instead.
+   */
+  deadlineAt?: number;
 }): Promise<DocumentFreshnessTurnEnd> {
   const stateRoot = input.stateRoot ?? input.root;
   const { change } = input;
@@ -223,6 +228,8 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
   const summary = summaryNotice(webs.previous, web, living, summaryMinimumAreas);
   const notice = documentFreshnessNotice(suspicions, SUBJECT);
   const blockReason = notice === null ? null : [notice, summary].filter(Boolean).join("\n");
+  if (input.record && input.deadlineAt !== undefined && performance.now() > input.deadlineAt)
+    return unchecked("deadline_exceeded");
   if (!input.record)
     return {
       status: "checked",

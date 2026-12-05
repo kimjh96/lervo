@@ -9,7 +9,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { checkDocumentFreshnessAtCommit } from "../src/document-freshness-commit-check.js";
 import { confirmDocumentFreshnessSuspicion } from "../src/document-freshness-confirmation.js";
 import { recordResidentDocumentFreshnessSuspicions } from "../src/document-freshness-resident-check.js";
-import { readDocumentFreshnessSuspicionSets } from "../src/document-freshness-suspicion-store.js";
+import {
+  readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessUncheckedChanges,
+} from "../src/document-freshness-suspicion-store.js";
 import {
   checkDocumentFreshnessAtTurnEnd,
   settleDocumentFreshnessTurnEndUnresolved,
@@ -176,6 +179,33 @@ describe("ADR-0716 turn end", () => {
     expect(later).toMatchObject({ status: "checked" });
     if (later.status === "checked")
       expect(later.suspicions.map((item) => item.documentPath)).toEqual(["docs/specs/runtime.md"]);
+  });
+
+  it("records deadline_exceeded instead of a set its caller stopped waiting for", async () => {
+    const repo = await repository(living);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    const code = repo.commit("change the runtime");
+    const late = await checkDocumentFreshnessAtTurnEnd({
+      root: repo.root,
+      change: {
+        baseRevision: repo.base,
+        headRevision: code,
+        authoredPaths: ["src/runtime.ts"],
+        createdCommits: [code],
+      },
+      turnStartedAt: new Date("2026-12-05T09:00:00.000Z"),
+      sessionDigest: "sha256:session",
+      checkoutDigest: "sha256:checkout",
+      workId: null,
+      now,
+      record: true,
+      deadlineAt: performance.now() - 1,
+    });
+    expect(late).toMatchObject({ status: "unchecked", reasonCode: "deadline_exceeded" });
+    expect(await readDocumentFreshnessSuspicionSets(repo.root)).toEqual([]);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
+      { enforcementPoint: "turn_end", reasonCode: "deadline_exceeded" },
+    ]);
   });
 
   it("lets the resident skip the commits a turn end checked", async () => {

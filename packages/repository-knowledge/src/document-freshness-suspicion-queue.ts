@@ -71,15 +71,19 @@ export const MAXIMUM_SUSPECT_DOCUMENTS = 64;
 /** An unresolved suspicion stays with its open work this long before it enters the queue. */
 export const DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS = 24 * 60 * 60 * 1000;
 
-function queuedAt(document: DocumentFreshnessSuspectDocument, now: Date): boolean {
+function queuedAt(
+  set: DocumentFreshnessSuspicionSetV1,
+  document: DocumentFreshnessSuspectDocument,
+  now: Date,
+): boolean {
   const settlement = document.settlement;
-  if (settlement === null) return false;
+  const pastGrace = (since: string) =>
+    now.getTime() - Date.parse(since) >= DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS;
+  // A turn end's entry no second `Stop` settled, as when the session ended, is left unresolved
+  // like one that `Stop` settled, and enters the queue after the same grace.
+  if (settlement === null) return set.enforcementPoint === "turn_end" && pastGrace(set.occurredAt);
   if (settlement.settlement === "queued") return true;
-  return (
-    settlement.settlement === "unresolved" &&
-    now.getTime() - Date.parse(settlement.occurredAt) >=
-      DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS
-  );
+  return settlement.settlement === "unresolved" && pastGrace(settlement.occurredAt);
 }
 
 /**
@@ -115,7 +119,7 @@ export function queuedDocumentFreshnessSuspicions(
     for (const document of set.documents) {
       if (decided.has(document.documentPath) || !decides(set, document)) continue;
       decided.add(document.documentPath);
-      if (!queuedAt(document, now)) continue;
+      if (!queuedAt(set, document, now)) continue;
       queued.push({
         suspicionSetId: set.suspicionSetId,
         occurredAt: set.occurredAt,

@@ -6,4 +6,7 @@ export * from "./document-freshness-confirmation.js";
 export * from "./document-freshness-notice.js";
 export * from "./document-freshness-turn-end.js";
 export { documentFreshnessSuspicionActionable } from "./document-freshness-suspicion.js";
-export { updateDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-store.js";
+export {
+  recordDocumentFreshnessUncheckedChange,
+  updateDocumentFreshnessSuspicionSets,
+} from "./document-freshness-suspicion-store.js";

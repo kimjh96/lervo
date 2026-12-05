@@ -164,13 +164,14 @@ async function refuseCurrentSourcesWithOpenDocuments(
   root: string,
   draft: TerminalTurnDeclarationDraft,
   repositoryChanged: boolean,
-  turnStartedAt: string,
+  turn: { observationId: string; turnStartedAt: string },
 ): Promise<void> {
   if (!repositoryChanged || draft.canonicalizationDisposition !== "canonical_sources_current")
     return;
   const open = await freshnessOpenAtDeclaration({
     workingDirectory: root,
-    turnStartedAt: new Date(turnStartedAt),
+    observationId: turn.observationId,
+    turnStartedAt: new Date(turn.turnStartedAt),
     now: new Date(),
   });
   if (open.documents.length === 0) return;
@@ -226,7 +227,10 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
     const repository = await captureTerminalRepositorySnapshot(root);
     const repositoryChanged = contextRevision !== repository.revision;
     assertDeclarationMatchesChange(draft, repositoryChanged);
-    await refuseCurrentSourcesWithOpenDocuments(root, draft, repositoryChanged, context.occurredAt);
+    await refuseCurrentSourcesWithOpenDocuments(root, draft, repositoryChanged, {
+      observationId: parsed.values.observation,
+      turnStartedAt: context.occurredAt,
+    });
     const preparedSnapshot = await readPreparedRepositorySnapshot(root, parsed.values.observation);
     const supplementalSources = repositoryChanged ? await collectLocalKnowledgeSources(root) : [];
     const canonicalizationAssessment =

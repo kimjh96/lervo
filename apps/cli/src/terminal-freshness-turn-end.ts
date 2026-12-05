@@ -3,12 +3,16 @@
 // block in one message; the second lets the turn end and leaves them `unresolved`. The
 // declaration refuses `canonical_sources_current` while the turn has open suspicions.
 import { execFile } from "node:child_process";
+import { lstat, readFile, readlink } from "node:fs/promises";
+import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import {
   checkDocumentFreshnessAtTurnEnd,
   documentFreshnessCheckoutDigest,
   documentFreshnessSuspicionActionable,
+  documentFreshnessUncheckedNotice,
+  recordDocumentFreshnessUncheckedChange,
   settleDocumentFreshnessTurnEndUnresolved,
   sha256,
   type DocumentFreshnessTurnChange,
@@ -17,7 +21,11 @@ import {
 
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { reflogCreated } from "./terminal-turn-authored-files.js";
+import {
+  readPreparedRepositorySnapshot,
+  type PreparedRepositorySnapshot,
+} from "./terminal-prepared-snapshot.js";
+import { reflogCreated, turnAuthoredFiles } from "./terminal-turn-authored-files.js";
 
 const run = promisify(execFile);
 /** The turn end's own bound inside the `Stop` hook's budget. */
@@ -29,14 +37,29 @@ async function git(root: string, args: string[]): Promise<string> {
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");
 
+/** The hash a repository snapshot records for one path, or null when the path is gone. */
+async function currentHash(root: string, path: string): Promise<string | null> {
+  try {
+    const stats = await lstat(resolve(root, path));
+    if (stats.isSymbolicLink()) return sha256(`symlink\0${await readlink(resolve(root, path))}`);
+    if (!stats.isFile()) return sha256("unsupported-entry");
+    return sha256(await readFile(resolve(root, path)));
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The commits the turn created since it started and every path it wrote, committed or not. A
- * merge commit the turn made brings other work and adds no path; that work's own turn checked it.
- * The base is the parent of the turn's oldest commit, or HEAD when it made none.
+ * The commits the turn created since it started and the paths it wrote, by the rule declarations
+ * use (`turnAuthoredFiles`): a path is the turn's only when its bytes differ from the prepared
+ * snapshot, so changes an earlier turn or another session left uncommitted are not this turn's,
+ * and a merge of other work adds none. The base is the parent of the turn's oldest commit, or HEAD
+ * when it made none.
  */
 export async function freshnessTurnChange(
   executionRoot: string,
   turnStartedAt: Date,
+  prepared: Pick<PreparedRepositorySnapshot, "files" | "commits">,
 ): Promise<DocumentFreshnessTurnChange | null> {
   const head = (await git(executionRoot, ["rev-parse", "--verify", "HEAD"]).catch(() => "")).trim();
   if (head === "") return null;
@@ -49,29 +72,48 @@ export async function freshnessTurnChange(
     .filter(Boolean)
     .map((line) => line.split(" "))
     .filter(([commit]) => created?.has(commit!) === true);
-  const authored = new Set<string>();
+  const candidates = new Set<string>();
   for (const [commit, ...parents] of commits) {
     if (parents.length !== 1) continue;
     for (const path of nulList(
       await git(executionRoot, ["diff", "-z", "--name-only", "--no-renames", parents[0]!, commit!]),
     ))
-      authored.add(path);
+      candidates.add(path);
   }
   for (const path of [
     ...nulList(await git(executionRoot, ["diff", "-z", "--name-only", "--no-renames", "HEAD"])),
     ...nulList(await git(executionRoot, ["ls-files", "-z", "--others", "--exclude-standard"])),
   ])
-    authored.add(path);
+    candidates.add(path);
+  const afterFiles: Record<string, string> = { ...prepared.files };
+  for (const path of candidates) {
+    const hash = await currentHash(executionRoot, path);
+    if (hash === null) delete afterFiles[path];
+    else afterFiles[path] = hash;
+  }
+  const turnFiles = await turnAuthoredFiles({
+    root: executionRoot,
+    preparedHead: Object.values(prepared.commits ?? {})[0] ?? null,
+    turnStartedAt,
+    beforeFiles: prepared.files,
+    afterFiles,
+  });
+  const authored = [...candidates].filter((path) => turnFiles[path] !== prepared.files[path]);
   return {
     baseRevision: commits[0]?.[1] ?? head,
     headRevision: head,
-    authoredPaths: [...authored].sort(),
+    authoredPaths: authored.sort(),
     createdCommits: commits.map(([commit]) => commit!),
   };
 }
 
+/** The core turn end's own bound; the hook's deadline above it is the backstop. */
+const TURN_END_CORE_MS = 2_500;
+
 async function checkTurn(input: {
   workingDirectory: string;
+  /** The prepared turn whose snapshot says which bytes were there before the turn. */
+  observationId: string;
   /** Recorded on the turn-end set; the declaration check records nothing and passes none. */
   sessionDigest: string;
   turnStartedAt: Date;
@@ -84,7 +126,13 @@ async function checkTurn(input: {
   } catch {
     return null;
   }
-  const change = await freshnessTurnChange(roots.executionRoot, input.turnStartedAt);
+  const prepared = await readPreparedRepositorySnapshot(
+    roots.executionRoot,
+    input.observationId,
+  ).catch(() => null);
+  // Without the prepared bytes, the turn's own paths cannot be told from earlier ones.
+  if (prepared === null) return unchecked(roots, input, "store_unavailable");
+  const change = await freshnessTurnChange(roots.executionRoot, input.turnStartedAt, prepared);
   if (change === null || (change.authoredPaths.length === 0 && change.createdCommits.length === 0))
     return null;
   return checkDocumentFreshnessAtTurnEnd({
@@ -97,7 +145,28 @@ async function checkTurn(input: {
     workId: null,
     now: input.now,
     record: input.record,
+    deadlineAt: performance.now() + TURN_END_CORE_MS,
   });
+}
+
+/** A turn end that could not run, recorded for the resident when the check records. */
+async function unchecked(
+  roots: { evidenceRoot: string },
+  input: { observationId: string; now: Date; record: boolean },
+  reasonCode: "store_unavailable" | "deadline_exceeded",
+): Promise<DocumentFreshnessTurnEnd> {
+  if (input.record)
+    await recordDocumentFreshnessUncheckedChange(roots.evidenceRoot, {
+      enforcementPoint: "turn_end",
+      changeDigest: sha256(`turn\0${input.observationId}`),
+      reasonCode,
+      occurredAt: input.now.toISOString(),
+    }).catch(() => undefined);
+  return {
+    status: "unchecked",
+    reasonCode,
+    notice: documentFreshnessUncheckedNotice("this turn", reasonCode),
+  };
 }
 
 /**
@@ -108,12 +177,18 @@ async function checkTurn(input: {
 export async function freshnessBlockAtStop(input: {
   workingDirectory: string;
   providerSessionId: string;
+  observationId: string;
   turnStartedAt: Date;
   now: Date;
 }): Promise<string | null> {
+  const record = { ...input, sessionDigest: sha256(input.providerSessionId), record: true };
   const checked = await withinTerminalDeadline(performance.now() + TURN_END_FRESHNESS_MS, () =>
-    checkTurn({ ...input, sessionDigest: sha256(input.providerSessionId), record: true }),
-  ).catch(() => null);
+    checkTurn(record),
+  ).catch(async () => {
+    // The core stops recording at its own bound, so a late result writes nothing.
+    const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
+    return roots === null ? null : unchecked(roots, record, "deadline_exceeded");
+  });
   if (checked === null || checked.status === "unchecked") return null;
   return checked.blockReason;
 }
@@ -143,6 +218,7 @@ export async function settleFreshnessAtReenteredStop(input: {
  */
 export async function freshnessOpenAtDeclaration(input: {
   workingDirectory: string;
+  observationId: string;
   turnStartedAt: Date;
   now: Date;
 }): Promise<{ documents: string[]; unchecked: string | null }> {

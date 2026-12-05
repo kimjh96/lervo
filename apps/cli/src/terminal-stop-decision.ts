@@ -63,7 +63,7 @@ export async function stopBlockReason(
   root: string,
   provider: TerminalIntegrationProvider,
   input: Pick<ParsedTerminalHookInput, "providerSessionId" | "lastAssistantMessage">,
-  expectation: { readonly preparedAt: string } | null,
+  expectation: { readonly preparedAt: string; readonly observationId: string } | null,
   /** The session's checkout, where the turn end checks documents; absent checks none. */
   io?: Pick<CliIo, "cwd">,
 ): Promise<string | null> {
@@ -81,6 +81,7 @@ export async function stopBlockReason(
       : await freshnessBlockAtStop({
           workingDirectory: io.cwd,
           providerSessionId: input.providerSessionId,
+          observationId: expectation.observationId,
           turnStartedAt: new Date(expectation.preparedAt),
           now: new Date(),
         });

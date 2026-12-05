@@ -9,9 +9,30 @@ import { afterEach, describe, expect, it } from "vitest";
 import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
 
 import {
+  freshnessBlockAtStop,
   freshnessOpenAtDeclaration,
   freshnessTurnChange,
 } from "../src/terminal-freshness-turn-end.js";
+import {
+  readPreparedRepositorySnapshot,
+  writePreparedRepositorySnapshot,
+} from "../src/terminal-prepared-snapshot.js";
+import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
+
+let turns = 0;
+
+/** Starts a turn as the prompt hook does: its time and the checkout's bytes then. */
+async function startTurn(root: string): Promise<{ observationId: string; turnStartedAt: Date }> {
+  // A second's gap keeps the reflog's whole-second times of earlier commits outside the turn.
+  await new Promise((done) => setTimeout(done, 1100));
+  const observationId = `tobs_freshnessturn${String((turns += 1)).padStart(3, "0")}`;
+  await writePreparedRepositorySnapshot(root, {
+    schemaVersion: 1,
+    observationId,
+    ...(await captureTerminalRepositorySnapshot(root)),
+  });
+  return { observationId, turnStartedAt: new Date() };
+}
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -50,16 +71,15 @@ describe("ADR-0716 turn change at Stop", () => {
     repo.git("add", "-A");
     repo.git("commit", "-q", "-m", "other work");
     repo.git("checkout", "-q", "main");
-    // The turn starts here; a second's gap keeps the reflog's whole-second times apart.
-    await new Promise((done) => setTimeout(done, 1100));
-    const turnStartedAt = new Date();
+    const turn = await startTurn(repo.root);
     await repo.write("src/runtime.ts", "export const alive = false;\n");
     repo.git("add", "-A");
     repo.git("commit", "-q", "-m", "change the runtime");
     const code = repo.git("rev-parse", "HEAD");
     repo.git("merge", "-q", "--no-ff", "-m", "merge other work", "other");
     await repo.write("notes.txt", "not yet committed\n");
-    const change = await freshnessTurnChange(repo.root, turnStartedAt);
+    const prepared = await readPreparedRepositorySnapshot(repo.root, turn.observationId);
+    const change = await freshnessTurnChange(repo.root, turn.turnStartedAt, prepared!);
     expect(change).toMatchObject({
       baseRevision: start,
       authoredPaths: ["notes.txt", "src/runtime.ts"],
@@ -70,17 +90,32 @@ describe("ADR-0716 turn change at Stop", () => {
 
   it("names the living documents the turn leaves suspect for the declaration, writing nothing", async () => {
     const repo = await repository();
-    await new Promise((done) => setTimeout(done, 1100));
-    const turnStartedAt = new Date();
+    const turn = await startTurn(repo.root);
     await repo.write("src/runtime.ts", "export const alive = false;\n");
     repo.git("add", "-A");
     repo.git("commit", "-q", "-m", "change the runtime");
     expect(
-      await freshnessOpenAtDeclaration({
+      await freshnessOpenAtDeclaration({ workingDirectory: repo.root, ...turn, now: new Date() }),
+    ).toEqual({ documents: ["docs/specs/runtime.md"], unchecked: null });
+  });
+
+  it("never holds a later turn to a change an earlier turn left uncommitted", async () => {
+    const repo = await repository();
+    // Turn 1 changes the runtime and leaves it uncommitted.
+    await startTurn(repo.root);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    // Turn 2 starts here and writes nothing.
+    const turn = await startTurn(repo.root);
+    expect(
+      await freshnessOpenAtDeclaration({ workingDirectory: repo.root, ...turn, now: new Date() }),
+    ).toEqual({ documents: [], unchecked: null });
+    expect(
+      await freshnessBlockAtStop({
         workingDirectory: repo.root,
-        turnStartedAt,
+        providerSessionId: "session-2",
+        ...turn,
         now: new Date(),
       }),
-    ).toEqual({ documents: ["docs/specs/runtime.md"], unchecked: null });
+    ).toBeNull();
   });
 });
