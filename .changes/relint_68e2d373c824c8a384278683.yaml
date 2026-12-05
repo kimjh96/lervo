@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_68e2d373c824c8a384278683"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent whose model its role chose runs on its current role's tier after a role change, so the launch, the agent list, and a model change all name the same tier"
