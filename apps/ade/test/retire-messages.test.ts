@@ -41,3 +41,14 @@ describe("what removing a workspace says when the core refuses", () => {
     );
   });
 });
+
+describe("what removing a workspace says when Lervo is slow or away (pli_fb018db9)", () => {
+  it("says the workspace is still here and that Lervo was busy or away, not that removing broke", () => {
+    expect(say("workspace.retire.failed.application_timeout")).toBe(
+      "Lervo is busy and did not answer in time, so the workspace is still here. Try again in a moment.",
+    );
+    expect(say("workspace.retire.failed.application_unavailable")).toBe(
+      "Lervo could not be reached, so the workspace is still here. Try again once Lervo is back.",
+    );
+  });
+});

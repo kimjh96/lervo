@@ -2147,6 +2147,14 @@
     "defaultMessage": "Remove",
     "description": "Answers the remove question: stops the session and removes the workspace."
   },
+  "workspace.retire.failed.application_timeout": {
+    "defaultMessage": "Lervo is busy and did not answer in time, so the workspace is still here. Try again in a moment.",
+    "description": "Removing failed because the resident Lervo process did not answer within its deadline, as on a loaded Mac; the workspace is still listed, so nothing was removed."
+  },
+  "workspace.retire.failed.application_unavailable": {
+    "defaultMessage": "Lervo could not be reached, so the workspace is still here. Try again once Lervo is back.",
+    "description": "Removing failed because the resident Lervo process could not be reached, as while it restarts; the workspace is still listed."
+  },
   "workspace.retire.failed.other": {
     "defaultMessage": "The workspace could not be removed ({code}).",
     "description": "Removing failed for a reason without its own text; code names it."

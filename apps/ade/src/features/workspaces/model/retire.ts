@@ -50,6 +50,41 @@ async function stopSession(host: SessionHost, sessionId: string): Promise<void> 
   await wait.done;
 }
 
+/** Codes of a core that did not answer, which may still have done what it was asked. */
+const UNANSWERED = new Set(["application_timeout", "application_unavailable"]);
+
+/**
+ * Asks the core to remove the workspace, and answers what it kept, or null when the core did not
+ * answer in time but the workspace is gone from its list since, as a loaded core that finishes late
+ * leaves it (pli_fb018db9). One that is still listed fails with the core's code.
+ */
+async function removed(input: {
+  commands: ApplicationCommands;
+  lists: ListCache;
+  workspaceId: string;
+  discardChanges?: boolean;
+  finished?: boolean;
+}) {
+  try {
+    return await input.commands.run("workspace.retire", {
+      workspaceId: input.workspaceId,
+      ...(input.discardChanges === true ? { discardChanges: true } : {}),
+      ...(input.finished === true ? { finished: true } : {}),
+    });
+  } catch (failure) {
+    if (!(failure instanceof RequestFailure) || !UNANSWERED.has(failure.code)) throw failure;
+    const reloaded = await reloadWorkspaces(input.commands, input.lists).then(
+      () => true,
+      () => false,
+    );
+    const listed = useWorkspaceStore
+      .getState()
+      .workspaces.some((item) => item.workspaceId === input.workspaceId);
+    if (!reloaded || listed) throw failure;
+    return null;
+  }
+}
+
 /** The step a retirement is on, so the interface can name what Lervo is doing. */
 export type RetireStep = "stopping" | "removing";
 
@@ -84,18 +119,15 @@ export async function retireWorkspace(input: {
     input.onStep?.("stopping");
   await Promise.all(sessionIds.map((sessionId) => stopSession(input.host, sessionId)));
   input.onStep?.("removing");
-  const result = await input.commands.run("workspace.retire", {
-    workspaceId: input.workspaceId,
-    ...(input.discardChanges === true ? { discardChanges: true } : {}),
-    ...(input.finished === true ? { finished: true } : {}),
-  });
+  const result = await removed(input);
   useKeptChanges.setState({
-    restore: result.keptChanges?.restore ?? null,
-    workspaceId: result.keptChanges === undefined ? null : input.workspaceId,
+    restore: result?.keptChanges?.restore ?? null,
+    workspaceId: result?.keptChanges === undefined ? null : input.workspaceId,
     restoring: false,
     failure: null,
   });
   const store = useWorkspaceStore.getState();
   if (store.selected === input.workspaceId) store.select(null);
-  await reloadWorkspaces(input.commands, input.lists).catch(() => undefined);
+  // A removal the core finished late was found by loading the list again already.
+  if (result !== null) await reloadWorkspaces(input.commands, input.lists).catch(() => undefined);
 }

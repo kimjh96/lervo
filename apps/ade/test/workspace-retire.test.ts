@@ -284,3 +284,40 @@ describe("retiring a workspace from the interface", () => {
     }
   });
 });
+
+describe("removing a workspace while the core is slow (pli_fb018db9)", () => {
+  it("counts it removed when the core did not answer but listed it gone afterwards", async () => {
+    const core = commands(async () => {
+      throw new RequestFailure("application_timeout");
+    });
+    await retireWorkspace({ host: host("ends").fake, commands: core, lists, workspaceId: "wsp_a" });
+    expect(core.ran).toEqual(["workspace.retire", "workspace.list", "repository.list"]);
+    expect(useWorkspaceStore.getState()).toMatchObject({ selected: null, workspaces: [] });
+  });
+
+  it("fails with the core's code when the workspace is still listed, so it says why", async () => {
+    const ran: string[] = [];
+    const core: ApplicationCommands = {
+      async run(command) {
+        ran.push(command);
+        if (command === "workspace.retire") throw new RequestFailure("application_timeout");
+        if (command === "workspace.list") return { workspaces: [workspace], commands: [] } as never;
+        return { repositories: [] } as never;
+      },
+    };
+    await expect(
+      retireWorkspace({ host: host("ends").fake, commands: core, lists, workspaceId: "wsp_a" }),
+    ).rejects.toMatchObject({ code: "application_timeout" });
+    expect(useWorkspaceStore.getState().workspaces).toHaveLength(1);
+  });
+
+  it("passes on a refusal at once, without asking for the list again", async () => {
+    const core = commands(async () => {
+      throw new RequestFailure("application_failed", { coreCode: "workspace_in_use" });
+    });
+    await expect(
+      retireWorkspace({ host: host("ends").fake, commands: core, lists, workspaceId: "wsp_a" }),
+    ).rejects.toMatchObject({ code: "application_failed" });
+    expect(core.ran).toEqual(["workspace.retire"]);
+  });
+});
