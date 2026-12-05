@@ -1,17 +1,17 @@
 import { type ConversationItem, noticeSentence } from "@lervo/session-host-contract";
-import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
+import { type ComponentType, type ReactNode } from "react";
 import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-intl";
 
 import { attachedFiles } from "../model/files";
 import { useConversationStore } from "../model/store";
-import { QuestionChoices } from "./ChoiceCard";
+import { AgentText } from "./agent-text";
+import { AnswerBubble } from "./AnswerBubble";
 import { ClaimLine, isClaimLine } from "./ClaimLine";
 import { PeerMessage } from "./PeerMessage";
 import { ExchangeLine, isExchangeLine } from "./ExchangeLine";
 import { isStartFailedLine, StartFailedLine } from "./StartFailedLine";
 import { MessageFiles } from "./MessageFiles";
 import { MessageImages } from "./MessageImages";
-import type { InlineMark } from "./markdown";
 import { usePacedText } from "./paced";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
@@ -23,30 +23,12 @@ import { showsNothing } from "../model/shown-items";
 import { useNoticeOver } from "./notices-over-context";
 import { Presence } from "../../../ui/Presence";
 import { UnsureMessage } from "./UnsureMessage";
+import { QuestionLine } from "./QuestionLine";
+import { useAnswerQuestion, useQuestions } from "./questions-context";
 
 type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
   item: Extract<ConversationItem, { kind: Kind }>;
 }>;
-
-// The Markdown renderers load as their own chunk as soon as the interface starts, so the start
-// screen's JavaScript stays within its budget and a conversation rarely waits for them.
-let markdown: typeof import("./markdown") | null = null;
-const loading = import("./markdown").then((module) => (markdown = module));
-const Markdown = lazy(() => loading.then((module) => ({ default: module.Markdown })));
-const InlineMarkdown = lazy(() => loading.then((module) => ({ default: module.InlineMarkdown })));
-
-/** Text split at blank lines, one paragraph each, while the Markdown renderer loads. */
-function Paragraphs(props: { text: string; className: string | undefined }) {
-  const paragraphs = props.text.split(/\n{2,}/u);
-  return (
-    <div className={props.className}>
-      {paragraphs.map((paragraph, index) => (
-        // Paragraphs have no identity beyond their order within one immutable message.
-        <p key={index}>{paragraph}</p>
-      ))}
-    </div>
-  );
-}
 
 /**
  * The user's message in its bubble, with the images it carried and then the files it named above
@@ -54,8 +36,18 @@ function Paragraphs(props: { text: string; className: string | undefined }) {
  * message" and "Files in a message").
  */
 function UserMessage({ item }: { item: Extract<ConversationItem, { kind: "user_message" }> }) {
+  const answer = useQuestions().threads.answers.get(item.itemId);
   const images = item.images ?? [];
   const { text, paths } = attachedFiles(item.text);
+  if (answer !== undefined && images.length === 0 && paths.length === 0)
+    return (
+      <AnswerBubble
+        answer={answer}
+        text={text}
+        createdAtMs={item.createdAtMs}
+        className={styles.user}
+      />
+    );
   if (images.length === 0 && paths.length === 0)
     return (
       <p className={styles.user}>
@@ -80,32 +72,6 @@ function UserMessage({ item }: { item: Extract<ConversationItem, { kind: "user_m
   );
 }
 
-/**
- * An agent's text as Markdown, as plain paragraphs until the renderer has loaded. `live` says the
- * text still streams.
- */
-function AgentText(props: { text: string; className: string | undefined; live?: boolean }) {
-  return (
-    <div className={props.className}>
-      <Suspense fallback={<Paragraphs text={props.text} className={undefined} />}>
-        <Markdown text={props.text} live={props.live} />
-      </Suspense>
-    </div>
-  );
-}
-
-/** One line of an agent's text with the marks its place shows, as written until the renderer loads. */
-function AgentLine(props: { text: string; marks: readonly InlineMark[] }) {
-  // A loaded chunk renders at once. React.lazy suspends on its first render even then, which
-  // would show the line's symbols for a moment.
-  if (markdown !== null) return <markdown.InlineMarkdown text={props.text} marks={props.marks} />;
-  return (
-    <Suspense fallback={props.text}>
-      <InlineMarkdown text={props.text} marks={props.marks} />
-    </Suspense>
-  );
-}
-
 function AgentMessage({ item }: { item: Extract<ConversationItem, { kind: "agent_message" }> }) {
   // A joined agent's items carry its session in their identifier, so only this conversation's
   // own streaming items find an arrival time here.
@@ -116,16 +82,17 @@ function AgentMessage({ item }: { item: Extract<ConversationItem, { kind: "agent
   return <AgentText text={text} live={live} className={styles.agent} />;
 }
 
+/**
+ * An agent's question. One with choices that the interface can answer waits in the card above the
+ * reply card, and keeps one line here (Lervo ADE sessions, "Questions"); any other shows as the
+ * agent's text.
+ */
 function Question({ item }: { item: Extract<ConversationItem, { kind: "question" }> }) {
+  const answers = useAnswerQuestion() !== undefined;
   const { choices } = item;
-  if (choices === undefined) return <AgentText text={item.text} className={styles.question} />;
-  return (
-    <QuestionChoices
-      item={{ ...item, choices }}
-      text={(text) => <AgentText text={text} className={styles.agent} />}
-      line={(text, marks) => <AgentLine text={text} marks={marks} />}
-    />
-  );
+  if (choices === undefined || !answers)
+    return <AgentText text={item.text} className={styles.question} />;
+  return <QuestionLine question={{ ...item, choices }} />;
 }
 
 /**

@@ -63,12 +63,20 @@ interface ComposerProps {
   acceptsImages?: boolean | undefined;
   /** The agents `@` offers: the conversation's, then the rest of the team (Lervo ADE rooms). */
   mentionables?: readonly Mentionable[] | undefined;
+  /**
+   * Hears whether the card holds text, so the question card above it gives its accent to the
+   * send that can go now (composer mockup v5).
+   */
+  onWriting?: ((writing: boolean) => void) | undefined;
 }
 
 export function Composer(props: ComposerProps) {
   const intl = useIntl();
   const open = useOpenImages();
   const [text, setText] = useDraft(props.draftKey);
+  const writing = text.trim() !== "";
+  const { onWriting } = props;
+  useEffect(() => onWriting?.(writing), [onWriting, writing]);
   const field = useRef<HTMLTextAreaElement>(null);
   const mentions = useMentions({
     text,

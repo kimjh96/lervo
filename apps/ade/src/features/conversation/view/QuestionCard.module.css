@@ -1,0 +1,377 @@
+/* The card that holds the agents' waiting questions, docked above the reply card (approved mockup
+   "B", pli_bfbc69c6): as wide as the reply card, `space.8` above it, on the same glass. */
+.place {
+  /* It hangs above the reply card, so it rises from its bottom edge (ADE motion, principle 13). */
+  --overlay-origin: bottom center;
+
+  box-sizing: border-box;
+  width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
+  padding-block-end: var(--space-8);
+}
+
+/* A floating card, as the reply card under it: the floating-card surface over the overlay blur and
+   its shadow, with no drawn edge (ADE craft rules, 1; composer mockup v5). */
+.card {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--space-12) var(--space-10);
+  padding-inline: var(--space-16) var(--space-10);
+  border-radius: var(--radius-xl);
+  color: var(--color-text-primary);
+  background: var(--color-surface-floating-card);
+  box-shadow: var(--shadow-floating-card);
+  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
+}
+
+/* The askers' tabs, and the shown agent's steps at the far end. */
+.top {
+  display: flex;
+  gap: var(--space-12);
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: var(--space-8);
+}
+
+.askers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.asker {
+  display: inline-flex;
+  gap: var(--space-6);
+  align-items: center;
+  height: var(--size-control-md);
+  padding-inline: var(--space-6) var(--space-10);
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--type-meta-size);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    color var(--motion-duration-color) var(--motion-easing-standard),
+    background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.asker:hover {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover-filled);
+}
+
+/* The shown asker and step sit on the quiet fill; only a chosen option takes the selection fill. */
+.asker[aria-selected="true"] {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover-filled);
+}
+
+.asker:focus-visible,
+.stepName:focus-visible,
+.option:focus-visible,
+.otherChoice:focus-visible,
+.quiet:focus-visible,
+.action:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* How many questions the agent asks, on the needs-you color its conversation's dot wears. */
+.count {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: var(--size-icon-lg);
+  height: var(--size-icon-lg);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-full);
+  color: var(--color-surface-opaque);
+  font-size: var(--type-caption-size);
+  /* The digit centers in its circle, not on the tab's text line. */
+  line-height: var(--size-icon-lg);
+  font-variant-numeric: tabular-nums;
+  background: var(--color-status-needs-you);
+}
+
+.age {
+  flex: 1;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+}
+
+.asked {
+  min-width: 0;
+  margin-block-end: var(--space-6);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line-height);
+}
+
+/* The question is the agent's text; its paragraphs keep their own room, and the card's edges keep
+   theirs. */
+.asked > * > :first-child {
+  margin-block-start: 0;
+}
+
+.asked > * > :last-child {
+  margin-block-end: 0;
+}
+
+.steps {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+}
+
+.stepName {
+  display: inline-flex;
+  gap: var(--space-4);
+  align-items: center;
+  height: var(--size-control-sm);
+  padding-inline: var(--space-8);
+  border: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-text-tertiary);
+  font: inherit;
+  font-size: var(--type-caption-size);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    color var(--motion-duration-color) var(--motion-easing-standard),
+    background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.stepName:hover:not(:disabled) {
+  color: var(--color-text-primary);
+}
+
+.stepName[data-done] {
+  color: var(--color-text-secondary);
+}
+
+.stepName[data-done] svg {
+  color: var(--color-accent);
+}
+
+.stepName[aria-current="step"] {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover-filled);
+}
+
+.stepName:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+/* Options are lines, not boxes: their marks line up with the question's text. */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-inline-start: calc(var(--space-6) * -1);
+}
+
+.option {
+  display: flex;
+  gap: var(--space-10);
+  align-items: center;
+  width: 100%;
+  padding-block: var(--space-6);
+  padding-inline: var(--space-6);
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: start;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+/* The card is glass, so hover and choice use the filled tints, which show in both modes. */
+.option:hover:not(:disabled) {
+  background: var(--color-surface-hover-filled);
+}
+
+.option[aria-checked="true"] {
+  background: var(--color-surface-selected-filled);
+}
+
+.option:disabled,
+.otherChoice:disabled,
+.field:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+/* A radio's ring, or a checkbox's square, in one leading column. */
+.mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+  border-radius: var(--radius-full);
+  color: var(--color-on-accent);
+  box-shadow: inset 0 0 0 var(--size-ring-width) var(--color-text-tertiary);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.mark[data-multi] {
+  border-radius: var(--radius-mark-sm);
+}
+
+[aria-checked="true"] > .mark:not([data-multi]) {
+  box-shadow: inset 0 0 0 var(--space-4) var(--color-accent);
+}
+
+[aria-checked="true"] > .mark[data-multi] {
+  background: var(--color-accent);
+  box-shadow: none;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--type-list-size);
+  line-height: var(--type-list-line-height);
+}
+
+.description {
+  color: var(--color-text-secondary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  text-wrap: balance;
+}
+
+/* The owner's own words: the choice's mark, then a field that chooses it as they write. */
+.other {
+  display: flex;
+  gap: var(--space-10);
+  align-items: center;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-6) 0;
+  border-radius: var(--radius-md);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.other[data-checked] {
+  background: var(--color-surface-selected-filled);
+}
+
+.otherChoice {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* The owner's own words read as one more line until focused: no box, the accent edge on focus
+   (ADE craft rules, 2). */
+.field {
+  flex: 1;
+  min-width: 0;
+  height: var(--size-control-md);
+  padding-inline: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-list-size);
+  background: transparent;
+}
+
+/* The focus ring sits inside the field, at the ring's width, in place of its faint edge. */
+.field:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
+}
+
+.field::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+/* "Back" as quiet text, how long the questions have waited, and the action: on the quiet fill, and
+   on the accent only once it sends, as the reply card's send (ADE craft rules, 5 and 6; composer
+   mockup v5). */
+.foot {
+  display: flex;
+  gap: var(--space-6);
+  align-items: center;
+  margin-block-start: var(--space-8);
+}
+
+.quiet,
+.action {
+  flex: none;
+  /* One row of buttons shares one least width (ADE craft rules, 5). */
+  min-width: var(--layout-button-min-width);
+  height: var(--size-control-md);
+  padding-inline: var(--space-12);
+  border: 0;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: var(--type-meta-size);
+  cursor: pointer;
+  transition:
+    color var(--motion-duration-color) var(--motion-easing-standard),
+    background-color var(--motion-duration-color) var(--motion-easing-standard),
+    opacity var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.quiet {
+  color: var(--color-text-secondary);
+  background: transparent;
+}
+
+.quiet:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover-filled);
+}
+
+.action {
+  color: var(--color-text-primary);
+  background: var(--color-surface-hover-filled);
+}
+
+.action:hover:not(:disabled) {
+  background: var(--color-surface-selected-filled);
+}
+
+.action[data-sends] {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+}
+
+.action[data-sends]:hover:not(:disabled) {
+  background: var(--color-accent);
+}
+
+.quiet:disabled,
+.action:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.failure {
+  margin-block-start: var(--space-8);
+}
