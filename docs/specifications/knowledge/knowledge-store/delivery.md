@@ -187,7 +187,17 @@ Between a release merge and its tag, the Claude and Codex pre-tool hooks refuse 
 - **Unreadable.** A fetch or Git read that fails or does not finish in time refuses the merge with `release_unreadable`, since a merge cannot be undone and the agent can try again.
 - **The record.** `.lervo/state/knowledge/gh-pr-merge-release-held.json` under the main checkout keeps the newest 32 attempts of the last day: `at`, `provider`, `sessionDigest`, `agentId` or null, `pullRequest` (the named number or null), and `reason`. It holds no command text, title, or branch. A record that cannot be written within a second is named in the refusal; the merge is refused either way.
 - **Attention.** One `gh_pr_merge_release_held` item (`observed`) while the last day holds an attempt.
-- **What it cannot see.** A merge from GitHub's web interface, an auto-merge armed earlier with `gh pr merge --auto`, a merge through `gh api`, a session without Lervo's hooks, or a merge inside a script.
+- **What it cannot see.** A merge from GitHub's web interface, an auto-merge armed earlier with `gh pr merge --auto`, a session without Lervo's hooks, or a merge inside a script. Branch protection still requires the verification check on those paths.
+
+### A release pull request merges only up to date
+
+Where the fetched base carries the release workflows, the same hook also reads each merged pull request's head ([ADR-0725](../../../decisions/operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), decision 3). `apps/cli/src/checkout-merge-hold.ts` reads it, and `release-merge-window.ts` keeps the window.
+
+- **Which merges.** `gh pr merge` with a number or URL, with a branch, or with nothing (the current branch). Also a `gh api` call that sends a method other than `GET` to `…/pulls/<number>/merge`, and a GraphQL `mergePullRequest` mutation. After the base and tags, a second fetch brings `refs/pull/<number>/head` or the branch into `refs/lervo/merge-check/<n>`. Only a base with the release workflows is fetched again, so other repositories keep the earlier behavior.
+- **A release pull request.** A head that adds, over the fetched base, a `lervo-release[bot]` `chore(cli): prepare release` commit, or a `chore(ade): prepare release` commit by anyone.
+- **Behind.** A release pull request whose head does not contain the base is refused with `release_pr_behind`. The refusal names how to bring it up to date: dispatch release preparation for `lervo/release-cli`, dispatch `release-pull-request.yml` for a release inside a feature pull request, or run `gh pr update-branch`. An up-to-date one merges.
+- **The window.** That refusal opens a release merge window, `lervo/release-merge-window.json` under the clone's common Git directory, which every worktree on the host shares. It holds `schemaVersion`, `pullRequest` (or null), `preparation`, `openedAt`, `expiresAt`, `sessionDigest`, and `agentId` or null. Each refusal of the same preparation moves `expiresAt` to an hour later, at most three hours after `openedAt`. While the window is open and the base does not contain the preparation, every merge whose head does not contain the preparation is refused with `release_merge_window`. A window that does not read holds nothing.
+- **Failure meaning.** A merge whose head cannot be fetched or named, or a Git read that fails, is refused with `release_unreadable`. A window that cannot be written is named in the refusal, and the release pull request is refused either way. The window and the refusal record hold no command text, title, or branch.
 
 ### Lervo Git hooks
 

@@ -1,9 +1,10 @@
-// ADR-0712, decision 5: an agent's `gh pr merge` between a release merge and its tag. The provider's
-// pre-tool hook reads ADR-0686's first signal from local Git, a preparation on the base that no
-// release tag contains, and refuses a merge into the checkout's repository until the tag exists. An
-// open release pull request holds nothing. It keeps a private record of each refusal in the
-// repository's Lervo state, which the attention report shows for a day as
-// `gh_pr_merge_release_held`. A repository without the release workflows holds no merge.
+// ADR-0712, decision 5, and ADR-0725, decision 3: an agent's merge that must wait for a release.
+// The provider's pre-tool hook refuses a merge into the checkout's repository while a merged
+// release has no tag, while a release pull request is behind the base, and while another release
+// pull request is brought up to date in its merge window (`checkout-merge-hold.ts` reads them). It
+// keeps a private record of each refusal in the repository's Lervo state, which the attention
+// report shows for a day as `gh_pr_merge_release_held`. A repository without the release
+// workflows holds no merge.
 import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -11,7 +12,7 @@ import { promisify } from "node:util";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
-import { readReleaseMergeHold, RELEASE_TAGS, type ReleaseMergeHold } from "./release-merge-hold.js";
+import { readCheckoutMergeRefusal, type MergeRefusal } from "./checkout-merge-hold.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
@@ -19,8 +20,6 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 
 const execute = promisify(execFile);
 
-/** How long reading the release signal may take; one that does not answer refuses the merge. */
-export const RELEASE_HOLD_BUDGET_MS = 5000;
 /** One private record per repository, beside the other knowledge hook records. */
 export const GH_PR_MERGE_RELEASE_HELD = ".lervo/state/knowledge/gh-pr-merge-release-held.json";
 /** How long an attempt stays in the record and in the attention report. */
@@ -33,7 +32,14 @@ const RECORD_BUDGET_MS = 1000;
 /** The remote whose base the signals read, as the release tooling pushes to it. */
 const REMOTE = "origin";
 
-export type GhPrMergeReleaseHeldReason = "release_in_flight" | "release_unreadable";
+export type GhPrMergeReleaseHeldReason =
+  "release_in_flight" | "release_unreadable" | "release_pr_behind" | "release_merge_window";
+const REASONS: readonly string[] = [
+  "release_in_flight",
+  "release_unreadable",
+  "release_pr_behind",
+  "release_merge_window",
+];
 
 /**
  * One refused merge. It holds no command text, title, branch, or path, and the provider session
@@ -96,75 +102,6 @@ export async function checkoutMerges(
   });
 }
 
-/** The base the release signal reads: the remote's default branch, or `main` when none is set. */
-async function remoteBase(directory: string): Promise<string> {
-  try {
-    const { stdout } = await execute(
-      "git",
-      ["symbolic-ref", "--quiet", "--short", `refs/remotes/${REMOTE}/HEAD`],
-      { cwd: directory, timeout: 1000 },
-    );
-    const name = stdout.trim();
-    return name.startsWith(`${REMOTE}/`) ? name.slice(REMOTE.length + 1) : "main";
-  } catch {
-    return "main";
-  }
-}
-
-/**
- * ADR-0686's first signal for the checkout at `directory`, after fetching the base into its
- * remote-tracking ref and the release tags, so a release merged or tagged since the last fetch is
- * seen. The fetch and the read
- * share the budget; a fetch that fails or a timeout reads as unreadable. A checkout without an
- * `origin` reads clear.
- */
-export async function readCheckoutReleaseHold(directory: string): Promise<ReleaseMergeHold> {
-  const deadline = performance.now() + RELEASE_HOLD_BUDGET_MS;
-  return withinTerminalDeadline(deadline, "release_hold", async () => {
-    // Without an `origin`, no release tooling pushes a base here, so nothing can be in flight.
-    const hasOrigin = await execute("git", ["remote", "get-url", REMOTE], {
-      cwd: directory,
-      timeout: 1000,
-    }).then(
-      () => true,
-      () => false,
-    );
-    if (!hasOrigin) return "clear";
-    const baseBranch = await remoteBase(directory);
-    const fetched = await execute(
-      "git",
-      [
-        "fetch",
-        "--quiet",
-        "--no-tags",
-        REMOTE,
-        `+refs/heads/${baseBranch}:refs/remotes/${REMOTE}/${baseBranch}`,
-        // The release tags too, so a release tagged since the last fetch reads as tagged.
-        `${RELEASE_TAGS}:${RELEASE_TAGS}`,
-      ],
-      { cwd: directory, timeout: Math.max(1, Math.floor(deadline - performance.now())) },
-    ).then(
-      () => true,
-      () => false,
-    );
-    if (!fetched) return "release_unreadable";
-    return readReleaseMergeHold({ root: directory, target: { remote: REMOTE, baseBranch } });
-  }).catch(() => "release_unreadable" as const);
-}
-
-/**
- * Why the merges must not run, with the pull request the first one names, or null when they may.
- * A clear base lets every merge run; a release merged without its tag, or a signal that could not
- * be read, refuses every merge into the checkout's repository.
- */
-export function mergeRefusal(
-  merges: readonly MergeCall[],
-  hold: ReleaseMergeHold,
-): { reason: GhPrMergeReleaseHeldReason; pullRequest: number | null } | null {
-  if (merges.length === 0 || hold === "clear") return null;
-  return { reason: hold, pullRequest: merges[0]!.pullRequest ?? null };
-}
-
 function attempt(value: unknown): GhPrMergeReleaseHeldAttempt | null {
   const entry = value as Record<string, unknown> | null;
   if (
@@ -174,7 +111,8 @@ function attempt(value: unknown): GhPrMergeReleaseHeldAttempt | null {
     typeof entry.sessionDigest !== "string" ||
     (entry.agentId !== null && typeof entry.agentId !== "string") ||
     (entry.pullRequest !== null && !Number.isSafeInteger(entry.pullRequest)) ||
-    (entry.reason !== "release_in_flight" && entry.reason !== "release_unreadable")
+    typeof entry.reason !== "string" ||
+    !REASONS.includes(entry.reason)
   )
     return null;
   return {
@@ -183,7 +121,7 @@ function attempt(value: unknown): GhPrMergeReleaseHeldAttempt | null {
     sessionDigest: entry.sessionDigest,
     agentId: entry.agentId,
     pullRequest: entry.pullRequest as number | null,
-    reason: entry.reason,
+    reason: entry.reason as GhPrMergeReleaseHeldReason,
   };
 }
 
@@ -220,6 +158,42 @@ export async function recordGhPrMergeReleaseHeld(
 }
 
 /**
+ * The refusal for a tool call whose merges into the checkout's repository must wait for a release,
+ * recorded, or null when they may run. Only a call that merges reads the signals.
+ */
+export async function refuseHeldMerge(input: {
+  calls: readonly TerminalKnowledgeCall[];
+  workingDirectory: string;
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+  environment: NodeJS.ProcessEnv;
+  now: Date;
+}): Promise<string | null> {
+  const merges = await checkoutMerges(input.calls, input.workingDirectory);
+  if (merges.length === 0) return null;
+  const agentId = await sessionAgentId(input.provider, input.providerSessionId, input.environment);
+  const refusal = await readCheckoutMergeRefusal(
+    input.workingDirectory,
+    merges,
+    { providerSessionId: input.providerSessionId, agentId },
+    input.now,
+  );
+  return refusal === null ? null : refuseGhPrMergeReleaseHeld({ ...input, refusal });
+}
+
+/** The session's agent for a merge window record, or null when none reads within a second. */
+async function sessionAgentId(
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+  environment: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  return withinTerminalDeadline(performance.now() + RECORD_BUDGET_MS, "session_agent", async () => {
+    const lookup = await lookUpSessionAgent(provider, providerSessionId, environment);
+    return lookup.status === "agent" ? lookup.agent.agentId : null;
+  }).catch(() => null);
+}
+
+/**
  * Refuses a tool call whose merge must wait for the release, recording the attempt. The refusal
  * never waits on the record: a record that cannot be written in time is named in the reason, so
  * the miss stays visible (owner rule `rule_71ba2fb394f82b0827829cd2`).
@@ -230,7 +204,7 @@ export async function refuseGhPrMergeReleaseHeld(input: {
   providerSessionId: string;
   environment: NodeJS.ProcessEnv;
   now: Date;
-  refusal: { reason: GhPrMergeReleaseHeldReason; pullRequest: number | null };
+  refusal: MergeRefusal;
 }): Promise<string> {
   const recorded = await withinTerminalDeadline(
     performance.now() + RECORD_BUDGET_MS,
@@ -255,16 +229,52 @@ export async function refuseGhPrMergeReleaseHeld(input: {
     },
   ).catch(() => false);
   return [
-    input.refusal.reason === "release_in_flight"
-      ? "Lervo refused this merge: a CLI release merged into the base and has no tag yet, and " +
-        "nothing merges until it does (ADR-0712)."
-      : "Lervo refused this merge: Git could not tell whether a merged CLI release has its tag, " +
-        "and a merge cannot be undone (ADR-0712).",
-    input.refusal.reason === "release_in_flight"
-      ? "Merge again once the release tag exists; release preparation creates it on its next run."
-      : "Try again; check the network and the `origin` remote if it keeps failing.",
+    ...refusalText(input.refusal),
     recorded
       ? "Lervo recorded this attempt as `gh_pr_merge_release_held`."
       : "Lervo could not record this attempt as `gh_pr_merge_release_held`.",
   ].join(" ");
+}
+
+const named = (pullRequest: number | null) =>
+  pullRequest === null ? "the release pull request" : `release pull request #${pullRequest}`;
+
+/** Why the merge waits and what makes it run, for each reason. */
+function refusalText(refusal: MergeRefusal): string[] {
+  const until = refusal.window === undefined ? null : refusal.window.expiresAt;
+  switch (refusal.reason) {
+    case "release_in_flight":
+      return [
+        "Lervo refused this merge: a CLI release merged into the base and has no tag yet, and " +
+          "nothing merges until it does (ADR-0712).",
+        "Merge again once the release tag exists; release preparation creates it on its next run.",
+      ];
+    case "release_unreadable":
+      return [
+        "Lervo refused this merge: Git could not tell whether a release holds it, and a merge " +
+          "cannot be undone (ADR-0712, ADR-0725).",
+        "Try again; check the network, the `origin` remote, and the pull request's number or " +
+          "branch if it keeps failing.",
+      ];
+    case "release_pr_behind":
+      return [
+        `Lervo refused this merge: ${named(refusal.pullRequest)} carries a release, and its head ` +
+          "does not contain the base, so the merge would not be the tree its checks verified " +
+          "(ADR-0725).",
+        "Bring it up to date, then merge again once the new head's checks pass. For " +
+          "`lervo/release-cli`, run `gh workflow run release-preparation.yml` once the base " +
+          "head's Code quality check passed. For a release inside a feature pull request, run " +
+          "`gh workflow run release-pull-request.yml -f pull_request=<number>`. Otherwise, run " +
+          "`gh pr update-branch <number>`.",
+        refusal.windowRecorded === true
+          ? `Other agents' merges wait for it until ${until}.`
+          : "Lervo could not record the release merge window, so other merges are not held.",
+      ];
+    case "release_merge_window":
+      return [
+        `Lervo refused this merge: ${named(refusal.window?.pullRequest ?? null)} ` +
+          "is being brought up to date to merge, and other merges wait for it (ADR-0725).",
+        `Merge again once it has merged, or after ${until}.`,
+      ];
+  }
 }

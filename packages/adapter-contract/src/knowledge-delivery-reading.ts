@@ -22,6 +22,8 @@ export type KnowledgeToolCall =
        * branch or nothing, so the current branch's pull request merges.
        */
       readonly pullRequest?: number;
+      /** The branch a `gh pr merge` names instead of a number, as written (ADR-0725). */
+      readonly branch?: string;
       /** The repository a `gh pr merge` names with `--repo` or `-R`, as written, such as `owner/name`. */
       readonly repository?: string;
     };
