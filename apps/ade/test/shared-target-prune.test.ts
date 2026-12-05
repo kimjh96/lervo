@@ -30,17 +30,26 @@ function age(at: number, ...paths: string[]) {
   for (const path of paths) utimesSync(path, at / 1000, at / 1000);
 }
 
-/** A unit as Cargo leaves it, last built at `at`: its dep-info, its output, and its fingerprint. */
-function unit(profile: string, stem: string, at: number, bytes = 10) {
+/**
+ * A unit as Cargo leaves it, last built at `at`: its dep-info and output under the crate's name,
+ * and its fingerprint under the package's, which `fingerprintAt` may date apart.
+ */
+function unit(
+  profile: string,
+  stem: string,
+  at: number,
+  { bytes = 10, packageStem = stem, fingerprintAt = at } = {},
+) {
   mkdirSync(join(profile, "deps"), { recursive: true });
-  mkdirSync(join(profile, ".fingerprint", stem), { recursive: true });
+  const fingerprints = join(profile, ".fingerprint", packageStem);
+  mkdirSync(fingerprints, { recursive: true });
   const info = join(profile, "deps", `${stem}.d`);
   const output = join(profile, "deps", `lib${stem}.rlib`);
-  const fingerprint = join(profile, ".fingerprint", stem, "lib");
   writeFileSync(info, `${output}: src/lib.rs\n`);
   writeFileSync(output, "x".repeat(bytes));
-  writeFileSync(fingerprint, "");
-  age(at, info, output, fingerprint, join(profile, ".fingerprint", stem));
+  writeFileSync(join(fingerprints, "lib"), "");
+  age(at, info, output);
+  age(fingerprintAt, join(fingerprints, "lib"), fingerprints);
 }
 
 /** An incremental cache last written at `at`. */
@@ -55,11 +64,11 @@ const now = Date.now();
 const day = 24 * 60 * 60 * 1000;
 
 describe("pruning the shared Rust build cache (pli_8be15a11)", () => {
-  it("drops incremental caches untouched for three days and units unbuilt for two weeks", () => {
+  it("drops incremental caches untouched for three days and builds a newer one followed", () => {
     const target = directory();
     const profile = join(target, "debug");
-    unit(profile, "serde-fresh", now - day);
-    unit(profile, "serde-old", now - UNIT_UNUSED_MS - day);
+    unit(profile, "serde-new", now - day);
+    unit(profile, "serde-old", now - UNIT_UNUSED_MS - 2 * day);
     cache(profile, "lervo_session_host-recent", now - day);
     cache(profile, "lervo_session_host-stale", now - INCREMENTAL_UNUSED_MS - day);
     expect(unusedIn(profile, now)).toEqual({
@@ -69,15 +78,44 @@ describe("pruning the shared Rust build cache (pli_8be15a11)", () => {
     expect(pruneSharedTarget(target, { now })).toMatchObject({ caches: 1, units: 1 });
     expect(existsSync(join(profile, "deps", "libserde-old.rlib"))).toBe(false);
     expect(existsSync(join(profile, ".fingerprint", "serde-old"))).toBe(false);
-    expect(existsSync(join(profile, "deps", "libserde-fresh.rlib"))).toBe(true);
+    expect(existsSync(join(profile, "deps", "libserde-new.rlib"))).toBe(true);
     expect(existsSync(join(profile, "incremental", "lervo_session_host-recent"))).toBe(true);
     expect(existsSync(join(profile, "incremental", "lervo_session_host-stale"))).toBe(false);
+  });
+
+  it("keeps a crate's only build however old: Cargo rewrites nothing it reuses (Bora)", () => {
+    const target = directory();
+    const profile = join(target, "debug");
+    unit(profile, "serde-only", now - UNIT_UNUSED_MS - day);
+    expect(unusedIn(profile, now).units).toEqual([]);
+    pruneSharedTarget(target, { now });
+    expect(existsSync(join(profile, "deps", "libserde-only.rlib"))).toBe(true);
+  });
+
+  it("finds a fingerprint by its hash under the package's name, to date and remove it", () => {
+    const target = directory();
+    const profile = join(target, "debug");
+    const old = now - UNIT_UNUSED_MS - 2 * day;
+    // The old build's dep-info is old, but its fingerprint says it ran a day ago: it stays.
+    unit(profile, "proc_macro2-aaaa", old, {
+      packageStem: "proc-macro2-aaaa",
+      fingerprintAt: now - day,
+    });
+    unit(profile, "proc_macro2-bbbb", now, { packageStem: "proc-macro2-bbbb" });
+    expect(unusedIn(profile, now).units).toEqual([]);
+    // Once its fingerprint is old too, both its output and its fingerprint go.
+    unit(profile, "proc_macro2-aaaa", old, { packageStem: "proc-macro2-aaaa" });
+    expect(unusedIn(profile, now).units).toEqual([{ place: "deps", stem: "proc_macro2-aaaa" }]);
+    pruneSharedTarget(target, { now });
+    expect(existsSync(join(profile, "deps", "libproc_macro2-aaaa.rlib"))).toBe(false);
+    expect(existsSync(join(profile, ".fingerprint", "proc-macro2-aaaa"))).toBe(false);
+    expect(existsSync(join(profile, ".fingerprint", "proc-macro2-bbbb"))).toBe(true);
   });
 
   it("keeps the directory under its bound: incremental caches first, then the profiles", () => {
     const target = directory();
     const profile = join(target, "debug");
-    unit(profile, "serde-fresh", now, 100);
+    unit(profile, "serde-fresh", now, { bytes: 100 });
     cache(profile, "a-1", now, 1000);
     const trimmed = pruneSharedTarget(target, { bound: 500, now });
     expect(existsSync(join(profile, "incremental"))).toBe(false);

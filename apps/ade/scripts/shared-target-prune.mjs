@@ -14,7 +14,7 @@ export const SHARED_TARGET_BOUND = 16 * 1024 ** 3;
 export const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
 /** How long an incremental cache may go untouched before it is dropped. */
 export const INCREMENTAL_UNUSED_MS = 3 * 24 * 60 * 60 * 1000;
-/** How long a built unit may go unbuilt before it is dropped. */
+/** How long an older build of a crate may stay once a newer build of it came. */
 export const UNIT_UNUSED_MS = 14 * 24 * 60 * 60 * 1000;
 /** The file whose time says when the directory was last pruned. */
 const STAMP = ".lervo-pruned";
@@ -32,10 +32,31 @@ function newestUnder(path) {
   return newest;
 }
 
+/** A unit's hash, the last part of its `<crate>-<hash>` stem. */
+const hashOf = (stem) => stem.slice(stem.lastIndexOf("-") + 1);
+/** A unit's crate, the stem without its hash. */
+const crateOf = (stem) => stem.slice(0, stem.lastIndexOf("-"));
+
+/**
+ * A unit's fingerprint directories. They take the package's name, which may hold a dash where the
+ * crate's name holds an underscore (`proc-macro2` against `proc_macro2`), so they are found by the
+ * hash (Bora on #1186).
+ */
+function fingerprintsOf(profile, stem) {
+  const fingerprints = join(profile, ".fingerprint");
+  if (!existsSync(fingerprints)) return [];
+  const hash = `-${hashOf(stem)}`;
+  return readdirSync(fingerprints)
+    .filter((name) => name.endsWith(hash))
+    .map((name) => join(fingerprints, name));
+}
+
 /**
  * What a profile holds that has gone unused at `now`: incremental caches untouched for
- * `INCREMENTAL_UNUSED_MS`, and units, by their `<crate>-<hash>` stem, whose dep-info and
- * fingerprint were not rewritten for `UNIT_UNUSED_MS`.
+ * `INCREMENTAL_UNUSED_MS`, and builds of a crate, by their `<crate>-<hash>` stem, that a newer
+ * build of the same crate followed `UNIT_UNUSED_MS` ago or more. Cargo rewrites nothing of a
+ * build it reuses, so a crate's only build, or its newest, stays however old it is: a dependency
+ * used every day is never rebuilt (Bora on #1186).
  */
 export function unusedIn(profile, now = Date.now()) {
   const incremental = join(profile, "incremental");
@@ -48,26 +69,36 @@ export function unusedIn(profile, now = Date.now()) {
   for (const place of ["deps", "examples"]) {
     const directory = join(profile, place);
     if (!existsSync(directory)) continue;
-    for (const name of readdirSync(directory)) {
-      if (!name.endsWith(".d")) continue;
-      const stem = name.slice(0, -2);
-      const built = Math.max(
-        newestUnder(join(directory, name)),
-        newestUnder(join(profile, ".fingerprint", stem)),
-      );
-      if (now - built >= UNIT_UNUSED_MS) units.push({ place, stem });
-    }
+    const builds = readdirSync(directory)
+      .filter((name) => name.endsWith(".d"))
+      .map((name) => {
+        const stem = name.slice(0, -2);
+        const built = Math.max(
+          newestUnder(join(directory, name)),
+          ...fingerprintsOf(profile, stem).map((path) => newestUnder(path)),
+        );
+        return { stem, crate: crateOf(stem), built };
+      });
+    const newest = new Map();
+    for (const build of builds)
+      newest.set(build.crate, Math.max(newest.get(build.crate) ?? 0, build.built));
+    for (const build of builds)
+      if (
+        newest.get(build.crate) - build.built >= UNIT_UNUSED_MS &&
+        now - build.built >= UNIT_UNUSED_MS
+      )
+        units.push({ place, stem: build.stem });
   }
   return { caches, units };
 }
 
-/** Removes one unit's outputs and its fingerprint. */
+/** Removes one unit's outputs and its fingerprints. */
 function removeUnit(profile, { place, stem }) {
   const directory = join(profile, place);
   for (const name of readdirSync(directory))
     if (name.startsWith(`${stem}.`) || name.startsWith(`lib${stem}.`) || name === stem)
       rmSync(join(directory, name), { recursive: true, force: true });
-  rmSync(join(profile, ".fingerprint", stem), { recursive: true, force: true });
+  for (const path of fingerprintsOf(profile, stem)) rmSync(path, { recursive: true, force: true });
 }
 
 /**
