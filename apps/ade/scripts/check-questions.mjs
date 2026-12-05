@@ -3,7 +3,9 @@
 // mockup in light and dark: two agents asking at once, a question waiting two hours, a late answer,
 // and a withdrawn question. The card must stand docked above the reply card, show one question at
 // a time, send nothing until the last question's "Send answers", then send all of an agent's
-// answers at once; and the conversation must keep one line where each agent asked.
+// answers at once; and the conversation must keep one line where each agent asked. The reply card
+// under it must stay open while the pointer presses its button with the caret in its field, so the
+// press reaches stop, or send for an image alone (Orin, pli_c8cb2628).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-questions.mjs [--shots <directory>]
@@ -17,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { replyCardChecks } from "./reply-card-checks.mjs";
 
 const at = process.argv.indexOf("--shots");
 const shots = at === -1 ? null : resolve(process.argv[at + 1] ?? "questions-shots");
@@ -325,6 +328,7 @@ for (const theme of ["light", "dark"]) {
       assert.ok(!at.leaving, `${theme}: the focus stayed on what fades out`);
       assert.ok(at.text.includes("지금 바로"), `${theme}: the focus went elsewhere: ${at.text}`);
     };
+  Object.assign(checks, replyCardChecks(theme, { show, settle }));
   checks[`a card that arrives leaves the focus in the reply card, in ${theme}`] = async (page) => {
     await show(page, "L1", theme);
     // An earlier ask to see questions must not move the focus when a later card arrives.

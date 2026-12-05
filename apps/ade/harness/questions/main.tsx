@@ -28,6 +28,7 @@ import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { ListRow } from "../../src/ui/ListRow";
 import { PaneHeader } from "../../src/ui/PaneHeader";
 import { StatusDot } from "../../src/ui/StatusDot";
+import { FILES, IMAGES, replyCard } from "./reply-card";
 
 /** The words the harness shows outside the conversation; a harness has no catalog of its own. */
 const TITLE = "Batch release";
@@ -198,7 +199,10 @@ const windowOf = (items: ConversationItem[]) => ({ items, hasEarlier: false, has
 const SOURCE: ConversationSource = {
   open: () => Promise.resolve(),
   close: () => undefined,
-  send: () => Promise.resolve(),
+  send: (text: string, images: readonly unknown[]) => {
+    replyCard.replies.push({ text, images: images.length });
+    return Promise.resolve();
+  },
   checkMessage: () => Promise.resolve("absent"),
   interrupt: () => Promise.resolve(),
   readImage: () => Promise.reject(new Error("no images")),
@@ -217,7 +221,10 @@ const quiet: unknown = new Proxy(() => "", {
   get: (_target, key) => (key === "then" ? undefined : quiet),
   apply: () => "",
 });
-const ADAPTERS = new Proxy({} as Adapters, { get: () => quiet });
+
+const ADAPTERS = new Proxy({} as Adapters, {
+  get: (_target, key) => (key === "files" ? FILES : key === "images" ? IMAGES : quiet),
+});
 
 /** The answers the card sent, for the driver to read. */
 const sent: { itemId: string; answers: Readonly<Record<string, string>> }[] = [];
@@ -307,6 +314,8 @@ function render(line: readonly LineAgent[]): void {
                   line={line}
                   continues={false}
                   draftKey="harness"
+                  acceptsImages
+                  onStop={replyCard.onStop()}
                   onAnswer={(itemId, _questionId, answers) => {
                     sent.push({ itemId, answers });
                     return Promise.resolve();
@@ -362,6 +371,27 @@ function ask(): void {
 
 (
   globalThis as {
-    __questions?: { show: typeof show; settle: typeof settle; ask: typeof ask; sent: typeof sent };
+    __questions?: {
+      show: typeof show;
+      settle: typeof settle;
+      ask: typeof ask;
+      sent: typeof sent;
+      replies: typeof replyCard.replies;
+      stops: typeof replyCard.stops;
+      stoppable: (can: boolean) => void;
+      drop: typeof replyCard.drop;
+    };
   }
-).__questions = { show, settle, ask, sent };
+).__questions = {
+  show,
+  settle,
+  ask,
+  sent,
+  replies: replyCard.replies,
+  stops: replyCard.stops,
+  stoppable: (can) => {
+    replyCard.setStoppable(can);
+    render([]);
+  },
+  drop: replyCard.drop,
+};

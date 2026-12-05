@@ -34,6 +34,8 @@ const WARM_WINDOW_MS = 30 * 60_000;
 export interface TerminalContextWarmth {
   /** Notes a served prompt's or Stop's checkout. */
   served(cwd: string): void;
+  /** Resolves once every checkout noted so far is on disk; a failed write is not retried. */
+  written(): Promise<void>;
   /**
    * Notes a request and resolves once no warming runs, or false when warming still runs after
    * the wait. A served hook applies its session's values to the whole process, so it never runs
@@ -82,6 +84,7 @@ export function terminalContextWarmth(input: {
   let lastRequest = now();
   let warming: Promise<void> | null = null;
   const timers: NodeJS.Timeout[] = [];
+  let recheck: NodeJS.Timeout | null = null;
   let persisting = Promise.resolve();
   const persist = () => {
     const bytes = `${JSON.stringify({ schemaVersion: 1, checkouts: [...recent.keys()] })}\n`;
@@ -91,6 +94,23 @@ export function terminalContextWarmth(input: {
         await rename(`${file}.${process.pid}.tmp`, file);
       })
       .catch(() => undefined);
+  };
+  /**
+   * The first check runs the quiet time after the server listens. A timer can fire a millisecond
+   * before the clock shows its delay; with no request since, that check alone runs again once the
+   * quiet time has passed, instead of leaving a new server cold until the next minute's check.
+   */
+  const firstCheck = (requestAtStart: number) => {
+    const waited = now() - lastRequest;
+    if (lastRequest === requestAtStart && waited < quietMs && timers.length > 0) {
+      recheck = setTimeout(() => {
+        recheck = null;
+        firstCheck(requestAtStart);
+      }, quietMs - waited);
+      recheck.unref();
+      return;
+    }
+    void warmLatest();
   };
   const warmLatest = async () => {
     for (const [cwd, at] of recent) if (now() - at > WARM_WINDOW_MS) recent.delete(cwd);
@@ -111,6 +131,9 @@ export function terminalContextWarmth(input: {
       recent.set(cwd, now());
       while (recent.size > REMEMBERED) recent.delete(recent.keys().next().value!);
       persist();
+    },
+    written() {
+      return persisting;
     },
     async beforeRequest() {
       lastRequest = now();
@@ -135,12 +158,15 @@ export function terminalContextWarmth(input: {
         // Nothing remembered: the first request's checkout is warmed after it.
       }
       // The first check comes once a quiet time may have passed, not a whole interval later.
-      timers.push(setTimeout(() => void warmLatest(), quietMs));
+      const requestAtStart = lastRequest;
+      timers.push(setTimeout(() => firstCheck(requestAtStart), quietMs));
       timers.push(setInterval(() => void warmLatest(), input.intervalMs ?? WARM_INTERVAL_MS));
       for (const timer of timers) timer.unref();
     },
     stop() {
       for (const timer of timers.splice(0)) clearTimeout(timer);
+      if (recheck !== null) clearTimeout(recheck);
+      recheck = null;
     },
   };
 }
