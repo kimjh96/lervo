@@ -14,7 +14,7 @@ import {
 } from "./document-freshness-resident-check.js";
 import {
   readDocumentFreshnessSuspicionStore,
-  readDocumentFreshnessUncheckedChanges,
+  readDocumentFreshnessUncheckedStore,
 } from "./document-freshness-suspicion-store.js";
 import { sha256 } from "./integrity.js";
 
@@ -54,6 +54,8 @@ export interface DocumentFreshnessQueueHealth {
   droppedSetCount: number;
   /** Changes a gate or the resident could not check, kept for the turn end or the resident. */
   uncheckedCount: number;
+  /** Unchecked changes dropped past the bound since the store began; none is dropped silently. */
+  droppedUncheckedCount: number;
 }
 
 /** The queue as the freshness stage reads it, with its health. */
@@ -75,7 +77,10 @@ export async function queuedLivingSuspicions(
   const resident = await recordResidentDocumentFreshnessSuspicions({ root, head, now }).catch(
     (): ResidentFreshnessCheck => ({ status: "unchecked", reasonCode: "store_unavailable" }),
   );
-  const store = await readDocumentFreshnessSuspicionStore(root);
+  const [store, unchecked] = await Promise.all([
+    readDocumentFreshnessSuspicionStore(root),
+    readDocumentFreshnessUncheckedStore(root),
+  ]);
   const queued = new Map<string, QueuedDocumentFreshnessSuspicion>();
   for (const item of queuedDocumentFreshnessSuspicions(store.sets, now))
     if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
@@ -85,7 +90,8 @@ export async function queuedLivingSuspicions(
     health: {
       resident,
       droppedSetCount: store.droppedSetCount,
-      uncheckedCount: (await readDocumentFreshnessUncheckedChanges(root)).length,
+      uncheckedCount: unchecked.changes.length,
+      droppedUncheckedCount: unchecked.droppedCount,
     },
   };
 }

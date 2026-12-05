@@ -12,6 +12,8 @@ import { recordResidentDocumentFreshnessSuspicions } from "../src/document-fresh
 import {
   readDocumentFreshnessSuspicionSets,
   readDocumentFreshnessUncheckedChanges,
+  readDocumentFreshnessUncheckedStore,
+  recordDocumentFreshnessUncheckedChange,
 } from "../src/document-freshness-suspicion-store.js";
 
 const roots: string[] = [];
@@ -225,5 +227,39 @@ describe("ADR-0716 resident check", () => {
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
       { reasonCode: "relation_web_stale", failedStep: "history_rewritten" },
     ]);
+  });
+
+  it("counts the unchecked records the bound drops, a lasting one included", async () => {
+    const repo = await repository({ "docs/a.md": "# A\n" });
+    repo.commit("start");
+    await repo.check();
+    repo.git("checkout", "-q", "--orphan", "other");
+    await repo.write("docs/b.md", "# B\n");
+    repo.commit("unrelated history");
+    expect(await repo.check()).toEqual({ status: "reset" });
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
+      { enforcementPoint: "resident", failedStep: "history_rewritten" },
+    ]);
+    // 257 later records push the lasting record and one more past the bound of 256.
+    for (let index = 0; index < 257; index += 1)
+      await recordDocumentFreshnessUncheckedChange(repo.root, {
+        enforcementPoint: "commit_gate",
+        changeDigest: `sha256:${String(index).padStart(64, "0")}`,
+        reasonCode: "deadline_exceeded",
+        occurredAt: "2026-12-05T01:00:00.000Z",
+      });
+    const store = await readDocumentFreshnessUncheckedStore(repo.root);
+    expect(store).toMatchObject({ droppedCount: 2, lastDroppedAt: "2026-12-05T01:00:00.000Z" });
+    expect(store.changes).toHaveLength(256);
+    expect(store.changes.some((change) => change.enforcementPoint === "resident")).toBe(false);
+    // The drop reaches the queue's health, which the cycle state and status report.
+    const observed = await observeDocumentFreshnessFindings({
+      repositoryRoot: repo.root,
+      now: new Date(),
+    });
+    expect(observed.suspicionQueue).toMatchObject({
+      uncheckedCount: 256,
+      droppedUncheckedCount: 2,
+    });
   });
 });

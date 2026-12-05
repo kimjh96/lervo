@@ -269,59 +269,95 @@ const reasonCodes = new Set([
   "store_unavailable",
 ]);
 
-export async function readDocumentFreshnessUncheckedChanges(
+function validUncheckedChange(item: unknown): item is DocumentFreshnessUncheckedChange {
+  const change = item as Record<string, unknown> | null;
+  return (
+    typeof change === "object" &&
+    change !== null &&
+    enforcementPoints.has(change.enforcementPoint as string) &&
+    typeof change.changeDigest === "string" &&
+    reasonCodes.has(change.reasonCode as string) &&
+    validTime(change.occurredAt) &&
+    ["baseRevision", "failedStep"].every(
+      (key) => change[key] === undefined || typeof change[key] === "string",
+    )
+  );
+}
+
+/**
+ * The kept unchecked changes and what the bound had to drop. A dropped record is a change no
+ * check covered, so it is counted and reported beside the kept ones, never lost silently.
+ */
+export interface DocumentFreshnessUncheckedStore {
+  changes: DocumentFreshnessUncheckedChange[];
+  /** Records dropped for capacity since the store began; records a check cleared are not counted. */
+  droppedCount: number;
+  lastDroppedAt: string | null;
+}
+
+export async function readDocumentFreshnessUncheckedStore(
   root: string,
-): Promise<DocumentFreshnessUncheckedChange[]> {
+): Promise<DocumentFreshnessUncheckedStore> {
+  const empty = { changes: [], droppedCount: 0, lastDroppedAt: null };
   try {
     const path = resolve(root, UNCHECKED_PATH);
     const stat = await lstat(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return [];
-    const value = JSON.parse(await readFile(path, "utf8")) as { changes?: unknown };
-    if (!Array.isArray(value.changes)) return [];
-    return value.changes.filter(
-      (item: unknown): item is DocumentFreshnessUncheckedChange =>
-        typeof item === "object" &&
-        item !== null &&
-        enforcementPoints.has((item as Record<string, unknown>).enforcementPoint as string) &&
-        typeof (item as Record<string, unknown>).changeDigest === "string" &&
-        reasonCodes.has((item as Record<string, unknown>).reasonCode as string) &&
-        validTime((item as Record<string, unknown>).occurredAt) &&
-        ["baseRevision", "failedStep"].every((key) => {
-          const field = (item as Record<string, unknown>)[key];
-          return field === undefined || typeof field === "string";
-        }),
-    );
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return empty;
+    const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+    if (!Array.isArray(value.changes)) return empty;
+    return {
+      changes: value.changes.filter(validUncheckedChange),
+      droppedCount: Number.isSafeInteger(value.droppedCount) ? (value.droppedCount as number) : 0,
+      lastDroppedAt: validTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
+    };
   } catch {
-    return [];
+    return empty;
   }
+}
+
+export async function readDocumentFreshnessUncheckedChanges(
+  root: string,
+): Promise<DocumentFreshnessUncheckedChange[]> {
+  return (await readDocumentFreshnessUncheckedStore(root)).changes;
 }
 
 function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
   return `${change.enforcementPoint}\u0000${change.baseRevision ?? change.changeDigest}`;
 }
 
+/**
+ * Replaces the unchecked changes with `update(current)` under the store lock. Past
+ * `MAXIMUM_UNCHECKED_CHANGES` the oldest go, and each one dropped is counted in `droppedCount`.
+ */
 async function updateUncheckedChanges(
   root: string,
+  now: Date,
   update: (changes: DocumentFreshnessUncheckedChange[]) => DocumentFreshnessUncheckedChange[],
 ): Promise<void> {
   await withSuspicionStoreLock(root, async () => {
-    const changes = update(await readDocumentFreshnessUncheckedChanges(root)).slice(
-      -MAXIMUM_UNCHECKED_CHANGES,
-    );
-    await writeBounded(root, UNCHECKED_PATH, { schemaVersion: 1, changes });
+    const store = await readDocumentFreshnessUncheckedStore(root);
+    const updated = update(store.changes);
+    const changes = updated.slice(-MAXIMUM_UNCHECKED_CHANGES);
+    const dropped = updated.length - changes.length;
+    await writeBounded(root, UNCHECKED_PATH, {
+      schemaVersion: 1,
+      changes,
+      droppedCount: store.droppedCount + dropped,
+      lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
+    });
   });
 }
 
 /**
  * Records one unchecked change. A record for the same change, or for the same resident start,
  * is replaced, so a check that keeps failing stays one record; the newest
- * `MAXIMUM_UNCHECKED_CHANGES` are kept.
+ * `MAXIMUM_UNCHECKED_CHANGES` are kept, and the older ones are counted as dropped.
  */
 export async function recordDocumentFreshnessUncheckedChange(
   root: string,
   change: DocumentFreshnessUncheckedChange,
 ): Promise<void> {
-  await updateUncheckedChanges(root, (changes) => [
+  await updateUncheckedChanges(root, new Date(change.occurredAt), (changes) => [
     ...changes.filter((item) => uncheckedKey(item) !== uncheckedKey(change)),
     change,
   ]);
@@ -332,5 +368,8 @@ export async function clearDocumentFreshnessUncheckedChanges(
   root: string,
   covered: (change: DocumentFreshnessUncheckedChange) => boolean,
 ): Promise<void> {
-  await updateUncheckedChanges(root, (changes) => changes.filter((item) => !covered(item)));
+  // Removing records never passes the bound, so the time of a drop is never needed here.
+  await updateUncheckedChanges(root, new Date(), (changes) =>
+    changes.filter((item) => !covered(item)),
+  );
 }

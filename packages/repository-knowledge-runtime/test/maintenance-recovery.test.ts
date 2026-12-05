@@ -519,6 +519,7 @@ it("finds the document a commit's path change makes suspect at the next cycle (A
     resident: { status: "checked", suspicionSetIds: [expect.stringMatching(/^kfsus_/u)] },
     droppedSetCount: 0,
     uncheckedCount: 0,
+    droppedUncheckedCount: 0,
   };
   expect((await readFreshnessCycleState(f.root)).suspicionQueue).toEqual(health);
   expect((await inspectDocumentFreshnessStatus(f.root, new Date())).suspicionQueue).toEqual(health);
