@@ -4107,7 +4107,8 @@ async fn ends_no_resting_agent_whose_message_the_core_is_slow_over() {
     client
         .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": session, "text": "slower words"}))
         .await;
-    // A stop before the core is asked finds the agent resting and holds back nothing.
+    // A stop before the core is asked finds the agent resting; the message is then refused before
+    // the core hears it, so nothing is reported.
     assert!(heard("slower words").await, "the core was never asked");
     tokio::time::sleep(Duration::from_millis(200)).await;
     let pressed = std::time::Instant::now();
