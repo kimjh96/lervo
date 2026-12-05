@@ -78,6 +78,7 @@ class Host {
   readonly notes: string[][] = [];
   /** What each turn's end said of its names, by session. */
   readonly mentions: [string, readonly { agentId: string; itemId: string }[]][] = [];
+  readonly unrecorded: string[] = [];
   readonly openings = new Map<string, string>();
   /** The type of every event the room wrote, in order. */
   readonly written: string[] = [];
@@ -136,6 +137,7 @@ class Host {
         `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
       note: (_root, { agentId }, itemId, text) => this.notes.push([agentId, itemId, text]),
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
+      unrecorded: (sessionId) => this.unrecorded.push(sessionId),
       newItemId: () => id(this.next++),
       landed: async (_root, commits) => ({
         landed: new Map(commits.flatMap((commit) => this.merges.get(commit ?? "") ?? [])),
@@ -1153,6 +1155,57 @@ describe("an end that cannot be saved (ADR-0700)", () => {
     expect(host.ledger.records.get(work)?.state).toBe("open");
     await host.end("yuna", "Good.");
     expect(host.ledger.records.get(work)?.state).toBe("done");
+  });
+});
+
+const lastRecord = (host: Host): string => [...host.ledger.records.keys()].at(-1)!;
+
+describe("a result that lands while a turn's command runs (pli_76a1a262)", () => {
+  // Replay of 2026-12-05: Yuna's turn ended at 01:17:35Z beside a CI watch it started on #1169,
+  // and no record held that as a wait. Mira's result landed at 01:18:53Z and waited for the watch,
+  // which ended at 01:57:24Z, until the owner wrote at 01:20:00Z.
+  it("starts the agent's next turn at once, after judging the held end", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const mockup = host.assign("yuna", "noel", lastRecord(host), "Draw the agent-choice mockup");
+    await host.deliver(await host.end("yuna", "@Noel, please draw it."));
+    // Juno gives Yuna a record of Juno's; Yuna's turn finishes it and ends beside a CI watch. No
+    // record of Yuna's is what the turn was for, so none holds its end as a wait.
+    await host.owner("juno");
+    const order = host.assign("juno", "yuna", lastRecord(host), "Set the merge order");
+    await host.deliver(await host.end("juno", "@Yuna, please set it."));
+    host.done("yuna", order);
+    host.background.add(session("yuna"));
+    await host.end("yuna", "Done. Watching #1169.");
+    expect(host.ledger.waits.size).toBe(0);
+    // Noel's result for Yuna lands while the watch runs: Yuna's next turn starts at once.
+    host.done("noel", mockup);
+    await host.end("noel", "@Yuna, the mockup is ready.");
+    expect(of(await host.room.due())).toContain("yuna");
+    // Judging the held end sent Yuna's result to Juno, as the watch's end would have.
+    expect(host.ledger.records.get(order)).toMatchObject({ with: agent("juno") });
+    host.background.clear();
+    await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    expect(host.ledger.records.get(mockup)).toMatchObject({ state: "open", with: agent("yuna") });
+  });
+
+  it("still calls the agent when that judgment cannot be saved, and says so on its session", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const mockup = host.assign("yuna", "noel", lastRecord(host), "Draw the agent-choice mockup");
+    await host.deliver(await host.end("yuna", "@Noel, please draw it."));
+    await host.owner("juno");
+    const order = host.assign("juno", "yuna", lastRecord(host), "Set the merge order");
+    await host.deliver(await host.end("juno", "@Yuna, please set it."));
+    host.done("yuna", order);
+    host.background.add(session("yuna"));
+    await host.end("yuna", "Done. Watching #1169.");
+    // Noel's result lands as the records change; the save that judges Yuna's held end fails.
+    host.done("noel", mockup);
+    host.running.delete(session("noel"));
+    host.failing = 1;
+    expect(of(await host.room.due())).toContain("yuna");
+    expect(host.unrecorded).toEqual([session("yuna")]);
   });
 });
 
