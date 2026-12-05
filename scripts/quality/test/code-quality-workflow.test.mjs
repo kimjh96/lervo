@@ -224,7 +224,6 @@ it("keeps a full daily/manual fallback and rejects stale explicit candidates", a
   assert.ok(workflow.on.schedule.length > 0);
   assert.ok(workflow.on.workflow_dispatch.inputs.expected_sha);
   assert.ok(workflow.jobs.plan.steps.some(({ run }) => run === "node scripts/quality/ci-plan.mjs"));
-  assert.ok(workflow.jobs.plan.if.includes("head.repo.full_name != github.repository"));
   assert.deepEqual(workflow.jobs.verification.needs, [
     "plan",
     "quality",
@@ -233,6 +232,10 @@ it("keeps a full daily/manual fallback and rejects stale explicit candidates", a
     "distribution",
   ]);
   assert.ok(workflow.jobs.verification.if.includes("always()"));
+  // A skipped required check counts as passing on GitHub, so no pull request event, the release
+  // candidate's included, skips planning or the aggregate (ADR-0725, decision 5).
+  assert.equal(workflow.jobs.plan.if, undefined);
+  assert.equal(workflow.jobs.verification.if, "${{ always() }}");
 });
 
 it("reuses only components that an earlier run executed for identical content", async () => {
