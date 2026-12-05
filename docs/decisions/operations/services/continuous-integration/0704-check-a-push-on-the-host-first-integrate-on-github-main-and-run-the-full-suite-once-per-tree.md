@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-03
-Amended by: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (step 4), [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md) (step 3)
+Amended by: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (step 4), [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md) (step 3), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (step 3)
 Amends: [ADR-0687](../../../knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (Lervo's Git hooks run the repository's own hook), [ADR-0610](../../../knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md) (Lervo keeps local `main` at `origin/main` plus its unpublished commits)
 Related: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [code quality and commit CI](../../../../foundation/code-quality-and-commit-ci.md), owner rule `rule_0336b0ee4538fd7f38960406`
 

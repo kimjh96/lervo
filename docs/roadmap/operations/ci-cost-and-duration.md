@@ -249,6 +249,15 @@ Rollback the workflow graph to the prior full verification configuration if admi
 - [ ] Main checks are grouped by commit and never cancelled; release preparation starts from a verified commit that `main` contains, keeps an open candidate while `main` moves, and tags the CLI and the ADE at their preparation commits (Sena). Done when the pull request merges, Bora reviewed it, and one release cycle shows no cancelled main check and no preparation skipped because `main` moved.
 - [ ] Between a release merge and its tag (ADR-0686's first signal), the provider hook refuses an agent's `gh pr merge` into the checkout's repository and records `gh_pr_merge_release_held` (Sena). Done when the next batched CLI release carries it.
 
+### Affected tests, a main guard, and up-to-date release merges (2026-12-05)
+
+[ADR-0725](../../decisions/operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) cuts pull request checks from a 20.7-minute median by running the tests of the affected workspace packages. It keeps the full suite on `main` behind a guard that marks a red `main`, and merges a release pull request only when it is up to date with `main`, without `strict`:
+
+- [ ] Pull requests run the tests of the packages they affect, shards no longer wait for lint, and the shadow runs only after a full selection (Sena). Done when the pull request merges and at least 30 pull request runs are measured against the 20.7-minute median.
+- [ ] The main guard reruns a failed main check once, then writes `refs/lervo/main-red`, opens the revert, and clears the marker on a passing descendant; pull request runs on a red base add its failing files; release preparation tags after a failed main check (Sena). Done when the pull request merges and `pli_4308be20` closes.
+- [ ] The provider hook refuses an agent's merge of a release pull request that is behind `main`, opens the release merge window, and treats `gh api` merges as merges (Sena). Done when the next batched CLI release carries it.
+- [ ] Branch protection requires `CI verification (lervo-ci-v1)` with `enforce_admins: true` after the probe (Sena). Done when the probe results and the undo are reported and `pli_c24b7c14` closes.
+
 ## Related contracts
 
 - [Code convention](../../foundation/code-convention.md) and [repository script architecture](../../architecture/repository-scripts.md).

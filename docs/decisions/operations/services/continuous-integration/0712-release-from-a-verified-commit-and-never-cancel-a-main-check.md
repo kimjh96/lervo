@@ -2,6 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-04
+Amended by: [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decisions 4 and 5)
 Amends: [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (rollout step 4: release preparation and main checks), [ADR-0615](../../../release/packaging/0615-version-the-ade-apart-from-the-cli.md) (the ADE tag names the preparation commit), [ADR-0686](../../../knowledge/maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md) (intent merged before the tag no longer leaves a version untagged; agent merges read the same signals)
 Related: [ADR-0564](../0564-prepare-the-release-inside-the-feature-pull-request.md), [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), owner rule `rule_4506ba89347d1c01582d2042`
 
@@ -90,6 +91,7 @@ An open release pull request holds nothing. With decisions 2 to 4 a merge no lon
 
 - The refusal covers only sessions whose provider hook runs Lervo. It does not see a merge from GitHub's web interface, an auto-merge armed earlier with `gh pr merge --auto` that GitHub completes later, or a merge through `gh api …/pulls/<number>/merge`.
 - The release merge can still leave `main` with release metadata that later merges outdated. The next main check reports it, and the next release refreshes it.
+- **This limit deadlocked v0.86.0 on 2026-12-05.** Decision 3 kept #1153's candidate from `eab00acb1` while #1203 and #1204 landed. Its merge, `8b7418d15`, failed `release_artifact_mismatch` and the direct-main release completion check. The next main check did not just report the drift: it held the metadata `exact` until the tag existed, and it failed. Preparation runs only after a passing main check, so decision 4 never tagged. Sena created annotated tag `8bc81ab5f` at the preparation commit `c48b5e43c` by hand, after `check-release-ci --full --prepared` reported ready on run 47498164630. [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) removes both causes. Decision 4 runs the tag step after a main check that did not pass. Decision 3 merges a release pull request only when its head contains `main`.
 
 ## Verification
 
