@@ -170,8 +170,11 @@ const done: Action = async (context, ledger) => {
   if (verdict === "approve" && commit === null && reviewed?.result?.commit != null)
     throw new WorkUsageError("Name the commit you approve with --commit.");
   // A merge that lands an approved commit is approved with it, here and in the results under it.
+  // A requester that takes the result it holds names no commit, so its result's own is read too
+  // (pli_1366198f).
+  const held = ledger.records.get(itemId)?.result?.commit ?? null;
   const under = childrenOf(ledger, itemId).map((item) => item.result?.commit ?? null);
-  const read = await landedBy(context.repositoryRoot, [commit, ...under]);
+  const read = await landedBy(context.repositoryRoot, [commit, held, ...under]);
   context.misses.splice(0, Infinity, ...[...read.misses.values()].flat());
   const { landed } = read;
   return (latest) =>
