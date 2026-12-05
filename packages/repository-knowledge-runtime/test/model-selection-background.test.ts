@@ -148,7 +148,7 @@ it("reads a change of the host selection at the next admission, without a restar
   }
 });
 
-it("keeps today's behavior when the role is unset, and a pinned executable keeps its provider", async () => {
+it("leaves model and effort to the provider when the role is unset, and a pinned executable keeps its provider", async () => {
   admit(identity("claude"));
   const unset = await admittedBackgroundContext(
     context({ schemaVersion: 1, revision: 0, changedAt: null, roles: {} }),
@@ -158,8 +158,9 @@ it("keeps today's behavior when the role is unset, and a pinned executable keeps
     allowed: ["claude", "codex"],
   });
   const options = backgroundProviderOptions(unset);
+  // No role chooses an effort (ADR-0723): an unset background role names neither.
   expect(options).not.toHaveProperty("model");
-  expect(options).toMatchObject({ reasoningEffort: "low" });
+  expect(options).not.toHaveProperty("reasoningEffort");
   await admittedBackgroundContext(context(selection, "/opt/claude"));
   expect(vi.mocked(resolveAdmittedProviderCli).mock.calls[1]![0]).toMatchObject({
     preferred: "claude",
