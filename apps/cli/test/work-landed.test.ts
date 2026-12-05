@@ -147,3 +147,34 @@ describe("a merge that lands an approved head with only main merged on top (pli_
     expect([merge, merged]).toContain(read.misses.get(merge)![0]!.merge);
   });
 });
+
+// pli_2bf49ea0: #1178 was approved at its head, then rebased onto main before it landed, so the
+// merge carried copies with new hashes and the approval needed a second review record.
+describe("a merge that lands a rebased copy of an approved commit (pli_2bf49ea0)", () => {
+  async function rebasedLanding(changeAfterRebase: boolean) {
+    const approved = await commitIn(own, "A\nb\nc\n");
+    await commitIn(root, "elsewhere", "other.txt");
+    await gitIn(own, "rebase", "-q", "main");
+    if (changeAfterRebase) {
+      await writeFile(resolve(own, "file.txt"), "A\nb\nC\n");
+      await gitIn(own, "commit", "-q", "-a", "--amend", "--no-edit");
+    }
+    const copy = await gitIn(own, "rev-parse", "HEAD");
+    return { approved, copy, merge: await land() };
+  }
+
+  it("counts the approved commit when the copy changes exactly the same lines", async () => {
+    const { approved, copy, merge } = await rebasedLanding(false);
+    expect(copy).not.toBe(approved);
+    const read = await landedBy(root, [merge], [approved]);
+    expect(read.landed.get(merge)).toEqual([copy, approved]);
+    // Without the approved commits to compare, nothing new counts.
+    expect((await landedBy(root, [merge])).landed.get(merge)).toEqual([copy]);
+  });
+
+  it("does not count it when the copy changes one line more", async () => {
+    const { approved, copy, merge } = await rebasedLanding(true);
+    const read = await landedBy(root, [merge], [approved]);
+    expect(read.landed.get(merge)).toEqual([copy]);
+  });
+});

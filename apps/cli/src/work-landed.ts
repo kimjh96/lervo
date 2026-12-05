@@ -1,7 +1,7 @@
 // What a result's merge commit landed, as Git says (pli_a5c467f2, pli_9d2c82ed). The rules decide
 // whether an approval counts; Git alone can say which commits a merge carries unchanged, so this
 // port reads it and passes only the answer, with the reason for every merge it would not count.
-import type { WorkLanded } from "@lervo/repository-knowledge";
+import type { WorkLanded, WorkLedger } from "@lervo/repository-knowledge";
 
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
@@ -101,23 +101,94 @@ async function landedOne(
 }
 
 /**
+ * The lines a change adds and removes, with its file headers, as `git diff` prints them without
+ * context: the hunks' line numbers and the blobs' IDs are left out, since a rebase moves both, and
+ * everything else stays, binary content and modes included. Null when Git cannot read the change.
+ */
+async function changedLines(root: string, from: string, to: string): Promise<string | null> {
+  const diff = await runGit(root, [
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-renames",
+    "--binary",
+    "-U0",
+    from,
+    to,
+  ]).catch(() => null);
+  if (diff === null) return null;
+  return diff
+    .split("\n")
+    .filter((line) => !line.startsWith("@@") && !line.startsWith("index "))
+    .join("\n");
+}
+
+/**
+ * Of the approved commits, those whose own change, from where they left the target, has exactly
+ * the lines the merge adds to its first parent: a rebased copy that lands that change unaltered
+ * (pli_2bf49ea0). On 2026-12-05 #1178 landed rebased copies of its approved head, and the approval
+ * needed a second review record. One line more, fewer, or different, and it does not count.
+ */
+async function rebasedCopies(
+  root: string,
+  merge: string,
+  approved: readonly string[],
+): Promise<string[]> {
+  if (approved.length === 0) return [];
+  const parents = await parentsOf(root, merge);
+  if (parents === null || parents.length !== 2) return [];
+  const target = parents[0]!;
+  const landedChange = await changedLines(root, target, merge);
+  if (landedChange === null || landedChange === "") return [];
+  const copies: string[] = [];
+  for (const commit of approved) {
+    const base = await runGit(root, ["merge-base", commit, target]).catch(() => null);
+    if (base === null) continue;
+    if ((await changedLines(root, base.trim(), commit)) === landedChange) copies.push(commit);
+  }
+  return copies;
+}
+
+/**
  * Of each merge commit among `commits`, the commits it lands unchanged, and the merges that stopped
- * it. A commit Git cannot read lands nothing, so the rules stay as strict as without it; a merge
- * Git cannot merge again is never counted, and its miss says why (rule_71ba2fb3).
+ * it. Of `approved`, a commit the merge lands as a rebased copy of the same change counts too. A
+ * commit Git cannot read lands nothing, so the rules stay as strict as without it; a merge Git
+ * cannot merge again is never counted, and its miss says why (rule_71ba2fb3).
  */
 export async function landedBy(
   root: string,
   commits: readonly (string | null)[],
+  approved: readonly (string | null)[] = [],
 ): Promise<LandedReading> {
   const landed = new Map<string, readonly string[]>();
   const misses = new Map<string, readonly LandedMiss[]>();
+  const candidates = [...new Set(approved)].filter(
+    (commit): commit is string => commit !== null && COMMIT.test(commit),
+  );
   for (const commit of new Set(commits)) {
     if (commit === null || !COMMIT.test(commit)) continue;
     const read = await landedOne(root, commit);
-    if (read.merged.length > 0) landed.set(commit, read.merged);
+    const own = await rebasedCopies(
+      root,
+      commit,
+      candidates.filter((one) => one !== commit && !read.merged.includes(one)),
+    );
+    const merged = [...read.merged, ...own];
+    if (merged.length > 0) landed.set(commit, merged);
     if (read.misses.length > 0) misses.set(commit, read.misses);
   }
   return { landed, misses };
+}
+
+/** The commits the reviews of these records approved by name, which a rebased copy may land. */
+export function approvedCommitsOf(ledger: WorkLedger, itemIds: readonly string[]): string[] {
+  const reviewed = new Set(itemIds);
+  const commits: string[] = [];
+  for (const review of ledger.records.values())
+    if (review.reviews !== null && reviewed.has(review.reviews))
+      for (const { verdict, commit } of review.verdicts)
+        if (verdict === "approve" && commit !== null) commits.push(commit);
+  return commits;
 }
 
 const REASONS: Readonly<Record<LandedMissCode, string>> = {
