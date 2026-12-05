@@ -120,7 +120,13 @@ describe("the runner of a wait the agent handed Lervo (ADR-0727)", () => {
     );
     let stop: (() => void) | null = null;
     const runner = ports();
-    const running = runHandedProgram(path, { ...runner.value, onStop: (end) => (stop = end) });
+    const running = runHandedProgram(path, {
+      ...runner.value,
+      onStop: (end) => {
+        stop = end;
+        return () => undefined;
+      },
+    });
     // Once the program printed, it has its handler; then the core asks the runner to stop.
     for (let tries = 0; tries < 100; tries += 1) {
       if ((await readFile(outputPath(path), "utf8").catch(() => "")).includes("up")) break;
@@ -136,6 +142,27 @@ describe("the runner of a wait the agent handed Lervo (ADR-0727)", () => {
       signal: "SIGKILL",
       timedOut: false,
     });
+  });
+
+  it("takes every SIGTERM it gets, so a second one never ends it before its program (Bora, #1225)", async () => {
+    const { path } = await requested(
+      node("process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 60000)"),
+    );
+    // No stop port: the runner listens for real signals, as its own process does.
+    const listening = process.listenerCount("SIGTERM");
+    const running = runHandedProgram(path, ports().value);
+    for (let tries = 0; tries < 100; tries += 1) {
+      if ((await readFile(outputPath(path), "utf8").catch(() => "")).includes("up")) break;
+      await new Promise((settle) => setTimeout(settle, 20));
+    }
+    // The core looks twice within the grace; with a once-only handler the second signal would end
+    // this process, which runs the runner.
+    process.kill(process.pid, "SIGTERM");
+    await new Promise((settle) => setTimeout(settle, 50));
+    process.kill(process.pid, "SIGTERM");
+    expect(await running).toBe(0);
+    expect(await readJson<HandedRunExit>(exitPath(path))).toMatchObject({ signal: "SIGKILL" });
+    expect(process.listenerCount("SIGTERM")).toBe(listening);
   });
 
   it("signals only a runner it knows alive by number and start time, and without an exit", async () => {

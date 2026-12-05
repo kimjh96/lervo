@@ -39,9 +39,10 @@ export interface RunnerPorts {
   readonly endRetryMs?: readonly number[];
   /**
    * Registers what stops the program when nobody waits for it any more: the core, or the command
-   * whose wait could not be written, sends the runner `SIGTERM`. Tests call it themselves.
+   * whose wait could not be written, sends the runner `SIGTERM`, as often as it looks. Answers how
+   * to stop listening. Tests call it themselves.
    */
-  readonly onStop?: (stop: () => void) => void;
+  readonly onStop?: (stop: () => void) => () => void;
 }
 
 /** Signals the program's process group, which it leads; nothing when it is gone. */
@@ -52,6 +53,12 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   } catch {
     // It ended already.
   }
+}
+
+/** Takes every `SIGTERM` the runner gets as a request to stop its program. */
+function listenForStop(stop: () => void): () => void {
+  process.on("SIGTERM", stop);
+  return () => process.off("SIGTERM", stop);
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -114,7 +121,9 @@ export async function runHandedProgram(directory: string, ports: RunnerPorts): P
     kill = setTimeout(() => signalGroup(child, "SIGKILL"), ports.killGraceMs ?? RUN_KILL_GRACE_MS);
   };
   // Nobody waits for it any more: its wait ended, was replaced, or was never written (Bora, #1225).
-  (ports.onStop ?? ((stop) => process.once("SIGTERM", stop)))(end);
+  // Every `SIGTERM` is taken, not only the first: a second one would otherwise end the runner, and
+  // with it the kill that follows, so a program that ignores `SIGTERM` would run on unwatched.
+  const unlisten = (ports.onStop ?? listenForStop)(end);
   ports.tell("started");
   const deadline = setTimeout(
     () => {
@@ -124,6 +133,7 @@ export async function runHandedProgram(directory: string, ports: RunnerPorts): P
     Math.max(0, Date.parse(request.until) - ports.now().getTime()),
   );
   const { code, signal } = await exited;
+  unlisten();
   clearTimeout(deadline);
   clearTimeout(kill);
   await output.close();
