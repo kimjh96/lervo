@@ -10,7 +10,7 @@
 //
 // With `--shots`, it writes each scene's capture, and the frames of the card as it changes asker,
 // to the directory. Headless WebKit draws no backdrop blur, so the glass shows its tint only.
-/* global document */
+/* global document, getComputedStyle */
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -116,6 +116,24 @@ const checks = Object.fromEntries(
         );
         await answerYuna(page, theme);
         await shoot(page, `B-${theme}`);
+        // The row's buttons share one least width (ADE craft rules, 5; Orin, pli_5164fc3d).
+        const least = await card(page).evaluate((section) => {
+          const widths = [
+            ...section.querySelectorAll("button[class*=quiet], button[class*=action]"),
+          ]
+            .filter((button) => button.closest("[data-leaving]") === null)
+            .map((button) => button.getBoundingClientRect().width);
+          const token = Number.parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue(
+              "--layout-button-min-width",
+            ),
+          );
+          return { widths, token };
+        });
+        assert.ok(
+          least.widths.length === 2 && least.widths.every((width) => width >= least.token - 0.5),
+          `${theme}: the row's buttons are ${least.widths} px, under ${least.token} px`,
+        );
         // While the reply card holds text, its send takes the accent; the card's still acts.
         await page.locator("textarea").fill("잠깐만요");
         await page.waitForTimeout(100);

@@ -323,6 +323,8 @@
 .quiet,
 .action {
   flex: none;
+  /* One row of buttons shares one least width (ADE craft rules, 5). */
+  min-width: var(--layout-button-min-width);
   height: var(--size-control-md);
   padding-inline: var(--space-12);
   border: 0;
@@ -337,7 +339,6 @@
 }
 
 .quiet {
-  padding-inline: var(--space-10);
   color: var(--color-text-secondary);
   background: transparent;
 }
