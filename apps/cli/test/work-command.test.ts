@@ -56,6 +56,20 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
       memoryMiss.reason ?? actual.recordWorkMemory(...args),
   };
 });
+/** When set, runs once just before Git is next asked what merges land, as another command would. */
+const beforeLanded = vi.hoisted(() => ({ run: null as (() => Promise<void>) | null }));
+vi.mock("../src/work-landed.js", async (original) => {
+  const actual = await original<typeof import("../src/work-landed.js")>();
+  return {
+    ...actual,
+    landedBy: async (...args: Parameters<typeof actual.landedBy>) => {
+      const run = beforeLanded.run;
+      beforeLanded.run = null;
+      await run?.();
+      return actual.landedBy(...args);
+    },
+  };
+});
 
 const execute = promisify(execFile);
 const party = (agentId: string): WorkAgent => ({
@@ -631,6 +645,32 @@ describe("lervo work (ADR-0700)", () => {
         },
       });
       expect(refused.error!.message).toContain("(merge_resolved_by_hand)");
+    });
+
+    // Bora on d0ecbe70b: a result given while Git read the old one starts the take over, so its
+    // refusal names the merge of the result the rules judged.
+    it("reads again a result given while Git read the one before", async () => {
+      const { at, work } = await heldWithChangedUpdate();
+      await at.git("checkout", "-q", "-b", "second");
+      await writeFile(resolve(at.root, "second.txt"), "second");
+      await at.git("add", ".");
+      await at.git("commit", "-q", "-m", "second");
+      await at.git("checkout", "-q", "main");
+      const again = await mergeWithExtra(at, "second", "second-extra.txt");
+      beforeLanded.run = async () => {
+        expect((await at.run(at.juno, "return", work.itemId)).code).toBe(0);
+        const given = await at.run(at.orin, "done", work.itemId, "--commit", again);
+        expect(given.code, given.text).toBe(0);
+      };
+      const refused = await at.run(at.juno, "done", work.itemId);
+      expect(beforeLanded.run).toBeNull();
+      expect(refused).toMatchObject({
+        code: 1,
+        error: {
+          code: "work_not_approved",
+          merges: [{ merge: again, code: "merge_resolved_by_hand" }],
+        },
+      });
     });
 
     // pli_9b0f6c60 (Bora on 48cd7b006): a refusal names only the misses of the commits it judged.
