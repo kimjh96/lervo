@@ -181,7 +181,8 @@ impl Fanout {
     }
 
     /// Whether work the provider runs in the background keeps the session from resting now: for at
-    /// most `BACKGROUND_HOLD` from its start, and `UNCONFIRMED_HOLD` once its report is unconfirmed.
+    /// most `BACKGROUND_HOLD` from its newest task's start, and `UNCONFIRMED_HOLD` once its report
+    /// is unconfirmed.
     pub(crate) fn holds_background(&self) -> bool {
         self.hold.holds(&self.signals, tokio::time::Instant::now())
     }
