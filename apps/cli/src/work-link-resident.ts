@@ -78,6 +78,7 @@ export function residentWorkLink(
       runs,
       () => report("work_records_unreadable"),
       (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
+      (sessionId) => notice(sessionId, "work_turn_unrecorded"),
       (workspaceId, agentId, code) => joinFailures?.take(workspaceId, agentId, code) ?? null,
     ),
   );
