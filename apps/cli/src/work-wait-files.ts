@@ -1,7 +1,7 @@
 // What a run wait's runner keeps on this host (ADR-0727): the request it was started with, its own
 // process identity, the program's output, and how the program ended. The records hold only IDs and
 // times; these files stay under the repository's Lervo state and are never published.
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
@@ -36,9 +36,47 @@ export interface HandedRunReading {
   readonly alive: boolean | null;
 }
 
+/** How long a wait's files stay after they last changed; a wait lasts 24 hours at most. */
+export const HANDED_WAIT_KEPT_DAYS = 7;
+
+const waitsDirectory = (root: string): string =>
+  join(resolveProjectPaths(root).state, "work-waits");
+
 /** The directory of one wait: its record and when it began. */
 export const handedWaitDirectory = (root: string, itemId: string, since: string): string =>
-  join(resolveProjectPaths(root).state, "work-waits", `${itemId}-${Date.parse(since)}`);
+  join(waitsDirectory(root), `${itemId}-${Date.parse(since)}`);
+
+/**
+ * Removes the files of waits that last changed more than {@link HANDED_WAIT_KEPT_DAYS} ago, so they
+ * stay bounded. Such a wait ended days before: none lasts more than a day. A miss is left for the
+ * next wait to remove.
+ */
+export async function pruneHandedWaits(root: string, now: Date): Promise<void> {
+  const directory = waitsDirectory(root);
+  const oldest = now.getTime() - HANDED_WAIT_KEPT_DAYS * 86_400_000;
+  const names = await readdir(directory).catch(() => [] as string[]);
+  for (const name of names) {
+    const path = join(directory, name);
+    const changed = await newestChange(path);
+    if (changed !== null && changed < oldest)
+      await rm(path, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** When anything in a wait's directory last changed; null when it cannot be read. */
+async function newestChange(path: string): Promise<number | null> {
+  try {
+    const names = await readdir(path);
+    const times = await Promise.all(
+      [path, ...names.map((name) => join(path, name))].map(
+        async (each) => (await stat(each)).mtimeMs,
+      ),
+    );
+    return Math.max(...times);
+  } catch {
+    return null;
+  }
+}
 
 export const requestPath = (directory: string): string => join(directory, "request.json");
 export const runnerPath = (directory: string): string => join(directory, "runner.json");

@@ -21,6 +21,7 @@ import { WorkUsageError, type WorkValues } from "./work-command-arguments.js";
 import {
   handedWaitDirectory,
   outputPath,
+  pruneHandedWaits,
   requestPath,
   writeJson,
   type HandedRunRequest,
@@ -135,6 +136,7 @@ export async function handOverWait(input: WaitInput): Promise<HandedWait> {
     if (!move.ok) throw new WaitRefused(move);
     return { move, itemId, on, since, until, output: null };
   }
+  await pruneHandedWaits(input.root, input.now);
   const directory = handedWaitDirectory(input.root, itemId, since);
   const request: HandedRunRequest = {
     itemId,

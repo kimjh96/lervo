@@ -117,7 +117,7 @@ The call says why it came:
 - Juno's two-hour measurement, handed with `--run`, ends with its exit code in the records. Juno's next turn starts with no provider held meanwhile and no person.
 - A watch on an agent's own checks no longer dies with the provider. It ends the wait when the checks end, within the agent's own deadline.
 - The record no longer climbs for a wait the agent declared. The agent decides how long to wait, up to 24 hours.
-- The runner's files take disk space under the repository's Lervo state. Each wait's directory is small apart from `output.log`, which holds what the program printed.
+- The runner's files take disk space under the repository's Lervo state. Each wait's directory is small apart from `output.log`, which holds what the program printed. Each new run wait removes the directories that last changed more than 7 days before, so they stay bounded; no wait lasts more than a day.
 - Lervo still calls no forge, and nothing polls. The only timer is for a known moment: a time, or a deadline.
 
 ## Verification

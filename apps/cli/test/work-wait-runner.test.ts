@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -10,7 +10,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   exitPath,
   handedWaitDirectory,
+  HANDED_WAIT_KEPT_DAYS,
   outputPath,
+  pruneHandedWaits,
   readHandedRun,
   readJson,
   requestPath,
@@ -147,6 +149,21 @@ describe("the runner of a wait the agent handed Lervo (ADR-0727)", () => {
     // An exit file that does not read never counts as an end.
     await writeFile(exitPath(at), "{");
     expect(await readHandedRun(root, itemId, since)).toEqual({ exit: null, alive: false });
+  });
+
+  it("keeps a wait's files a week after they last changed, and no longer", async () => {
+    const root = await directory();
+    const now = new Date();
+    const since = now.toISOString();
+    const old = handedWaitDirectory(root, `pli_${"c".repeat(24)}`, since);
+    const recent = handedWaitDirectory(root, `pli_${"d".repeat(24)}`, since);
+    await writeJson(exitPath(old), { exitCode: 0 });
+    await writeJson(exitPath(recent), { exitCode: 0 });
+    const weekAgo = new Date(now.getTime() - (HANDED_WAIT_KEPT_DAYS * 86_400_000 + 60_000));
+    for (const path of [exitPath(old), old]) await utimes(path, weekAgo, weekAgo);
+    await pruneHandedWaits(root, now);
+    await expect(stat(old)).rejects.toThrow();
+    expect((await stat(recent)).isDirectory()).toBe(true);
   });
 
   it("starts apart from its starter, in a group of its own, with Lervo's background mark", async () => {
