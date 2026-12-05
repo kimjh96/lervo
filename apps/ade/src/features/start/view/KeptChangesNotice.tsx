@@ -6,6 +6,8 @@ import { Button } from "../../../ui/Button";
 import { Presence } from "../../../ui/Presence";
 import { Waiting } from "../../../ui/Waiting";
 import {
+  type KeptSentence,
+  keptNotice,
   restoreKeptChanges,
   restoreRetryable,
   useKeptChanges,
@@ -13,12 +15,15 @@ import {
 } from "../../workspaces";
 import styles from "./KeptChangesNotice.module.css";
 
-/** The failure sentence for each refusal the core can name; any other code says to try again. */
-const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
-  retired_changes_missing: { id: "start.keptChanges.missing" },
-  workspace_not_retired: { id: "start.keptChanges.notRetired" },
+/** Each sentence the notice says; a refusal names the core's code. */
+const sentences: Readonly<Record<KeptSentence, MessageDescriptor>> = {
+  kept: { id: "start.keptChanges" },
+  maybe: { id: "start.keptChanges.maybe" },
+  none: { id: "start.keptChanges.none" },
+  missing: { id: "start.keptChanges.missing" },
+  notRetired: { id: "start.keptChanges.notRetired" },
+  failed: { id: "start.keptChanges.failed" },
 };
-const retryMessage: MessageDescriptor = { id: "start.keptChanges.failed" };
 
 /**
  * After a workspace was removed with its changes (Lervo ADE sessions, "Retiring a workspace"): one
@@ -34,6 +39,7 @@ const retryMessage: MessageDescriptor = { id: "start.keptChanges.failed" };
  */
 export function KeptChangesNotice() {
   const restore = useKeptChanges((state) => state.restore);
+  const uncertain = useKeptChanges((state) => state.uncertain);
   const restoring = useKeptChanges((state) => state.restoring);
   const failure = useKeptChanges((state) => state.failure);
   const dismiss = useKeptChanges((state) => state.dismiss);
@@ -50,22 +56,16 @@ export function KeptChangesNotice() {
       () => setCopied(true),
       () => undefined,
     );
+  const notice = keptNotice({ restore, uncertain, failure });
   const retryable = failure === null || restoreRetryable(failure);
   const actions = restoring ? "wait" : retryable ? "offer" : "dismiss";
   return (
     <Presence>
       {/* motion: Coming and going */}
-      {restore === null ? null : (
+      {notice === null ? null : (
         <div className={styles.notice} role="status">
-          <Presence className={styles.text} contentKey={failure ?? "kept"}>
-            {failure === null ? (
-              <FormattedMessage id="start.keptChanges" />
-            ) : (
-              <FormattedMessage
-                {...(failureMessages[failure] ?? retryMessage)}
-                values={{ code: failure }}
-              />
-            )}
+          <Presence className={styles.text} contentKey={notice.sentence}>
+            <FormattedMessage {...sentences[notice.sentence]} values={{ code: failure }} />
           </Presence>
           {/* motion: Changing in place */}
           <Presence as="span" className={styles.slot} justify="end" contentKey={actions}>
@@ -81,7 +81,7 @@ export function KeptChangesNotice() {
                   <Button variant="quiet" onClick={() => void restoreKeptChanges(commands, lists)}>
                     <FormattedMessage id="start.keptChanges.restore" />
                   </Button>
-                ) : (
+                ) : !notice.copies || restore === null ? null : (
                   <Button variant="quiet" onClick={() => copy(restore)}>
                     <Presence as="span" contentKey={copied ? "copied" : "copy"}>
                       {copied

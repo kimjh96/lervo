@@ -204,14 +204,15 @@ describe("a review ends with a verdict (ADR-0700)", () => {
   });
 
   // pli_77e9d35f: Bora and Orin were refused (work_not_yours) giving verdicts from another session.
-  it("from any session of the reviewing agent, but ends nothing else from there", () => {
+  it("from any session of the reviewing agent, and from no other agent", () => {
     const room = new Room();
     const root = room.owner(yuna);
     const work = room.given(yuna, haru, root);
     room.done(haru, work, X);
     const review = room.review(yuna, orin, root, work);
     const elsewhere = agent("orin", "wsp_other");
-    expect(room.done(elsewhere, review, X)).toMatchObject({ code: "work_not_yours" });
+    // A review still says nothing by ending, from there as from its own session.
+    expect(room.done(elsewhere, review, X)).toMatchObject({ code: "work_verdict_needed" });
     expect(room.done(agent("juno", "wsp_other"), review, X, "approve")).toMatchObject({
       code: "work_not_yours",
     });
@@ -220,9 +221,37 @@ describe("a review ends with a verdict (ADR-0700)", () => {
       result: { verdict: "approve" },
       verdicts: [{ by: elsewhere, verdict: "approve" }],
     });
-    // Other work of the same agent still needs the session it is with.
-    const other = room.given(yuna, orin, root);
-    expect(room.done(elsewhere, other, X)).toMatchObject({ code: "work_not_yours" });
+  });
+});
+
+describe("an agent gives the result of its own work from any of its sessions (pli_77e9d35f)", () => {
+  // Sena asked Orin for a re-review on pli_7855eeb5 as a plain record, without --reviews, and
+  // Orin's verdict from another conversation was refused as not its move.
+  it("with a verdict on a plain record, which need not ask for one", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const ask = room.given(yuna, orin, root);
+    const elsewhere = agent("orin", "wsp_other");
+    expect(room.done(agent("bora", "wsp_other"), ask, X, "approve")).toMatchObject({
+      code: "work_not_yours",
+    });
+    expect(room.done(elsewhere, ask, X, "approve").ok).toBe(true);
+    expect(room.record(ask)).toMatchObject({ result: { verdict: "approve" } });
+  });
+
+  it("with a result alone, but not on work another agent holds", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, orin, root);
+    const elsewhere = agent("orin", "wsp_other");
+    expect(room.done(agent("haru", "wsp_room"), work, X)).toMatchObject({
+      code: "work_not_yours",
+    });
+    expect(room.done(elsewhere, work, X).ok).toBe(true);
+    expect(room.record(work)).toMatchObject({ result: { verdict: null } });
+    // Haru's work is Haru's to finish, from whichever session Orin is in.
+    const haruWork = room.given(yuna, haru, root);
+    expect(room.done(elsewhere, haruWork, X)).toMatchObject({ code: "work_not_yours" });
   });
 });
 
