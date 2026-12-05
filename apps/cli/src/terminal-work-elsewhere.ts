@@ -20,6 +20,8 @@ export const became = {
   aside: (by: WorkParty) => `${who(by)} put it aside; stop working on it until it comes back.`,
   stopped: () => "the owner stopped it; start nothing more for it.",
   waits: () => "it waits for you there; Lervo starts it there.",
+  finished: (by: WorkParty) =>
+    `you gave its result from ${by.kind === "agent" ? by.workspaceId : "another session"}; stop working on it.`,
 } as const satisfies Record<WorkElsewhereChange, (by: WorkParty) => string>;
 
 /** The conversation the change concerns: where the record waits, or where its worker works. */

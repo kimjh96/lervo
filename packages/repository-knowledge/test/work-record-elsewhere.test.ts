@@ -69,6 +69,19 @@ describe("what changed of an agent's records elsewhere (pli_98646d07)", () => {
     expect(told(room.ledger, from, own)).toEqual([]);
   });
 
+  // pli_9659098b (Bora on #1167): since pli_77e9d35f the agent may give the result of its work from
+  // another of its sessions; the session that holds the work hears it, and nobody else's does.
+  it("tells the session that holds the work that another session of its agent gave the result", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const held = room.given(yuna, junoSub, root, "held");
+    const theirs = room.given(yuna, junoMain, root, "theirs");
+    const from = read(room.ledger);
+    room.done(junoMain, held, "a".repeat(40));
+    room.done(junoMain, theirs, "b".repeat(40));
+    expect(told(room.ledger, from)).toEqual([[held, "finished"]]);
+  });
+
   // Bora, #1075: a drop whose writer read the clock first but was stored after the session read.
   it("tells a change stored after the session read, whatever time its writer stamped", () => {
     const room = new Room();
