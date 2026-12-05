@@ -38,11 +38,15 @@ describe("two owners never hold one record (ADR-0700)", () => {
     expect(ledger.records.get(root)).toEqual(ended);
   });
 
-  it("refuses the agent's other conversation", () => {
+  // pli_77e9d35f: the agent's other conversation may give the result, but the record stays with
+  // the conversation that holds it, and another agent's conversation is refused.
+  it("keeps the record with its conversation when the agent's other one finishes it", () => {
     const room = new Room();
     const root = room.owner(yuna);
     const work = room.given(yuna, juno, root);
-    expect(room.done(agent("juno", "wsp_other"), work)).toMatchObject({ code: "work_not_yours" });
+    expect(room.done(agent("yuna", "wsp_other"), work)).toMatchObject({ code: "work_not_yours" });
+    expect(room.done(agent("juno", "wsp_other"), work).ok).toBe(true);
+    expect(room.record(work)).toMatchObject({ worker: juno });
   });
 
   it("makes one record of an identical request, and two of a nearly identical one", () => {

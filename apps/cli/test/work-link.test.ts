@@ -41,6 +41,8 @@ function link(
     contextFails?: number;
     /** How often the records cannot be read as the app asks for the turns the core starts. */
     cutOffFails?: number;
+    /** Settles when the first end may be saved. */
+    firstSaved?: Promise<void>;
   } = {},
 ) {
   const did: string[] = [];
@@ -49,6 +51,7 @@ function link(
   let endFails = options.endFails ?? 0;
   let contextFails = options.contextFails ?? 0;
   let cutOffFails = options.cutOffFails ?? 0;
+  let firstSaved = options.firstSaved;
   const notices: string[] = [];
   let due = options.due ?? [];
   const room: WorkLinkRoom = {
@@ -64,6 +67,9 @@ function link(
     },
     began: async (_c, sessionId, deliveryId) => void did.push(`began ${sessionId} ${deliveryId}`),
     ended: async (_c, sessionId, { end, text, background }) => {
+      const saving = firstSaved;
+      firstSaved = undefined;
+      await saving;
       if (endFails > 0) {
         endFails -= 1;
         throw new Error("the store cannot be written");
@@ -159,6 +165,19 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(did).toEqual(["ended juno normal last done"]);
     await end("juno", [{ kind: "limited", until: null }], [finished]);
     expect(did.at(-1)).toBe("ended juno limited - done");
+  });
+
+  // Bora on #1167: once a turn end's answer goes at its bound, the session's next output may come
+  // while the end is saved. Two ends in one output then took the next turn's words and its turn.
+  it("takes every end of an output before the next output, however long saving takes", async () => {
+    let save = () => {};
+    const { end, did, made } = link({ firstSaved: new Promise<void>((settle) => (save = settle)) });
+    const first = end("s", [{ kind: "normal" }, { kind: "normal" }], [said("B"), finished]);
+    const next = end("s", [], [begins, said("C")]);
+    save();
+    await Promise.all([first, next]);
+    expect(did).toEqual(["ended s normal B done", "ended s normal - done"]);
+    expect(made.runs("s")).toBe(true);
   });
 
   it("knows what still runs behind a turn, and when that has ended", async () => {
