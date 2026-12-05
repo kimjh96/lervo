@@ -116,6 +116,41 @@ describe("turns in the conversation", () => {
     ]);
   });
 
+  it("ends each agent's turns in its own session, from the message its turn delivered", () => {
+    const ended = (id: string, at: number) => notice(id, at, "turn_ended");
+    const peer = (id: string, at: number): ConversationItem => ({
+      kind: "peer_message",
+      itemId: id,
+      createdAtMs: at,
+      state: "complete",
+      from: "Yuna",
+      text: "Review the fix.",
+    });
+    // The lead's session and a joined agent's interleave in a room; the lead's mark does not end
+    // the joined agent's turn, which its delivered message started.
+    const items = [
+      ended("e0", 0),
+      ended("ses_b:e0", 0),
+      user("u1", 1_000),
+      peer("ses_b:p1", 2_000),
+      agent("a1", 3_000),
+      ended("e1", 3_100),
+      agent("ses_b:a1", 6_000),
+      ended("ses_b:e1", 6_100),
+    ];
+    expect([...turnEnds(items, false).entries()]).toEqual([
+      [4, { turn: "u1", elapsedMs: 2_000, window: { startedAtMs: 1_000, endedAtMs: 3_100 } }],
+      [
+        6,
+        {
+          turn: "ses_b:p1",
+          elapsedMs: 4_000,
+          window: { startedAtMs: 2_000, endedAtMs: 6_100 },
+        },
+      ],
+    ]);
+  });
+
   it("keeps the answer to a question with choices within the turn that asked it", () => {
     const asked: ConversationItem = {
       kind: "question",
