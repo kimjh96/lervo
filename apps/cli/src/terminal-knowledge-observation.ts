@@ -23,6 +23,7 @@ import {
   type PendingKnowledgeObservation,
   type TerminalKnowledgeObservation,
 } from "./terminal-knowledge-session.js";
+import { withoutUnobservedDeliveries } from "./terminal-knowledge-unobserved.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
 /** The most transcript one session's observation reads; a longer stretch leaves the rest unknown. */
@@ -139,20 +140,27 @@ async function observeSession(
     observation.provider,
     observation.providerSessionId,
   );
-  if (current.observation !== undefined)
+  // What the transcript did not show leaves the delivered set, so the next delivery sends it again.
+  const repaired = withoutUnobservedDeliveries(
+    current,
+    settled.map(({ pending, unknown, unknownMemory }) => ({ pending, unknown, unknownMemory })),
+  ).session;
+  if (current.observation !== undefined || repaired !== current)
     await writeTerminalKnowledgeSession(
       evidenceRoot,
       observation.provider,
       observation.providerSessionId,
-      {
-        ...current,
-        observation: {
-          ...current.observation,
-          pending: current.observation.pending.filter(
-            (entry) => !done.has(`${entry.turnDigest}@${entry.transcriptOffset}`),
-          ),
-        },
-      },
+      repaired.observation === undefined
+        ? repaired
+        : {
+            ...repaired,
+            observation: {
+              ...repaired.observation,
+              pending: repaired.observation.pending.filter(
+                (entry) => !done.has(`${entry.turnDigest}@${entry.transcriptOffset}`),
+              ),
+            },
+          },
     );
   return recorded;
 }

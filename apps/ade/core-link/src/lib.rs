@@ -42,7 +42,7 @@ use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value, json};
 
 use advertised::{Advertisements, Ask};
-pub use decoder::LinkDecoder;
+pub use decoder::{LinkDecoder, OutputPatience};
 pub use link::LinkError;
 use link::{Followed, Link, Route};
 use names::{
@@ -71,6 +71,8 @@ pub struct CoreLink {
     sinks: Arc<Sinks>,
     /// Whether the session host is trying an unreachable core again on its own.
     reviving: Arc<Mutex<Reviving>>,
+    /// How long reading the provider's output may take.
+    patience: OutputPatience,
 }
 
 impl CoreLink {
@@ -88,7 +90,15 @@ impl CoreLink {
             advertised: Arc::new(Advertisements::default()),
             sinks,
             reviving: Arc::new(Mutex::new(Reviving::default())),
+            patience: OutputPatience::default(),
         })
+    }
+
+    /// The same core with another patience for reading output, as tests use to wait less.
+    #[must_use]
+    pub fn with_output_patience(mut self, patience: OutputPatience) -> Self {
+        self.patience = patience;
+        self
     }
 
     async fn ask(&self, request: Value, deadline: Duration) -> Result<CoreLinkResponse, Failure> {

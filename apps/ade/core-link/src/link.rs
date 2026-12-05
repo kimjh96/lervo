@@ -2,7 +2,7 @@
 //!
 //! One process is current: new requests and newly opened stream decoders go to it. When the
 //! installed `lervo` changes, a process from the new executable becomes current and the old one
-//! drains: it answers only the decoders that hold it, in the middle of a turn or a line, and ends
+//! drains: it answers only the decoders that hold it, in the middle of a turn, and ends
 //! once none does and no request waits on it. A new process becomes current only after it
 //! answered, so an executable that starts but cannot serve leaves the old one current.
 
@@ -55,7 +55,7 @@ pub enum Route {
 
 /// Keeps the process of `generation` running while it lives, current or draining. A stream
 /// decoder takes one before each request to its own process, so the process cannot end between
-/// the answer that opens a turn or a line and the decoder holding it for that turn or line.
+/// the answer that opens a turn and the decoder holding it for that turn.
 pub(crate) struct Pin {
     link: Arc<Link>,
     pub(crate) generation: u64,
