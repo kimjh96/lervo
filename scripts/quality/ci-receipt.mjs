@@ -9,7 +9,8 @@ const jobs = JSON.parse(process.env.CI_JOBS);
 const plan = jobs.plan.outputs;
 const executed = {
   build: !plan.reuseBuild && jobs["release-artifacts"].result === "success",
-  tests: !plan.reuseTests && jobs.test.result === "success",
+  // An affected selection (ADR-0725) ran part of the suite; reuse must only find full runs.
+  tests: !plan.reuseTests && plan.testSelection === "full" && jobs.test.result === "success",
   distribution: !plan.reuseDistribution && jobs.distribution.result === "success",
 };
 await mkdir(directory, { recursive: true });
