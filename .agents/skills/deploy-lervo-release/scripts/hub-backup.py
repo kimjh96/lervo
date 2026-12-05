@@ -5,7 +5,7 @@ Usage: python3 -I hub-backup.py <label>   (writes ~/.local/state/lervo/hub-backu
 After a backup that passes its integrity check, the backups this script made
 (`hub-backup-before-*`) keep only the newest KEEP by modification time, and any whose name
 contains "retire" stays. Backups made another way, such as `hub-backup-after-stop-*`, are never
-touched. A failed check removes nothing.
+touched. A failed check removes nothing, and a backup that cannot be removed only warns.
 """
 import os
 import shutil
@@ -48,6 +48,11 @@ check = sqlite3.connect(target_path).execute("pragma integrity_check").fetchone(
 print("backup", target_path, os.path.getsize(target_path), check)
 if check != "ok":
     sys.exit(1)
+# The new backup is good, so a backup that cannot be removed only warns: the deploy goes on, and
+# the next run tries again.
 for name in retained(state_dir, target_name):
-    shutil.rmtree(os.path.join(state_dir, name))
-    print("removed", name)
+    try:
+        shutil.rmtree(os.path.join(state_dir, name))
+        print("removed", name)
+    except OSError as error:
+        print("kept", name, "could not remove:", error.strerror, file=sys.stderr)
