@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7020603f1504e428f29f35eb"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Work sent from another conversation now shows in a conversation of several agents, under a line that names who sent it and from which conversation, and the conversation's name opens it"

@@ -47,6 +47,41 @@ describe("a conversation of several agents' sessions", () => {
     expect(view.speakers.get("ses_arin:i2")).toBe("agt_arin");
   });
 
+  it("keeps a peer message that crossed from another conversation, and hides a delivery", () => {
+    const crossed = item("i2", 2000, {
+      kind: "peer_message",
+      from: "Yuna",
+      text: "Ship the footer fix.",
+      origin: { workspaceId: "wsp_room" },
+    });
+    const lead = {
+      items: [owner("i1", 1000, "@Arin look"), crossed],
+      hasEarlier: false,
+      hasLater: false,
+    };
+    const arin = {
+      agentId: "agt_arin",
+      sessionId: "ses_arin",
+      window: {
+        items: [
+          item("i1", 1500, { kind: "peer_message", from: "Ciel", text: "@Arin look" }),
+          item("i2", 3000, {
+            kind: "peer_message",
+            from: "Ciel",
+            text: "Done in the parent.",
+            origin: { workspaceId: "wsp_parent", relation: "parent" },
+          }),
+        ],
+        hasEarlier: false,
+        hasLater: false,
+      },
+    };
+    const view = roomView(lead, "agt_ciel", [arin]);
+    expect(view.window.items.map((entry) => entry.itemId)).toEqual(["i1", "i2", "ses_arin:i2"]);
+    // It names its own sender and conversation, so no speaker line precedes it.
+    expect(view.changes.has("i2")).toBe(false);
+  });
+
   it("shows the owner's turn to several agents once, and a one-agent conversation unchanged", () => {
     const lead = {
       items: [owner("i1", 1000, "@Ciel @Arin look")],

@@ -5,7 +5,7 @@ use lervo_session_core::ports::{Failure, FailureCode, TranscriptPage};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
-use crate::names::MESSAGE_READ;
+use crate::names::{DECODER_PEER_ORIGIN, MESSAGE_READ};
 use crate::{COMMAND_DEADLINE, CoreLink, events, failures};
 
 impl CoreLink {
@@ -39,13 +39,22 @@ impl CoreLink {
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
-        let request = json!({
+        let mut request = json!({
             "kind": "transcript.read",
             "workspaceId": workspace_id,
             "offset": offset,
             "limit": limit,
         });
-        match self.ask(request, COMMAND_DEADLINE).await? {
+        // Only a process that advertised `decoder.peer_origin` hears `peerOrigin`, so the page
+        // names where a crossed turn came from (ADR-0670); any other process reads as before.
+        let generation = self.advertiser_of(DECODER_PEER_ORIGIN);
+        if generation.is_some() {
+            request["peerOrigin"] = Value::from(true);
+        }
+        let (answer, _) = self
+            .ask_on(request, COMMAND_DEADLINE, generation, false)
+            .await?;
+        match answer {
             CoreLinkResponse::TranscriptPageResponse(page) => Ok(TranscriptPage {
                 items: page
                     .items

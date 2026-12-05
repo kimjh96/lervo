@@ -9,13 +9,13 @@ use lervo_session_core::ports::{
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{
     Content, Input, MAX_CHOICES_BYTES, MAX_IMAGE_MARKS_BYTES, MAX_TOOL_DETAIL_BYTES, NoticeValue,
-    ToolStatus,
+    PeerOrigin, PeerRelation, ToolStatus,
 };
 use lervo_session_protocol::core_link::{
     ConversationMode as WireMode, CoreChangedMessage, CoreChangedMessageList, CoreLaunch,
     CoreNoticesMessageNoticesItem as WireNotice, DecodedContent, DecodedEvent, DecodedStatusEvent,
-    Parameters, ParametersValue, RoomDelivery as WireDelivery, ToolActivityContentStatus,
-    TranscriptPageResponseItemsItem,
+    Parameters, ParametersValue, PeerMessageContentOrigin, PeerMessageContentOriginRelation,
+    RoomDelivery as WireDelivery, ToolActivityContentStatus, TranscriptPageResponseItemsItem,
 };
 
 /// The list a `core.changed` names, and the project when it names one project's agents.
@@ -110,6 +110,7 @@ fn content(content: DecodedContent) -> Content {
         DecodedContent::PeerMessageContent(item) => Content::PeerMessage {
             from: item.from.to_string(),
             text: item.text.to_string(),
+            origin: item.origin.map(origin),
         },
         DecodedContent::ToolActivityContent(item) => Content::ToolActivity {
             name: item.name.to_string(),
@@ -165,6 +166,18 @@ pub fn launch(launch: CoreLaunch) -> Launch {
 }
 
 /// A complete transcript item as the input the session host's transcript applies.
+/// The conversation a peer message crossed from, as the core named it (ADR-0670).
+fn origin(origin: PeerMessageContentOrigin) -> PeerOrigin {
+    PeerOrigin {
+        workspace_id: origin.workspace_id.to_string(),
+        relation: origin.relation.map(|relation| match relation {
+            PeerMessageContentOriginRelation::Parent => PeerRelation::Parent,
+            PeerMessageContentOriginRelation::Sub => PeerRelation::Sub,
+            PeerMessageContentOriginRelation::Own => PeerRelation::Own,
+        }),
+    }
+}
+
 pub fn transcript_item(item: TranscriptPageResponseItemsItem) -> Input {
     Input::Item {
         content: content(item.content),
@@ -174,7 +187,7 @@ pub fn transcript_item(item: TranscriptPageResponseItemsItem) -> Input {
 
 #[cfg(test)]
 mod tests {
-    use lervo_session_core::transcript::{Content, Input};
+    use lervo_session_core::transcript::{Content, Input, PeerRelation};
     use lervo_session_protocol::core_link::DecodedEvent;
     use serde_json::json;
 
@@ -218,5 +231,35 @@ mod tests {
             },
         }));
         assert!(large.is_none());
+    }
+
+    #[test]
+    fn keeps_where_a_crossed_peer_message_came_from() {
+        let origin_of = |content: serde_json::Value| {
+            let event: DecodedEvent = serde_json::from_value(
+                json!({"kind": "item", "createdAtMs": 1, "content": content}),
+            )
+            .unwrap();
+            let Decoded::Conversation(Input::Item {
+                content: Content::PeerMessage { origin, .. },
+                ..
+            }) = decoded(event)
+            else {
+                panic!("expected a peer message");
+            };
+            origin
+        };
+        let crossed = origin_of(json!({
+            "kind": "peer_message", "from": "Yuna", "text": "Fix the footer.",
+            "origin": { "workspaceId": "wsp_room", "relation": "parent" },
+        }))
+        .unwrap();
+        assert_eq!(crossed.workspace_id, "wsp_room");
+        assert_eq!(crossed.relation, Some(PeerRelation::Parent));
+        let delivered = origin_of(json!({"kind": "peer_message", "from": "Yuna", "text": "Hi."}));
+        assert!(
+            delivered.is_none(),
+            "a delivery in the same conversation names no origin"
+        );
     }
 }

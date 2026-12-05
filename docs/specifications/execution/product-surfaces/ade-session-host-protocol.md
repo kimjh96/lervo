@@ -154,14 +154,14 @@ The interface loads its lists when it connects and after its own actions. A chan
 
 A conversation item has an opaque `itemId`, a `kind`, a creation time, and a `state` of `streaming` or `complete`. A streaming item becomes complete when `conversation.appended` repeats it with the state `complete`.
 
-| Kind            | Content                                                                                                                          |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `user_message`  | The user's text, and a mark for each image it carried: its format, size, and identity, the SHA-256 of its bytes, never the bytes |
-| `agent_message` | The agent's text, streamed through `conversation.delta`                                                                          |
-| `tool_activity` | The tool name, a status, a count of calls, and an optional tool detail                                                           |
-| `question`      | The agent's question to the user, with `choices` when the user can answer it in the interface                                    |
-| `lervo_notice`  | A Lervo code with parameters, such as `knowledge_lint_passed`                                                                    |
-| `peer_message`  | A message another agent session sent this one: the sender's session name and the text                                            |
+| Kind            | Content                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `user_message`  | The user's text, and a mark for each image it carried: its format, size, and identity, the SHA-256 of its bytes, never the bytes           |
+| `agent_message` | The agent's text, streamed through `conversation.delta`                                                                                    |
+| `tool_activity` | The tool name, a status, a count of calls, and an optional tool detail                                                                     |
+| `question`      | The agent's question to the user, with `choices` when the user can answer it in the interface                                              |
+| `lervo_notice`  | A Lervo code with parameters, such as `knowledge_lint_passed`                                                                              |
+| `peer_message`  | A message another agent session sent this one: the sender's session name, the text, and `origin` when it crossed from another conversation |
 
 A Lervo notice carries a code, and the interface renders it from its message catalog. Conversation text from the user and the agent passes through unchanged.
 

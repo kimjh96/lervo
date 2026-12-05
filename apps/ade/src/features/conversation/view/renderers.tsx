@@ -3,10 +3,10 @@ import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
 import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-intl";
 
 import { attachedFiles } from "../model/files";
-import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import { QuestionChoices } from "./ChoiceCard";
 import { ClaimLine, isClaimLine } from "./ClaimLine";
+import { PeerMessage } from "./PeerMessage";
 import { ExchangeLine, isExchangeLine } from "./ExchangeLine";
 import { isStartFailedLine, StartFailedLine } from "./StartFailedLine";
 import { MessageFiles } from "./MessageFiles";
@@ -16,7 +16,7 @@ import { usePacedText } from "./paced";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
 import { UnknownNotice } from "./UnknownNotice";
-import { MentionText, useAgentStore } from "../../agents";
+import { MentionText } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
 import { goesWhenOver } from "../model/notices-over";
 import { showsNothing } from "../model/shown-items";
@@ -348,31 +348,6 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
         <FormattedMessage {...message} values={{ ...item.parameters }} />
       </span>
     </p>
-  );
-}
-
-/**
- * A message another agent session sent this one: at the start of the line like the agent's words,
- * but framed and named, so it never reads as the person's message or the agent's own.
- */
-function PeerMessage({ item }: { item: Extract<ConversationItem, { kind: "peer_message" }> }) {
-  // Work this conversation's lead sent itself from another conversation it leads goes unnamed:
-  // the line above names that conversation, and "From Kian" read as Kian writing to Kian (owner,
-  // 2026-11-29).
-  const lead = useRoomStore((store) => store.leadAgentId);
-  const own = useAgentStore(
-    (store) => store.agents.find((agent) => agent.agentId === lead)?.displayName === item.from,
-  );
-  return (
-    <div className={styles.peer}>
-      {/* motion: Fixed parts */}
-      {own ? null : (
-        <span className={styles.peerFrom}>
-          <FormattedMessage id="conversation.peer.from" values={{ name: item.from }} />
-        </span>
-      )}
-      <p className={styles.peerText}>{item.text}</p>
-    </div>
   );
 }
 

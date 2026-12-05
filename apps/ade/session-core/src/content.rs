@@ -22,6 +22,23 @@ pub enum ToolStatus {
     Failed,
 }
 
+/// How the conversation a peer message crossed from relates to the receiving one, between one
+/// agent's own conversations (ADR-0670).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeerRelation {
+    Parent,
+    Sub,
+    Own,
+}
+
+/// The conversation a peer message crossed from: its workspace, which the interface names and
+/// opens, and its relation to the receiving conversation when both are one agent's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeerOrigin {
+    pub workspace_id: String,
+    pub relation: Option<PeerRelation>,
+}
+
 /// A Lervo notice parameter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoticeValue {
@@ -46,10 +63,12 @@ pub enum Content {
         text: String,
         choices: Option<String>,
     },
-    /// A message another agent session sent: the sender's name and the text.
+    /// A message another agent session sent: the sender's name, the text, and the conversation
+    /// it crossed from when the core named one (ADR-0670).
     PeerMessage {
         from: String,
         text: String,
+        origin: Option<PeerOrigin>,
     },
     ToolActivity {
         name: String,
