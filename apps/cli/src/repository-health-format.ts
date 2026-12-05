@@ -34,6 +34,27 @@ function duration(milliseconds: number | null): string {
   return hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }
 
+/**
+ * ADR-0716 section 6: the freshness line names what waits and, when the stage stalled, the cause
+ * and the next command. It never asks the owner to act.
+ */
+function freshnessLine(
+  v: NonNullable<RepositoryHealthProjectionV1["measures"]["freshness"]["value"]>,
+): string {
+  const queue = v.suspicionQueue ?? null;
+  const parts = [
+    `${v.cycleStale ?? "unknown"} freshness findings`,
+    ...(queue !== null && queue.unchecked > 0 ? [`${queue.unchecked} changes unchecked`] : []),
+    ...(queue !== null && queue.dropped > 0 ? [`${queue.dropped} suspicion sets dropped`] : []),
+    ...((v.debt?.length ?? 0) > 0 ? [`${v.debt!.length} held as Lervo debt`] : []),
+  ];
+  const stalled =
+    queue?.stalledMilliseconds == null
+      ? ""
+      : ` The stage has not run for ${duration(queue.stalledMilliseconds)} (resident ${queue.resident ?? "unknown"}); see lervo knowledge convergence status.`;
+  return `Lervo health: ${parts.join(", ")}; freshness cycle.${stalled}`;
+}
+
 /** The current convergence stop line, or null; owner turns record its first appearance. */
 export function convergenceStopLine(
   health: RepositoryHealthProjectionV1,
@@ -103,12 +124,8 @@ export function formatRepositoryHealth(
       `Lervo health: a knowledge stop lasted ${duration(v.ageMilliseconds)}${reporting}; resident.`,
     );
   }
-  if (m.freshness.status === "gap" && m.freshness.value !== null) {
-    const v = m.freshness.value;
-    lines.push(
-      `Lervo health: ${v.stale === null ? "freshness evaluation unknown" : `${v.stale}/${v.evaluated} evaluated documents stale, ${v.unevaluated} unevaluated`}; freshness cycle.`,
-    );
-  }
+  if (m.freshness.status === "gap" && m.freshness.value !== null)
+    lines.push(freshnessLine(m.freshness.value));
   if (m.deferred.status === "gap" && m.deferred.value !== null) {
     const ages = m.deferred.value.items.map((item) => item.ageMilliseconds);
     const oldest = ages.some((value) => value === null) ? null : Math.max(0, ...(ages as number[]));

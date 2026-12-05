@@ -11,6 +11,16 @@ function counts(record: Record<string, number>): string {
     : entries.map(([key, value]) => `${key} ${value}`).join(", ");
 }
 
+/** ADR-0716 section 6: the summary set with each document's margin; 0 means one link from leaving. */
+function summarySetLines(summary: DocumentFreshnessStatusReport["summarySet"]): string[] {
+  if (summary === undefined) return [];
+  if (summary === null) return ["summary set: unknown (the relation web could not be read)"];
+  const listed = summary.documents
+    .map((item) => `${item.documentPath} ${item.areas} areas (+${item.margin})`)
+    .join(", ");
+  return [`summary set (${summary.minimumAreas} areas): ${listed === "" ? "none" : listed}`];
+}
+
 /**
  * ADR-0716: what the suspicion queue could not keep complete, said where the owner and agents
  * look, never as a passed check. Nothing here asks the owner to act.
@@ -39,6 +49,7 @@ export function formatDocumentFreshnessStatus(status: DocumentFreshnessStatusRep
           `evidence recovery: pending ${status.technicalRecovery.pending} · exhausted ${status.technicalRecovery.exhausted} · ${counts(status.technicalRecovery.reasonCounts)}`,
         ]),
     ...suspicionQueueLines(status.suspicionQueue),
+    ...summarySetLines(status.summarySet),
     `budget ${status.budget.day || "today"}: ${status.budget.tokensUsed} of ${status.budget.maximumTokensPerDay} tokens · attempts ${status.budget.attempts} · verified ${status.budget.verified}`,
     status.oldestOpen === null
       ? "oldest open candidate: none"

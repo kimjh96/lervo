@@ -37,13 +37,13 @@ describe("document lifecycle counts in repository health (ADR-0562)", () => {
     expect(validHealthProjection(projection)).toBe(false);
   });
 
-  it("keeps the freshness line on the staleness findings while the lifecycle runs in shadow", () => {
+  it("keeps the freshness line on the cycle's findings while the lifecycle runs in shadow", () => {
     const projection = healthyProjection();
     const freshness = projection.measures.freshness;
     freshness.status = "gap";
-    freshness.value = { ...freshness.value!, stale: 2, evaluated: 10, unevaluated: 0, lifecycle };
+    freshness.value = { ...freshness.value!, cycleStale: 2, lifecycle };
     expect(formatRepositoryHealth(projection, healthNow)).toContain(
-      "Lervo health: 2/10 evaluated documents stale, 0 unevaluated; freshness cycle.",
+      "Lervo health: 2 freshness findings; freshness cycle.",
     );
   });
 });

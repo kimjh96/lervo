@@ -12,7 +12,9 @@ import {
   freshnessBlockAtStop,
   freshnessOpenAtDeclaration,
   freshnessTurnChange,
+  settleFreshnessAtReenteredStop,
 } from "../src/terminal-freshness-turn-end.js";
+import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
 import {
   readPreparedRepositorySnapshot,
   writePreparedRepositorySnapshot,
@@ -117,5 +119,35 @@ describe("ADR-0716 turn change at Stop", () => {
         now: new Date(),
       }),
     ).toBeNull();
+  });
+
+  it("tells the session's next turn which documents its last turn left suspect", async () => {
+    const repo = await repository();
+    const turn = await startTurn(repo.root);
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.git("add", "-A");
+    repo.git("commit", "-q", "-m", "change the runtime");
+    const stop = { workingDirectory: repo.root, providerSessionId: "session-1", now: new Date() };
+    expect(await freshnessBlockAtStop({ ...stop, ...turn })).toContain("docs/specs/runtime.md");
+    await settleFreshnessAtReenteredStop(stop);
+    const next = (providerSessionId: string) =>
+      prepareTerminalPromptContext({
+        root: repo.root,
+        provider: "claude",
+        prompt: "Continue",
+        observationId: "tobs_freshnessnextturn",
+        providerSessionId,
+        workspaceBinding: null,
+        timing: {
+          measure: async (_id, run) => run(),
+          measureChild: async (_id, _parent, run) => run(),
+          finalize: () => null,
+        },
+        recordQuality: false,
+      });
+    expect((await next("session-1")).additionalContext).toContain(
+      "Lervo: docs/specs/runtime.md is still suspect (names src/runtime.ts); update it in this work or run lervo knowledge freshness confirm docs/specs/runtime.md.",
+    );
+    expect((await next("session-2")).additionalContext).not.toContain("still suspect");
   });
 });

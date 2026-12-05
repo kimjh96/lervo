@@ -85,6 +85,16 @@ There is no event, history directory or append-only collection.
   changed-HEAD or stale evaluation preserves a valid cycle summary, and vice
   versa. The aggregate is partial when one portion is unknown and wholly unknown
   only when both are unknown. A cycle never supplies an evaluated denominator.
+  Since [ADR-0716](../../../decisions/knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md),
+  the staleness evaluation no longer decides a gap, because the stage acts on the
+  suspicion queue instead. The cycle adds `suspicionQueue`: findings, unchecked
+  changes, dropped suspicion sets, the resident check's status, and
+  `stalledMilliseconds`. That value is set when the last cycle had findings, left
+  its fence open, and no cycle followed for 6 hours. A gap comes from cycle
+  findings, safety or review counts, unchecked changes, a block, Lervo debt, or
+  a stall. The line reads, for example, `Lervo health: 2 freshness findings,
+1 changes unchecked; freshness cycle. The stage has not run for 8h (resident
+checked); see lervo knowledge convergence status.`
 - **Lervo debt:** every change Lervo holds as its own debt ([ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)).
   Attention items in state `lervo_debt` supply held freshness candidates and
   findings, held capture, canonicalization candidates the reviewer deferred

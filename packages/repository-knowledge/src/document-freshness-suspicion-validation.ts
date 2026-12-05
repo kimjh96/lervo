@@ -62,6 +62,9 @@ function validDocument(value: unknown): boolean {
         Number.isSafeInteger(reason.line) &&
         (reason.via === null || typeof reason.via === "string"),
     ) &&
+    (item.suspectedHash === undefined ||
+      item.suspectedHash === null ||
+      typeof item.suspectedHash === "string") &&
     validSettlement(item.settlement)
   );
 }
@@ -93,6 +96,8 @@ export function validDocumentFreshnessSuspicionSet(
         set.checkedCommits.length <= MAXIMUM_CHECKED_COMMITS &&
         set.checkedCommits.every(
           (commit: unknown) => typeof commit === "string" && /^[a-f0-9]{40,64}$/u.test(commit),
-        )))
+        ))) &&
+    (set.summaryNotice === undefined ||
+      (typeof set.summaryNotice === "string" && set.summaryNotice.length <= 4096))
   );
 }
