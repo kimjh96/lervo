@@ -1,7 +1,7 @@
 // The pre-push check's refusals, run as Git runs it against a scratch repository. Each one ends
 // before any command runs, so the scratch repository needs no installed dependencies.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -67,6 +67,33 @@ async function ledger(cwd) {
 }
 
 const ZERO = "0".repeat(40);
+
+describe("the pre-push check run by hand", () => {
+  it("finishes without arguments even when standard input is an open pipe that never closes", async () => {
+    // Agent tools start commands with such a pipe; reading it would wait forever (pli_0548f645).
+    const { clone } = await scratch({ installed: false });
+    const child = spawn(process.execPath, [script], {
+      cwd: clone,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    const status = await new Promise((settle, fail) => {
+      const timer = setTimeout(() => {
+        child.kill();
+        fail(new Error("the check waited on standard input"));
+      }, 20_000);
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        settle(code);
+      });
+    });
+    // Without installed dependencies it refuses, which proves it ran to the end.
+    assert.equal(status, 1, stderr);
+    assert.match(stderr, /Dependencies are not installed/u);
+    child.stdin.destroy();
+  });
+});
 
 describe("the pre-push check as Git runs it", () => {
   it("lets a tag push through and says it carries nothing to check", async () => {
