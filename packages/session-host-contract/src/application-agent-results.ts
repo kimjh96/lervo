@@ -19,7 +19,7 @@ export const agentModelSchema = {
   required: ["tier", "effort", "source"],
   properties: {
     tier: { enum: ["frontier", "strong", "balanced", "fast"] },
-    effort: { enum: ["low", "medium", "high", "xhigh", "max"] },
+    effort: { enum: ["auto", "low", "medium", "high", "xhigh", "max"] },
     source: { enum: ["role", "owner"] },
     /** The provider's name for the tier's model, such as "Opus"; absent when it names none. */
     displayName: { type: "string", minLength: 1, maxLength: 40 },

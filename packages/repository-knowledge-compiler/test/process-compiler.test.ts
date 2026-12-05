@@ -345,13 +345,13 @@ describe("generate-only process semantic compilers", () => {
             }
           : responseSchema,
       );
+      // A caller that names no effort leaves it to the provider (ADR-0723).
       if (provider === "claude") {
         expect(invocation.args).toContain("--json-schema");
-        expect(invocation.args).toContain("--effort");
-        expect(invocation.args).toContain("low");
+        expect(invocation.args).not.toContain("--effort");
       } else {
         expect(invocation.args).toContain("--output-schema");
-        expect(invocation.args).toContain('model_reasoning_effort="low"');
+        expect(invocation.args.join(" ")).not.toContain("model_reasoning_effort");
       }
     });
   }

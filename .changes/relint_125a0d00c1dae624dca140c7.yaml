@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_125a0d00c1dae624dca140c7"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Lervo no longer picks an effort by itself: new agents start at auto, an effort a role chose reads as auto, model-selection roles have no default effort or high floor, and the no-capability JSON runner names an effort only when its caller does"

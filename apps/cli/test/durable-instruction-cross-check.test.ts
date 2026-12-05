@@ -32,6 +32,7 @@ it("runs the fidelity check on the review route for its provider (ADR-0612)", as
   expect(opened[0]).toMatchObject({
     strategy: expect.objectContaining({ provider: "claude" }),
     model: "claude-opus-5-5",
-    reasoningEffort: "high",
   });
+  // A route without an effort leaves it to the provider: no review floor (ADR-0723).
+  expect(opened[0]).not.toHaveProperty("reasoningEffort");
 });

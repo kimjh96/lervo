@@ -104,9 +104,10 @@ describe("the core link's agent commands", () => {
       projectId,
       role: "product-owner",
     })) as { agent: { agentId: string; revision: number; model: unknown } };
+    // A new hire leaves the effort to the provider (ADR-0723).
     expect(hired.agent.model).toEqual({
       tier: "strong",
-      effort: "high",
+      effort: "auto",
       source: "role",
       displayName: "Opus",
     });
@@ -132,6 +133,30 @@ describe("the core link's agent commands", () => {
         effort: "high",
       }),
     ).rejects.toMatchObject({ code: "agent_argument_invalid" });
+    // Auto at the role's tier stores no model, so an older core still reads the record; at
+    // another tier it waits for a later release (ADR-0723).
+    const auto = (await runCoreLinkAgentCommand("agent.model", {
+      projectId,
+      agentId: hired.agent.agentId,
+      revision: 2,
+      tier: "strong",
+      effort: "auto",
+    })) as { agent: { model: unknown } };
+    expect(auto.agent.model).toEqual({
+      tier: "strong",
+      effort: "auto",
+      source: "role",
+      displayName: "Opus",
+    });
+    await expect(
+      runCoreLinkAgentCommand("agent.model", {
+        projectId,
+        agentId: hired.agent.agentId,
+        revision: 3,
+        tier: "frontier",
+        effort: "auto",
+      }),
+    ).rejects.toMatchObject({ message: expect.stringContaining("role's own tier") });
   });
 
   it("offers the provider's models, most capable first, and renames an agent in place", async () => {

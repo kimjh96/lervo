@@ -31,25 +31,22 @@ describe("modelCallOptions", () => {
     expect(modelCallOptions(DEFAULT_MODEL_SELECTION, "routine", "codex")).toEqual({});
   });
 
-  it("keeps a set role's effort floor for a named provider the role does not list", () => {
+  it("leaves a named provider the role does not list at the provider's defaults (ADR-0723)", () => {
     const chosen = selection({
       review: [{ provider: "codex", model: "gpt-x", reasoningEffort: "max" }],
       routine: [{ provider: "codex", model: "gpt-x", reasoningEffort: null }],
     });
-    expect(modelCallOptions(chosen, "review", "claude")).toEqual({ reasoningEffort: "high" });
+    expect(modelCallOptions(chosen, "review", "claude")).toEqual({});
     expect(modelCallOptions(chosen, "routine", "claude")).toEqual({});
   });
 
-  it("passes the route's model and effort, and the role's floor when the route names no effort", () => {
+  it("passes the route's model and effort, and no effort when the route names none", () => {
     const chosen = selection({
       review: [{ provider: "claude", model: "claude-opus-5-5", reasoningEffort: null }],
-      routine: [{ provider: "claude", model: null, reasoningEffort: null }],
+      routine: [{ provider: "claude", model: null, reasoningEffort: "low" }],
     });
-    expect(modelCallOptions(chosen, "review", "claude")).toEqual({
-      model: "claude-opus-5-5",
-      reasoningEffort: "high",
-    });
-    expect(modelCallOptions(chosen, "routine", "claude")).toEqual({});
+    expect(modelCallOptions(chosen, "review", "claude")).toEqual({ model: "claude-opus-5-5" });
+    expect(modelCallOptions(chosen, "routine", "claude")).toEqual({ reasoningEffort: "low" });
   });
 });
 

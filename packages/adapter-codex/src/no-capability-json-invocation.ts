@@ -115,8 +115,9 @@ export const codexNoCapabilityJsonInvocationStrategy: NoCapabilityJsonInvocation
   },
   instructedRun: (request) =>
     schemaConstrainedRun(request, [
-      "-c",
-      `model_reasoning_effort="${request.reasoningEffort}"`,
+      ...(request.reasoningEffort === undefined
+        ? []
+        : ["-c", `model_reasoning_effort="${request.reasoningEffort}"`]),
       ...(request.systemPrompt === undefined
         ? []
         : ["-c", `developer_instructions=${JSON.stringify(request.systemPrompt)}`]),
