@@ -12,7 +12,10 @@ impl CoreLink {
     /// The whole of a message of the owner's the core keeps. Only a process that advertised
     /// `message.read` hears it.
     pub(crate) async fn read_owner_message(&self, message_id: &str) -> Result<String, Failure> {
-        let Some(generation) = self.advertiser_of(MESSAGE_READ) else {
+        let Some(generation) = self
+            .current_advertiser_of(MESSAGE_READ, COMMAND_DEADLINE)
+            .await
+        else {
             return Err(failures::unsupported());
         };
         let request = json!({"kind": MESSAGE_READ, "messageId": message_id});
@@ -45,9 +48,12 @@ impl CoreLink {
             "offset": offset,
             "limit": limit,
         });
-        // Only a process that advertised `decoder.peer_origin` hears `peerOrigin`, so the page
-        // names where a crossed turn came from (ADR-0670); any other process reads as before.
-        let generation = self.advertiser_of(DECODER_PEER_ORIGIN);
+        // Only the process running now, when it advertised `decoder.peer_origin`, hears
+        // `peerOrigin`, so the page names where a crossed turn came from (ADR-0670). Any other
+        // read goes to the current process as before, starting one when none runs.
+        let generation = self
+            .current_advertiser_of(DECODER_PEER_ORIGIN, COMMAND_DEADLINE)
+            .await;
         if generation.is_some() {
             request["peerOrigin"] = Value::from(true);
         }
