@@ -35,6 +35,8 @@
   border-radius: var(--radius-sm);
   font: inherit;
   font-size: var(--type-meta-size);
+  /* The turn time's line height, so the two lines' carets sit at one height in one line box. */
+  line-height: var(--type-meta-line-height);
   text-align: start;
   background: transparent;
 }
@@ -56,13 +58,23 @@
   display: inline-flex;
   flex: none;
   align-self: center;
-  width: var(--size-icon-sm);
+  /* As wide as a speaker's mark, with the caret at its middle, so the line's words start where the
+     speaker's name does (owner, 2026-12-05). */
+  align-items: center;
+  justify-content: center;
+  width: var(--size-mark-sm);
   transform: rotate(-90deg);
   transition: transform var(--motion-duration-change) var(--motion-easing-standard);
 }
 
 .caret[data-open="true"] {
   transform: none;
+}
+
+/* The caret fades in inside its place, where an inline icon would sit on the text's baseline in a
+   box as tall as the line and turn off center; as a block it stays at the place's middle. */
+.caret svg {
+  display: block;
 }
 
 .name {
@@ -169,7 +181,7 @@
 
 .preview {
   margin-block: var(--space-6);
-  margin-inline-start: calc(var(--size-icon-sm) + var(--space-8));
+  margin-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   padding-block: var(--space-10);
   padding-inline: var(--space-12);
   overflow-x: auto;
