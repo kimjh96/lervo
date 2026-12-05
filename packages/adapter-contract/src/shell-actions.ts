@@ -156,7 +156,9 @@ function apiMerge(
   // A GraphQL merge names its pull request by node ID, which Git cannot read, so its target is
   // unknown and a hold that needs it refuses the merge.
   if (endpoint === "graphql")
-    return words.some((word) => word.includes("mergePullRequest")) ? { targetUnknown: true } : null;
+    return words.some((word) => /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/u.test(word))
+      ? { targetUnknown: true }
+      : null;
   const target = PULL_MERGE.exec(endpoint ?? "");
   if (target === null || (method ?? (fields ? "POST" : "GET")).toUpperCase() === "GET") return null;
   return {

@@ -75,6 +75,10 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
         "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
         { targetUnknown: true },
       ],
+      [
+        "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
+        { targetUnknown: true },
+      ],
     ] as const)
       expect(claudeKnowledgeToolCalls("Bash", { command }, cwd), command).toEqual([
         { kind: "action", action: "merge", ...target },
