@@ -53,15 +53,15 @@ export const entries: readonly Entry[] = [
       "A text field and its actions on one raised card; Enter submits, Shift+Enter breaks a line.",
     use: [
       "The instruction of new work (input, stacked)",
-      "A reply over a conversation (floating, inline)",
+      "A reply over a conversation (floating, one line at rest, open while writing)",
     ],
     avoid: ["Short single-value fields", "Forms with several fields"],
     variants: [
       { name: "Input, stacked", render: () => <CardDemo surface="input" layout="stacked" /> },
-      { name: "Floating, inline", render: () => <CardDemo surface="floating" layout="inline" /> },
+      { name: "Floating, growing", render: () => <CardDemo surface="floating" layout="growing" /> },
       {
         name: "Files dragged over the window",
-        render: () => <CardDemo surface="floating" layout="inline" dropHint="Drop to attach" />,
+        render: () => <CardDemo surface="floating" layout="growing" dropHint="Drop to attach" />,
       },
     ],
   },

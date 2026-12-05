@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9ad617b0f648fb687ef73abb"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "The reply card rests on one line and opens to three lines with only send while you write. It floats with no edge, attachments take their own line without edges, and its focus ring shows only for keyboard focus, until the first key."

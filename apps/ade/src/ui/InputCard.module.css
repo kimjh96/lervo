@@ -1,22 +1,25 @@
-/* Input cards (approved mockups "1" and "2a"): a field and its actions on one raised card. */
+/* Input cards (approved mockups "1" and "2a"; the reply card, composer mockup v4 B): a field and its
+   actions on one raised card. */
+/* Its height moves as a whole between layouts, measured with its padding (`ui/space.ts`). */
 .card {
   display: flex;
+  box-sizing: border-box;
   gap: var(--space-8);
-  border: 1px solid var(--color-border-default);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-raised);
 }
 
 .card[data-surface="input"] {
+  border: 1px solid var(--color-border-default);
   background: var(--color-surface-input);
+  box-shadow: var(--shadow-raised);
 }
 
-/* A floating card lets the content under it show through, blurred, and is edged and shadowed like
-   every floating surface (ADE craft rules, 1). */
+/* A floating card lets the content under it show through, blurred, on the floating-card surface
+   and its shadow, with no drawn edge (ADE craft rules, 1). */
 .card[data-surface="floating"] {
-  border-color: var(--color-border-window);
-  box-shadow: var(--shadow-window);
-  background: var(--color-surface-floating);
+  border: 0;
+  background: var(--color-surface-floating-card);
+  box-shadow: var(--shadow-floating-card);
   backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
 }
 
@@ -26,11 +29,37 @@
   padding-inline: var(--space-16) var(--space-14);
 }
 
-.card[data-layout="inline"] {
+/* At rest, one line: the field, and its action at the end when it has one. */
+.card[data-layout="line"] {
   flex-wrap: wrap;
-  align-items: flex-end;
-  padding-block: var(--space-10);
+  row-gap: 0;
+  align-items: center;
+  padding-block: var(--space-6);
   padding-inline: var(--space-16) var(--space-10);
+}
+
+/* What waits takes its own line above the field's, from the card's top as the open card has it. */
+.card[data-layout="line"]:has(> .attachments) {
+  padding-block-start: var(--space-12);
+}
+
+/* While the person writes: a taller field, and its action alone on a line below it, at the end. */
+.card[data-layout="open"] {
+  flex-direction: column;
+  align-items: flex-end;
+  padding-block: var(--space-14) var(--space-10);
+  padding-inline: var(--space-16) var(--space-10);
+}
+
+.card[data-layout="open"] > .attachments,
+.card[data-layout="open"] > .box {
+  align-self: stretch;
+}
+
+/* What waits sits as close above the text as on the line at rest: the tray's own space below it
+   already parts them, so the card's gap does not add to it (composer mockup v4 B). */
+.card[data-layout="open"] > .attachments {
+  margin-block-end: calc(var(--space-8) * -1);
 }
 
 /* What waits to go with the text takes the card's whole first line, so it starts where the
@@ -41,14 +70,22 @@
   min-width: 0;
 }
 
-/* Files dragged over the window: the card that takes them shows it with its accent border, a faint
-   accent tint, and one line in place of what waits. */
-.card[data-dropping] {
+/* Files dragged over the window: the card that takes them shows it with a faint accent tint, and
+   one line in place of what waits. A floating card keeps no edge (composer mockup v4). */
+.card[data-surface="input"][data-dropping] {
   border-color: var(--color-accent);
   background: color-mix(
     in srgb,
     var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
     var(--color-surface-input)
+  );
+}
+
+.card[data-surface="floating"][data-dropping] {
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
+    var(--color-surface-floating-card)
   );
 }
 
@@ -62,8 +99,11 @@
 }
 
 /* The card shows the focus of its field, which draws no ring of its own: the focus ring's width
-   in the accent, over the card's edge, so the card keeps its size and its shadow. */
-.card:has(.field:focus-visible) {
+   in the accent, over the card's edge, so the card keeps its size and its shadow. A text field
+   matches `:focus-visible` on every press, so the card draws it only while `data-keyboard-focus`
+   says the focus came from the keyboard and no key has been pressed since (ADE patterns, "Focus is
+   always visible"). */
+.card[data-keyboard-focus]:has(.field:focus) {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
 }
@@ -81,22 +121,25 @@
   margin-block: calc(var(--field-bleed-start) * -1) calc(var(--field-bleed-end) * -1);
 }
 
-/* A stacked field scrolls down to its actions: the card's gap above them moves inside it too. */
-.card[data-layout="stacked"] > .box {
+/* A stacked or open field scrolls down to its actions: the card's gap above them moves inside it
+   too. */
+.card[data-layout="stacked"] > .box,
+.card[data-layout="open"] > .box {
   --field-bleed-end: var(--space-8);
 }
 
 /* Over the tray, the field's top meets the tray and not the card's edge. */
-.card[data-layout="stacked"]:not(:has(> .attachments)) > .box {
+.card[data-layout="stacked"]:not(:has(> .attachments)) > .box,
+.card[data-layout="open"]:not(:has(> .attachments)) > .box {
   --field-bleed-start: var(--space-14);
 }
 
-.card[data-layout="inline"] > .box {
-  --field-bleed-end: var(--space-10);
+.card[data-layout="line"] > .box {
+  --field-bleed-end: var(--space-6);
 }
 
-.card[data-layout="inline"]:not(:has(> .attachments)) > .box {
-  --field-bleed-start: var(--space-10);
+.card[data-layout="line"]:not(:has(> .attachments)) > .box {
+  --field-bleed-start: var(--space-6);
 }
 
 .field {
@@ -183,7 +226,7 @@
   line-height: var(--type-input-line-height);
 }
 
-.card[data-layout="inline"] > .box {
+.card[data-layout="line"] > .box {
   flex: 1;
 }
 
