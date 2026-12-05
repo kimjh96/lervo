@@ -169,7 +169,12 @@ it("admits only same-repository successful push evidence and serializes effects"
 
 // Fakes for the candidate script: git answers the candidate's parent and ancestry, gh the open pull
 // request and its mergeable state. Every call lands in the trace.
-async function runCandidate({ event = "workflow_run", contained = true, mergeable = "MERGEABLE" }) {
+async function runCandidate({
+  event = "workflow_run",
+  contained = true,
+  older = false,
+  mergeable = "MERGEABLE",
+}) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-release-candidate-"));
   await mkdir(resolve(root, "bin"));
   await mkdir(resolve(root, ".changes"));
@@ -181,6 +186,7 @@ case "$*" in
   'ls-remote --heads origin refs/heads/lervo/release-cli') printf '%s\\trefs/heads/lervo/release-cli\\n' "$CANDIDATE" ;;
   "rev-parse $CANDIDATE^") echo "$CANDIDATE_SOURCE" ;;
   "merge-base --is-ancestor $CANDIDATE_SOURCE $RELEASE_SOURCE_SHA") [ "$CONTAINED" = true ] ;;
+  "merge-base --is-ancestor $RELEASE_SOURCE_SHA $CANDIDATE_SOURCE") [ "$OLDER" = true ] ;;
   'merge-base HEAD @{upstream}') echo "$RELEASE_SOURCE_SHA" ;;
   'rev-parse HEAD') echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
   'diff --name-only '*) echo apps/cli/package.json ;;
@@ -225,6 +231,7 @@ esac
           CANDIDATE: "d".repeat(40),
           CANDIDATE_SOURCE: "e".repeat(40),
           CONTAINED: String(contained),
+          OLDER: String(older),
           MERGEABLE: mergeable,
           GITHUB_EVENT_NAME: event,
           GITHUB_OUTPUT: output,
@@ -259,6 +266,15 @@ it("keeps an open candidate whose source main contains while main moves", async 
       "mu",
     ),
   );
+}, 15_000);
+
+it("keeps a newer candidate when a late check of an older main commit finishes", async () => {
+  // Main checks finish out of order: run 47495195481 for 45b2401c5 finished after 998b48d42's and
+  // replaced its candidate 0083c7057 with 6da4bc3ab, a release without #1172 (pli_813e018e).
+  const result = await runCandidate({ contained: false, older: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.output, /^disposition=release_pr_kept$/mu);
+  assert.doesNotMatch(result.effects, /^pnpm release:prepare|^git push|^gh pr (create|edit)/mu);
 }, 15_000);
 
 it("refreshes the candidate on dispatch, on a source main lacks, or on a conflict", async () => {
