@@ -107,6 +107,11 @@ const checks = Object.fromEntries(
         await answerYuna(page, theme);
         await shoot(page, `B-${theme}`);
         await card(page).getByRole("button", { name: "Send answers" }).click();
+        // Until the session shows the answers, the card takes no second send.
+        assert.ok(
+          await card(page).getByRole("button", { name: "Send answers" }).isDisabled(),
+          `${theme}: the sent questions could send again`,
+        );
         const sent = await page.evaluate(() => globalThis.__questions.sent);
         assert.deepEqual(
           sent,
@@ -122,15 +127,51 @@ const checks = Object.fromEntries(
           ],
           `${theme}: the answers went out otherwise`,
         );
-        // The session shows the answer: Yuna's tab closes, and Sena's question takes the card.
+        // The session shows the answer: Yuna's tab closes, and Sena's question takes the card in
+        // the same frame. Until it has arrived, its action takes no press.
         await page.evaluate(() => globalThis.__questions.settle("answer"));
-        for (const ms of [0, 50, 100, 150, 250]) {
-          if (shots === null) break;
+        for (const ms of [0, 50, 100, 150, 250, 400]) {
+          // Each layer the card shows, the leaving one included, holds one agent's tabs over that
+          // agent's question; only the arriving layer takes presses.
+          const layers = await card(page).evaluate((section) =>
+            [...section.querySelectorAll('[role="tablist"]')].map((tabs) => {
+              const layer = tabs.parentElement.parentElement;
+              return {
+                leaving: layer.closest("[data-leaving]") !== null,
+                tabs: tabs.textContent,
+                shown: layer.textContent,
+                send: layer.querySelector("button[class*=primary]")?.disabled ?? true,
+              };
+            }),
+          );
+          for (const layer of layers)
+            assert.equal(
+              layer.tabs.includes("Yuna"),
+              layer.shown.includes("출시 노트에"),
+              `${theme}, ${ms} ms: a tab stands over another agent's question: ${layer.shown}`,
+            );
+          const live = layers.filter((layer) => !layer.leaving);
+          assert.equal(live.length, 1, `${theme}, ${ms} ms: ${live.length} live layers`);
+          assert.ok(!live[0].tabs.includes("Yuna"), `${theme}, ${ms} ms: Yuna's tab stayed`);
+          if (ms < 250)
+            assert.ok(live[0].send, `${theme}, ${ms} ms: the arriving action took presses`);
           await shoot(page, `B-answered-${theme}-${String(ms).padStart(3, "0")}ms`, 0);
           await page.waitForTimeout(50);
         }
+        const working = await page.evaluate(
+          () => document.querySelector("[data-working-line]")?.textContent ?? "",
+        );
+        assert.ok(
+          !working.includes("Sena"),
+          `${theme}: the working line repeats the card: ${working}`,
+        );
         await settle(page);
         assert.equal(await card(page).getByRole("tab").count(), 1, `${theme}: Yuna's tab stayed`);
+        assert.equal(
+          await card(page).getByRole("button", { name: "Send answer", exact: true }).count(),
+          1,
+          `${theme}: one question's action is not "Send answer"`,
+        );
         await shoot(page, `B-answered-${theme}`);
       },
     ],
@@ -139,6 +180,10 @@ const checks = Object.fromEntries(
       async (page) => {
         await show(page, "L1", theme);
         assert.equal(await card(page).getByText("Asked 2 hours ago").count(), 1);
+        const line = await page.evaluate(
+          () => document.querySelector("[data-working-line]")?.textContent ?? "",
+        );
+        assert.equal(line, "", `${theme}: the working line repeats the card: ${line}`);
         assert.equal(await card(page).getByText("1 of 3").count(), 1);
         await shoot(page, `L1-${theme}`);
       },

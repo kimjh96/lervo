@@ -241,8 +241,13 @@ function needs(agentId: string, name: string, lead: boolean): LineAgent {
   };
 }
 
+let shownScene: Scene = "B";
+let shownTheme: "light" | "dark" = "light";
+
 /** Shows a scene in a theme. */
 function show(scene: Scene, theme: "light" | "dark"): void {
+  shownScene = scene;
+  shownTheme = theme;
   document.documentElement.dataset.theme = theme;
   const lanes = lanesOf(scene);
   useAgentStore.setState({ agents: AGENTS, loaded: true });
@@ -260,13 +265,20 @@ function show(scene: Scene, theme: "light" | "dark"): void {
     },
     arrived: new Set(),
   });
-  const waiting = scene === "B" || scene === "L1";
   const line =
     scene === "B"
       ? [needs("agt_yuna", "Yuna", true), needs("agt_sena", "Sena", false)]
       : scene === "L1"
         ? [needs("agt_yuna", "Yuna", true)]
         : [];
+  render(line);
+}
+
+/** Renders the shown scene with the agents its working line holds. */
+function render(line: readonly LineAgent[]): void {
+  const scene = shownScene;
+  const theme = shownTheme;
+  const waiting = scene === "B" || scene === "L1";
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
@@ -321,6 +333,20 @@ function settle(how: "answer" | "withdraw"): void {
     window: windowOf([...lead, { ...next, itemId: `live_${lead.length}` }]),
     arrived: new Set([`live_${lead.length}`]),
   });
+  // The session works again once it has the answer, as its status says; Sena still waits.
+  render(
+    how === "answer"
+      ? [
+          {
+            ...needs("agt_yuna", "Yuna", true),
+            needsYou: false,
+            activity: "Writing a reply",
+            group: "Writing",
+          },
+          needs("agt_sena", "Sena", false),
+        ]
+      : [needs("agt_sena", "Sena", false)],
+  );
 }
 
 (

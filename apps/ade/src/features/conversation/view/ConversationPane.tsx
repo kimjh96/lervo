@@ -19,7 +19,12 @@ import { ConversationImagesProvider } from "./ConversationImages";
 import styles from "./ConversationPane.module.css";
 import { OpenFailure } from "./OpenFailure";
 import { QuestionDock } from "./QuestionCard";
-import { type AnswerQuestion, QuestionAnswers } from "./questions-context";
+import {
+  type AnswerQuestion,
+  QuestionAnswers,
+  useAnswerQuestion,
+  useQuestions,
+} from "./questions-context";
 import { ToolLinesProvider } from "./ToolLinesProvider";
 import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider";
 import { WholeMessages } from "./whole-messages";
@@ -182,7 +187,15 @@ function WorkingRow(props: {
   paused: RoomPause | null;
   live: boolean;
 }) {
-  const { line, background, paused } = props;
+  const { background, paused } = props;
+  // The agents whose questions wait in the card above the reply card are named by its tabs, so the
+  // line leaves them out while the card shows.
+  const { threads, askerOf } = useQuestions();
+  const asking =
+    useAnswerQuestion() === undefined
+      ? []
+      : threads.waiting.map((question) => askerOf(question.itemId) ?? "");
+  const line = props.line.filter((agent) => !(agent.needsYou && asking.includes(agent.agentId)));
   const shape = lineShapeOf(line, background !== null);
   // While no agent is on the line, the pause shows before the work left in the background.
   const lineShown = shape !== null && (line.length > 0 || paused === null);

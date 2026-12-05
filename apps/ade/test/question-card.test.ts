@@ -163,7 +163,8 @@ describe("the card above the reply card and the agent's Markdown", () => {
     expect(html.match(/role="tab"/gu)).toHaveLength(2);
     expect(html).toContain('aria-selected="true"');
     expect(html).toMatch(/Asked [\d,]+ days? ago/u);
-    expect(html).toContain("Send answers");
+    // One question sends one answer.
+    expect(html).toMatch(/>Send answer</u);
   });
 });
 

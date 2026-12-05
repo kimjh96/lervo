@@ -1280,6 +1280,12 @@
       "value": "Send answers"
     }
   ],
+  "conversation.question.sendOne": [
+    {
+      "type": 0,
+      "value": "Send answer"
+    }
+  ],
   "conversation.question.span": [
     {
       "type": 5,

@@ -631,6 +631,10 @@
     "defaultMessage": "Send answers",
     "description": "On the last of an agent's questions in the card above the reply card: sends the answers to all of them at once."
   },
+  "conversation.question.sendOne": {
+    "defaultMessage": "Send answer",
+    "description": "In the card above the reply card, for an agent that asked one question: sends its answer."
+  },
   "conversation.question.span": {
     "defaultMessage": "{unit, select, minute {{count, plural, one {# minute} other {# minutes}}} hour {{count, plural, one {# hour} other {# hours}}} day {{count, plural, one {# day} other {# days}}} other {a moment}}",
     "description": "A span of time in its largest unit, such as 2 hours, inside 'Answered {after} later' and 'asked {before} earlier'."

@@ -5,6 +5,7 @@ import { failureCode } from "../../../ports";
 import { CheckIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Presence } from "../../../ui/Presence";
+import { enteringMs, leavingMs } from "../../../ui/reduced-motion";
 import { AgentMark, useAgentStore } from "../../agents";
 import type { ChoiceQuestion } from "../model/question-fates";
 import { answerOf, answersOf, type Draft, EMPTY_DRAFT, EMPTY_PICK } from "../model/questions";
@@ -122,28 +123,44 @@ function Step(props: {
 }
 
 /**
- * The card that holds the agents' waiting questions above the reply card (Lervo ADE sessions,
- * "Questions"; approved mockup "B", pli_bfbc69c6). One question shows at a time. A tab names each
- * agent that asks, with how many questions it asks, and "Asked 2 hours ago" says how long its
- * questions have waited. "Back" and "Next" move between one agent's questions, and only the last
- * one's "Send answers" sends them, all at once, so nothing goes out per question. The reply card
- * stays under it, so the owner can answer in their own words or speak to anyone instead.
+ * Whether the question `key` names has fully arrived, so its action can act: a question that
+ * arrives in place of another takes the old one's half leave and its own enter to show. Until
+ * then a press could act on what the owner has not read yet.
  */
-function Card(props: {
+function useArmed(key: string): boolean {
+  const [armed, setArmed] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setArmed(key), leavingMs() / 2 + enteringMs());
+    return () => clearTimeout(timer);
+  }, [key]);
+  return armed === key;
+}
+
+/** One agent's waiting questions in the card, and what the owner chose for them. */
+interface CardProps {
   question: ChoiceQuestion;
   waiting: readonly ChoiceQuestion[];
   draft: Draft;
+  /** Its answers went out, so it takes nothing more until the session shows them. */
+  sent: boolean;
   onDraft: (draft: Draft) => void;
   onShow: (itemId: string) => void;
-}) {
+  onSent: (itemId: string) => void;
+}
+
+/**
+ * What the card shows of one agent's questions: the askers' tabs, the shown question, and its
+ * actions. Another agent's questions replace it as a whole, crossfading in place, so in every
+ * frame a tab stands over its own agent's question; the old one takes no press while it fades.
+ */
+function CardBody(props: CardProps) {
   const intl = useIntl();
   const { question, draft } = props;
   const answer = useAnswerQuestion();
   const { asks } = useQuestions();
-  const asker = useAsker(question.itemId);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<{ itemId: string; code: string } | null>(null);
-  const card = useRef<HTMLElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const { questions } = question.choices;
   const last = draft.step === questions.length - 1;
   const current = questions[draft.step];
@@ -151,6 +168,8 @@ function Card(props: {
     current !== undefined && answerOf(current, draft.picks.get(draft.step) ?? EMPTY_PICK) !== null;
   const complete = answersOf(question.choices, draft) !== null;
   const shownFailure = failure?.itemId === question.itemId ? failure.code : null;
+  const armed = useArmed(`${question.itemId}:${draft.step}`);
+  const busy = sending || props.sent;
   // The owner asked to see a question from its line: the focus goes to its options.
   useEffect(() => {
     if (asks === 0) return;
@@ -163,6 +182,7 @@ function Card(props: {
     setFailure(null);
     try {
       await answer(question.itemId, question.choices.requestId, answers);
+      props.onSent(question.itemId);
     } catch (error) {
       setFailure({ itemId: question.itemId, code: failureCode(error) });
     } finally {
@@ -170,22 +190,12 @@ function Card(props: {
     }
   };
   const forward = () => {
-    if (!answered || sending) return;
+    if (!answered || busy || !armed) return;
     if (last) void send();
     else props.onDraft({ ...draft, step: draft.step + 1 });
   };
   return (
-    <section
-      ref={card}
-      className={styles.card}
-      // Glass, which a view never fades as a whole (ADE motion, "Changing views").
-      data-glass=""
-      aria-label={
-        asker === undefined
-          ? intl.formatMessage({ id: "conversation.question.cardAgent" })
-          : intl.formatMessage({ id: "conversation.question.card" }, { name: asker.displayName })
-      }
-    >
+    <div ref={card}>
       <div className={styles.top}>
         <div
           role="tablist"
@@ -205,12 +215,13 @@ function Card(props: {
           <AskedAgo at={question.createdAtMs} />
         </span>
       </div>
+      {/* One agent's next question crossfades in place. */}
       {/* motion: Changing in place */}
-      <Presence contentKey={`${question.itemId}:${draft.step}`} enterOnMount={false}>
+      <Presence contentKey={String(draft.step)} enterOnMount={false}>
         <Step
           question={question}
           draft={draft}
-          sending={sending}
+          sending={busy}
           onDraft={props.onDraft}
           onEnter={forward}
         />
@@ -222,7 +233,7 @@ function Card(props: {
             <button
               type="button"
               className={styles.secondary}
-              disabled={draft.step === 0 || sending}
+              disabled={draft.step === 0 || busy}
               onClick={() => props.onDraft({ ...draft, step: draft.step - 1 })}
             >
               <FormattedMessage id="conversation.question.back" />
@@ -238,15 +249,17 @@ function Card(props: {
         <button
           type="button"
           className={styles.primary}
-          disabled={sending || (last ? !complete : !answered)}
+          disabled={busy || !armed || (last ? !complete : !answered)}
           onClick={forward}
         >
           {/* motion: Changing in place */}
           <Presence as="span" contentKey={last ? "send" : "next"} enterOnMount={false}>
-            {last ? (
-              <FormattedMessage id="conversation.question.send" />
-            ) : (
+            {!last ? (
               <FormattedMessage id="conversation.question.next" />
+            ) : questions.length === 1 ? (
+              <FormattedMessage id="conversation.question.sendOne" />
+            ) : (
+              <FormattedMessage id="conversation.question.send" />
             )}
           </Presence>
         </button>
@@ -263,6 +276,37 @@ function Card(props: {
           </InlineAlert>
         )}
       </Presence>
+    </div>
+  );
+}
+
+/**
+ * The card that holds the agents' waiting questions above the reply card (Lervo ADE sessions,
+ * "Questions"; approved mockup "B", pli_bfbc69c6). One question shows at a time. A tab names each
+ * agent that asks, with how many questions it asks, and "Asked 2 hours ago" says how long its
+ * questions have waited. "Back" and "Next" move between one agent's questions, and only the last
+ * one's "Send answers" sends them, all at once, so nothing goes out per question. The reply card
+ * stays under it, so the owner can answer in their own words or speak to anyone instead. The card
+ * is glass that stays while what it shows changes.
+ */
+function Card(props: CardProps) {
+  const intl = useIntl();
+  const asker = useAsker(props.question.itemId);
+  return (
+    <section
+      className={styles.card}
+      // Glass, which a view never fades as a whole (ADE motion, "Changing views").
+      data-glass=""
+      aria-label={
+        asker === undefined
+          ? intl.formatMessage({ id: "conversation.question.cardAgent" })
+          : intl.formatMessage({ id: "conversation.question.card" }, { name: asker.displayName })
+      }
+    >
+      {/* motion: Changing in place */}
+      <Presence contentKey={props.question.itemId} enterOnMount={false}>
+        <CardBody {...props} />
+      </Presence>
     </section>
   );
 }
@@ -277,6 +321,7 @@ export function QuestionDock() {
   const { threads, shown, show } = useQuestions();
   const answer = useAnswerQuestion();
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
+  const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
   const { waiting } = threads;
   const question = waiting.find((each) => each.itemId === shown) ?? null;
   return (
@@ -286,6 +331,8 @@ export function QuestionDock() {
           question={question}
           waiting={waiting}
           draft={drafts.get(question.itemId) ?? EMPTY_DRAFT}
+          sent={sent.has(question.itemId)}
+          onSent={(itemId) => setSent((all) => new Set(all).add(itemId))}
           onDraft={(draft) =>
             // A question that no longer waits forgets what was chosen for it.
             setDrafts((all) =>
