@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_66307bd1743bfcca4066014d"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "The next turn names the documents its session left suspect and any summary-set change, repository health reports unchecked changes and a stalled freshness stage, and freshness status lists the summary set with margins."

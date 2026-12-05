@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   type CSSProperties,
   type ReactNode,
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -12,16 +13,16 @@ import { FormattedMessage } from "react-intl";
 import { FloatingButton } from "../../../ui/FloatingButton";
 import { Presence } from "../../../ui/Presence";
 import { goesWhenOver, noticesOver } from "../model/notices-over";
+import { questionThreads } from "../model/question-fates";
 import { repeatedMessages } from "../model/repeated-messages";
-import { openQuestions } from "../model/questions";
 import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
-import { roomView } from "../model/room";
+import { type RoomView, roomView } from "../model/room";
 import { withAnswers } from "../model/room-answers";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
-import { OpenQuestions } from "./questions-context";
+import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { followedKind, showsNothing } from "../model/shown-items";
 import { useToolLineToggles } from "./ToolLinesProvider";
@@ -140,8 +141,6 @@ export function Conversation(props: {
   const window = room.window;
   const judgments = room.judgments;
   const { behind, shown } = useShownItems(window);
-  // The questions whose choices still wait for the person (Lervo ADE sessions, "Questions").
-  const openNow = useMemo(() => openQuestions(window.items, !window.hasLater), [window]);
   // The notices that say nothing any more, such as that messages wait once the core answered.
   // Notices that are over and messages a later copy repeats show nothing any more.
   const over = useMemo(
@@ -191,9 +190,13 @@ export function Conversation(props: {
   });
   const totalSize = virtualizer.getTotalSize();
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
+  const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
+    const index = shown.findIndex((item) => item.itemId === itemId);
+    if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });
+  });
 
   return (
-    <OpenQuestions open={openNow}>
+    <Questions view={questions}>
       <div className={styles.frame} style={{ "--dock-height": `${dockHeight}px` } as CSSProperties}>
         <div
           ref={scroller}
@@ -263,7 +266,53 @@ export function Conversation(props: {
           {props.dock(live)}
         </div>
       </div>
-    </OpenQuestions>
+    </Questions>
+  );
+}
+
+/**
+ * The questions as the rows and the card share them. The card shows the question the owner chose,
+ * by its line or its asker's tab, while it waits, and otherwise the first one asked.
+ */
+function useQuestionsView(
+  room: Pick<RoomView, "lanes" | "copies" | "speakers">,
+  reachesEnd: boolean,
+  scrollTo: (itemId: string) => void,
+): QuestionsView {
+  const { speakers } = room;
+  // What became of each question with choices, and which still wait for the person (Lervo ADE
+  // sessions, "Questions").
+  const threads = useMemo(
+    () => questionThreads(room.lanes, reachesEnd, room.copies),
+    [room.lanes, room.copies, reachesEnd],
+  );
+  const leadAgentId = useRoomStore((store) => store.leadAgentId);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [focus, setFocus] = useState<QuestionsView["focus"]>({ seq: 0, to: "options" });
+  // `reveal` stays one function while the rows it scrolls change.
+  const scrolls = useRef(scrollTo);
+  useLayoutEffect(() => {
+    scrolls.current = scrollTo;
+  });
+  const reveal = useCallback((itemId: string) => scrolls.current(itemId), []);
+  const show = useCallback((itemId: string, to: QuestionsView["focus"]["to"]) => {
+    setChosen(itemId);
+    setFocus((last) => ({ seq: last.seq + 1, to }));
+  }, []);
+  const { waiting } = threads;
+  const shown = waiting.some((question) => question.itemId === chosen)
+    ? chosen
+    : (waiting[0]?.itemId ?? null);
+  return useMemo(
+    () => ({
+      threads,
+      askerOf: (itemId: string) => speakers.get(itemId) ?? leadAgentId,
+      shown,
+      show,
+      reveal,
+      focus,
+    }),
+    [threads, speakers, leadAgentId, shown, show, reveal, focus],
   );
 }
 

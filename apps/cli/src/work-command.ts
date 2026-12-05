@@ -38,7 +38,7 @@ import {
   type WorkAction,
   type WorkValues,
 } from "./work-command-arguments.js";
-import { answerJson, changeAnswer, ownWorkText } from "./work-command-text.js";
+import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { commitNamed } from "./work-commits.js";
 import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
 import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
@@ -348,6 +348,7 @@ export async function runWorkCommand(
           accepted,
           question: ledger.questions.has(record.itemId),
           memoryMiss,
+          movedUpTo: movedUpTo(move.events, move.itemId),
           warnings,
         }),
       );

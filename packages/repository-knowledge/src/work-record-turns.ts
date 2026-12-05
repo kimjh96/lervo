@@ -7,7 +7,7 @@ import {
   type WorkParty,
 } from "./work-record.js";
 import { childrenOf, waitingFor, partyGone, partiesAbove } from "./work-record-links.js";
-import { openReviews, shownResults } from "./work-record-shown.js";
+import { leavingTakes, openReviews, shownResults } from "./work-record-shown.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
 import { waitAtTurnEnd } from "./work-record-waits.js";
@@ -203,7 +203,7 @@ function accept(draft: WorkDraft, end: WorkTurnEnd): void {
     if (item?.state !== "open" || item.result === null || item.revision !== revision) continue;
     if (!sameParty(item.with, end.agent)) continue;
     // Its requester would not have it, so silence of whoever it went up to does not accept it.
-    if (item.sentBack !== null && !sameParty(item.with, item.requester)) continue;
+    if (!leavingTakes(item)) continue;
     if (unapprovedBy(draft.ledger, item, item.result.commit, end.landed).length > 0) continue;
     callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), end);
   }

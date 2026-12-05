@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6ac6205b6e638712324a5db6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop context server replacements during hook bursts: warm only the latest checkout and only after ten quiet seconds, never beside a served hook, and name the work still running in each exit line."

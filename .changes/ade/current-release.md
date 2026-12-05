@@ -1,15 +1,19 @@
-<!-- lervo-release package="@lervo/ade" version="0.22.1" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.23.0" schema="1" -->
 
 Needs the Lervo CLI 0.72.0 or later.
 
 ## What's changed
 
-- A menu moved inward at the window's side rises from its control's edge instead of its own corner.
-- A view change keeps the reply card's glass: the card stays as one surface between conversations, and other glass rises and closes by its glass instead of fading with the view.
-- Closing menus, sheets, and floating glass keep their glass to the last frame, leaving by their tint, blur, edge, and shadow instead of their opacity
-- Every surface over the window takes its layer from stacking tokens, so a menu opened in a dialog stays over it and the order never rests on which surface mounted last.
-- File paths keep their file name and shorten their folders, disabled buttons dim and stop lighting up, sheet titles and code blocks take their type roles, and every tint, scale, and filter comes from a token
-- Footer failures show in red, first-run choices read in sentence case, sheet buttons take the regular weight, secondary buttons lose their outline, and a message nobody can tell the agent got folds instead of being cut
-- Menus and mention suggestions stay inside the window: a long menu scrolls with faded edges, opens above its control when too little fits below, and the hire menu groups roles On the team and Other roles
-- The conversation names what Lervo did when an agent runs lervo host check-slots status, cap, or acquire.
-- The sidebar footer's notices sit under the list with no dividing line; the list's bottom fade ends where the footer starts.
+- A long conversation fits the window again: its header stays at the top, its messages scroll, and the reply card stays in view and takes typing
+- A message sent after a late output's process ended no longer loses its turn: the output left to read goes first, on the same decoder
+- After a CLI upgrade, idle sessions no longer keep the replaced core running: only a running turn holds it, so every session moves to the new core between turns.
+- An agent that rests no longer keeps its Claude process for hours because of a background command it left running: after 30 minutes its session rests as any other, and its next work resumes it
+- An agent's profile offers Auto effort, which leaves the effort to the provider, and a new hire shows it; a refused model change names the core's own code
+- Removing a conversation while the Mac is busy finishes or says why: a stopped agent ends within seconds even while Lervo reads its output slowly, and a removal Lervo finishes late is picked up
+- The conversation names what Lervo did when an agent runs lervo knowledge freshness suspects or confirm.
+- The working line shows one dot at its start again: blue while an agent runs a turn, faint while only background work runs, and none while agents only wait on you
+- Tool, turn-time, failure, and notice lines put their carets at one height and place, and their words start where the speaker's name does
+- When Lervo is slow to read an agent's output because the Mac is busy, the conversation waits for it instead of losing it, and says so once instead of repeating a notice for every chunk
+- When Lervo reads the end of an agent's turn too late under load, the conversation still takes it, in the order the agent wrote it, so the agent gets messages again without restarting the session host
+- When the Lervo process ends while it still owes an answer to an agent's output, the output that followed is read once, in order, so a turn's end is never recorded twice
+- Work sent from another conversation now shows in a conversation of several agents, under a line that names who sent it and from which conversation, and the conversation's name opens it

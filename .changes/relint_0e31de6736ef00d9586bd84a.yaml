@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0e31de6736ef00d9586bd84a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name in a lervo work done refusal only the merges of the commits that refusal judged."

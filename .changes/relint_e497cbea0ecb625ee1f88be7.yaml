@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e497cbea0ecb625ee1f88be7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Send an owner rule or memory again when it never reached the model: a hook past its deadline no longer records its delivery, and an observation that finds a delivery missing from the transcript takes it out of the session's delivered set"

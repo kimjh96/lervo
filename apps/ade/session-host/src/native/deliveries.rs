@@ -28,6 +28,8 @@ const STOPPED_WORK_LEFT: &str = "stopped_work_left";
 const TURNS_WAITING: &str = "turns_waiting";
 /// What takes that notice back; it shows nothing itself.
 const TURNS_WAITING_OVER: &str = "turns_waiting_over";
+/// Where the agent stopped, as the core marks transcripts; it shows nothing (pli_f6518b82).
+const TURN_ENDED: &str = "turn_ended";
 
 /// Whether a delivered turn reached the provider.
 pub(super) enum Written {
@@ -79,6 +81,11 @@ impl<D: StreamDecoder> Native<D> {
 
     /// Whether the session's turn runs, also for the core when it starts sending turns.
     pub(super) fn set_turn(&mut self, runs: bool) {
+        // A turn that ran ends here, finished or with its provider, so the next message starts a
+        // turn of its own instead of joining one that nothing will finish.
+        if self.in_turn && !runs {
+            self.notice(TURN_ENDED);
+        }
         self.in_turn = runs;
         self.room.turns.runs(self.fanout.session().as_str(), runs);
     }

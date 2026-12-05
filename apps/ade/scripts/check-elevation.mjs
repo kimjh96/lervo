@@ -41,6 +41,13 @@ export function elevationViolations(css, file) {
       /backdrop-filter\s*:\s*(?!none)/u.test(body);
     if (glass && !/box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u.test(body))
       violations.push(`${file}: ${selector} floats on glass without its layer's shadow`);
+    // A floating card, such as the question card docked above the reply card, takes its own
+    // shadow and no drawn edge (ADE craft rules, 1).
+    const card = /background(?:-color)?\s*:\s*var\(--color-surface-floating-card\)/u.test(body);
+    if (card && !/box-shadow\s*:[^;]*--shadow-floating-card\b/u.test(body))
+      violations.push(`${file}: ${selector} is a floating card without shadow.floatingCard`);
+    if (card && /(?:^|;)\s*border(?!-radius)(?:-[a-z-]+)?\s*:\s*(?!0\b|none\b)\S/u.test(body))
+      violations.push(`${file}: ${selector} is a floating card with a drawn edge`);
     const stack = /z-index\s*:\s*([^;]+)/u.exec(body)?.[1].trim();
     if (stack !== undefined && !/^var\(--stack-[a-z-]+\)$/u.test(stack))
       violations.push(`${file}: ${selector} stacks by ${stack}, not a stacking token`);

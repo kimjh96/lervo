@@ -1,5 +1,6 @@
-// The agents' questions with choices in one timeline (Lervo ADE sessions, "Questions").
-import type { Choices, ConversationItem } from "@lervo/session-host-contract";
+// The agents' questions with choices in one timeline, and the owner's answers as the card above
+// the reply card gathers them (Lervo ADE sessions, "Questions").
+import type { Choices } from "@lervo/session-host-contract";
 
 /**
  * The session an item of the timeline came from: a joined agent's, whose items the room names
@@ -10,50 +11,65 @@ export function laneOf(itemId: string): string {
   return at === -1 ? "" : itemId.slice(0, at);
 }
 
+/** One question's answer while the owner gathers it: the labels chosen and their own words. */
+export interface Pick {
+  readonly labels: readonly string[];
+  /** Whether the owner's own words count, and what they wrote. */
+  readonly other: boolean;
+  readonly words: string;
+}
+
+/** The answers to one agent's questions while the owner gathers them, and the question shown. */
+export interface Draft {
+  readonly step: number;
+  readonly picks: ReadonlyMap<number, Pick>;
+}
+
+export const EMPTY_PICK: Pick = { labels: [], other: false, words: "" };
+export const EMPTY_DRAFT: Draft = { step: 0, picks: new Map() };
+
 /**
- * The questions with choices that still wait for the person: each is the last item its session
- * shows. Once the person answers, replies in a message, or the turn ends, the session shows
- * something after it. A window that does not reach the end opens none.
+ * A question's pick after choosing `label`: the one answer, or one more of several where the
+ * question allows them. One answer of one leaves the owner's own words.
  */
-export function openQuestions(
-  items: readonly ConversationItem[],
-  reachesEnd: boolean,
-): ReadonlySet<string> {
-  if (!reachesEnd) return new Set();
-  const last = new Map<string, ConversationItem>();
-  for (const item of items) last.set(laneOf(item.itemId), item);
-  return new Set(
-    [...last.values()]
-      .filter((item) => item.kind === "question" && item.choices !== undefined)
-      .map((item) => item.itemId),
-  );
+export function chose(pick: Pick, label: string, multiSelect: boolean): Pick {
+  if (!multiSelect) return { ...pick, labels: [label], other: false };
+  const labels = pick.labels.includes(label)
+    ? pick.labels.filter((chosen) => chosen !== label)
+    : [...pick.labels, label];
+  return { ...pick, labels };
+}
+
+/** A question's pick after choosing its own words, or writing them, which chooses them too. */
+export function choseOther(pick: Pick, multiSelect: boolean, words?: string): Pick {
+  const other = words === undefined && multiSelect ? !pick.other : true;
+  return {
+    labels: multiSelect ? pick.labels : [],
+    other,
+    words: words ?? pick.words,
+  };
 }
 
 /**
- * The answers to send, each question's chosen labels by its text, several joined by ", " as the
- * provider reads them; null while a question has none chosen.
+ * A question's answer as the provider reads it: the chosen labels in the order offered, then the
+ * owner's own words, joined by ", "; null while it has none.
  */
-export function answersOf(
-  choices: Choices,
-  chosen: ReadonlyMap<number, readonly string[]>,
-): Record<string, string> | null {
+export function answerOf(question: Choices["questions"][number], pick: Pick): string | null {
+  const labels = question.options
+    .map((option) => option.label)
+    .filter((label) => pick.labels.includes(label));
+  const words = pick.other ? pick.words.trim() : "";
+  const parts = words === "" ? labels : [...labels, words];
+  return parts.length === 0 ? null : parts.join(", ");
+}
+
+/** The answers to send, each by its question's text; null while a question has none. */
+export function answersOf(choices: Choices, draft: Draft): Record<string, string> | null {
   const answers: Record<string, string> = {};
   for (const [index, question] of choices.questions.entries()) {
-    const labels = chosen.get(index) ?? [];
-    if (labels.length === 0) return null;
-    answers[question.question] = labels.join(", ");
+    const answer = answerOf(question, draft.picks.get(index) ?? EMPTY_PICK);
+    if (answer === null) return null;
+    answers[question.question] = answer;
   }
   return answers;
-}
-
-/** The choice after toggling `label` of a question: one label, or several when it allows them. */
-export function toggled(
-  current: readonly string[],
-  label: string,
-  multiSelect: boolean,
-): readonly string[] {
-  if (!multiSelect) return [label];
-  return current.includes(label)
-    ? current.filter((chosen) => chosen !== label)
-    : [...current, label];
 }

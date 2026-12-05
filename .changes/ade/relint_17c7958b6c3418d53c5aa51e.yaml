@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_17c7958b6c3418d53c5aa51e"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Removing a conversation while the Mac is busy finishes or says why: a stopped agent ends within seconds even while Lervo reads its output slowly, and a removal Lervo finishes late is picked up"
