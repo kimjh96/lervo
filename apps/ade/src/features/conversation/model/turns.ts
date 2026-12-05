@@ -26,12 +26,14 @@ function asksWithChoices(item: ConversationItem | undefined): boolean {
  * Where each finished turn ends, by item index. Each session's items count on their own, since a
  * room's conversation interleaves the sessions of its agents and one agent's end is not another's.
  * A turn starts at a message the user sent, or after a mark at the message another agent's turn
- * delivered (a `peer_message`), and ends at the last item that shows before the session host's
+ * delivered (a `peer_message`) or, where a room's timeline left that message out, at the first
+ * item that shows (`roomView` keeps one copy of the owner's message and drops delivered
+ * messages; Orin, #1194). It ends at the last item that shows before the session host's
  * `turn_ended` mark, where the agent stopped, so a reply sent while the agent worked stays inside
  * its turn (pli_f6518b82). Items before a session's first mark, which a session host before the
  * mark recorded, end a turn at the next message instead, and the last turn ends at its last item
- * once the agent stopped working. Other work after a mark and before the next message has no
- * message of its own and ends no turn, so no two lines name one message.
+ * once the agent stopped working. A turn that starts at an item is named by it, so no two lines
+ * name one message.
  * The answer to a question with choices goes on with the turn that asked it. A line that shows
  * nothing, such as the core's `work_mentions` after a message, never ends a turn, so the summary
  * stays with what shows.
@@ -74,7 +76,11 @@ function laneEnds(
       stopped = false;
       return;
     }
-    if ((marked && stopped) || showsNothing(item)) return;
+    if (showsNothing(item)) return;
+    if (marked && stopped) {
+      start = item;
+      stopped = false;
+    }
     let after = at + 1;
     while (lane[after] !== undefined && showsNothing(lane[after]!) && !endsTurn(lane[after]))
       after += 1;

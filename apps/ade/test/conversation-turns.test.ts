@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
+import { roomView } from "../src/features/conversation/model/room";
 import { queuedReplies, turnEnds } from "../src/features/conversation/model/turns";
 import { followedKind, showsNothing } from "../src/features/conversation/model/shown-items";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
@@ -91,9 +92,10 @@ describe("turns in the conversation", () => {
     // the turn before it.
     const older = [user("u0", 0), agent("a0", 500), ...items];
     expect(turnEnds(older, false).get(1)).toMatchObject({ turn: "u0", elapsedMs: 500 });
-    // Work after a mark with no message of its own, such as a turn the core started, ends none.
+    // Work after a mark with no message of its own, such as a turn whose message the room left
+    // out, is a turn named by its first item.
     const started = [...items, agent("a4", 40_000), ended("e3", 40_100)];
-    expect(turnEnds(started, false).has(9)).toBe(false);
+    expect(turnEnds(started, false).get(8)).toMatchObject({ turn: "a4", elapsedMs: 0 });
     expect(showsNothing(ended("e4", 1))).toBe(true);
   });
 
@@ -148,6 +150,47 @@ describe("turns in the conversation", () => {
           window: { startedAtMs: 2_000, endedAtMs: 6_100 },
         },
       ],
+    ]);
+  });
+
+  it("gives a teammate's turn its line in a room's timeline, which drops its message (Orin, #1194)", () => {
+    const ended = (id: string, at: number) => notice(id, at, "turn_ended");
+    const window = (items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
+    // The owner writes to both agents; the room keeps one copy of the message, and the teammate's
+    // next turn starts with a message the lead's turn delivered, which the room drops too.
+    const lead = window([
+      ended("e0", 0),
+      user("u1", 1_000),
+      agent("a1", 3_000),
+      ended("e1", 3_100),
+    ]);
+    const member = {
+      agentId: "agt_arin",
+      sessionId: "ses_arin",
+      window: window([
+        ended("e0", 0),
+        user("u1", 1_200),
+        agent("b1", 2_000),
+        ended("e1", 2_100),
+        {
+          kind: "peer_message",
+          itemId: "p2",
+          createdAtMs: 5_000,
+          state: "complete",
+          from: "Ciel",
+          text: "Review it.",
+        },
+        agent("b2", 7_000),
+        ended("e2", 7_100),
+      ]),
+    };
+    const items = roomView(lead, "agt_ciel", [member]).window.items;
+    expect(items.map((each) => each.itemId)).not.toContain("ses_arin:p2");
+    const ends = [...turnEnds(items, false).values()].map((end) => [end.turn, end.elapsedMs]);
+    expect(ends).toEqual([
+      ["u1", 2_000],
+      ["ses_arin:b1", 0],
+      ["ses_arin:b2", 0],
     ]);
   });
 
