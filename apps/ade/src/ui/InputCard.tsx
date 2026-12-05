@@ -90,10 +90,8 @@ const isField = (target: EventTarget | null) => target instanceof HTMLTextAreaEl
 /**
  * Whether the card draws the ring for its field: when the field took the focus from the keyboard,
  * until the first key in it, after which the caret shows where the person writes. A press of the
- * pointer shows the caret alone (owner, 2026-12-05). A press on the card outside its controls puts
- * the caret in its field, so the whole card, such as the reply card resting on one line, takes the
- * press as its field would. The card is a form, not a control, so it listens to keys and presses
- * on its element.
+ * pointer shows the caret alone (owner, 2026-12-05). The card is a form, not a control, so it
+ * listens to keys and presses on its element (`pressCard`).
  */
 function useKeyboardRing(
   card: RefObject<HTMLFormElement | null>,
@@ -108,10 +106,10 @@ function useKeyboardRing(
       if (isField(event.target)) setShown(false);
     };
     element.addEventListener("keydown", key);
-    element.addEventListener("mousedown", focusFieldFromCard);
+    element.addEventListener("mousedown", pressCard);
     return () => {
       element.removeEventListener("keydown", key);
-      element.removeEventListener("mousedown", focusFieldFromCard);
+      element.removeEventListener("mousedown", pressCard);
     };
   }, [card]);
   return {
@@ -127,13 +125,24 @@ function useKeyboardRing(
   };
 }
 
-function focusFieldFromCard(event: MouseEvent) {
+/**
+ * A press on the card. Outside its controls, it puts the caret in the field, so the whole card,
+ * such as the reply card resting on one line, takes the press as its field would. On a button while
+ * the field has the caret, it keeps the caret there: WebKit gives a pressed button no focus, so the
+ * focus would leave the card on the press, the reply card would close to its line before the
+ * release, and the click would land beside the moved button (Orin, pli_c8cb2628).
+ */
+function pressCard(event: MouseEvent) {
   const card = event.currentTarget;
   const target = event.target;
   if (!(card instanceof HTMLFormElement) || !(target instanceof Element)) return;
-  if (target.closest("button, a, input, textarea, select, [role]") !== null) return;
   const field = card.querySelector("textarea");
   if (field === null || field.disabled) return;
+  if (target.closest("button") !== null) {
+    if (document.activeElement === field) event.preventDefault();
+    return;
+  }
+  if (target.closest("a, input, textarea, select, [role]") !== null) return;
   event.preventDefault();
   field.focus();
 }
