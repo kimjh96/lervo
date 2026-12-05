@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-05
 Amends: [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (step 3: pull requests run affected tests; every merge needs the verification check), [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decision 4 runs on a failed main check; decision 5 gains the release merge window), [ADR-0718](0718-merge-only-up-to-date-pull-requests-and-keep-actions-api-headroom-for-releases.md) (decision 1: `strict` stays off), [ADR-0690](../../../release/packaging/0690-run-full-tests-on-pull-requests-that-carry-release-intent.md) (main's full suite covers pending intent)
-Related: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-0686](../../../knowledge/maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md), owner rules `rule_71ba2fb394f82b0827829cd2`, `rule_4506ba89347d1c01582d2042`
+Related: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-0708](../../../knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (knowledge publication pull requests are retired), owner rules `rule_71ba2fb394f82b0827829cd2`, `rule_4506ba89347d1c01582d2042`
 
 ## Context
 
@@ -22,6 +22,7 @@ Related: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-i
 The plan job selects test files by unit. A unit is a workspace package under `apps/` or `packages/`, or a directory under `scripts/`.
 
 - **A changed file selects its unit.** A selected package also selects every workspace package that depends on it, directly or through others, by a `workspace:` entry in any dependency field. A `scripts/` directory is selected when it changes, or when its files name a selected package, by `@lervo/<name>` or by an `apps/<name>` or `packages/<name>` path. `scripts/quality` is always selected.
+- **What a package's tests load or run.** A package's tests also run when a unit they import or mock, run by built path (`apps/cli/dist/bin.js`) or script path, or name by a relative path changed, declared or not. Node-runtime's supervision tests run the CLI bundle without declaring the CLI. Fixture strings name nothing.
 - **Recorded readers.** A file outside the units whose only readers the test input ledgers recorded runs just those readers' units, without dependents. These files are `.prettierignore`, `scripts/code-convention-reviews.json`, `.github/PULL_REQUEST_TEMPLATE.md`, `AGENTS.md`, documentation Markdown, and `.changes/`. Without this rule, 21 of the 115 merges would run the full suite only because of these files.
 - **The full suite runs** on a push to `main`, an explicit dispatch, and the daily audit. It also runs when a pull request changes any other path outside the units: root configuration, the lockfile, workflows, `.agents/`, `.lervo/`, a `tsconfig`, the Vitest configurations, the timing profile, and the test setup and planner modules. An incomplete diff, missing ancestry, or excessive input selects it too, as for coverage today.
 - **Files of a red `main` are added** (decision 2).
@@ -30,29 +31,29 @@ The plan job selects test files by unit. A unit is a workspace package under `ap
 - **Shards no longer wait for lint.** Lint takes 4.4 minutes and the build 3.6, so waiting made lint the critical path. A lint failure still fails the run.
 - **ADR-0690's reason is met on `main`.** A pull request with pending intent no longer runs the full suite itself. Its merge's main check does, and release preparation admits only a passing main check.
 
-**Failure meaning.** A passing affected run says nothing about unselected files. Main's full run decides. Misses come from a test that reads another package without declaring it, or from code that a subprocess loads outside the dependency graph. Decision 2 catches them, and the guard records each one as `selection_miss`.
+**Failure meaning.** A passing affected run says nothing about unselected files; main's full run decides, and decision 2 records each miss as `selection_miss`.
 
-**Expected effect.** Replayed on the last 115 merges with code changes, the time to the verification check is 5.1 minutes at p25, 13.6 at the median, and 15.3 at p90. That estimate excludes runner queue time. Today the median is about 16 minutes to the check, plus the 3.4 minutes the shadow keeps the run open.
+**Expected effect.** Replayed on the last 115 merges with code changes, the selection runs 21% of test time at p25 and 85% at the median: changes reaching `repository-knowledge-runtime` still run most of the suite. In probe run 47507301425 (one ADE file), shard jobs took about 1 minute instead of 9 to 12, and the path to the check, without runner queue time, about 5.3 minutes.
 
 ### 2. `main` runs the full suite, and a guard marks it red
 
-- **Every push to `main` runs the full suite**, or reuses a full tests receipt of its digest (ADR-0522, ADR-0565). Its check is never cancelled (ADR-0712).
-- **The main guard** is a `workflow_run` workflow on Code quality's push runs on `main`.
-  - **Failure on the first attempt:** it reruns the failed jobs once (`main_guard_rerun`). A flaky test then costs one shard's time and no red.
-  - **Failure on a later attempt:** `main` is red. The guard writes `refs/lervo/main-red`, a commit whose parent is the red main commit. Its tree holds `main-red.json` with `schemaVersion`, `redCommit`, `run`, `attempt`, `failedJobs`, `failedFiles` (test paths from the failed shards' ledgers), `pullRequest` (from the merge subject, or null), `selectionMiss`, and `at`. A marker whose `redCommit` this commit contains already exists, so the guard only adds the new files to it.
-  - **First red after a passing parent:** the guard pushes `git revert -m 1` of that merge to `lervo/main-guard/revert-<sha12>`. It opens the pull request, dispatches its full verification, and comments on the merged pull request with the run and the revert. A revert that conflicts gets only the comment (`main_guard_revert_conflict`). An agent session merges the revert, since a merge by the Actions token starts no main check.
-  - **Success:** a passing main check of a commit that contains `redCommit` deletes the marker (`main_guard_cleared`) and closes an open revert pull request.
-- **A red `main` stops new merges by checks, not by a hold.** A pull request plan whose tested base contains `redCommit` adds `failedFiles` to its selection. Its run fails until the failure is fixed or reverted, so it cannot merge (decision 5). A pull request whose run passed before the marker existed may still merge, since its tree was verified on its own base.
-- **Privacy.** The marker holds commit ids, a run id, job names, repository test paths, and a pull request number. It holds no log output.
+Every push to `main` runs the full suite, or reuses a full tests receipt of its digest (ADR-0522, ADR-0565), and is never cancelled (ADR-0712). A `workflow_run` guard reads each finished push run's failed jobs and steps. The CI reference holds the marker's fields.
+
+- **Release metadata failures are not red.** A release merge fails its `exact` metadata steps until the tag exists, and a rerun of failed jobs keeps that plan. The guard marks nothing; once the tag exists, it reruns the whole run once.
+- **A first failure is rerun once**, so a flaky test costs one shard and no red. A rerun that passes is a `flake`.
+- **A second failure marks `main` red** in `refs/lervo/main-red`: a commit on the red commit whose `main-red.json` holds the first and latest red commits, failed jobs, failing test files from the shard ledgers, and `selectFull` when a non-test job failed or no file was named. Its `cause` is `selection_miss` when the merged pull request's own selection skipped a failing file, `combined` when it ran and passed them, else `unknown`. Writes lease the marker read; a run that loses rereads and decides again.
+- **The revert.** A pull request merge whose parent's push check passed is reverted on `lervo/main-guard/revert-<sha12>`, verified by dispatch, and commented on. A merge that brings a release preparation is only marked and commented on, since decision 4 may already have tagged it. An agent session merges the revert; a merge by the Actions token starts no main check.
+- **Clearing.** Checks finish out of order, so only a passing commit that contains the latest red commit clears the marker and closes an open revert.
+- **A red `main` stops merges by checks.** A pull request plan on a base that contains the red commit adds the failing files, or runs the full suite when `selectFull` is set, so its run fails until the break is fixed or reverted. An unreadable marker selects the full suite.
 
 ### 3. A release pull request merges only up to date
 
 A release-carrying pull request is one whose head adds, over the fetched base, a `chore(cli): prepare release` commit by `lervo-release[bot]` or a `chore(ade): prepare release` commit.
 
 - **The gate.** The provider hook of ADR-0712 also reads, within its 5 seconds, the pull request's head (`refs/pull/<number>/head`, or the named or current branch). It lets an agent's merge of a release-carrying pull request run only when that head contains the fetched base. Otherwise it refuses with `release_pr_behind`.
-- **The merge window.** That refusal opens a window for the pull request, kept in `lervo/release-merge-window.json` under the clone's common Git directory, which every worktree on the host shares. It holds `schemaVersion`, `pullRequest`, `preparation`, `openedAt`, `expiresAt`, `sessionDigest`, and `agentId`. While the window is open and the preparation is not on the fetched base, every other agent merge into the repository is refused with `release_merge_window`, naming the pull request and the end time. Each refused attempt on the release pull request moves the end to 60 minutes later, up to 3 hours after opening. The window closes when the preparation is on the base, or when it expires.
+- **The merge window.** That refusal opens a window in `lervo/release-merge-window.json` under the clone's common Git directory, shared by every worktree on the host. While it is open and the base lacks the preparation, other agent merges into the base are refused with `release_merge_window`. Exceptions are a main guard revert and a pull request into another branch, whose base the hook asks `gh` for. A red `main` pauses the window, since the release cannot be updated then and the revert must merge. Each refusal of the release extends the window to an hour ahead, and one preparation holds merges for three hours at most in all.
 - **Bringing it up to date.** The refusal names the way. For `lervo/release-cli`, dispatch release preparation once `main`'s head check passed; ADR-0712's dispatched run refreshes the candidate from it. For a release inside a feature pull request (ADR-0564), dispatch `release-pull-request.yml` for it. An ADE-only release pull request uses `gh pr update-branch`. In each case, merge after the new head's checks pass.
-- **API merges.** The hook treats `gh api` calls that `PUT` to `…/pulls/<number>/merge` as merges.
+- **API merges.** The hook treats a `gh api` call that sends a method other than `GET` to `…/pulls/<number>/merge`, and a GraphQL `mergePullRequest`, as merges.
 - **Failure meaning.** A head or base that cannot be fetched or read within the budget refuses with `release_unreadable`. A window record that cannot be written is named in the refusal, and the refusal stands. Attempts join the existing record and the `gh_pr_merge_release_held` attention, with the new reasons.
 
 ### 4. Tagging does not wait for a green `main` head
@@ -61,9 +62,9 @@ Release preparation also runs after a failed or cancelled main push check, for t
 
 ### 5. Every merge needs the verification check
 
-Branch protection on `main` requires `GitGuardian Security Checks` (app 46505) and `CI verification (lervo-ci-v1)`, with `strict: false` and `enforce_admins: true`. Every path then needs both checks to pass on the head: the web interface, `gh pr merge` with or without `--admin`, and `gh api`. Direct pushes to `main` are refused. This replaces ADR-0718's decision 1 and closes `pli_c24b7c14`. The hook still covers what branch protection cannot express: a release must be up to date, the window, and the tag hold.
+Branch protection on `main` requires `GitGuardian Security Checks` (app 46505) and `CI verification (lervo-ci-v1)` from GitHub Actions (app 15368), with `strict: false` and `enforce_admins: true`. Pinning the app keeps a commit status of that name from another token from satisfying it. Every path then needs both checks on the head: the web interface, `gh pr merge` with or without `--admin`, and `gh api`. Direct pushes to `main` are refused. This replaces ADR-0718's decision 1 and closes `pli_c24b7c14`. The hook still covers what protection cannot express: the up-to-date release, the window, and the tag hold.
 
-Before it is turned on, a probe must show these results. The release pull request's dispatched status satisfies the check. A knowledge publication pull request gets the check. A pull request with a failing check refuses an API merge. Pushes of `refs/lervo/*` still work. GitHub counts a skipped job as passing, and Code quality skips `CI verification` for a same-repository `lervo/release-cli` pull request event. So a person's push to that branch must not leave a skipped check on the head; the verification job reports the delegated result or fails instead. Undo: `PUT` the earlier protection with `enforce_admins: false` and GitGuardian alone.
+GitHub counts a skipped job as passing, so no pull request event may skip Code quality's aggregate: a person's push to `lervo/release-cli` runs ordinary verification. Before protection is turned on, a probe must show that the release candidate's dispatched status satisfies the pinned check, as do a guard revert opened by the Actions token and a release prepared inside a feature pull request. A status of the same name from a user token must not, and a failing check run beside a successful status must refuse the merge. An API merge with a failing check must be refused, and pushes of `refs/lervo/*` must still work. Undo: `PUT` the earlier protection with `enforce_admins: false` and GitGuardian alone.
 
 ## Consequences
 
@@ -80,11 +81,11 @@ Before it is turned on, a probe must show these results. The release pull reques
 
 ## Verification
 
-- `scripts/quality/test/ci-test-selection.test.mjs`: a change selects its package and every dependent; `scripts` directories follow the packages they name; root paths, dispatch, schedule, and main pushes select the full suite; a red marker the base contains adds its files.
+- `scripts/quality/test/ci-test-selection.test.mjs`: a change selects its package and every dependent, and the packages whose tests load or run it; fixture strings name nothing; `scripts` directories follow the packages they name; root paths, dispatch, schedule, and main pushes select the full suite; a red marker the base contains adds its files.
 - `scripts/quality/test/code-quality-workflow.test.mjs`: shards do not need lint, the shadow needs a full selection, and only a full selection publishes a tests receipt.
-- `scripts/quality/test/main-guard.test.mjs`: a first failure reruns once, a second one writes the marker and opens the revert, a later red adds files, a passing descendant clears the marker, and a conflict only comments.
+- `scripts/quality/test/main-guard.test.mjs`: a first failure reruns once; a second marks and reverts; a release merge is marked, not reverted; release metadata failures mark nothing and rerun whole once tagged; a fix that passes before a later red commit leaves the mark; a lost lease merges the files; a non-test failure selects the full suite; each cause.
 - `scripts/release/test/release-preparation-workflow.test.mjs`: a failed main check runs only the tag step, which still needs the preparation's own passing run.
-- `apps/cli/test/gh-pr-merge-release-held.test.ts`: a behind release pull request is refused and opens the window; other merges are refused until its preparation is on the base or the window expires; an up-to-date one merges; a `gh api` merge is held the same way.
+- `apps/cli/test/release-merge-window.test.ts`: a behind release is refused and opens the window; other merges and `gh api` merges wait; a guard revert and a stacked merge run; a red `main` pauses it; it ends at expiry or once the base has the preparation; one preparation holds at most three hours in all.
 - After the change, measured over at least 30 pull request runs: the median from creation to completion, and to the verification check, against 20.7 minutes.
 
 ## Rollout
