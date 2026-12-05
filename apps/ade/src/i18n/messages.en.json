@@ -2095,6 +2095,14 @@
     "defaultMessage": "Lervo could not restore the changes ({code}). Try again.",
     "description": "Replaces the kept changes' sentence after the core refused a restore that trying again can fix; code is the core's or the transport's, such as git_failed. Restore stays beside it."
   },
+  "start.keptChanges.maybe": {
+    "defaultMessage": "Removed while Lervo was busy. If it had uncommitted changes, Lervo keeps them for up to 14 days.",
+    "description": "Under the start card after a removal whose answer was lost while the Mac was loaded, though the workspace is gone; whether it kept changes is not known, and Restore finds them if it did."
+  },
+  "start.keptChanges.none": {
+    "defaultMessage": "It had no uncommitted changes, so there is nothing to restore.",
+    "description": "Replaces the uncertain kept sentence when Restore found no kept copy of the workspace removed while Lervo was busy; only Dismiss stays beside it."
+  },
   "start.keptChanges.missing": {
     "defaultMessage": "Lervo no longer has these changes ({code}).",
     "description": "Replaces the kept changes' sentence when the core no longer holds the kept copy; code is retired_changes_missing. Only Dismiss stays beside it."

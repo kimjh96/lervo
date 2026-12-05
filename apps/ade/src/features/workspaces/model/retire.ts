@@ -120,9 +120,12 @@ export async function retireWorkspace(input: {
   await Promise.all(sessionIds.map((sessionId) => stopSession(input.host, sessionId)));
   input.onStep?.("removing");
   const result = await removed(input);
+  // A removal whose answer was lost may have kept changes, which Restore finds by the workspace.
+  const uncertain = result === null;
   useKeptChanges.setState({
     restore: result?.keptChanges?.restore ?? null,
-    workspaceId: result?.keptChanges === undefined ? null : input.workspaceId,
+    workspaceId: uncertain || result.keptChanges !== undefined ? input.workspaceId : null,
+    uncertain,
     restoring: false,
     failure: null,
   });

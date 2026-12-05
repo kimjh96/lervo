@@ -2,6 +2,7 @@ import type { HostMessage } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  keptNotice,
   restoreKeptChanges,
   restoreRetryable,
   useKeptChanges,
@@ -293,6 +294,12 @@ describe("removing a workspace while the core is slow (pli_fb018db9)", () => {
     await retireWorkspace({ host: host("ends").fake, commands: core, lists, workspaceId: "wsp_a" });
     expect(core.ran).toEqual(["workspace.retire", "workspace.list", "repository.list"]);
     expect(useWorkspaceStore.getState()).toMatchObject({ selected: null, workspaces: [] });
+    // Whether it kept changes is not known, so Restore stays offered for the workspace (Orin).
+    expect(useKeptChanges.getState()).toMatchObject({
+      workspaceId: "wsp_a",
+      uncertain: true,
+      restore: null,
+    });
   });
 
   it("fails with the core's code when the workspace is still listed, so it says why", async () => {
@@ -319,5 +326,32 @@ describe("removing a workspace while the core is slow (pli_fb018db9)", () => {
       retireWorkspace({ host: host("ends").fake, commands: core, lists, workspaceId: "wsp_a" }),
     ).rejects.toMatchObject({ code: "application_failed" });
     expect(core.ran).toEqual(["workspace.retire"]);
+  });
+});
+
+describe("the kept changes' notice after a removal (pli_fb018db9)", () => {
+  it("says the changes are kept, or may be when the removal's answer was lost", () => {
+    expect(keptNotice({ restore: null, uncertain: false, failure: null })).toBeNull();
+    expect(keptNotice({ restore: "git worktree add", uncertain: false, failure: null })).toEqual({
+      sentence: "kept",
+      copies: true,
+    });
+    expect(keptNotice({ restore: null, uncertain: true, failure: null })).toEqual({
+      sentence: "maybe",
+      copies: false,
+    });
+  });
+
+  it("says nothing was kept when Restore finds no copy after a lost answer", () => {
+    expect(
+      keptNotice({ restore: null, uncertain: true, failure: "retired_changes_missing" }),
+    ).toEqual({ sentence: "none", copies: false });
+    expect(
+      keptNotice({ restore: "git", uncertain: false, failure: "retired_changes_missing" }),
+    ).toEqual({ sentence: "missing", copies: true });
+    expect(keptNotice({ restore: "git", uncertain: false, failure: "git_failed" })).toEqual({
+      sentence: "failed",
+      copies: true,
+    });
   });
 });
