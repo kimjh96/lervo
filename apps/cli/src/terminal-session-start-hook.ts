@@ -98,6 +98,7 @@ export async function answerSessionStart(
   let agent: SessionAgent | null = null;
   const additionalContext = await withinTerminalDeadline(
     startedAt + TERMINAL_HOOK_BUDGET_MS,
+    "session_start",
     async () => {
       // The base block, its rules, and the session's epoch belong to the repository.
       const { evidenceRoot, executionRoot } = await resolveTerminalRoots(io.cwd);
@@ -129,7 +130,7 @@ export async function answerSessionStart(
   const room =
     agent === null
       ? null
-      : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, () =>
+      : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "room_block", () =>
           roomBlock(input.providerSessionId),
         ).catch(() => null);
   const context = [additionalContext, room].filter((part) => part !== null).join("\n\n");

@@ -13,7 +13,9 @@ vi.mock("../src/terminal-hook-command.js", () => ({
       mode === "abandon_briefly"
         ? new Promise<void>((done) => setTimeout(done, 150))
         : new Promise<void>(() => undefined);
-    await withinTerminalDeadline(performance.now() + 10, () => work).catch(() => undefined);
+    await withinTerminalDeadline(performance.now() + 10, "knowledge_delivery", () => work).catch(
+      () => undefined,
+    );
     return 0;
   }),
 }));
@@ -46,10 +48,13 @@ it("waits for work a deadline abandoned, and serves on once it ended", async () 
   expect(await answer.drain?.()).toBe(true);
   // The abandoned read ran on after the hook returned, and the drain waited for it.
   expect(performance.now() - started).toBeGreaterThanOrEqual(50);
+  expect(answer.running?.()).toEqual([]);
 });
 
-it("exits when work a deadline abandoned still runs after the drain wait", async () => {
+it("exits when work a deadline abandoned still runs after the drain wait, naming it", async () => {
   mode = "abandon_forever";
   const answer = await runServedTerminalHook(request(5));
   expect(await answer.drain?.()).toBe(false);
+  // The exit line names the work, so each replacement can be traced to what was still running.
+  expect(answer.running?.()).toEqual(["knowledge_delivery"]);
 }, 10_000);

@@ -153,18 +153,24 @@ export async function completeTerminalHookTurn({
   const hookRuntime = process.env.LERVO_TERMINAL_HOOK_RUNTIME;
   // ADR-0542: background work runs in the bound full CLI, never in the hook runtime, and only
   // where no host resident serves the checkout.
-  await withinTerminalDeadline(timing.observationDeadlineMs ?? performance.now() + 1000, () =>
-    startStopKnowledgeWorker({ root, provider }),
+  await withinTerminalDeadline(
+    timing.observationDeadlineMs ?? performance.now() + 1000,
+    "stop_launch",
+    () => startStopKnowledgeWorker({ root, provider }),
   ).catch(() => "failed");
   // Prepare the next compact prompt's knowledge snapshot after this turn's final bytes, and
   // (ADR-0687) observe which delivered rules this turn's transcript shows the model received.
   for (const args of hookRuntime === undefined ? [] : [["prefetch-context"], ["observe-knowledge"]])
-    await withinTerminalDeadline(timing.observationDeadlineMs ?? performance.now() + 1000, () =>
-      launchDetachedKnowledgeWorker({ root: executionRoot, entry: hookRuntime!, args }),
+    await withinTerminalDeadline(
+      timing.observationDeadlineMs ?? performance.now() + 1000,
+      "stop_launch",
+      () => launchDetachedKnowledgeWorker({ root: executionRoot, entry: hookRuntime!, args }),
     ).catch(() => false);
   // A turn an earlier worker never settled: the session's next hook picks it up.
-  await withinTerminalDeadline(timing.observationDeadlineMs ?? performance.now() + 1000, () =>
-    launchTerminalTurnSettlements(root, executionRoot),
+  await withinTerminalDeadline(
+    timing.observationDeadlineMs ?? performance.now() + 1000,
+    "stop_launch",
+    () => launchTerminalTurnSettlements(root, executionRoot),
   ).catch(() => false);
   const blockReason =
     expectation.workspaceBinding?.executionKind === "worker" &&

@@ -57,7 +57,7 @@ export async function prepareTerminalBaseParts(
   );
   const started: Promise<unknown>[] = [];
   const read = <T>(operation: () => Promise<T>) =>
-    withinTerminalDeadline(deadline, () => {
+    withinTerminalDeadline(deadline, "base_context", () => {
       const work = operation();
       started.push(work);
       return work;

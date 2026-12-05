@@ -3,18 +3,57 @@
 // deadline reports the work it abandoned here, and the served hook waits for it before the next
 // request (resident-context-socket.md). Elapsed time cannot tell: a slow hook whose work all
 // finished left nothing behind, and a fast one may have.
+import type { ExecutionStageId } from "@lervo/execution-contract";
 
-let listener: ((work: Promise<unknown>) => void) | null = null;
+/**
+ * What a hook's work is, as a process that exits for it names it in the host's log: a stage, or
+ * one bounded read or record. A code name only, never a path, session, or prompt.
+ */
+export type TerminalWorkName =
+  | ExecutionStageId
+  | "base_context"
+  | "branch_recheck"
+  | "branch_snapshot"
+  | "cached_base"
+  | "claim"
+  | "claim_decision"
+  | "claim_record"
+  | "failure_record"
+  /** The hook itself, which had not answered. */
+  | "hook"
+  | "knowledge_delivery"
+  | "merge_refusal_record"
+  | "note_recall"
+  | "observation_close"
+  | "old_messages"
+  | "prompt_knowledge"
+  | "prompt_memory"
+  | "proposal_check"
+  | "push_refusal_record"
+  | "release_hold"
+  | "room_block"
+  | "session_agent"
+  | "session_start"
+  | "session_start_knowledge"
+  | "stage_record"
+  | "stop_launch"
+  | "text_handoff_check"
+  | "unchecked_record"
+  | "work_change";
+
+let listener: ((work: Promise<unknown>, name: TerminalWorkName) => void) | null = null;
 
 /**
  * Receives each piece of work a deadline abandons from now on, or stops with `null`. A context
  * server process serves one hook at a time and watches only while it does.
  */
-export function watchAbandonedTerminalWork(next: ((work: Promise<unknown>) => void) | null): void {
+export function watchAbandonedTerminalWork(
+  next: ((work: Promise<unknown>, name: TerminalWorkName) => void) | null,
+): void {
   listener = next;
 }
 
-/** Reports `work` that a deadline stopped waiting for while it may still be running. */
-export function abandonTerminalWork(work: Promise<unknown>): void {
-  listener?.(work);
+/** Reports `work`, named `name`, that a deadline stopped waiting for while it may still run. */
+export function abandonTerminalWork(work: Promise<unknown>, name: TerminalWorkName): void {
+  listener?.(work, name);
 }

@@ -84,7 +84,7 @@ export async function boundedRecheck(
       timer = setTimeout(
         () => {
           stopped.abort();
-          abandonTerminalWork(rechecking);
+          abandonTerminalWork(rechecking, "branch_recheck");
           resolve(null);
         },
         Math.max(0, deadline - RECHECK_MARGIN_MS - performance.now()),

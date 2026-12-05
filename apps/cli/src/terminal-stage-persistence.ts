@@ -27,7 +27,7 @@ export async function recordTerminalStageObservation(input: {
   try {
     return input.timing.observationDeadlineMs === undefined
       ? await operation()
-      : await withinTerminalDeadline(input.timing.observationDeadlineMs, operation);
+      : await withinTerminalDeadline(input.timing.observationDeadlineMs, "stage_record", operation);
   } catch (error) {
     if (error instanceof TerminalHookFailure) throw error;
     throw new TerminalHookFailure("event_persistence_failed");

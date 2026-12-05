@@ -174,10 +174,10 @@ it("declines a second prompt while one runs, and exits after a prompt that left 
   expect(JSON.parse(await exchange(socketPath, JSON.stringify(request()), false))).toEqual({
     declined: "busy",
   });
-  finish({ ...answer, drain: async () => false });
+  finish({ ...answer, drain: async () => false, running: () => ["work_change"] });
   expect(JSON.parse((await first).slice(1))).toMatchObject({ ok: true });
   await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledTimes(1));
-  expect(onOverrun).toHaveBeenCalledWith("undrained", "prompt");
+  expect(onOverrun).toHaveBeenCalledWith("undrained", "prompt", ["work_change"]);
 });
 
 it("exits after a hook that failed, naming the failure", async () => {
@@ -186,7 +186,7 @@ it("exits after a hook that failed, naming the failure", async () => {
     throw new Error("the hook failed");
   }, onOverrun);
   await exchange(socketPath, JSON.stringify(request()));
-  await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledWith("failed", "prompt"));
+  await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledWith("failed", "prompt", []));
 });
 
 it("exits when the work after a drained answer left reads running, and not otherwise", async () => {
@@ -200,7 +200,7 @@ it("exits when the work after a drained answer left reads running, and not other
     await vi.waitFor(() => expect(afterDrain).toHaveBeenCalledTimes(1));
     await new Promise((done) => setTimeout(done, 20));
     if (settled) expect(onOverrun).not.toHaveBeenCalled();
-    else expect(onOverrun.mock.calls).toEqual([["left_running", "prompt"]]);
+    else expect(onOverrun.mock.calls).toEqual([["left_running", "prompt", []]]);
   }
 });
 
@@ -224,7 +224,8 @@ it("gives up on a prompt that never settles", async () => {
   const socketPath = await serverWith(() => new Promise(() => undefined), onOverrun, 50);
   void exchange(socketPath, JSON.stringify(request()));
   await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledTimes(1));
-  expect(onOverrun).toHaveBeenCalledWith("run_limit", "prompt");
+  // The hook itself never answered.
+  expect(onOverrun).toHaveBeenCalledWith("run_limit", "prompt", ["hook"]);
 });
 
 it("removes only the socket it bound, never a newer server's", async () => {
@@ -275,7 +276,7 @@ it("waits for work a prompt left running before the next one, and exits if it ne
   await exchange(socketPath, JSON.stringify(request()));
   settle(false);
   await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledTimes(1));
-  expect(onOverrun).toHaveBeenCalledWith("undrained", "prompt");
+  expect(onOverrun).toHaveBeenCalledWith("undrained", "prompt", []);
 });
 
 it("compares what each variable means, so a service's explicit defaults still match", () => {

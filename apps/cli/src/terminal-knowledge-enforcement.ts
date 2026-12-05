@@ -192,7 +192,7 @@ export async function recordUncheckedActions(
 ): Promise<void> {
   for (const call of calls) {
     if (call.kind !== "action") continue;
-    await withinTerminalDeadline(performance.now() + UNCHECKED_RECORD_MS, () =>
+    await withinTerminalDeadline(performance.now() + UNCHECKED_RECORD_MS, "unchecked_record", () =>
       recordFailedOpenCheck(workingDirectory, call.action, "provider_hook", now),
     ).catch(() =>
       leaveFailedOpenMarker(workingDirectory, call.action, "provider_hook", now).catch(

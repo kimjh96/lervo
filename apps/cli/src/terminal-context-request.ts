@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 import type { DetachedLaunch } from "./detached-knowledge-worker.js";
+import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 import {
   validTerminalContextSessionEnvironment,
   type TerminalContextSessionEnvironment,
@@ -102,6 +103,8 @@ export interface TerminalContextAnswer {
    * settle in time. The server serves no other request meanwhile.
    */
   drain?: () => Promise<boolean>;
+  /** What the hook left running, by name, as the drain last saw it. */
+  running?: () => readonly TerminalWorkName[];
   /**
    * Runs once the hook drained and its launches went out, while the server stays busy; false when
    * it left work running, which ends the server as an overrun does.

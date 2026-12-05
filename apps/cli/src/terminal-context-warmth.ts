@@ -1,4 +1,4 @@
-// Keeps the checkouts the context server served recently warm. A prompt right after the server
+// Keeps the checkout the context server served last warm. A prompt right after the server
 // started, or after a long idle on a host that paged the server out, otherwise pays for cold code,
 // cold caches, and memory read back from swap: on 2026-11-26 the Mac's first prompt after a
 // restart took 9.8 s, and an idle server took up to 2.2 s to accept a request.
@@ -8,18 +8,33 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { prepareTerminalPromptContext } from "./terminal-prompt-context.js";
 import { createTerminalStageObservation } from "./terminal-stage-observation.js";
 
-/** The checkouts remembered across restarts, beside the socket. Paths only, owner-only. */
+/** The checkout remembered across restarts, beside the socket. Its path only, owner-only. */
 export const TERMINAL_CONTEXT_WARMTH_FILE = "context-warmth.json";
-const REMEMBERED = 4;
-/** How often an idle server warms its most recent checkout. */
+/**
+ * Only the latest checkout is warmed: the code it warms is every checkout's. On 2026-12-05 a server
+ * that warmed four at its start used about 3 s of CPU and 338 MB of footprint, one used 0.8 s and
+ * 264 MB, and one that warmed none 0.3 s and 133 MB.
+ */
+const REMEMBERED = 1;
+/** How often an idle server checks whether to warm its checkout. */
 const WARM_INTERVAL_MS = 60_000;
+/**
+ * How long no request may have arrived before the server warms. Hooks come in bursts, and warming
+ * beside them slows them enough to leave work running past their drain, which replaces the server.
+ */
+const QUIET_MS = 10_000;
 /** How long after its last request a checkout stays warm. */
 const WARM_WINDOW_MS = 30 * 60_000;
 
 export interface TerminalContextWarmth {
-  /** Notes a served request's checkout. */
+  /** Notes a served prompt's or Stop's checkout. */
   served(cwd: string): void;
-  /** Warms the remembered checkouts once, then keeps the latest warm while the server is idle. */
+  /**
+   * Notes a request and resolves once no warming runs. A served hook applies its session's values
+   * to the whole process, so warming never runs beside it.
+   */
+  beforeRequest(): Promise<void>;
+  /** Warms the remembered checkout once requests have stopped for a while, and keeps it warm. */
   start(): Promise<void>;
   stop(): void;
 }
@@ -49,13 +64,17 @@ export function terminalContextWarmth(input: {
   file?: string;
   now?: () => number;
   intervalMs?: number;
+  quietMs?: number;
 }): TerminalContextWarmth {
   const warm = input.warm ?? warmCheckout;
   const file = input.file ?? TERMINAL_CONTEXT_WARMTH_FILE;
   const now = input.now ?? Date.now;
+  const quietMs = input.quietMs ?? QUIET_MS;
   const recent = new Map<string, number>();
-  let warming = false;
-  let timer: NodeJS.Timeout | undefined;
+  // A server starts when one exited or an upgrade replaced it, both while hooks may keep coming.
+  let lastRequest = now();
+  let warming: Promise<void> | null = null;
+  const timers: NodeJS.Timeout[] = [];
   let persisting = Promise.resolve();
   const persist = () => {
     const bytes = `${JSON.stringify({ schemaVersion: 1, checkouts: [...recent.keys()] })}\n`;
@@ -66,21 +85,18 @@ export function terminalContextWarmth(input: {
       })
       .catch(() => undefined);
   };
-  const warmOnce = async (cwd: string) => {
-    if (warming || input.busy()) return;
-    warming = true;
-    try {
-      await warm(cwd);
-    } catch {
-      // A checkout that cannot be prepared now is simply not warm; its next prompt says why.
-    } finally {
-      warming = false;
-    }
-  };
-  const tick = async () => {
+  const warmLatest = async () => {
     for (const [cwd, at] of recent) if (now() - at > WARM_WINDOW_MS) recent.delete(cwd);
     const latest = [...recent.keys()].at(-1);
-    if (latest !== undefined) await warmOnce(latest);
+    if (latest === undefined || warming !== null || input.busy()) return;
+    if (now() - lastRequest < quietMs) return;
+    warming = warm(latest)
+      // A checkout that cannot be prepared now is simply not warm; its next prompt says why.
+      .catch(() => undefined)
+      .finally(() => {
+        warming = null;
+      });
+    await warming;
   };
   return {
     served(cwd) {
@@ -89,21 +105,26 @@ export function terminalContextWarmth(input: {
       while (recent.size > REMEMBERED) recent.delete(recent.keys().next().value!);
       persist();
     },
+    beforeRequest() {
+      lastRequest = now();
+      return warming ?? Promise.resolve();
+    },
     async start() {
       try {
         const value = JSON.parse(await readFile(file, "utf8")) as { checkouts?: unknown };
         if (Array.isArray(value.checkouts))
           for (const cwd of value.checkouts.slice(-REMEMBERED))
-            if (typeof cwd === "string" && !recent.has(cwd)) recent.set(cwd, now());
+            if (typeof cwd === "string") recent.set(cwd, now());
       } catch {
-        // Nothing remembered: the first request warms its own checkout.
+        // Nothing remembered: the first request's checkout is warmed after it.
       }
-      for (const cwd of [...recent.keys()].reverse()) await warmOnce(cwd);
-      timer = setInterval(() => void tick(), input.intervalMs ?? WARM_INTERVAL_MS);
-      timer.unref();
+      // The first check comes once a quiet time may have passed, not a whole interval later.
+      timers.push(setTimeout(() => void warmLatest(), quietMs));
+      timers.push(setInterval(() => void warmLatest(), input.intervalMs ?? WARM_INTERVAL_MS));
+      for (const timer of timers) timer.unref();
     },
     stop() {
-      if (timer !== undefined) clearInterval(timer);
+      for (const timer of timers.splice(0)) clearTimeout(timer);
     },
   };
 }

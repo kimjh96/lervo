@@ -135,22 +135,26 @@ export async function refuseGitPushVerifySkipped(input: {
   environment: NodeJS.ProcessEnv;
   now: Date;
 }): Promise<string> {
-  const recorded = await withinTerminalDeadline(performance.now() + RECORD_BUDGET_MS, async () => {
-    const { evidenceRoot } = await resolveTerminalRoots(input.workingDirectory);
-    // Read without counting a miss: a refusal delivers no memory, so it loses none.
-    const lookup = await lookUpSessionAgent(
-      input.provider,
-      input.providerSessionId,
-      input.environment,
-    ).catch(() => ({ status: "unreadable" }) as const);
-    await recordGitPushVerifySkipped(evidenceRoot, {
-      at: input.now.toISOString(),
-      provider: input.provider,
-      sessionDigest: sha256(input.providerSessionId),
-      agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
-    });
-    return true;
-  }).catch(() => false);
+  const recorded = await withinTerminalDeadline(
+    performance.now() + RECORD_BUDGET_MS,
+    "push_refusal_record",
+    async () => {
+      const { evidenceRoot } = await resolveTerminalRoots(input.workingDirectory);
+      // Read without counting a miss: a refusal delivers no memory, so it loses none.
+      const lookup = await lookUpSessionAgent(
+        input.provider,
+        input.providerSessionId,
+        input.environment,
+      ).catch(() => ({ status: "unreadable" }) as const);
+      await recordGitPushVerifySkipped(evidenceRoot, {
+        at: input.now.toISOString(),
+        provider: input.provider,
+        sessionDigest: sha256(input.providerSessionId),
+        agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
+      });
+      return true;
+    },
+  ).catch(() => false);
   return [
     "Lervo refused this push: `--no-verify`, or `-c core.hooksPath`, makes Git skip the " +
       "repository's pre-push check, and agents never skip it (ADR-0704).",

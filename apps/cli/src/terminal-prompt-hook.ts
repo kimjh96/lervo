@@ -57,7 +57,7 @@ async function promptContextWithKnowledge(input: {
 }): Promise<PreparedTerminalPromptContext> {
   // ADR-0693: the session's agent from its launch record; a served prompt's environment is the
   // context server's. Records that do not read deliver no agent's rules or memory, and say so.
-  const sessionAgent = withinTerminalDeadline(input.deadlineMs, () =>
+  const sessionAgent = withinTerminalDeadline(input.deadlineMs, "session_agent", () =>
     memorySessionAgent({
       root: input.root,
       provider: input.provider,
@@ -102,7 +102,7 @@ async function promptContextWithKnowledge(input: {
       }),
     ),
     // ADR-0693: an agent's prompt recalls its own entries by the anchors and subjects it names.
-    withinTerminalDeadline(input.deadlineMs, async () =>
+    withinTerminalDeadline(input.deadlineMs, "prompt_memory", async () =>
       deliverPromptMemory({
         evidenceRoot: input.root,
         executionRoot: input.executionRoot,
@@ -116,7 +116,7 @@ async function promptContextWithKnowledge(input: {
       }),
     ).catch(() => null),
     // ADR-0700: the messages the old room rules held for this agent, once each.
-    withinTerminalDeadline(input.deadlineMs, async () =>
+    withinTerminalDeadline(input.deadlineMs, "old_messages", async () =>
       promptOldMessages(await sessionAgent, input.environment),
     ).catch(() => null),
   ]);
@@ -271,7 +271,7 @@ export async function prepareAndRecordTerminalPrompt({
       storage: observationStorage,
     });
   } finally {
-    await withinTerminalDeadline(deadlineMs, () => observationStorage.close());
+    await withinTerminalDeadline(deadlineMs, "observation_close", () => observationStorage.close());
   }
   // ADR-0548 and ADR-0549: in its own process, only a context that every step above prepared
   // successfully is the one the provider receives, so delivery is recorded last. A served prompt

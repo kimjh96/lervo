@@ -16,6 +16,7 @@ import {
   type TerminalContextKind,
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
+import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 
 const MAXIMUM_LINE_BYTES = 256 * 1024;
 const REQUEST_READ_MILLISECONDS = 1000;
@@ -60,8 +61,16 @@ export type TerminalContextOverrunReason = "undrained" | "left_running" | "faile
 /** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
 export interface TerminalContextRunner {
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
-  /** The process must exit, for `reason`, after the hook of `kind`. */
-  onOverrun?: (reason: TerminalContextOverrunReason, kind: TerminalContextKind) => void;
+  /**
+   * The process must exit, for `reason`, after the hook of `kind`, which left the work named in
+   * `running` still running: none after a failed hook or work after the drain, and `hook` when the
+   * hook itself never answered.
+   */
+  onOverrun?: (
+    reason: TerminalContextOverrunReason,
+    kind: TerminalContextKind,
+    running: readonly TerminalWorkName[],
+  ) => void;
   /** How long the hook and its drain may take before the process exits. */
   runLimitMs?: number;
   /**
@@ -139,15 +148,18 @@ export function serveAcceptedTerminalContext(
     input.onOutcome?.("served", request);
     const committedAt = performance.now();
     const current = request;
+    // What the run left running, once it answered; until then, the hook itself.
+    let running = (): readonly TerminalWorkName[] => ["hook"];
     // A run that never settles would keep the server busy forever; the caller exits instead.
     let watchdog = setTimeout(
-      () => input.onOverrun?.("run_limit", current.kind),
+      () => input.onOverrun?.("run_limit", current.kind, running()),
       input.runLimitMs ?? 30_000,
     );
     void input
       .run(current)
       .then(
         async (answer) => {
+          running = answer.running ?? (() => []);
           const relayed = answer.pending === true && current.relay === true;
           const line = `${JSON.stringify({
             ok: true,
@@ -169,8 +181,9 @@ export function serveAcceptedTerminalContext(
           if (!drained) return "undrained" as const;
           if (answer.afterDrain === undefined) return null;
           clearTimeout(watchdog);
+          running = () => [];
           watchdog = setTimeout(
-            () => input.onOverrun?.("run_limit", current.kind),
+            () => input.onOverrun?.("run_limit", current.kind, running()),
             input.afterDrainLimitMs ?? 10_000,
           );
           return (await answer.afterDrain().catch(() => true)) === false
@@ -185,7 +198,8 @@ export function serveAcceptedTerminalContext(
       .then((reason) => {
         clearTimeout(watchdog);
         settle(reason !== null);
-        if (reason !== null) input.onOverrun?.(reason, current.kind);
+        if (reason !== null)
+          input.onOverrun?.(reason, current.kind, reason === "undrained" ? running() : []);
       });
   }
 }
