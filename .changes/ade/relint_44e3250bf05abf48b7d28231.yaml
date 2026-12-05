@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_44e3250bf05abf48b7d28231"
-"package": "@lervo/ade"
-"impact": "minor"
-"summary": "An agent's questions wait in a card docked above the reply card, one at a time, with a tab for each agent that asks and how long ago it asked; one Send answers all of an agent's questions, a late answer quotes what it answers, and a withdrawn question closes its card."
