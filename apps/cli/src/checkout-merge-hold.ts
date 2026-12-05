@@ -184,31 +184,39 @@ async function mainRed(directory: string, deadline: number): Promise<boolean> {
   );
 }
 
-/** The branch a pull request merges into, as `gh` reports it; any failure throws. */
-async function mergeBase(directory: string, merge: MergeCall, deadline: number): Promise<string> {
-  const target = merge.pullRequest === undefined ? merge.branch : String(merge.pullRequest);
-  const { stdout } = await execute(
-    "gh",
-    [
-      "pr",
-      "view",
-      ...(target === undefined ? [] : [target]),
-      "--json",
-      "baseRefName",
-      "--jq",
-      ".baseRefName",
-    ],
+/**
+ * Whether a merge goes into the base, read from Git alone (ADR-0700): GitHub keeps
+ * `refs/pull/<number>/merge`, the head merged into its base, whose first parent is the base's tip.
+ * A pull request into another branch, such as a stacked one, has a first parent the base does not
+ * contain. A merge named by branch, or one whose merge ref cannot be fetched, counts as into the
+ * base, so the window holds it.
+ */
+async function intoBase(
+  directory: string,
+  merge: MergeCall,
+  index: number,
+  base: string,
+  deadline: number,
+): Promise<boolean> {
+  if (merge.pullRequest === undefined) return true;
+  const ref = `${HEAD_REFS}/merge-${index}`;
+  const fetched = await execute(
+    "git",
+    ["fetch", "--quiet", "--no-tags", REMOTE, `+refs/pull/${merge.pullRequest}/merge:${ref}`],
     { cwd: directory, timeout: Math.max(1, Math.floor(deadline - performance.now())) },
+  ).then(
+    () => true,
+    () => false,
   );
-  const branch = stdout.trim();
-  if (branch === "") throw new Error("release_window_base_unreadable");
-  return branch;
+  if (!fetched) return true;
+  const parent = await gitOutput(directory, ["rev-parse", "--verify", "--quiet", `${ref}^1`]);
+  return parent === null || (await gitContains(directory, parent, base));
 }
 
 /**
  * An open window holds every merge into the base until the base contains its preparation, except
  * the release pull request itself, a main guard revert, and a pull request into another branch.
- * A red `main` pauses it. Only a merge the window would hold asks `gh` for its base.
+ * A red `main` pauses it. Only a merge the window would hold fetches its merge ref.
  */
 async function windowHold(
   directory: string,
@@ -228,7 +236,7 @@ async function windowHold(
     // A release pull request a window waits for is the merge the window makes room for.
     if (open.some((window) => sameRelease(window, keys[index]!))) continue;
     if (head !== null && (await guardRevert(directory, head!))) continue;
-    if ((await mergeBase(directory, merge, deadline)) !== target.baseBranch) continue;
+    if (!(await intoBase(directory, merge, index, target.base, deadline))) continue;
     return {
       reason: "release_merge_window",
       pullRequest: merge.pullRequest ?? null,
