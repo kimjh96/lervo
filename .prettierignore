@@ -2278,8 +2278,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/managed-linked-evidence-canary.md
 # sha256:dc3460080346752b01043a41043ba8df17fb8329563169aeb753da14e67d1cb5
 /docs/specifications/execution/operating-attention.md
-# sha256:7d3ff50618f104571be01bb975b71e138e7e3a8bd055fa22b4892302274ffe72
-/docs/specifications/execution/operating-attention/direct-terminal-context.md
 # sha256:4d293a821772a6973aee60ee6b24323cc5895dbd1b87047008caf95b341116b4
 /docs/specifications/execution/operating-attention/formatting.md
 # sha256:c11f6f73da71b6f7dc5552a605e8958924113b3e30c6ce17315289cc9de82ca8
@@ -2708,8 +2706,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/state-lifecycle.md
 # sha256:191b1aa72be6c0101fe5cb88ef9bd3f557fa43333f10e10c38eba583ae2b4a45
 /docs/specifications/knowledge/document-freshness/candidates.md
-# sha256:9003ac81aeacdb753143596ced50a8c07ff2a05a27cc2adb519b4928efde3791
-/docs/specifications/knowledge/document-freshness/operations.md
 # sha256:b4f6d5ff0d379cf3fb7f31781fb6d31f9acf0db11ff8e07ccc50ea59c6843fe0
 /docs/specifications/knowledge/instruction-capture.md
 # sha256:025deaaab7c0a011b1c4b17e07c113bf0caa37ae34d8eee2d8b94afc65b06530

@@ -7,6 +7,7 @@ import {
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
   type DocumentFreshnessHold,
+  type DocumentFreshnessObservation,
   type DocumentFreshnessSummary,
 } from "@lervo/repository-knowledge";
 
@@ -47,6 +48,11 @@ export interface FreshnessCycleState {
   >;
   /** Additive (ADR-0561): findings Lervo holds as its own debt, with their backoff. */
   debt?: DocumentFreshnessDebt[];
+  /**
+   * Additive (ADR-0716): the last observed cycle's resident check, sets dropped for capacity, and
+   * unchecked changes behind the suspicion queue; null when the cycle could not observe it.
+   */
+  suspicionQueue?: DocumentFreshnessObservation["suspicionQueue"];
   /**
    * Additive (ADR-0561): five attempts today produced no verified candidate, so new generation
    * pauses until `until`; `level` doubles the backoff while the window stays without success.
@@ -198,6 +204,10 @@ function holdPath(findingDigest: string): string {
 
 export async function writeFreshnessHold(root: string, hold: DocumentFreshnessHold): Promise<void> {
   await writeAtomically(root, holdPath(hold.findingDigest), hold);
+}
+
+export async function removeFreshnessHold(root: string, findingDigest: string): Promise<void> {
+  await rm(resolve(root, holdPath(findingDigest)), { force: true });
 }
 
 export async function listFreshnessHolds(root: string): Promise<DocumentFreshnessHold[]> {

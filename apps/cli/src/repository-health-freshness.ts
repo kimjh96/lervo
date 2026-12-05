@@ -6,7 +6,32 @@ import type { HealthProjectionSources } from "./repository-health-projection.js"
 import { unknownHealthMeasure } from "./repository-health-measure.js";
 
 type Measure = RepositoryHealthProjectionV1["measures"]["freshness"];
+
+/** The freshness cycle state the projection reads, in the fields health uses. */
+export interface HealthFreshnessCycleSource {
+  lastCycleAt: string | null;
+  /** The stage's fence; null when the last cycle left work for the next one. */
+  observationKey?: string | null;
+  summary: {
+    staleCount: number;
+    safetyCount: number;
+    firstSafetyPath?: string | null;
+    awaitingReviewCount: number;
+    appliedRecentPaths: string[];
+    blocked: boolean;
+    debt?: Array<{ documentPath: string; reason: string; since: string }>;
+  };
+  /** ADR-0716: the suspicion queue's health from the last observed cycle. */
+  suspicionQueue?: {
+    resident: { status: string };
+    droppedSetCount: number;
+    uncheckedCount: number;
+  } | null;
+}
+
 const DAY = 86_400_000;
+/** ADR-0716 section 6: findings waiting this long with no cycle mean the stage stalled. */
+const STALL_MILLISECONDS = 6 * 60 * 60 * 1000;
 const SOURCES = [
   ".lervo/state/knowledge/document-staleness.json",
   ".lervo/state/knowledge/freshness-cycle.json",
@@ -39,6 +64,7 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
     v.cycleStale = v.safety = v.awaitingReview = v.refreshed = null;
     v.firstSafetyPath = v.blocked = null;
     if (v.debt !== undefined) v.debt = null;
+    if (v.suspicionQueue !== undefined) v.suspicionQueue = null;
     v.cycleObservedAt = v.cycleValidUntil = null;
   }
   if (!evaluation && !cycle)
@@ -52,12 +78,15 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
     validUntil: new Date(Math.max(...times.map((at) => Date.parse(at) + DAY))).toISOString(),
     source: SOURCES,
     coverage: evaluation && cycle ? "complete" : "partial",
+    // ADR-0716: the staleness report is no longer what the stage acts on, so only the cycle and
+    // its suspicion queue decide a gap.
     status:
-      [v.stale, v.unevaluated, v.unknown, v.cycleStale, v.safety, v.awaitingReview].some(
+      [v.cycleStale, v.safety, v.awaitingReview, v.suspicionQueue?.unchecked].some(
         (n) => (n ?? 0) > 0,
       ) ||
       v.blocked === true ||
-      (v.debt?.length ?? 0) > 0
+      (v.debt?.length ?? 0) > 0 ||
+      (v.suspicionQueue?.stalledMilliseconds ?? null) !== null
         ? "gap"
         : "within_target",
     reason:
@@ -90,6 +119,33 @@ function lifecycleCounts(
       unassessed: lifecycle.cadence.unassessed,
       remainingDays: lifecycle.cadence.remainingDays,
     },
+  };
+}
+
+/**
+ * The queue behind the last cycle, with how long findings waited without one past six hours. Only
+ * a cycle that left its fence open (`observationKey` null: a deferred call, findings past the
+ * per-cycle count, a pending cross-check) wanted the next cycle; a closed fence waits for a change,
+ * a hold, or a retry by design and writes nothing meanwhile, so its age is no stall.
+ */
+function queueHealth(
+  cycle: HealthFreshnessCycleSource,
+  now: Date,
+): NonNullable<NonNullable<Measure["value"]>["suspicionQueue"]> | null {
+  const queue = cycle.suspicionQueue;
+  if (queue === undefined || queue === null) return null;
+  const idle = now.getTime() - Date.parse(cycle.lastCycleAt ?? "");
+  const stalled =
+    cycle.summary.staleCount > 0 &&
+    cycle.observationKey === null &&
+    Number.isFinite(idle) &&
+    idle >= STALL_MILLISECONDS;
+  return {
+    findings: cycle.summary.staleCount,
+    unchecked: queue.uncheckedCount,
+    dropped: queue.droppedSetCount,
+    resident: queue.resident.status,
+    stalledMilliseconds: stalled ? idle : null,
   };
 }
 
@@ -131,6 +187,7 @@ export function projectHealthFreshness(input: HealthProjectionSources): Measure 
         awaitingReview: cycle?.summary.awaitingReviewCount ?? null,
         refreshed: cycle?.summary.appliedRecentPaths.length ?? null,
         blocked: cycle?.summary.blocked ?? null,
+        suspicionQueue: cycle === null ? null : queueHealth(cycle, input.now),
         debt:
           cycle === null
             ? null

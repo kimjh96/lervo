@@ -18,6 +18,7 @@ import {
 } from "../src/document-freshness-contract.js";
 import {
   documentFreshnessFinding,
+  documentFreshnessFindingActionable,
   documentFreshnessFindingsDigest,
 } from "../src/document-freshness-finding.js";
 import {
@@ -51,8 +52,11 @@ function finding(overrides: Partial<Parameters<typeof documentFreshnessFinding>[
     documentPath: "AGENTS.md",
     documentHash: `sha256:${"a".repeat(64)}`,
     currentRevision: "b".repeat(40),
-    staleness: { reasons: ["connected_path_changed"], verifiedRevision: "c".repeat(40) },
-    sources: ["document_stale"],
+    suspicion: {
+      baseRevision: "c".repeat(40),
+      reasons: [{ reason: "path_changed", target: "path:v2/engine.py", line: 3, via: null }],
+    },
+    sources: ["document_suspect"],
     connectedPathChanges: [
       {
         path: "v2/engine.py",
@@ -80,7 +84,7 @@ function finding(overrides: Partial<Parameters<typeof documentFreshnessFinding>[
 }
 
 describe("document freshness finding", () => {
-  it("maps staleness and reference evidence to reasons and a time-free digest", () => {
+  it("maps suspicion and reference evidence to reasons and a time-free digest", () => {
     const first = finding();
     expect(first.reasons).toEqual(["connected_path_deleted", "reference_target_missing"]);
     const later = finding({ detectedAt: "2026-10-06T00:00:00.000Z" });
@@ -91,16 +95,41 @@ describe("document freshness finding", () => {
     );
   });
 
-  it("drops unobserved evaluator reasons and keeps review-interval findings non-actionable", () => {
-    const reviewOnly = finding({
-      staleness: {
-        reasons: ["review_interval_elapsed", "connected_path_unobserved"],
-        verifiedRevision: null,
+  it("maps relation reasons and leaves the informational target_amended without a reason", () => {
+    const related = finding({
+      suspicion: {
+        baseRevision: "c".repeat(40),
+        reasons: [
+          { reason: "target_amended", target: "path:docs/a.md", line: 2, via: "docs/b.md" },
+          { reason: "command_removed", target: "command:lervo loop", line: 4, via: null },
+          {
+            reason: "linked_document_suspect",
+            target: "path:docs/c.md",
+            line: 5,
+            via: "path:docs/d.md",
+          },
+        ],
       },
       connectedPathChanges: [],
       references: [],
     });
-    expect(reviewOnly.reasons).toEqual(["review_interval_elapsed"]);
+    expect(related.reasons).toEqual(["connected_command_removed", "related_document_changed"]);
+    expect(related.verifiedRevision).toBe("c".repeat(40));
+    expect(related.suspicions?.map((item) => item.reason)).toEqual([
+      "command_removed",
+      "linked_document_suspect",
+      "target_amended",
+    ]);
+    const amendedOnly = finding({
+      suspicion: {
+        baseRevision: null,
+        reasons: [{ reason: "target_amended", target: "path:docs/a.md", line: 2, via: null }],
+      },
+      connectedPathChanges: [],
+      references: [],
+    });
+    expect(amendedOnly.reasons).toEqual([]);
+    expect(documentFreshnessFindingActionable(amendedOnly)).toBe(false);
   });
 });
 

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_411505d5ad171a9d94b4f691"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Let an agent's effort be auto: lervo agent model --effort auto stores it, and the agent's hosted sessions launch without an effort so the provider picks its own"

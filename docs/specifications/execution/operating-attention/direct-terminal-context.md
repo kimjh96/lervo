@@ -18,3 +18,5 @@ stale workstream requests do not survive through cached items. Compact preparati
 never computes health; the health reader separately checks a bounded live resident
 heartbeat. The older `verifiedCurrentWorkstream` path still scans events and can
 recover state; this slice makes no whole-prompt scan-free claim.
+
+A compact turn also carries the session's [document freshness delta](../../knowledge/document-freshness/change-time-checks.md#notices). It lists living documents the session's previous turn left suspect, and a summary-set change that turn reported without blocking. These lines yield to owner rules, find pointers, and the governance check.

@@ -19,10 +19,15 @@ export const agentModelSchema = {
   required: ["tier", "effort", "source"],
   properties: {
     tier: { enum: ["frontier", "strong", "balanced", "fast"] },
-    effort: { enum: ["low", "medium", "high", "xhigh", "max"] },
+    effort: { enum: ["auto", "low", "medium", "high", "xhigh", "max"] },
     source: { enum: ["role", "owner"] },
     /** The provider's name for the tier's model, such as "Opus"; absent when it names none. */
     displayName: { type: "string", minLength: 1, maxLength: 40 },
+    /**
+     * The tier the agent's role runs on, where Auto effort runs (ADR-0723); absent from a core
+     * before it was listed.
+     */
+    roleTier: { enum: ["frontier", "strong", "balanced", "fast"] },
   },
 } as const;
 

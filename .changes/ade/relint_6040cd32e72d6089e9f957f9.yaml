@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6040cd32e72d6089e9f957f9"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "An agent's profile offers Auto effort, which leaves the effort to the provider, and a new hire shows it; a refused model change names the core's own code"

@@ -5,7 +5,7 @@
 
 pub use crate::content::{
     Content, MAX_CHOICES_BYTES, MAX_IMAGE_MARKS_BYTES, MAX_TOOL_DETAIL_BYTES, NoticeValue,
-    ToolStatus,
+    PeerOrigin, PeerRelation, ToolStatus,
 };
 
 /// Bytes of text in one item. The protocol allows 262,144 characters; bytes bound characters.

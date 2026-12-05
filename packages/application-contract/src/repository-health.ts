@@ -89,6 +89,18 @@ export interface RepositoryHealthProjectionV1 {
         since: string;
         ageMilliseconds: number | null;
       }> | null;
+      /**
+       * Additive (ADR-0716): the suspicion queue behind the last cycle, null when the cycle did
+       * not observe it. `stalledMilliseconds` is how long the stage has not run while findings
+       * remain, once that passes six hours, else null.
+       */
+      suspicionQueue?: {
+        findings: number;
+        unchecked: number;
+        dropped: number;
+        resident: string | null;
+        stalledMilliseconds: number | null;
+      } | null;
     }>;
     /**
      * ADR-0561: every change Lervo holds as its own debt, across attention sources, parked

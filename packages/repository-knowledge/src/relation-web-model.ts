@@ -63,9 +63,10 @@ export interface RelationEdge {
 
 /**
  * Version 1: references, ADR header grammar, package, command, and ADR name mentions. Version 2: a
- * strong mention after a weak one of the same target keeps the strong evidence.
+ * strong mention after a weak one of the same target keeps the strong evidence. Version 3
+ * (ADR-0716): `Changes:` and `Contract:` header lines declare outgoing `amends`.
  */
-export const RELATION_WEB_EXTRACTOR_VERSION = 2;
+export const RELATION_WEB_EXTRACTOR_VERSION = 3;
 
 /** Edges one document may declare; a document at the bound is recorded as truncated. */
 export const MAXIMUM_DOCUMENT_RELATION_EDGES = 1024;

@@ -192,6 +192,19 @@ export function lineWorks(agents: readonly LineAgent[]): boolean {
 }
 
 /**
+ * The line's one working dot, at its start (ADE design patterns, "The working line's dot"): the
+ * working dot while an agent on the line runs a turn, the same dot still at the breath's faintest
+ * while only work in the background runs, and none while neither does. Waiting on the owner is no
+ * work; its amber dot keeps its own place.
+ */
+export type LineDot = "working" | "background";
+
+export function lineDot(agents: readonly LineAgent[], background: boolean): LineDot | null {
+  if (lineWorks(agents)) return "working";
+  return background ? "background" : null;
+}
+
+/**
  * The agents to read aloud, in an order no activity changes, so a retry never reads the line again;
  * only an agent joining, leaving, or starting or ending its wait on the owner does.
  */

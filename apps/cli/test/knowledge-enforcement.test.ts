@@ -120,6 +120,15 @@ describe("change delivery at the next tool call (delivery, Next tool call after 
   });
 });
 
+/** What the pre-tool hook adds to a commit it lets run in a repository with no relation web. */
+const uncheckedCommit = {
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse",
+    additionalContext:
+      "Lervo could not check documents for this commit (relation_web_missing); the turn end, else the resident, checks it.",
+  },
+};
+
 describe("the acknowledgement gate at the provider hook (delivery, Enforcement points)", () => {
   it("holds an agent's commit until it acknowledges, as a deny, and records each check", async () => {
     const root = await repository();
@@ -165,7 +174,10 @@ describe("the acknowledgement gate at the provider hook (delivery, Enforcement p
     const scoped = (await tool(root, "Bash", { command: "git commit -m 'feat: x'" }))
       .hookSpecificOutput!;
     expect(scoped.permissionDecisionReason).toContain(`Owner rule ${commitRule}`);
-    expect(await tool(root, "Bash", { command: "git commit -m 'feat: x'" })).toEqual({});
+    // Let run: the only context is ADR-0716's line that this repository has no relation web.
+    expect(await tool(root, "Bash", { command: "git commit -m 'feat: x'" })).toEqual(
+      uncheckedCommit,
+    );
     const last = (await checks(root)).at(-1)!;
     expect(last).toMatchObject({ actor: "agent", outcome: "allowed" });
     expect(last.acknowledgedRuleSetDigest).toBe(last.currentRuleSetDigest);
@@ -199,7 +211,10 @@ describe("the acknowledgement gate at the provider hook (delivery, Enforcement p
     await sessionBeforeChange(root);
     await changePathRule(root);
     await tool(root, "Bash", { command: "git commit -m 'feat: x'" });
-    expect(await tool(root, "Bash", { command: "git commit -m 'feat: x'" })).toEqual({});
+    // Let run: the only context is ADR-0716's line that this repository has no relation web.
+    expect(await tool(root, "Bash", { command: "git commit -m 'feat: x'" })).toEqual(
+      uncheckedCommit,
+    );
     for (const check of await checks(root)) {
       expect(check).toMatchObject({ actor: "unmanaged", outcome: "allowed" });
       expect(check.sessionDigest).toBeUndefined();

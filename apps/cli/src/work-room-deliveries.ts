@@ -17,7 +17,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { JoinFailure } from "./room-join-failures.js";
-import type { LandedReading } from "./work-landed.js";
+import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
@@ -45,7 +45,12 @@ export interface WorkRoomPorts {
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
   /** Of each merge commit among these, the commits it lands, as the repository's Git says. */
-  landed(root: string, commits: readonly (string | null)[]): Promise<LandedReading>;
+  /** What `commits` land, rebased copies of the `approved` commits included. */
+  landed(
+    root: string,
+    commits: readonly (string | null)[],
+    approved?: readonly (string | null)[],
+  ): Promise<LandedReading>;
   /**
    * The last message of the session's agent, from its transcript: of the turn that ran at `since`,
    * or of its last turn when `since` is null.
@@ -56,6 +61,11 @@ export interface WorkRoomPorts {
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
    */
   mentioned(sessionId: string, backed: readonly BackedName[]): void;
+  /**
+   * A held turn end judged before a call went out could not be saved: its session shows that the
+   * end was not recorded, as an end the link could not save does (pli_76a1a262).
+   */
+  unrecorded(sessionId: string): void;
   /** Keeps the agent's own note of work it gave the result of, off this path. */
   note(root: string, agent: WorkAgent, itemId: string, text: string): void;
   newItemId(): string;
@@ -92,9 +102,9 @@ export async function landedOf(
   itemIds: readonly string[],
 ): Promise<WorkLanded> {
   if (itemIds.length === 0) return new Map();
-  const { records } = await ports.ledger(root);
-  const commits = resultCommits(itemIds.flatMap((itemId) => records.get(itemId) ?? []));
-  return (await ports.landed(root, commits)).landed;
+  const ledger = await ports.ledger(root);
+  const commits = resultCommits(itemIds.flatMap((itemId) => ledger.records.get(itemId) ?? []));
+  return (await ports.landed(root, commits, approvedCommitsOf(ledger, itemIds))).landed;
 }
 
 /** Each repository's records. One that cannot be read is reported and stops no other. */
@@ -223,7 +233,14 @@ export class WorkDeliveries {
         ledger,
         record,
         shown,
-        landed: await this.ports.landed(root, resultCommits([record, ...shown])),
+        landed: await this.ports.landed(
+          root,
+          resultCommits([record, ...shown]),
+          approvedCommitsOf(
+            ledger,
+            [record, ...shown].map(({ itemId }) => itemId),
+          ),
+        ),
         message: await this.messageOf(by, call, opening, kept?.text ?? null, () =>
           causing === null ? Promise.resolve(null) : this.ports.lastMessage(causing, since),
         ),

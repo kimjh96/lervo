@@ -7,6 +7,7 @@ The Lervo ADE keeps a separate version line with `ade-v` tags, and its intents l
 - **Intents.** A pull request that changes the ADE's behavior adds one with `pnpm release:intent:create --target ade --impact <impact> --summary "<summary>"`.
 - **Preparation.** Before merging, `pnpm release:ade:prepare` consumes the ADE intents, writes the next version to every ADE manifest, and replaces `.changes/ade/current-release.md`. Commit the result as `chore(ade): prepare release`.
 - **Checks, tags, and notes.** ADE CI runs `pnpm release:ade:check`. After the merge, the ADE release workflow tags the revision `ade-v<version>` and publishes the GitHub Release `@lervo/ade v<version>` with its notes, never marked "Latest" ([ADR-0630](../decisions/release/packaging/0630-publish-ade-release-notes-before-s3.md)).
+- **Real-app gate before installing.** An ADE build is installed on a Mac only after `pnpm --filter @lervo/ade check:real-app` passes on its commit. It builds the interface, the release shell, and the scripted core, opens the release shell's own window over a 100,000-item conversation in light and in dark, and fails unless the header and the reply card stand in the window, the log scrolls, and the card takes typing. It opens windows on the screen, so it runs on the Mac before installing, not in CI. ADE 0.22.1 was installed without opening the real app, and its long conversation could neither scroll nor take typing (pli_27453b6f).
 
 ## Contributor intent
 
