@@ -17,7 +17,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { targetDir } from "./shared-target.mjs";
+import { sharedTargetDir, targetDir } from "./shared-target.mjs";
+import { rerunHolding } from "./target-lock.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Cargo builds into the shared target in a linked worktree (`shared-target.mjs`).
@@ -253,6 +254,16 @@ function comparisons(results) {
     loneFieldOpaqueCpuPercent: cpu("idle-lone-field-opaque"),
   };
 }
+
+// The measurement runs the shared build cache's release binaries, so it holds the cache while it
+// runs and another worktree cannot rebuild them under it (`target-lock.mjs`).
+const held = rerunHolding(
+  fileURLToPath(import.meta.url),
+  process.argv.slice(2),
+  process.env,
+  sharedTargetDir(root),
+);
+if (held !== null) process.exit(held);
 
 if (!existsSync(shell) || !existsSync(scriptedCore)) {
   process.stderr.write(

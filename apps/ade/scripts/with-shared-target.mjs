@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 
 import { cargoEnvironment } from "./shared-target.mjs";
-import { takeTargetLock } from "./target-lock.mjs";
+import { runLocked } from "./target-lock.mjs";
 
 const [command, ...args] = process.argv.slice(2);
 if (command === undefined) {
@@ -17,20 +17,14 @@ if (command === undefined) {
   const target = env.CARGO_TARGET_DIR;
   // The whole command holds the build cache, so its tests run the binaries it built
   // (`target-lock.mjs`).
-  const release =
+  const run =
     target === undefined
-      ? () => {}
-      : takeTargetLock(target, {
-          waiting: (pid) =>
-            process.stderr.write(
-              `Waiting for another worktree's command in ${target}${pid === null ? "" : ` (process ${pid})`}.\n`,
-            ),
+      ? spawnSync(command, args, { stdio: "inherit", env })
+      : runLocked(target, command, args, {
+          env,
+          waiting: () =>
+            process.stderr.write(`Waiting for another worktree's command in ${target}.\n`),
         });
-  try {
-    const run = spawnSync(command, args, { stdio: "inherit", env });
-    if (run.error !== undefined) process.stderr.write(`${run.error.message}\n`);
-    process.exitCode = run.status ?? 1;
-  } finally {
-    release();
-  }
+  if (run.error !== undefined) process.stderr.write(`${run.error.message}\n`);
+  process.exitCode = run.status ?? 1;
 }

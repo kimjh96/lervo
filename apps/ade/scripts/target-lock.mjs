@@ -2,78 +2,70 @@
 // worktree builds into one directory, so the binaries a test starts, such as `lervo-session-host`,
 // are the same files for all of them. Cargo's own lock covers a build, not the test run after it:
 // one worktree's tests could start a binary another worktree had just rebuilt (Orin on #1132,
-// pli_49a054d0). A command run through `with-shared-target.mjs` therefore holds this lock for its
-// whole run, and another worktree's command waits for it.
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+// pli_49a054d0). A command that uses the shared directory therefore runs under its lock, and
+// another worktree's command waits for it.
+//
+// The lock is the operating system's (`lockf` on macOS, `flock` on Linux): it is released when its
+// holder exits, however it exits, so no lock is ever left behind or taken over. A lock directory
+// that a waiter took over once its holder had ended let two waiters each remove the other's fresh
+// lock and both run (Orin on #1177).
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-/** How often a waiting command looks at the lock again. */
-const WAIT_STEP_MS = 500;
-/** How long a lock without a holder's process ID may stand before it counts as left behind. */
-const UNNAMED_STALE_MS = 10_000;
+/** Set for a command that runs under the lock of this directory, so its own commands do not wait on it. */
+export const HOLDS = "LERVO_SHARED_TARGET_HELD";
 
-/** Whether process `pid` still runs; one this user may not signal runs too. */
-function alive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error?.code === "EPERM";
-  }
-}
-
-function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-/** The holder's process ID, or null while it is not written yet or unreadable. */
-function holderOf(lock) {
-  try {
-    const pid = Number.parseInt(readFileSync(join(lock, "pid"), "utf8"), 10);
-    return Number.isInteger(pid) && pid > 0 ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether the lock was left behind: its holder ended, or it never named one in time. */
-function leftBehind(lock) {
-  const holder = holderOf(lock);
-  if (holder !== null) return !alive(holder);
-  try {
-    return Date.now() - statSync(lock).mtimeMs > UNNAMED_STALE_MS;
-  } catch {
-    return false;
-  }
+/** The lock tool, how to run a command under it, and how to ask whether the lock is free now. */
+function lockTool() {
+  if (existsSync("/usr/bin/lockf"))
+    return {
+      run: (file, argv) => ["lockf", ["-k", file, ...argv]],
+      free: (file) => ["lockf", ["-k", "-s", "-t", "0", file, "true"]],
+    };
+  const flock = spawnSync("sh", ["-c", "command -v flock"], { encoding: "utf8" });
+  if (flock.status === 0)
+    return {
+      run: (file, argv) => ["flock", [file, ...argv]],
+      free: (file) => ["flock", ["-n", file, "true"]],
+    };
+  return null;
 }
 
 /**
- * Takes the lock of the build cache at `target` for this process and answers how to release it,
- * or null once `waitMs` passed while another running process holds it. A lock whose holder ended
- * is taken over. `waiting` hears the holder's process ID once, when the command has to wait.
+ * Runs `command` with `args` holding the lock of the build cache at `target`, waiting while another
+ * command holds it, and answers `spawnSync`'s result. A command that already holds it, such as
+ * `tauri build` that a bundle starts, runs at once. `waiting` hears once that the lock is held.
  */
-export function takeTargetLock(target, { waitMs = Number.POSITIVE_INFINITY, waiting } = {}) {
-  mkdirSync(target, { recursive: true });
-  const lock = join(target, ".lervo-command.lock");
-  const started = Date.now();
-  let told = false;
-  for (;;) {
-    try {
-      mkdirSync(lock);
-      writeFileSync(join(lock, "pid"), `${process.pid}\n`);
-      return () => rmSync(lock, { recursive: true, force: true });
-    } catch (error) {
-      if (error?.code !== "EEXIST") throw error;
-    }
-    if (leftBehind(lock)) {
-      rmSync(lock, { recursive: true, force: true });
-      continue;
-    }
-    if (Date.now() - started >= waitMs) return null;
-    if (!told) {
-      waiting?.(holderOf(lock));
-      told = true;
-    }
-    sleep(WAIT_STEP_MS);
+export function runLocked(target, command, args, { env = process.env, waiting } = {}) {
+  const inner = { ...env, [HOLDS]: target };
+  const direct = () => spawnSync(command, args, { stdio: "inherit", env: inner });
+  if (env[HOLDS] === target) return direct();
+  const tool = lockTool();
+  if (tool === null) {
+    process.stderr.write(
+      `No lockf or flock here; ${command} runs without the build cache's lock.\n`,
+    );
+    return direct();
   }
+  mkdirSync(target, { recursive: true });
+  const file = join(target, ".lervo-command.lock");
+  const [probe, probeArgs] = tool.free(file);
+  if (spawnSync(probe, probeArgs, { stdio: "ignore" }).status !== 0) waiting?.();
+  const [locker, lockerArgs] = tool.run(file, [command, ...args]);
+  return spawnSync(locker, lockerArgs, { stdio: "inherit", env: inner });
+}
+
+/**
+ * Runs the script at `script` again under the lock of the build cache that `env` names, unless it
+ * already holds it, and answers its exit code; null means the caller already holds the lock, or no
+ * shared cache applies, so it goes on itself.
+ */
+export function rerunHolding(script, argv, env, target) {
+  if (target === undefined || env[HOLDS] === target) return null;
+  const run = runLocked(target, process.execPath, [script, ...argv], {
+    env,
+    waiting: () => process.stderr.write(`Waiting for another worktree's command in ${target}.\n`),
+  });
+  return run.status ?? 1;
 }

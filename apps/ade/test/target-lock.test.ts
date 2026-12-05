@@ -1,12 +1,10 @@
-import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
-
-// @ts-expect-error The lock is a plain build script without type declarations.
-import { takeTargetLock } from "../scripts/target-lock.mjs";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -21,11 +19,12 @@ function directory(prefix: string): string {
 }
 
 const wrapper = resolve(__dirname, "../scripts/with-shared-target.mjs");
+const lock = pathToFileURL(resolve(__dirname, "../scripts/target-lock.mjs")).href;
 
-/** Runs `script` through the wrapper with the build cache at `target`, as a worktree would. */
-function wrapped(target: string, script: string): Promise<number | null> {
+/** Runs node with `args` and the build cache at `target`, as a worktree would; its exit code. */
+function node(target: string, args: string[]): Promise<number | null> {
   return new Promise((done) => {
-    const child = spawn(process.execPath, [wrapper, process.execPath, "-e", script], {
+    const child = spawn(process.execPath, args, {
       env: { ...process.env, CARGO_TARGET_DIR: target },
       stdio: "ignore",
     });
@@ -33,44 +32,76 @@ function wrapped(target: string, script: string): Promise<number | null> {
   });
 }
 
+/** Node code that marks its start in `log`, holds as a build and its tests would, and marks its end. */
+const holding = (log: string, name: string) =>
+  `const fs=require("fs");fs.appendFileSync(${JSON.stringify(log)},"start ${name}\\n");` +
+  `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);` +
+  `fs.appendFileSync(${JSON.stringify(log)},"end ${name}\\n");`;
+
+/** Whether the runs in `log` never overlapped: each start is followed by its own end. */
+function oneAtATime(log: string): boolean {
+  const lines = readFileSync(log, "utf8").trim().split("\n");
+  for (let index = 0; index < lines.length; index += 2) {
+    const [start, end] = [lines[index], lines[index + 1]];
+    if (!start?.startsWith("start ") || end !== `end ${start.slice(6)}`) return false;
+  }
+  return true;
+}
+
+function logFile(): string {
+  const log = join(directory("lervo-target-log-"), "runs");
+  writeFileSync(log, "");
+  return log;
+}
+
 describe("one command at a time in the shared Rust build cache (pli_49a054d0)", () => {
-  it("lets a second taker wait while the first holds the lock, and take it once released", () => {
+  it("never lets worktrees' commands overlap, so a test never runs another's fresh binary", async () => {
     const target = directory("lervo-target-lock-");
-    const release = takeTargetLock(target);
-    expect(release).not.toBeNull();
-    expect(takeTargetLock(target, { waitMs: 0 })).toBeNull();
-    release();
-    const again = takeTargetLock(target, { waitMs: 0 });
-    expect(again).not.toBeNull();
-    again();
-  });
+    const log = logFile();
+    const codes = await Promise.all(
+      ["a", "b", "c"].map((name) =>
+        node(target, [wrapper, process.execPath, "-e", holding(log, name)]),
+      ),
+    );
+    expect(codes).toEqual([0, 0, 0]);
+    expect(oneAtATime(log)).toBe(true);
+  }, 30_000);
 
-  it("takes over a lock whose holder ended", () => {
+  it("holds the cache for a whole bundle or measurement, against another worktree's test", async () => {
     const target = directory("lervo-target-lock-");
-    const ended = spawnSync(process.execPath, ["-e", ""]).pid;
-    mkdirSync(join(target, ".lervo-command.lock"));
-    writeFileSync(join(target, ".lervo-command.lock", "pid"), `${ended}\n`);
-    const release = takeTargetLock(target, { waitMs: 0 });
-    expect(release).not.toBeNull();
-    release();
-  });
-
-  it("never lets two worktrees' commands overlap, so a test never runs another's fresh binary", async () => {
-    const target = directory("lervo-target-lock-");
-    const log = join(directory("lervo-target-log-"), "runs");
-    writeFileSync(log, "");
-    // Each command marks its start, holds for a while as a build and its tests would, and marks
-    // its end.
-    const command = (name: string) =>
-      `const fs=require("fs");fs.appendFileSync(${JSON.stringify(log)},"start ${name}\\n");` +
-      `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,700);` +
-      `fs.appendFileSync(${JSON.stringify(log)},"end ${name}\\n");`;
-    const codes = await Promise.all([wrapped(target, command("a")), wrapped(target, command("b"))]);
+    const log = logFile();
+    // A script that runs itself again under the lock, as `bundle-app.mjs` does, then builds.
+    const script = join(directory("lervo-target-script-"), "bundle.mjs");
+    writeFileSync(
+      script,
+      `import { createRequire } from "node:module";\n` +
+        `import { rerunHolding } from ${JSON.stringify(lock)};\n` +
+        `const require = createRequire(import.meta.url);\n` +
+        `const held = rerunHolding(${JSON.stringify(script)}, [], process.env, process.env.CARGO_TARGET_DIR);\n` +
+        `if (held !== null) process.exit(held);\n${holding(log, "bundle")}\n`,
+    );
+    const codes = await Promise.all([
+      node(target, [script]),
+      node(target, [wrapper, process.execPath, "-e", holding(log, "test")]),
+    ]);
     expect(codes).toEqual([0, 0]);
-    const lines = readFileSync(log, "utf8").trim().split("\n");
-    expect(lines).toHaveLength(4);
-    // Whichever started first ended before the other started.
-    expect(lines[1]?.startsWith("end")).toBe(true);
-    expect(lines[0]?.slice(6)).toBe(lines[1]?.slice(4));
+    expect(oneAtATime(log)).toBe(true);
+  }, 30_000);
+
+  it("lets a command that holds the cache run the wrapper again without waiting on itself", async () => {
+    const target = directory("lervo-target-lock-");
+    const inner = `require("child_process").execFileSync(process.execPath,[${JSON.stringify(wrapper)},process.execPath,"-e",""])`;
+    const started = Date.now();
+    expect(await node(target, [wrapper, process.execPath, "-e", inner])).toBe(0);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  }, 20_000);
+
+  it("leaves no lock behind when its holder dies, so the next command runs at once", async () => {
+    const target = directory("lervo-target-lock-");
+    const dies = `process.kill(process.pid,"SIGKILL")`;
+    expect(await node(target, [wrapper, process.execPath, "-e", dies])).not.toBe(0);
+    const started = Date.now();
+    expect(await node(target, [wrapper, process.execPath, "-e", ""])).toBe(0);
+    expect(Date.now() - started).toBeLessThan(5_000);
   }, 20_000);
 });
