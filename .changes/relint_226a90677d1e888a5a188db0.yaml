@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_226a90677d1e888a5a188db0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The generated knowledge index no longer lists every file of the repository as a source, so it stays the same size as the repository grows and never reaches the concept size bound; its freshness follows the snapshot it was compiled from"

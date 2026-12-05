@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_69db1b35144d4fcf446e64d8"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Document freshness skips records, reads findings from relation-web suspicions instead of the staleness report, and lint reports unconnected living documents as one warning."

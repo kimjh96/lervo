@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4f0da3dc3e8dbd9b335d9be1"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Commits print the living documents they make suspect without holding them, and lervo knowledge freshness suspects and confirm list and settle those suspicions."
