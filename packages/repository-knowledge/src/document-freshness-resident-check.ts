@@ -302,7 +302,7 @@ async function residentSets(input: {
   const previous = await step("headers", () =>
     previousExtractions(input.root, web, input.base, changed),
   );
-  const { suspicions } = documentFreshnessSuspicionsFor({
+  const { suspicions: all } = documentFreshnessSuspicionsFor({
     web,
     change: {
       changedPaths: changed,
@@ -318,6 +318,10 @@ async function residentSets(input: {
       }),
     summaryMinimumAreas,
   });
+  // ADR-0716 section 4: a document whose bytes changed in the same range was updated there, as a
+  // staged living document is at the commit gate, so it is not queued.
+  const updated = new Set(changed);
+  const suspicions = all.filter((suspicion) => !updated.has(suspicion.documentPath));
   const occurredAt = input.now.toISOString();
   const sets: DocumentFreshnessSuspicionSetV1[] = [];
   for (let offset = 0; offset < suspicions.length; offset += MAXIMUM_SUSPECT_DOCUMENTS)

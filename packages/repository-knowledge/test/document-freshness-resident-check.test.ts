@@ -7,6 +7,7 @@ import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { observeDocumentFreshnessFindings } from "../src/document-freshness-observation.js";
 import { recordResidentDocumentFreshnessSuspicions } from "../src/document-freshness-resident-check.js";
 import {
   readDocumentFreshnessSuspicionSets,
@@ -168,6 +169,28 @@ describe("ADR-0716 resident check", () => {
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
       { enforcementPoint: "resident", failedStep: "checkpoint_lost" },
     ]);
+  });
+
+  it("never queues a document the same range updated", async () => {
+    const repo = await repository({
+      "src/runtime.ts": "export const alive = true;\n",
+      "docs/specs/runtime.md": "# Runtime\n\nThe runtime stays alive. See `src/runtime.ts`.\n",
+    });
+    repo.commit("start");
+    expect(await repo.check()).toEqual({ status: "initialized" });
+    await repo.write("src/runtime.ts", "export const alive = false;\n");
+    repo.commit("change the runtime");
+    await repo.write(
+      "docs/specs/runtime.md",
+      "# Runtime\n\nThe runtime is not alive. See `src/runtime.ts`.\n",
+    );
+    repo.commit("docs: update the runtime in the same work");
+    expect(await repo.check()).toEqual({ status: "checked", suspicionSetIds: [] });
+    const observed = await observeDocumentFreshnessFindings({
+      repositoryRoot: repo.root,
+      now: new Date(),
+    });
+    expect(observed.findings).toEqual([]);
   });
 
   it("keeps the old start when the gap of a rewritten history cannot be recorded", async () => {
