@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7bafb917c178f5d05ca4c767"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Say where lervo work return or a second hand-over went when rule 2 sent it one step up, naming the agent and its conversation, instead of Gave back."
