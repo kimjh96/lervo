@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_982073ca7c44ae73b956077b"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "When Lervo reads the end of an agent's turn too late under load, the conversation still takes it, so the agent gets messages again without restarting the session host"
