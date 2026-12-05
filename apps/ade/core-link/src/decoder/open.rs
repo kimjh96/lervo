@@ -12,7 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 use super::LinkDecoder;
 use crate::advertised::Ask;
 use crate::link::{LinkError, Route};
-use crate::names::DECODER_STOP_INPUT;
+use crate::names::{DECODER_PEER_ORIGIN, DECODER_STOP_INPUT};
 use crate::{
     DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, SESSION_ACTIVITY, SESSION_BACKGROUND,
     failures,
@@ -32,6 +32,19 @@ struct Opened {
 }
 
 impl LinkDecoder {
+    /// Whether `request` may go to the decoder as it stands. Between turns and lines the decoder
+    /// opens again on the current process when another one became current. Output behind a kept
+    /// request is read again with it, never alone on a decoder opened anew.
+    pub(super) fn may_send(&mut self, request: &Value) -> Result<(), Failure> {
+        if self.open && !self.holding() && self.generation != self.core.link.current_generation() {
+            self.open = false;
+        }
+        if !self.open && request["kind"] == "decoder.output" && self.kept() > 0 {
+            return Err(self.keep_again());
+        }
+        Ok(())
+    }
+
     /// Makes the decoder ready for a request: opens it when it is not open, and names an open one
     /// that its process can name by now.
     pub(super) async fn ready(&mut self) -> Result<(), Failure> {
@@ -164,6 +177,7 @@ impl LinkDecoder {
                 (SESSION_BACKGROUND, "background"),
                 (SESSION_ACTIVITY, "activity"),
                 (DECODER_STOP_INPUT, "stopInput"),
+                (DECODER_PEER_ORIGIN, "peerOrigin"),
             ] {
                 if self.core.advertised_by(generation, name) {
                     opening[field] = Value::from(true);

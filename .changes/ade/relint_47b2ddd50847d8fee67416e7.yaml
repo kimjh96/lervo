@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_47b2ddd50847d8fee67416e7"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The conversation names what Lervo did when an agent runs lervo knowledge freshness suspects or confirm."

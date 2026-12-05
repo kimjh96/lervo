@@ -72,6 +72,7 @@ it("asks the review role's first startable route, with its model and effort (ADR
   expect(opened[0]).toMatchObject({
     strategy: expect.objectContaining({ provider: "claude" }),
     model: "claude-opus-5-5",
-    reasoningEffort: "high",
   });
+  // A route without an effort leaves it to the provider: no review floor (ADR-0723).
+  expect(opened[0]).not.toHaveProperty("reasoningEffort");
 });

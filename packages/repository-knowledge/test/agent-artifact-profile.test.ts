@@ -249,7 +249,10 @@ describe("repository agent artifact profiles", () => {
     ).not.toContain("second-local-metric");
 
     await applyKnowledgeMigrationPlan(second, new Date("2026-08-23T00:00:00Z"), () => undefined);
-    expect(await lintRepositoryKnowledge(root)).toMatchObject({ valid: true, issues: [] });
+    const lint = await lintRepositoryKnowledge(root);
+    expect(lint.valid).toBe(true);
+    // ADR-0716: outside Git no relation web exists, so lint says the unconnected check did not run.
+    expect(lint.issues.map((issue) => issue.code)).toEqual(["document_unconnected_unchecked"]);
   });
 });
 

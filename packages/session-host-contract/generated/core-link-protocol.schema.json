@@ -1345,6 +1345,7 @@
             },
             "effort": {
               "enum": [
+                "auto",
                 "low",
                 "medium",
                 "high",
@@ -1362,6 +1363,14 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 40
+            },
+            "roleTier": {
+              "enum": [
+                "frontier",
+                "strong",
+                "balanced",
+                "fast"
+              ]
             }
           }
         },

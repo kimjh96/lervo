@@ -43,7 +43,7 @@ export const agentUsage = [
   "  lervo agent status --agent <agent-id> --status <active|suspended|retired> --revision <n> --write [--root <path>] [--json]",
   "  lervo agent rename --agent <agent-id> --name <display-name> --revision <n> --write [--root <path>] [--json]",
   "  lervo agent role --agent <agent-id> --role <role-id> --revision <n> --write [--root <path>] [--json]",
-  "  lervo agent model --agent <agent-id> --tier <frontier|strong|balanced|fast> --effort <low|medium|high|xhigh|max> --revision <n> --write [--root <path>] [--json]",
+  "  lervo agent model --agent <agent-id> --tier <frontier|strong|balanced|fast> --effort <auto|low|medium|high|xhigh|max> --revision <n> --write [--root <path>] [--json]",
   "  lervo agent mark --agent <agent-id> (--image <file> | --clear) --revision <n> --write [--root <path>] [--json]",
   agentInstructionsUsage,
   agentLivenessUsage,
@@ -236,7 +236,9 @@ async function modelAction(values: AgentValues, root: string, io: CliIo): Promis
     io,
     agent,
     values.json,
-    `${agent.displayName} now runs on the ${tier} model at ${effort} effort.`,
+    effort === "auto"
+      ? `${agent.displayName} now runs on the ${tier} model, at the effort the provider chooses.`
+      : `${agent.displayName} now runs on the ${tier} model at ${effort} effort.`,
   );
 }
 

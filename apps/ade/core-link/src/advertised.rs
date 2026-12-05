@@ -80,6 +80,22 @@ impl CoreLink {
         self.link.runs(current) && self.advertised_generation() == Some(current)
     }
 
+    /// The generation of the resident process running now, when it advertised `command`. It
+    /// learns that process's commands first, so a record left by a process that ended, before
+    /// the next one answered a workspace list, never pins a request to the ended one. `None`
+    /// when the process running now did not advertise `command` or could not be asked.
+    pub(crate) async fn current_advertiser_of(
+        &self,
+        command: &str,
+        deadline: Duration,
+    ) -> Option<u64> {
+        self.learn_current(deadline, Ask::Once).await.ok()?;
+        if !self.knows_current() {
+            return None;
+        }
+        self.advertiser_of(command)
+    }
+
     /// Makes the record describe the resident process running now: unless it already does, asks
     /// that process for `workspace.list`, starting one first when none runs.
     ///

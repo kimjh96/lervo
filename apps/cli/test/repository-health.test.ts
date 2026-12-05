@@ -108,14 +108,10 @@ describe("repository health reader and compact section", () => {
       residentState: "attention",
     };
     p.measures.freshness.status = "gap";
-    p.measures.freshness.value!.stale = 71;
-    p.measures.freshness.value!.evaluated = 186;
-    p.measures.freshness.value!.unevaluated = 1504;
+    p.measures.freshness.value!.cycleStale = 71;
     const visible = formatRepositoryHealth(p, healthNow);
     expect(visible).toContain("resident; recovery: next readmission");
-    expect(visible).toContain(
-      "71/186 evaluated documents stale, 1504 unevaluated; freshness cycle",
-    );
+    expect(visible).toContain("71 freshness findings; freshness cycle");
     expect(visible).not.toContain("upkeep");
     p.measures.lervoDebt.status = "gap";
     p.measures.lervoDebt.value = {

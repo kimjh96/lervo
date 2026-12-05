@@ -8,6 +8,7 @@ This contract implements [ADR-0463](../../decisions/knowledge/documents/0463-ref
 - [Pipeline, detection, admission, and evidence](document-freshness/pipeline.md)
 - [Candidate contract and verification](document-freshness/candidates.md)
 - [Authority, operations, surfaces, and validation](document-freshness/operations.md)
+- [Change-time checks: commit gate, turn end, resident, and notices](document-freshness/change-time-checks.md)
 
 ## References
 
@@ -31,7 +32,7 @@ The [October 8 investigation](../../evidence/quality/knowledge-maintenance-recov
 
 ### Accepted change-time checks
 
-[ADR-0716](../../decisions/knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), accepted on 2026-12-04, excludes records from freshness, marks living documents as suspect through relation web edges at the commit and turn that change what they name, and spends provider budget only on suspicions a turn leaves unresolved. The [replay](../../evidence/quality/document-freshness-change-gate-replay.md) measures it against recent history. It changes none of the wired contract below until it is implemented.
+[ADR-0716](../../decisions/knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), accepted on 2026-12-04, excludes records from freshness, marks living documents as suspect through relation web edges at the commit and turn that change what they name, and spends provider budget only on suspicions a turn leaves unresolved. The [replay](../../evidence/quality/document-freshness-change-gate-replay.md) measures it against recent history. Its [change-time checks contract](document-freshness/change-time-checks.md) specifies the commit gate, the turn end, the resident check, and the notices, with their remaining limits. The stage now reads its findings from the suspicion queue ([pipeline](document-freshness/pipeline.md#detection-input)).
 
 ### Installed journey completion
 

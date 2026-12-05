@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-27
 Amends: [ADR-0205](0205-conflict-safe-repository-agent-workforce.md) (a team agent records the model and effort its sessions run with)
+Amended by: [ADR-0723](../providers/admission/0723-leave-effort-to-the-provider-unless-the-owner-chose-one.md) (a role chooses the model only; an agent's effort is `auto` unless the owner chose one)
 Related: [ADR-0643](0643-record-which-agents-are-lervos-own.md), [ADR-0637](../applications/0637-build-projects-agents-and-conversations-in-the-ade-on-the-core.md)
 
 ## Context

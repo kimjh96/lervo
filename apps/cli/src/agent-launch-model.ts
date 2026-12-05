@@ -27,5 +27,9 @@ export async function agentLaunchModel(
     );
   if (agent === undefined || adapter.models === undefined) return {};
   const chosen = agentModel(agent);
-  return { model: adapter.models[chosen.tier].model, effort: chosen.effort };
+  // `auto` names no effort, so the provider runs at its own: Claude Code without `--effort`.
+  return {
+    model: adapter.models[chosen.tier].model,
+    ...(chosen.effort === "auto" ? {} : { effort: chosen.effort }),
+  };
 }

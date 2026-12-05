@@ -40,6 +40,7 @@ import {
   terminalKnowledgeSnapshotId,
 } from "./terminal-knowledge-snapshot.js";
 import { terminalWorkOf, type TerminalWorkSession } from "./terminal-work-context.js";
+import { freshnessTurnDeltaLines } from "./terminal-freshness-turn-end.js";
 
 export {
   terminalKnowledgeSnapshotId,
@@ -55,19 +56,24 @@ const compactQueryProjector = {
 
 /**
  * What a turn is shown when its budget allows, in the order it yields. ADR-0549: the learned notice
- * is information, so it yields to owner rules and find pointers. ADR-0700: the agent's own work
- * comes last. The governance check and the learned notice are short and count as shown only once
- * delivered; the work is one `lervo work list` away.
+ * is information, so it yields to owner rules and find pointers. ADR-0716: documents the session's
+ * earlier turn left suspect, and its summary-set change, come before it, since they are that
+ * agent's unfinished work. ADR-0700:
+ * the agent's own work comes last. The governance check and the learned notice are short and count
+ * as shown only once delivered; the work is one `lervo work list` away, and the suspects one
+ * `lervo knowledge freshness suspects` away.
  */
 function optionalTurnLines(
   pointers: Parameters<typeof formatTerminalFindPointer>[0][],
   governance: { readonly line: string } | null,
+  stillSuspect: readonly string[],
   learned: { readonly line: string } | null,
   work: readonly string[],
 ): string[] {
   return [
     ...pointers.map(formatTerminalFindPointer),
     ...(governance === null ? [] : [governance.line]),
+    ...stillSuspect,
     ...(learned === null ? [] : [learned.line]),
     ...work,
   ];
@@ -84,6 +90,8 @@ interface CompactTerminalPromptInput {
   timing: TerminalStageObservationPort;
   declarationInstruction: string;
   workSession?: TerminalWorkSession;
+  /** The provider session, whose earlier turn's open freshness suspicions this turn is told. */
+  providerSessionId?: string;
   /** Whether the prompt's quality observation is recorded; defaults to true. */
   recordQuality?: boolean;
 }
@@ -104,6 +112,8 @@ export async function prepareCompactTerminalPromptContext(
   const repositorySnapshot = await input.timing.measure("repository_snapshot", () =>
     captureTerminalRepositorySnapshot(checkout, input.timing.deadlineMs),
   );
+  // ADR-0716: read beside the shared sources below, and awaited with them.
+  const stillSuspectLines = freshnessDelta(input, checkout, observedAt);
   const [sourceSnapshotId, query, canonicalization, health, repositoryHealth, learned, governance] =
     await Promise.all([
       input.timing.measure("corpus_preparation", async () => {
@@ -169,6 +179,7 @@ export async function prepareCompactTerminalPromptContext(
       pendingLearnedNotice(input.root),
       readTurnGovernance(input.root).then(pendingTurnGovernance, () => null),
     ]);
+  const stillSuspect = await stillSuspectLines;
   const attention = createOperatingAttentionReport({
     projectId: query.projectId,
     workstream: query.currentWorkstream,
@@ -202,7 +213,13 @@ export async function prepareCompactTerminalPromptContext(
     preamble,
     maximumBytes: 4096,
     prompt: input.prompt,
-    optionalLines: optionalTurnLines(anchors.pointers, governance, learned, query.work.lines),
+    optionalLines: optionalTurnLines(
+      anchors.pointers,
+      governance,
+      stillSuspect,
+      learned,
+      query.work.lines,
+    ),
     sourceSnapshotId,
     record: input.recordQuality ?? true,
   });
@@ -247,29 +264,51 @@ export async function prepareCompactTerminalPromptContext(
     attention,
     ...(learned === null ? {} : { learnedNotice: learned }),
     ...(governance === null ? {} : { governance }),
-    grounding: {
-      requestDigest,
-      queryDigest: query.queryProjection.receipt.projectedQueryDigest,
-      status: "abstain",
-      workflowId: null,
-      sourceClasses: [],
-      subjectIds: [],
-      retrievalQueries: [],
-      providerIds: [],
-      reasons: ["unmanaged_terminal_retrieval_only"],
-      queryProjectionReceipt: query.queryProjection.receipt,
-    },
-    durableInstruction: {
-      status: "ignored",
-      ruleId: null,
-      targetPath: null,
-      reasonIds: ["unmanaged_terminal_retrieval_only"],
-    },
+    grounding: abstainedGrounding(requestDigest, query.queryProjection.receipt),
+    durableInstruction: { ...IGNORED_DURABLE_INSTRUCTION, reasonIds: [...RETRIEVAL_ONLY] },
     selection:
       selected.length === 0
         ? { disposition: "query_projection_missing", selectedCount: 0 }
         : { disposition: "selected", selectedCount: selected.length },
   };
+}
+
+const RETRIEVAL_ONLY = ["unmanaged_terminal_retrieval_only"] as const;
+const IGNORED_DURABLE_INSTRUCTION = { status: "ignored", ruleId: null, targetPath: null } as const;
+
+/** A compact prompt retrieves nothing, so its grounding abstains with the projection's receipt. */
+function abstainedGrounding(
+  requestDigest: string,
+  receipt: ReturnType<typeof createSearchQueryProjection>["receipt"],
+): PreparedTerminalPromptContext["grounding"] {
+  return {
+    requestDigest,
+    queryDigest: receipt.projectedQueryDigest,
+    status: "abstain",
+    workflowId: null,
+    sourceClasses: [],
+    subjectIds: [],
+    retrievalQueries: [],
+    providerIds: [],
+    reasons: [...RETRIEVAL_ONLY],
+    queryProjectionReceipt: receipt,
+  };
+}
+
+/** ADR-0716: the session's freshness delta, or none for a context no session asked for. */
+function freshnessDelta(
+  input: CompactTerminalPromptInput,
+  checkout: string,
+  now: Date,
+): Promise<string[]> {
+  return input.providerSessionId === undefined
+    ? Promise.resolve([])
+    : freshnessTurnDeltaLines({
+        root: input.root,
+        executionRoot: checkout,
+        providerSessionId: input.providerSessionId,
+        now,
+      });
 }
 
 /** ADR-0549: the prepared notice, unless an owner turn was already shown everything it covers. */

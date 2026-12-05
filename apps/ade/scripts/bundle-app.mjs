@@ -13,8 +13,10 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { cargoEnvironment } from "./shared-target.mjs";
+import { rerunHolding } from "./target-lock.mjs";
 
 const root = join(import.meta.dirname, "..");
 
@@ -105,7 +107,19 @@ function compileAppIcon(staging) {
   return existsSync(catalog) ? catalog : undefined;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// The whole bundle holds the shared build cache, so the session host it builds is the one it ships
+// (`target-lock.mjs`).
+const held =
+  import.meta.url === `file://${process.argv[1]}`
+    ? rerunHolding(
+        fileURLToPath(import.meta.url),
+        process.argv.slice(2),
+        process.env,
+        cargoEnvironment(root).CARGO_TARGET_DIR,
+      )
+    : null;
+if (held !== null) process.exitCode = held;
+else if (import.meta.url === `file://${process.argv[1]}`) {
   const target = hostTarget(execFileSync("rustc", ["-vV"], { cwd: root, encoding: "utf8" }));
   const messages = execFileSync(
     "cargo",

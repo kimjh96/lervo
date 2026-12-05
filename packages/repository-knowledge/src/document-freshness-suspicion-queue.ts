@@ -1,0 +1,218 @@
+import type { DocumentFreshnessSettlementObservation } from "./document-freshness-pointer-edges.js";
+import {
+  documentFreshnessSuspicionActionable,
+  type DocumentFreshnessSuspicion,
+} from "./document-freshness-suspicion.js";
+
+/**
+ * ADR-0716 section 7 suspicion sets: what one enforcement point found for one change, and how each
+ * document was settled. They are private, rebuildable state; payloads never hold document or diff
+ * text. `unresolved` means the agent left the suspicion and `confirmed` is the agent's unverified
+ * statement.
+ */
+export type DocumentFreshnessEnforcementPoint = "commit_gate" | "turn_end" | "resident";
+export type DocumentFreshnessSettlement =
+  "updated" | "confirmed" | "unresolved" | "queued" | "superseded";
+
+export interface DocumentFreshnessSuspicionSettlement {
+  settlement: DocumentFreshnessSettlement;
+  /** `sha256` of the document when it was settled, or null when it no longer exists. */
+  documentHash: string | null;
+  occurredAt: string;
+  /** `sha256` of the provider session that confirmed it; absent for other settlements. */
+  sessionDigest?: string;
+  /** For a confirmation, the text hash of each line that names a reason's target. */
+  lines?: { target: string; lineHash: string }[];
+}
+
+export interface DocumentFreshnessSuspectDocument extends DocumentFreshnessSuspicion {
+  settlement: DocumentFreshnessSuspicionSettlement | null;
+  /**
+   * Additive (turn end): `sha256` of the document when the set recorded it, or null when it could
+   * not be read, so a later `Stop` or turn tells an update from an entry left open.
+   */
+  suspectedHash?: string | null;
+}
+
+export interface DocumentFreshnessSuspicionSetV1 {
+  schemaVersion: 1;
+  /** `kfsus_` plus 24 lowercase hex characters. */
+  suspicionSetId: string;
+  enforcementPoint: DocumentFreshnessEnforcementPoint;
+  /** `sha256` of the change's paths and revisions. */
+  changeDigest: string;
+  /** The revision before the change, for the evidence diff; null when unknown. */
+  baseRevision: string | null;
+  /** The revision the change produced; null for uncommitted turn changes. */
+  headRevision: string | null;
+  workId: string | null;
+  occurredAt: string;
+  /** At most `MAXIMUM_SUSPECT_DOCUMENTS`; `truncatedCount` counts the rest. */
+  documents: DocumentFreshnessSuspectDocument[];
+  truncatedCount: number;
+  /** Additive: `sha256` of the provider session whose turn end or commit recorded the set. */
+  sessionDigest?: string;
+  /** Additive: `sha256` of the checkout the change was made in, so worktrees stay apart. */
+  checkoutDigest?: string;
+  /**
+   * Additive (turn end): every commit the turn created and this check covered, even when it found
+   * nothing, so the resident never checks them again.
+   */
+  checkedCommits?: string[];
+  /**
+   * Additive (turn end): the summary-set change a turn end reported without blocking, naming paths
+   * and area counts only, so the session's next turn is told it.
+   */
+  summaryNotice?: string;
+}
+
+/** One queued suspicion the freshness stage may send to a provider. */
+export interface QueuedDocumentFreshnessSuspicion {
+  suspicionSetId: string;
+  /** When the set was recorded; a later verified no-change assessment answers it. */
+  occurredAt: string;
+  baseRevision: string | null;
+  headRevision: string | null;
+  document: DocumentFreshnessSuspectDocument;
+}
+
+export const DOCUMENT_FRESHNESS_SUSPICION_SET_ID = /^kfsus_[a-f0-9]{24}$/u;
+export const MAXIMUM_SUSPECT_DOCUMENTS = 64;
+/** An unresolved suspicion stays with its open work this long before it enters the queue. */
+export const DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether the queue holds the entry at `now`: queued by the resident, or left `unresolved` (or
+ * unsettled at a turn end) past the grace period. From then on it is the freshness stage's, so the
+ * session's next-turn delta must leave it out too.
+ */
+export function documentFreshnessEntryQueued(
+  set: DocumentFreshnessSuspicionSetV1,
+  document: DocumentFreshnessSuspectDocument,
+  now: Date,
+): boolean {
+  const settlement = document.settlement;
+  const pastGrace = (since: string) =>
+    now.getTime() - Date.parse(since) >= DOCUMENT_FRESHNESS_UNRESOLVED_GRACE_MILLISECONDS;
+  // A turn end's entry no second `Stop` settled, as when the session ended, is left unresolved
+  // like one that `Stop` settled, and enters the queue after the same grace.
+  if (settlement === null) return set.enforcementPoint === "turn_end" && pastGrace(set.occurredAt);
+  if (settlement.settlement === "queued") return true;
+  return settlement.settlement === "unresolved" && pastGrace(settlement.occurredAt);
+}
+
+/**
+ * Whether an entry decides its document for the queue. An entry with only informational reasons
+ * (`target_amended`) makes no claim that the document needs action, so it must not hide an older
+ * actionable suspicion. A commit gate leaves its entries open for the turn end to settle; when no
+ * turn end does, as when a turn never reaches `Stop`, such an entry must not hide one either.
+ */
+function decides(
+  set: DocumentFreshnessSuspicionSetV1,
+  document: DocumentFreshnessSuspectDocument,
+): boolean {
+  if (!documentFreshnessSuspicionActionable(document)) return false;
+  return document.settlement !== null || set.enforcementPoint !== "commit_gate";
+}
+
+/**
+ * ADR-0716 section 5: the suspicions the freshness stage reads, one per document: those queued at
+ * once (commits no turn end checked) and those a turn left unresolved after their work's grace
+ * period. The newest entry that decides a document wins, so a later update, confirmation, or open
+ * turn keeps an older suspicion away from the provider.
+ */
+export function queuedDocumentFreshnessSuspicions(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+  now: Date,
+): QueuedDocumentFreshnessSuspicion[] {
+  const decided = new Set<string>();
+  const queued: QueuedDocumentFreshnessSuspicion[] = [];
+  const newestFirst = [...sets].sort((left, right) =>
+    left.occurredAt < right.occurredAt ? 1 : left.occurredAt > right.occurredAt ? -1 : 0,
+  );
+  for (const set of newestFirst)
+    for (const document of set.documents) {
+      if (decided.has(document.documentPath) || !decides(set, document)) continue;
+      decided.add(document.documentPath);
+      if (!documentFreshnessEntryQueued(set, document, now)) continue;
+      queued.push({
+        suspicionSetId: set.suspicionSetId,
+        occurredAt: set.occurredAt,
+        baseRevision: set.baseRevision,
+        headRevision: set.headRevision,
+        document,
+      });
+    }
+  return queued.sort((left, right) =>
+    left.document.documentPath < right.document.documentPath ? -1 : 1,
+  );
+}
+
+/** One open suspicion an agent can settle, with the set it belongs to. */
+export interface OpenDocumentFreshnessSuspicion {
+  suspicionSetId: string;
+  enforcementPoint: DocumentFreshnessEnforcementPoint;
+  occurredAt: string;
+  document: DocumentFreshnessSuspectDocument;
+}
+
+/**
+ * The suspicions still open, one per document, newest first by path: the newest set naming the
+ * document left it unsettled, `unresolved`, or `queued`. `lervo knowledge freshness suspects`
+ * lists them and `confirm` settles them.
+ */
+export function openDocumentFreshnessSuspicions(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+): OpenDocumentFreshnessSuspicion[] {
+  const decided = new Set<string>();
+  const open: OpenDocumentFreshnessSuspicion[] = [];
+  for (const set of [...sets].sort((left, right) =>
+    left.occurredAt < right.occurredAt ? 1 : left.occurredAt > right.occurredAt ? -1 : 0,
+  ))
+    for (const document of set.documents) {
+      if (decided.has(document.documentPath)) continue;
+      decided.add(document.documentPath);
+      const settlement = document.settlement?.settlement ?? null;
+      if (settlement !== null && settlement !== "unresolved" && settlement !== "queued") continue;
+      open.push({
+        suspicionSetId: set.suspicionSetId,
+        enforcementPoint: set.enforcementPoint,
+        occurredAt: set.occurredAt,
+        document,
+      });
+    }
+  return open.sort((left, right) =>
+    left.document.documentPath < right.document.documentPath ? -1 : 1,
+  );
+}
+
+/** The confirmations and updates pointer edges learn from, oldest first. */
+export function documentFreshnessSettlementHistory(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+): DocumentFreshnessSettlementObservation[] {
+  const history: DocumentFreshnessSettlementObservation[] = [];
+  for (const set of sets)
+    for (const document of set.documents) {
+      const settlement = document.settlement;
+      if (settlement === null) continue;
+      if (settlement.settlement === "confirmed")
+        for (const line of settlement.lines ?? [])
+          history.push({
+            documentPath: document.documentPath,
+            target: line.target,
+            lineHash: line.lineHash,
+            settlement: "confirmed",
+            occurredAt: settlement.occurredAt,
+          });
+      else if (settlement.settlement === "updated")
+        for (const reason of document.reasons)
+          history.push({
+            documentPath: document.documentPath,
+            target: reason.target,
+            lineHash: "",
+            settlement: "updated",
+            occurredAt: settlement.occurredAt,
+          });
+    }
+  return history.sort((left, right) => (left.occurredAt < right.occurredAt ? -1 : 1));
+}

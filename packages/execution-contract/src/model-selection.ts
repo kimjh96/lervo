@@ -50,21 +50,6 @@ export const DEFAULT_MODEL_SELECTION: ModelSelection = Object.freeze({
   roles: Object.freeze({}),
 }) as ModelSelection;
 
-/**
- * The effort a role uses when its route names none. Background knowledge calls stay at `low`,
- * as before ADR-0612, so an unset selection changes nothing. Reasoning and review default to their
- * quality floor, `high`; routine keeps the provider default.
- */
-export const DEFAULT_ROLE_REASONING_EFFORT: Readonly<
-  Record<ModelRole, ModelReasoningEffort | null>
-> = Object.freeze({ routine: null, reasoning: "high", review: "high", background: "low" });
-
-/** Reasoning and review keep the execution-profile quality floor whichever route serves them. */
-const MINIMUM_EFFORT: Readonly<Partial<Record<ModelRole, ModelReasoningEffort>>> = Object.freeze({
-  reasoning: "high",
-  review: "high",
-});
-
 export const MODEL_SELECTION_FILE = "model-selection.json";
 const MAXIMUM_ROUTES = 4;
 const MAXIMUM_ROLES = 16;
@@ -85,12 +70,8 @@ function invalid(message: string): never {
   throw new ModelSelectionError("model_selection_invalid", message);
 }
 
-function effortRank(effort: ModelReasoningEffort): number {
-  return MODEL_REASONING_EFFORTS.indexOf(effort);
-}
-
-/** Validates one route of a role, including the role's quality floor. */
-export function validateModelRoute(role: ModelRole, value: unknown): ModelRoute {
+/** Validates one route. Its effort is the owner's; no role raises or lowers it (ADR-0723). */
+export function validateModelRoute(value: unknown): ModelRoute {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new ModelSelectionError("model_route_invalid", "A model route is an object.");
   const route = value as Record<string, unknown>;
@@ -113,16 +94,6 @@ export function validateModelRoute(role: ModelRole, value: unknown): ModelRoute 
     throw new ModelSelectionError(
       "model_route_invalid",
       `A reasoning effort is one of ${MODEL_REASONING_EFFORTS.join(", ")}.`,
-    );
-  const floor = MINIMUM_EFFORT[role];
-  if (
-    floor !== undefined &&
-    route.reasoningEffort !== null &&
-    effortRank(route.reasoningEffort as ModelReasoningEffort) < effortRank(floor)
-  )
-    throw new ModelSelectionError(
-      "model_route_invalid",
-      `The ${role} role needs reasoning effort ${floor} or more.`,
     );
   return {
     provider: route.provider as ModelProvider,
@@ -158,7 +129,7 @@ export function parseModelSelection(value: unknown): ModelSelection {
     }
     if (!Array.isArray(routes) || routes.length === 0 || routes.length > MAXIMUM_ROUTES)
       invalid(`The ${role} role has 1 to ${MAXIMUM_ROUTES} routes.`);
-    const validated = routes.map((route) => validateModelRoute(role as ModelRole, route));
+    const validated = routes.map((route) => validateModelRoute(route));
     if (new Set(validated.map((route) => route.provider)).size !== validated.length)
       invalid(`The ${role} role names each provider once.`);
     parsed[role as ModelRole] = validated;
@@ -296,7 +267,7 @@ export async function writeModelSelectionRole(input: {
     );
   const roles = { ...current.selection.roles };
   if (input.routes.length === 0) delete roles[input.role];
-  else roles[input.role] = input.routes.map((route) => validateModelRoute(input.role, route));
+  else roles[input.role] = input.routes.map((route) => validateModelRoute(route));
   const next = parseModelSelection(
     serializedModelSelection({
       ...current.selection,
@@ -394,6 +365,6 @@ export function modelRouteFor(
   const route = selection.roles[role]?.find((item) => item.provider === provider);
   return {
     model: route?.model ?? null,
-    reasoningEffort: route?.reasoningEffort ?? DEFAULT_ROLE_REASONING_EFFORT[role],
+    reasoningEffort: route?.reasoningEffort ?? null,
   };
 }

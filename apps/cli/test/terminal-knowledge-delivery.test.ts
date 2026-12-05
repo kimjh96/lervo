@@ -42,7 +42,15 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect(commit.hookSpecificOutput?.permissionDecisionReason).toContain(
       "Use Conventional Commits.",
     );
-    expect(await tool(root, "Bash", { command: "git commit -m 'feat: x'" })).toEqual({});
+    // ADR-0716: without Lervo's pre-commit hook the pre-tool hook is the commit point; this
+    // repository stores no relation web, so it says the commit was not checked, never that it passed.
+    expect(await tool(root, "Bash", { command: "git commit -m 'feat: x'" })).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        additionalContext:
+          "Lervo could not check documents for this commit (relation_web_missing); the turn end, else the resident, checks it.",
+      },
+    });
 
     const recorded = await deliveries(root);
     expect(recorded.map((delivery) => [delivery.trigger, delivery.decision])).toEqual([

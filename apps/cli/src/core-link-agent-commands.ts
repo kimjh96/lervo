@@ -7,6 +7,7 @@ import {
   listAgents,
   modelEfforts,
   modelTiers,
+  roleModel,
   type ModelEffort,
   type ModelTier,
   type WorkforceAgent,
@@ -101,11 +102,18 @@ function view(agent: WorkforceAgent, roleNames: Map<string, string>, lervos: Set
   };
 }
 
-/** A team agent's model, with the name its provider gives the tier's model. */
+/**
+ * A team agent's model, with the name its provider gives the tier's model and its role's tier,
+ * where Auto effort runs (ADR-0723), so the profile never asks for Auto at another tier.
+ */
 function modelView(agent: WorkforceAgent) {
   const chosen = agentModel(agent);
   const named = hostedProviderModels(agent.provider)?.[chosen.tier].displayName;
-  return { ...chosen, ...(named === undefined ? {} : { displayName: named }) };
+  return {
+    ...chosen,
+    ...(named === undefined ? {} : { displayName: named }),
+    roleTier: roleModel(agent.roleId).tier,
+  };
 }
 
 async function answer(command: string, arguments_: Record<string, unknown>): Promise<object> {
