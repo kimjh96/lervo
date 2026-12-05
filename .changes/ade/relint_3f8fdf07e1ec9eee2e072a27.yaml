@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3f8fdf07e1ec9eee2e072a27"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Tool, turn-time, failure, and notice lines put their carets at one height and place, and their words start where the speaker's name does"

@@ -42,7 +42,11 @@
   display: inline-flex;
   flex: none;
   align-self: center;
-  width: var(--size-icon-sm);
+  /* As wide as a speaker's mark, with the caret at its middle, so the line's words start where the
+     speaker's name does (owner, 2026-12-05). */
+  align-items: center;
+  justify-content: center;
+  width: var(--size-mark-sm);
   transform: rotate(-90deg);
   transition: transform var(--motion-duration-change) var(--motion-easing-standard);
 }
@@ -55,6 +59,8 @@
 .failed {
   margin: 0;
   padding-block: var(--space-2);
+  /* No caret, but its place: the words start where the speaker's name does, as the summary's do. */
+  padding-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   color: var(--color-text-tertiary);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
@@ -81,7 +87,7 @@
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: var(--space-12) var(--space-16);
-  margin-inline-start: calc(var(--size-icon-sm) + var(--space-8));
+  margin-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   padding-block: var(--space-12);
   padding-inline: var(--space-14);
   border: 1px solid var(--color-border-subtle);
