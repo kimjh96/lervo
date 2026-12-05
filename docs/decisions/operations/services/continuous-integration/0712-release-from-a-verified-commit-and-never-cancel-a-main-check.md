@@ -47,11 +47,13 @@ Admission accepts a revision when its Code quality push run passed and `main` co
 
 Before preparing, the reconcile reads the open release pull request. It keeps the candidate, with disposition `release_pr_kept`, when all of these hold:
 
-- the candidate's parent is a commit that `main` contains;
+- the candidate's parent and the run's source are on one line of `main`: the run's source contains the parent, or the parent contains the run's source;
 - GitHub does not report the pull request as conflicting;
 - the run is not a `workflow_dispatch`.
 
 Intent merged after preparation waits for the next release, as batching asks (`rule_4506ba89347d1c01582d2042`). A dispatched run refreshes the candidate from the newest verified commit.
+
+Main checks finish out of order, so a run's source can be older than the candidate's parent. On 2026-12-05, Code quality for `45b2401c5` finished after the one for its child `998b48d42`. Its release run 47495195481 then replaced candidate `0083c7057`, prepared from `998b48d42`, with `6da4bc3ab`, prepared from `45b2401c5`, a release without #1172 (pli_813e018e). An older source therefore keeps the newer candidate too.
 
 ### 4. A release tag names its preparation commit
 
@@ -92,7 +94,7 @@ An open release pull request holds nothing. With decisions 2 to 4 a merge no lon
 ## Verification
 
 - `scripts/release/test/ci-release-admission.test.mjs`: a contained revision is admitted after `main` moved with three requests and one containment read; a revision `main` does not contain is refused before any request; a Git failure throws; a dispatched run admits only a prepared tag with full coverage.
-- `scripts/release/test/release-preparation-workflow.test.mjs`: an open candidate whose parent `main` contains is kept and its verification ensured; a dispatch, a parent `main` lacks, or a conflict refreshes it; candidate publication never asks admission again.
+- `scripts/release/test/release-preparation-workflow.test.mjs`: an open candidate whose parent `main` contains is kept and its verification ensured; a late run from an older source keeps a newer candidate; a dispatch, a parent `main` lacks, or a conflict refreshes it; candidate publication never asks admission again.
 - `scripts/release/test/reconcile-release-tag.test.mjs`: an untagged version is tagged at the bot's preparation of that version after that commit's own admission, even when someone edited the notes after it, and main returns to the source; an untagged version no preparation sets fails visibly; a tag on another commit or a failed admission tags nothing.
 - `scripts/release/test/ade-release-workflow.test.mjs`: with a real repository, neither a later ADE intent nor a later edit of the notes moves the tag off the preparation commit, and a version no preparation sets fails.
 - `scripts/quality/test/code-quality-workflow.test.mjs`: the three main checks group a push by its commit and never cancel it.
