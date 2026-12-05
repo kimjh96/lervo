@@ -11,6 +11,12 @@
       "value": "Effort"
     }
   ],
+  "agents.profile.effort.auto": [
+    {
+      "type": 0,
+      "value": "Auto effort"
+    }
+  ],
   "agents.profile.effort.high": [
     {
       "type": 0,
