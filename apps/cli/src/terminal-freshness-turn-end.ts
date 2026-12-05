@@ -183,8 +183,10 @@ export async function freshnessBlockAtStop(input: {
   now: Date;
 }): Promise<string | null> {
   const record = { ...input, sessionDigest: sha256(input.providerSessionId), record: true };
-  const checked = await withinTerminalDeadline(performance.now() + TURN_END_FRESHNESS_MS, () =>
-    checkTurn(record),
+  const checked = await withinTerminalDeadline(
+    performance.now() + TURN_END_FRESHNESS_MS,
+    "turn_freshness",
+    () => checkTurn(record),
   ).catch(async () => {
     // The core stops recording at its own bound, so a late result writes nothing.
     const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);

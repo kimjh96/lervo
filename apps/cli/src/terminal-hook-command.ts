@@ -33,6 +33,7 @@ import {
 } from "./terminal-hook-budget.js";
 import { prepareTerminalBaseContext } from "./terminal-degraded-context.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
+import { recordRejectedIngress } from "./terminal-rejected-ingress.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
 import {
@@ -62,9 +63,9 @@ async function answerClaimAndSettle(
   const locked: Promise<unknown>[] = [];
   const answer = await answerClaimHook(input, provider, io.cwd, {
     hookStartedAt: startedAt,
-    trackWork: (work) => {
+    trackWork: (work, name) => {
       locked.push(work);
-      observation.trackWork?.(work);
+      observation.trackWork?.(work, name);
     },
   });
   if (io.answer === undefined) io.stdout(answer);
@@ -341,7 +342,7 @@ async function executeTerminalHookCommand(
               checkoutRoot,
             )
           : Promise.resolve([]);
-      await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, () =>
+      await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "failure_record", () =>
         recordTerminalStageObservation({
           ...stageContext,
           hookEvent: input.event,
@@ -363,23 +364,7 @@ async function executeTerminalHookCommand(
     }
   } catch (error) {
     const failureReason = terminalHookFailureReason(error);
-    const observationId = newTerminalIdentifier("tobs");
-    // Rejected ingress has no trustworthy provider session or hook event. Keep it unattributed.
-    await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, async () => {
-      const root = (await resolveTerminalRoots(io.cwd)).evidenceRoot;
-      await recordTerminalStageObservation({
-        root,
-        coordinates: {
-          runId: `run_unattributed_${observationId.slice(5)}`,
-          sessionId: `ses_unattributed_${observationId.slice(5)}`,
-        },
-        observationId,
-        timing,
-        outcome: "failed",
-        failureReason,
-        policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
-      });
-    }).catch(() => undefined);
+    await recordRejectedIngress(io.cwd, timing, failureReason, startedAt);
     // ADR-0635: unreadable input never blocks a prompt or forces a Stop to continue; a claim is
     // refused instead (ADR-0652). The failure is recorded above.
     io.stderr(`Lervo terminal integration failed (${failureReason}).\n`);

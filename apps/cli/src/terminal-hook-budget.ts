@@ -3,7 +3,7 @@ import { EventStoreError } from "@lervo/project-storage";
 import type { ExecutionStageId } from "@lervo/execution-contract";
 import type { TerminalHookFailureReason } from "@lervo/schemas";
 
-import { abandonTerminalWork } from "./terminal-abandoned-work.js";
+import { abandonTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
 import { TerminalWorkspaceIsolationError } from "./terminal-workspace-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 
@@ -28,8 +28,13 @@ export function terminalHookFailureReason(error: unknown): TerminalHookFailureRe
   return "unexpected_error";
 }
 
+/**
+ * Runs `operation` until `deadlineMs`. Past it the hook goes on without the result, and the
+ * operation, which keeps running, is reported as abandoned under `name`.
+ */
 export async function withinTerminalDeadline<T>(
   deadlineMs: number,
+  name: TerminalWorkName,
   operation: () => Promise<T>,
   reason: TerminalHookFailureReason = "hook_deadline_exceeded",
 ): Promise<T> {
@@ -43,7 +48,7 @@ export async function withinTerminalDeadline<T>(
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           // The operation keeps running; a context server waits for it before the next hook.
-          abandonTerminalWork(work);
+          abandonTerminalWork(work, name);
           reject(new TerminalHookFailure(reason));
         }, remaining);
       }),
@@ -82,6 +87,7 @@ export function budgetTerminalStages(
     const bounded = () =>
       withinTerminalDeadline(
         stage === "repository_snapshot" ? snapshotDeadlineMs : deadlineMs,
+        stage,
         () =>
           new Promise<T>((resolve, reject) => {
             const abort = () => reject(cancelled.signal.reason);
@@ -90,7 +96,7 @@ export function budgetTerminalStages(
               .then(() => {
                 if (cancelled.signal.aborted) throw cancelled.signal.reason;
                 const work = operation();
-                timing.trackWork?.(work);
+                timing.trackWork?.(work, stage);
                 return work;
               })
               .then(resolve, reject)

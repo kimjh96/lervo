@@ -2,7 +2,7 @@
 // the in-process path would, with the session's values applied, hands its launches to the answer,
 // and reports work a deadline left running, so the process can drain it or exit before the next.
 import { handOffDetachedLaunches, type DetachedLaunch } from "./detached-knowledge-worker.js";
-import { watchAbandonedTerminalWork } from "./terminal-abandoned-work.js";
+import { watchAbandonedTerminalWork, type TerminalWorkName } from "./terminal-abandoned-work.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import type { TerminalContextAnswer, TerminalContextRequest } from "./terminal-context-request.js";
 import { applyTerminalContextSessionEnvironment } from "./terminal-context-session.js";
@@ -28,14 +28,16 @@ const DRAIN_MILLISECONDS = 2_000;
  */
 function trackingStageWork(delivery: () => TerminalHookDelivery): {
   create: CreateTerminalStageObservation;
-  /** Counts `pending` as work to wait for until it settles. */
-  track: (pending: Promise<unknown>) => void;
+  /** Counts `pending`, named `name`, as work to wait for until it settles. */
+  track: (pending: Promise<unknown>, name: TerminalWorkName) => void;
   /** Whether all of it settled within `milliseconds`. */
   drain: (milliseconds: number) => Promise<boolean>;
+  /** The names of the work still running, each once. */
+  running: () => readonly TerminalWorkName[];
 } {
-  const work = new Set<Promise<unknown>>();
-  const track = (pending: Promise<unknown>) => {
-    work.add(pending);
+  const work = new Map<Promise<unknown>, TerminalWorkName>();
+  const track = (pending: Promise<unknown>, name: TerminalWorkName) => {
+    work.set(pending, name);
     void pending.then(
       () => work.delete(pending),
       () => work.delete(pending),
@@ -49,7 +51,7 @@ function trackingStageWork(delivery: () => TerminalHookDelivery): {
         timer = setTimeout(() => done(false), milliseconds);
       });
       const settled = (async () => {
-        while (work.size > 0) await Promise.allSettled([...work]);
+        while (work.size > 0) await Promise.allSettled([...work.keys()]);
         return true as const;
       })();
       try {
@@ -58,6 +60,7 @@ function trackingStageWork(delivery: () => TerminalHookDelivery): {
         clearTimeout(timer);
       }
     },
+    running: () => [...new Set(work.values())].sort(),
     create: (digest) => {
       const port = createTerminalStageObservation(digest);
       // Everything else, deadlines and settling included, comes from the hook's own observation.
@@ -151,6 +154,11 @@ export async function runServedTerminalHook(
     settle();
     throw error;
   }
+  // What is still running: the tracked work, and the hook itself until its records finished.
+  const running = (): readonly TerminalWorkName[] =>
+    phase === "finished"
+      ? observation.running()
+      : [...new Set<TerminalWorkName>([...observation.running(), "hook"])].sort();
   // Work a failed or late stage left running, or a deadline abandoned, gets a moment to settle.
   // Only work still running then makes the process exit. How long the hook took says nothing about
   // it: a slow hook whose work all finished left nothing behind.
@@ -168,6 +176,7 @@ export async function runServedTerminalHook(
       exitCode: first.exitCode,
       launches: [...launches],
       drain: drainStages,
+      running,
     };
   // Answered before its records: the server stays busy until they finish, then drains.
   return {
@@ -177,6 +186,7 @@ export async function runServedTerminalHook(
     launches: [...launches],
     pending: true,
     laterLaunches: () => [...later],
+    running,
     drain: async () => {
       const finished = await run.then(
         () => true,

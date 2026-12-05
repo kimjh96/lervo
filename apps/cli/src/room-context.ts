@@ -121,7 +121,7 @@ async function ownNotes(repositoryRoot: string | undefined, agentId: string): Pr
   if (repositoryRoot === undefined) return [];
   // Past the deadline the read keeps its store open; the shared deadline reports it, so a context
   // server waits for it before the next hook.
-  return withinTerminalDeadline(performance.now() + RECALL_DEADLINE_MS, () =>
+  return withinTerminalDeadline(performance.now() + RECALL_DEADLINE_MS, "note_recall", () =>
     learnedEntries(repositoryRoot, agentId),
   ).then(recalledNotes, () => []);
 }

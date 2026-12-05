@@ -120,7 +120,7 @@ async function remoteBase(directory: string): Promise<string> {
  */
 export async function readCheckoutReleaseHold(directory: string): Promise<ReleaseMergeHold> {
   const deadline = performance.now() + RELEASE_HOLD_BUDGET_MS;
-  return withinTerminalDeadline(deadline, async () => {
+  return withinTerminalDeadline(deadline, "release_hold", async () => {
     // Without an `origin`, no release tooling pushes a base here, so nothing can be in flight.
     const hasOrigin = await execute("git", ["remote", "get-url", REMOTE], {
       cwd: directory,
@@ -232,24 +232,28 @@ export async function refuseGhPrMergeReleaseHeld(input: {
   now: Date;
   refusal: { reason: GhPrMergeReleaseHeldReason; pullRequest: number | null };
 }): Promise<string> {
-  const recorded = await withinTerminalDeadline(performance.now() + RECORD_BUDGET_MS, async () => {
-    const { evidenceRoot } = await resolveTerminalRoots(input.workingDirectory);
-    // Read without counting a miss: a refusal delivers no memory, so it loses none.
-    const lookup = await lookUpSessionAgent(
-      input.provider,
-      input.providerSessionId,
-      input.environment,
-    ).catch(() => ({ status: "unreadable" }) as const);
-    await recordGhPrMergeReleaseHeld(evidenceRoot, {
-      at: input.now.toISOString(),
-      provider: input.provider,
-      sessionDigest: sha256(input.providerSessionId),
-      agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
-      pullRequest: input.refusal.pullRequest,
-      reason: input.refusal.reason,
-    });
-    return true;
-  }).catch(() => false);
+  const recorded = await withinTerminalDeadline(
+    performance.now() + RECORD_BUDGET_MS,
+    "merge_refusal_record",
+    async () => {
+      const { evidenceRoot } = await resolveTerminalRoots(input.workingDirectory);
+      // Read without counting a miss: a refusal delivers no memory, so it loses none.
+      const lookup = await lookUpSessionAgent(
+        input.provider,
+        input.providerSessionId,
+        input.environment,
+      ).catch(() => ({ status: "unreadable" }) as const);
+      await recordGhPrMergeReleaseHeld(evidenceRoot, {
+        at: input.now.toISOString(),
+        provider: input.provider,
+        sessionDigest: sha256(input.providerSessionId),
+        agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
+        pullRequest: input.refusal.pullRequest,
+        reason: input.refusal.reason,
+      });
+      return true;
+    },
+  ).catch(() => false);
   return [
     input.refusal.reason === "release_in_flight"
       ? "Lervo refused this merge: a CLI release merged into the base and has no tag yet, and " +

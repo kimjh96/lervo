@@ -214,7 +214,7 @@ export async function keepTerminalCachedBase(input: {
 
 /** Whether `work` ends within `milliseconds`. */
 function endsWithin(work: Promise<void>, milliseconds: number): Promise<boolean> {
-  return withinTerminalDeadline(performance.now() + milliseconds, () => work).then(
+  return withinTerminalDeadline(performance.now() + milliseconds, "cached_base", () => work).then(
     () => true,
     () => false,
   );
