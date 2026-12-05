@@ -200,50 +200,47 @@ async function knowledgeHookAnswer(
     );
   let answering = true;
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
-  const answer = await withinTerminalDeadline(
-    performance.now() + budgetMs,
-    "knowledge_delivery",
-    async () => {
-      const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
-      // ADR-0693: the session's agent from its launch record; a served hook's environment is the
-      // context server's. Records that do not read deliver no agent's rules or memory, and say so;
-      // the gate then holds nothing and records each action of the call as unchecked.
-      const lookup = await memorySessionLookup({
-        root: evidenceRoot,
-        provider,
-        providerSessionId: input.providerSessionId,
-        occasion: "delivery",
-        occurredAt: now.toISOString(),
-        environment,
-      });
-      session = { evidenceRoot, agent: lookup.status === "agent" ? lookup.agent : null };
-      return deliverTerminalKnowledge({
-        evidenceRoot,
-        executionRoot,
-        provider,
-        providerSessionId: input.providerSessionId,
-        calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
-        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-        repositoryWideCharacterLimit: repositoryWideAnswerCharacters(reading.contextCharacterLimit),
-        answerCharacterLimit: reading.contextCharacterLimit,
-        occasion: input.toolUseId ?? now.toISOString(),
-        agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
-        now,
-        ...(input.transcriptPath === undefined || reading.modelContexts === undefined
-          ? {}
-          : { transcriptPath: input.transcriptPath }),
-        session: (current) =>
-          current.preToolHookObservedAt === null
-            ? { ...current, preToolHookObservedAt: now.toISOString() }
-            : current,
-        enforcement: {
-          agent: lookup,
-          versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-          answering: () => answering,
-        },
-      });
-    },
-  ).catch(() => null);
+  const deadline = performance.now() + budgetMs;
+  const answer = await withinTerminalDeadline(deadline, "knowledge_delivery", async () => {
+    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
+    // ADR-0693: the session's agent from its launch record; a served hook's environment is the
+    // context server's. Records that do not read deliver no agent's rules or memory, and say so;
+    // the gate then holds nothing and records each action of the call as unchecked.
+    const lookup = await memorySessionLookup({
+      root: evidenceRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      occasion: "delivery",
+      occurredAt: now.toISOString(),
+      environment,
+    });
+    session = { evidenceRoot, agent: lookup.status === "agent" ? lookup.agent : null };
+    return deliverTerminalKnowledge({
+      evidenceRoot,
+      executionRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
+      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      repositoryWideCharacterLimit: repositoryWideAnswerCharacters(reading.contextCharacterLimit),
+      answerCharacterLimit: reading.contextCharacterLimit,
+      occasion: input.toolUseId ?? now.toISOString(),
+      agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
+      now,
+      ...(input.transcriptPath === undefined || reading.modelContexts === undefined
+        ? {}
+        : { transcriptPath: input.transcriptPath }),
+      session: (current) =>
+        current.preToolHookObservedAt === null
+          ? { ...current, preToolHookObservedAt: now.toISOString() }
+          : current,
+      enforcement: {
+        agent: lookup,
+        versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
+        answering: () => answering,
+      },
+    });
+  }).catch(() => null);
   answering = false;
   // The call runs unchecked: each consequential action in it is recorded as `failed_open`.
   if (answer === null) await recordUncheckedActions(workingDirectory, calls, now);
@@ -298,40 +295,37 @@ export async function sessionStartKnowledge(input: {
   now: Date;
 }): Promise<string | null> {
   let answering = true;
-  const answer = await withinTerminalDeadline(
-    input.deadline,
-    "session_start_knowledge",
-    async () => {
-      const carry = await partHandlersCarry(
-        input.provider,
-        input.executionRoot,
-        input.session.source,
-      ).catch(() => false);
-      return deliverTerminalKnowledge({
-        evidenceRoot: input.evidenceRoot,
-        executionRoot: input.executionRoot,
-        provider: input.provider,
-        providerSessionId: input.session.providerSessionId,
-        calls: [{ kind: "session_start" }],
-        characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
-        partHandlersCarry: carry,
-        answerCharacterLimit: answerLimit(input.provider),
-        occasion: `session_start:${input.now.toISOString()}`,
-        agentId: input.agentId,
-        conversationId: input.conversationId ?? null,
-        now: input.now,
-        // Only a provider whose reading can settle an observation queues one.
-        ...(input.session.transcriptPath === undefined || !knowledgeObservable(input.provider)
-          ? {}
-          : { transcriptPath: input.session.transcriptPath }),
-        session: (current) =>
-          contextResets(input.provider, input.session.source)
-            ? { ...current, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
-            : current,
-        answering: () => answering,
-      });
-    },
-  ).catch(() => null);
+  const { deadline } = input;
+  const answer = await withinTerminalDeadline(deadline, "session_start_knowledge", async () => {
+    const carry = await partHandlersCarry(
+      input.provider,
+      input.executionRoot,
+      input.session.source,
+    ).catch(() => false);
+    return deliverTerminalKnowledge({
+      evidenceRoot: input.evidenceRoot,
+      executionRoot: input.executionRoot,
+      provider: input.provider,
+      providerSessionId: input.session.providerSessionId,
+      calls: [{ kind: "session_start" }],
+      characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
+      partHandlersCarry: carry,
+      answerCharacterLimit: answerLimit(input.provider),
+      occasion: `session_start:${input.now.toISOString()}`,
+      agentId: input.agentId,
+      conversationId: input.conversationId ?? null,
+      now: input.now,
+      // Only a provider whose reading can settle an observation queues one.
+      ...(input.session.transcriptPath === undefined || !knowledgeObservable(input.provider)
+        ? {}
+        : { transcriptPath: input.session.transcriptPath }),
+      session: (current) =>
+        contextResets(input.provider, input.session.source)
+          ? { ...current, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
+          : current,
+      answering: () => answering,
+    });
+  }).catch(() => null);
   answering = false;
   return answer === null || answer.decision === "none" ? null : answer.text;
 }
