@@ -56,6 +56,11 @@ export interface WorkRoomPorts {
    * are unbacked. Not told of a turn that named no other agent, or whose end was not saved.
    */
   mentioned(sessionId: string, backed: readonly BackedName[]): void;
+  /**
+   * A held turn end judged before a call went out could not be saved: its session shows that the
+   * end was not recorded, as an end the link could not save does (pli_76a1a262).
+   */
+  unrecorded?(sessionId: string): void;
   /** Keeps the agent's own note of work it gave the result of, off this path. */
   note(root: string, agent: WorkAgent, itemId: string, text: string): void;
   newItemId(): string;

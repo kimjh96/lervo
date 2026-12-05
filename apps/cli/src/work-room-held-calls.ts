@@ -15,10 +15,11 @@ type Judge = (context: RoomContext, sessionId: string, ended: EndedWorkTurn) => 
 
 /**
  * Judges every held end that holds a call due now for its agent, whose session runs no turn. An
- * end that cannot be saved stops holding calls by itself ({@link HeldEnds.saving}).
+ * end that cannot be saved stops holding calls by itself ({@link HeldEnds.saving}), and its session
+ * is told that the end was not recorded: no turn end of its own does that here (rule_71ba2fb3).
  */
 export async function judgeHeldEndsBehindCalls(
-  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "runs" | "now">,
+  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "runs" | "now" | "unrecorded">,
   held: HeldEnds,
   judge: Judge,
 ): Promise<void> {
@@ -34,6 +35,8 @@ export async function judgeHeldEndsBehindCalls(
       workspaceId: context.workspaceId,
     };
     if (!waiting.some((each) => sameParty(each, agent))) continue;
-    await held.saving(sessionId, () => judge(context, sessionId, ended)).catch(() => undefined);
+    await held
+      .saving(sessionId, () => judge(context, sessionId, ended))
+      .catch(() => ports.unrecorded?.(sessionId));
   }
 }

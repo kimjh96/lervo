@@ -138,14 +138,15 @@ async function contextOf(workspaceId: string): Promise<RoomContext | null> {
 
 /**
  * The ports of the resident process; `runs` says whether a turn of a session runs now,
- * `unreadable` takes a repository whose records could not be read, and `mentioned` what a turn's
- * end said of its names.
+ * `unreadable` takes a repository whose records could not be read, `mentioned` what a turn's
+ * end said of its names, and `unrecorded` a held end judged before a call that was not saved.
  */
 export function workRoomPorts(
   runs: (sessionId: string) => boolean,
   unreadable: WorkRoomPorts["unreadable"],
   mentioned: WorkRoomPorts["mentioned"],
   joinFailure: WorkRoomPorts["joinFailure"] = () => null,
+  unrecorded: WorkRoomPorts["unrecorded"] = () => undefined,
 ): WorkRoomPorts {
   const reads = new Map<string, WorkLedgerRead>();
   const readOf = (root: string): WorkLedgerRead => {
@@ -156,6 +157,7 @@ export function workRoomPorts(
   const now = () => new Date().toISOString();
   return {
     joinFailure,
+    unrecorded,
     roots: async () =>
       (await listRegisteredRepositories(defaultRepositoryRegistryPath())).map(
         ({ repositoryRoot }) => repositoryRoot,
