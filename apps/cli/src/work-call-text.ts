@@ -3,6 +3,7 @@
 // waited never hides that the work has moved on since.
 import {
   approvalsBeside,
+  leavingTakes,
   unapprovedBy,
   type WorkLedger,
   type WorkParty,
@@ -67,6 +68,8 @@ function why(
   shown: readonly WorkRecord[],
   nameOf: NameOf,
 ): string {
+  if (record.result !== null && !leavingTakes(record))
+    return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done\`, or send it back with \`lervo work return\`; leaving it sends it one step up.`;
   if (record.result !== null)
     return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return`.";
   if (record.question)

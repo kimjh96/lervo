@@ -53,4 +53,39 @@ describe("a review asked in a sub-conversation", () => {
     room.end(eren, review);
     expect(room.record(review).with).toEqual(yuna);
   });
+
+  // pli_78fbc400: Lervo offered Yuna the sent-up result to take, and then refused her `done`.
+  it("lets whoever it went up to take it with done, and not by leaving it", () => {
+    const { room, review } = sentUpToYuna();
+    const taken = room.done(yuna, review, null, null, null);
+    expect(taken.ok).toBe(true);
+    expect(room.record(review).state).toBe("done");
+  });
+
+  it("sends it on to the owner when whoever it went up to only leaves it", () => {
+    const { room, review } = sentUpToYuna();
+    expect(room.calls()).toContain(`yuna:${review}`);
+    room.end(yuna, review);
+    expect(room.record(review)).toMatchObject({ state: "open", with: { kind: "owner" } });
+  });
+
+  it("still refuses a take from an agent the result never went up to", () => {
+    const { room, review } = sentUpToYuna();
+    const refused = room.done(orinBelow, review, null, null, null);
+    expect(refused).toMatchObject({ ok: false, code: "work_not_yours" });
+    const below = room.done(erenBelow, review, null, null, null);
+    expect(below).toMatchObject({ ok: false, code: "work_not_yours" });
+  });
 });
+
+/** The review sent back twice with nothing new, left by Eren above, held by Yuna. */
+function sentUpToYuna() {
+  const { room, review } = reviewBelow();
+  room.send(erenBelow, review);
+  room.done(orinBelow, review, null, "problem");
+  room.send(erenBelow, review);
+  room.calls();
+  room.end(eren, review);
+  expect(room.record(review).with).toEqual(yuna);
+  return { room, review };
+}

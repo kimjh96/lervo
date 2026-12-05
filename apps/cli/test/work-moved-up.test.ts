@@ -3,6 +3,7 @@ import {
   EMPTY_WORK_LEDGER,
   finishWork,
   foldWorkLedger,
+  heldResult,
   OWNER,
   ownerWrote,
   returnWork,
@@ -12,6 +13,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import { workCallText } from "../src/work-call-text.js";
 import { changeAnswer, movedUpTo } from "../src/work-command-text.js";
 
 // pli_dc3a7f4a: a send-back that rule 2 sent up said "Gave back", so its sender took the reviewer
@@ -113,5 +115,28 @@ describe("a change that rule 2 sends up", () => {
     expect(answer(OWNER)).toContain("one step up to the owner");
     expect(JSON.parse(answer(OWNER, true))).toMatchObject({ movedUpTo: { kind: "owner" } });
     expect(JSON.parse(answer(null, true))).not.toHaveProperty("movedUpTo");
+  });
+});
+
+// pli_78fbc400: the call told whoever a sent-up result reached that leaving it takes it, and
+// `lervo work done` then refused it as not that agent's move.
+describe("a result that went up to an agent above", () => {
+  it("is offered to that agent truthfully, and that agent may take it", () => {
+    const { itemId, ledger } = sentBackTwice();
+    const record = ledger.records.get(itemId)!;
+    expect(record.with).toEqual(eren);
+    expect(heldResult(ledger, record, eren)).toBe(true);
+    expect(heldResult(ledger, record, orinBelow)).toBe(false);
+    const text = workCallText({
+      ledger,
+      record,
+      shown: [],
+      landed: { landed: new Map(), misses: new Map() },
+      message: { from: null, text: "Lervo gives you this work again." },
+      nameOf: (who) => (who.kind === "owner" ? "the owner" : `${who.agentId}@${who.workspaceId}`),
+    });
+    expect(text).toContain("This result came up to you: agt_eren@wsp_below, who asked for it");
+    expect(text).toContain("leaving it sends it one step up");
+    expect(text).not.toContain("by leaving it as this turn ends");
   });
 });
