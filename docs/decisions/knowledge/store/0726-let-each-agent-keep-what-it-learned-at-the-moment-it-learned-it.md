@@ -6,7 +6,7 @@ Amends: [ADR-0693](0693-keep-agent-memory-as-merged-entries-in-the-knowledge-sto
 
 ## Context
 
-The owner's purpose for agent memory, from the start: each hired agent's own context and knowledge carry over naturally across sessions and keep building (pli_f9cbb952). A new session of the same agent continues from what its earlier sessions learned and decided, with no one explaining it again, and that still holds after weeks of use ([agent memory](../../../specifications/knowledge/knowledge-store/agent-memory.md)).
+The owner's purpose for agent memory, from the start: each hired agent's own context and knowledge carry over naturally across sessions and keep building (pli_f9cbb952). Above all, after its context is compacted or a new session opens, the agent continues as one agent, picking up the work in progress where it was: the current step, the open exchanges, and the next action, not only past lessons (pli_b303ad4c). A new session of the same agent continues from what its earlier sessions learned and decided, with no one explaining it again, and that still holds after weeks of use ([agent memory](../../../specifications/knowledge/knowledge-store/agent-memory.md)).
 
 That purpose was cut twice. ADR-0701 took entries from work records to fit the background budget, and work records hold only what was finished, not what was learned or decided. The first draft of this decision cut it again, asking for a lesson only after a correction. Every pull request since ADR-0693 tested that the parts work (stored, delivered, counted); none tested that a new session continues. Measured on 2026-12-05 in lervo:
 
@@ -19,7 +19,7 @@ That purpose was cut twice. ADR-0701 took entries from work records to fit the b
 ## Scope
 
 - **Kept as built:** the per-agent store, merging by subject, the lifecycle (dormancy, supersession, restore), anchors and stale marks, usage counting, recall, and the evidence check (ADR-0693 decisions 1, 4, 5).
-- **Redesigned:** what becomes memory (capture), and what a session receives when it starts.
+- **Redesigned:** the handover of work in progress at compaction and session start, what becomes memory (capture), and what a session receives when it starts.
 - **Removed:** the conversation note and the room block's notes section.
 - **Out of scope:** moving a lesson into team knowledge (the role, the repository, a rule, a skill, or a document) is on hold by the owner (ADR-0693 decision 8).
 
@@ -37,6 +37,14 @@ That purpose was cut twice. ADR-0701 took entries from work records to fit the b
 ADR-0701 decisions 1 (no AI reads an agent's turn), 3 (decisions from records of a choice), 6, and 7 stay.
 
 ## Decision
+
+0. **Work in progress hands over first, at compaction and at every new session.** This decision ranks above the rest. Today a provider `SessionStart`, after compaction too, gives only the workstream's title and says its next actions, blockers, and decisions "are not presented as current" (`terminal-degraded-context.ts`); a prompt shows only the first next action, cut short (`terminal-compact-format.ts`). The last step, the last commands, and the background tasks a session had running reach nobody. Now every `SessionStart` (`startup`, `resume`, `clear`, `compact`) begins with a handover block, built from local reads with no AI call:
+   - **Where you left off:** a checkpoint Lervo writes mechanically from the transcript at `PreCompact` and at each `Stop`: the agent's last message, its last commands with their exit status, and the background tasks it started that were still running. One per session, overwritten each time.
+   - **The workstream:** title, objective, every next action, blockers, and pending decisions, checked for freshness instead of withheld: a snapshot older than the session's last work change or `HEAD` is shown marked stale, with what changed since.
+   - **Open exchanges:** each open piece of work in its current state (decision 1).
+   - **Other live sessions of the same agent:** each one's checkpoint headline, so two sessions do not do the same step.
+
+   The block ends with one line: continue from where you left off without waiting to be told, unless a newer message says otherwise. Details are in [agent memory capture](../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#handover-of-work-in-progress).
 
 1. **Memory is kept at every exchange, as the current state of what it concerns.** Collaboration happens between the start and the end of work, so capture happens at each exchange, and each one overwrites the state of its subject instead of adding an entry.
    - **The work's state, with the words exchanged.** Assigning, asking, answering, sending back, a verdict, a hand-over, a drop, and a plan change are already work-ledger events naming who changed what and when. A session receives each open piece of work as its current state folded from them. Today the record keeps only that an answer or a finding happened: the room hands the sender's last message to the receiver and keeps nothing, and `messageDigest` is always `null`. Lervo now stores each handed-over message once, content-addressed in the host store, and the event carries its digest, so the state shows the latest request, question and answer, finding, and send-back with their sender and text. Each exchange overwrites what the state shows, and the texts leave with the work. Nothing is copied into memory; a `commitment` entry is refused once work records are written (`agent_memory_commitment_retired`), because the work record is the commitment.
@@ -71,24 +79,22 @@ The four calls stay with owner-rule capture and document freshness.
 
 ## Acceptance
 
-Merged is not done. The acceptance is the owner's purpose, tested on real agents: a new session, with no re-explaining, continues from what earlier sessions of the same agent learned and decided, shown in transcripts, at one week and again at four weeks after install. Supporting measures check that corrections fall where memory exists, that entries are used, and that delivery, CPU, and store size stay flat over time. The probes, measures, baselines, targets, and the simulation are in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md) (pli_3590b35e). Until the reports meet them, the work stays open.
+Merged is not done. The first acceptance is continuity of work in progress, tested on real agents: compacted or restarted mid-task, the agent's next turn continues the step it was on without being told. The second is the owner's purpose for knowledge: a new session, with no re-explaining, continues from what earlier sessions of the same agent learned and decided, shown in transcripts, at one week and again at four weeks after install. Supporting measures check that corrections fall where memory exists, that entries are used, and that delivery, CPU, and store size stay flat over time. The probes, measures, baselines, targets, and the simulation are in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md) (pli_3590b35e). Until the reports meet them, the work stays open.
 
 ## Alternatives considered
 
 - **A background reader.** Even reading only flagged turns competes with owner-rule capture for four calls an hour, and the reader sees less of the work than the agent that did it.
-- **Asking at every turn's end.** 118 reminders an hour become noise, and each costs a turn; the end of work comes in a command the agent runs anyway.
 - **Asking only after corrections.** The first draft. It keeps pitfalls but loses what an agent found out or decided without being corrected, which is most of what a new session needs.
 - **Rebuilding the memory store.** The store, lifecycle, anchors, and counters fit the purpose; the gap is in what enters and what a session receives.
+- **Leaving work in progress to the provider's compaction summary.** It covers compaction only, never a new session, and Lervo can neither check nor measure it.
 
 ## Verification
 
-- Work ended with `--learned` stores an entry scoped to the commit's files; work ended with neither `--learned` nor `--learned none` is refused, naming both forms.
-- After assigning, asking, answering, sending back, and a verdict on one piece of work, a new session of each involved agent starts with that work's latest change and who made it; once the work closes, it no longer appears.
-- Two sessions of one agent record `--learned` on one subject from the same base at once: both texts are in the entry, marked unmerged, and the next record on that subject is asked to merge them; no text is lost. A run of the store writer with concurrent writers shows no write lost.
-- An owner correction makes the next `Stop` hold once and name the record command; a turn with no such moment is never held.
+- The tests in [agent memory capture](../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#tests) pass: handover at compaction and session start, work state with the words exchanged, subjects chosen by Lervo, filler refused, and concurrent writes with no update lost.
+- An owner correction makes the next `Stop` hold once; a turn with no such moment is never held.
 - A session whose worktree changed files that an entry names starts with that entry's text, its memory ID, and the acknowledge line, within the 1,500-character share.
 - The room block and the room's result path write and recall no conversation note.
-- The simulated six-month run, the continuity probes, and the 14- and 28-day reports meet their targets in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md).
+- The handover probes, the simulated six-month run, the continuity probes, and the 14- and 28-day reports meet their targets in [agent memory performance](../../../specifications/knowledge/knowledge-store/agent-memory-performance.md).
 
 ## Consequences
 
