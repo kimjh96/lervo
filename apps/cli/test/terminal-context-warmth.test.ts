@@ -18,6 +18,22 @@ async function directory() {
 
 const settle = () => new Promise((done) => setTimeout(done, 60));
 
+/**
+ * A stand-in warm whose start the test awaits directly. Its timers fire late on a loaded CI
+ * runner, so a wait bounded by `vi.waitFor`'s one-second default timed out before warming began.
+ */
+function signalledWarm(run: (cwd: string) => Promise<void>) {
+  let started!: () => void;
+  const begun = new Promise<void>((done) => (started = done));
+  return {
+    begun,
+    warm: (cwd: string) => {
+      started();
+      return run(cwd);
+    },
+  };
+}
+
 it("remembers the latest checkout, owner-only, and warms only it after a restart", async () => {
   const root = await directory();
   const file = resolve(root, "context-warmth.json");
@@ -57,9 +73,10 @@ it("warms nothing at a restart until requests have stopped for the quiet time", 
   await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
   let clock = 0;
   const warmed: string[] = [];
+  const signal = signalledWarm(async (cwd) => void warmed.push(cwd));
   const warmth = terminalContextWarmth({
     busy: () => false,
-    warm: async (cwd) => void warmed.push(cwd),
+    warm: signal.warm,
     file,
     now: () => clock,
     intervalMs: 10,
@@ -74,7 +91,7 @@ it("warms nothing at a restart until requests have stopped for the quiet time", 
   await settle();
   expect(warmed).toEqual([]);
   clock = 2_000;
-  await vi.waitFor(() => expect(warmed.length).toBeGreaterThan(0));
+  await signal.begun;
   warmth.stop();
   expect(new Set(warmed)).toEqual(new Set(["/repository"]));
 });
@@ -85,19 +102,16 @@ it("holds a request until the warming in flight finished, so the two never share
   const file = resolve(root, "context-warmth.json");
   await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
   let finishWarm!: () => void;
-  const warmStarted = vi.fn();
+  const signal = signalledWarm(() => new Promise<void>((done) => (finishWarm = done)));
   const warmth = terminalContextWarmth({
     busy: () => false,
-    warm: () => {
-      warmStarted();
-      return new Promise<void>((done) => (finishWarm = done));
-    },
+    warm: signal.warm,
     file,
     intervalMs: 3_600_000,
     quietMs: 10,
   });
   await warmth.start();
-  await vi.waitFor(() => expect(warmStarted).toHaveBeenCalledTimes(1));
+  await signal.begun;
   let admitted = false;
   const request = warmth.beforeRequest().then(() => (admitted = true));
   await settle();
@@ -114,20 +128,17 @@ it("lets a request stop waiting for warming that never ends, and says so", async
   const root = await directory();
   const file = resolve(root, "context-warmth.json");
   await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/repository"] }));
-  const warmStarted = vi.fn();
+  const signal = signalledWarm(() => new Promise<void>(() => undefined));
   const warmth = terminalContextWarmth({
     busy: () => false,
-    warm: () => {
-      warmStarted();
-      return new Promise<void>(() => undefined);
-    },
+    warm: signal.warm,
     file,
     intervalMs: 3_600_000,
     quietMs: 10,
     waitMs: 50,
   });
   await warmth.start();
-  await vi.waitFor(() => expect(warmStarted).toHaveBeenCalledTimes(1));
+  await signal.begun;
   expect(await warmth.beforeRequest()).toBe(false);
   warmth.stop();
 });
