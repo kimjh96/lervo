@@ -32,6 +32,10 @@
   outline-offset: var(--focus-ring-offset);
 }
 
+.chip[data-round] select {
+  border-radius: var(--radius-full);
+}
+
 .chip svg {
   position: absolute;
   inset-inline-end: var(--space-6);

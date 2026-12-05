@@ -8,8 +8,11 @@
   border-radius: var(--radius-xl);
 }
 
+/* On the window, as the start card: the input surface and the low raised shadow, with no drawn edge;
+   in dark mode, where the shadow is none, the lighter surface alone sets it apart (composer mockup
+   v6, owner, 2026-12-05). */
 .card[data-surface="input"] {
-  border: 1px solid var(--color-border-default);
+  border: 0;
   background: var(--color-surface-input);
   box-shadow: var(--shadow-raised);
 }
@@ -71,9 +74,8 @@
 }
 
 /* Files dragged over the window: the card that takes them shows it with a faint accent tint, and
-   one line in place of what waits. A floating card keeps no edge (composer mockup v4). */
+   one line in place of what waits, with no edge (composer mockups v4 and v6). */
 .card[data-surface="input"][data-dropping] {
-  border-color: var(--color-accent);
   background: color-mix(
     in srgb,
     var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),

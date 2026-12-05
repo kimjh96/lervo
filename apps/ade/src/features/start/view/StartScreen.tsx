@@ -222,6 +222,7 @@ function StartForm() {
             <Presence as="span">
               {offered.length < 2 || provider === null ? null : (
                 <Select
+                  round
                   label={intl.formatMessage({ id: "start.provider.label" })}
                   value={provider.provider}
                   options={offered.map((item) => ({
@@ -239,6 +240,7 @@ function StartForm() {
               )}
             </Presence>
             <IconButton
+              round
               type="submit"
               className={styles.submit}
               disabled={!ready}

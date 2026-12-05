@@ -165,7 +165,6 @@ export function Composer(props: ComposerProps) {
           /* motion: Coming and going */
           tray.images.length === 0 && tray.files.length === 0 ? undefined : (
             <AttachmentTray
-              surface="floatingCard"
               images={tray.images}
               files={tray.files}
               onRemove={attachments.remove}

@@ -8,10 +8,12 @@ import {
 
 /** A window's document that dispatches what the test sends, as capture listeners take it. */
 function documentLike() {
-  const listeners = new Map<string, () => void>();
+  const listeners = new Map<string, (event: object) => void>();
   return {
-    addEventListener: (type: string, listener: () => void) => void listeners.set(type, listener),
-    send: (type: "keydown" | "pointerdown") => listeners.get(type)?.(),
+    addEventListener: (type: string, listener: (event: object) => void) =>
+      void listeners.set(type, listener),
+    send: (type: "keydown" | "pointerdown", event: object = { key: "Tab" }) =>
+      listeners.get(type)?.(event),
   };
 }
 
@@ -32,6 +34,21 @@ describe("how the focus came", () => {
     expect(focusFromKeyboard()).toBe(false);
     target.send("keydown");
     expect(focusFromKeyboard()).toBe(true);
+  });
+
+  it("counts only Tab and Option-Tab as the keyboard moving the focus, so a shortcut's focus draws no ring", () => {
+    const target = documentLike();
+    watchFocusModality(target);
+    target.send("keydown", { key: "Tab", shiftKey: true });
+    expect(focusFromKeyboard()).toBe(true);
+    target.send("keydown", { key: "n", metaKey: true });
+    expect(focusFromKeyboard()).toBe(false);
+    target.send("keydown", { key: "Tab", altKey: true });
+    expect(focusFromKeyboard()).toBe(true);
+    target.send("keydown", { key: "Tab", metaKey: true });
+    expect(focusFromKeyboard()).toBe(false);
+    target.send("keydown", { key: "a" });
+    expect(focusFromKeyboard()).toBe(false);
   });
 
   it("watches the window once however many cards ask", () => {

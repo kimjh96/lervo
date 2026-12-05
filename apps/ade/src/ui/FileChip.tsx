@@ -6,7 +6,7 @@ import { CloseIcon, FolderIcon } from "./icons";
  * folder it is in (file mockup, "A"). `tray` is the size beside image thumbnails in an input card,
  * `message` the size in a sent message's bubble. Opening it shows the file in Finder; a missing
  * file is faint and does not open. With `onRemove`, a remove button shows on hover and focus.
- * Without its `edge`, as on a floating card, it stands on a quiet fill alone.
+ * Without its `edge`, as in an input card's tray, it stands on a quiet fill alone.
  */
 export function FileChip(props: {
   name: string;
