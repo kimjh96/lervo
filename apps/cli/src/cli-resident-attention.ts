@@ -1,6 +1,10 @@
 import type { CliResidentStaleAttentionItemV1 } from "@lervo/application-contract";
 
 import type { CliResidentObservation, StaleCliResident } from "./cli-resident-inspection.js";
+import {
+  HOST_FOLLOW_LAUNCHD_LABEL,
+  HOST_FOLLOW_SYSTEMD_UNIT,
+} from "./host-follow-service-identity.js";
 
 /**
  * How each resident restarts, as one sentence; something the owner runs started each one. The
@@ -13,8 +17,7 @@ const RESTART: Record<StaleCliResident["resident"], string> = {
     "When you choose, stop it (Ctrl-C) and run lervo knowledge worker --watch again in its repository",
   knowledge_host_worker:
     "When you choose, restart the knowledge host service (launchctl kickstart -k gui/$UID/com.lervo.knowledge.host, or systemctl --user restart lervo-knowledge-host.service), or run lervo knowledge worker --watch --host again if you started it yourself",
-  host_follow:
-    "When you choose, restart the host follower service (launchctl kickstart -k gui/$UID/com.lervo.host.follow, or systemctl --user restart lervo-host-follow.service)",
+  host_follow: `When you choose, restart the host follower service (launchctl kickstart -k gui/$UID/${HOST_FOLLOW_LAUNCHD_LABEL}, or systemctl --user restart ${HOST_FOLLOW_SYSTEMD_UNIT})`,
 };
 
 /** The command each resident runs, as the owner would recognize it. */

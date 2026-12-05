@@ -10,11 +10,10 @@ import {
   applyEventWriterBackupRetention,
   type EventWriterBackupRetentionOutcome,
 } from "./event-writer-backup-retention.js";
-import { releaseHeldEffects } from "./held-effect-debt.js";
 import { applyKnowledgeStages } from "./upgrade-knowledge-apply.js";
 import { applyKnowledgeStoreStep } from "./upgrade-knowledge-store-stage.js";
 import { pendingStages } from "./upgrade-pending-stages.js";
-import { knowledgeStageSkipReason } from "./upgrade-knowledge-gate.js";
+import { NEEDS_FOREGROUND_UPGRADE } from "./upgrade-actor.js";
 import { noticeEffect } from "./effect-notice.js";
 import { applyHostResidentService } from "./knowledge-host-service.js";
 import {
@@ -212,18 +211,11 @@ export async function applyRepositoryUpgrade(
     receipt: { appliedStages, skippedStages, notices },
   });
 
-  // ADR-0610: where the knowledge stage waits, the plan already shows it as debt for this reason.
-  const knowledgeWait = held
-    ? null
-    : await knowledgeStageSkipReason(root, approved.stages.knowledge);
-  // A record held because no commit was possible is the same wait the plan now carries; leaving it
-  // would keep the plan held after the wait ends, while the stage skipped here never settles it.
-  if (knowledgeWait !== null)
-    await releaseHeldEffects(
-      root,
-      "upgrade_knowledge",
-      (item) => item.reasonCode !== "commit_unavailable",
-    );
+  // ADR-0708: a follower's plan holds the knowledge stage for a foreground upgrade; it writes none.
+  const knowledgeWait =
+    !held && approved.stages.knowledge.reason === NEEDS_FOREGROUND_UPGRADE
+      ? NEEDS_FOREGROUND_UPGRADE
+      : null;
   const knowledgeOutcome = held
     ? { appliedStages: [], skippedStages: [], notices: [], lastStage: null }
     : knowledgeWait !== null

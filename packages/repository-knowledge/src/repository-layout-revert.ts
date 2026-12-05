@@ -11,14 +11,15 @@ export const REPOSITORY_LAYOUT_REVERTS_PATH = ".lervo/knowledge/layout-reverts.j
 const MAXIMUM_REVERTED = 256;
 const MAXIMUM_BYTES = 256 * 1024;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
-const COMMIT = /^[a-f0-9]{40,64}$/u;
+/** A layout commit an earlier CLI made, or the effect backup a restore undid (ADR-0708). */
+const UNDO_POINT = /^(?:[a-f0-9]{40,64}|lbk_[a-f0-9]{24})$/u;
 
 export interface RevertedRepositoryLayoutMove {
   fromPath: string;
   toPath: string;
   /** The exact source bytes the reverted move carried. */
   contentHash: string;
-  /** The layout commit the revert undid. */
+  /** The layout commit the revert undid, or the `lbk_` effect backup a restore undid. */
   commit: string;
   revertedAt: string;
 }
@@ -36,7 +37,7 @@ function validMove(value: unknown): value is RevertedRepositoryLayoutMove {
     typeof item.contentHash === "string" &&
     HASH.test(item.contentHash) &&
     typeof item.commit === "string" &&
-    COMMIT.test(item.commit) &&
+    UNDO_POINT.test(item.commit) &&
     typeof item.revertedAt === "string"
   );
 }

@@ -172,6 +172,7 @@ export async function runRepositoryLayoutStage(input: {
         ...(input.provider === undefined ? {} : { provider: input.provider }),
         plan: layout,
         paths: lifecycleChangedPaths(layout),
+        layoutMoves: layout.moves,
         notice: {
           effect: "repository_layout",
           planId: layout.planId,
@@ -181,10 +182,11 @@ export async function runRepositoryLayoutStage(input: {
       });
       applied = { receipt, lines: crossCheckedEffectLines(report), notice: report };
     } else {
-      // ADR-0610: a generated-only layout refresh commits too, so it never stays uncommitted.
+      // ADR-0708: a generated-only layout refresh is backed up and stays in the working tree too.
       const generated = await applyGeneratedEffect({
         repositoryRoot: layout.repositoryRoot,
         paths: lifecycleChangedPaths(layout),
+        layoutMoves: layout.moves,
         notice: {
           effect: "repository_layout",
           planId: layout.planId,
@@ -195,7 +197,7 @@ export async function runRepositoryLayoutStage(input: {
       applied = {
         receipt: generated.receipt,
         lines: [generatedEffectLine(generated)],
-        notice: { commit: generated.commit, undo: generated.undo },
+        notice: { effect: generated.effect, undo: generated.undo },
       };
     }
   } finally {

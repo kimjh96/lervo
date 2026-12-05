@@ -11,6 +11,7 @@ import {
   type RepositoryUpgradeInvocation,
   type RepositoryUpgradeRunner,
 } from "../src/host-repository-upgrade-runner.js";
+import { upgradeActorFrom } from "../src/upgrade-actor.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -408,5 +409,30 @@ describe("the linked lervo runner", () => {
     const slow = run(["upgrade", "--root", "/slow", "--json"], controller.signal);
     setTimeout(() => controller.abort(), 200);
     await expect(slow).resolves.toEqual({ kind: "interrupted" });
+  });
+
+  it("names the host follower as each upgrade's actor, so it writes no repository byte", async () => {
+    const directory = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-follow-actor-")));
+    directories.push(directory);
+    const executable = resolve(directory, "lervo");
+    await writeFile(
+      executable,
+      ["#!/bin/sh", `printf '{"status":"%s"}' "$LERVO_UPGRADE_ACTOR"`, ""].join("\n"),
+    );
+    await chmod(executable, 0o755);
+    const environment = { ...process.env, LERVO_UPGRADE_ACTOR: "foreground" };
+    const run = createLinkedCliUpgradeRunner(executable, environment);
+    await expect(run(["upgrade", "--root", "/ok", "--json"])).resolves.toMatchObject({
+      kind: "result",
+      status: "host_follower",
+    });
+    expect(upgradeActorFrom({ LERVO_UPGRADE_ACTOR: "host_follower" })).toBe("host_follower");
+    expect(upgradeActorFrom({})).toBe("foreground");
+    // A follower of an earlier release sets no actor, but its launchd job's label reaches the
+    // upgrade it runs, so the first pass after this release writes nothing either.
+    expect(upgradeActorFrom({ XPC_SERVICE_NAME: "com.lervo.host.follow" })).toBe("host_follower");
+    expect(upgradeActorFrom({ XPC_SERVICE_NAME: "application.com.apple.Terminal.1" })).toBe(
+      "foreground",
+    );
   });
 });

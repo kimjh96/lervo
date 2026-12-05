@@ -26,7 +26,7 @@ export async function runKnowledgeRevert(args: string[], io: CliIo): Promise<num
     io.stdout(
       json
         ? `${JSON.stringify(result, null, 2)}\n`
-        : `Reverted the ${result.effect} effect of ${result.revertedCommit} (${result.paths.length} paths).\n${result.heldMoves > 0 ? `Lervo keeps ${result.heldMoves} documents in place until their bytes change.\n` : ""}${result.commit === null ? "Commit the restored paths with the current change.\n" : `commit: ${result.commit}\n`}`,
+        : `Reverted the ${result.effect} effect of ${result.revertedCommit} (${result.paths.length} paths).\n${result.heldMoves > 0 ? `Lervo keeps ${result.heldMoves} documents in place until their bytes change.\n` : ""}Commit the restored paths with the current change.\n`,
     );
     return 0;
   } catch (error) {

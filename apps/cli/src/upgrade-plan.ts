@@ -27,11 +27,11 @@ import {
   type RepositoryReplicaServiceStage,
 } from "./repository-replica-service.js";
 import { upgradeHost, type UpgradeHost } from "./upgrade-host.js";
-import { knowledgeStageWait } from "./upgrade-knowledge-gate.js";
 import {
   inspectKnowledgeStoreStage,
   type KnowledgeStoreStage,
 } from "./upgrade-knowledge-store-stage.js";
+import { NEEDS_FOREGROUND_UPGRADE, type UpgradeActor } from "./upgrade-actor.js";
 import { inspectRegisteredNodeUpgrade, type NodeUpgradeStage } from "./upgrade-node.js";
 import {
   inspectKnowledge,
@@ -240,7 +240,7 @@ const UPGRADE_POLICY: RepositoryUpgradePlan["policy"] = {
 export async function createRepositoryUpgradePlan(
   root: string,
   host: UpgradeHost = upgradeHost(),
-  options: { knowledgeStore?: boolean } = {},
+  options: { knowledgeStore?: boolean; actor?: UpgradeActor } = {},
 ): Promise<RepositoryUpgradePlan> {
   const repositoryRoot = await realpath(resolve(root));
   const project = await loadProjectManifest(repositoryRoot);
@@ -258,7 +258,7 @@ export async function createRepositoryUpgradePlan(
       workforceDeferral === null
         ? inspectWorkforce(repositoryRoot)
         : Promise.resolve(deferredWorkforce(deferralReason(workforceDeferral))),
-      inspectTerminalIntegration(repositoryRoot),
+      inspectTerminalIntegration(repositoryRoot, options.actor),
       knowledgeDeferral === null
         ? inspectKnowledge(repositoryRoot)
         : Promise.resolve(deferredKnowledge(deferralReason(knowledgeDeferral))),
@@ -304,25 +304,18 @@ export async function createRepositoryUpgradePlan(
     hold === null || (stage.disposition !== "safe_apply" && stage.disposition !== "deferred")
       ? stage
       : ({ ...stage, disposition: "lervo_debt", reason: "owner_hold" } as T);
-  // ADR-0610: knowledge stages commit to the base branch from the convergence owner, so anywhere
-  // else they wait as Lervo debt, with the reason the apply would skip them for.
-  const knowledgeWait =
-    held(knowledge).disposition === "safe_apply"
-      ? await knowledgeStageWait(repositoryRoot, knowledge)
-      : null;
+  // ADR-0708: the host follower writes no repository byte, so a knowledge stage it would apply,
+  // now or after an earlier stage, waits for a foreground upgrade.
+  const knowledgeWaits =
+    options.actor === "host_follower" &&
+    (held(knowledge).disposition === "safe_apply" || held(knowledge).disposition === "deferred");
   const heldStages = {
     capabilities: held({ disposition: capabilityDisposition }).disposition,
     workforce: held(workforce),
     terminal: held(terminal.stage),
-    knowledge:
-      knowledgeWait === null
-        ? held(knowledge)
-        : {
-            ...knowledge,
-            disposition: "lervo_debt" as const,
-            reason: knowledgeWait.reason,
-            blockers: [...knowledge.blockers, ...knowledgeWait.blockers],
-          },
+    knowledge: knowledgeWaits
+      ? { ...knowledge, disposition: "lervo_debt" as const, reason: NEEDS_FOREGROUND_UPGRADE }
+      : held(knowledge),
     node: held(nodeStage),
     eventWriter: held(eventWriter),
     knowledgeStore: held(knowledgeStore),
