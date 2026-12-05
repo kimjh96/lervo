@@ -36,6 +36,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * check: the provider transcript, read from the size it had when the delivery was made.
    */
   observation?: TerminalKnowledgeObservation;
+  /**
+   * How often each delivered item went again because its observation did not find it in the
+   * transcript, keyed `<item>@<content hash>`, so one that never shows is not sent forever.
+   */
+  redelivered?: Record<string, number>;
 }
 
 export interface KnowledgeSessionBaseline {
@@ -68,6 +73,14 @@ export interface TerminalKnowledgeObservation {
 export const MAXIMUM_PENDING_OBSERVATIONS = 16;
 
 const SEGMENTS = [".lervo", "state", "terminal-integration", "knowledge-delivery"] as const;
+/**
+ * The delivered set's revision. Before revision 2 an observation that found a delivery missing
+ * from the transcript left it in the set, so a rule whose answer never reached the model (a hook
+ * past its deadline prints nothing, yet its delivery was already recorded) was never sent again.
+ * A set of an earlier revision is read as empty once, so each rule and memory entry goes again.
+ */
+const DELIVERED_SET_REVISION = 2;
+const MAXIMUM_REDELIVERED = 256;
 const MAXIMUM_SESSIONS = 256;
 const MAXIMUM_BYTES = 64 * 1024;
 
@@ -109,6 +122,14 @@ function stringRecord(value: unknown): Record<string, string> {
       (entry): entry is [string, string] => typeof entry[1] === "string",
     ),
   );
+}
+
+function redeliveredField(value: unknown): { redelivered?: Record<string, number> } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const entries = Object.entries(value)
+    .filter((entry): entry is [string, number] => Number.isSafeInteger(entry[1]) && entry[1] > 0)
+    .slice(-MAXIMUM_REDELIVERED);
+  return entries.length === 0 ? {} : { redelivered: Object.fromEntries(entries) };
 }
 
 function enforcementFields(
@@ -213,7 +234,10 @@ export async function readTerminalKnowledgeSession(
   try {
     const parsed = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
     return {
-      delivered: stringRecord(parsed.delivered),
+      delivered:
+        parsed.deliveredSetRevision === DELIVERED_SET_REVISION
+          ? stringRecord(parsed.delivered)
+          : {},
       deniedScopes: Array.isArray(parsed.deniedScopes)
         ? parsed.deniedScopes.filter((scope): scope is string => typeof scope === "string")
         : [],
@@ -221,6 +245,7 @@ export async function readTerminalKnowledgeSession(
         typeof parsed.preToolHookObservedAt === "string" ? parsed.preToolHookObservedAt : null,
       ...enforcementFields(parsed),
       ...observationField(parsed.observation),
+      ...redeliveredField(parsed.redelivered),
     };
   } catch {
     return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
@@ -257,7 +282,8 @@ export async function writeTerminalKnowledgeSession(
 ): Promise<void> {
   const directory = (await stateDirectory(root, true))!;
   const path = sessionFile(root, provider, providerSessionId);
-  await replaceFile(path, `${JSON.stringify(session)}\n`, { mode: 0o600, syncDirectory: false });
+  const stored = { ...session, deliveredSetRevision: DELIVERED_SET_REVISION };
+  await replaceFile(path, `${JSON.stringify(stored)}\n`, { mode: 0o600, syncDirectory: false });
   await prune(directory, path.slice(directory.length + 1));
 }
 
