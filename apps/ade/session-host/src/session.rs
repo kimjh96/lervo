@@ -180,10 +180,17 @@ impl Fanout {
         }
     }
 
-    /// Whether work the provider runs in the background keeps the session from resting now: as
-    /// far as its last report said, and for at most `UNCONFIRMED_HOLD` once that is unconfirmed.
+    /// Whether work the provider runs in the background keeps the session from resting now: for at
+    /// most `BACKGROUND_HOLD` from its start, and `UNCONFIRMED_HOLD` once its report is unconfirmed.
     pub(crate) fn holds_background(&self) -> bool {
         self.hold.holds(&self.signals, tokio::time::Instant::now())
+    }
+
+    /// Whether the provider's last report says it runs work in the background now, which an ended
+    /// provider may have left running.
+    pub(crate) fn reports_background(&self) -> bool {
+        self.hold
+            .reported(&self.signals, tokio::time::Instant::now())
     }
 
     /// When unconfirmed background work stops keeping the session from resting, while it does.
