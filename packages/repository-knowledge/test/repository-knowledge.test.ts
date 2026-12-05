@@ -211,6 +211,25 @@ describe("repository knowledge migration", () => {
     expect(paths).toContain("apps/app/ios/app/App.swift");
   });
 
+  it("reads the index as current for its compiled snapshot and stale once the repository changes", async () => {
+    const root = await repository();
+    await writeFile(resolve(root, "guide.md"), "# Guide\n\nHow the repository works.\n");
+    await initialize(root);
+    await applyKnowledgeMigrationPlan(
+      await createKnowledgeMigrationPlan({ repositoryRoot: root }),
+      new Date("2026-12-05T00:00:00Z"),
+      () => undefined,
+    );
+    const index = async () =>
+      (
+        await queryRepositoryKnowledge({ repositoryRoot: root, query: "Repository knowledge" })
+      ).hits.find((hit) => hit.path === "docs/knowledge/index.md");
+    // The index cites no file unit; its freshness is its bundle's snapshot against the current one.
+    expect(await index()).toMatchObject({ freshness: "current" });
+    await writeFile(resolve(root, "notes.md"), "# Notes\n\nA document added after the compile.\n");
+    expect(await index()).toMatchObject({ freshness: "stale" });
+  });
+
   it("materializes a cited structural bundle for a new repository with no documents", async () => {
     const root = await repository();
     await mkdir(resolve(root, "src"));

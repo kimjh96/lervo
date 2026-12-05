@@ -671,11 +671,6 @@ function desiredOutputs(input: {
     );
   });
   const instructionRouteBlock = instructionRouteBlockOf(input.scan, input.rulesInStore);
-  const publicationSourceIds = new Set(
-    input.scan.sources
-      .filter(repositorySourceCanEnterStructuralPublication)
-      .map((source) => source.sourceId),
-  );
   const publicationSnapshotId = repositoryKnowledgePublicationSnapshotId(input.scan);
   const bundleId = stableId("bundle", {
     projectId: input.scan.projectId,
@@ -699,9 +694,10 @@ function desiredOutputs(input: {
     path: indexPath,
     ownership: "lervo_generated",
     publicationStatus: "draft",
-    sourceUnitVersionIds: input.scan.units
-      .filter((item) => item.unitKind === "file" && publicationSourceIds.has(item.sourceId))
-      .map((item) => item.unitVersionId),
+    // The index shows counts, totals, category links, and the publication snapshot, not any one
+    // file. It cites no file unit: listing every one grew with the repository toward the concept
+    // bound, and its freshness is the bundle's snapshot against the current one (query.ts).
+    sourceUnitVersionIds: [],
     assurance: "unreviewed",
     freshness: "current",
   });

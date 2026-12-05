@@ -14,6 +14,7 @@ import {
 import { ConceptRegistryRefusalError, readConceptRegistryFile } from "./concept-registry-read.js";
 import {
   legacyStructuralConceptDirectory,
+  structuralBundleDirectory,
   structuralConceptDirectory,
 } from "./structural-projection.js";
 
@@ -261,4 +262,32 @@ export async function loadStoredRelations(
     }
   }
   return results;
+}
+
+/**
+ * Each stored structural bundle's publication snapshot, by its entry path (the index it opens
+ * with): the snapshot that index was compiled from. A bundle that does not read is left out, so
+ * its index reads as unknown.
+ */
+export async function loadStoredBundleSnapshots(root: string): Promise<Map<string, string>> {
+  const files = await listKnowledgeArtifactPaths({
+    root,
+    directory: structuralBundleDirectory,
+    extension: "yaml",
+    maximumFiles: 64,
+  });
+  const snapshots = new Map<string, string>();
+  for (const file of files) {
+    try {
+      const value = parse(await readFile(resolve(root, file), "utf8")) as {
+        entryPath?: unknown;
+        sourceSnapshotId?: unknown;
+      };
+      if (typeof value.entryPath === "string" && typeof value.sourceSnapshotId === "string")
+        snapshots.set(value.entryPath, value.sourceSnapshotId);
+    } catch {
+      // An unreadable bundle names no snapshot.
+    }
+  }
+  return snapshots;
 }

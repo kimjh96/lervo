@@ -14,8 +14,19 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-describe("bounding a structural concept where it is written (review of #1095, N1)", () => {
-  it("names a concept past the registry's bound instead of writing a file every reader refuses", async () => {
+/** The index concept the plan writes: its sidecar, whose `path` is the index publication. */
+function indexConcept(operations: readonly { path: string; content?: string }[]): string {
+  const sidecar = operations.find(
+    (operation) =>
+      operation.path.includes("/structural/concepts/") &&
+      operation.content?.includes("path: docs/knowledge/index.md") === true,
+  );
+  expect(sidecar?.content).toBeDefined();
+  return sidecar!.content!;
+}
+
+describe("the index concept does not grow with the repository (root of #1157)", () => {
+  it("writes the same small index concept for 4,000 and 40,000 file units", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "structural-concept-bound-"));
     roots.push(root);
     await applyInitPlan(await createInitPlan({ root, projectId }));
@@ -26,27 +37,32 @@ describe("bounding a structural concept where it is written (review of #1095, N1
       policy: defaultRepositoryKnowledgePolicy,
       observeRevision: async () => ({ status: "observed", content: `${"a".repeat(40)}\n` }),
     });
-    // The index concept lists every file unit of the publication. Enough of them push it past
-    // 1 MiB, as an index of every page of a large repository would.
+    // The index once cited every file unit of the publication, so 40,000 of them pushed its
+    // concept past the 1 MiB registry bound and the whole compile was refused.
     const file = scan.units.find((unit) => unit.unitKind === "file")!;
-    const units = Array.from({ length: 40_000 }, (_, index) => ({
-      ...file,
-      unitVersionId: `uv_${index.toString(16).padStart(24, "0")}`,
-    }));
-    await expect(
-      createKnowledgeMigrationPlanForScan({
-        repositoryRoot: root,
-        scan: { ...scan, units: [...scan.units, ...units] },
-      }),
-    ).rejects.toMatchObject({
-      code: "knowledge_source_limit_exceeded",
-      message: expect.stringMatching(
-        /^The structural concept concept_[a-f0-9]{24} of docs\/knowledge\/index\.md would be \d+ bytes, past the 1048576-byte concept registry bound; it was not written\.$/u,
-      ),
+    const withUnits = (count: number) => ({
+      ...scan,
+      units: [
+        ...scan.units,
+        ...Array.from({ length: count }, (_, index) => ({
+          ...file,
+          unitVersionId: `uv_${index.toString(16).padStart(24, "0")}`,
+        })),
+      ],
     });
-    // The repository as it is writes its concepts as before.
-    await expect(
-      createKnowledgeMigrationPlanForScan({ repositoryRoot: root, scan }),
-    ).resolves.toMatchObject({ projectId });
+    const small = await createKnowledgeMigrationPlanForScan({
+      repositoryRoot: root,
+      scan: withUnits(4_000),
+    });
+    const large = await createKnowledgeMigrationPlanForScan({
+      repositoryRoot: root,
+      scan: withUnits(40_000),
+    });
+    // Nothing is held or refused, and the index concept cites no unit and stays the same size.
+    const smallIndex = indexConcept(small.operations as { path: string; content?: string }[]);
+    const largeIndex = indexConcept(large.operations as { path: string; content?: string }[]);
+    expect(largeIndex).toContain("sourceUnitVersionIds: []");
+    expect(Buffer.byteLength(largeIndex)).toBe(Buffer.byteLength(smallIndex));
+    expect(Buffer.byteLength(largeIndex)).toBeLessThan(2_048);
   });
 });
