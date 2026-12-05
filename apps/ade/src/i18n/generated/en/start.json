@@ -1011,6 +1011,12 @@
       "value": "). Try again."
     }
   ],
+  "start.keptChanges.maybe": [
+    {
+      "type": 0,
+      "value": "Removed while Lervo was busy. If it had uncommitted changes, Lervo keeps them for up to 14 days."
+    }
+  ],
   "start.keptChanges.missing": [
     {
       "type": 0,
@@ -1023,6 +1029,12 @@
     {
       "type": 0,
       "value": ")."
+    }
+  ],
+  "start.keptChanges.none": [
+    {
+      "type": 0,
+      "value": "It had no uncommitted changes, so there is nothing to restore."
     }
   ],
   "start.keptChanges.notRetired": [

@@ -154,3 +154,16 @@ export function deferredWithoutProgress(outcome: {
     outcome.tokensObserved === 0
   );
 }
+
+/** Evidence recovery of findings this cycle still observed, the newest `maximum` kept. */
+export function activeEvidenceRecovery(
+  recovery: NonNullable<FreshnessCycleState["evidenceRecovery"]>,
+  active: ReadonlySet<string>,
+  maximum: number,
+): NonNullable<FreshnessCycleState["evidenceRecovery"]> {
+  return Object.fromEntries(
+    Object.entries(recovery)
+      .filter(([recoveryKey]) => active.has(recoveryKey))
+      .slice(-maximum),
+  );
+}

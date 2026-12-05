@@ -300,13 +300,11 @@ export async function runDocumentFreshnessCycle(input: {
     budget: state.budget,
     summary: summarize({ findings: ordered, candidates: finalCandidates, blocked, debt, now }),
     lastCycleAt: now.toISOString(),
-    evidenceRecovery: Object.fromEntries(
-      Object.entries(recovery)
-        .filter(([recoveryKey]) => activeRecoveryKeys.has(recoveryKey))
-        .slice(-MAXIMUM_FIRST_SEEN),
-    ),
+    evidenceRecovery: activeEvidenceRecovery(recovery, activeRecoveryKeys, MAXIMUM_FIRST_SEEN),
     debt,
     zeroSuccessHold,
+    // ADR-0716: the resident check, capacity drops, and unchecked changes behind the queue.
+    suspicionQueue: observation.suspicionQueue,
     // ADR-0604: the usage count and pause outlive the cycle that recorded them.
     ...(state.usageUnavailable === undefined ? {} : { usageUnavailable: state.usageUnavailable }),
   };
@@ -386,6 +384,7 @@ export async function runDocumentFreshnessCycle(input: {
 }
 
 import {
+  activeEvidenceRecovery,
   deferredWithoutProgress,
   freshnessCycleNewsworthy,
   freshnessDebtSummary,

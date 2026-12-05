@@ -33,7 +33,7 @@ async function run(env: NodeJS.ProcessEnv, ...args: string[]) {
 describe("lervo model (ADR-0612)", () => {
   it("chooses a role's routes in one command and shows them", async () => {
     const env = await environment();
-    expect((await run(env, "show")).stdout).toContain("background: provider defaults (effort low)");
+    expect((await run(env, "show")).stdout).toContain("background: provider defaults\n");
     const set = await run(env, "set", "background", "claude/claude-haiku-5-5@medium", "codex");
     expect(set.code).toBe(0);
     expect(set.stdout).toContain("background: claude/claude-haiku-5-5@medium, then codex");
@@ -53,13 +53,12 @@ describe("lervo model (ADR-0612)", () => {
     );
   });
 
-  it("refuses an unknown role, provider, effort, or a review route below its floor", async () => {
+  it("refuses an unknown role, provider, or effort, and keeps a review route at low effort", async () => {
     const env = await environment();
     for (const args of [
       ["set", "everything", "claude"],
       ["set", "routine", "gemini"],
       ["set", "routine", "claude@extreme"],
-      ["set", "review", "claude@low"],
       ["set", "routine"],
       ["set", "routine", "claude", "claude"],
     ]) {
@@ -67,5 +66,9 @@ describe("lervo model (ADR-0612)", () => {
       expect(result.code, args.join(" ")).toBe(1);
     }
     expect(JSON.parse((await run(env, "show", "--json")).stdout).selection.revision).toBe(0);
+    // No role has an effort floor (ADR-0723): the owner's low effort for review stands.
+    const review = await run(env, "set", "review", "claude@low");
+    expect(review.code).toBe(0);
+    expect(review.stdout).toContain("review: claude@low");
   });
 });

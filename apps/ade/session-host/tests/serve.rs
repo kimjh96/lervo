@@ -3070,6 +3070,48 @@ async fn stops_the_provider_at_once_while_the_core_answers_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ends_a_stopped_session_whose_output_the_core_does_not_read() {
+    // Removing a conversation stops its sessions first. A stop waited behind the core's reading
+    // of the output, which a loaded core answers late, so removing failed (pli_fb018db9).
+    let _ = std::fs::remove_file(hang_marker());
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_hang";
+    says(&calls, call("hang_1", "wks_call_hang", "agt_arin", None)).await;
+    told_with("hang_1", 1).await;
+    says(
+        &calls,
+        call("hang_2", "wks_call_hang", "agt_arin", Some(session)),
+    )
+    .await;
+    // The provider streams, and the session waits for the core to read it, for good.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let pressed = std::time::Instant::now();
+    client
+        .send(json!({"kind": "session.stop", "requestId": "req_1", "sessionId": session}))
+        .await;
+    tokio::time::timeout(Duration::from_secs(14), async {
+        while !EXITS
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(ended, _)| ended == session)
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the stopped session ends within the interface's wait");
+    assert!(pressed.elapsed() < Duration::from_secs(14));
+    let _ = std::fs::remove_file(hang_marker());
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn writes_no_message_the_owner_stopped_while_the_core_prepared_it() {
     let directory = tempfile::tempdir().unwrap();
     let core = FakeCore::default();

@@ -54,6 +54,8 @@ export function documentFreshnessPolicySectionValid(value: unknown): boolean {
       "crossCheck",
       (item) => item === "required_for_consequential" || item === "always" || item === "never",
     ],
+    ["recordRoots", (item) => Array.isArray(item) && item.length <= 32 && item.every(relativeRoot)],
+    ["summaryMinimumAreas", (item) => boundedInteger(item, 2, 32)],
   ];
   return checks.every(([key, valid]) => section[key] === undefined || valid(section[key]));
 }
@@ -68,6 +70,9 @@ export function documentFreshnessPolicy(policy: {
     safetyPatterns: [
       ...(policy.documentFreshness?.safetyPatterns ??
         defaultDocumentFreshnessPolicy.safetyPatterns),
+    ],
+    recordRoots: [
+      ...(policy.documentFreshness?.recordRoots ?? defaultDocumentFreshnessPolicy.recordRoots),
     ],
   };
 }

@@ -43,7 +43,10 @@ function fakeStrategy(
       assertAdmitted: () => undefined,
     },
     instructedRun: vi.fn((request) => ({
-      arguments: ["instructed", request.reasoningEffort],
+      arguments: [
+        "instructed",
+        ...(request.reasoningEffort === undefined ? [] : [request.reasoningEffort]),
+      ],
       files: [{ path: resolve(request.workingDirectory, "fake.json"), content: "fake" }],
     })),
     documentNormalizationRun: vi.fn(() => ({ arguments: ["normalize"], files: [] })),
@@ -105,8 +108,9 @@ it("runs the strategy's invocation and returns its result without capability tel
     usage,
   });
   const run = vi.mocked(strategy.instructedRun).mock.calls[0]![0];
+  // The runner names no effort its caller did not (ADR-0723).
+  expect(run).not.toHaveProperty("reasoningEffort");
   expect(run).toMatchObject({
-    reasoningEffort: "low",
     systemPrompt: "Review.",
     model: "fake-model",
     responseSchema: {
@@ -115,7 +119,7 @@ it("runs the strategy's invocation and returns its result without capability tel
     },
   });
   expect(seen[0]!.arguments).toEqual(["--version"]);
-  expect(seen[1]).toMatchObject({ arguments: ["instructed", "low"], file: "fake" });
+  expect(seen[1]).toMatchObject({ arguments: ["instructed"], file: "fake" });
   expect(seen[1]!.cwd).toBe(providerCliDispatchContext().cwd);
   expect(existsSync(run.workingDirectory)).toBe(false);
 });

@@ -37,6 +37,18 @@
       "value": "Remove"
     }
   ],
+  "workspace.retire.failed.application_timeout": [
+    {
+      "type": 0,
+      "value": "Lervo is busy and did not answer in time, so the workspace is still here. Try again in a moment."
+    }
+  ],
+  "workspace.retire.failed.application_unavailable": [
+    {
+      "type": 0,
+      "value": "Lervo could not be reached, so the workspace is still here. Try again once Lervo is back."
+    }
+  ],
   "workspace.retire.failed.other": [
     {
       "type": 0,

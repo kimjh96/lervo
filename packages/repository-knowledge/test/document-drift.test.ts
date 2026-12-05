@@ -56,9 +56,10 @@ const AGENTS = [
 ].join("\n");
 
 /** Models Argo: entrypoints still point at a v2 tree that a later commit removed. */
-async function argoLikeRepository(): Promise<string> {
+async function argoLikeRepository(extra: Record<string, string> = {}): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-document-drift-"));
   roots.push(root);
+  for (const [path, content] of Object.entries(extra)) await put(root, path, content);
   await put(
     root,
     "README.md",
@@ -163,6 +164,30 @@ describe("document drift lint", () => {
     expect(serialized).not.toContain("class Limits");
     expect(serialized).not.toContain("managed/only/path.py");
     expect(serialized).not.toContain("docs/archive");
+  });
+
+  it("never notifies a record as stale but keeps its link findings (ADR-0716)", async () => {
+    const root = await argoLikeRepository({
+      "docs/evidence/engine-run.md":
+        "# Engine run\n\nMeasured `v2/argo_v2/live/engine.py`. See [the run](missing-run.json).\n",
+    });
+    const lint = await lintRepositoryKnowledge(root, { documentStaleness: "evaluate" });
+    expect(lint.documentStaleness).toMatchObject({ status: "observed", stale: 4 });
+    expect(codes(lint.issues, "document_stale").map((issue) => issue.path)).toEqual([
+      "AGENTS.md",
+      "README.md",
+      "docs/design.md",
+    ]);
+    expect(codes(lint.issues, "markdown_link_target_missing")).toContainEqual({
+      path: "docs/evidence/engine-run.md",
+      target: "docs/evidence/missing-run.json",
+      reasons: undefined,
+    });
+    expect(
+      documentDriftAttentionIssues(lint).some((item) =>
+        item.detail.includes("path=docs/evidence/engine-run.md target=v2"),
+      ),
+    ).toBe(false);
   });
 
   it("projects drift as bounded agent-owned attention and records staleness only when asked", async () => {
@@ -353,15 +378,16 @@ it("keeps complete staleness state across partial observations and restores comp
     current: 0,
   });
   expect(await readFile(statePath, "utf8")).toBe(recorded);
+  // ADR-0716: the staleness projection is no source of freshness findings, partial or complete.
   expect(
     (
       await observeDocumentFreshnessFindings({
         repositoryRoot: root,
         now: new Date(),
-        lint: partial,
+        lint: complete,
       })
-    ).stalenessReportCurrent,
-  ).toBe(false);
+    ).findings.filter((item) => item.sources.includes("document_stale")),
+  ).toEqual([]);
   expect(await lintRepositoryKnowledge(root, options)).toEqual(complete);
   expect((await readRecordedDocumentStalenessReport(root))?.coverage).toBe("complete");
 });

@@ -1,5 +1,7 @@
 import {
   type AgentOrigin,
+  type ModelEffort,
+  type ModelTier,
   type WorkforceProvider,
   type WorkforceEventRecorder,
   type WorkforceAgent,
@@ -126,8 +128,7 @@ export async function registerAgentOnce(input: {
     delegationDepth,
     status: "active",
     ...(input.origin === undefined ? {} : { origin: input.origin }),
-    // A team agent runs on what its role's work asks; Lervo's own run under Lervo's model routes.
-    ...(input.origin === "lervo" ? {} : { model: roleModel(input.roleId) }),
+    // A team agent's model is its role's, derived and not stored (ADR-0723).
     revision: 1,
     createdAt,
     updatedAt: createdAt,
@@ -161,12 +162,20 @@ export async function registerAgentOnce(input: {
         parentAgentId: agent.parentAgentId,
         delegationDepth,
         ...(agent.origin === undefined ? {} : { origin: agent.origin }),
-        ...(agent.model === undefined
-          ? {}
-          : { modelTier: agent.model.tier, effort: agent.model.effort }),
+        ...(input.origin === "lervo" ? {} : roleModelEventFields(input.roleId)),
       },
     },
   });
+}
+
+/**
+ * The model a team agent's registration names: its role's tier at effort `auto`. It is not stored,
+ * so an older Lervo, whose readers accept only named efforts, still reads the record (ADR-0723).
+ * Lervo's own agents run under Lervo's model routes and name none.
+ */
+function roleModelEventFields(roleId: string): { modelTier: ModelTier; effort: ModelEffort } {
+  const { tier, effort } = roleModel(roleId);
+  return { modelTier: tier, effort };
 }
 
 export function registerAgent(input: {
