@@ -13,7 +13,8 @@ use lervo_session_core::transcript::{Content, Input};
 /// the provider's output waits for answers in all. Waiting is the retry: the resident process
 /// already holds the chunk, so sending it again would decode it twice. While a read waits, the
 /// session's other commands, such as opening the conversation or sending a message, wait behind
-/// it, so the whole read shares one budget, and a chunk after the budget waits as long as before.
+/// it, so the whole read shares one budget, and a chunk after the budget waits as long as before:
+/// up to `slow` more each, so the budget is not a limit on a read of many chunks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OutputPatience {
     pub slow: Duration,
