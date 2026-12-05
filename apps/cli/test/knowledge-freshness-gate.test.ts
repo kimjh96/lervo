@@ -10,12 +10,17 @@ import {
   RELATION_WEB_STATE_PATH,
   writeRelationWebStore,
 } from "../../../packages/repository-knowledge/src/relation-web-store.js";
+import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
 import { buildRelationWeb } from "../../../packages/repository-knowledge/src/relation-web.js";
 
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
-import { freshnessContextBeforeCommit } from "../src/knowledge-freshness-gate.js";
+import {
+  freshnessContextBeforeCommit,
+  freshnessNoticeAtCommit,
+} from "../src/knowledge-freshness-gate.js";
 import { runKnowledgeGate } from "../src/knowledge-gate-command.js";
 import { knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
+import { knowledgeReading } from "../src/terminal-knowledge-hooks.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -28,7 +33,7 @@ const files: Record<string, string> = {
 };
 
 /** A repository whose stored relation web predates a staged change to the code a document names. */
-async function stagedCodeChange(): Promise<string> {
+async function stagedCodeChange(stage = true): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-freshness-gate-"));
   roots.push(root);
   const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
@@ -65,7 +70,7 @@ async function stagedCodeChange(): Promise<string> {
     "keep",
   );
   await writeFile(resolve(root, "packages/hub/src/server.ts"), "export const port = 2;\n");
-  git("add", "packages/hub/src/server.ts");
+  if (stage) git("add", "packages/hub/src/server.ts");
   return root;
 }
 
@@ -142,4 +147,51 @@ describe("ADR-0716 commit gate in the CLI", () => {
       await freshnessContextBeforeCommit({ workingDirectory: root, calls: commit, now }),
     ).toBeNull();
   });
+
+  it("checks every staged path, past the gate's 256, and says so when Git cannot list them", async () => {
+    const root = await stagedCodeChange();
+    for (let index = 0; index < 300; index++) {
+      const path = `generated/file-${String(index).padStart(3, "0")}.txt`;
+      await mkdir(dirname(resolve(root, path)), { recursive: true });
+      await writeFile(resolve(root, path), `${index}\n`);
+    }
+    execFileSync("git", ["-C", root, "add", "generated"]);
+    const now = new Date();
+    // `generated/` sorts before `packages/`, so the named file is past the first 256 paths.
+    expect(await freshnessNoticeAtCommit({ workingDirectory: root, now })).toContain(
+      "docs/architecture/system.md:3",
+    );
+    const unlisted = await freshnessNoticeAtCommit({
+      workingDirectory: root,
+      now,
+      listPaths: async () => {
+        throw new Error("git timed out");
+      },
+    });
+    expect(unlisted).toBe(
+      "Lervo could not check documents for this commit (staged_paths_unavailable); the turn end, else the resident, checks it.",
+    );
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
+    ).toEqual(["staged_paths_unavailable"]);
+  });
+
+  it.each([["git add -A && git commit -m x"], ["git commit -am x"]])(
+    "sees the changes `%s` will stage at the provider hook",
+    async (command) => {
+      const root = await stagedCodeChange(false);
+      const calls = knowledgeReading("claude")!.toolCalls("Bash", { command }, root);
+      const notice = await freshnessContextBeforeCommit({
+        workingDirectory: root,
+        calls,
+        now: new Date(),
+      });
+      expect(notice).toContain(
+        "Lervo checked every change this command may commit, staged or not.",
+      );
+      expect(notice).toContain(
+        "docs/architecture/system.md:3  names packages/hub/src/server.ts, which this commit changes",
+      );
+    },
+  );
 });

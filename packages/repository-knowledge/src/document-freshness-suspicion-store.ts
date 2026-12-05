@@ -290,8 +290,16 @@ export async function settleDocumentFreshnessSuspicion(
 export interface DocumentFreshnessUncheckedChange {
   enforcementPoint: DocumentFreshnessEnforcementPoint;
   changeDigest: string;
+  /**
+   * ADR-0716 section 7's codes, plus `staged_paths_unavailable`: Git could not list the paths a
+   * commit changes, so the commit gate checked nothing.
+   */
   reasonCode:
-    "relation_web_missing" | "relation_web_stale" | "deadline_exceeded" | "store_unavailable";
+    | "relation_web_missing"
+    | "relation_web_stale"
+    | "deadline_exceeded"
+    | "store_unavailable"
+    | "staged_paths_unavailable";
   occurredAt: string;
   /**
    * The revision the unchecked range starts at, for the resident: one record per start, which a
@@ -309,6 +317,7 @@ const reasonCodes = new Set([
   "relation_web_stale",
   "deadline_exceeded",
   "store_unavailable",
+  "staged_paths_unavailable",
 ]);
 
 function validUncheckedChange(item: unknown): item is DocumentFreshnessUncheckedChange {

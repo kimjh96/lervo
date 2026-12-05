@@ -69,7 +69,7 @@ export function sessionGateDigest(
 }
 
 /** The paths the checkout has staged, or none when Git cannot say so quickly. */
-export async function knowledgeStagedPaths(executionRoot: string): Promise<string[]> {
+async function stagedPaths(executionRoot: string): Promise<string[]> {
   try {
     const { stdout } = await run("git", ["diff", "--cached", "--name-only", "-z"], {
       cwd: executionRoot,
@@ -145,7 +145,7 @@ export async function tellKnowledgeChange(input: {
     earlierTexts: await earlierTexts(input.storage, changes),
     touchedPaths: [
       ...(input.session.writtenPaths ?? []),
-      ...(await knowledgeStagedPaths(input.executionRoot)),
+      ...(await stagedPaths(input.executionRoot)),
     ],
     delivered: input.session.delivered,
     characterLimit: input.characterLimit,

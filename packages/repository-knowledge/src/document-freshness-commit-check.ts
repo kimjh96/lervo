@@ -146,7 +146,8 @@ export async function checkDocumentFreshnessAtCommit(input: {
    * as the main checkout of a linked worktree. Defaults to `root`.
    */
   stateRoot?: string;
-  stagedPaths: readonly string[];
+  /** Every path the commit may change; null when Git could not list them. */
+  stagedPaths: readonly string[] | null;
   now: Date;
   workId?: string | null;
   deadlineMs?: number;
@@ -155,8 +156,15 @@ export async function checkDocumentFreshnessAtCommit(input: {
   const clock = input.clock ?? (() => performance.now());
   const started = clock();
   const late = () => clock() - started > (input.deadlineMs ?? DOCUMENT_FRESHNESS_COMMIT_GATE_MS);
-  const staged = [...new Set(input.stagedPaths)].sort();
   const stateRoot = input.stateRoot ?? input.root;
+  if (input.stagedPaths === null)
+    return unchecked(
+      stateRoot,
+      "staged_paths_unavailable",
+      sha256(canonicalJson({ staged: null, at: input.now.toISOString() })),
+      input.now,
+    );
+  const staged = [...new Set(input.stagedPaths)].sort();
   const web = readWeb(input.root) ?? (stateRoot === input.root ? null : readWeb(stateRoot));
   const changeDigest = sha256(canonicalJson({ base: web?.observedRevision ?? null, staged }));
   if (web === null) return unchecked(stateRoot, "relation_web_missing", changeDigest, input.now);
