@@ -12,7 +12,7 @@ import { Select } from "../../../ui/Select";
 import { useItemSpace } from "../../../ui/space";
 import { useWorkspaceStore } from "../../workspaces";
 import { renameAgent, setAgentModel, setAgentStatus } from "../model/controller";
-import { tierChangeable, tierChoices } from "../model/model-choices";
+import { effortChange, tierChangeable, tierChoices } from "../model/model-choices";
 import { changeFailureCode } from "../model/roles";
 import { useAgentStore } from "../model/store";
 import styles from "./AgentProfile.module.css";
@@ -168,7 +168,7 @@ export function AgentProfile(props: { agentId: string }) {
                   }))}
                   onChange={(effort) =>
                     run(
-                      () => setAgentModel(commands, projectId, agent, { tier: model.tier, effort }),
+                      () => setAgentModel(commands, projectId, agent, effortChange(model, effort)),
                       effort === "auto",
                     )
                   }

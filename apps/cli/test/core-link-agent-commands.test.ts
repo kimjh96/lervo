@@ -110,6 +110,7 @@ describe("the core link's agent commands", () => {
       effort: "auto",
       source: "role",
       displayName: "Opus",
+      roleTier: "strong",
     });
     const changed = (await runCoreLinkAgentCommand("agent.model", {
       projectId,
@@ -123,6 +124,7 @@ describe("the core link's agent commands", () => {
       effort: "xhigh",
       source: "owner",
       displayName: "Fable",
+      roleTier: "strong",
     });
     await expect(
       runCoreLinkAgentCommand("agent.model", {
@@ -147,6 +149,7 @@ describe("the core link's agent commands", () => {
       effort: "auto",
       source: "role",
       displayName: "Opus",
+      roleTier: "strong",
     });
     await expect(
       runCoreLinkAgentCommand("agent.model", {

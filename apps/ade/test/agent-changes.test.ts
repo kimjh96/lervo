@@ -1,7 +1,11 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { tierChangeable, tierChoices } from "../src/features/agents/model/model-choices";
+import {
+  effortChange,
+  tierChangeable,
+  tierChoices,
+} from "../src/features/agents/model/model-choices";
 import { changeFailureCode } from "../src/features/agents/model/roles";
 import {
   renameAgent,
@@ -93,6 +97,26 @@ describe("a change to an agent", () => {
     expect(changeFailureCode(failure)).toBe("agent_invalid");
     expect(useAgentStore.getState().agents[0]?.model).toMatchObject({ effort: "medium" });
   });
+
+  it("asks for Auto on the role's model, never at the owner's other tier (Bora, #1188)", async () => {
+    const owned: AgentSummary = {
+      ...ciel,
+      model: { tier: "frontier", effort: "high", source: "owner", roleTier: "strong" },
+    };
+    const sent: unknown[] = [];
+    const commands: ApplicationCommands = {
+      async run(command, parameters) {
+        if (command === "agents.list")
+          return { projectId: "prj_a", agents: [owned], roles: [] } as never;
+        sent.push({ command, parameters });
+        return {} as never;
+      },
+    };
+    await setAgentModel(commands, "prj_a", owned, effortChange(owned.model!, "auto"));
+    expect(sent).toMatchObject([
+      { command: "agent.model", parameters: { tier: "strong", effort: "auto" } },
+    ]);
+  });
 });
 
 describe("the profile's model menu", () => {
@@ -116,5 +140,15 @@ describe("the profile's model menu", () => {
     const named = { tier: "balanced", effort: "high" };
     expect(tierChangeable(named)).toBe(true);
     expect(disabled(named)).toEqual([]);
+  });
+
+  it("moves an agent on another model to its role's model when Auto is chosen (Bora, #1188)", () => {
+    // The owner put the agent on frontier; its role runs on strong, where Auto runs.
+    const owned = { tier: "frontier", roleTier: "strong" } as const;
+    expect(effortChange(owned, "auto")).toEqual({ tier: "strong", effort: "auto" });
+    // A named effort keeps the agent's own model.
+    expect(effortChange(owned, "high")).toEqual({ tier: "frontier", effort: "high" });
+    // A core that does not list the role's tier gets the agent's own, and its refusal explains.
+    expect(effortChange({ tier: "frontier" }, "auto")).toEqual({ tier: "frontier", effort: "auto" });
   });
 });

@@ -26,3 +26,17 @@ export function tierChoices(
     disabled: !changeable && choice.tier !== model.tier,
   }));
 }
+
+/**
+ * The change an effort chosen in the profile asks for. Auto runs only on the role's tier, so Auto
+ * chosen on another model moves the agent to its role's model, which the core lists; the menu then
+ * never sends a change the core refuses. A core before it listed the role's tier gets the agent's
+ * own tier, and its refusal says what to choose.
+ */
+export function effortChange(
+  model: Pick<AgentModel, "tier" | "roleTier">,
+  effort: string,
+): { tier: string; effort: string } {
+  const tier = effort === "auto" ? (model.roleTier ?? model.tier) : model.tier;
+  return { tier, effort };
+}
