@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d8fad58f2097c0ce6f70dbb0"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A message sent after a late output's process ended no longer loses its turn: the output left to read goes first, on the same decoder"
