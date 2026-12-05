@@ -175,11 +175,12 @@ describe("main guard decisions (ADR-0725, decision 2)", () => {
         aggregate,
       ]),
     ).toBe("release_metadata");
+    // A missing intent fails release completion: a real break, not stale metadata.
     expect(
       classifyFailure([
         { name: "ESLint and Prettier", steps: ["Check direct-main release completion"] },
       ]),
-    ).toBe("release_metadata");
+    ).toBe("other");
     expect(classifyFailure([{ name: "Tests (shard 3/4)", steps: ["Run tests"] }, aggregate])).toBe(
       "tests",
     );
@@ -505,6 +506,21 @@ describe("main guard effects", () => {
       redCommit: red,
       revertPullRequest: null,
     });
+  });
+
+  it("records the revert's number as soon as it exists, so a failed step cannot orphan it", async () => {
+    const { work, red } = await repository();
+    const { gh, calls } = fakeGh({ ledgerFiles: ["apps/cli/test/a.test.ts"] });
+    const failing = (args) => {
+      if (args[0] === "pr" && args[1] === "comment") throw new Error("main_guard_gh_failed");
+      if (args[0] === "workflow") throw new Error("main_guard_gh_failed");
+      return gh(args);
+    };
+    expect(
+      guard(work, failing, { HEAD_SHA: red, CONCLUSION: "failure", RUN_ATTEMPT: "2" }).revert,
+    ).toBe("main_guard_revert_unverified");
+    expect(readMainRed(gitPort(work)).marker).toMatchObject({ revertPullRequest: 1300 });
+    expect(calls.some(([command, sub]) => command === "pr" && sub === "create")).toBe(true);
   });
 
   it("only comments when the revert conflicts, and keeps the mark", async () => {

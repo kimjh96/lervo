@@ -152,6 +152,13 @@ function openRevert({ git, gh, repository, revert, runId, jobs }) {
     "--body",
     `## Summary\n\n${body}\n\nThe main guard opened this pull request (ADR-0725). Merge it once its verification passes, or close it when a fix lands first; a passing main check closes it.\n`,
   ]).trim();
+  const pullRequest = Number(/\/pull\/(\d+)$/u.exec(url)?.[1] ?? Number.NaN);
+  return { pullRequest, branch, head };
+}
+
+/** Dispatches the revert's full verification, which posts the aggregate status on its head. */
+function verifyRevert({ git, gh, repository, opened }) {
+  const { branch, head } = opened;
   gh([
     "workflow",
     "run",
@@ -165,7 +172,6 @@ function openRevert({ git, gh, repository, revert, runId, jobs }) {
     "-f",
     `base_sha=${git(["rev-parse", "refs/remotes/origin/main"]).stdout.trim()}`,
   ]);
-  return Number(/\/pull\/(\d+)$/u.exec(url)?.[1] ?? Number.NaN);
 }
 
 function clear({ git, gh, repository, read, commit }) {
@@ -278,7 +284,16 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
     if (decision.action === "rerun")
       gh(["run", "rerun", String(runId), "--repo", repository, "--failed"]);
     if (decision.action === "rerun_all") gh(["run", "rerun", String(runId), "--repo", repository]);
-    if (decision.action === "clear") clear({ git, gh, repository, read, commit });
+    if (decision.action === "clear") {
+      try {
+        clear({ git, gh, repository, read, commit });
+      } catch (error) {
+        // Another run changed the marker meanwhile: read it again and decide again.
+        if (error?.message !== "main_guard_marker_push_rejected" || write >= WRITE_ATTEMPTS)
+          throw error;
+        continue;
+      }
+    }
     if (decision.action !== "mark") return { action: decision.action, cause: decision.cause };
     // The marker is written first, so a failed revert or comment can never leave `main` unmarked.
     let written;
@@ -301,37 +316,37 @@ export function runMainGuard({ git, gh, repositoryRoot, environment, now, ledger
  * the mark; a failure is returned as a closed code, and the run fails visibly after the mark.
  */
 function revertAfterMark({ git, gh, repository, runId, commit, seen, decision, written }) {
-  let revertPullRequest;
+  const revert = decision.revert;
+  const jobs = seen.failedJobs;
+  let opened;
   try {
-    revertPullRequest = openRevert({
-      git,
-      gh,
-      repository,
-      revert: decision.revert,
-      runId,
-      jobs: seen.failedJobs,
-    });
+    opened = openRevert({ git, gh, repository, revert, runId, jobs });
   } catch {
     return "main_guard_revert_failed";
   }
-  try {
-    comment({
-      gh,
-      repository,
-      revert: decision.revert,
-      runId,
-      commit,
-      jobs: seen.failedJobs,
-      revertPullRequest,
-    });
-  } catch {
-    return "main_guard_comment_failed";
+  const revertPullRequest = opened === null ? null : opened.pullRequest;
+  // The number is recorded the moment the pull request exists, so a later step that fails never
+  // leaves a revert that no passing commit would close.
+  if (opened !== null) {
+    try {
+      writeMainRed(git, { ...decision.marker, revertPullRequest }, written);
+    } catch {
+      return "main_guard_revert_unrecorded";
+    }
   }
-  if (revertPullRequest === null) return "main_guard_revert_conflict";
-  try {
-    writeMainRed(git, { ...decision.marker, revertPullRequest }, written);
-  } catch {
-    return "main_guard_revert_unrecorded";
+  const failures = [];
+  if (opened !== null) {
+    try {
+      verifyRevert({ git, gh, repository, opened });
+    } catch {
+      failures.push("main_guard_revert_unverified");
+    }
   }
-  return "opened";
+  try {
+    comment({ gh, repository, revert, runId, commit, jobs, revertPullRequest });
+  } catch {
+    failures.push("main_guard_comment_failed");
+  }
+  if (failures.length > 0) return failures[0];
+  return opened === null ? "main_guard_revert_conflict" : "opened";
 }

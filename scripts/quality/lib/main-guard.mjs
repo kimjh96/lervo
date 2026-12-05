@@ -40,12 +40,11 @@ export function parseMainRed(text) {
 
 /** Jobs whose failure follows from another job's: the aggregate and the observe-only shadow. */
 const CONSEQUENT_JOBS = new Set(["CI verification (lervo-ci-v1)", "Test reuse shadow"]);
-/** Steps that check committed CLI release metadata, which stays `exact` until the tag exists. */
-export const RELEASE_METADATA_STEPS = new Set([
-  "Verify release manifest",
-  "Verify release SBOM",
-  "Check direct-main release completion",
-]);
+/**
+ * Steps that check committed CLI release metadata, which stays `exact` until the tag exists. The
+ * release completion check is not one of them: a missing intent is a real break.
+ */
+export const RELEASE_METADATA_STEPS = new Set(["Verify release manifest", "Verify release SBOM"]);
 const TEST_JOB = /^Tests \(shard \d+\/\d+\)$/u;
 
 /**
