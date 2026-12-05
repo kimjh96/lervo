@@ -7,13 +7,14 @@ import { FormattedMessage } from "react-intl";
 import { useAgentStore } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
 import { useRoomStore } from "../model/room-store";
+import { AgentText } from "./agent-text";
 import styles from "./renderers.module.css";
 
 type PeerMessageItem = Extract<ConversationItem, { kind: "peer_message" }>;
 type Origin = NonNullable<PeerMessageItem["origin"]>;
 
 /**
- * The message and its line. The line names the conversation it came from by relation between one
+ * The message, as Markdown like any message's, and its line. The line names the conversation it came from by relation between one
  * agent's own conversations ("From the parent conversation Rebuild plan") and by sender otherwise
  * ("From Bora, in Rebuild plan"); the title opens that conversation. `title` is null for one the
  * list no longer holds, which shows as a closed conversation without a link.
@@ -48,7 +49,7 @@ export function CrossedPeerMessageView({
       <span className={styles.peerFrom}>
         <FormattedMessage id="conversation.peer.fromConversation" values={values} />
       </span>
-      <p className={styles.peerText}>{item.text}</p>
+      <AgentText text={item.text} className={styles.peerText} />
     </div>
   );
 }
@@ -99,7 +100,7 @@ function SessionPeerMessage({ item }: { item: PeerMessageItem }) {
           <FormattedMessage id="conversation.peer.from" values={{ name: item.from }} />
         </span>
       )}
-      <p className={styles.peerText}>{item.text}</p>
+      <AgentText text={item.text} className={styles.peerText} />
     </div>
   );
 }
