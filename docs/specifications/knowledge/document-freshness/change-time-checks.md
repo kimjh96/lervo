@@ -49,7 +49,7 @@ No notice asks the owner to act. Lervo never reports a check it could not finish
 
 Suspicion sets live in `.lervo/state/knowledge/freshness-suspicions/sets.json` under one lock. The store keeps at most 512 sets. Settled sets expire after 30 days, and sets dropped for capacity are counted. `unchecked.json` holds at most 256 unchecked changes, and `resident.json` holds the resident's checked revision. Payloads hold paths, hashes, line numbers, reason codes, and counts, never document or diff text. The private state follows the section 7 shapes, with these additive fields: `sessionDigest`, `checkoutDigest`, `checkedCommits`, and `summaryNotice` on a set, `suspectedHash` on a turn-end document, and the confirmation's `sessionDigest` and `lines`.
 
-The section 7 events (`document.freshness.suspicion.recorded`, `.suspicion.settled`, `.summary_set.changed`, and `.gate.unchecked`) join the next event schema once their readers ship (ADR-0332). Until then the private state is the only record.
+The section 7 events (`document.freshness.suspicion.recorded`, `.suspicion.settled`, `.summary_set.changed`, and `.gate.unchecked`) join the next event schema once their readers ship (ADR-0332). Until then the private state is the only record. On activation, a record candidate that is not resolved becomes `superseded` with `document_kind_record` in its private candidate record, and no `candidate.rejected` event is appended. That code joins the event's reason enum with the same schema.
 
 ## Implementation limits
 
