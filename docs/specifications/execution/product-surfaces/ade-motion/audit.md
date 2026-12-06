@@ -42,5 +42,4 @@ A row whose evidence is "No scene yet" was found in the code and is not yet meas
 ## What the check does not see yet
 
 - Items whose evidence reads "No scene yet". Each gets a scene in `harness/motion` with its fix.
-- The crossing of two views that `scripts/check-views.mjs` reads: it still expects the old view's words halfway through `leave` at 100 ms, and Eren changes it together with `ViewPresence`.
 - Reduced motion. The scenes play with full motion only.
