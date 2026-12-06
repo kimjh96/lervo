@@ -83,6 +83,15 @@ export function signingIdentity(named, foundIdentities) {
   };
 }
 
+/**
+ * A build meant for installing on this Mac must keep the Screen Recording grant, so with
+ * `LERVO_ADE_REQUIRE_SIGNING=1` it fails instead of falling back to an ad-hoc signature.
+ */
+export function requireSigned(signing, required) {
+  if (signing.identity === "-" && required === "1")
+    throw new Error(`ade_signing_identity_required: ${signing.source}`);
+}
+
 /** The bundle configuration signed with `identity`. */
 export function withSigningIdentity(configuration, identity) {
   const bundle = configuration.bundle ?? {};
@@ -188,6 +197,7 @@ else if (import.meta.url === `file://${process.argv[1]}`) {
   copyFileSync(builtExecutable(messages), join(staging, stagedName(target)));
   const catalog = compileAppIcon(staging);
   const signing = signingIdentity(process.env.LERVO_ADE_SIGNING_IDENTITY, hostSigningIdentities());
+  requireSigned(signing, process.env.LERVO_ADE_REQUIRE_SIGNING);
   process.stderr.write(
     signing.identity === "-"
       ? `The bundle is signed ad hoc (${signing.source}); macOS will ask for Screen Recording again after this update.\n`

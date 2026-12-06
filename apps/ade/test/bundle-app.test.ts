@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   builtExecutable,
   hostTarget,
+  requireSigned,
   signingIdentity,
   stagedName,
   withAppIcon,
@@ -68,6 +69,14 @@ describe("the application bundle build", () => {
       identity: "-",
       source: "ad_hoc_no_identity",
     });
+    const adHoc = { identity: "-", source: "ad_hoc_several_identities" };
+    expect(() => requireSigned(adHoc, "1")).toThrow(
+      "ade_signing_identity_required: ad_hoc_several_identities",
+    );
+    expect(() => requireSigned(adHoc, undefined)).not.toThrow();
+    expect(() =>
+      requireSigned({ identity: "A".repeat(40), source: "keychain" }, "1"),
+    ).not.toThrow();
     expect(
       withSigningIdentity({ bundle: { macOS: { signingIdentity: "-" } } }, "A".repeat(40)),
     ).toEqual({ bundle: { macOS: { signingIdentity: "A".repeat(40) } } });
