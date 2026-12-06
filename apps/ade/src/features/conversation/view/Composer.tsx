@@ -146,16 +146,15 @@ export function Composer(props: ComposerProps) {
     );
   };
   const tray = attachments.tray(intl);
-  const [focused, setFocused] = useState(false);
-  // At rest the button shows only when it can act: what waits can be sent, or the turn stopped.
-  const acts = focused || text !== "" || busy || stops || attachments.holds;
+  // The button shows only when it can act: there is text or what waits to send, or a turn to stop.
+  // A press on the empty card moves nothing (mockup ade-owner-feedback-0606, item 1).
+  const acts = text !== "" || busy || stops || attachments.holds;
   return (
     // Paste reaches the card from its field, where the person pastes.
     <div className={styles.composer} onPaste={attachments.paste} onBlur={mentions.close}>
       <InputCard
         surface="floating"
         layout="line"
-        onFocusWithin={setFocused}
         onSubmit={send}
         dropHint={dragging ? intl.formatMessage({ id: "conversation.files.drop" }) : undefined}
         attachments={

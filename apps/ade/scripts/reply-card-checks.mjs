@@ -79,20 +79,24 @@ export function replyCardChecks(theme, { show, settle }) {
       const at = await page.evaluate(() => document.activeElement?.tagName);
       assert.equal(at, "TEXTAREA", `${theme}: the caret went to ${at}`);
     },
-    [`the reply card stays one line while typing and grows at a break, in ${theme}`]: async (
-      page,
-    ) => {
-      await show(page, "L2", theme);
-      const rest = await replyHeight(page);
-      await page.locator("textarea").click();
-      await page.keyboard.type("Looks right.");
-      await settle(page);
-      assert.equal(await replyHeight(page), rest, `${theme}: typing one line grew the card`);
-      await page.keyboard.press("Shift+Enter");
-      await page.keyboard.type("Ship it.");
-      await settle(page);
-      const broken = await replyHeight(page);
-      assert.ok(broken > rest, `${theme}: a new line left the card at ${broken} px`);
-    },
+    [`the reply card stays one line, without send until text, and grows at a break, in ${theme}`]:
+      async (page) => {
+        await show(page, "L2", theme);
+        const rest = await replyHeight(page);
+        await page.locator("textarea").click();
+        await settle(page);
+        // A press on the empty card moves nothing: no button takes room from the field.
+        const card = page.locator("form").filter({ has: page.locator("textarea") });
+        const buttons = await card.getByRole("button", { name: "Send", exact: true }).count();
+        assert.equal(buttons, 0, `${theme}: the pressed empty card shows send`);
+        await page.keyboard.type("Looks right.");
+        await settle(page);
+        assert.equal(await replyHeight(page), rest, `${theme}: typing one line grew the card`);
+        await page.keyboard.press("Shift+Enter");
+        await page.keyboard.type("Ship it.");
+        await settle(page);
+        const broken = await replyHeight(page);
+        assert.ok(broken > rest, `${theme}: a new line left the card at ${broken} px`);
+      },
   };
 }
