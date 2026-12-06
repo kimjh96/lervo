@@ -16,7 +16,12 @@ export function PauseSection(props: { agent: AgentSummary; onChange: (paused: bo
     <section className={styles.section}>
       <div className={styles.actions}>
         <Button variant="secondary" onClick={() => props.onChange(!paused)}>
-          <Presence as="span" className={styles.label} contentKey={paused ? "resume" : "pause"}>
+          <Presence
+            dwell={false}
+            as="span"
+            className={styles.label}
+            contentKey={paused ? "resume" : "pause"}
+          >
             {paused ? (
               <FormattedMessage id="agents.profile.resume" />
             ) : (
@@ -25,7 +30,7 @@ export function PauseSection(props: { agent: AgentSummary; onChange: (paused: bo
           </Presence>
         </Button>
       </div>
-      <Presence contentKey={paused ? "paused" : "active"}>
+      <Presence dwell={false} contentKey={paused ? "paused" : "active"}>
         {paused ? (
           <p className={styles.note}>
             <FormattedMessage id="agents.profile.paused" />

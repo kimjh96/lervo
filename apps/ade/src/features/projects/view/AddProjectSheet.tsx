@@ -130,7 +130,7 @@ function ProjectSheet(props: {
             {/* The location shows once it is read, opening its space, rather than as an empty
                 button that grows when the name arrives (ADE craft rules, 13). It sits under the
                 field, in one item of the sheet's column, so it adds no gap before it shows. */}
-            <Presence enterOnMount={false}>
+            <Presence dwell={false} enterOnMount={false}>
               {location === null ? null : (
                 <div className={sheetStyles.following}>
                   <LocationField
@@ -142,7 +142,7 @@ function ProjectSheet(props: {
               )}
             </Presence>
           </div>
-          <Presence className={sheetStyles.failure}>
+          <Presence dwell={false} className={sheetStyles.failure}>
             {/* motion: Inline errors */}
             {failure === null ? null : (
               <InlineAlert size="caption">

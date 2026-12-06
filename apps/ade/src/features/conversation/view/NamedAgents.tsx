@@ -65,7 +65,6 @@ function NamedEntry(props: { arrived: boolean; leaving: boolean; children: React
       ref={space}
       className={styles.entry}
       data-arrived={arrived ? "" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
     >
       {props.children}

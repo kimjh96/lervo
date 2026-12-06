@@ -35,8 +35,9 @@ const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezi
 
 /**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`
- * and every leaving over `leave`, both on the fade easing, which starts and ends slowly, so no
- * fade pops in during its first frames or drops out in its last.
+ * and every leaving over `leave`, or over `change` when new content replaces it in one place (rule
+ * 3), all on the fade easing, which starts and ends slowly, so no fade pops in during its first
+ * frames or drops out in its last.
  */
 const ARRIVALS = /\blervo-(?:appear|arrive)\b/u;
 const LEAVINGS = /\blervo-leave\b/u;
@@ -46,8 +47,9 @@ function fadeViolations(property, value, file) {
   const easing = value.includes("--motion-easing-fade");
   if (ARRIVALS.test(value) && (!value.includes("--motion-duration-enter") || !easing))
     return [`${file}: an arrival runs over something other than enter on the fade easing`];
-  if (LEAVINGS.test(value) && (!value.includes("--motion-duration-leave") || !easing))
-    return [`${file}: a leaving runs over something other than leave on the fade easing`];
+  const over = ["--motion-duration-leave", "--motion-duration-change"];
+  if (LEAVINGS.test(value) && (!over.some((token) => value.includes(token)) || !easing))
+    return [`${file}: a leaving runs over something other than leave or change on the fade easing`];
   return [];
 }
 

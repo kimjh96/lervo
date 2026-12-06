@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { motion } from "../src/design/generated/motion";
-import { layersOf, moveSpace, resizeMove, returnFade, spaceStep } from "../src/ui/space";
+import { layersOf, moveSpace, resizeMove, spaceStep } from "../src/ui/space";
 
 /** An element whose style and animation the test reads, without a DOM. */
 function element() {
@@ -79,27 +79,6 @@ describe("space motion", () => {
     expect([...style]).toEqual([["overflow-x", "clip"]]);
     reports[1]?.();
     expect(style.size).toBe(0);
-  });
-
-  it("fades an item that came back in from the strength its leaving fade had reached", () => {
-    const fades: unknown[][] = [];
-    const item = {
-      animate: (...fade: unknown[]) => {
-        fades.push(fade);
-        return {};
-      },
-    } as unknown as HTMLElement;
-    const closing = (progress: number | null) =>
-      ({ effect: { getComputedTiming: () => ({ progress }) } }) as unknown as Animation;
-    returnFade(item, closing(0.4));
-    expect(fades[0]?.[0]).toEqual([{ opacity: 0.6 }, { opacity: 1 }]);
-    // A closing move that holds its end has faded the item out.
-    returnFade(item, closing(1));
-    expect(fades[1]?.[0]).toEqual([{ opacity: 0 }, { opacity: 1 }]);
-    // Without a closing move, as under reduced motion, or after a cancelled one, no fade ran.
-    returnFade(item, null);
-    returnFade(item, closing(null));
-    expect(fades).toHaveLength(2);
   });
 
   it("moves a place's height over leave when its own content changes it, and not otherwise", () => {

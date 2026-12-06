@@ -178,7 +178,7 @@ export function AgentProfile(props: { agentId: string }) {
               <p className={styles.value}>{model.displayName ?? model.tier}</p>
             )}
           </div>
-          <Presence contentKey={model.source}>
+          <Presence dwell={false} contentKey={model.source}>
             {model.source === "role" ? (
               <p className={styles.note}>
                 <FormattedMessage
@@ -192,7 +192,7 @@ export function AgentProfile(props: { agentId: string }) {
               </p>
             )}
           </Presence>
-          <Presence>
+          <Presence dwell={false}>
             {choosesModel && autoHolds ? (
               <p className={styles.note}>
                 <FormattedMessage
@@ -227,7 +227,7 @@ export function AgentProfile(props: { agentId: string }) {
           }
         />
       ) : null}
-      <Presence>
+      <Presence dwell={false}>
         {failure === null ? null : (
           <InlineAlert size="meta">
             <FormattedMessage {...failedMessage(failure)} values={{ code: failure.code }} />
@@ -275,7 +275,6 @@ function ConversationRow(props: { arrived: boolean; leaving: boolean; children: 
       ref={space}
       className={styles.conversation}
       data-arrived={props.arrived ? "true" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >

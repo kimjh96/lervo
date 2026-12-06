@@ -123,11 +123,13 @@ function WholeMessage(props: {
   const shown = opened && whole !== null && whole !== "failed";
   return (
     <>
-      <Presence enterOnMount={false}>{shown ? null : props.start}</Presence>
-      <Presence enterOnMount={false}>
+      <Presence dwell={false} enterOnMount={false}>
+        {shown ? null : props.start}
+      </Presence>
+      <Presence dwell={false} enterOnMount={false}>
         {shown ? <p className={styles.words}>{whole}</p> : null}
       </Presence>
-      <Presence enterOnMount={false}>
+      <Presence dwell={false} enterOnMount={false}>
         {opened && whole === "failed" ? (
           <button
             type="button"

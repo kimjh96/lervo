@@ -37,7 +37,6 @@ function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
     <div
       ref={space}
       data-arrived={arrived ? "true" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
       className={styles.agent}
@@ -160,7 +159,7 @@ function Agents(props: { shown: string }) {
           </Presence>
         </div>
       </Presence>
-      <Presence className={styles.failure}>
+      <Presence dwell={false} className={styles.failure}>
         {failure === null ? null : (
           <InlineAlert size="caption">
             <FormattedMessage id="agents.failed" values={{ code: failure }} />

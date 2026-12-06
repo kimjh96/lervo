@@ -62,7 +62,7 @@ export function ParticipantsChip(props: {
     <>
       {/* The chip comes and goes in its own place, such as while the team's list arrives, so the
           controls beside it slide instead of jumping (owner, 2026-11-29). */}
-      <Presence as="span">
+      <Presence dwell={false} as="span">
         {chosen.length === 0 ? null : (
           <button
             type="button"
@@ -79,7 +79,7 @@ export function ParticipantsChip(props: {
             {/* Choosing another participant, or another project's, crossfades the marks and names
                 to their new width as one: two places that resized apart could leave the names over
                 the marks (owner, 2026-11-29). */}
-            <Presence as="span" contentKey={chosenKey}>
+            <Presence dwell={false} as="span" contentKey={chosenKey}>
               <span className={styles.content}>
                 <MarkStack agents={chosen.slice(0, SHOWN_MARKS)} />
                 <span className={styles.names}>{names}</span>

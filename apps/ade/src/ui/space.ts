@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import { motion } from "../design/generated/motion";
+import { markLeaving, turnBack } from "./leaving";
 import { reducedMotion } from "./reduced-motion";
 
 /** Which size of an element its space is: its height, or its width inside a line of controls. */
@@ -116,26 +117,12 @@ export function moveSpace(
 }
 
 /**
- * Fades an item that came back while it was leaving in from the strength its leaving fade had
- * reached, so it turns around where it is instead of showing whole in one frame (ADE motion,
- * principle 6). The fade ran with the closing move, over the same duration on the same easing, so
- * the move's progress is how much of the item had faded: 1 once the move holds its end. Nothing
- * fades without a closing move, as under reduced motion, where no fade ran.
- */
-export function returnFade(element: HTMLElement, closing: Pick<Animation, "effect"> | null): void {
-  const faded = closing?.effect?.getComputedTiming().progress;
-  if (faded == null) return;
-  element.animate([{ opacity: 1 - faded }, { opacity: 1 }], {
-    duration: motion.enterMs,
-    easing: motion.fadeEasing,
-  });
-}
-
-/**
  * The space of one list item that arrives while the person watches or leaves the list: it opens
  * from nothing when the item mounts as an arrival and closes to nothing when it starts leaving,
- * with the item's own fade (ADE motion, "Space"). An item that comes back while it leaves opens
- * again from the size it had closed to and fades back in from where its fade was. Its closed space
+ * with the item's own fade (ADE motion, "Space"). It marks the item `data-leaving` itself, from the
+ * opacity on screen, so an item must not render the mark (rule 3). An item that comes back while
+ * it leaves opens again from the size it had closed to and fades back in from where its fade was.
+ * Its closed space
  * was held until the item unmounted, so one that came back kept no width or height for as long as
  * it stayed: a working agent's mark left its row's ring around the marks beside it, and a quick
  * fold and unfold left the sub-conversations' rows shut (owner, 2026-11-30).
@@ -161,7 +148,8 @@ export function useItemSpace<T extends HTMLElement>(
     const arriving = was === null && !leaving;
     const from = arriving ? 0 : sizeOf(item, axis);
     const margins = arriving ? NO_MARGINS : marginsOf(item, axis);
-    if (!leaving) returnFade(item, animation.current);
+    if (leaving) markLeaving(item);
+    else if (item.hasAttribute("data-leaving")) turnBack(item);
     animation.current?.cancel();
     // With the closing move cancelled, an item that came back lays out at the size it opens to.
     animation.current = moveSpace(item, {

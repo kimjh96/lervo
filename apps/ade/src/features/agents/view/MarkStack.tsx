@@ -40,7 +40,6 @@ function StackedMark(props: { arrived: boolean; leaving: boolean; children: Reac
       ref={space}
       className={styles.mark}
       data-arrived={props.arrived ? "" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
     >
       {props.children}

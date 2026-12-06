@@ -291,7 +291,7 @@ export function ToolLine({ item }: { item: ToolItem }) {
       </SummaryRow>
       {/* Opened details open their space and fade in; closed ones fade out and close it. Details
           open in loaded history show at once (ADE motion, "Disclosure"). */}
-      <Presence enterOnMount={false}>
+      <Presence dwell={false} enterOnMount={false}>
         {opened && opens ? (
           <PreviewLines
             command={lervo === undefined && !shortened ? undefined : detail.subject.text}
