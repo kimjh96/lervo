@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -13,6 +12,7 @@ import {
   recordAgentMemory,
   type StoredAgentMemory,
 } from "./agent-memory-store.js";
+import { AGENT_MEMORY_STATE_ROOT, baseRef, git } from "./agent-memory-git.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
 /**
@@ -23,7 +23,6 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * own revert, and a chain of reverts of any length all end on what the tip actually holds. A
  * result that rests on no commit, only on a pull request or a tag, never goes dormant this way.
  */
-const STATE_ROOT = ".lervo/state/knowledge/agent-memory";
 const STATE_FILE = "reverts.json";
 /** The newest commits read when no earlier scan of the base branch is an ancestor of its tip. */
 const FIRST_SCAN = 200;
@@ -34,30 +33,6 @@ const REVERT_LINES = /This reverts (?:commit )?([0-9a-fA-F]{7,40})\b/gu;
 const CHAIN_DEPTH = 16;
 
 type ChangeState = "present" | "undone" | "unknown";
-
-function git(
-  root: string,
-  args: string[],
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<{ ok: boolean; out: string }> {
-  return new Promise((resolveRun) => {
-    execFile(
-      "git",
-      args,
-      { cwd: root, env, timeout: 20_000, maxBuffer: 16 * 1024 * 1024 },
-      (error, out) => resolveRun({ ok: error === null, out: String(out) }),
-    );
-  });
-}
-
-/** The base branch: the one `origin/HEAD` names, else a local `main`; null when neither exists. */
-async function baseRef(root: string): Promise<string | null> {
-  const remote = await git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-  if (remote.ok && remote.out.trim() !== "") return remote.out.trim();
-  return (await git(root, ["rev-parse", "--verify", "--quiet", "refs/heads/main"])).ok
-    ? "refs/heads/main"
-    : null;
-}
 
 /**
  * Whether `commit`'s own change (against its first parent) is still in `tree`: `present` when it
@@ -187,7 +162,7 @@ interface ScanState {
 }
 
 async function readState(root: string): Promise<ScanState> {
-  const state = (await readPrivate(resolve(root, STATE_ROOT, STATE_FILE))) as {
+  const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
     scanned?: unknown;
     pendingNotices?: unknown;
   } | null;
@@ -262,7 +237,7 @@ export async function scanRevertedResults(input: {
   const result: AgentMemoryRevertScan = { status: "unchanged", dormant: 0, woken: 0 };
   const state = await readState(input.root);
   const remember = (scanned: string | null, failure: string | null, truncated = 0) =>
-    writePrivate(input.root, STATE_ROOT, STATE_FILE, {
+    writePrivate(input.root, AGENT_MEMORY_STATE_ROOT, STATE_FILE, {
       schemaVersion: 1,
       scanned,
       lastFailure: failure,
