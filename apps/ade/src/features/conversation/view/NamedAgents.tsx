@@ -70,7 +70,7 @@ export function commasOf(shown: readonly { readonly leaving: boolean }[]): Comma
  * One agent's place on the line, as a mark's place in a group: an arrival opens its width from
  * nothing as it fades in, and a leaving one fades out as its width closes, so the entries beside
  * it slide (ADE motion, "Coming and going" and "Space"; craft rules, 26). Its comma comes and goes
- * with it, and a leaving comma is gone before the name (ADE motion, rule 6).
+ * with it, at its opacity, and its closing place clips the comma first (ADE motion, rule 6).
  */
 function NamedEntry(props: {
   arrived: boolean;
@@ -91,6 +91,7 @@ function NamedEntry(props: {
       ref={space}
       className={styles.entry}
       data-arrived={arrived ? "" : undefined}
+      data-comma={props.comma ?? undefined}
       aria-hidden={props.leaving ? true : undefined}
     >
       {/* motion: Separators */}

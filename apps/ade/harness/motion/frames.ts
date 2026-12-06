@@ -10,7 +10,14 @@ export interface Frame {
    * Each separator in the place, in order, with how much of it shows and how much the most visible
    * name on each side of it shows: opacity times the share no clipping cuts off.
    */
-  readonly separators: readonly { at: number; before: number; after: number }[];
+  readonly separators: readonly {
+    at: number;
+    before: number;
+    after: number;
+    /** The separator's own opacity, and the lower opacity of the names right beside it. */
+    opacity: number;
+    beside: number;
+  }[];
   /** How many of the followed names show whole, so a driver can count the separators they need. */
   readonly whole: number;
   /** Each probe's box, and `text` for the box of the place's text. */
@@ -94,7 +101,7 @@ export function read(place: Element, reading: Reading): Frame {
     );
   const names = reading.names ?? [];
   const isName = (text: string) => names.some((name) => text.includes(name));
-  const separators: { at: number; before: number; after: number }[] = [];
+  const separators: Frame["separators"][number][] = [];
   if (reading.separator !== undefined)
     texts.forEach((each, index) => {
       if (each.text !== reading.separator) return;
@@ -103,7 +110,13 @@ export function read(place: Element, reading: Reading): Frame {
         Math.max(0, ...side.filter((other) => isName(other.text)).map((other) => other.shows));
       const before = most(texts.slice(0, index));
       const after = most(texts.slice(index + 1));
-      separators.push({ at: each.shows, before, after });
+      // The names right beside it, the one it may belong to among them.
+      const near = [
+        texts.slice(0, index).findLast((other) => isName(other.text)),
+        texts.slice(index + 1).find((other) => isName(other.text)),
+      ].filter((other) => other !== undefined);
+      const beside = Math.min(1, ...near.map((other) => other.opacity));
+      separators.push({ at: each.shows, before, after, opacity: each.opacity, beside });
     });
   const boxes: Record<string, [number, number, number, number]> = {};
   for (const probe of place.querySelectorAll<HTMLElement>("[data-probe]"))

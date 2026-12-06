@@ -161,6 +161,19 @@ describe("the motion rules", () => {
     expect(broken({ rules: [6] }, one)).toEqual([]);
     const none = frames(400, () => ({ separators: [], whole: 2 }));
     expect(broken({ rules: [6] }, none)).toEqual([6]);
+    // A leaving name's comma fades at the name's opacity, never ahead of it, though clipping may
+    // hide it first.
+    const name = (t: number) => 1 - ramp(t, 0);
+    const clipped = frames(400, (t) => ({
+      separators: [{ at: 0, before: 1, after: name(t) / 2, opacity: name(t), beside: name(t) }],
+    }));
+    expect(broken({ rules: [6] }, clipped)).toEqual([]);
+    const ahead = frames(400, (t) => ({
+      separators: [
+        { at: 0, before: 1, after: name(t), opacity: 1 - ramp(t, 0, 120), beside: name(t) },
+      ],
+    }));
+    expect(broken({ rules: [6] }, ahead)).toEqual([6]);
   });
 
   it("lets the baseline only shrink", () => {

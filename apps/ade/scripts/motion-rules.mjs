@@ -141,10 +141,17 @@ function paintsOnce(frames, scene) {
 }
 
 /**
- * Rule 6: a separator never shows more than the most visible name on each side of it, and once the
- * place settles, the names that stay keep exactly one whole separator between each two of them.
+ * Rule 6: a separator leaves at the opacity of its leaving name, never shows more than the most
+ * visible name on each side of it, and once the place settles, the names that stay keep exactly one
+ * whole separator between each two of them.
  */
 function separatorsFollow(frames) {
+  // A separator that fades leaves at the opacity of the name it belongs to, the fainter one beside
+  // it, so it never fades on its own ahead of its name or after it (Mira, 2026-12-06).
+  for (const frame of frames)
+    for (const separator of frame.separators)
+      if (separator.opacity < WHOLE && Math.abs(separator.opacity - separator.beside) > SHOWS)
+        return `at ${frame.t} ms a separator's opacity is ${fixed(separator.opacity)} beside a leaving name at ${fixed(separator.beside)}`;
   let worst = null;
   for (const frame of frames)
     for (const separator of frame.separators) {
