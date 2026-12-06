@@ -152,8 +152,8 @@ export const SCENES = [
     rules: [4, 5],
   },
   {
-    // Audit 22: an unsure message learns that it overflows only when its resize observer reports,
-    // after the first paint; then its caret arrives and the line turns into the caret's button. The
+    // Audit 22: an unsure message whose words overflow paints its caret, and the line as the caret's
+    // button, from the first paint; a resize observer alone would report only after it. The
     // probes are the caret and the words' paragraph, not the words' lines, which break where the
     // platform's fonts do. The caret is the hidden mark inside the notice's button; the severity
     // icon beside its sentence is another `svg`, which a bare `svg` would read instead.
