@@ -539,6 +539,61 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
     });
     expect(first).toEqual(["aaa:false"]);
   });
+
+  it("keeps a mark intake left for a new rule while a cycle or rules derive ran (Orin, #1260)", async () => {
+    const root = await stored();
+    const newId = `rule_${"c".repeat(24)}`;
+    const newText = korean.replace("# Conversation language is Korean", "# Replies stay in Korean");
+    // Intake stores a new rule and marks it while the resident's cycle is in its first call.
+    let wrote = false;
+    const intakeDuringCall = (): KnowledgeRuleScopeAsk => async () => {
+      if (!wrote) {
+        wrote = true;
+        await store(root, (storage) =>
+          writeOwnerKnowledgeRule(storage, {
+            statementId: "kcan_new_rule",
+            ruleId: newId,
+            text: newText,
+            supersedes: [],
+          }),
+        );
+        await markCurrentTexts(root, [newId]);
+      }
+      return { status: "deferred" };
+    };
+    await scopeCycle(root, intakeDuringCall);
+    expect((await readKnowledgeRuleScopeState(root)).placements[newId]?.calls).toBe(0);
+    // The next cycle places it first, outside the share.
+    const first: string[] = [];
+    await scopeCycle(root, (rule) => async (call) => {
+      first.push(`${rule.ruleId.slice(5, 8)}:${call.placement === true}`);
+      return { status: "deferred" };
+    });
+    expect(first).toEqual(["ccc:true"]);
+    // rules derive, run while intake marks another new rule, keeps that mark too.
+    const otherId = `rule_${"d".repeat(24)}`;
+    const marking = (): KnowledgeRuleScopeAsk => async (call) => {
+      if (call.stage === "derive") {
+        await store(root, (storage) =>
+          writeOwnerKnowledgeRule(storage, {
+            statementId: "kcan_other_rule",
+            ruleId: otherId,
+            text: newText.replace("Replies stay", "Answers stay"),
+            supersedes: [],
+          }),
+        );
+        await markCurrentTexts(root, [otherId]);
+      }
+      return every([])(call);
+    };
+    const io = storeCommandIo(root);
+    expect(
+      await runKnowledgeCommand(["rules", "derive", newId, "--provider", "claude"], io.value, {
+        askKnowledgeRuleScope: marking,
+      }),
+    ).toBe(0);
+    expect((await readKnowledgeRuleScopeState(root)).placements[otherId]?.calls).toBe(0);
+  });
 });
 
 async function withProject<T>(

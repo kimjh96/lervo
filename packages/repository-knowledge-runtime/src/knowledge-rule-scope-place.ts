@@ -18,7 +18,7 @@ import {
 
 import {
   readKnowledgeRuleScopeState,
-  writeKnowledgeRuleScopeState,
+  writeKnowledgeRuleScopeStateKeepingMarks,
   type KnowledgeRuleScopeAttempt,
 } from "./knowledge-rule-scope-attempts.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
@@ -237,6 +237,7 @@ export async function deriveKnowledgeRuleScopeNow(input: {
     input.repositoryRoot,
   );
   const state = await readKnowledgeRuleScopeState(input.repositoryRoot);
+  const knownMarks = new Set(Object.keys(state.placements));
   const why = knowledgeRuleScopeDue(rule, profile, repository.trackedPaths);
   if (
     why === null ||
@@ -268,6 +269,11 @@ export async function deriveKnowledgeRuleScopeNow(input: {
       inputsDigest,
       at: input.now.toISOString(),
     };
-  await writeKnowledgeRuleScopeState(input.repositoryRoot, latest, read.ruleIds);
+  await writeKnowledgeRuleScopeStateKeepingMarks(
+    input.repositoryRoot,
+    latest,
+    read.ruleIds,
+    knownMarks,
+  );
   return { placement, version: written.version };
 }

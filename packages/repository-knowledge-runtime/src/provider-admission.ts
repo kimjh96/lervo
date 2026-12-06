@@ -131,9 +131,9 @@ export async function acquireKnowledgeProviderAdmission(input: {
   repositoryRoot: string;
   provider: "codex" | "claude";
   /**
-   * `owner_rule_placement`: a scope call for an owner rule text an applied statement marked and no derivation has decided,
-   * which a running turn's share spacing does not hold (ADR-0733). Pauses and the one-call limit
-   * still apply, and it records no share grant.
+   * `owner_rule_placement`: a scope call for an owner rule text an applied statement marked
+   * and no derivation has decided, which a running turn's share spacing does not hold
+   * (ADR-0733). Pauses and the one-call limit still apply, and it records no share grant.
    */
   purpose?: "availability_probe" | "pause_reprobe" | "owner_rule_placement";
   liveWorkPending: () => Promise<boolean>;

@@ -23,7 +23,7 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
  */
 export type KnowledgeProviderAdmissionMode = "idle" | "foreground_share" | "owner_rule_placement";
 
-/** At most this many calls place one owner rule text outside the share: a proposal and its check. */
+/** The calls that may place one owner rule text outside the share: a proposal and its check. */
 export const OWNER_RULE_PLACEMENT_CALLS = 2;
 
 /** One row: the host's latest share grant. Older grants never matter, so nothing accumulates. */

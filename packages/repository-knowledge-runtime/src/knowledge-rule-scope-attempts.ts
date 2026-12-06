@@ -143,3 +143,21 @@ export function mergeKnowledgeRuleScopePlacements(
       into[ruleId] = { ...current, calls: Math.max(current.calls, entry.calls) };
   }
 }
+
+/**
+ * Writes a record its writer read earlier and changed, keeping what another writer added since:
+ * a placement mark intake left meanwhile survives, also for a rule the writer's rule IDs, read
+ * from the store before the rule existed, do not name. `knownMarks` are the marks the writer read,
+ * so an entry for a rule gone from the store is still dropped (Orin's review of #1260).
+ */
+export async function writeKnowledgeRuleScopeStateKeepingMarks(
+  root: string,
+  state: KnowledgeRuleScopeState,
+  ruleIds: ReadonlySet<string>,
+  knownMarks: ReadonlySet<string>,
+): Promise<void> {
+  const latest = await readKnowledgeRuleScopeState(root);
+  mergeKnowledgeRuleScopePlacements(state.placements, latest.placements);
+  const markedSince = Object.keys(latest.placements).filter((ruleId) => !knownMarks.has(ruleId));
+  await writeKnowledgeRuleScopeState(root, state, new Set([...ruleIds, ...markedSince]));
+}

@@ -23,7 +23,7 @@ export async function placeIntakeRuleScope(input: {
   plan: DurableInstructionPlan;
   now: Date;
   ask: AskKnowledgeRuleScope | undefined;
-  /** Whether this command applies the rule; a scope it cannot store with the rule is not derived. */
+  /** Whether this command applies the rule: a scope it cannot store with it is not derived. */
   applies: boolean;
 }): Promise<KnowledgeRuleScopePlacement | null> {
   const operation = input.plan.operations[0];
