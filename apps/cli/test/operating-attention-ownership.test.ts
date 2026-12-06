@@ -312,6 +312,7 @@ describe("attention authority at consequential effects", () => {
       newestQuote: "Now the diffs.",
       sentBack: 1,
       putRight: 1,
+      correctionUnchecked: 0,
     },
     rule_compliance_unchecked: {
       ...base,
@@ -324,6 +325,8 @@ describe("attention authority at consequential effects", () => {
       unjudged: 0,
       unrecorded: 0,
       reasons: { budget: 1 },
+      correctionsUnchecked: 0,
+      corrections: [],
       oldestAt: healthNow.toISOString(),
     },
     repository_rule_set_missed: {

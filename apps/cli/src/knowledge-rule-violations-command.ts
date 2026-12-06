@@ -1,6 +1,7 @@
 // `lervo knowledge rules violations [--agent <agent-id>] [--since <time>]` (ADR-0738, "The audit
 // view"): the turn judgments this host kept, per rule and per confirmed violation. A rule that is
-// never judgeable shows as one that reviews must keep; unchecked turns are counted, never kept.
+// never judgeable shows as one that reviews must keep; unchecked turns are counted, never kept,
+// and a turn sent back whose correction no judgment reached is named with the reason.
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -13,6 +14,10 @@ import {
 
 import { writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import {
+  type UncheckedCorrectionReason,
+  uncheckedCorrections,
+} from "./turn-judgment-correction.js";
 import type { CliIo } from "./types.js";
 
 const RESULTS = ["kept", "violated", "cleared", "not_judgeable", "unchecked"] as const;
@@ -47,6 +52,8 @@ export interface RuleViolationsReport {
     held: boolean;
     /** Whether the turn, held for this rule, was judged after and found to keep it. */
     putRight: boolean | null;
+    /** Why no judgment reached the held turn's correction; null when one did or it was not held. */
+    correctionUnchecked: UncheckedCorrectionReason | null;
   }[];
 }
 
@@ -55,7 +62,11 @@ export function ruleViolationsReport(input: {
   unrecorded: number;
   since: Date;
   agentId: string | null;
+  now: Date;
 }): RuleViolationsReport {
+  // A later turn of the session tells whether a held turn's second `Stop` passed, so it reads
+  // every agent's and every time's entries.
+  const unjudgedCorrections = uncheckedCorrections(input.entries, input.now);
   const entries = input.entries.filter(
     (entry) =>
       Date.parse(entry.at) >= input.since.getTime() &&
@@ -85,6 +96,7 @@ export function ruleViolationsReport(input: {
           entry.held !== true || afterHold?.status !== "judged"
             ? null
             : !afterHold.violations.some((after) => after.ruleId === violation.ruleId),
+        correctionUnchecked: unjudgedCorrections.get(entry) ?? null,
       });
     // An earlier turn's after-hold violations are the holding turn's, listed with its entry.
     for (const violation of entry.heldBy === undefined ? (afterHold?.violations ?? []) : [])
@@ -98,6 +110,7 @@ export function ruleViolationsReport(input: {
         found: "after_hold",
         held: false,
         putRight: null,
+        correctionUnchecked: null,
       });
   }
   return {
@@ -137,7 +150,9 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
               ? "held, put right"
               : item.putRight === false
                 ? "held, not put right"
-                : "held"
+                : item.correctionUnchecked !== null
+                  ? `held, correction not judged: ${item.correctionUnchecked}`
+                  : "held"
             : "not held";
       lines.push(
         `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome})`,
@@ -176,6 +191,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       unrecorded: unrecorded.filter((note) => agentId === null || note.agentId === agentId).length,
       since,
       agentId,
+      now,
     });
     io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatRuleViolations(report));
     return 0;
