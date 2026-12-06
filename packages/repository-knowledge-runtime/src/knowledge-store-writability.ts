@@ -20,6 +20,12 @@ export const AGENT_MEMORY_EVENT_SCHEMA_VERSION = 21;
  * its version.
  */
 export const TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION = 23;
+/**
+ * The `launch` trigger of `knowledge.delivery.recorded` (ADR-0728) rides on the same schema 23 and
+ * under the same rule: such a delivery is written at 23 once a repository's writer selects 23, and
+ * below it keeps `session_start` at the store's own version.
+ */
+export const LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION = 23;
 
 export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
@@ -55,6 +61,11 @@ export function agentMemoryWritable(storage: KnowledgeStoreStorage): boolean {
 /** Whether this repository's writer records the owner rules a turn's writes met (schema 23). */
 export function turnRulesCheckedWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION;
+}
+
+/** Whether this repository's writer records the `launch` delivery trigger (schema 23) yet. */
+export function launchDeliveryWritable(storage: KnowledgeStoreStorage): boolean {
+  return (storage.writableEventSchemaVersion ?? 1) >= LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION;
 }
 
 /** The schema the store's events are written at: 21 once the writer selects it, else 20. */

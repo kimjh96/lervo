@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:8495e83edd3c618d8aea56c829a78b8d9bf4898b739bbc2196c78878b3b4c957",
+      "contentHash": "sha256:b956c7209306666b58b24f33ec7510771160bca160d56eda7a9b39bdf6b9a34d",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose, and ADR-0708 removed the knowledge publication entries in favor of the local base alignment ones and exposes the store view lookup that command-run effects use, and the provider transcript boundary that session checkpoints read through (ADR-0726).",
       "disposition": "cohesive"
@@ -214,14 +214,14 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:157c4d91c02ec0c5c570b20e6547a4e8a092ce2d50d4725fa5a061b7123aca8d",
+      "contentHash": "sha256:337a85c9b01815c843cf0e59f641eb8c0b17afc6ddfd8190432ae9caeefee4cc",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/knowledge-store-event.ts",
-      "contentHash": "sha256:6e8701bf8a93b28617d996678f4781f6c3a462d975cf15901f83ad43f7fa5cc1",
+      "contentHash": "sha256:2485303b0d1aaa35ca13bb52077a501a92e8f2e639fe671be55bfa55bfc7fe7e",
       "responsibility": "Knowledge store event payload schemas",
       "rationale": "A declarative catalog: each knowledge store event's payload schema (ADR-0687, ADR-0693), including the schema 21 `knowledge_path` item kind and `canonicalization` proposal kind,, the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"

@@ -238,6 +238,29 @@ describe("turn summaries from a session's records", () => {
       { prepared: 1, omitted: 0, reached: 1 },
       undefined,
     ]);
+    // ADR-0728: rules a hosted launch put in the system prompt count apart from hook deliveries,
+    // and in the session's first turn, as a session start's do.
+    const launched = summarizeSessionTurns(
+      {
+        session: [context("evt_l1", 50_000), context("evt_l2", 70_000)],
+        usage: [],
+        changes: [],
+        deliveries: {
+          recorded: [
+            delivery(40_000, "tl", [a, b], [], "launch"),
+            delivery(50_100, "tl1", [c], [], "tool_call"),
+          ],
+          observed: [reached("tl1", [c])],
+          observable: true,
+        },
+      },
+      digest,
+      [50_000, 70_000].map((startedAtMs) => ({ startedAtMs })),
+    );
+    expect(launched.turns.map((turn) => turn?.given.ownerRules)).toEqual([
+      { prepared: 1, omitted: 0, reached: 1, atLaunch: 2 },
+      undefined,
+    ]);
     // An adapter that cannot observe reach leaves `reached` out: unobserved is unknown, not 0.
     const unobservable = summarizeSessionTurns(
       {

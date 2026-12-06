@@ -27,6 +27,7 @@ import {
   knowledgeStoreBeforeV20,
   knowledgeStoreFromV20,
   knowledgeStoreBeforeV21,
+  knowledgeStoreBeforeV23,
 } from "./knowledge-store-event-versions.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
 import {
@@ -355,6 +356,7 @@ const eventEnvelopeInvariants = [
   knowledgeStoreBeforeV20,
   knowledgeStoreFromV20,
   knowledgeStoreBeforeV21,
+  knowledgeStoreBeforeV23,
   roomMentionFailedBeforeV21,
 ] as const;
 

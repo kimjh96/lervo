@@ -33,6 +33,8 @@ export {
   KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
   knowledgeStoreWritable,
   KnowledgeStoreError,
+  LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
+  launchDeliveryWritable,
   readKnowledgeContent,
   readKnowledgeStore,
   recordKnowledgeDelivery,
