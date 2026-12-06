@@ -72,6 +72,8 @@ export function groupOwnerRecordExchanges(
   waiting: QueuedInstructionCapture[];
   /** ADR-0727: when the first record that waits for its quiet time is released, or null. */
   releaseAt: number | null;
+  /** ADR-0736: the open records whose messages wait for them. */
+  waitingRecords: string[];
 } {
   const groups = new Map<string, QueuedInstructionCapture[]>();
   const ready: QueuedInstructionCapture[] = [];
@@ -82,6 +84,7 @@ export function groupOwnerRecordExchanges(
   }
   const waiting: QueuedInstructionCapture[] = [];
   let releaseAt: number | null = null;
+  const waitingRecords: string[] = [];
   for (const [record, members] of groups) {
     members.sort((left, right) => saidAt(left).localeCompare(saidAt(right)));
     const { batch, full } = firstBatch(members);
@@ -91,6 +94,7 @@ export function groupOwnerRecordExchanges(
       waiting.push(...members);
       const quietEnds = Date.parse(saidAt(members.at(-1)!)) + EXCHANGE_QUIET_MS;
       releaseAt = releaseAt === null ? quietEnds : Math.min(releaseAt, quietEnds);
+      waitingRecords.push(record);
       continue;
     }
     const last = batch.at(-1)!;
@@ -98,7 +102,12 @@ export function groupOwnerRecordExchanges(
     if (batch.length > 1) exchanges.set(last, { earlier: batch.slice(0, -1) });
     waiting.push(...members.slice(batch.length));
   }
-  return { queue: ready.sort((l, r) => saidAt(l).localeCompare(saidAt(r))), waiting, releaseAt };
+  return {
+    queue: ready.sort((l, r) => saidAt(l).localeCompare(saidAt(r))),
+    waiting,
+    releaseAt,
+    waitingRecords,
+  };
 }
 
 /** What the capture request carries of the exchange `capture` closes. */

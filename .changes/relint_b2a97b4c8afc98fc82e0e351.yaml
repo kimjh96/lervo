@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b2a97b4c8afc98fc82e0e351"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop teammates' work-record changes from waking the knowledge worker while the owner's messages wait on a record of their own."
