@@ -389,17 +389,15 @@ describe("aggregate verification", () => {
   });
   it("names a run the gate cancelled superseded, never passed or failed (ADR-0741)", () => {
     expect(aggregateCiVerification({ ...complete, superseded: true })).toBe("superseded");
-    // Its shards and distribution checks were skipped and the gate's cancel ended the rest.
-    expect(
-      aggregateCiVerification({
-        ...complete,
-        quality: "cancelled",
-        tests: "skipped",
-        distribution: "skipped",
-        superseded: true,
-      }),
-    ).toBe("superseded");
+    // Its shards and distribution checks were skipped, and the cancel came after lint passed.
+    const cancelled = { ...complete, tests: "skipped", distribution: "skipped", superseded: true };
+    expect(aggregateCiVerification(cancelled)).toBe("superseded");
     expect(aggregateCiVerification({ ...complete, tests: "skipped" })).toBe("failed");
+    // What the run did check still fails it: a superseded run never hides a lint failure.
+    for (const job of ["plan", "quality"])
+      for (const result of ["failure", "cancelled", "skipped"])
+        expect(aggregateCiVerification({ ...cancelled, [job]: result })).toBe("failed");
+    expect(aggregateCiVerification({ ...cancelled, coverage: undefined })).toBe("failed");
   });
   it("explicitly distinguishes a documentation-only pass from full coverage", () => {
     expect(

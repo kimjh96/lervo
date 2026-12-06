@@ -172,7 +172,9 @@ it("verifies a pull request merged into its base as it is when the run starts", 
   );
   // Every job that checks out after the plan rebuilds the same merge right after its checkout.
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    if (name === "plan" || name === "release-matrix") continue;
+    // The gate runs only on a main push, whose plan verifies the run's own commit; it checks out
+    // only to read main's head (ADR-0741).
+    if (name === "plan" || name === "release-matrix" || name === "gate") continue;
     const steps = job.steps ?? [];
     const checkout = steps.findIndex(({ uses }) => uses?.startsWith("actions/checkout@"));
     if (checkout < 0) continue;
@@ -701,7 +703,9 @@ const holds = (condition, context) =>
 it("skips the tests of a main push that is no longer main's head (ADR-0741)", async () => {
   const workflow = parse(await readFile(workflowPath, "utf8"));
   const { gate, supersede, test, distribution, verification } = workflow.jobs;
-  const built = { needs: { "release-artifacts": { result: "success" } } };
+  const built = {
+    needs: { plan: { outputs: { coverage: "full" } }, "release-artifacts": { result: "success" } },
+  };
   const push = { ...built, github: { event_name: "push", ref: "refs/heads/main" } };
   assert.equal(holds(gate.if, push), true);
   // A dispatched run, the daily audit, and a pull request never reach the gate.
@@ -711,12 +715,31 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
       false,
     );
   assert.equal(
-    holds(gate.if, { ...push, needs: { "release-artifacts": { result: "failure" } } }),
+    holds(gate.if, {
+      ...push,
+      needs: { ...push.needs, "release-artifacts": { result: "failure" } },
+    }),
     false,
   );
-  // The gate reads the head with Git and writes nothing to Actions.
+  // A documentation-only push runs no shards, so there is nothing to skip.
+  assert.equal(
+    holds(gate.if, {
+      ...push,
+      needs: { ...push.needs, plan: { outputs: { coverage: "documentation_only" } } },
+    }),
+    false,
+  );
+  // The gate reads the head with Git and writes nothing to Actions; its module decides, with the
+  // plan's distribution requirement (ci-supersede-gate.test.mjs).
   assert.equal(gate.permissions, undefined);
   assert.equal(gate.outputs.superseded, "${{ steps.head.outputs.superseded }}");
+  const decide = gate.steps.find(({ id }) => id === "head");
+  assert.equal(decide.run, "node scripts/quality/ci-supersede-gate.mjs");
+  assert.deepEqual(decide.env, {
+    REPOSITORY: "${{ github.repository }}",
+    DISTRIBUTION_REQUIRED: "${{ needs.plan.outputs.distribution }}",
+  });
+  assert.equal(gate.steps[0].with["persist-credentials"], false);
 
   // The shards and the distribution checks skip only on the gate's word; a gate that was skipped
   // or failed leaves no output, so they run.
@@ -739,84 +762,20 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   try {
     const bin = resolve(root, "bin");
     await mkdir(bin);
-    const self = "a".repeat(40);
-    const newer = "b".repeat(40);
-    const read = async ({
-      head = newer,
-      gitStatus = 0,
-      commits = [{ author: { name: "Author" }, message: "feat: x\n\nbody" }],
-    } = {}) => {
-      await writeFile(
-        resolve(bin, "git"),
-        `#!/bin/bash\nprintf '%s\\n' "$*" >>"${root}/git.log"\n[ ${gitStatus} -eq 0 ] || exit ${gitStatus}\nprintf '%s\\trefs/heads/main\\n' '${head}'\n`,
-        { mode: 0o755 },
-      );
-      await writeFile(resolve(root, "event.json"), JSON.stringify({ commits }));
-      await writeFile(resolve(root, "output"), "");
-      await writeFile(resolve(root, "git.log"), "");
-      const result = spawnSync("bash", ["-c", gate.steps[0].run], {
-        cwd: root,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${bin}:${process.env.PATH}`,
-          REPOSITORY: "owner/lervo",
-          GITHUB_SHA: self,
-          GITHUB_EVENT_PATH: resolve(root, "event.json"),
-          GITHUB_OUTPUT: resolve(root, "output"),
-        },
-      });
-      assert.equal(result.status, 0, result.stderr);
-      return {
-        output: await readFile(resolve(root, "output"), "utf8"),
-        git: await readFile(resolve(root, "git.log"), "utf8"),
-      };
-    };
-    // A newer main commit supersedes the push; main still at it runs its tests.
-    assert.deepEqual(await read(), {
-      output: "superseded=true\n",
-      git: "ls-remote --exit-code https://github.com/owner/lervo.git refs/heads/main\n",
-    });
-    assert.equal((await read({ head: self })).output, "");
-    // A read that fails, or answers no commit, runs the tests.
-    assert.equal((await read({ gitStatus: 128 })).output, "");
-    assert.equal((await read({ head: "" })).output, "");
-    // A push that brings a release preparation never skips, and does not even read the head.
-    for (const prepared of [
-      { author: { name: "lervo-release[bot]" }, message: "chore(cli): prepare release" },
-      { author: { name: "Someone" }, message: "chore(ade): prepare release\n\nbody" },
-    ])
-      assert.deepEqual(
-        await read({ commits: [{ author: { name: "A" }, message: "feat: y" }, prepared] }),
-        {
-          output: "",
-          git: "",
-        },
-      );
-    // Only the release bot prepares the CLI; GitHub lists at most 2,048 commits, so a list that
-    // long may hide a preparation and runs the tests.
-    assert.equal(
-      (
-        await read({
-          commits: [{ author: { name: "Someone" }, message: "chore(cli): prepare release" }],
-        })
-      ).output,
-      "superseded=true\n",
-    );
-    const long = Array.from({ length: 2048 }, () => ({
-      author: { name: "A" },
-      message: "feat: z",
-    }));
-    assert.equal((await read({ commits: long })).output, "");
-
-    // The cancel waits for lint, runs only on the gate's word, and makes one request.
+    // The cancel waits for lint, runs only on the gate's word after lint passed, and makes one
+    // request; a lint failure fails the run instead of hiding in a cancelled one.
     assert.deepEqual(supersede.needs, ["gate", "quality"]);
     assert.deepEqual(supersede.permissions, { actions: "write" });
+    const gated = (quality, superseded = "true") => ({
+      needs: { gate: { outputs: { superseded } }, quality: { result: quality } },
+    });
+    assert.equal(holds(supersede.if, gated("success")), true);
+    for (const quality of ["failure", "cancelled", "skipped"])
+      assert.equal(holds(supersede.if, gated(quality)), false);
     assert.equal(
-      holds(supersede.if, { needs: { gate: { outputs: { superseded: "true" } } } }),
-      true,
+      holds(supersede.if, { needs: { gate: { outputs: {} }, quality: { result: "success" } } }),
+      false,
     );
-    assert.equal(holds(supersede.if, { needs: { gate: { outputs: {} } } }), false);
     await writeFile(resolve(bin, "gh"), `#!/bin/bash\nprintf '%s\\n' "$*" >>"${root}/gh.log"\n`, {
       mode: 0o755,
     });
@@ -845,14 +804,18 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   const named = verification.steps.find(
     ({ name }) => name === "Superseded: a newer main commit runs the tests",
   );
-  assert.equal(named.if, "steps.disposition.outputs.status == 'superseded'");
+  assert.equal(named.if, "always() && steps.disposition.outputs.status == 'superseded'");
   assert.equal(verification.steps[verification.steps.indexOf(named) - 1].id, "disposition");
+  // The cancel can land while the job runs: every step up to the mark has a status function, so
+  // GitHub keeps it instead of cancelling it with the run.
+  for (const step of verification.steps.slice(0, verification.steps.indexOf(named) + 1))
+    assert.match(step.if ?? "", /^always\(\)( && |$)/u, step.name);
 });
 
 it("records a superseded run's receipt as superseded, and a failed cancel as failed", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-result-"));
   try {
-    const record = async (supersede) => {
+    const record = async (supersede, quality = "success") => {
       const output = resolve(root, "output");
       const summary = resolve(root, "summary");
       await writeFile(output, "");
@@ -862,7 +825,7 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
           result: "success",
           outputs: { coverage: "full", testSelection: "full", distribution: "true" },
         },
-        quality: { result: "success" },
+        quality: { result: quality },
         "release-artifacts": { result: "success" },
         gate: { result: "success", outputs: { superseded: "true" } },
         supersede: { result: supersede },
@@ -894,6 +857,12 @@ it("records a superseded run's receipt as superseded, and a failed cancel as fai
       });
     // A cancel request that failed leaves a run whose tests never ran: it fails, never passes.
     assert.deepEqual(await record("failure"), {
+      status: 1,
+      receipt: "failed",
+      output: "status=failed\n",
+    });
+    // Lint failed, so the cancel was skipped: the run fails and names the commit (pli_8f0ea657).
+    assert.deepEqual(await record("skipped", "failure"), {
       status: 1,
       receipt: "failed",
       output: "status=failed\n",

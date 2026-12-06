@@ -1,7 +1,8 @@
 /**
  * The run's verification status: `passed`, `failed`, or `superseded`. A `main` push run whose gate
  * found a newer `main` head is cancelled before its tests (ADR-0741, decision 1), and its receipt
- * says `superseded`: no verdict, which no reader may count as a pass or a failure.
+ * says `superseded`: no verdict, which no reader may count as a pass or a failure. A plan or lint
+ * failure is judged first, so a superseded run still fails on what it did check.
  */
 export function aggregateCiVerification({
   coverage,
@@ -13,9 +14,9 @@ export function aggregateCiVerification({
   distributionRequired,
   superseded = false,
 }) {
-  if (superseded) return "superseded";
   if (!["full", "documentation_only"].includes(coverage)) return "failed";
   if (plan !== "success" || quality !== "success") return "failed";
+  if (superseded) return "superseded";
   const expected = coverage === "full" ? "success" : "skipped";
   if ([build, tests].some((result) => result !== expected)) return "failed";
   if (distribution !== (distributionRequired ? "success" : "skipped")) return "failed";

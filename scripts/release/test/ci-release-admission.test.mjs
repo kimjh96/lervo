@@ -162,7 +162,8 @@ describe("release effect CI admission", () => {
       ),
     );
     const step = workflow.jobs.verification.steps.find(({ name }) => name === supersededStep);
-    expect(step?.if).toBe("steps.disposition.outputs.status == 'superseded'");
+    // `always()` keeps the step when the cancel lands while the job runs (ADR-0741, decision 1).
+    expect(step?.if).toBe("always() && steps.disposition.outputs.status == 'superseded'");
   });
 
   it("admits a dispatched preparation run only for the tag of a contained preparation", () => {
