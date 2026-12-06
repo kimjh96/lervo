@@ -50,3 +50,22 @@
     animation: none;
   }
 }
+
+/* The count of the agents a group does not show: a mark's circle, filled quietly so it reads as a
+   number rather than as another agent, with figures that keep one width as the count changes. */
+.more {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-mark-sm);
+  height: var(--size-mark-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  background: var(--color-surface-selected-filled);
+  border-radius: var(--radius-full);
+  user-select: none;
+}
