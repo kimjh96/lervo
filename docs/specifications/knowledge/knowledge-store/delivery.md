@@ -59,7 +59,7 @@ A hosted launch whose adapter declares `systemPromptFile` puts the same set, in 
 - **Changes during the session.** A rule that changed is delivered in full at its new hash, as any changed rule is. A rule retired or superseded since the launch is told once in the next answer as no longer applying, with its successor when the store names one, and named in one line, `No longer applies: <rule-id>`, by each later answer until the next launch. A rule whose file or item could not be read, and every rule on a host that holds no knowledge yet, is never told as retired; the delivery names unread rules as ADR-0719 says.
 - **Size.** The block is never cut. Above 4,000 characters the attention report shows `session_block_large`, a Claude Code too old for `--system-prompt-snapshot` shows `session_block_unsupported`, and a launch whose probe of the CLI could not tell shows `session_block_unchecked`, which asks the owner nothing; all three read `.lervo/state/knowledge/session-block-size.json`.
 
-An agent session also receives its own memory's subject lines within what the rules leave, and its entries' text later, by scope or by what its prompt names ([agent memory entries](agent-memory-entries.md#delivery)).
+An agent session also receives its own memory's text at its start, nearest its work first, within what the rules leave, and its other entries' text later, by scope or by what its prompt names ([agent memory entries](agent-memory-entries.md#delivery)).
 
 ### Before an action
 

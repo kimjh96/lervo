@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_81be74646d22b9d04f9c156a"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Start an agent session with the text of the lessons nearest its work, each with its memory ID and how to count it used."
