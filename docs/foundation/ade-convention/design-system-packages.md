@@ -3,7 +3,7 @@
 Status: `active`
 As of: 2026-12-07
 
-This part of the [Lervo ADE convention](../ade-convention.md) records how the design system is laid out, imported, owned, and extended once it lives in two workspace packages, as [ADR-0742](../../decisions/execution/applications/0742-move-the-ade-design-system-into-design-tokens-and-ui-packages.md) decides. The [design system specification](../../specifications/execution/product-surfaces/ade-design-system.md) stays canonical for what each value and component means, and the token file stays canonical for values. Until the move lands, the same files sit in `apps/ade/src/design/` and `apps/ade/src/ui/`, and the folder, export, and import rules below take effect with it.
+This part of the [Lervo ADE convention](../ade-convention.md) records how the design system is laid out, imported, owned, and extended once it lives in two workspace packages, as [ADR-0742](../../decisions/execution/applications/0742-move-the-ade-design-system-into-design-tokens-and-ui-packages.md) decides. The [design system specification](../../specifications/execution/product-surfaces/ade-design-system.md) stays canonical for what each value and component means, and the token file stays canonical for values.
 
 ## The two packages
 
@@ -37,10 +37,10 @@ This part of the [Lervo ADE convention](../ade-convention.md) records how the de
 - **From outside a package**, import it by its root, `import { Button } from "@lervo/ui"`, or a stylesheet its `exports` map lists, `import "@lervo/ui/base.css"`. Any other path into a package, such as `@lervo/ui/src/Button/Button` or a relative path into `packages/`, is a deep import, and ESLint rejects it from any workspace.
 - **Inside a package**, a module imports another folder through its `index.ts` (`../Mark`, never `../Mark/Mark`) and its own folder's files directly. A CSS module is imported only by a file in its own folder.
 - **Stylesheets.** A stylesheet outside a package reaches it only through an exported stylesheet, by the package name, such as `@import "@lervo/design-tokens/tokens.css"`. No `composes … from` names a file in another folder, inside a package or across packages: a component's classes are not its public surface, so a component that needs another's look renders it or passes a prop.
-- **HTML.** `index.html` links no stylesheet or script by a source path. `src/main.tsx` imports the global stylesheets by their package names.
-- **Layers.** In `eslint.config.js`, the packages hold the place in `adeLayerRules` that `ui/` and `design/` held: features, `app/`, and the catalog may import them; they import no feature, port, platform, or app module.
+- **HTML.** `index.html` links only the ADE's own stylesheets and never a path into a package. `apps/ade/src/app/global.css` imports `@lervo/ui/base.css` first, so the tokens and the default text apply before the first paint, as the launch view needs; `src/main.tsx` imports `@lervo/ui/motion.css`. ADR-0742 named `main.tsx` for `base.css` too, but a stylesheet a script imports applies only after the script runs.
+- **Layers.** In `eslint.config.js`, the packages hold the place in `adeLayerRules` that `ui/` and `design/` held: features, `app/`, and the catalog may import them; models, ports, and platform adapters do not import `@lervo/ui`; and the packages import no ADE module and no Lervo package other than `@lervo/design-tokens`, which imports none.
 
-ESLint enforces the TypeScript side of these rules. `apps/ade/scripts/check-design-paths.mjs` enforces the stylesheet and HTML side over `apps/ade/` and both packages, and runs with every ADE check.
+ESLint enforces the TypeScript side of these rules through `scripts/quality/lib/eslint-design-system-rule.mjs`: `no-deep-import` in every workspace and `package-shape` in both packages' `src/`. `apps/ade/scripts/check-design-paths.mjs` enforces the stylesheet and HTML side over `apps/ade/` and both packages, and its test runs with every ADE check. `scripts/quality/check-package-boundaries.mjs` keeps the packages' own dependencies to these. Each package's `typecheck` script runs with the ADE's build, since the root type check leaves them to their own `tsconfig.json`.
 
 ## Ownership
 

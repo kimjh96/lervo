@@ -1,12 +1,10 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { useState } from "react";
 import { useIntl } from "react-intl";
+import { ChevronDownIcon, PopoverMenu, Presence } from "@lervo/ui";
 
-import { ChevronDownIcon } from "../../../ui/icons";
 import { AgentMark } from "./AgentMark";
 import { MarkStack } from "./MarkStack";
-import { PopoverMenu } from "../../../ui/PopoverMenu";
-import { Presence } from "../../../ui/Presence";
 import { HIRE_PRODUCT_OWNER, toggleParticipant } from "../model/decisions";
 import styles from "./ParticipantsChip.module.css";
 

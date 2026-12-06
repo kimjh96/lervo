@@ -1,11 +1,9 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
+import { InlineAlert, Presence, Waiting } from "@lervo/ui";
 
 import type { PreparedImage } from "../../../ports";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { Presence } from "../../../ui/Presence";
-import { Waiting } from "../../../ui/Waiting";
 import type { BackgroundLine } from "../model/background-line";
 import type { LineAgent } from "../model/working-line";
 import { sentImages } from "../model/images";

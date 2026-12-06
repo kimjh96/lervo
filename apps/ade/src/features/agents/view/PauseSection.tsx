@@ -1,8 +1,7 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { FormattedMessage } from "react-intl";
+import { Button, Presence } from "@lervo/ui";
 
-import { Button } from "../../../ui/Button";
-import { Presence } from "../../../ui/Presence";
 import styles from "./AgentProfile.module.css";
 
 /**

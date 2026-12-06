@@ -1,8 +1,8 @@
 import type { AgentSummary } from "@lervo/session-host-contract";
 import type { ComponentProps } from "react";
+import { Mark } from "@lervo/ui";
 
 import { useAgentStore, AgentMark } from "../../agents";
-import { Mark } from "../../../ui/Mark";
 import { OriginMarker } from "./OriginMarker";
 import styles from "./SpeakerLine.module.css";
 

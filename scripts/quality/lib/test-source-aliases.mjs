@@ -83,6 +83,15 @@ export function testImports(path, content) {
   return [...imports].toSorted();
 }
 
+/**
+ * Whether the package's `exports` map already resolves the specifier to its authored source, as a
+ * package with no build exports it (ADR-0742); an alias would only repeat the map.
+ */
+function exportsSource(owner, specifier, name) {
+  const target = owner?.exports?.[`.${specifier.slice(name.length)}`];
+  return typeof target === "string" && target.startsWith("./src/");
+}
+
 export function checkTestSourceAliases({
   packages,
   aliases,
@@ -98,7 +107,14 @@ export function checkTestSourceAliases({
       // Vite uses the first matching alias, including root-prefix matches.
       const match = aliases.find(([key]) => specifier === key || specifier.startsWith(`${key}/`));
       if (!match) {
-        if (!exceptions.get(specifier)?.trim())
+        if (
+          !exportsSource(
+            packages.find((entry) => entry.name === name),
+            specifier,
+            name,
+          ) &&
+          !exceptions.get(specifier)?.trim()
+        )
           issues.push(`${path}: missing source alias for ${specifier}.`);
         continue;
       }
@@ -125,10 +141,14 @@ export function inspectTestSourceAliases(repositoryRoot) {
     .filter((path) => path && existsSync(resolve(repositoryRoot, path)));
   const packages = paths
     .filter((path) => /^(?:apps|packages)\/[^/]+\/package\.json$/u.test(path))
-    .map((path) => ({
-      name: JSON.parse(readFileSync(resolve(repositoryRoot, path), "utf8")).name,
-      directory: path.slice(0, -"/package.json".length),
-    }));
+    .map((path) => {
+      const manifest = JSON.parse(readFileSync(resolve(repositoryRoot, path), "utf8"));
+      return {
+        name: manifest.name,
+        directory: path.slice(0, -"/package.json".length),
+        exports: manifest.exports,
+      };
+    });
   const aliases = sourceAliases(readFileSync(resolve(repositoryRoot, "vitest.config.ts"), "utf8"));
   const tests = paths.filter(
     (path) =>

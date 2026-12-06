@@ -14,9 +14,9 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import "../../src/ui/base.css";
+import { InputCard, InputField, PaneHeader, ViewPresence } from "@lervo/ui";
 import "../../src/app/global.css";
-import "../../src/ui/motion.css";
+import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame.module.css";
 import { MainView } from "../../src/app/MainView";
 import { useConversationStore } from "../../src/features/conversation/model/store";
@@ -24,9 +24,6 @@ import { Conversation } from "../../src/features/conversation/view/Conversation"
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
-import { InputCard, InputField } from "../../src/ui/InputCard";
-import { PaneHeader } from "../../src/ui/PaneHeader";
-import { ViewPresence } from "../../src/ui/ViewPresence";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";

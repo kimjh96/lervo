@@ -1,24 +1,30 @@
 import { conversationOrder } from "@lervo/session-host-contract";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import {
+  enteringMs,
+  InlineAlert,
+  Kbd,
+  ListRow,
+  PinIcon,
+  PlusIcon,
+  Presence,
+  scrollEdgesClass,
+  SectionHeading,
+  type ShownItem,
+  StatusDot,
+  useDepartingInPlace,
+  useItemSpace,
+  useMoved,
+  usePlaceKeys,
+  useScrollEdges,
+} from "@lervo/ui";
 
 import { commandModifier } from "../../../platform/keyboard";
-import { PlusIcon, PinIcon } from "../../../ui/icons";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { Kbd } from "../../../ui/Kbd";
-import { ListRow } from "../../../ui/ListRow";
-import { type ShownItem, useDepartingInPlace } from "../../../ui/departing";
-import { useMoved, usePlaceKeys } from "../../../ui/moving";
-import { scrollEdgesClass, useScrollEdges } from "../../../ui/scroll-edges";
-import { useItemSpace } from "../../../ui/space";
-import { StatusDot } from "../../../ui/StatusDot";
-import { Presence } from "../../../ui/Presence";
-import { SectionHeading } from "../../../ui/SectionHeading";
 import { useApplicationCommands, useListCache, useMenus } from "../../../ports";
 import { changesConversations, renameConversation } from "../model/changes";
 import { groupByRepository, workspaceStatus } from "../model/decisions";
 import { nestedRows, type NestedRow, revealedRows } from "../model/nesting";
-import { enteringMs } from "../../../ui/reduced-motion";
 import { useWorkspaceStore } from "../model/store";
 import type { Workspace } from "../model/types";
 import { showConversationMenu } from "./conversation-menu";

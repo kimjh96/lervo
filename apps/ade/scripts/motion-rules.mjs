@@ -3,11 +3,12 @@
 // the names beside it, each probe's box, and how many elements joined or left the place. Each rule returns null when the frames keep it,
 // or one sentence that names the frame that breaks it.
 
-import { ADE_ROOT, readTokensSync } from "./token-file.mjs";
+import { REPOSITORY_ROOT } from "./interface-sources.mjs";
+import { readTokensSync } from "./token-file.mjs";
 
 /** How long content a person has seen stays, `motion.duration.dwell` (ADE motion, rule 2). */
 export const DWELL_MS = Number.parseFloat(
-  readTokensSync(ADE_ROOT, "motion rules").motion.duration.dwell.$value,
+  readTokensSync(REPOSITORY_ROOT, "motion rules").motion.duration.dwell.$value,
 );
 
 /** A text counts as showing above this opacity, and as fully shown at or above `WHOLE`. */

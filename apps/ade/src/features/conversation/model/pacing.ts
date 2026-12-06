@@ -1,4 +1,4 @@
-import { motion } from "../../../design/generated/motion";
+import { motion } from "@lervo/design-tokens";
 
 /** How long newly arrived text takes to appear in full; also the most a stream ever trails. */
 export const PACE_MS = motion.paceMs;

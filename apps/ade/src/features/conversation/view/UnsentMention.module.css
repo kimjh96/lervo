@@ -29,7 +29,7 @@
   outline-offset: var(--focus-ring-offset);
 }
 
-/* The popover (`ui/Popover`), as narrow as its words. */
+/* The popover (`Popover` in `@lervo/ui`), as narrow as its words. */
 .popover {
   max-width: var(--layout-popover-width);
   padding: var(--space-8) var(--space-12);

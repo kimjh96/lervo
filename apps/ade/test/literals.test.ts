@@ -11,7 +11,7 @@ import {
 
 describe("the design value check", () => {
   it("finds no literal design value in the interface", async () => {
-    expect(await checkLiterals(join(import.meta.dirname, ".."))).toEqual([]);
+    expect(await checkLiterals(join(import.meta.dirname, "../../.."))).toEqual([]);
   });
 
   it("rejects literal colors, sizes, type values, and opacities, and allows the exceptions", () => {

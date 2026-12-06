@@ -7,7 +7,7 @@ import { checkTruncation, truncationViolations } from "../scripts/check-truncati
 
 describe("the truncation check", () => {
   it("finds no path truncated at its end in the interface", async () => {
-    expect(await checkTruncation(join(import.meta.dirname, ".."))).toEqual([]);
+    expect(await checkTruncation(join(import.meta.dirname, "../../.."))).toEqual([]);
   });
 
   it("rejects a path rendered as text, and allows one passed to MiddleTruncate", () => {

@@ -1,20 +1,25 @@
 // The catalog's interactive demos: components shown with the state a person changes, such as a
 // presence that comes and goes or a field that takes text (ADE design system, "Components").
 import { useState, useRef } from "react";
-
-import { Button } from "../src/ui/Button";
-import { PopoverMenu } from "../src/ui/PopoverMenu";
-import { Sheet, SheetField, SheetHeading, sheetStyles } from "../src/ui/Sheet";
-import { IconButton } from "../src/ui/IconButton";
-import { ArrowUpIcon } from "../src/ui/icons";
-import { AttachmentTray } from "../src/ui/AttachmentTray";
-import { FileChip } from "../src/ui/FileChip";
-import { ImageViewer } from "../src/ui/ImageViewer";
-import { InputCard, InputField } from "../src/ui/InputCard";
-import { SegmentedControl } from "../src/ui/SegmentedControl";
-import { Select } from "../src/ui/Select";
-import { Mark } from "../src/ui/Mark";
-import { SuggestionList } from "../src/ui/SuggestionList";
+import {
+  ArrowUpIcon,
+  AttachmentTray,
+  Button,
+  FileChip,
+  IconButton,
+  ImageViewer,
+  InputCard,
+  InputField,
+  Mark,
+  PopoverMenu,
+  SegmentedControl,
+  Select,
+  Sheet,
+  SheetField,
+  SheetHeading,
+  sheetStyles,
+  SuggestionList,
+} from "@lervo/ui";
 
 export function SegmentedDemo(props: { disabled?: boolean }) {
   const [value, setValue] = useState<"native" | "cli">("native");

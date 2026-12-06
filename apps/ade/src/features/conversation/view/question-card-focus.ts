@@ -2,8 +2,8 @@
 // when the owner asks to see a question or what holds it leaves, and when an arriving question's
 // action may act.
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { enteringMs, leavingMs } from "@lervo/ui";
 
-import { enteringMs, leavingMs } from "../../../ui/reduced-motion";
 import { useQuestions } from "./questions-context";
 
 /**

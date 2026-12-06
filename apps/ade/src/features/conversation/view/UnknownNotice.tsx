@@ -1,6 +1,6 @@
 import { FormattedMessage } from "react-intl";
+import { Presence } from "@lervo/ui";
 
-import { Presence } from "../../../ui/Presence";
 import { Notice } from "./Notice";
 import { unknownSeverity } from "./notice-sentences";
 import styles from "./NoticeDetails.module.css";

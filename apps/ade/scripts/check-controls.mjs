@@ -3,10 +3,10 @@
 // as if it could act. On 2026-12-04 a sheet's "Remove Role" and "Edit Role", the project sheet's
 // location, and a question's options stayed at full strength while disabled and still lit up on
 // hover.
-import { readFile, readdir } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 
-import { controls, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
+import { controls, interfaceModules, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
 import { filesOfClasses, missingFiles } from "./named-files.mjs";
 
 /**
@@ -16,10 +16,10 @@ import { filesOfClasses, missingFiles } from "./named-files.mjs";
  * flash.
  */
 const SHOWN_OTHERWISE = new Set([
-  "src/ui/FileChip.module.css .open",
-  "src/ui/AttachmentTray.module.css .open",
-  "src/features/conversation/view/renderers.module.css .roomLink",
-  "src/ui/SegmentedControl.module.css .segment",
+  "packages/ui/src/FileChip/FileChip.module.css .open",
+  "packages/ui/src/AttachmentTray/AttachmentTray.module.css .open",
+  "apps/ade/src/features/conversation/view/renderers.module.css .roomLink",
+  "packages/ui/src/SegmentedControl/SegmentedControl.module.css .segment",
 ]);
 
 const escape = (name) => name.replaceAll("-", "\\-");
@@ -43,23 +43,12 @@ export function disabledViolations(css, stylesheet, className) {
   return violations;
 }
 
-async function* files(directory, extension) {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== "generated") yield* files(path, extension);
-    } else if (extension.test(entry.name)) yield path;
-  }
-}
-
 /** Every violation in the interface's components. */
 export async function checkControls(root) {
-  const sources = new Map();
-  for await (const path of files(join(root, "src"), /\.tsx$/u))
-    sources.set(path, await readFile(path, "utf8"));
-  const sourceOf = (module) => sources.get(`${module}.tsx`) ?? sources.get(`${module}.ts`);
+  const { sources, sourceOf } = await interfaceModules(root);
   const checked = new Map();
   for (const [path, source] of sources) {
+    if (!path.endsWith(".tsx")) continue;
     const stylesheets = stylesheetsOf(source, path, sourceOf);
     // Buttons and selects; a field a form disables while it submits keeps its look (craft rule 6
     // names buttons), and this check does not judge it.

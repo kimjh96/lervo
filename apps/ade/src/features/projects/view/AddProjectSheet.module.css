@@ -1,6 +1,6 @@
 /* The project sheet's own control: the location, a button with the input's surface that opens
    the system folder panel (Lervo ADE projects, "Adding a project"). Everything else is the shared
-   sheet's (`ui/Sheet`). */
+   sheet's (`Sheet` in `@lervo/ui`). */
 .where {
   display: inline-flex;
   box-sizing: border-box;

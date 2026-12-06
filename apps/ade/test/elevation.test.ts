@@ -12,24 +12,26 @@ const glass =
 
 describe("the elevation check", () => {
   it("finds every surface on its layer's shadow", async () => {
-    expect(await checkElevation(join(import.meta.dirname, ".."))).toEqual([]);
+    expect(await checkElevation(join(import.meta.dirname, "../../.."))).toEqual([]);
   });
 
   it("rejects a window on a menu's shadow, a menu on a window's, and glass with neither", () => {
     expect(
       elevationViolations(
         `.sheet { ${glass} box-shadow: var(--shadow-menu); }`,
-        "src/ui/Sheet.module.css",
+        "packages/ui/src/Sheet/Sheet.module.css",
       ),
-    ).toEqual(["src/ui/Sheet.module.css: .sheet is a window over the app but takes shadow.menu"]);
+    ).toEqual([
+      "packages/ui/src/Sheet/Sheet.module.css: .sheet is a window over the app but takes shadow.menu",
+    ]);
     expect(
       elevationViolations(
         `.menu { ${glass} box-shadow: var(--shadow-window); }\n.pill { ${glass} }`,
-        "src/ui/Menu.module.css",
+        "packages/ui/src/Menu/Menu.module.css",
       ),
     ).toEqual([
-      "src/ui/Menu.module.css: .menu is a menu's kind of surface but takes shadow.window",
-      "src/ui/Menu.module.css: .pill floats on glass without its layer's shadow",
+      "packages/ui/src/Menu/Menu.module.css: .menu is a menu's kind of surface but takes shadow.window",
+      "packages/ui/src/Menu/Menu.module.css: .pill floats on glass without its layer's shadow",
     ]);
   });
 
@@ -40,11 +42,11 @@ describe("the elevation check", () => {
           `.popover { ${glass} border: 1px solid var(--color-border-subtle); box-shadow: var(--shadow-menu); }\n` +
           `.list { background: var(--color-surface-sunken); border-top: 1px solid var(--color-border-default); box-shadow: var(--shadow-menu); }\n` +
           `.row { border-bottom: 1px solid var(--color-border-subtle); }`,
-        "src/ui/Menu.module.css",
+        "packages/ui/src/Menu/Menu.module.css",
       ),
     ).toEqual([
-      "src/ui/Menu.module.css: .popover floats with a drawn edge",
-      "src/ui/Menu.module.css: .list floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .popover floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .list floats with a drawn edge",
     ]);
   });
 
@@ -66,19 +68,19 @@ describe("the elevation check", () => {
           `.menu { outline: none; }\n` +
           `.menu .row { border-bottom: 1px solid var(--color-border-subtle); }\n` +
           `[data-glass][data-shared] { box-shadow: 0 0 0 1px var(--color-border-subtle); }`,
-        "src/ui/Menu.module.css",
+        "packages/ui/src/Menu/Menu.module.css",
       ),
     ).toEqual([
-      "src/ui/Menu.module.css: .menu[data-open] floats with a drawn edge",
-      "src/ui/Menu.module.css: .menu:hover floats with a drawn edge",
-      "src/ui/Menu.module.css: .menu::before floats with a drawn edge",
-      "src/ui/Menu.module.css: .menu:focus-within floats with a drawn edge",
-      "src/ui/Menu.module.css: .menu[data-open] floats with a drawn edge",
-      "src/ui/Menu.module.css: .menu:has(:focus) floats with a drawn edge",
-      "src/ui/Menu.module.css: .menu:focus floats with a drawn edge",
-      "src/ui/Menu.module.css: .menu:where(:focus, :not(.x)) floats with a drawn edge",
-      "src/ui/Menu.module.css: .menu[data-keyboard-focus] floats with a drawn edge",
-      "src/ui/Menu.module.css: [data-glass][data-shared] floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .menu[data-open] floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .menu:hover floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .menu::before floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .menu:focus-within floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .menu[data-open] floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .menu:has(:focus) floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .menu:focus floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .menu:where(:focus, :not(.x)) floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: .menu[data-keyboard-focus] floats with a drawn edge",
+      "packages/ui/src/Menu/Menu.module.css: [data-glass][data-shared] floats with a drawn edge",
     ]);
     const card = "background: var(--color-surface-floating-card);";
     expect(
@@ -87,9 +89,11 @@ describe("the elevation check", () => {
           `.card[data-surface="input"] { box-shadow: var(--shadow-raised); }\n` +
           `.card[data-keyboard-focus]:has(.field:focus) { outline: 2px solid var(--color-accent); }\n` +
           `.card { border: 1px solid var(--color-border-subtle); }`,
-        "src/ui/InputCard.module.css",
+        "packages/ui/src/InputCard/InputCard.module.css",
       ),
-    ).toEqual(["src/ui/InputCard.module.css: .card is a floating card with a drawn edge"]);
+    ).toEqual([
+      "packages/ui/src/InputCard/InputCard.module.css: .card is a floating card with a drawn edge",
+    ]);
   });
 
   it("holds a floating card to its own shadow and no drawn edge", () => {
@@ -99,11 +103,11 @@ describe("the elevation check", () => {
         `.ok { ${card} border: 0; box-shadow: var(--shadow-floating-card); }\n` +
           `.flat { ${card} }\n` +
           `.edged { ${card} border: 1px solid var(--color-border-subtle); box-shadow: var(--shadow-floating-card); }`,
-        "src/ui/FloatingCard.module.css",
+        "packages/ui/src/FloatingCard/FloatingCard.module.css",
       ),
     ).toEqual([
-      "src/ui/FloatingCard.module.css: .flat is a floating card without shadow.floatingCard",
-      "src/ui/FloatingCard.module.css: .edged is a floating card with a drawn edge",
+      "packages/ui/src/FloatingCard/FloatingCard.module.css: .flat is a floating card without shadow.floatingCard",
+      "packages/ui/src/FloatingCard/FloatingCard.module.css: .edged is a floating card with a drawn edge",
     ]);
   });
 
@@ -111,10 +115,10 @@ describe("the elevation check", () => {
     expect(
       elevationViolations(
         `.card[data-surface="floating"] { ${glass} box-shadow: var(--shadow-menu); }`,
-        "src/ui/InputCard.module.css",
+        "packages/ui/src/InputCard/InputCard.module.css",
       ),
     ).toEqual([
-      "src/ui/InputCard.module.css: holds a floating card that is not on color.surface.floatingCard",
+      "packages/ui/src/InputCard/InputCard.module.css: holds a floating card that is not on color.surface.floatingCard",
     ]);
   });
 
@@ -122,19 +126,19 @@ describe("the elevation check", () => {
     expect(
       elevationViolations(
         ".backdrop { position: fixed; inset: 0; }\n.dock { position: absolute; z-index: 5; }",
-        "src/ui/Sheet.module.css",
+        "packages/ui/src/Sheet/Sheet.module.css",
       ),
     ).toEqual([
-      "src/ui/Sheet.module.css: .backdrop floats over the window without z-index var(--stack-dialog)",
-      "src/ui/Sheet.module.css: .dock stacks by 5, not a stacking token",
+      "packages/ui/src/Sheet/Sheet.module.css: .backdrop floats over the window without z-index var(--stack-dialog)",
+      "packages/ui/src/Sheet/Sheet.module.css: .dock stacks by 5, not a stacking token",
     ]);
     expect(
       elevationViolations(
         ".menu { position: fixed; z-index: var(--stack-dialog); }",
-        "src/ui/PopoverMenu.module.css",
+        "packages/ui/src/PopoverMenu/PopoverMenu.module.css",
       ),
     ).toEqual([
-      "src/ui/PopoverMenu.module.css: .menu floats over the window without z-index var(--stack-overlay)",
+      "packages/ui/src/PopoverMenu/PopoverMenu.module.css: .menu floats over the window without z-index var(--stack-overlay)",
     ]);
   });
 
@@ -142,16 +146,19 @@ describe("the elevation check", () => {
     expect(
       elevationViolations(
         ".open { background: var(--color-surface-floating); }",
-        "src/ui/FileChip.module.css",
+        "packages/ui/src/FileChip/FileChip.module.css",
       ),
-    ).toEqual(["src/ui/FileChip.module.css: .open takes the floating surface without its glass"]);
+    ).toEqual([
+      "packages/ui/src/FileChip/FileChip.module.css: .open takes the floating surface without its glass",
+    ]);
   });
 
   it("fails on a stylesheet it names that is gone, as when the design system moves", async () => {
     const root = await mkdtemp(join(tmpdir(), "elevation-"));
-    await mkdir(join(root, "src"));
+    await mkdir(join(root, "apps/ade/src"), { recursive: true });
+    await mkdir(join(root, "packages/ui/src"), { recursive: true });
     expect(await checkElevation(root)).toContain(
-      "src/ui/Sheet.module.css: named by the elevation check but missing; move the check with it",
+      "packages/ui/src/Sheet/Sheet.module.css: named by the elevation check but missing; move the check with it",
     );
   });
 });

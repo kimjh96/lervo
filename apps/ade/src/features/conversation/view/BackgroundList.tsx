@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { Presence } from "@lervo/ui";
 
-import { Presence } from "../../../ui/Presence";
 import { AgentMark, useAgentStore } from "../../agents";
 import type { BackgroundLine } from "../model/background-line";
 import { runningForOf } from "../model/elapsed";

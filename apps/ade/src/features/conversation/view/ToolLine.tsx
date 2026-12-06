@@ -6,11 +6,8 @@ import {
 } from "@lervo/session-host-contract";
 import { Fragment, type KeyboardEvent, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
+import { ChevronDownIcon, MiddleTruncate, Presence, useScrollFocus } from "@lervo/ui";
 
-import { ChevronDownIcon } from "../../../ui/icons";
-import { MiddleTruncate } from "../../../ui/MiddleTruncate";
-import { Presence } from "../../../ui/Presence";
-import { useScrollFocus } from "../../../ui/scroll-focus";
 import { commandSummary } from "./command-summary";
 import { LervoSentence } from "./LervoSentence";
 import { toolMessages } from "./messages";

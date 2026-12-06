@@ -1,7 +1,6 @@
 import type { HireableRole } from "@lervo/session-host-contract";
 import { FormattedMessage, useIntl } from "react-intl";
-
-import { SheetField, sheetStyles } from "../../../ui/Sheet";
+import { SheetField, sheetStyles } from "@lervo/ui";
 
 /** A role's words as a sheet edits them. */
 export interface RoleWords {

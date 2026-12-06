@@ -204,4 +204,4 @@ When the platform asks for more contrast, these tokens change, and every other t
 
 ## Token file
 
-`apps/ade/src/design/tokens.json` holds these tokens in the W3C Design Tokens Community Group format. `pnpm --filter @lervo/ade generate` writes the CSS custom properties from it, and components and themes read only the generated outputs. When a value here and the token file differ, the token file wins.
+`packages/design-tokens/tokens.json` holds these tokens in the W3C Design Tokens Community Group format. `pnpm --filter @lervo/design-tokens generate` writes the CSS custom properties from it, and components and themes read only the generated outputs. When a value here and the token file differ, the token file wins.

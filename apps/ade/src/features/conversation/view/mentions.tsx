@@ -1,8 +1,7 @@
 import { type KeyboardEvent, type RefObject, useState } from "react";
 import { useIntl } from "react-intl";
+import { caretPoint, type Suggestion, suggestionId, SuggestionList } from "@lervo/ui";
 
-import { caretPoint } from "../../../ui/caret";
-import { type Suggestion, SuggestionList, suggestionId } from "../../../ui/SuggestionList";
 import { AgentMark } from "../../agents";
 import type { Mentionable } from "../model/mentionables";
 

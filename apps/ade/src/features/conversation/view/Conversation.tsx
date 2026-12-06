@@ -10,9 +10,8 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { FormattedMessage } from "react-intl";
+import { FloatingButton, Presence } from "@lervo/ui";
 
-import { FloatingButton } from "../../../ui/FloatingButton";
-import { Presence } from "../../../ui/Presence";
 import { goesWhenOver, noticesOver } from "../model/notices-over";
 import { questionThreads } from "../model/question-fates";
 import { repeatedMessages } from "../model/repeated-messages";

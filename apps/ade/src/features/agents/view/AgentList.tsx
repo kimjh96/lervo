@@ -1,18 +1,21 @@
 import type { AgentSummary, HireableRole } from "@lervo/session-host-contract";
 import { useEffect, useMemo, useState } from "react";
 import { FormattedMessage, type IntlShape, useIntl } from "react-intl";
+import {
+  InlineAlert,
+  ListRow,
+  PlusIcon,
+  PopoverMenu,
+  type PopoverMenuEntry,
+  Presence,
+  SectionHeading,
+  StatusRing,
+  useDepartingInPlace,
+  useItemSpace,
+} from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
-import { PlusIcon } from "../../../ui/icons";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { ListRow } from "../../../ui/ListRow";
 import { AgentMark } from "./AgentMark";
-import { PopoverMenu, type PopoverMenuEntry } from "../../../ui/PopoverMenu";
-import { Presence } from "../../../ui/Presence";
-import { SectionHeading } from "../../../ui/SectionHeading";
-import { StatusRing } from "../../../ui/StatusRing";
-import { useDepartingInPlace } from "../../../ui/departing";
-import { useItemSpace } from "../../../ui/space";
 import { statusMessages, useWorkspaceStore } from "../../workspaces";
 import { hireAgent } from "../model/controller";
 import { showProjectAgents } from "../model/listing";

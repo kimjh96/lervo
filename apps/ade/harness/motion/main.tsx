@@ -14,9 +14,9 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import "../../src/ui/base.css";
+import { InputCard, InputField, PinIcon, Presence, ViewPresence, Waiting } from "@lervo/ui";
 import "../../src/app/global.css";
-import "../../src/ui/motion.css";
+import "@lervo/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import { AgentProfile } from "../../src/features/agents/view/AgentProfile";
 import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
@@ -32,11 +32,6 @@ import { useWorkspaceStore, type Workspace } from "../../src/features/workspaces
 import list from "../../src/features/workspaces/view/WorkspaceList.module.css";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
-import { PinIcon } from "../../src/ui/icons";
-import { InputCard, InputField } from "../../src/ui/InputCard";
-import { Presence } from "../../src/ui/Presence";
-import { ViewPresence } from "../../src/ui/ViewPresence";
-import { Waiting } from "../../src/ui/Waiting";
 import { tick } from "./clock";
 import { read, type Reading, watch } from "./frames";
 

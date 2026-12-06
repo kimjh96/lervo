@@ -15,7 +15,7 @@ This part of the [Lervo ADE convention](../ade-convention.md) records the techno
 | Interface             | React 19, TypeScript in strict mode, Vite                            | The owner's choice; Vite builds the interface in under a second               |
 | State                 | Zustand, one store per feature                                       | Fine-grained selectors re-render only what changed                            |
 | Styling               | CSS Modules over CSS custom properties generated from the token file | No runtime cost; one token file produces both themes                          |
-| Accessible primitives | Radix UI primitives, wrapped in `ui/`                                | Keyboard and screen-reader behavior without reimplementing it                 |
+| Accessible primitives | Radix UI primitives, wrapped in `@lervo/ui`                          | Keyboard and screen-reader behavior without reimplementing it                 |
 | Long lists            | TanStack Virtual                                                     | Variable-height virtualization for unbounded conversations                    |
 | Localization          | FormatJS (`react-intl`) with catalogs compiled to ASTs               | ICU messages without a runtime parser; Vite aliases the parser to its stub    |
 | Markdown              | `marked`'s lexer, rendered to React elements without HTML strings    | Chosen in S1.6c by measurement: the smallest bundle and the fastest parse     |

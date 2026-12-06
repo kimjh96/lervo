@@ -12,10 +12,9 @@
 // while the gap after it closes (rule 6).
 import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
+import { motion } from "@lervo/design-tokens";
+import { reducedMotion, SweepingWords } from "@lervo/ui";
 
-import { motion } from "../../../design/generated/motion";
-import { reducedMotion } from "../../../ui/reduced-motion";
-import { SweepingWords } from "../../../ui/WorkingLine";
 import type { SentencePart } from "../model/line-content";
 import {
   type After,

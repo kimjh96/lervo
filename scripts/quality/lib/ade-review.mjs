@@ -21,9 +21,16 @@ export function checklistItems(markdown) {
   return [...markdown.matchAll(itemRow)].map((match) => ({ id: match[1], title: match[2] }));
 }
 
-/** Whether a changed path is part of the ADE's interface, which the checklist covers. */
+/**
+ * Whether a changed path is part of the ADE's interface, which the checklist covers: the app's
+ * source and catalog, and its design system packages (ADR-0742), but not their tests.
+ */
 export function isInterfacePath(path) {
-  return /^apps\/ade\/(?:src|catalog)\//u.test(path) && !/\.test\.tsx?$/u.test(path);
+  return (
+    /^(?:apps\/ade\/(?:src|catalog)|packages\/(?:ui|design-tokens))\//u.test(path) &&
+    !/^packages\/[^/]+\/test\//u.test(path) &&
+    !/\.test\.tsx?$/u.test(path)
+  );
 }
 
 // Comments and fenced code blocks hold no answer: a section pasted as code does not count.

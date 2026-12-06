@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { motion } from "@lervo/design-tokens";
+import { Presence } from "@lervo/ui";
 
-import { motion } from "../../../design/generated/motion";
 import { useApplication, useApplicationCommands, useHostReplacement } from "../../../ports";
-import { Presence } from "../../../ui/Presence";
 import { retryCore } from "../model/core";
 import {
   CORE_FAILED_CODE,

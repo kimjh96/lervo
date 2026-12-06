@@ -23,7 +23,6 @@ import type { Repository, Workspace } from "../src/features/workspaces/model/typ
 import { markSquare } from "../src/platform/images/plan";
 import { localProjects } from "../src/platform/storage";
 import { RequestFailure } from "../src/ports";
-import { markColor, markLetter, MARK_COLORS } from "../src/ui/Mark";
 
 const SHA = "a".repeat(64);
 const OTHER_SHA = "b".repeat(64);
@@ -349,20 +348,6 @@ describe("marks", () => {
     expect(markSquare(1200, 800)).toEqual({ x: 200, y: 0, side: 800, drawn: 512 });
     expect(markSquare(100, 300)).toEqual({ x: 0, y: 100, side: 100, drawn: 100 });
     expect(markSquare(8, 8)).toEqual({ x: 0, y: 0, side: 8, drawn: 16 });
-  });
-
-  it("picks the same color for an ID everywhere, within the defined colors", () => {
-    expect(markColor("prj_a")).toBe(markColor("prj_a"));
-    const colors = new Set(Array.from({ length: 200 }, (_, index) => markColor(`prj_${index}`)));
-    expect([...colors].every((color) => color >= 1 && color <= MARK_COLORS)).toBe(true);
-    expect(colors.size).toBe(MARK_COLORS);
-  });
-
-  it("shows a name's first grapheme, upper-cased when it has case", () => {
-    expect(markLetter("argo")).toBe("A");
-    expect(markLetter("  할 일 앱")).toBe("할");
-    expect(markLetter("👩‍💻 team")).toBe("👩‍💻");
-    expect(markLetter("")).toBe("?");
   });
 });
 

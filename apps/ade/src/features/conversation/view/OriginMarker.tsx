@@ -1,9 +1,8 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { useId, useRef, useState } from "react";
 import { FormattedMessage, type IntlShape, useIntl } from "react-intl";
+import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon, Popover, usePopover } from "@lervo/ui";
 
-import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon } from "../../../ui/icons";
-import { Popover, usePopover } from "../../../ui/Popover";
 import { useWorkspaceStore } from "../../workspaces";
 import styles from "./OriginMarker.module.css";
 

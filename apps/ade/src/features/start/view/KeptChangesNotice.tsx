@@ -1,10 +1,8 @@
 import { useState } from "react";
 import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { Button, Presence, Waiting } from "@lervo/ui";
 
 import { useApplicationCommands, useClipboard, useListCache } from "../../../ports";
-import { Button } from "../../../ui/Button";
-import { Presence } from "../../../ui/Presence";
-import { Waiting } from "../../../ui/Waiting";
 import {
   type KeptSentence,
   keptNotice,

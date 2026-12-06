@@ -1,11 +1,8 @@
 import { useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { InlineAlert, Presence, Sheet, SheetHeading, sheetStyles, Waiting } from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
-import { InlineAlert } from "../../../ui/InlineAlert";
-import { Presence } from "../../../ui/Presence";
-import { Sheet, SheetHeading, sheetStyles } from "../../../ui/Sheet";
-import { Waiting } from "../../../ui/Waiting";
 import { changeFailureCode, closeAgentSheet, editRole, removeRole } from "../model/roles";
 import { useAgentStore } from "../model/store";
 import { RoleFields, type RoleWords, wordsReady } from "./RoleFields";

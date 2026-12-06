@@ -130,9 +130,18 @@ describe("ADE review checklist", () => {
   });
 
   it("covers interface files and leaves tests out", () => {
-    assert.equal(isInterfacePath("apps/ade/src/ui/Sheet.module.css"), true);
+    assert.equal(isInterfacePath("apps/ade/src/features/a/view/A.module.css"), true);
     assert.equal(isInterfacePath("apps/ade/catalog/entries.tsx"), true);
-    assert.equal(isInterfacePath("apps/ade/src/ui/space.test.ts"), false);
+    assert.equal(isInterfacePath("apps/ade/src/features/a/model/a.test.ts"), false);
+    // The design system packages (ADR-0742): a source file and a stylesheet in each, and a test.
+    assert.equal(isInterfacePath("packages/ui/src/Sheet/Sheet.tsx"), true);
+    assert.equal(isInterfacePath("packages/ui/src/Sheet/Sheet.module.css"), true);
+    assert.equal(isInterfacePath("packages/ui/test/space.test.ts"), false);
+    assert.equal(isInterfacePath("packages/design-tokens/src/motion/motion.ts"), true);
+    assert.equal(isInterfacePath("packages/design-tokens/src/tokens.css"), true);
+    assert.equal(isInterfacePath("packages/design-tokens/tokens.json"), true);
+    assert.equal(isInterfacePath("packages/design-tokens/test/design-tokens.test.ts"), false);
+    assert.equal(isInterfacePath("packages/uikit/src/a.ts"), false);
     assert.equal(isInterfacePath("apps/ade/src-tauri/src/main.rs"), false);
     assert.equal(isInterfacePath("apps/ade/test/motion.test.ts"), false);
   });

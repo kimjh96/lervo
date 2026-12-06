@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
+import { ChevronRightIcon, Presence } from "@lervo/ui";
 
 import { useApplicationCommands, useListCache } from "../../../ports";
 import {
@@ -10,8 +11,6 @@ import {
   type Workspace,
   useWorkspaceStore,
 } from "../../workspaces";
-import { ChevronRightIcon } from "../../../ui/icons";
-import { Presence } from "../../../ui/Presence";
 import styles from "./ConversationTitle.module.css";
 
 /**
