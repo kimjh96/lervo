@@ -79,10 +79,10 @@ export function useRoom(input: {
   return {
     mentionables,
     pause,
-    /** True when the owner's turn went to agents beyond the lead only. */
-    route: (text: string): Promise<boolean> =>
+    /** The agents the owner's turn went to instead of the lead, or null when the lead takes it. */
+    route: (text: string): Promise<readonly string[] | null> =>
       workspaceId === null || sessionId === null || !coreRooms || leadAgentId === null
-        ? Promise.resolve(false)
+        ? Promise.resolve(null)
         : routeTurn({ host, commands, room: room.current, workspaceId, leadAgentId, text }),
   };
 }

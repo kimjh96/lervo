@@ -10,7 +10,7 @@ import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import { type LineAgent, turnStartedAt } from "../model/working-line";
 import type { LeadActivity } from "./lead-activity";
-import { activityGroup, activityText } from "./messages";
+import { activityText } from "./messages";
 
 /**
  * The working line's people: the lead and each agent that joined, with what each does, waits on,
@@ -72,7 +72,6 @@ export function useConversationLine(input: {
                 needsYou: lead === null,
                 retrying: lead?.retrying ?? false,
                 activity: lead?.text ?? needsYou,
-                group: lead?.group ?? needsYou,
                 startedAtMs: turnStartedAt(leadItems),
               },
             ];
@@ -90,7 +89,6 @@ export function useConversationLine(input: {
             needsYou: waits,
             retrying: !waits && doing.kind === "retrying",
             activity: waits ? needsYou : activityText(intl, doing),
-            group: waits ? needsYou : activityGroup(intl, doing),
             startedAtMs: turnStartedAt(lane.window.items),
           },
         ];

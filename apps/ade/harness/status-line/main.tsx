@@ -1,0 +1,136 @@
+// The status line's page (Lervo ADE rooms, "The working line"; owner, 2026-12-06): the real
+// `StatusLine` in the conversation's working row, fed the records of each scene (`scenes.ts`) on a
+// virtual clock. `scripts/check-status-line.mjs` drives it in WebKit through `__line` and reads
+// every 16 ms frame.
+//
+// It lives outside `src`, as the catalog does, and reaches the features' internals on purpose: the
+// app's own bundle never includes it.
+import type { AgentSummary } from "@lervo/session-host-contract";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { createIntl, RawIntlProvider } from "react-intl";
+
+import "../../src/ui/base.css";
+import "../../src/app/global.css";
+import "../../src/ui/motion.css";
+import { useAgentStore } from "../../src/features/agents";
+import pane from "../../src/features/conversation/view/ConversationPane.module.css";
+import { linePause } from "../../src/features/conversation/view/messages";
+import { StatusLine } from "../../src/features/conversation/view/StatusLine";
+import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
+import { type Adapters, AdaptersProvider } from "../../src/ports/context";
+import { tick } from "../motion/clock";
+import { none, type Records, scenesOf, TEAM } from "./scenes";
+
+const SUMMARY = {
+  roleId: "core-engineer",
+  roleName: "Core Engineer",
+  status: "active",
+  origin: "team",
+  revision: 1,
+  mark: null,
+} as unknown as AgentSummary;
+
+await withMessages("conversation", () => Promise.resolve());
+const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
+
+const SCENES = scenesOf(linePause(intl, { decider: "Yuna" }));
+
+/** Adapters that do nothing: the harness sends nothing anywhere. */
+const quiet: unknown = new Proxy(() => "", {
+  get: (_target, key) => (key === "then" ? undefined : quiet),
+  apply: () => "",
+});
+const ADAPTERS = new Proxy({} as Adapters, { get: () => quiet });
+
+useAgentStore.setState({
+  projectId: "prj_status_line",
+  agents: TEAM.map((name) => ({ ...SUMMARY, agentId: `agt_${name}`, displayName: name })),
+});
+
+const root = createRoot(document.getElementById("root")!);
+
+function render(records: Records, width: number) {
+  flushSync(() =>
+    root.render(
+      <RawIntlProvider value={intl}>
+        <AdaptersProvider adapters={ADAPTERS}>
+          <div style={{ padding: "var(--space-16) var(--space-24)", width }}>
+            <div className={pane.working} data-place="" style={{ width: "100%" }}>
+              <StatusLine {...records} />
+            </div>
+          </div>
+        </AdaptersProvider>
+      </RawIntlProvider>,
+    ),
+  );
+}
+
+/** An element's painted opacity: its own times its ancestors', 0 when hidden. */
+function seen(element: Element): number {
+  if (getComputedStyle(element).visibility === "hidden") return 0;
+  let opacity = 1;
+  for (let box: Element | null = element; box !== null; box = box.parentElement)
+    opacity *= Number(getComputedStyle(box).opacity);
+  return opacity;
+}
+
+/** What the line shows in this frame: each text and dot, how visible, and overlapping layers. */
+function read() {
+  const place = document.querySelector("[data-place]")!;
+  const texts: { text: string; opacity: number; left: number }[] = [];
+  let ink = 0;
+  for (const element of place.querySelectorAll("*")) {
+    const own = [...element.childNodes]
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent ?? "")
+      .join("")
+      .trim();
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const filled = style.backgroundColor !== "rgba(0, 0, 0, 0)" && box.width > 0 && box.width <= 24;
+    if (own === "" && !filled) continue;
+    // Measuring candidates and words only a screen reader hears are not on the line.
+    if (style.visibility === "hidden" || box.width <= 1 || box.height <= 1) continue;
+    const opacity = seen(element);
+    ink = Math.max(ink, opacity);
+    if (own !== "") texts.push({ text: own, opacity, left: Math.round(box.left) });
+  }
+  // Two contents of one place on screen at once.
+  let overlap = 0;
+  const presences = new Set(
+    [...place.querySelectorAll("[data-layer]")].map((layer) => layer.parentElement),
+  );
+  for (const presence of presences) {
+    const shown = [...(presence?.children ?? [])].filter(
+      (layer) =>
+        layer.hasAttribute("data-layer") &&
+        (layer.textContent ?? "").trim() !== "" &&
+        seen(layer) > 0.05,
+    );
+    overlap = Math.max(overlap, shown.length);
+  }
+  return { ink, texts, overlap };
+}
+
+(globalThis as { __line?: unknown }).__line = {
+  scenes: Object.fromEntries(
+    Object.entries(SCENES).map(([name, scene]) => [
+      name,
+      { steps: scene.steps.map(([ms]) => ms), watchMs: scene.watchMs },
+    ]),
+  ),
+  /** Shows a scene's records before its changes with `step` -1, or after its change `step`. */
+  show(name: string, step: number) {
+    const scene = SCENES[name];
+    if (scene === undefined) throw new Error(`no scene ${name}`);
+    const records = step < 0 ? scene.before : scene.steps[step]?.[1];
+    if (records === undefined) throw new Error(`no step ${step} in ${name}`);
+    render(records, scene.width);
+  },
+  clear() {
+    render(none, 640);
+  },
+  tick,
+  read,
+};

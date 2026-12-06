@@ -12,7 +12,3 @@
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
 }
-
-.label {
-  composes: label from "./WorkingLine.module.css";
-}

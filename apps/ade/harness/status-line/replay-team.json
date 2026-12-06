@@ -1,0 +1,929 @@
+{
+  "from": "2026-12-02T14:13:47",
+  "changes": 42,
+  "sessions": 5,
+  "before": [
+    {
+      "name": "Yuna",
+      "activity": "Bash is running"
+    },
+    {
+      "name": "Haru",
+      "activity": "Writing a reply"
+    },
+    {
+      "name": "Eren",
+      "activity": "Bash is running"
+    },
+    {
+      "name": "Orin",
+      "activity": "Bash is running"
+    },
+    {
+      "name": "Sena",
+      "activity": "Writing a reply"
+    }
+  ],
+  "steps": [
+    [
+      0,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      407,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      690,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      747,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      2507,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Sena",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      2515,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      3142,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Read is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      3260,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      3720,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Read is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      3829,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      4300,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Read is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      4427,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      4879,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Read is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      5018,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Read is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      5074,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      5478,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      5511,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Read is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      5682,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      6090,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Read is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      6227,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      7172,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Thinking"
+        }
+      ]
+    ],
+    [
+      7173,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      7680,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      7880,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Sena",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      8388,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Writing a reply"
+        }
+      ]
+    ],
+    [
+      9448,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Eren",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      9464,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      9467,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      9470,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Bash is running"
+        }
+      ]
+    ],
+    [
+      9636,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      9658,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Waiting"
+        }
+      ]
+    ],
+    [
+      10548,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Thinking"
+        }
+      ]
+    ],
+    [
+      11607,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Sena",
+          "activity": "Thinking"
+        }
+      ]
+    ],
+    [
+      11629,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Writing a reply"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Sena",
+          "activity": "Thinking"
+        }
+      ]
+    ],
+    [
+      11832,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Bash is running"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Sena",
+          "activity": "Thinking"
+        }
+      ]
+    ],
+    [
+      11984,
+      [
+        {
+          "name": "Yuna",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Haru",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Eren",
+          "activity": "Waiting"
+        },
+        {
+          "name": "Orin",
+          "activity": "Thinking"
+        },
+        {
+          "name": "Sena",
+          "activity": "Thinking"
+        }
+      ]
+    ]
+  ]
+}
