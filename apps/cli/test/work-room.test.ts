@@ -6,6 +6,7 @@ import {
   EMPTY_WORK_LEDGER,
   finishWork,
   foldWorkLedger,
+  nameNext,
   handedWaitEnded,
   handWait,
   OWNER,
@@ -80,6 +81,7 @@ class Host {
   failing = 0;
   /** What each turn's end said of its names, by session. */
   readonly mentions: [string, readonly { agentId: string; itemId: string }[]][] = [];
+  readonly nexts: [string, readonly string[]][] = [];
   readonly unrecorded: string[] = [];
   readonly openings = new Map<string, string>();
   /** The type of every event the room wrote, in order. */
@@ -143,6 +145,7 @@ class Host {
       lastMessage: async (sessionId, since) =>
         `(read back) ${sessionId}${since === null ? "" : `, the turn at ${since}`}`,
       mentioned: (sessionId, backed) => this.mentions.push([sessionId, backed]),
+      nextNamed: (sessionId, next) => this.nexts.push([sessionId, next]),
       unrecorded: (sessionId) => this.unrecorded.push(sessionId),
       newItemId: () => id(this.next++),
       landed: async (_root, commits) => ({
@@ -1301,6 +1304,45 @@ describe("a name that no work backs (ADR-0700, decided 2026-12-02)", () => {
     await host.end("juno", "@Orin, look.");
     expect(host.ledger.unbacked.get(juno)).toEqual(["agt_orin"]);
     expect(host.mentions).toEqual([[session("juno"), []]]);
+  });
+});
+
+describe("the next steps a turn named (ADR-0731)", () => {
+  it("tells the conversation the records a turn named, none for none, and nothing when it named none", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()][0]!;
+    // The digest the Host's ports give the session, as `lervo work` names it.
+    const sessionDigest = `sha256:${Buffer.from(`claude${session("juno")}`)
+      .toString("hex")
+      .padEnd(64, "0")
+      .slice(0, 64)}`;
+    const name = async (next: string[]) => {
+      const move = nameNext(host.ledger, {
+        agent: agent("juno"),
+        next,
+        itemId: root,
+        providerSessionDigest: sessionDigest,
+      });
+      if (!move.ok) throw new Error(move.code);
+      host.ledger = foldWorkLedger(
+        move.events.map((event) => ({
+          ...event,
+          payload: { ...event.payload, occurredAt: host.now },
+        })) as never,
+        host.ledger,
+      );
+    };
+    await name([root]);
+    await host.end("juno", "I will finish the store next.");
+    expect(host.nexts).toEqual([[session("juno"), [root]]]);
+  });
+
+  it("tells nothing of a turn that named no step", async () => {
+    const host = new Host();
+    await host.owner("juno");
+    await host.end("juno", "Done for now.");
+    expect(host.nexts).toEqual([]);
   });
 });
 

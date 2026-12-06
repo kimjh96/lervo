@@ -24,6 +24,7 @@ import {
   moveWork,
   readAgentMemory,
   readWorkLedger,
+  recordAgentMemory,
   recordWorkCalled,
 } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it, vi } from "vitest";
@@ -32,6 +33,7 @@ import { runAgentCommand } from "../src/agent-command.js";
 import { runPlanCommand } from "../src/plan-command.js";
 import { branchRefs, callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { checkLearnedFirst } from "../src/work-learned-command.js";
 import type { StartRunner } from "../src/work-wait.js";
 import { readJson, requestPath, type HandedRunRequest } from "../src/work-wait-files.js";
 import { runHandedProgram, writeHandedRunEnd } from "../src/work-wait-runner.js";
@@ -43,7 +45,9 @@ import {
   CONVERSATION,
   io,
   launchSession,
+  memory,
   repository,
+  sessionStateDirectory,
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
@@ -63,6 +67,12 @@ vi.mock("../src/work-landed.js", async (original) => {
       return actual.landedBy(...args);
     },
   };
+});
+
+// The check a lesson gets before the change, wrapped so a test can write between it and the write.
+vi.mock("../src/work-learned-command.js", async (original) => {
+  const actual = await original<typeof import("../src/work-learned-command.js")>();
+  return { ...actual, checkLearnedFirst: vi.fn(actual.checkLearnedFirst) };
 });
 
 const execute = promisify(execFile);
@@ -874,10 +884,56 @@ describe("lervo work (ADR-0700)", () => {
         const back = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
         expect(back, back.text).toMatchObject({ code: 0, record: { with: party(reviewer) } });
       }
-      // The same fix named again is nothing new, so that send-back goes one step up.
+      // The same fix named again is nothing new: it is refused, and a send-back without it goes
+      // one step up.
       expect((await at.run(reviewer, "done", reviewId, "--problem")).code).toBe(0);
       const again = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
-      expect(again, again.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+      expect(again, again.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
+      const up = await at.run(at.juno, "return", reviewId);
+      expect(up, up.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+    });
+  });
+
+  it("keeps the fix a review made without --reviews is sent back with (pli_db455d08)", async () => {
+    // Noel sent Orin's review of #1260 back twice with his fix; the reviewer was taken for its
+    // author, its worktree held no such commit, and the fix was dropped without a word.
+    await inWorktree(async (at, { commit }) => {
+      const hired = io(at.root);
+      await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value);
+      const reviewer = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+      await launchSession(reviewer, "claude", "lervo/reviewer-fixture");
+      await at.owner(at.juno);
+      const review = await at.run(
+        at.juno,
+        "assign",
+        "--to",
+        reviewer,
+        "--title",
+        "Review #1260",
+        "--done-when",
+        "A verdict",
+        "--parent",
+        ROOT,
+      );
+      expect(review.code, review.text).toBe(0);
+      const reviewId = review.record!.itemId;
+      const fixes: string[] = [];
+      for (const round of ["first fix", "second fix"]) {
+        const problem = await at.run(reviewer, "done", reviewId, "--problem");
+        expect(problem.code, problem.text).toBe(0);
+        fixes.push(await commit(round));
+        const back = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
+        expect(back, back.text).toMatchObject({ code: 0, record: { with: party(reviewer) } });
+        const records = await at.store((storage) => readWorkLedger(storage).records);
+        expect(records.get(reviewId)?.sentBack?.commit).toBe(fixes.at(-1));
+      }
+      // The same fix named again is refused with the reason, and the record stays where it was.
+      expect((await at.run(reviewer, "done", reviewId, "--problem")).code).toBe(0);
+      const again = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
+      expect(again, again.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
+      expect(again.text).toContain("not a new fix");
+      const records = await at.store((storage) => readWorkLedger(storage).records);
+      expect(records.get(reviewId)?.sentBack?.commit).toBe(fixes.at(-1));
     });
   });
 
@@ -901,9 +957,9 @@ describe("lervo work (ADR-0700)", () => {
         "main",
       );
       expect(elsewhere).toMatchObject({ code: 1, error: { code: "work_branch_without_commit" } });
-      // The earlier result's commit is nothing new, so the record goes one step up.
+      // The earlier result's commit is nothing new, so naming it is refused with the reason.
       const old = await at.run(at.juno, "return", record.itemId, "--commit", first);
-      expect(old, old.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+      expect(old, old.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
     });
   });
 
@@ -927,15 +983,23 @@ describe("lervo work (ADR-0700)", () => {
         const give = giver(at, record);
         expect(await give(await own.commit("first"))).toEqual(party(at.orin));
         // From here the results name no commit; the one sending them back names it.
-        const named = async (commit: string) => {
-          const done = await at.run(at.orin, "done", record.itemId);
-          expect(done.code, done.text).toBe(0);
-          const back = await at.run(at.juno, "return", record.itemId, "--commit", commit);
-          expect(back.code, back.text).toBe(0);
-          return back.record!.with;
+        const done = async () => {
+          const result = await at.run(at.orin, "done", record.itemId);
+          expect(result.code, result.text).toBe(0);
         };
-        expect(await named(await own.commit("second"))).toEqual(party(at.orin));
-        expect(await named(await made(own))).toEqual({ kind: "owner" });
+        await done();
+        const second = await own.commit("second");
+        const back = await at.run(at.juno, "return", record.itemId, "--commit", second);
+        expect(back, back.text).toMatchObject({ code: 0, record: { with: party(at.orin) } });
+        await done();
+        // A named commit that is nothing new is refused, never dropped (pli_5e9065ab).
+        const refused = await at.run(at.juno, "return", record.itemId, "--commit", await made(own));
+        expect(refused, refused.text).toMatchObject({
+          code: 1,
+          error: { code: "work_commit_not_new" },
+        });
+        const up = await at.run(at.juno, "return", record.itemId);
+        expect(up, up.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
       });
     },
   );
@@ -951,6 +1015,215 @@ describe("lervo work (ADR-0700)", () => {
       const records = await at.store((storage) => readWorkLedger(storage).records);
       expect(records.get(record.itemId)).toMatchObject({ state: "done" });
     });
+  });
+
+  it("names next steps as records that bring the agent back, with a move or alone (pli_a0cabb24)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    // Orin's own step after its work, recorded with the move that records it.
+    const own = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Check the parser on the install",
+      "--done-when",
+      "Checked",
+      "--after",
+      record.itemId,
+    );
+    expect(own.code, own.text).toBe(0);
+    const next = await at.run(at.orin, "next", own.record!.itemId, record.itemId);
+    expect(next, next.text).toMatchObject({ code: 0, next: [own.record!.itemId, record.itemId] });
+    // Work that does not bring Orin back is refused, and nothing is written.
+    const before = await at.store((storage) =>
+      readWorkLedger(storage).nextNamed.get(digest(at.orin)),
+    );
+    const juno = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.juno,
+      "--title",
+      "Juno's",
+      "--done-when",
+      "Done",
+    );
+    expect(await at.run(at.orin, "next", juno.record!.itemId)).toMatchObject({
+      code: 1,
+      error: { code: "work_next_not_yours" },
+    });
+    expect(
+      await at.store((storage) => readWorkLedger(storage).nextNamed.get(digest(at.orin))),
+    ).toEqual(before);
+    expect(await at.run(at.orin, "next", "none")).toMatchObject({ code: 0, next: [] });
+    // Work Orin asked Juno about is Juno's move now, and the answer brings it back to Orin.
+    expect((await at.run(at.orin, "ask", record.itemId)).code).toBe(0);
+    expect(await at.run(at.orin, "next", record.itemId)).toMatchObject({
+      code: 0,
+      next: [record.itemId],
+    });
+    expect((await at.run(at.orin, "next", "none", record.itemId)).code).toBe(1);
+    // A move names them in the same write; a refused step refuses the move.
+    expect(
+      await at.run(at.orin, "drop", own.record!.itemId, "--next", juno.record!.itemId),
+    ).toMatchObject({ code: 1, error: { code: "work_next_not_yours" } });
+    expect(await at.run(at.orin, "drop", own.record!.itemId, "--next", "none")).toMatchObject({
+      code: 0,
+      record: { state: "cancelled" },
+    });
+    // An assign names the work it creates with `--next new`, in the same write (Orin, #1252).
+    const created = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Report the parser's install",
+      "--done-when",
+      "Reported",
+      "--next",
+      "new",
+    );
+    expect(created.code, created.text).toBe(0);
+    expect(
+      await at.store((storage) => readWorkLedger(storage).nextNamed.get(digest(at.orin))?.next),
+    ).toEqual([created.record!.itemId]);
+    expect((await at.run(at.orin, "next", "new")).text).toContain(
+      "--next new names the work an assign with --title creates",
+    );
+    // Too many steps say so, never that a step is not the agent's.
+    const many = Array.from(
+      { length: 17 },
+      (_, index) => `pli_${index.toString(16).padStart(24, "0")}`,
+    );
+    expect((await at.run(at.orin, "next", ...many)).text).toContain(
+      "Name at most 16 next steps at once",
+    );
+  });
+
+  it("refuses the whole command when its lesson cannot be kept, and keeps both on the retry (pli_dcb45a59)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const lesson =
+      "A notice code the installed app does not know shows as a warning, so gate it behind a capability.";
+    // No commit and no path: the lesson names no subject, so nothing changes and it says what to add.
+    const refused = await at.run(at.orin, "done", "--learned", lesson);
+    expect(refused).toMatchObject({ code: 1, error: { code: "work_learned_not_kept" } });
+    expect(refused.text).toContain("Nothing was changed");
+    expect(refused.text).toContain("--learned-new-subject");
+    const after = await at.store((storage) => readWorkLedger(storage).records.get(record.itemId));
+    expect(after).toMatchObject({ revision: record.revision, result: null, with: party(at.orin) });
+    expect(await memory(at.root, at.orin)).toEqual([]);
+    // The same command with a subject records the result and keeps the lesson.
+    const kept = await at.run(
+      at.orin,
+      "done",
+      "--learned",
+      lesson,
+      "--learned-new-subject",
+      "core-link/notices",
+    );
+    expect(kept, kept.text).toMatchObject({ code: 0, record: { itemId: record.itemId } });
+    expect(await memory(at.root, at.orin)).toMatchObject([
+      { subject: "core-link/notices", text: lesson },
+    ]);
+  });
+
+  it("shows a lesson the session had not seen when it refuses, so the same command run again replaces it (Bora, #1276)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    // Another session of Orin's left a lesson on the subject, now at rest: this session never saw it.
+    const storage = await openKnowledgeStoreStorage(at.root, { home: sessionStateDirectory() });
+    try {
+      await recordAgentMemory(storage, {
+        entry: {
+          schemaVersion: 1,
+          agentId: at.orin,
+          workspaceId: CONVERSATION,
+          subject: "core-link/notices",
+          kind: "decision",
+          text: "An older lesson on notices that a later finding put to rest.",
+          scope: { paths: [], actions: [] },
+          source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+          anchors: [],
+          closesOn: [],
+          level: "agent",
+          recordedAt: "2026-12-06T07:00:00.000Z",
+          dormant: { reason: "retired", at: "2026-12-06T07:10:00.000Z" },
+        },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+    } finally {
+      await storage.close();
+    }
+    const lesson =
+      "Gate a new notice code behind a capability, since the installed app shows unknown codes as warnings.";
+    const args = ["done", "--learned", lesson, "--learned-subject", "core-link/notices"];
+    const refused = await at.run(at.orin, ...args);
+    expect(refused).toMatchObject({ code: 1, error: { code: "work_learned_not_kept" } });
+    expect(refused.text).toContain("An older lesson on notices that a later finding put to rest.");
+    expect(refused.text).toContain("Run the same command again to replace it");
+    expect(
+      await at.store((storage) => readWorkLedger(storage).records.get(record.itemId)?.result),
+    ).toBeNull();
+    // The refusal showed it, so the same command now records the result and replaces the lesson.
+    const kept = await at.run(at.orin, ...args);
+    expect(kept, kept.text).toMatchObject({ code: 0, record: { itemId: record.itemId } });
+    expect(await memory(at.root, at.orin)).toMatchObject([
+      { subject: "core-link/notices", text: lesson },
+    ]);
+  });
+
+  it("says to keep a lesson by itself, not to run the command again, when it became unkeepable after the change (Bora, #1276)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const lesson =
+      "Gate a new notice code behind a capability, since the installed app shows unknown codes as warnings.";
+    // Between the check and the write, another session leaves a lesson on the subject, at rest.
+    vi.mocked(checkLearnedFirst).mockImplementationOnce(async (...args) => {
+      const actual = await vi.importActual<typeof import("../src/work-learned-command.js")>(
+        "../src/work-learned-command.js",
+      );
+      await actual.checkLearnedFirst(...args);
+      const storage = await openKnowledgeStoreStorage(at.root, { home: sessionStateDirectory() });
+      try {
+        await recordAgentMemory(storage, {
+          entry: {
+            schemaVersion: 1,
+            agentId: at.orin,
+            workspaceId: CONVERSATION,
+            subject: "core-link/notices",
+            kind: "decision",
+            text: "Another session's lesson, written meanwhile and put to rest.",
+            scope: { paths: [], actions: [] },
+            source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+            anchors: [],
+            closesOn: [],
+            level: "agent",
+            recordedAt: "2026-12-06T07:00:00.000Z",
+            dormant: { reason: "retired", at: "2026-12-06T07:10:00.000Z" },
+          },
+          checkEvidence: async () => ({ verdict: "verified" }),
+        });
+      } finally {
+        await storage.close();
+      }
+    });
+    const done = await at.run(
+      at.orin,
+      "done",
+      "--learned",
+      lesson,
+      "--learned-new-subject",
+      "core-link/notices",
+    );
+    expect(done, done.text).toMatchObject({ code: 0, record: { itemId: record.itemId } });
+    const said = (done as { warnings?: string[] }).warnings?.join("\n") ?? "";
+    expect(said).toMatch(/^The work changed, but what you learned was not kept: your lesson/u);
+    expect(said).toContain("Keep it with `lervo agent memory record`");
+    expect(said).not.toContain("Run the same command again");
   });
 
   it("hands work over, drops it, and puts it aside", async () => {
@@ -1216,7 +1489,7 @@ describe("lervo work (ADR-0700)", () => {
   });
 
   it.each([true, false])(
-    "says what happened to the lesson, as a warning with --json (%s) and on stdout as text (ADR-0726)",
+    "refuses a lesson that cannot be kept before the change, as one error with --json (%s) or as text (pli_dcb45a59)",
     async (json) => {
       const at = await setup();
       const record = await given(at);
@@ -1229,20 +1502,18 @@ describe("lervo work (ADR-0700)", () => {
       );
       const stdout = session.stdout.join("");
       const stderr = session.stderr.join("");
-      // The change is made whatever happens to the lesson.
-      expect(code, stdout + stderr).toBe(0);
+      // Nothing is changed, and the reason says what to fix.
+      expect(code, stdout + stderr).toBe(1);
       const said =
-        "What you learned was not kept: it is under 40 characters, too short to say what was learned.";
+        "Nothing was changed: what you learned cannot be kept: it is under 40 characters, too short to say what was learned.";
       if (json) {
-        expect(stderr).toBe("");
         expect(JSON.parse(stdout)).toMatchObject({
-          record: { itemId: record.itemId },
-          warnings: [said],
+          error: { code: "work_learned_not_kept", message: expect.stringContaining(said) },
         });
-      } else {
-        expect(stdout).toContain(`Recorded the result of ${record.itemId}`);
-        expect(stdout).toContain(said);
-      }
+      } else expect(stderr).toContain(said);
+      expect(
+        await at.store((storage) => readWorkLedger(storage).records.get(record.itemId)?.result),
+      ).toBeNull();
     },
   );
 });

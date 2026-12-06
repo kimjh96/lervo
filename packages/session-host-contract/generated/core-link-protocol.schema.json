@@ -2303,6 +2303,9 @@
         },
         "notices": {
           "type": "boolean"
+        },
+        "nextSteps": {
+          "type": "boolean"
         }
       }
     },

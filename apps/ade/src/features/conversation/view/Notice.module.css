@@ -1,0 +1,100 @@
+/* A Lervo notice (ADE design patterns, "A notice is not a speaker"): its severity's icon, then its
+   sentence in the secondary text, on a faint tint of the severity's color. It reaches out to the
+   side by its padding, so its icon starts where the turn's speaker marks do. */
+.notice {
+  --notice-color: var(--color-status-info);
+  --notice-tint: var(--opacity-tint-notice);
+  display: grid;
+  min-width: 0;
+  margin-inline: calc(var(--space-10) * -1);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  background: color-mix(in srgb, var(--notice-color) calc(var(--notice-tint) * 100%), transparent);
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+.notice[data-severity="warning"] {
+  --notice-color: var(--color-status-needs-you);
+}
+
+.notice[data-severity="failure"] {
+  --notice-color: var(--color-status-failed);
+  --notice-tint: var(--opacity-tint-notice-failure);
+}
+
+/* A notice that opens deepens its tint under the pointer, as a mention's fill does; one that does
+   not open stays still, so nothing about it reads as pressable (Orin, pli_8425c07b). */
+.notice:has(> button.line:hover) {
+  --notice-tint: var(--opacity-tint-notice-active);
+}
+
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+  min-width: 0;
+  margin: 0;
+  padding-block: var(--space-6);
+  padding-inline: var(--space-10) var(--space-12);
+  border: 0;
+  border-radius: var(--radius-md);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: transparent;
+}
+
+button.line {
+  cursor: pointer;
+}
+
+.line:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}
+
+/* The icon sits in a box as tall as the sentence's first line, at its middle. */
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: calc(var(--type-meta-size) * var(--type-meta-line-height));
+  color: var(--notice-color);
+}
+
+.icon svg {
+  display: block;
+}
+
+/* The sentence wraps under itself, never under the icon, and a long name in it never widens the
+   line. */
+.sentence {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Pressing the notice opens what it says more about; its caret turns on the first line's end. */
+.caret {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: calc(var(--type-meta-size) * var(--type-meta-line-height));
+  color: var(--color-text-tertiary);
+  transform: rotate(-90deg);
+  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.caret[data-open="true"] {
+  transform: none;
+}
+
+/* What an opened notice shows starts where its sentence does, inside the tint; each part it holds
+   keeps the tint's room below itself, so a closed notice keeps none. */
+.details {
+  display: grid;
+  min-width: 0;
+  padding-inline: calc(var(--space-10) + var(--size-icon-md) + var(--space-8)) var(--space-12);
+}

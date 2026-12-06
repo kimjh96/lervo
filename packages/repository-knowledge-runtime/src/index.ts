@@ -163,6 +163,13 @@ export {
   readKnowledgeRuleScopeRepository,
   type KnowledgeRuleScopeRepository,
 } from "./knowledge-rule-scope-map.js";
+export {
+  deriveKnowledgeRuleScopeNow,
+  knowledgeRuleScopePlacementReport,
+  placeKnowledgeRuleScopeAtWrite,
+  type KnowledgeRuleScopePlacement,
+  type KnowledgeRuleScopePlacementReport,
+} from "./knowledge-rule-scope-place.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";

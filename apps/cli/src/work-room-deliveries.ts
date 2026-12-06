@@ -74,6 +74,11 @@ export interface WorkRoomPorts {
    */
   mentioned(sessionId: string, backed: readonly BackedName[]): void;
   /**
+   * The records a saved turn's end named as its next steps, empty for `none` (ADR-0731). Not told
+   * of a turn that named none, so the surface shows nothing for it.
+   */
+  nextNamed?(sessionId: string, next: readonly string[]): void;
+  /**
    * A held turn end judged before a call went out could not be saved: its session shows that the
    * end was not recorded, as an end the link could not save does (pli_76a1a262).
    */

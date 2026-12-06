@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c9d911232ce7ff4159e684f9"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The New work card drops its edge line and click ring, its participants chip and chooser stay quiet until hovered, attachments take no edge, and send is the reply card's 28 px circle."

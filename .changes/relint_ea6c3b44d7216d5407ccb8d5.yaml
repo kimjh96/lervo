@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ea6c3b44d7216d5407ccb8d5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "An agent above may take a result the owner holds with lervo work done, as it may already send one back, so the owner is not left to close landed results."

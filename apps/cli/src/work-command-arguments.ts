@@ -1,7 +1,7 @@
 // The arguments of `lervo work` (ADR-0700): what each action takes, and the usage it answers with.
 import { parseArgs } from "node:util";
 
-import type { WorkVerdict } from "@lervo/repository-knowledge";
+import { MAXIMUM_NEXT_STEPS, type WorkVerdict } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
 
@@ -15,9 +15,11 @@ export const workUsage = [
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --run [--within <duration>] [--root <path>] [--json] -- <program> [<argument>...]",
   "  lervo work wait [<item-id>] --until <time> [--root <path>] [--json]",
+  "  lervo work next <item-id>... | none [--root <path>] [--json]",
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
   "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
+  "    next names the records that bring you back for each next step your last message states: work you hold, or work you gave out whose result comes back. Every move takes the same as --next <item-id>|none, and an assign with --title takes --next new for the work it creates; a turn that names none is held once at its end.",
   "    wait hands your work a wait that outlives your session: Lervo runs the program apart from it, such as a long",
   "    measurement or your own pull request's check watch, or waits for the time (a timestamp, or 90m or 2h). Your next",
   "    turn starts when it ends, within 24 hours; end your turn after it.",
@@ -91,6 +93,7 @@ function parseOptions(args: string[]) {
       "learned-path": { type: "string", multiple: true },
       "learned-subject": { type: "string" },
       "learned-new-subject": { type: "string" },
+      next: { type: "string", multiple: true },
       root: { type: "string" },
       json: { type: "boolean" },
     },
@@ -99,7 +102,10 @@ function parseOptions(args: string[]) {
 export type WorkValues = ReturnType<typeof parseWorkArguments>["values"];
 type Option = Exclude<keyof WorkValues, "root" | "json">;
 
-export type WorkAction = "assign" | "done" | "ask" | "return" | "drop" | "wait";
+/** In `--next` on an assign that creates work: that work. */
+export const NEW_STEP = "new";
+
+export type WorkAction = "assign" | "done" | "ask" | "return" | "drop" | "next" | "wait";
 
 const LEARNED: readonly Option[] = [
   "learned",
@@ -111,13 +117,37 @@ const LEARNED: readonly Option[] = [
 
 const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
   list: [],
-  assign: ["to", "in", "title", "done-when", "parent", "after", "reviews"],
-  done: ["commit", "branch", "approve", "problem", ...LEARNED],
-  ask: ["to", "title", "done-when", ...LEARNED],
-  return: ["commit", "branch", ...LEARNED],
-  drop: ["aside"],
+  assign: ["to", "in", "title", "done-when", "parent", "after", "reviews", "next"],
+  done: ["commit", "branch", "approve", "problem", "next", ...LEARNED],
+  ask: ["to", "title", "done-when", "next", ...LEARNED],
+  return: ["commit", "branch", "next", ...LEARNED],
+  drop: ["aside", "next"],
+  next: [],
   wait: ["run", "within", "until"],
 };
+
+/** `none`, or the records named as next steps; undefined when none were named (pli_a0cabb24). */
+export function nextStepsOf(action: string, positionals: string[], values: WorkValues) {
+  const named = action === "next" ? positionals.slice(1) : values.next;
+  if (named === undefined) return undefined;
+  if (named.length === 0) throw new WorkUsageError("Name each next step's record, or none.");
+  if (named.includes("none")) {
+    if (named.length > 1) throw new WorkUsageError("none goes alone.");
+    return [];
+  }
+  // `new` is the record this assign creates, whose ID the command makes (Orin, #1252).
+  const creates = action === "assign" && values.title !== undefined;
+  const bad = named.find((itemId) => !ITEM_ID.test(itemId) && !(itemId === NEW_STEP && creates));
+  if (bad !== undefined)
+    throw new WorkUsageError(
+      bad === NEW_STEP
+        ? "--next new names the work an assign with --title creates."
+        : `"${bad}" is not the ID of work.`,
+    );
+  if (new Set(named).size > MAXIMUM_NEXT_STEPS)
+    throw new WorkUsageError(`Name at most ${MAXIMUM_NEXT_STEPS} next steps at once.`);
+  return named;
+}
 
 export function checkWorkArguments(
   action: string | undefined,
@@ -126,12 +156,13 @@ export function checkWorkArguments(
 ): void {
   if (action === undefined || !Object.hasOwn(OPTIONS, action))
     throw new WorkUsageError(
-      "Specify a work action: list, assign, done, ask, return, drop, or wait.",
+      "Specify a work action: list, assign, done, ask, return, drop, next, or wait.",
     );
-  if (positionals.length > (action === "list" ? 1 : 2))
+  if (action !== "next" && positionals.length > (action === "list" ? 1 : 2))
     throw new WorkUsageError(`${action} takes ${action === "list" ? "no" : "one"} <item-id>.`);
-  if (positionals[1] !== undefined && !ITEM_ID.test(positionals[1]))
+  if (action !== "next" && positionals[1] !== undefined && !ITEM_ID.test(positionals[1]))
     throw new WorkUsageError(`"${positionals[1]}" is not the ID of work.`);
+  nextStepsOf(action, positionals, values);
   const allowed: readonly string[] = [...OPTIONS[action as WorkAction], "root", "json"];
   const other = Object.keys(values).find((name) => !allowed.includes(name));
   if (other !== undefined) throw new WorkUsageError(`${action} takes no --${other}.`);

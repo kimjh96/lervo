@@ -67,13 +67,23 @@ function destinationQueue(
  * outbox, because it drains none of these destinations; a role change moves its fence through
  * ownership instead.
  */
+/**
+ * ADR-0736: what the fence observes of an owner's messages that wait for their open records. With
+ * the records known, their states stand in for every record change (`recordChanges` false).
+ */
+export interface ExchangeFence {
+  recordChanges: boolean;
+  records: readonly (readonly [string, string | null])[];
+}
+
 export function observeConvergenceQueue(
   events: Queue,
-  options: { owner?: boolean; exchangeWaiting?: boolean } = {},
+  options: { owner?: boolean; exchange?: ExchangeFence } = {},
 ): {
   eventsHead: string | null;
   outboxOutstanding: Record<string, number>;
   earliestAvailableAt: number | null;
+  exchangeRecords?: readonly (readonly [string, string | null])[];
 } {
   const outboxOutstanding: Record<string, number> = {};
   let earliestAvailableAt: number | null = null;
@@ -90,10 +100,14 @@ export function observeConvergenceQueue(
       if (queue.outstanding === 0) continue;
       for (const at of queue.dueAt) consider(at);
     }
+  const records = options.exchange?.records ?? [];
   return {
-    eventsHead: foreignEventsHead(events, { exchangeWaiting: options.exchangeWaiting === true }),
+    eventsHead: foreignEventsHead(events, {
+      exchangeWaiting: options.exchange?.recordChanges === true,
+    }),
     outboxOutstanding,
     earliestAvailableAt,
+    ...(records.length === 0 ? {} : { exchangeRecords: records }),
   };
 }
 
@@ -107,11 +121,11 @@ export function observeConvergenceQueue(
 export function residentWakeKey(
   events: Queue,
   owner = true,
-  exchangeWaiting = false,
+  exchange: ExchangeFence = { recordChanges: false, records: [] },
 ): string | null {
   try {
-    return canonicalJson(observeConvergenceQueue(events, { owner, exchangeWaiting }));
+    return canonicalJson(observeConvergenceQueue(events, { owner, exchange }));
   } catch {
-    return foreignEventsHead(events, { exchangeWaiting });
+    return foreignEventsHead(events, { exchangeWaiting: exchange.recordChanges });
   }
 }

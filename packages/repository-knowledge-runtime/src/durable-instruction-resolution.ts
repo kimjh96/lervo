@@ -17,6 +17,8 @@ export interface AppliedDurableInstruction {
   appliedAt: string;
   /** The rule's commit; null for a rule in the knowledge store or one not committed. */
   commitHash: string | null;
+  /** Whether the store version carried the scope intake derived for the rule's text. */
+  scopePlaced?: boolean;
 }
 
 /** Removes an applied candidate from the queue; `now` is kept for callers that record the time. */

@@ -399,20 +399,16 @@
     "defaultMessage": "Jump to latest",
     "description": "Returns the conversation to its newest messages."
   },
-  "conversation.lervo.failed": {
-    "defaultMessage": "{command} failed",
-    "description": "A Lervo command the agent ran failed; {command} is the command in the mono face, such as lervo workstream update."
-  },
   "conversation.lervo.found": {
     "defaultMessage": "{count} found",
     "description": "How many documents a Lervo knowledge search found, at the end of its line."
   },
   "conversation.lervo.help": {
     "defaultMessage": "Looked up the help for {command}",
-    "description": "The agent read a Lervo command's help; {command} is the command in the mono face."
+    "description": "The agent read a Lervo command's help, after Lervo in the name column; {command} is the command without lervo, in the mono face, such as work assign."
   },
   "conversation.lervo.help.root": {
-    "defaultMessage": "Looked up Lervo's commands",
+    "defaultMessage": "Looked up the commands",
     "description": "The agent read the Lervo CLI's overall help."
   },
   "conversation.lervo.more": {
@@ -423,12 +419,8 @@
     "defaultMessage": "stale",
     "description": "Beside a document a Lervo search found that Lervo marks stale: its content may be out of date."
   },
-  "conversation.lervo.unknown": {
-    "defaultMessage": "Ran {command}",
-    "description": "The agent ran a Lervo command this version of the app has no sentence for, such as a newer CLI's; {command} is the command in the mono face."
-  },
   "conversation.lervo.version": {
-    "defaultMessage": "Checked Lervo's version",
+    "defaultMessage": "Checked the version",
     "description": "The agent ran lervo --version."
   },
   "conversation.mention.backedLabel": {
@@ -550,6 +542,38 @@
   "conversation.pausedLoop": {
     "defaultMessage": "Agents stopped in a loop · {decider} decides, or reply to resume",
     "description": "In the working line's row while no work runs: the conversation's agents went turns without progress, so Lervo holds their messages until the owner replies or {decider}, the agent that got the loop's summary (the product owner, or the lead), resumes the exchange."
+  },
+  "conversation.origin.conversation": {
+    "defaultMessage": "Conversation",
+    "description": "The label of the conversation a message came from, in the popover of its origin marker."
+  },
+  "conversation.origin.label": {
+    "defaultMessage": "{relation, select, sub {From the sub-conversation {title}} parent {From the parent conversation {title}} other {From {title}}}, run on {place}, {when}",
+    "description": "The accessible name of a speaker line's origin marker: where the message came from, where it ran, and when it was sent, such as From the sub-conversation Long waits, run on This Mac, Today, 14:02."
+  },
+  "conversation.origin.onDay": {
+    "defaultMessage": "{date}, {time}",
+    "description": "When a message from elsewhere was sent, on a day before today, such as Dec 5, 14:02."
+  },
+  "conversation.origin.ranOn": {
+    "defaultMessage": "Ran on",
+    "description": "The label of where a message from elsewhere ran, in its origin marker's popover."
+  },
+  "conversation.origin.sent": {
+    "defaultMessage": "Sent",
+    "description": "The label of when a message from elsewhere was sent, in its origin marker's popover."
+  },
+  "conversation.origin.thisMac": {
+    "defaultMessage": "This Mac",
+    "description": "Where a message from elsewhere ran, when it ran on this computer."
+  },
+  "conversation.origin.title": {
+    "defaultMessage": "Where this message came from",
+    "description": "The accessible name of the origin marker's popover."
+  },
+  "conversation.origin.today": {
+    "defaultMessage": "Today, {time}",
+    "description": "When a message from elsewhere was sent, today, such as Today, 14:02."
   },
   "conversation.peer.from": {
     "defaultMessage": "From {name}",
@@ -1136,7 +1160,7 @@
     "description": "What Lervo did when the agent ran `lervo application attention`, as a quiet line in the conversation."
   },
   "lervo.command.application.serve": {
-    "defaultMessage": "Started the Lervo application",
+    "defaultMessage": "Started the app",
     "description": "What Lervo did when the agent ran `lervo application serve`, as a quiet line in the conversation."
   },
   "lervo.command.assignment.acknowledge": {
@@ -1208,7 +1232,7 @@
     "description": "What Lervo did when the agent ran `lervo deliberate status`, as a quiet line in the conversation."
   },
   "lervo.command.doctor": {
-    "defaultMessage": "Checked Lervo's health",
+    "defaultMessage": "Ran a health check",
     "description": "What Lervo did when the agent ran `lervo doctor`, as a quiet line in the conversation."
   },
   "lervo.command.environment.query": {
@@ -1252,11 +1276,11 @@
     "description": "What Lervo did when the agent ran `lervo host check-slots status`, as a quiet line in the conversation."
   },
   "lervo.command.host.upgrade": {
-    "defaultMessage": "Upgraded Lervo on this computer",
+    "defaultMessage": "Upgraded the install on this Mac",
     "description": "What Lervo did when the agent ran `lervo host upgrade`, as a quiet line in the conversation."
   },
   "lervo.command.init": {
-    "defaultMessage": "Set up Lervo in the repository",
+    "defaultMessage": "Set up the repository",
     "description": "What Lervo did when the agent ran `lervo init`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.canonicalization.reopen": {
@@ -1604,19 +1628,19 @@
     "description": "What Lervo did when the agent ran `lervo state cas-retention`, as a quiet line in the conversation."
   },
   "lervo.command.state.prune": {
-    "defaultMessage": "Pruned Lervo's state",
+    "defaultMessage": "Pruned the state",
     "description": "What Lervo did when the agent ran `lervo state prune`, as a quiet line in the conversation."
   },
   "lervo.command.state.reset": {
-    "defaultMessage": "Reset Lervo's state",
+    "defaultMessage": "Reset the state",
     "description": "What Lervo did when the agent ran `lervo state reset`, as a quiet line in the conversation."
   },
   "lervo.command.state.restore": {
-    "defaultMessage": "Restored Lervo's state",
+    "defaultMessage": "Restored the state",
     "description": "What Lervo did when the agent ran `lervo state restore`, as a quiet line in the conversation."
   },
   "lervo.command.state.status": {
-    "defaultMessage": "Checked Lervo's state",
+    "defaultMessage": "Checked the state",
     "description": "What Lervo did when the agent ran `lervo state status`, as a quiet line in the conversation."
   },
   "lervo.command.terminal.budget": {
@@ -1648,7 +1672,7 @@
     "description": "What Lervo did when the agent ran `lervo trace`, as a quiet line in the conversation."
   },
   "lervo.command.upgrade": {
-    "defaultMessage": "Upgraded the repository's Lervo files",
+    "defaultMessage": "Upgraded the repository",
     "description": "What Lervo did when the agent ran `lervo upgrade`, as a quiet line in the conversation."
   },
   "lervo.command.work.ask": {
@@ -1671,12 +1695,16 @@
     "defaultMessage": "Read its work",
     "description": "What Lervo did when the agent ran `lervo work list`, as a quiet line in the conversation."
   },
+  "lervo.command.work.next": {
+    "defaultMessage": "Named its next steps",
+    "description": "What Lervo did when the agent ran `lervo work next`, naming the work records behind its next steps, as a quiet line in the conversation."
+  },
   "lervo.command.work.return": {
     "defaultMessage": "Gave work back",
     "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."
   },
   "lervo.command.work.wait": {
-    "defaultMessage": "Handed Lervo a wait",
+    "defaultMessage": "Set a wait",
     "description": "What Lervo did when the agent ran `lervo work wait`: Lervo holds a wait that outlives the agent's session, a program it runs apart from the session or a time, and starts the agent's next turn when it ends (ADR-0730). A quiet line in the conversation."
   },
   "lervo.command.workspace.cleanup": {
@@ -1987,14 +2015,6 @@
     "defaultMessage": "New Project",
     "description": "Title of the window that creates a new project."
   },
-  "room.answeredElsewhere": {
-    "defaultMessage": "{agent} answered {from} in <link>{title}</link>",
-    "description": "A room line in a conversation for a turn its lead took in another conversation, answering an agent that mentioned it there; the title opens that conversation."
-  },
-  "room.answeredElsewhereUnlisted": {
-    "defaultMessage": "{agent} answered {from} in another conversation",
-    "description": "A room line for a turn the lead took in another conversation that is not listed here."
-  },
   "room.claimConflict": {
     "defaultMessage": "{agent} was stopped at <code>{path}</code> · {holder} holds it in <link>{title}</link>",
     "description": "A room line after a tool call Lervo stopped: another conversation's agent holds the path; the title opens that conversation."
@@ -2086,14 +2106,6 @@
   "room.workHeld": {
     "defaultMessage": "{reason, select, loop {Work for <link>{title}</link> is held because these conversations keep answering each other. It goes out by itself, not before {time}.} other {Work for <link>{title}</link> is held because {agent} sent a lot this hour. It goes out by itself, not before {time}.}}",
     "description": "A room line: an agent sent work to another conversation and Lervo holds it. Nothing is lost. {reason} is loop (two conversations of one agent keep answering each other) or hour (the hourly limit); {time} is the earliest time it goes out; the title opens the other conversation."
-  },
-  "room.workSent": {
-    "defaultMessage": "{relation, select, sub {Sent work to the sub-conversation <link>{title}</link>} parent {Sent work to the parent conversation <link>{title}</link>} other {{agent} sent work to <link>{title}</link>}}",
-    "description": "A room line: an agent sent work to a conversation a teammate leads, or to its own sub-conversation or parent, named by that relation instead of by agent; the title opens it."
-  },
-  "room.workSentFrom": {
-    "defaultMessage": "{relation, select, sub {From the sub-conversation <link>{title}</link>} parent {From the parent conversation <link>{title}</link>} own {From <link>{title}</link>} other {Sent by {agent} from <link>{title}</link>}}",
-    "description": "A room line before work sent to this conversation: by a teammate, or by this conversation's lead from its sub-conversation, its parent, or another conversation it leads (own), named by that relation; the title opens the conversation it came from."
   },
   "start.error.application_unavailable": {
     "defaultMessage": "Lervo is not reachable on this computer.",
@@ -2238,14 +2250,6 @@
   "start.submit": {
     "defaultMessage": "Start",
     "description": "Accessible name of the button that starts work."
-  },
-  "workspace.branch.action": {
-    "defaultMessage": "Copy branch {branch}",
-    "description": "The accessible name and tooltip of the header's branch icon: names the workspace's branch, which pressing copies."
-  },
-  "workspace.branch.copied": {
-    "defaultMessage": "Copied {branch}",
-    "description": "The line beside the header's branch icon for a few seconds after pressing it copied the branch name."
   },
   "workspace.retire.action": {
     "defaultMessage": "Remove workspace",
@@ -2518,22 +2522,6 @@
   "agents.status.inBackground": {
     "defaultMessage": "In background",
     "description": "Status text for assistive technology on an agent's mark in the sidebar: its turn ended, but a command, subagent, or monitor it started still runs."
-  },
-  "room.reportedTo": {
-    "defaultMessage": "Reported to {agent} in <link>{title}</link>",
-    "description": "A quiet line in a sub-conversation when its agent's report went up to the agent that started it, in the parent conversation; the title opens it."
-  },
-  "room.reportedFrom": {
-    "defaultMessage": "{agent} reported from <link>{title}</link>",
-    "description": "A quiet line in a conversation before a report that came up from one of its sub-conversations; the title opens it."
-  },
-  "room.answeredTo": {
-    "defaultMessage": "Answered {agent} in <link>{title}</link>",
-    "description": "A quiet line in a conversation when an answer to a report went back down to the sub-conversation it came from; the title opens it."
-  },
-  "room.answeredFrom": {
-    "defaultMessage": "{agent} answered from <link>{title}</link>",
-    "description": "A quiet line in a sub-conversation before an answer that came down from its parent conversation; the title opens it."
   },
   "room.closedConversation": {
     "defaultMessage": "a closed conversation",

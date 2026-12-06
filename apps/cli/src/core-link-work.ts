@@ -31,6 +31,8 @@ export type WorkDue = Promise<readonly RoomDelivery[]> | null;
 export class CoreLinkWork {
   /** This app tells of each stop itself (`session.stopped`). */
   private tells = false;
+  /** This app reads the `work_next` line, as its `turns.watch` says. */
+  private readsNextSteps = false;
 
   /** Absent, this core keeps no records and starts no turns. */
   private readonly link: WorkLink | undefined;
@@ -44,9 +46,11 @@ export class CoreLinkWork {
     >,
     private readonly track: (task: Promise<void>) => void,
   ) {
-    this.link = handlers.workLink?.((sessionId, code, shown) =>
-      this.notices.add(sessionId, code, shown),
-    );
+    this.link = handlers.workLink?.((sessionId, code, shown) => {
+      // An app that does not read `work_next` would show it as an unknown warning (ADR-0731).
+      if (code === "work_next" && !this.readsNextSteps) return;
+      this.notices.add(sessionId, code, shown);
+    });
   }
 
   /** The lines that ride the session's answer. */
@@ -81,6 +85,7 @@ export class CoreLinkWork {
     return (push, sessions, write) => {
       // An app that does not say it reads them would drop the link on a message it does not know.
       if (sessions.notices === true) this.notices.sendWith(write);
+      this.readsNextSteps = sessions.notices === true && sessions.nextSteps === true;
       const watch = link.watch(push, sessions);
       return {
         ...watch,

@@ -12,6 +12,7 @@ export const workRecordEventTypes = [
   "plan.work.adopted",
   "plan.work.unbacked",
   "plan.work.backed",
+  "plan.work.next",
   "plan.work.waiting",
 ] as const;
 
@@ -287,6 +288,26 @@ export const planWorkBackedEventPayloadSchema = {
     occurredAt: timestampSchema,
   },
   required: ["agentId", "workspaceId", "backed", "itemId", "providerSessionDigest", "occurredAt"],
+} as const;
+
+/**
+ * pli_a0cabb24: the records an agent named as its next steps, at a move or at a turn's end, each
+ * open and bringing it back; empty when it named none. Item IDs only, never the words.
+ */
+export const planWorkNextEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    agentId,
+    workspaceId,
+    next: { type: "array", maxItems: 16, uniqueItems: true, items: itemId },
+    /** The record the turn was for, when it is known. */
+    itemId: { anyOf: [itemId, { type: "null" }] },
+    /** sha256 of the provider session id, or null when the session is not known. */
+    providerSessionDigest: { anyOf: [sha256Schema, { type: "null" }] },
+    occurredAt: timestampSchema,
+  },
+  required: ["agentId", "workspaceId", "next", "itemId", "providerSessionDigest", "occurredAt"],
 } as const;
 
 /**

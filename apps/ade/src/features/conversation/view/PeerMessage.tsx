@@ -8,6 +8,7 @@ import { useAgentStore } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
 import { useRoomStore } from "../model/room-store";
 import { AgentText } from "./agent-text";
+import { usePeerSender } from "./peer-senders-context";
 import styles from "./renderers.module.css";
 
 type PeerMessageItem = Extract<ConversationItem, { kind: "peer_message" }>;
@@ -80,6 +81,11 @@ function CrossedPeerMessage({ item, origin }: { item: PeerMessageItem; origin: O
  * crossed from another conversation names that conversation instead (ADR-0670).
  */
 export function PeerMessage({ item }: { item: PeerMessageItem }) {
+  // A message the timeline gives a sender is that agent's own, under its speaker line, with no
+  // card and no "From" (Lervo ADE rooms, "One timeline"); the sender comes from the core's record,
+  // never from a name (pli_79b5ffe8).
+  const sender = usePeerSender(item.itemId);
+  if (sender !== undefined) return <AgentText text={item.text} className={styles.agent} />;
   if (item.origin !== undefined) return <CrossedPeerMessage item={item} origin={item.origin} />;
   return <SessionPeerMessage item={item} />;
 }

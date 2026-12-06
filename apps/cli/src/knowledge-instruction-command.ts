@@ -13,7 +13,13 @@ export async function runKnowledgeInstruction(
   args: string[],
   io: CliIo,
   services?: Partial<
-    Pick<CliServices, "groundProductionRequest" | "crossCheckDurableInstruction" | "crossCheckPlan">
+    Pick<
+      CliServices,
+      | "groundProductionRequest"
+      | "crossCheckDurableInstruction"
+      | "askKnowledgeRuleScope"
+      | "crossCheckPlan"
+    >
   >,
 ): Promise<number> {
   try {
@@ -27,6 +33,9 @@ export async function runKnowledgeInstruction(
           : {
               groundProductionRequest: services.groundProductionRequest,
               crossCheckDurableInstruction: services.crossCheckDurableInstruction,
+              ...(services.askKnowledgeRuleScope === undefined
+                ? {}
+                : { askKnowledgeRuleScope: services.askKnowledgeRuleScope }),
             },
       );
     if (args[0] === "capture") return await runKnowledgeInstructionCapture(args.slice(1), io);

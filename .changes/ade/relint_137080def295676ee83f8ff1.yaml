@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_137080def295676ee83f8ff1"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A lervo work wait an agent runs shows as a quiet line in the conversation, Handed Lervo a wait, instead of an unknown command"

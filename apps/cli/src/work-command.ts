@@ -13,7 +13,6 @@ import {
   partiesAbove,
   returnWork,
   sameParty,
-  type WorkAgent,
   type WorkLedger,
   type WorkMove,
   type WorkParty,
@@ -25,32 +24,36 @@ import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { callerOfWork, type WorkCaller } from "./work-caller.js";
 import {
-  AGENT_ID,
   checkWorkArguments,
   ITEM_ID,
   lineOf,
+  nextStepsOf,
   parseWorkArguments,
   questionOf,
   splitProgram,
   verdictOf,
-  WORKSPACE_ID,
   workUsage,
   WorkUsageError,
   type WorkAction,
   type WorkValues,
 } from "./work-command-arguments.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
-import { commitNamed } from "./work-commits.js";
 import { heldTarget } from "./work-held-target.js";
 import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
-import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
-import { learnedLine } from "./work-learned-command.js";
+import { broughtChanges, sentBackCommit } from "./work-newness.js";
+import { checkLearnedFirst, learnedLine } from "./work-learned-command.js";
+import { receiverOf, resultCommit } from "./work-named-inputs.js";
+import {
+  decideWithSteps,
+  nameNextSteps,
+  nextAnswer,
+  type NextStepsCaller,
+} from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { handOverWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { waitAnswer } from "./work-wait-text.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
-import { teamAgents } from "./workspace-participants.js";
 
 /** How often a change starts over because the record changed while Git was asked. */
 const ATTEMPTS = 5;
@@ -64,6 +67,8 @@ interface Context {
   readonly caller: WorkCaller;
   readonly values: WorkValues;
   readonly item: string | undefined;
+  /** The records named as next steps, `[]` for none, undefined when none were named. */
+  readonly next: readonly string[] | undefined;
   readonly now: Date;
   readonly executedBy: string | null;
   /** The merges Git would not count as carrying an approved commit, kept for a refusal's text. */
@@ -82,25 +87,6 @@ function itemOf(context: Context, ledger: WorkLedger): string {
   if (item === null)
     throw new WorkUsageError("This turn is for no work; name the work with <item-id>.");
   return item;
-}
-
-/** The agent and the conversation `--to` and `--in` name; the conversation is the caller's own. */
-async function receiverOf(context: Context): Promise<WorkAgent> {
-  const { to, in: workspaceId = context.caller.agent.workspaceId } = context.values;
-  if (to === undefined || !AGENT_ID.test(to))
-    throw new WorkUsageError("--to is an agent's ID, as your team's list names it.");
-  if (!WORKSPACE_ID.test(workspaceId)) throw new WorkUsageError("--in is a conversation's ID.");
-  if (!(await teamAgents(context.repositoryRoot)).some(({ agentId }) => agentId === to))
-    throw new CommandFailure("work_worker_unknown", `${to} is not an active agent of your team.`);
-  if (
-    workspaceId !== context.caller.agent.workspaceId &&
-    !(await context.caller.knowsConversation(workspaceId))
-  )
-    throw new CommandFailure(
-      "work_conversation_unknown",
-      `${workspaceId} is not a conversation of this project on this host.`,
-    );
-  return { kind: "agent", agentId: to, workspaceId };
 }
 
 const assign: Action = async (context, ledger) => {
@@ -137,32 +123,6 @@ const assign: Action = async (context, ledger) => {
       now: context.now.toISOString(),
     });
 };
-
-async function resultCommit(context: Context): Promise<string | null> {
-  const { commit, branch } = context.values;
-  if (commit === undefined) {
-    if (branch !== undefined) throw new WorkUsageError("--branch says where --commit is.");
-    return null;
-  }
-  const found = await commitNamed(context.repositoryRoot, commit);
-  if (found === null)
-    throw new CommandFailure(
-      "work_commit_unknown",
-      `${commit} is not a commit of this repository.`,
-    );
-  if (branch === undefined) return found;
-  const holding = await context.caller.branchHolds(branch, found);
-  if (holding.held) return found;
-  // The remote copy is as old as the last fetch; a merge made since is missing until fetched.
-  const fetch =
-    holding.remoteCopy === null
-      ? ""
-      : ` ${holding.remoteCopy.remote}/${holding.remoteCopy.branch} is read as of the last fetch; if it was merged since, run \`git fetch ${holding.remoteCopy.remote} ${holding.remoteCopy.branch}\` and try again.`;
-  throw new CommandFailure(
-    "work_branch_without_commit",
-    `${branch} does not hold ${found}.${fetch}`,
-  );
-}
 
 const done: Action = async (context, ledger) => {
   const itemId = itemOf(context, ledger);
@@ -224,22 +184,17 @@ function namedItem(context: Context): string {
 
 const giveBack: Action = async (context, ledger) => {
   const itemId = namedItem(context);
-  const named = await resultCommit(context);
   const record = ledger.records.get(itemId);
-  // A fix the result does not name is named by whoever sends it back.
-  const given = named ?? record?.result?.commit ?? null;
-  // The rules count any other commit as something new, so only one that is new reaches them.
-  const isNew =
-    record !== undefined &&
-    given !== null &&
-    (await isNewResult(context, record, given, authorOf(ledger, record)));
+  // A fix the result does not name is named by whoever sends it back. The rules count any other
+  // commit as something new, so only one that is new reaches them.
+  const commit = await sentBackCommit(context, ledger, record, await resultCommit(context));
   return (latest) => {
     if (latest.records.get(itemId)?.revision !== record?.revision) throw new WorkChangedMeanwhile();
     return returnWork(latest, {
       itemId,
       by: context.caller.agent,
       turnItemId: turnItemOf(context, latest),
-      commit: isNew ? given : null,
+      commit,
     });
   };
 };
@@ -255,6 +210,13 @@ const drop: Action = async (context) => {
     });
 };
 
+/** pli_a0cabb24: the records that bring the agent back for the next steps its message states. */
+const stepsCaller = (context: Context): NextStepsCaller => ({
+  agent: context.caller.agent,
+  sessionDigest: context.caller.sessionDigest,
+  turnItem: (ledger) => turnItemOf(context, ledger),
+});
+
 /** The actions that change a record with one move; `wait` may start a runner first. */
 type MoveAction = Exclude<WorkAction, "wait">;
 
@@ -264,11 +226,14 @@ const ACTIONS: Readonly<Record<MoveAction, Action>> = {
   ask,
   return: giveBack,
   drop,
+  next: async (context) => nameNextSteps(stepsCaller(context), context.next ?? []),
 };
 
 async function change(context: Context, action: MoveAction): Promise<WorkMove> {
   for (let attempt = 1; ; attempt += 1) {
-    const decide = await ACTIONS[action](context, readWorkLedger(context.storage));
+    const decided = await ACTIONS[action](context, readWorkLedger(context.storage));
+    // A move that names its next steps names them in the same write (pli_a0cabb24).
+    const decide = decideWithSteps(action, decided, stepsCaller(context), context.next);
     try {
       return moveWork(context.storage, decide, {
         now: context.now.toISOString(),
@@ -283,6 +248,21 @@ async function change(context: Context, action: MoveAction): Promise<WorkMove> {
         );
     }
   }
+}
+
+/** Checks the lesson of a `done`, `return`, or `ask` against the record it goes with, first. */
+async function checkLessonOf(
+  context: Context,
+  roots: { readonly evidenceRoot: string; readonly executionRoot: string },
+  action: MoveAction,
+): Promise<void> {
+  if (context.values.learned === undefined) return;
+  if (action !== "done" && action !== "return" && action !== "ask") return;
+  const ledger = readWorkLedger(context.storage);
+  const itemId = action === "return" ? context.item : (context.item ?? turnItemOf(context, ledger));
+  const record = itemId === undefined || itemId === null ? undefined : ledger.records.get(itemId);
+  // Without its record the move itself refuses, and says why.
+  if (record !== undefined) await checkLearnedFirst(context, roots, record, context.values);
 }
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
@@ -313,7 +293,8 @@ export async function runWorkCommand(
         repositoryRoot: roots.evidenceRoot,
         caller,
         values,
-        item,
+        item: action === "next" ? undefined : item,
+        next: nextStepsOf(action!, positionals, values),
         now: new Date(),
         executedBy: await caller.executedBy(),
         misses: new Map(),
@@ -343,8 +324,15 @@ export async function runWorkCommand(
         io.stdout(waitAnswer(handed, program, json, warnings));
         return 0;
       }
+      // A lesson that cannot be kept refuses the whole command before anything changes, so the
+      // agent can run it again with what was missing (pli_dcb45a59).
+      await checkLessonOf(context, roots, action as MoveAction);
       const move = await change(context, action as MoveAction);
       if (!move.ok) throw refusalFailure(move, context.misses);
+      if (action === "next") {
+        io.stdout(nextAnswer(json, context.next ?? [], readWorkLedger(storage), warnings));
+        return 0;
+      }
       const ledger = readWorkLedger(storage);
       const record = ledger.records.get(move.itemId)!;
       // A requester's `done` accepts the worker's result; the worker's own `done` wrote its memory.
@@ -359,7 +347,7 @@ export async function runWorkCommand(
           ? ""
           : await learnedLine(context, roots, record, values).catch(
               (error: unknown) =>
-                `What you learned was not kept: ${error instanceof Error ? error.message : String(error)}`,
+                `The work changed, but what you learned was not kept (${error instanceof Error ? error.message : String(error)}). Keep it with \`lervo agent memory record\`: ${values.learned!.trim()}`,
             );
       if (learned !== "" && json) warnings.push(learned);
       // A note that fails is made up by the next change; the change itself is written.

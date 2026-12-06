@@ -38,12 +38,12 @@ export function roleModel(roleId: string): AgentModel {
 }
 
 /**
- * The model and effort an agent's sessions run with: its own, or its role's. An effort its role
- * chose before ADR-0723, recorded with `source: role`, reads as `auto`; only the owner's stands.
+ * The model and effort an agent's sessions run with: the owner's choice, or its role's. A model
+ * recorded with `source: role` is only what its role chose when it was recorded, so it reads as the
+ * role's model now: the current role's tier, after a role change too, at `auto` (ADR-0723).
  */
 export function agentModel(agent: Pick<WorkforceAgent, "roleId" | "model">): AgentModel {
-  if (agent.model === undefined) return roleModel(agent.roleId);
-  return agent.model.source === "role" ? { ...agent.model, effort: "auto" } : agent.model;
+  return agent.model?.source === "owner" ? agent.model : roleModel(agent.roleId);
 }
 
 function withoutModel(agent: WorkforceAgent): WorkforceAgent {

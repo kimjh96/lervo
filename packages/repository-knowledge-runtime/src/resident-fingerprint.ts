@@ -1,3 +1,4 @@
+import type { ProjectStorage } from "@lervo/project-storage";
 import type { OutboxStore } from "@lervo/storage-contract";
 import { withProcessCostScope } from "@lervo/repository-knowledge";
 
@@ -16,6 +17,7 @@ import {
 export function residentFingerprint(input: {
   repositoryRoot: string;
   events: OutboxStore;
+  paths?: ProjectStorage["paths"];
   wakeOffsetMilliseconds: number;
   owner: ConvergenceOwnerVerdict | null;
 }): ConvergenceSourceFingerprint {
@@ -25,6 +27,7 @@ export function residentFingerprint(input: {
         convergenceSourceFingerprint({
           repositoryRoot: input.repositoryRoot,
           events: input.events,
+          ...(input.paths === undefined ? {} : { paths: input.paths }),
           wakeOffsetMilliseconds: input.wakeOffsetMilliseconds,
           owner: input.owner === null || input.owner.role === "owner",
         }),

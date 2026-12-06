@@ -55,12 +55,22 @@ export function trackPointer(
   return { track: { pressed: true, unpairedUp: null }, reversed };
 }
 
+/**
+ * The click the page replays for the pointer's press: a click of one press at the place, as the
+ * pointer's own would be. `element.click()` makes one with `detail` 0, which is how a key's click
+ * reads, so a replayed first click opened a title field with its keyboard ring and a menu as if by
+ * key (Orin, 2026-12-06).
+ */
+export function replayedClick(x: number, y: number): MouseEventInit {
+  return { bubbles: true, cancelable: true, composed: true, detail: 1, clientX: x, clientY: y };
+}
+
 /** Presses the control at a place in the page, or focuses the field there. */
 function pressControlAt(x: number, y: number): void {
   const target = document.elementFromPoint(x, y)?.closest(CONTROLS);
   if (!(target instanceof HTMLElement) || target.matches(":disabled")) return;
   if (target.matches("input, textarea, select")) target.focus();
-  else target.click();
+  else target.dispatchEvent(new MouseEvent("click", { ...replayedClick(x, y), view: window }));
 }
 
 /**

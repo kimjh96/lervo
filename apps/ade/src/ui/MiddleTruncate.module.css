@@ -8,8 +8,9 @@
 }
 
 /* The folders' place: as wide as their whole text allows, which the unseen sizer holds, and
-   shrinking first. What it shows sits at its end, cut to whole characters by script, so the
-   ellipsis meets the last part with no blank between them. */
+   shrinking first. What it shows starts at its start, cut to whole characters by script; the last
+   part moves left by the blank the cut leaves, so the ellipsis meets it with no blank between
+   them and the blank falls after the path. */
 .head {
   position: relative;
   flex: 0 1 auto;
@@ -24,7 +25,7 @@
 .shown {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 0;
+  inset-inline-start: 0;
 }
 
 /* The file's own name never shrinks; it truncates at its end only when it alone is wider than the

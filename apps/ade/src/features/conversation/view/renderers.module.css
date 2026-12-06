@@ -1,12 +1,11 @@
 /* Conversation items (approved mockup "2a"): the user's messages in a bubble at the end of the
-   line, the agent's replies as plain paragraphs, and Lervo notices as quiet meta text. Tool lines
-   have their own module. */
+   line and the agent's replies as plain paragraphs. Tool lines and Lervo notices have their own
+   modules. */
 .user,
 .userText,
 .agent p,
 .question p,
-.peerText p,
-.notice {
+.peerText p {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -39,33 +38,6 @@
   border-inline-start: var(--border-width-strong) solid var(--color-status-needs-you);
 }
 
-.notice {
-  color: var(--color-text-tertiary);
-  font-size: var(--type-meta-size);
-  line-height: var(--type-meta-line-height);
-}
-
-.notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-10);
-}
-
-/* A long notice stays beside its source, and its next lines start where its first one did
-   (Mira, "Words for stops"). */
-.notice > .source {
-  flex: none;
-}
-
-/* It takes the rest of the line from no width at all, so it never wraps under its source; what
-   else the line holds may still wrap in a narrow window. */
-.sentence {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 /* Another session's message: framed and named, at the start of the line. */
 .peer {
   display: grid;
@@ -92,11 +64,6 @@
   color: var(--color-text-secondary);
   font-size: var(--type-body-size);
   line-height: var(--type-note-line-height);
-}
-
-.source {
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-semibold);
 }
 
 /* A room line: what the agents' coordination did, quiet and without a source. */
