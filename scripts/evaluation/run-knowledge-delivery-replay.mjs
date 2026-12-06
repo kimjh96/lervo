@@ -4,6 +4,7 @@
 //
 //   node scripts/evaluation/run-knowledge-delivery-replay.mjs --transcript <jsonl>... \
 //     [--dist-root <checkout>] [--scopes <decisions.json>] [--focus <rule-id>]... [--path-prefix <dir/>]
+//     [--max-repeats <n>]
 //   node scripts/evaluation/run-knowledge-delivery-replay.mjs --derive --provider <claude|codex> \
 //     --output <decisions.json>
 //
@@ -24,6 +25,7 @@ const { values } = parseArgs({
     scopes: { type: "string" },
     focus: { type: "string", multiple: true },
     "path-prefix": { type: "string" },
+    "max-repeats": { type: "string" },
     derive: { type: "boolean" },
     provider: { type: "string" },
     output: { type: "string" },
@@ -112,9 +114,17 @@ const total = {
   /** Calls the agent repeats because the hook denied them, and those that write under the prefix. */
   repeatedCalls: 0,
   repeatedPrefixWrites: 0,
+  /** Calls still denied after the last repeat: they never ran, so no write of them is covered. */
+  neverRun: 0,
+  neverRunPrefixWrites: 0,
 };
-/** A call denied this many times in a row is counted as never run; the selection ends sooner. */
-const MAXIMUM_REPEATS = 10;
+/**
+ * A call denied this many times in a row is counted in `neverRun`; the selection ends sooner, since
+ * each denial brings at least one more whole rule.
+ */
+const MAXIMUM_REPEATS = Number(values["max-repeats"] ?? 10);
+if (!(Number.isInteger(MAXIMUM_REPEATS) && MAXIMUM_REPEATS >= 1))
+  throw new Error("--max-repeats needs a whole number of at least 1.");
 const count = (table, ruleId, kind) => {
   table[ruleId] ??= emptyCounts();
   table[ruleId][kind] += 1;
@@ -165,7 +175,12 @@ for (const path of values.transcript ?? []) {
           if (atPrefixWrite) count(total.atPrefixWrites, ruleId, kind);
           if (kind === "full" && !firstFull.has(ruleId)) firstFull.set(ruleId, calls);
         }
-      if (runs || attempt + 1 >= MAXIMUM_REPEATS) return;
+      if (runs) return;
+      if (attempt + 1 >= MAXIMUM_REPEATS) {
+        total.neverRun += 1;
+        if (atPrefixWrite) total.neverRunPrefixWrites += 1;
+        return;
+      }
       total.repeatedCalls += 1;
       if (atPrefixWrite) total.repeatedPrefixWrites += 1;
     }
@@ -242,6 +257,8 @@ process.stdout.write(
       prefixWrites: total.prefixWrites,
       repeatedCalls: total.repeatedCalls,
       repeatedPrefixWrites: total.repeatedPrefixWrites,
+      neverRun: total.neverRun,
+      neverRunPrefixWrites: total.neverRunPrefixWrites,
       allRules: sum(total.perRule),
       focus: [...focus].map((ruleId) => ({
         ruleId,
