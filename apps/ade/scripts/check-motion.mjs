@@ -26,10 +26,9 @@ const MOVING = new Set([
 // eases in and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity
 // animates and switches it on at the end, so a fading blur would snap (ADE motion, "Overlays").
 const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backdrop-filter"]);
-// A glass surface that closes leaves by its tint, its blur's radius, its edge's light, and its
-// shadow, never by its own opacity (ADE motion, principle 13): a keyframe that animates the blur may
-// also animate these.
-const GLASS_CLOSING = new Set(["background-color", "border-color", "box-shadow"]);
+// A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
+// opacity (ADE motion, principle 13): a keyframe that animates the blur may also animate these.
+const GLASS_CLOSING = new Set(["background-color", "box-shadow"]);
 const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/u;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/u;
 
