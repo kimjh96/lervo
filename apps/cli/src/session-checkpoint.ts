@@ -9,8 +9,6 @@ import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
-import { readEnvelope } from "./room-envelope.js";
-import { messageLanguage, RESUME_WORDS, type ResumeLanguage } from "./session-resume-words.js";
 
 export const CHECKPOINT_MESSAGE_CHARACTERS = 600;
 export const CHECKPOINT_COMMANDS = 5;
@@ -48,12 +46,6 @@ export interface SessionCheckpoint {
   readonly background: readonly string[];
   /** Work records the last commands named. */
   readonly records: readonly string[];
-  /**
-   * The conversation's language, from the words of the newest message a person or an agent sent
-   * the session; Lervo's own notices and the guidance lines it appends do not count. Absent when
-   * the tail held none and no earlier checkpoint of the session noted one.
-   */
-  readonly language?: ResumeLanguage;
   /** When the session's `SessionEnd` was recorded; a later checkpoint of the session clears it. */
   readonly endedAt?: string;
 }
@@ -74,30 +66,16 @@ function cut(text: string, characters: number): string {
   return chars.length <= characters ? flat : `${chars.slice(0, characters - 1).join("")}…`;
 }
 
-/**
- * The words a person or an agent wrote in a message the session received: an envelope's message
- * without Lervo's framing and guidance, or the whole text of one typed directly. None for Lervo's
- * own notices, such as "Lervo gives you this work again.", which are not the conversation's voice.
- */
-function spokenWords(text: string): string | null {
-  const envelope = readEnvelope(text.trim());
-  const words = envelope === null ? text : envelope.from === "Lervo" ? "" : envelope.message;
-  return words.trim() === "" ? null : words;
-}
-
 /** What the transcript's tail says about where the session stands. */
 export function checkpointFromTranscript(
   items: readonly HostedTranscriptItem[],
-): Pick<SessionCheckpoint, "lastMessage" | "commands" | "background" | "records" | "language"> {
+): Pick<SessionCheckpoint, "lastMessage" | "commands" | "background" | "records"> {
   let lastMessage: string | null = null;
-  let received: string | null = null;
   const commands: SessionCheckpointCommand[] = [];
   const background: string[] = [];
   for (const { content } of items) {
     if (content.kind === "agent_message" && content.text.trim() !== "")
       lastMessage = cut(content.text, CHECKPOINT_MESSAGE_CHARACTERS);
-    if (content.kind === "user_message" || content.kind === "peer_message")
-      received = spokenWords(content.text) ?? received;
     if (content.kind !== "tool_activity" || content.detail?.subject.kind !== "command") continue;
     const text = cut(content.detail.subject.text, CHECKPOINT_COMMAND_CHARACTERS);
     commands.push({ text, status: content.status });
@@ -116,7 +94,6 @@ export function checkpointFromTranscript(
     commands: recent,
     background: background.slice(-CHECKPOINT_BACKGROUND),
     records: [...new Set(named)].slice(-CHECKPOINT_RECORDS),
-    ...(received === null ? {} : { language: messageLanguage(received) }),
   };
 }
 
@@ -161,16 +138,8 @@ function parsed(value: unknown): SessionCheckpoint | null {
     Array.isArray(record.commands) &&
     Array.isArray(record.background) &&
     Array.isArray(record.records)
-    ? withKnownLanguage(record as SessionCheckpoint)
+    ? (record as SessionCheckpoint)
     : null;
-}
-
-/** A language this release has no words for, as a later release may write, is left out. */
-function withKnownLanguage(checkpoint: SessionCheckpoint): SessionCheckpoint {
-  if (checkpoint.language === undefined || Object.hasOwn(RESUME_WORDS, checkpoint.language))
-    return checkpoint;
-  const { language: _unknown, ...known } = checkpoint;
-  return known;
 }
 
 /** Every readable checkpoint, newest first; an unreadable file is left out, never fatal. */

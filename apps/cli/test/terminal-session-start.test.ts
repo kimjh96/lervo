@@ -188,7 +188,12 @@ it("restores what the agent was doing before compaction, first in its compacted 
   expect(context).toContain("Lervo base context for this context compaction");
 });
 
-it("restores the state in the conversation's language when the room speaks Korean (rule_c57d6e8b)", async () => {
+it("restores the state in the conversation language the repository policy sets (rule_c57d6e8b)", async () => {
+  await mkdir(join(root, ".lervo", "knowledge"), { recursive: true });
+  await writeFile(
+    join(root, ".lervo", "knowledge", "policy.yaml"),
+    await readFile(join(import.meta.dirname, "../../../.lervo/knowledge/policy.yaml"), "utf8"),
+  );
   vi.stubEnv("LERVO_USER_STATE_DIRECTORY", join(root, "state"));
   vi.stubEnv("CLAUDE_CONFIG_DIR", join(root, "claude"));
   const transcript = join(root, "claude", "projects", "repo", "session-1.jsonl");

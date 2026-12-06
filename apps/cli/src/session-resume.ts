@@ -194,7 +194,7 @@ export interface ResumeInput {
   readonly sessionId: string;
   /** Why the session starts: after compaction, on resume, or as a new or cleared session. */
   readonly source?: ResumeSource;
-  /** The conversation's language; else the resumed checkpoint's, else English. */
+  /** The repository's `conversation.language` (ADR-0726); English when it names none. */
   readonly language?: ResumeLanguage;
   readonly agentId: string | null;
   readonly worktree: string;
@@ -209,8 +209,7 @@ export interface ResumeInput {
 export function resumeBlock(input: ResumeInput): string | null {
   const now = input.now ?? Date.now();
   const resume = checkpointToResume(input.checkpoints, { ...input, now });
-  // A language without words here, as from a newer release's checkpoint, reads as English.
-  const words = RESUME_WORDS[input.language ?? resume?.language ?? "en"] ?? RESUME_WORDS.en;
+  const words = RESUME_WORDS[input.language ?? "en"];
   const sections = [
     ...(resume === null ? [] : [leftOffLines(resume, input.sessionId, words)]),
     ...(input.workstream === null

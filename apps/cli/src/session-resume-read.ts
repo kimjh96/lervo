@@ -2,6 +2,7 @@
 // its session checkpoints, the checkout's workstream with its freshness, and its open work.
 // Each read is local, and one that fails leaves its section out rather than the block.
 import { openProjectStorage } from "@lervo/project-storage";
+import { loadRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { readSessionCheckpoints, sessionCheckpointDirectory } from "./session-checkpoint.js";
@@ -69,8 +70,14 @@ export async function readResumeBlock(input: ResumeReadInput): Promise<string | 
       await storage.close();
     }
   }
+  // The owner's rule sets the conversation's language in the policy; an unreadable one is English.
+  const language = await loadRepositoryKnowledgePolicy(input.worktree).then(
+    (policy) => policy.conversation?.language,
+    () => undefined,
+  );
   return resumeBlock({
     sessionId: input.sessionId,
+    ...(language === undefined ? {} : { language }),
     ...(input.source === undefined ? {} : { source: input.source }),
     agentId: input.agent?.agentId ?? null,
     worktree: input.worktree,

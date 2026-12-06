@@ -165,7 +165,8 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
       source: "compact",
       agentId: "agt_juno",
       worktree: "/work/juno",
-      checkpoints: [checkpoint({ sessionId: "s-now", trigger: "pre_compact", language: "ko" })],
+      language: "ko",
+      checkpoints: [checkpoint({ sessionId: "s-now", trigger: "pre_compact" })],
       workstream: { snapshot, freshness: { head: "c", commitsSince: 2, workChangedSince: 0 } },
       work: [],
       now: Date.parse("2026-12-06T01:05:00.000Z"),
@@ -178,7 +179,7 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
     expect(text).toContain("- 다음 단계 1: Merge #1230 once CI is green");
     // The last words before the agent writes again are the conversation's.
     expect(text.endsWith(RESUME_WORDS.ko.closing)).toBe(true);
-    // An English conversation, or one whose language is unknown, keeps English.
+    // A repository whose policy names no conversation language keeps English.
     const english = resumeBlock({
       sessionId: "s-now",
       agentId: "agt_juno",
@@ -189,27 +190,4 @@ describe("the agent's restored working state (ADR-0726 decision 0)", () => {
     })!;
     expect(english.endsWith(RESUME_WORDS.en.closing)).toBe(true);
   });
-});
-
-it("reads a room message as Korean by its Hangul, whatever English framing and identifiers it carries", async () => {
-  const { messageLanguage } = await import("../src/session-resume-words.js");
-  expect(
-    messageLanguage("[Lervo room] From Yuna (Product Owner):\n@Juno, 머지까지 이어서 해 주세요."),
-  ).toBe("ko");
-  expect(messageLanguage("pli_9af9c664와 #1227을 ADR-0728 기준으로 맞춰 주세요.")).toBe("ko");
-  expect(messageLanguage("[Lervo room] From Orin:\nApproved #1222 at f55c31905.")).toBe("en");
-  expect(messageLanguage("")).toBe("en");
-});
-
-it("reads an unknown language as English instead of losing the block", () => {
-  const text = resumeBlock({
-    sessionId: "s-now",
-    agentId: null,
-    worktree: "/work/juno",
-    checkpoints: [checkpoint({ sessionId: "s-now", language: "ja" as never })],
-    workstream: null,
-    work: [],
-  });
-  expect(text).not.toBeNull();
-  expect(text!.endsWith(RESUME_WORDS.en.closing)).toBe(true);
 });

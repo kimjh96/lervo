@@ -1,10 +1,11 @@
 // The words of the agent's restored working state (ADR-0726 decision 0), in the conversation's
 // language. The block sits right before the agent writes again, and text just before a progress
-// line sets its language (ADR-0728, pli_8054b728), so the block speaks the conversation's
-// language rather than Lervo's. The owner's rules themselves come with the session (ADR-0728);
-// these are only the block's own words, chosen from a fixed table with no AI call.
+// line sets its language (ADR-0728, pli_8054b728), so it speaks the repository's
+// `conversation.language`, which the owner's rule sets, never a guess from the transcript. The
+// owner's rules themselves come with the session (ADR-0728); these are only the block's own words.
+import type { ConversationLanguage } from "@lervo/repository-knowledge";
 
-export type ResumeLanguage = "en" | "ko";
+export type ResumeLanguage = ConversationLanguage;
 export type ResumeSource = "startup" | "resume" | "clear" | "compact";
 
 export interface ResumeWords {
@@ -115,21 +116,3 @@ const KO: ResumeWords = {
 };
 
 export const RESUME_WORDS: Record<ResumeLanguage, ResumeWords> = { en: EN, ko: KO };
-
-/** Hangul letters at least this share of the letters make a message Korean. */
-const KOREAN_SHARE = 0.3;
-/**
- * Or at least this many Hangul letters, about one short sentence. English messages hold none,
- * while a Korean message in this room carries English framing ("[Lervo room] From …"), names,
- * and identifiers such as `pli_…` that can outnumber its Hangul.
- */
-const KOREAN_LETTERS = 10;
-
-/** The language a message is written in: Korean by its Hangul letters, else English. */
-export function messageLanguage(text: string): ResumeLanguage {
-  const hangul = text.match(/[가-힣ㄱ-ㆎ]/gu)?.length ?? 0;
-  const latin = text.match(/[A-Za-z]/gu)?.length ?? 0;
-  return hangul >= KOREAN_LETTERS || (hangul > 0 && hangul / (hangul + latin) >= KOREAN_SHARE)
-    ? "ko"
-    : "en";
-}
