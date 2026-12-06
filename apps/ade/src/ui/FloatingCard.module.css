@@ -1,0 +1,11 @@
+/* A floating card over the conversation, as the reply card is: the floating-card surface over the
+   overlay blur and its shadow, with no drawn edge (ADE craft rules, 1; composer mockup v5). */
+.card {
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-xl);
+  color: var(--color-text-primary);
+  background: var(--color-surface-floating-card);
+  box-shadow: var(--shadow-floating-card);
+  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
+}

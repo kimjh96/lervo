@@ -20,8 +20,6 @@ apps/ade/src/i18n/generated/
 
 # lervo:begin knowledge-format-frozen schema=2
 # Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.
-# sha256:13250a1c1e05a4a47a25f6b6715cd9fb31829c23fafcb916d78f84127125cfce
-/AGENTS.md
 # sha256:734caedbc45974ccc3dd027b13e5977d73c95905466292919c705c9cf1426622
 /CLAUDE.md
 # sha256:8a8c89e751c9fb5735a6fa98dd655d6e472911cb7e6131a2e873c2ba76364668

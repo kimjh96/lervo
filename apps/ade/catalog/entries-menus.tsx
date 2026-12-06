@@ -1,6 +1,7 @@
 // The catalog's entries for menus and suggestions: lists that hang from a control or the caret and
 // stay in the window.
 import { LongMenuDemo, PopoverMenuDemo, SuggestionListDemo } from "./demos";
+import { FloatingCardDemo, PopoverDemo } from "./demos-floating";
 import type { Entry } from "./entries";
 
 export const menuEntries: readonly Entry[] = [
@@ -28,5 +29,35 @@ export const menuEntries: readonly Entry[] = [
         render: () => <SuggestionListDemo />,
       },
     ],
+  },
+  {
+    module: "Popover",
+    name: "Popover",
+    purpose:
+      "A small glass surface that hangs from what opened it, inside the window, placed before its first frame; Escape or a press outside closes it.",
+    use: [
+      "What a mention or a message's origin says when pressed or hovered",
+      "The lists that open from the working line, hung above it",
+    ],
+    avoid: [
+      "Named actions, which a menu holds",
+      "Anything that needs its own window, which a sheet holds",
+    ],
+    variants: [
+      { name: "Below its opener", render: () => <PopoverDemo /> },
+      { name: "Above its opener", render: () => <PopoverDemo side="above" /> },
+    ],
+  },
+  {
+    module: "FloatingCard",
+    name: "Floating card",
+    purpose:
+      "A card that floats over the conversation on the floating-card glass, with its own shadow and no edge.",
+    use: ["The question card docked above the reply card"],
+    avoid: [
+      "A card on the window, which its fill and a faint inset edge set apart",
+      "Menus and popovers",
+    ],
+    variants: [{ name: "Question", render: () => <FloatingCardDemo /> }],
   },
 ];
