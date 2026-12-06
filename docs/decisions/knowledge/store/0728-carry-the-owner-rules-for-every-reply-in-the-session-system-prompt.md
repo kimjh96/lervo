@@ -58,12 +58,16 @@ The first line names only the rule-set digest and the instructions' digest. The 
 - **Every launch.** A start, a reopen, and a room participant's launch each build the block again from the set and the agent's current instructions.
 - **Codex.** Codex keeps `systemPromptFile: false` until a real Codex session shows that `developer_instructions` reaches the model. This follow-up is a step of pli_e717ff27, held by Noel.
 
-### Every-reply rules ride at the end of each prompt answer
+### Every-reply rules end each prompt answer and each tool answer
 
-- **What.** The prompt hook's answer ends with the full text of each rule placed in `every_reply`, after all other Lervo context, so it sits just before the reply. On 2026-12-06 that would be the language rule alone, 157 characters.
-- **When.** Every prompt in every session: hosted or started in a terminal, Claude or Codex, and whether or not the session block reached it.
-- **Unchanged when the hook fails.** A prompt whose hook failed or was not served carries no owner rule, as ADR-0719 says, and says so.
-- **Not yet measured.** Progress lines after later tool results within a turn have the tool result just before them, not the prompt answer. The replay measured only the first progress line of a turn. The scan after release measures the rest. If it falls short of the bar in Verification, the next step is the same placement after tool results: the post-tool hook's answer, which ends with the same rules.
+- **Where progress lines are written.** In Eren's whole session `f2d185eb`, 789 of 937 progress lines came straight after a tool result, and so did 511 of its 584 English ones (Bora, review of #1227). Only the first line of a turn follows the prompt.
+- **What.** Two answers end with the full text of each rule placed in `every_reply`, after all other Lervo context:
+  - the prompt hook's answer;
+  - the pre-tool hook's answer to every tool call. Claude Code shows that answer's added context with the tool's result, so the rules sit just before the next progress line.
+- **Size.** On 2026-12-06 the rules would be the language rule alone, 157 characters a prompt or tool call.
+- **When.** Every prompt and tool call in every session: hosted or started in a terminal, Claude or Codex, and whether or not the session block reached it. A provider that does not show a pre-tool answer to the model gets the prompt ending only.
+- **Unchanged when the hook fails.** An answer whose hook failed or was not served carries no owner rule, as ADR-0719 says, and says so.
+- **What the replay tested.** Condition C's prompt answer held the language rule alone. The decision puts the rules after Lervo's English context instead, and after tool results too. The replay tested neither. The scan after release is that test, run on the shipped placement (Verification).
 
 ### Hooks in a session whose launch carried the block
 
@@ -77,23 +81,24 @@ The first line names only the rule-set digest and the instructions' digest. The 
 ### Growth is reported, never cut
 
 - **The block.** When a launch's session block is longer than 4,000 characters, the attention report shows one `session_block_large` item for the repository (`observed`, non-blocking, `actionOwner: agent`, `requiresUserAction: false`). It carries the block's characters, the threshold, the number of rules and instructions, the three largest rules by ID and length, the number of rules still unplaced, and the launch time.
-- **The prompt ending.** The every-reply rules at the end of each prompt answer get the same notice above 1,000 characters, as `every_reply_rules_large`.
+- **The endings.** The every-reply rules that end each prompt and tool answer get the same notice above 1,000 characters, as `every_reply_rules_large`.
 - **No cut.** Nothing is shortened or left out because of its size.
 - **Record.** The private file `.lervo/state/knowledge/session-block-size.json` keeps the newest measures. Each item clears when a later measure is at or under its threshold. On 2026-12-06 the block would be about 9,200 characters until derivation places the 18 rules.
 
 ## Rejected alternatives
 
 - **The system prompt alone.** The replay shows it does not change progress lines. It is kept for keeping the rules present, not as the fix.
-- **Every rule with no narrower scope at the end of each prompt.** That is 8,870 characters on every prompt today. Only the rules the check placed in `every_reply` ride there.
+- **Every rule with no narrower scope at the end of each answer.** That is 8,870 characters on every prompt and tool call today. Only the rules the check placed in `every_reply` ride there.
+- **The prompt ending first, the tool ending only if the scan falls short.** Most English progress lines follow tool results, so the prompt alone would reach about one in eight, and a second release would be needed to reach the rest. At 157 characters a call, the tool ending costs little.
 - **Leave the snapshot `on`.** A resume would keep the first launch's text until compaction, which breaks "each time the session reopens".
-- **A cap on the block or the prompt ending.** The product owner ruled it out. A cut rule is a missed rule.
+- **A cap on the block or the endings.** The product owner ruled it out. A cut rule is a missed rule.
 - **Write the rules into `CLAUDE.md` or `AGENTS.md`.** ADR-0719 rejected this: it ties core delivery to one provider's memory files, and Lervo can neither record nor observe it.
 
 ## Consequences
 
-- **Every prompt.** Each prompt in every session ends with the every-reply rules, today the language rule. The replay suggests this is what turns the first progress line of a turn Korean.
+- **Every prompt and tool call.** Each prompt and tool answer in every session ends with the every-reply rules, today the language rule. The replay suggests this placement turns progress lines Korean.
 - **Hosted sessions.** A hosted Claude session holds every rule with no narrower scope, and its owner instructions, in its system prompt from its first request, after each compaction, and after each reopen.
-- **Cache.** Each reopen renders the system prompt fresh, so its first request writes the conversation into the provider's cache again. For the resume measured here, that was 669,114 to 745,441 tokens. A block that keeps the same rules and instructions is byte-identical across launches. Whether Claude Code's dynamic sections still change the rendered prompt between reopens was not measured. If they do, the next step is `--exclude-dynamic-system-prompt-sections`, which moves them into the first user message.
+- **Cache.** A reopen renders the system prompt fresh. When the rendering matches the last one and the provider's cache is still alive, the reopen reads the cache. A `haiku` session resumed within the cache's lifetime with the same block read 24,242 tokens and wrote 431 with the snapshot `off`, and wrote 494 with it `on`. A reopen after the cache expired, or with a changed block, writes the whole conversation again. That was 669,114 to 745,441 tokens for the replayed session. Whether Claude Code's dynamic sections change the rendering between reopens was not measured. If they do, the next step is `--exclude-dynamic-system-prompt-sections`, which moves them into the first user message.
 - **ADR-0719's follow-up** for hosted sessions without part handlers is replaced: their start carries the block instead.
 
 ## Verification
@@ -105,10 +110,13 @@ The first line names only the rule-set digest and the instructions' digest. The 
 - **Hooks.**
   - `apps/cli` hook tests: with evidence and a matching launch ID, part handlers print none of its rules. Without the launch ID in the environment, they deliver as ADR-0719 says. A changed rule is delivered in full.
   - A superseded rule is told as no longer applying, with its successor.
-  - The prompt answer ends with every `every_reply` rule in full, in a session with or without a block.
+  - The prompt answer and every pre-tool answer end with every `every_reply` rule in full, in a session with or without a block.
 - **Attention items.**
   - `session_block_large` and `every_reply_rules_large` appear above their thresholds and clear at or under them.
+  - With the policy's `conversation.language` set and no rule placed in `every_reply` that fixes it, `conversation_language_mismatch` appears (ADR-0729).
 - **Live run.** A hosted launch, a resume after a rule change, and a compaction each show the current block in the request's system blocks (`api-request-shape`).
-- **After release and install.** A scan of the transcripts reports the Korean share of progress lines beside the baseline of 35 out of 62, separately with and without a thinking block.
-  - **Bar.** 90% Korean or more, over at least 30 lines without a thinking block and 30 with one.
-  - **Below the bar.** The post-tool hook's answer ends with the every-reply rules too, and the scan runs again.
+- **After release and install.**
+  - **Start.** The scan starts once `lervo knowledge rules show rule_c57d6e8be3fe72776cb83c26` shows the rule placed in `every_reply`, at the time that placement was recorded. Until then the endings carry no language rule and the scan would measure nothing of this decision. Derivation gives no rule priority. While the language rule is unplaced, `conversation_language_mismatch` says so.
+  - **Report.** The Korean share of progress lines beside the baseline of 35 out of 62, separately after a prompt and after a tool result, and with and without a thinking block.
+  - **Bar.** 90% Korean or more in each group of at least 30 lines.
+  - **Below the bar.** The finding goes back to this decision before any other placement is tried.
