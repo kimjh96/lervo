@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6c6914d154b00352e64dead5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Hold a turn once when a named next step is another agent's record that nothing in the turn changed for that agent"
