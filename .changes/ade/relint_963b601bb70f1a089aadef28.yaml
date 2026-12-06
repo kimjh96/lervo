@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_963b601bb70f1a089aadef28"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Changes in place no longer cross or flicker: old content leaves before new content arrives, content you have seen stays at least 0.8 s, a burst of quick changes shows only the last, sizes and gaps open and close smoothly, and nothing jumps after it first appears"

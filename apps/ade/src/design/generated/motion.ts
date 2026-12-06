@@ -10,5 +10,6 @@ export const motion = {
   "waitLaunchMs": 1000,
   "leaveMs": 200,
   "settleMs": 3000,
+  "dwellMs": 800,
   "fadeEasing": "cubic-bezier(0.33, 0, 0.67, 1)"
 } as const;

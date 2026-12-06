@@ -29,6 +29,15 @@ function Paragraphs(props: { text: string; className: string | undefined }) {
  * text still streams.
  */
 export function AgentText(props: { text: string; className: string | undefined; live?: boolean }) {
+  // A loaded chunk renders at once. React.lazy suspends on its first render even then, so the
+  // first message painted as plain paragraphs and then moved into its Markdown (ADE motion, rule
+  // 5; audit 13).
+  if (markdown !== null)
+    return (
+      <div className={props.className}>
+        <markdown.Markdown text={props.text} live={props.live} />
+      </div>
+    );
   return (
     <div className={props.className}>
       <Suspense fallback={<Paragraphs text={props.text} className={undefined} />}>

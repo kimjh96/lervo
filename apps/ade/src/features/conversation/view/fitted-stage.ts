@@ -6,7 +6,9 @@ import { heldStage, type LineFit, nextFit } from "../model/line-fit";
  * The stage of the working line that fits its row, and whether it was measured for these words. It
  * measures at once when the words change, before the frame paints, and again as the row's or the
  * laid-out stages' width changes. Each laid-out stage holds the dot and the background part too,
- * so its width compares with the whole row's, which fills the line.
+ * so its width compares with the whole row's, which fills the line. Until the first measurement it
+ * knows no stage, and the line paints none, so its first paint holds the stage that fits instead of
+ * the widest one that then changes (ADE motion, rule 5).
  */
 export function useFittedStage(key: string, stages: number) {
   const row = useRef<HTMLDivElement>(null);
@@ -27,5 +29,7 @@ export function useFittedStage(key: string, stages: number) {
     observer.observe(shapes);
     return () => observer.disconnect();
   }, [key]);
-  return [row, measured, heldStage(fit, stages), fit.key === key] as const;
+  // Whether any words were measured yet: before that, the line knows no stage to paint.
+  const known = fit.key !== "";
+  return [row, measured, heldStage(fit, stages), fit.key === key, known] as const;
 }

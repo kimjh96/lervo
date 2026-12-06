@@ -1,7 +1,9 @@
 // The motion harness's page (ADE motion, "The six motion rules"). It mounts real components in
 // one place each, the shared `Presence` and `ViewPresence`, the working line, a sidebar row's signs
 // with the real working marks, the reply card with its first attachment, a tool line, an agent's
-// profile, and an unsure message, and changes what they show on a virtual clock, so a driver can
+// profile, an unsure message, a wait that replaces a control, and the working line's opened list
+// of agents, and changes what they show on a
+// virtual clock, so a driver can
 // read every frame of the change. `scripts/check-motion-rules.mjs` drives it in WebKit through
 // `__motion`.
 //
@@ -20,6 +22,7 @@ import { useAgentStore } from "../../src/features/agents";
 import { AgentProfile } from "../../src/features/agents/view/AgentProfile";
 import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
 import { type LineAgent, lineShapeOf } from "../../src/features/conversation/model/working-line";
+import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
@@ -33,12 +36,15 @@ import { PinIcon } from "../../src/ui/icons";
 import { InputCard } from "../../src/ui/InputCard";
 import { Presence } from "../../src/ui/Presence";
 import { ViewPresence } from "../../src/ui/ViewPresence";
+import { Waiting } from "../../src/ui/Waiting";
 import { tick } from "./clock";
 import { read, type Reading, watch } from "./frames";
 
 /** The words the harness shows outside a component; a harness has no message catalog. */
 const PINNED = "Pinned";
 const ASK = "What should Lervo do?";
+const REMOVE = "Remove this conversation";
+const REMOVING = "Removing";
 
 /** A scene: what its place shows in each state, how wide the place is, and what a state sets. */
 interface Scene {
@@ -59,6 +65,20 @@ const AGENTS: readonly (readonly [name: string, activity: string, group: string]
   ["Ben", "Read is running", "Read"],
   ["Cleo", "Writing a reply", "Writing"],
 ];
+
+/** The agents of the working line, the first `count` of them, as the line and its list get them. */
+function lineAgents(count: number): LineAgent[] {
+  return AGENTS.slice(0, count).map(([name, activity, group], index) => ({
+    agentId: `agt_${name}`,
+    name,
+    lead: index === 0,
+    needsYou: false,
+    retrying: false,
+    activity,
+    group,
+    startedAtMs: null,
+  }));
+}
 
 /**
  * The working line with the first agents, or the agents named, the second doing `second` when it
@@ -226,6 +246,20 @@ const SCENES: Record<string, Scene> = {
     ],
   },
   "working-line-first-paint": { width: 360, states: [() => null, () => line(3)] },
+  "agent-list": {
+    width: 360,
+    states: [1, 2].map((count) => () => <ListOfAgents agents={lineAgents(count)} />),
+  },
+  "wait-replaces": {
+    width: 480,
+    states: [false, true].map((waiting) => () => (
+      <span data-probe="slot" style={{ display: "inline-flex" }}>
+        <Presence as="span" justify="end" contentKey={waiting ? "waiting" : "idle"}>
+          {waiting ? <Waiting label={REMOVING} justify="end" /> : <span>{REMOVE}</span>}
+        </Presence>
+      </span>
+    )),
+  },
 };
 
 function profile(): ReactNode {

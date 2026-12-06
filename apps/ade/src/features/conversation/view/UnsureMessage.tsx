@@ -28,13 +28,19 @@ function useOverflows<T extends HTMLElement>(): [boolean, (element: T | null) =>
   const ref = useCallback((element: T | null) => {
     stop.current?.();
     stop.current = null;
-    if (element === null || typeof ResizeObserver !== "function") return;
-    // The observer reports once as it starts, and again whenever the width changes the lines.
-    const sizes = new ResizeObserver(() => {
+    if (element === null) return;
+    // The field's padding is not text, so it does not count toward the folded lines.
+    const measure = () => {
       const style = getComputedStyle(element);
       const room = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
       setOverflows(element.scrollHeight - room > foldedHeight(style) + 1);
-    });
+    };
+    // Measured as the element joins, in the commit that adds it, so the caret arrives with the
+    // first paint (ADE motion, rule 5); the observer's first report comes only after that paint.
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    // The observer reports again whenever the width changes the lines.
+    const sizes = new ResizeObserver(measure);
     sizes.observe(element);
     stop.current = () => sizes.disconnect();
   }, []);
@@ -113,11 +119,13 @@ function WholeMessage(props: {
   const shown = opened && whole !== null && whole !== "failed";
   return (
     <>
-      <Presence enterOnMount={false}>{shown ? null : props.start}</Presence>
-      <Presence enterOnMount={false}>
+      <Presence dwell={false} enterOnMount={false}>
+        {shown ? null : props.start}
+      </Presence>
+      <Presence dwell={false} enterOnMount={false}>
         {shown ? <p className={styles.words}>{whole}</p> : null}
       </Presence>
-      <Presence enterOnMount={false}>
+      <Presence dwell={false} enterOnMount={false}>
         {opened && whole === "failed" ? (
           <button
             type="button"

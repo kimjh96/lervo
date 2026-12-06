@@ -79,6 +79,11 @@ export const peerMessageItemSchema = {
     text: conversationTextSchema,
     /** The conversation a turn crossed from, and how it relates to this one (ADR-0670). */
     origin: peerOriginSchema,
+    /**
+     * The agent that sent a turn Lervo delivered, as Lervo's own record of the delivery names it;
+     * absent for a provider's peer message, whose `from` the session chose (pli_79b5ffe8).
+     */
+    fromAgentId: identifierSchema,
   },
 } as const;
 

@@ -85,7 +85,6 @@ function StackedMark(props: {
       ref={space}
       className={props.count ? styles.count : styles.mark}
       data-arrived={props.arrived ? "" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving || props.count ? true : undefined}
     >
       {props.children}

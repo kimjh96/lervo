@@ -38,6 +38,9 @@ export function deliveryDigest(text: string): string {
   return createHash("sha256").update(text.replace(/\s+/gu, " ").trim()).digest("hex");
 }
 
+/** A delivered turn's text digest as a work record keeps it: `sha256:` and {@link deliveryDigest}. */
+export const deliveredTextDigest = (text: string): string => `sha256:${deliveryDigest(text)}`;
+
 /** The conversation a delivered turn crossed from, as its closing lines name it (ADR-0670). */
 export interface EnvelopeOrigin {
   readonly workspaceId: string;

@@ -63,6 +63,7 @@ export function FirstRunWelcome() {
       {/* The one line under the welcome changes in place: what to do, a folder over the window, or
           the folder being added. */}
       <Presence
+        dwell={false}
         className={styles.subtitle}
         justify="center"
         contentKey={adding === "folder" ? "adding" : dragging ? "drop" : "intro"}
@@ -99,7 +100,7 @@ export function FirstRunWelcome() {
           </button>
         ))}
       </div>
-      <Presence className={styles.below}>
+      <Presence dwell={false} className={styles.below}>
         {/* motion: Inline errors */}
         {failure === null ? null : (
           <InlineAlert size="note">
