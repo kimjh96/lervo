@@ -810,6 +810,11 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
   // GitHub keeps it instead of cancelling it with the run.
   for (const step of verification.steps.slice(0, verification.steps.indexOf(named) + 1))
     assert.match(step.if ?? "", /^always\(\)( && |$)/u, step.name);
+  // The receipts after the mark keep the default condition: a run that failed or was cancelled
+  // publishes no receipt for later runs to reuse.
+  const after = verification.steps.slice(verification.steps.indexOf(named) + 1);
+  assert.ok(after.some(({ name }) => name === "Record receipts for components this run executed"));
+  for (const step of after) assert.doesNotMatch(step.if ?? "", /always\(\)/u, step.name);
 });
 
 it("records a superseded run's receipt as superseded, and a failed cancel as failed", async () => {
