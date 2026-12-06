@@ -9,6 +9,7 @@ import { imageMarksSchema } from "./image.js";
 import {
   codeSchema,
   epochMillisecondsSchema,
+  identifierSchema,
   parametersSchema,
   peerOriginSchema,
 } from "./primitives.js";
@@ -77,6 +78,12 @@ export const decodedContentSchemas = [
        * (ADR-0670). Only for a request with `peerOrigin`.
        */
       origin: peerOriginSchema,
+      /**
+       * The agent that sent a turn Lervo delivered, as Lervo's own record of the delivery names it,
+       * never a name a session gives itself; absent for a provider's peer message (pli_79b5ffe8).
+       * Only for a request with `peerSender`.
+       */
+      fromAgentId: identifierSchema,
     },
   },
   {

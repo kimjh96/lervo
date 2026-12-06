@@ -26,7 +26,8 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { mentionedAgents } from "./room-mentions.js";
-import { landedOf, onMainOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+import { landedOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+import { onMainOf } from "./work-room-landing.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export interface TurnEndInput {

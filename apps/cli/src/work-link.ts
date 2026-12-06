@@ -301,9 +301,9 @@ export class WorkLink {
       : null;
   }
 
-  /** {@link WorkLinkRoom.lastWorked} */
-  lastWorked(...of: Parameters<WorkLinkRoom["lastWorked"]>): Promise<string | null> {
-    return this.room.lastWorked(...of);
+  /** What the room reads of its records and of the turns it made, changing nothing. */
+  get records(): Pick<WorkLinkRoom, "lastWorked" | "senderOf" | "sentBy"> {
+    return this.room;
   }
 
   /** The session's process ended; a turn it was in was cut off. */

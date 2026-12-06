@@ -37,7 +37,6 @@ import {
 } from "./repository-health-publication.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import { observeRepositoryHead } from "./workstream-repository-head.js";
-import { readTerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-lifecycle-cache.js";
 import { unknownRepositoryHealth } from "./repository-health-reader.js";
 
 async function state<T>(root: string, path: string): Promise<T | null> {
@@ -82,7 +81,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       capture,
       attention,
       layout,
-      cachedLifecycle,
       appearance,
       findReplay,
       governance,
@@ -119,11 +117,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       ),
       inspectOperatingAttention({ repositoryRoot: root, observedAt: now, cachedSourcesOnly: true }),
       healthLayoutPlan({ root, revision: snapshot.revision, now }),
-      readTerminalKnowledgeLifecycleCacheEntry({
-        root,
-        repositoryRevision: snapshot.revision,
-        supplementalSources: "as_recorded",
-      }),
       readHealthAppearance(root),
       readFindReplaySummary(root),
       readTurnGovernance(root).then((state) => turnGovernanceSummary(state, now)),
@@ -157,7 +150,6 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       captureObservedAt: capture?.lastCycleAt ?? null,
       attention,
       layout,
-      cachedLifecycle,
       history,
       appearance,
       findReplay,

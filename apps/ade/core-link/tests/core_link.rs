@@ -132,6 +132,7 @@ async fn reads_where_a_crossed_turn_came_from_and_again_after_the_process_ends()
                 workspace_id: "wsp_room".to_owned(),
                 relation: None,
             }),
+            from_agent_id: None,
         },
         created_at_ms: 5,
     };
@@ -149,6 +150,52 @@ async fn reads_where_a_crossed_turn_came_from_and_again_after_the_process_ends()
     assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
     let again = core.transcript("wsp_1", 0, 500).await.unwrap();
     assert_eq!(again.items, [crossed()]);
+}
+
+#[tokio::test]
+async fn reads_who_sent_a_delivered_turn_only_of_a_process_that_advertised_it() {
+    // pli_79b5ffe8: the sender comes from the core's record of the delivery, and only a process
+    // that advertised `decoder.peer_sender` hears `peerSender`; any other would end the link.
+    for (name, sender) in [("senders", Some("agt_yuna")), ("origins", None)] {
+        let core = release("fake-resident.sh", name);
+        let page = core.transcript("wsp_1", 0, 500).await.unwrap();
+        let [
+            Input::Item {
+                content: Content::PeerMessage { from_agent_id, .. },
+                ..
+            },
+        ] = page.items.as_slice()
+        else {
+            panic!("{name}: expected one peer message");
+        };
+        assert_eq!(from_agent_id.as_deref(), sender, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn asks_who_sent_a_delivered_turn_only_of_a_process_that_advertised_it() {
+    for (release, asks) in [("senders", true), ("origins", false)] {
+        let reports = std::env::temp_dir().join(format!(
+            "lervo-decoder-senders-{release}-{}.log",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        core.command("workspace.list", none()).await.unwrap();
+        let launch = core
+            .command("workspace.start", arguments("go"))
+            .await
+            .unwrap()
+            .launch
+            .unwrap();
+        let mut decoder = core.decoder(&launch);
+        decoder.send("hi").await;
+        let opened = collected(&reports, "decoder.open");
+        assert_eq!(opened[0]["peerOrigin"], json!(true), "{release}");
+        let expected = if asks { json!(true) } else { Value::Null };
+        assert_eq!(opened[0]["peerSender"], expected, "{release}");
+        let _ = std::fs::remove_file(&reports);
+    }
 }
 
 #[tokio::test]

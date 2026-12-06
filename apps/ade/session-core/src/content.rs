@@ -63,12 +63,15 @@ pub enum Content {
         text: String,
         choices: Option<String>,
     },
-    /// A message another agent session sent: the sender's name, the text, and the conversation
-    /// it crossed from when the core named one (ADR-0670).
+    /// A message another agent session sent: the sender's name, the text, the conversation it
+    /// crossed from when the core named one (ADR-0670), and the agent that sent it when the
+    /// core's own record of the delivery names one, never a name a session gave itself
+    /// (pli_79b5ffe8).
     PeerMessage {
         from: String,
         text: String,
         origin: Option<PeerOrigin>,
+        from_agent_id: Option<String>,
     },
     ToolActivity {
         name: String,

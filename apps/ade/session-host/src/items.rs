@@ -95,7 +95,12 @@ fn convert(item: &Item, id: &str) -> Option<ConversationItem> {
             },
             text: QuestionItemText::try_from(text.as_str()).ok()?,
         }),
-        Content::PeerMessage { from, text, origin } => {
+        Content::PeerMessage {
+            from,
+            text,
+            origin,
+            from_agent_id,
+        } => {
             if streaming {
                 return None;
             }
@@ -108,6 +113,10 @@ fn convert(item: &Item, id: &str) -> Option<ConversationItem> {
                 text: PeerMessageItemText::try_from(text.as_str()).ok()?,
                 // An origin outside the protocol is dropped; the message stays, hidden in a room.
                 origin: origin.as_ref().and_then(wire_origin),
+                // So is a sender outside it; the message then shows as from another session.
+                from_agent_id: from_agent_id
+                    .as_deref()
+                    .and_then(|agent| Identifier::try_from(agent).ok()),
             })
         }
         Content::ToolActivity {
@@ -322,6 +331,30 @@ mod tests {
     }
 
     #[test]
+    fn carries_a_peer_message_sender_and_drops_one_outside_the_protocol() {
+        let peer = |agent: &str| Content::PeerMessage {
+            from: "Yuna".to_owned(),
+            text: "Fix the footer.".to_owned(),
+            origin: None,
+            from_agent_id: Some(agent.to_owned()),
+        };
+        let Some(ConversationItem::PeerMessageItem(kept)) = to_wire(&item(peer("agt_yuna"), false))
+        else {
+            panic!("expected a peer message");
+        };
+        assert_eq!(
+            serde_json::to_value(&kept).unwrap()["fromAgentId"],
+            serde_json::json!("agt_yuna")
+        );
+        let Some(ConversationItem::PeerMessageItem(dropped)) =
+            to_wire(&item(peer("not an identifier"), false))
+        else {
+            panic!("the message stays without its sender");
+        };
+        assert!(dropped.from_agent_id.is_none());
+    }
+
+    #[test]
     fn carries_a_peer_message_origin_and_drops_one_outside_the_protocol() {
         let peer = |workspace_id: &str| Content::PeerMessage {
             from: "Yuna".to_owned(),
@@ -330,6 +363,7 @@ mod tests {
                 workspace_id: workspace_id.to_owned(),
                 relation: Some(PeerRelation::Sub),
             }),
+            from_agent_id: None,
         };
         let Some(ConversationItem::PeerMessageItem(kept)) = to_wire(&item(peer("wsp_sub"), false))
         else {

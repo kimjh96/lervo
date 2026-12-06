@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 
+import { focusFromKeyboard, watchFocusModality } from "../../../ui/focus-modality";
 import { RowLeading } from "../../../ui/ListRow";
 import type { Repository } from "../../workspaces";
 import { renameProject } from "../model/changes";
@@ -23,7 +24,11 @@ export function RenameField(props: {
   const [value, setValue] = useState(original);
   const input = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
+  // Whether the keyboard moved the focus here, until the first key; the app's own focus as the
+  // field opens counts as a press (ADE patterns, "Focus is always visible").
+  const [ring, setRing] = useState(false);
   useEffect(() => {
+    watchFocusModality();
     input.current?.focus();
     input.current?.select();
   }, []);
@@ -44,9 +49,12 @@ export function RenameField(props: {
         aria-label={intl.formatMessage({ id: "projects.rename.label" })}
         value={value}
         spellCheck={false}
+        data-keyboard-focus={ring ? "" : undefined}
+        onFocus={() => setRing(focusFromKeyboard())}
         onChange={(event) => setValue(event.target.value)}
         onBlur={() => finish(true)}
         onKeyDown={(event) => {
+          setRing(false);
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter") finish(true);
           else if (event.key === "Escape") finish(false);

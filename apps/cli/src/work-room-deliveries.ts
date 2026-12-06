@@ -2,11 +2,9 @@
 // with the last words of the turn that made the change that calls, and the record as it is.
 import {
   type BackedName,
-  landingCommits,
   nextWaitEnd,
   partyKey,
   pendingWorkCalls,
-  resultsLanded,
   sameParty,
   shownResults,
   type WorkCall,
@@ -21,8 +19,10 @@ import type { JoinFailure } from "./room-join-failures.js";
 import { approvedCommitsOf, type LandedReading } from "./work-landed.js";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { deliveredTextDigest } from "./room-envelope.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
+import { closeLanded } from "./work-room-landing.js";
 import {
   handedWaitDirectory,
   outputPath,
@@ -100,6 +100,18 @@ export interface WorkRoomPorts {
   now(): string;
 }
 
+/**
+ * The agent whose words a delivered turn carries, as this core named it when it made the turn, and
+ * the digest of the turn's text (pli_79b5ffe8). Never read from the text: a session names itself.
+ */
+export interface DeliverySender {
+  readonly fromAgentId: string;
+  readonly textDigest: string;
+}
+
+/** Turns whose sender this process keeps; the oldest drop past it. */
+const SENDERS_KEPT = 256;
+
 const DELIVERY = /^wrk_([a-f0-9]{24})_([1-9][0-9]{0,8})$/u;
 
 /** The same turn has the same ID in every process and after every restart. */
@@ -129,38 +141,21 @@ export async function landedOf(
 }
 
 /**
- * ADR-0737, section 4: at each look, a result the owner holds whose approved commit Git says the
- * default branch holds closes, and an agent that waited for such a landing is called once.
+ * For each delivered turn read back from a transcript, the agent whose words it carried, as the
+ * record of its call names it; null where no record does, or for no text (pli_79b5ffe8).
  */
-async function closeLanded(
-  ports: Pick<WorkRoomPorts, "ledger" | "landed" | "move" | "onMain">,
-  root: string,
-  ledger: WorkLedger,
-): Promise<WorkLedger> {
-  const commits = landingCommits(ledger);
-  if (ports.onMain === undefined || commits.length === 0) return ledger;
-  const onMain = await ports.onMain(root, commits);
-  if (onMain.size === 0) return ledger;
-  const landed = (await ports.landed(root, [...onMain])).landed;
-  const moved = await ports
-    .move(root, (latest) => resultsLanded(latest, onMain, landed))
-    .catch(() => null);
-  return moved?.ok === true && moved.events.length > 0 ? ports.ledger(root) : ledger;
-}
-
-/** The commits of these records' results that the default branch holds, or null without Git. */
-export async function onMainOf(
-  ports: Pick<WorkRoomPorts, "ledger" | "onMain">,
-  root: string,
-  itemIds: readonly string[],
-): Promise<ReadonlySet<string> | null> {
-  if (ports.onMain === undefined) return null;
-  const ledger = await ports.ledger(root);
-  const commits = itemIds.flatMap((itemId) => {
-    const commit = ledger.records.get(itemId)?.result?.commit;
-    return commit == null ? [] : [commit];
-  });
-  return ports.onMain(root, commits);
+export async function recordedSenders(
+  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable">,
+  texts: readonly (string | null)[],
+): Promise<(string | null)[]> {
+  const found: (string | null)[] = texts.map(() => null);
+  const digests = texts.map((text) => (text === null ? null : deliveredTextDigest(text)));
+  if (digests.every((digest) => digest === null)) return found;
+  for await (const [, ledger] of readable(ports))
+    digests.forEach((digest, at) => {
+      if (digest !== null) found[at] ??= ledger.deliveredFrom.get(digest) ?? null;
+    });
+  return found;
 }
 
 /** Each repository's records. One that cannot be read is reported and stops no other. */
@@ -228,6 +223,9 @@ function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string
 }
 
 export class WorkDeliveries {
+  /** By delivery: the sender of each turn this process made, the latest {@link SENDERS_KEPT}. */
+  private readonly senders = new Map<string, DeliverySender>();
+
   constructor(
     private readonly ports: WorkRoomPorts,
     /** The last words of the turns that made changes, as this process heard them end. */
@@ -292,30 +290,70 @@ export class WorkDeliveries {
     }
     const shown = shownResults(ledger, record);
     const since = ledger.changedAt.get(call.itemId) ?? null;
-    return {
-      deliveryId: deliveryIdOf(call),
-      workspaceId,
-      agentId,
-      sessionId,
-      text: workCallText({
-        ledger,
-        record,
-        shown,
-        landed: await this.ports.landed(
-          root,
-          resultCommits([record, ...shown]),
-          approvedCommitsOf(
-            ledger,
-            [record, ...shown].map(({ itemId }) => itemId),
-          ),
+    const deliveryId = deliveryIdOf(call);
+    const text = workCallText({
+      ledger,
+      record,
+      shown,
+      landed: await this.ports.landed(
+        root,
+        resultCommits([record, ...shown]),
+        approvedCommitsOf(
+          ledger,
+          [record, ...shown].map(({ itemId }) => itemId),
         ),
-        message: await this.messageOf(by, call, opening, kept?.text ?? null, () =>
-          causing === null ? Promise.resolve(null) : this.ports.lastMessage(causing, since),
-        ),
-        nameOf: (party) => nameOf(context, party),
-        waitOutput: runWaitOutput(root, ledger, call.itemId),
+      ),
+      message: await this.messageOf(by, call, opening, kept?.text ?? null, () =>
+        causing === null ? Promise.resolve(null) : this.ports.lastMessage(causing, since),
+      ),
+      nameOf: (party) => nameOf(context, party),
+      waitOutput: runWaitOutput(root, ledger, call.itemId),
+    });
+    // As `messageOf` names it: a change of the owner or of the called agent is Lervo's own word.
+    const sender = by?.kind === "agent" && !sameParty(by, call.agent) ? by.agentId : null;
+    this.keepSender(deliveryId, sender, text);
+    return { deliveryId, workspaceId, agentId, sessionId, text };
+  }
+
+  /**
+   * A call's turn reached its session: the record of it, with who sent the turn when this process
+   * made it, so a transcript read later names them (pli_79b5ffe8).
+   */
+  async recorded(
+    root: string,
+    call: Pick<WorkCall, "itemId" | "revision">,
+    digest: string | null,
+  ): Promise<void> {
+    const sender = this.senderOf(deliveryIdOf(call)) ?? {};
+    await this.ports.move(
+      root,
+      (ledger) => ({
+        ok: true,
+        itemId: call.itemId,
+        events:
+          call.revision > (ledger.called.get(call.itemId) ?? 0)
+            ? [
+                {
+                  type: "plan.work.called",
+                  payload: { ...call, providerSessionDigest: digest, ...sender },
+                },
+              ]
+            : [],
       }),
-    };
+      digest,
+    );
+  }
+
+  /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */
+  senderOf(deliveryId: string): DeliverySender | null {
+    return this.senders.get(deliveryId) ?? null;
+  }
+
+  private keepSender(deliveryId: string, fromAgentId: string | null, text: string): void {
+    this.senders.delete(deliveryId);
+    if (fromAgentId === null) return;
+    this.senders.set(deliveryId, { fromAgentId, textDigest: deliveredTextDigest(text) });
+    if (this.senders.size > SENDERS_KEPT) this.senders.delete(this.senders.keys().next().value!);
   }
 
   private async sessionOf(party: WorkParty): Promise<string | null> {
@@ -335,8 +373,8 @@ export class WorkDeliveries {
     kept: string | null,
     readBack: () => Promise<string | null>,
   ): Promise<WorkCallMessage> {
-    const own = by === undefined || by.kind === "owner" || sameParty(by, call.agent);
-    if (own) return { from: null, text: "Lervo gives you this work again." };
+    if (by === undefined || by.kind === "owner" || sameParty(by, call.agent))
+      return { from: null, text: "Lervo gives you this work again." };
     const text =
       opening ??
       kept ??
