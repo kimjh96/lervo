@@ -80,10 +80,7 @@ describe("hosted launch intents", () => {
         "launch_intent_invalid",
         { ...capabilities, hooks: true },
       ],
-      [
-        { ...base, systemPrompt: { text: "Owner rules", path: "/p.md" } },
-        "launch_intent_invalid",
-      ],
+      [{ ...base, systemPrompt: { text: "Owner rules", path: "/p.md" } }, "launch_intent_invalid"],
       [
         { ...base, systemPrompt: { text: "Owner rules", path: "p.md" } },
         "launch_intent_invalid",
@@ -227,7 +224,9 @@ describe("the common hosted-session checks", () => {
           arguments: [
             "--session-id",
             intent.sessionId,
-            ...(intent.systemPrompt === undefined ? [] : ["--prompt-file", intent.systemPrompt.path]),
+            ...(intent.systemPrompt === undefined
+              ? []
+              : ["--prompt-file", intent.systemPrompt.path]),
           ],
           environment: {},
           workingDirectory: intent.workingDirectory,
