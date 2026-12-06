@@ -166,31 +166,18 @@ function sessionCountLine(remaining: number): string {
 }
 
 /**
- * Chooses what one delivery carries (delivery, "What is delivered"). It starts with `header`, the
- * version line. Rules with a narrower scope that the session has not received follow by
- * relevance while they fit in `characterLimit`; dormant and `reference` ones get one title line,
- * and those that do not fit are named by ID. Then every rule that applies to every action and the
- * session has not received, in full whatever its weight, within `repositoryWideCharacterLimit`;
- * the rest are deferred to the next delivery, never left out (ADR-0719). A write or action whose
- * scope has a rule this delivery loads that the session had not received is denied once per scope,
- * with the rules as the reason.
+ * The rules a delivery chooses from, by kind: narrower rules sent in full or as a title line, in
+ * relevance order; rules for every action, and those too long for one answer part; and the counts
+ * of rules already received and of narrower rules later actions bring.
  */
-export function selectKnowledgeDelivery(input: {
-  header: string;
+function deliveryCandidates(input: {
   rules: readonly KnowledgeRuleProfile[];
   trigger: KnowledgeDeliveryTrigger;
   actor: KnowledgeDeliveryActor;
   session: KnowledgeDeliverySessionState;
-  characterLimit: number;
-  /** Room for the rules that apply to every action; defaults to `characterLimit`. */
-  repositoryWideCharacterLimit?: number;
-  /**
-   * The largest answer the provider takes into the model's context whole. A rule for every action
-   * longer than one part of such an answer is named by ID once, never sent cut off (ADR-0719).
-   */
   answerCharacterLimit?: number;
   usedShare?: ReadonlyMap<string, number>;
-}): KnowledgeDeliverySelection {
+}) {
   const { trigger, session } = input;
   const full: Candidate[] = [];
   const titles: Candidate[] = [];
@@ -231,6 +218,49 @@ export function selectKnowledgeDelivery(input: {
   const order = byRelevance(input.usedShare ?? new Map());
   full.sort(order);
   titles.sort(order);
+  return { full, titles, wide, tooLong, alreadyDelivered, remaining };
+}
+
+/**
+ * The line for rules left out for space: named by ID, shortening itself to fit `room`, or at an
+ * action only counted, since an action's rules arrive whole with its retry (ADR-0729).
+ */
+function leftOutLine(action: boolean, left: readonly Candidate[], room: number): string {
+  if (action) return left.length === 0 ? "" : actionDeferredLine(left.length);
+  return omittedLine(
+    left.map((candidate) => candidate.rule.ruleId),
+    room,
+  );
+}
+
+/**
+ * Chooses what one delivery carries (delivery, "What is delivered"). It starts with `header`, the
+ * version line. Rules with a narrower scope that the session has not received follow by
+ * relevance while they fit in `characterLimit`; dormant and `reference` ones get one title line,
+ * and those that do not fit are named by ID. Then every rule that applies to every action and the
+ * session has not received, in full whatever its weight, within `repositoryWideCharacterLimit`;
+ * the rest are deferred to the next delivery, never left out (ADR-0719). A write or action whose
+ * scope has a rule this delivery loads that the session had not received is denied once per scope,
+ * with the rules as the reason.
+ */
+export function selectKnowledgeDelivery(input: {
+  header: string;
+  rules: readonly KnowledgeRuleProfile[];
+  trigger: KnowledgeDeliveryTrigger;
+  actor: KnowledgeDeliveryActor;
+  session: KnowledgeDeliverySessionState;
+  characterLimit: number;
+  /** Room for the rules that apply to every action; defaults to `characterLimit`. */
+  repositoryWideCharacterLimit?: number;
+  /**
+   * The largest answer the provider takes into the model's context whole. A rule for every action
+   * longer than one part of such an answer is named by ID once, never sent cut off (ADR-0719).
+   */
+  answerCharacterLimit?: number;
+  usedShare?: ReadonlyMap<string, number>;
+}): KnowledgeDeliverySelection {
+  const { trigger, session } = input;
+  const { full, titles, wide, tooLong, alreadyDelivered, remaining } = deliveryCandidates(input);
 
   const parts = [input.header];
   const loaded: Candidate[] = [];
@@ -244,17 +274,7 @@ export function selectKnowledgeDelivery(input: {
   // ADR-0729: an action's rules arrive whole. What does not fit is never named by ID: the action
   // is denied with as many as fit, at least one, and each retry brings the next.
   const action = trigger.kind === "action";
-  const reserve = (left: readonly Candidate[]) => [
-    action
-      ? left.length === 0
-        ? ""
-        : actionDeferredLine(left.length)
-      : omittedLine(
-          left.map((candidate) => candidate.rule.ruleId),
-          0,
-        ),
-    countLine,
-  ];
+  const reserve = (left: readonly Candidate[]) => [leftOutLine(action, left, 0), countLine];
   for (const [index, candidate] of full.entries()) {
     const block = fullBlock(candidate);
     const rest = [...omitted, ...full.slice(index + 1), ...titles];
@@ -277,16 +297,7 @@ export function selectKnowledgeDelivery(input: {
   if (lines.length > 0) parts.push(`Also applies; read before relying on it:\n${lines.join("\n")}`);
   const room = input.characterLimit - length([countLine]) - 2 * "\n\n".length;
   const actionDeferred = action ? [...omitted] : [];
-  parts.push(
-    action
-      ? actionDeferred.length === 0
-        ? ""
-        : actionDeferredLine(actionDeferred.length)
-      : omittedLine(
-          omitted.map((candidate) => candidate.rule.ruleId),
-          room,
-        ),
-  );
+  parts.push(leftOutLine(action, omitted, room));
   const everywhere = packRepositoryWide(
     wide,
     input.repositoryWideCharacterLimit ?? input.characterLimit,

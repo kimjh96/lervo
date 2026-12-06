@@ -181,48 +181,29 @@ export async function prepareAndRecordTerminalPrompt({
   /** ADR-0636: receives the prepared context before it is recorded, when the caller can deliver it. */
   deliver?: (additionalContext: string) => void;
 }): Promise<string> {
-  // ADR-0728: read beside the rest, so the endings add no wait of their own.
-  const ending = everyReplyEndingFor({
-    evidenceRoot: root,
-    executionRoot,
-    hook: "prompt",
-    now: new Date(occurredAt),
-  });
   // ADR-0542: record only the transcript position; the resident reads the turn later.
   const transcript = await terminalTranscriptPosition(provider, transcriptPath);
   const transcriptAbsent =
     transcript === null ? await absentTerminalTranscript(provider, transcriptPath) : null;
-  const prepared = await timing.measure("context_assembly", () =>
-    promptContextWithKnowledge({
-      root,
-      executionRoot,
-      prompt,
-      provider,
-      providerSessionId,
-      workspaceBinding,
-      timing,
-      observationId,
-      environment,
-      transcriptPath,
-      deadlineMs,
-      occurredAt,
-    }),
+  const context = await endedPromptContext(
+    { root, executionRoot, occurredAt },
+    () =>
+      promptContextWithKnowledge({
+        root,
+        executionRoot,
+        prompt,
+        provider,
+        providerSessionId,
+        workspaceBinding,
+        timing,
+        observationId,
+        environment,
+        transcriptPath,
+        deadlineMs,
+        occurredAt,
+      }),
+    timing,
   );
-  // A fresh clone has no generated knowledge; say so instead of implying no matches.
-  const bootstrapNotice = await terminalKnowledgeBootstrapNotice({
-    root,
-    hookRuntime: process.env.LERVO_TERMINAL_HOOK_RUNTIME,
-    now: new Date(occurredAt),
-  }).catch(() => null);
-  const noticed =
-    bootstrapNotice === null
-      ? prepared
-      : { ...prepared, additionalContext: `${prepared.additionalContext}\n${bootstrapNotice}` };
-  // ADR-0728: the rules for every reply end the answer, after all other Lervo context.
-  const context = {
-    ...noticed,
-    additionalContext: endedWithEveryReplyRules(noticed.additionalContext, await ending),
-  };
   deliver?.(context.additionalContext);
   // A served prompt is shown now; any other only once every step below has succeeded.
   if (deliver !== undefined) await context.proposalsShown?.();
@@ -302,6 +283,32 @@ export async function prepareAndRecordTerminalPrompt({
   // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
   await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
   return context.additionalContext;
+}
+
+/**
+ * The prompt's context as `assemble` prepares it, then the bootstrap notice, then the rules for
+ * every reply at its end, after all other Lervo context (ADR-0728). The rules are read beside the
+ * assembly, so they add no wait of their own.
+ */
+async function endedPromptContext(
+  input: { root: string; executionRoot: string; occurredAt: string },
+  assemble: () => Promise<PreparedTerminalPromptContext>,
+  timing: TerminalStageObservationPort,
+): Promise<PreparedTerminalPromptContext> {
+  const now = new Date(input.occurredAt);
+  const ending = everyReplyEndingFor({ ...input, evidenceRoot: input.root, hook: "prompt", now });
+  const prepared = await timing.measure("context_assembly", assemble);
+  // A fresh clone has no generated knowledge; say so instead of implying no matches.
+  const bootstrapNotice = await terminalKnowledgeBootstrapNotice({
+    root: input.root,
+    hookRuntime: process.env.LERVO_TERMINAL_HOOK_RUNTIME,
+    now,
+  }).catch(() => null);
+  const noticed =
+    bootstrapNotice === null
+      ? prepared.additionalContext
+      : `${prepared.additionalContext}\n${bootstrapNotice}`;
+  return { ...prepared, additionalContext: endedWithEveryReplyRules(noticed, await ending) };
 }
 
 async function recordOwnerTurnStopAppearance(

@@ -114,12 +114,8 @@ export function attributeOperatingAttention(
     case "cli_resident_stale":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
-    // ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt.
     case "knowledge_convergence_continuity":
-      actor = "knowledge resident";
-      waitingSince = item.observedAt;
-      recommendation = "Restore continuity within the installed policy limits";
-      inspectCommand = "lervo knowledge convergence doctor --json";
+      ({ actor, waitingSince, recommendation, inspectCommand } = continuityStep(item));
       break;
     case "knowledge_convergence_owner":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } =
@@ -165,6 +161,18 @@ export function attributeOperatingAttention(
     { actor, consequence, recommendation, inspectCommand, waitingSince },
     now,
   );
+}
+
+/** ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt. */
+function continuityStep(
+  item: Extract<OperatingAttentionItemV1, { kind: "knowledge_convergence_continuity" }>,
+) {
+  return {
+    actor: "knowledge resident",
+    waitingSince: item.observedAt,
+    recommendation: "Restore continuity within the installed policy limits",
+    inspectCommand: "lervo knowledge convergence doctor --json",
+  };
 }
 
 /** The item with its attribution: the owner acts only when a consequence is the owner's. */
