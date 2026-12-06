@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5160dfddcc63bc85afe2f4cf"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Fold the knowledge ledger in time linear in its changes, so a tool hook's knowledge delivery no longer runs past its deadline and replaces the context server as the store grows."
