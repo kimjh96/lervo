@@ -8,6 +8,7 @@ import {
   type Holding,
   newMessageNumber,
   numberReply,
+  replyTaken,
   ReplySending,
 } from "../src/features/conversation/model/reply-sending";
 import { FailureLine } from "../src/features/conversation/view/FailureLine";
@@ -163,6 +164,32 @@ describe("asking after a reply the card held when the app ended", () => {
     expect(seen).toEqual(["checking", "released"]);
     await expect(checkHeld(hold, () => Promise.reject(new Error("gone")))).rejects.toThrow("gone");
     expect(seen).toEqual(["checking", "released", "checking", "released"]);
+  });
+});
+
+describe("a sent reply on the working line", () => {
+  const lanes = [
+    { agentId: "agt_haru", sessionId: "ses_haru" },
+    { agentId: "agt_orin", sessionId: "ses_orin" },
+  ];
+  const working =
+    (...sessions: string[]) =>
+    (sessionId: string) =>
+      sessions.includes(sessionId);
+
+  it("lets go of a reply to the lead once the lead works", () => {
+    const sent = { source: "room", to: null };
+    expect(replyTaken(sent, false, lanes, working("ses_haru"))).toBe(false);
+    expect(replyTaken(sent, true, lanes, working())).toBe(true);
+  });
+
+  // A routed send returned before the reply was marked sent, so the line went empty until the
+  // routed agent's status came, and folded and opened again.
+  it("holds a routed reply until an agent it went to works, not the lead", () => {
+    const sent = { source: "room", to: ["agt_haru"] };
+    expect(replyTaken(sent, true, lanes, working())).toBe(false);
+    expect(replyTaken(sent, false, lanes, working("ses_orin"))).toBe(false);
+    expect(replyTaken(sent, false, lanes, working("ses_haru"))).toBe(true);
   });
 });
 

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { motion } from "../design/generated/motion";
 import { Presence } from "./Presence";
 import styles from "./Waiting.module.css";
+import { SweepingWords } from "./WorkingLine";
 
 /**
  * A wait Lervo names, where it happens (ADE design patterns, "Waiting"): in place of the control
@@ -31,7 +32,7 @@ export function Waiting(props: {
   return (
     <span className={[styles.waiting, props.className].filter(Boolean).join(" ")} role="status">
       <Presence as="span" contentKey={props.label} justify={props.justify}>
-        {shown ? <span className={styles.label}>{props.label}</span> : null}
+        {shown ? <SweepingWords>{props.label}</SweepingWords> : null}
       </Presence>
     </span>
   );

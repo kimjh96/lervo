@@ -57,18 +57,11 @@ function seen(element: Element | null): number {
   return opacity;
 }
 
-/**
- * How much of a text a person sees: its opacity times the share of its box that no clipping
- * ancestor cuts off, such as a place whose space closes around it.
- */
-function visible(node: Text): number {
-  const opacity = seen(node.parentElement);
-  if (opacity === 0) return 0;
+/** The part of a text's box that no clipping ancestor cuts off, and the whole box. */
+function clipped(node: Text): { whole: DOMRect; shown: DOMRect } {
   const range = document.createRange();
   range.selectNodeContents(node);
   const whole = range.getBoundingClientRect();
-  const area = whole.width * whole.height;
-  if (area === 0) return 0;
   let [left, top, right, bottom] = [whole.left, whole.top, whole.right, whole.bottom];
   for (let box = node.parentElement; box !== null; box = box.parentElement) {
     const style = getComputedStyle(box);
@@ -78,7 +71,23 @@ function visible(node: Text): number {
     if (style.overflowY !== "visible")
       [top, bottom] = [Math.max(top, edge.top), Math.min(bottom, edge.bottom)];
   }
-  return (opacity * Math.max(0, right - left) * Math.max(0, bottom - top)) / area;
+  return {
+    whole,
+    shown: new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top)),
+  };
+}
+
+/**
+ * How much of a text a person sees: its opacity times the share of its box that no clipping
+ * ancestor cuts off, such as a place whose space closes around it.
+ */
+function visible(node: Text): number {
+  const opacity = seen(node.parentElement);
+  if (opacity === 0) return 0;
+  const { whole, shown } = clipped(node);
+  const area = whole.width * whole.height;
+  if (area === 0) return 0;
+  return (opacity * shown.width * shown.height) / area;
 }
 
 const textsOf = (place: Element): Text[] => {
@@ -88,6 +97,16 @@ const textsOf = (place: Element): Text[] => {
     if ((node.textContent ?? "").trim() !== "") texts.push(node as Text);
   return texts;
 };
+
+/**
+ * Whether a text paints for a person: a text clipped to a pixel or less both ways, as words only
+ * assistive technology reads are, paints nothing a person sees; a text a closing place cuts to no
+ * height still holds its place.
+ */
+function paints(node: Text): boolean {
+  const { whole, shown } = clipped(node);
+  return whole.width > 0 && (shown.width > 1 || shown.height > 1);
+}
 
 const boxOf = (rect: DOMRect) =>
   [rect.x, rect.y, rect.width, rect.height].map((value) => Math.round(value * 100) / 100) as [
@@ -103,12 +122,16 @@ export function read(place: Element, reading: Reading): Frame {
     text: (node.textContent ?? "").trim(),
     opacity: seen(node.parentElement),
     shows: visible(node),
+    paints: paints(node),
   }));
   const values: Record<string, number> = {};
+  // Words only assistive technology reads, such as a line's announcement, show nothing.
   for (const value of reading.values ?? [])
     values[value] = Math.max(
       0,
-      ...texts.filter((each) => each.text.includes(value)).map((each) => each.opacity),
+      ...texts
+        .filter((each) => each.paints && each.text.includes(value))
+        .map((each) => each.opacity),
     );
   // An element with no words, such as an icon, reads as its most visible match.
   for (const [name, selector] of Object.entries(reading.marks ?? {}))
@@ -142,13 +165,8 @@ export function read(place: Element, reading: Reading): Frame {
   }
   // The text's box joins the boxes of the texts that paint, so a block's width does not hide it.
   const painted = textsOf(place)
-    .filter((node) => seen(node.parentElement) > 0)
-    .map((node) => {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      return range.getBoundingClientRect();
-    })
-    .filter((rect) => rect.width > 0);
+    .filter((node) => seen(node.parentElement) > 0 && paints(node))
+    .map((node) => clipped(node).whole);
   const left = Math.min(...painted.map((rect) => rect.left));
   const top = Math.min(...painted.map((rect) => rect.top));
   boxes.text =

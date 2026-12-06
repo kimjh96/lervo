@@ -39,6 +39,3 @@ export function nextFit(
 /** The stage to show before new words are measured: the one last shown, among as many stages. */
 export const heldStage = (last: LineFit, stages: number): number =>
   last.stages === stages ? last.index : 0;
-
-/** Whether the opened list closes: only once a measurement of these words shows no chip. */
-export const listCloses = (measured: boolean, chip: boolean): boolean => measured && !chip;

@@ -2,7 +2,8 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import type { IntlShape, MessageDescriptor } from "react-intl";
 
 import { type Activity, SHOWN_RETRY_WAIT_MS } from "../model/activity";
-import type { LineChip } from "../model/working-line";
+import type { LinePause, LineWords } from "../model/line-content";
+import type { RoomPause } from "../model/room-pause";
 
 /** What the working line says of the lead outside its activities: before, around, and after a turn. */
 export type LineMoment = "starting" | "stopping" | "reopening" | "sending" | "checking";
@@ -61,47 +62,51 @@ export const toolMessages: Readonly<
   failed: { id: "conversation.tool.failed" },
 };
 
-/** Entries on one line, and past the shown ones how many more (Lervo ADE rooms, "The working line"). */
-export function grouped(
-  intl: Pick<IntlShape, "formatMessage" | "locale">,
-  entries: readonly string[],
-  more: number,
-): string {
-  const shown = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(entries);
-  return more === 0
-    ? shown
-    : intl.formatMessage({ id: "conversation.working.more" }, { shown, more });
+/**
+ * The status line's words in the reader's language (Lervo ADE rooms, "The working line"): names
+ * joined as the language joins a list, and each clause's state.
+ */
+export function lineWords(intl: Pick<IntlShape, "formatMessage" | "locale">): LineWords {
+  const join = new Intl.ListFormat(intl.locale, { type: "conjunction", style: "long" });
+  return {
+    list: (names) => join.format(names),
+    more: (count) => intl.formatMessage(statusMessages.more, { count }),
+    clause: (names, state) => intl.formatMessage(statusMessages.clause, { names, state }),
+    needsYou: (count) => intl.formatMessage(statusMessages.needsYou, { count }),
+    needCount: (count) => intl.formatMessage(statusMessages.needCount, { count }),
+    working: intl.formatMessage(statusMessages.working),
+    workingCount: (count) => intl.formatMessage(statusMessages.workingCount, { count }),
+    retrying: intl.formatMessage(statusMessages.retrying),
+    inBackground: intl.formatMessage(statusMessages.inBackground),
+    backgroundCount: (count) => intl.formatMessage(statusMessages.backgroundCount, { count }),
+  };
 }
 
-/**
- * An activity's state as the working line groups it: the tool's name, "Writing", or "Retrying",
- * and otherwise the activity's own word, such as "Thinking".
- */
-export function activityGroup(
-  intl: Pick<IntlShape, "formatMessage">,
-  activity: Activity | { readonly kind: LineMoment },
-): string {
-  switch (activity.kind) {
-    case "tool":
-      return activity.name;
-    case "writing":
-      return intl.formatMessage({ id: "conversation.activity.writingGroup" });
-    case "retrying":
-      return intl.formatMessage({ id: "conversation.activity.retryingGroup" });
-    default:
-      return activityText(intl, activity);
-  }
-}
+/** The status line's words, with static IDs the catalog check can see. */
+const statusMessages = {
+  more: { id: "conversation.status.more" },
+  clause: { id: "conversation.status.clause" },
+  needsYou: { id: "conversation.status.needsYou" },
+  needCount: { id: "conversation.status.needCount" },
+  working: { id: "conversation.status.working" },
+  workingCount: { id: "conversation.status.workingCount" },
+  retrying: { id: "conversation.status.retrying" },
+  inBackground: { id: "conversation.status.inBackground" },
+  backgroundCount: { id: "conversation.status.backgroundCount" },
+} as const satisfies Readonly<Record<string, MessageDescriptor>>;
 
 /**
- * The chip's accessible name: its visible words, then how many in it wait on the owner, which the
- * amber dot shows, then what pressing it does.
+ * The status line's words for a stopped loop, and the short ones where those do not fit, which
+ * keep what the owner can do; a core from before loops names no one to decide.
  */
-export function chipName(intl: IntlShape, chip: LineChip, more: boolean): string {
-  const count = chip.agents.length;
-  const shown = more
-    ? intl.formatMessage({ id: "conversation.working.chipMore" }, { count })
-    : intl.formatMessage({ id: "conversation.working.chipCount" }, { count });
-  const needs = chip.agents.filter((agent) => agent.needsYou).length;
-  return intl.formatMessage({ id: "conversation.working.open" }, { shown, needs });
+export function linePause(intl: Pick<IntlShape, "formatMessage">, pause: RoomPause): LinePause {
+  return pause.decider === null
+    ? {
+        full: intl.formatMessage({ id: "conversation.paused" }),
+        short: intl.formatMessage({ id: "conversation.pausedShort" }),
+      }
+    : {
+        full: intl.formatMessage({ id: "conversation.pausedLoop" }, { decider: pause.decider }),
+        short: intl.formatMessage({ id: "conversation.pausedLoopShort" }),
+      };
 }

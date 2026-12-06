@@ -20,14 +20,14 @@ import "../../src/ui/motion.css";
 import { useAgentStore } from "../../src/features/agents";
 import { AgentProfile } from "../../src/features/agents/view/AgentProfile";
 import { WorkingMarks } from "../../src/features/agents/view/WorkingMarks";
-import { type LineAgent, lineShapeOf } from "../../src/features/conversation/model/working-line";
+import type { LineAgent } from "../../src/features/conversation/model/working-line";
 import { AgentList as ListOfAgents } from "../../src/features/conversation/view/AgentList";
 import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { ReplyButton } from "../../src/features/conversation/view/ReplyButton";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
-import { WorkingAgents } from "../../src/features/conversation/view/WorkingAgents";
+import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { useWorkspaceStore, type Workspace } from "../../src/features/workspaces";
 import list from "../../src/features/workspaces/view/WorkspaceList.module.css";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
@@ -68,50 +68,46 @@ const answered = (...texts: readonly string[]) =>
     </Presence>
   ));
 
-const AGENTS: readonly (readonly [name: string, activity: string, group: string])[] = [
-  ["Ada", "Thinking", "Thinking"],
-  ["Ben", "Read is running", "Read"],
-  ["Cleo", "Writing a reply", "Writing"],
+const AGENTS: readonly (readonly [name: string, activity: string])[] = [
+  ["Ada", "Thinking"],
+  ["Ben", "Read is running"],
+  ["Cleo", "Writing a reply"],
 ];
 
 /** The agents of the working line, the first `count` of them, as the line and its list get them. */
 function lineAgents(count: number): LineAgent[] {
-  return AGENTS.slice(0, count).map(([name, activity, group], index) => ({
+  return AGENTS.slice(0, count).map(([name, activity], index) => ({
     agentId: `agt_${name}`,
     name,
     lead: index === 0,
     needsYou: false,
     retrying: false,
     activity,
-    group,
     startedAtMs: null,
   }));
 }
 
+/** The status line with the first `count` agents at work. */
+const line = (count: number) => (
+  <StatusLine agents={lineAgents(count)} background={null} pause={null} />
+);
+
+/** The status line with the lead alone at work, doing `activity`. */
+const alone = (activity: string) => () => (
+  <StatusLine agents={[{ ...lineAgents(1)[0]!, activity }]} background={null} pause={null} />
+);
+
 /**
- * The working line with the first agents, or the agents named, the second doing `second` when it
- * is given.
+ * The status line's clauses: Ben waiting on the owner, Cleo retrying, and Ada at work, each one
+ * named in `on`, so a scene can take any clause away.
  */
-function line(
-  count: number | readonly string[],
-  second?: readonly [activity: string, group: string],
-) {
-  const shown =
-    typeof count === "number"
-      ? AGENTS.slice(0, count)
-      : AGENTS.filter(([name]) => count.includes(name));
-  const agents: LineAgent[] = shown.map(([name, activity, group], index) => ({
-    agentId: `agt_${name}`,
-    name,
-    lead: index === 0,
-    needsYou: false,
-    retrying: false,
-    activity: index === 1 && second !== undefined ? second[0] : activity,
-    group: index === 1 && second !== undefined ? second[1] : group,
-    startedAtMs: null,
-  }));
-  const shape = lineShapeOf(agents, false);
-  return shape === null ? null : <WorkingAgents shape={shape} agents={agents} background={null} />;
+function clauses(on: readonly ("needs" | "retry" | "work")[]) {
+  const [ada, ben, cleo] = lineAgents(3) as [LineAgent, LineAgent, LineAgent];
+  const agents: LineAgent[] = [];
+  if (on.includes("work")) agents.push(ada);
+  if (on.includes("needs")) agents.push({ ...ben, needsYou: true, activity: "Needs you" });
+  if (on.includes("retry")) agents.push({ ...cleo, retrying: true, activity: "Retrying (2/10)" });
+  return () => <StatusLine agents={agents} background={null} pause={null} />;
 }
 
 const ROW: Workspace = {
@@ -172,15 +168,24 @@ const SCENES: Record<string, Scene> = {
   activity: {
     width: 960,
     states: [
-      () => line(2),
-      () => line(2, ["Bash is running", "Bash"]),
-      () => line(2, ["Grep is running", "Grep"]),
-      () => line(2, ["Writing a reply", "Writing"]),
+      alone("Read is running"),
+      alone("Bash is running"),
+      alone("Grep is running"),
+      alone("Writing a reply"),
     ],
   },
-  "names-last-leaves": { width: 960, states: [() => line(3), () => line(2)] },
-  "names-first-leaves": { width: 960, states: [() => line(3), () => line(["Ben", "Cleo"])] },
-  "names-middle-leaves": { width: 960, states: [() => line(3), () => line(["Ada", "Cleo"])] },
+  "clauses-last-leaves": {
+    width: 960,
+    states: [clauses(["needs", "retry", "work"]), clauses(["needs", "retry"])],
+  },
+  "clauses-first-leaves": {
+    width: 960,
+    states: [clauses(["needs", "retry", "work"]), clauses(["retry", "work"])],
+  },
+  "clauses-middle-leaves": {
+    width: 960,
+    states: [clauses(["needs", "retry", "work"]), clauses(["needs", "work"])],
+  },
   views: {
     width: 600,
     states: ["Fix the flaky test", "Ship the release", "Read the logs"].map((words) => () => (
@@ -273,7 +278,7 @@ const SCENES: Record<string, Scene> = {
       ),
     ],
   },
-  "working-line-first-paint": { width: 360, states: [() => null, () => line(3)] },
+  "working-line-first-paint": { width: 160, states: [() => null, () => line(3)] },
   "agent-list": {
     width: 360,
     states: [1, 2].map((count) => () => <ListOfAgents agents={lineAgents(count)} />),

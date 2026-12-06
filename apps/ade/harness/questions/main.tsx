@@ -243,7 +243,6 @@ function needs(agentId: string, name: string, lead: boolean): LineAgent {
     needsYou: true,
     retrying: false,
     activity: words,
-    group: words,
     startedAtMs: null,
   };
 }
@@ -350,7 +349,6 @@ function settle(how: "answer" | "withdraw"): void {
             ...needs("agt_yuna", "Yuna", true),
             needsYou: false,
             activity: "Writing a reply",
-            group: "Writing",
           },
           needs("agt_sena", "Sena", false),
         ]

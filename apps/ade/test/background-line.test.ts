@@ -1,12 +1,7 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { backgroundLineOf, groupedNames } from "../src/features/conversation/model/background-line";
+import { backgroundLineOf } from "../src/features/conversation/model/background-line";
 import { runningForOf } from "../src/features/conversation/model/elapsed";
-import { BackgroundWork } from "../src/features/conversation/view/BackgroundWork";
-import { everyMessage } from "./every-message";
 
 const task = (id: string, kind: "command" | "subagent" | "monitor" | "other") => ({
   id,
@@ -16,7 +11,7 @@ const task = (id: string, kind: "command" | "subagent" | "monitor" | "other") =>
 });
 
 describe("work left in the background", () => {
-  it("counts each kind over the agents the line names, and leaves working agents to their turns", () => {
+  it("keeps the agents the line names, and leaves working agents to their turns", () => {
     const line = backgroundLineOf([
       {
         agentId: "agt_Kian",
@@ -47,52 +42,11 @@ describe("work left in the background", () => {
       ["Haru", false],
       ["Iris", true],
     ]);
-    expect(line?.counts).toEqual([
-      { kind: "command", count: 1 },
-      { kind: "subagent", count: 1 },
-      { kind: "monitor", count: 1 },
-    ]);
     expect(
       backgroundLineOf([
         { agentId: "agt_Haru", name: "Haru", working: false, background: undefined },
       ]),
     ).toBeNull();
-  });
-
-  it("groups names as marks do: three, then two and how many more", () => {
-    expect(groupedNames(["A", "B", "C"])).toEqual({ shown: ["A", "B", "C"], more: 0 });
-    expect(groupedNames(["A", "B", "C", "D"])).toEqual({ shown: ["A", "B"], more: 2 });
-  });
-
-  it("reads as who, then how many tasks of each kind, after the turns or alone", () => {
-    const line = backgroundLineOf([
-      {
-        agentId: "agt_Haru",
-        name: "Haru",
-        working: false,
-        background: {
-          tasks: [task("h1", "command"), task("h2", "subagent"), task("h3", "subagent")],
-        },
-      },
-    ]);
-    const render = (afterTurns: boolean, form: "full" | "names" | "count") =>
-      renderToStaticMarkup(
-        createElement(
-          IntlProvider,
-          { locale: "en", messages: everyMessage },
-          createElement(BackgroundWork, {
-            line: line!,
-            afterTurns,
-            form,
-            open: false,
-            onToggle: () => undefined,
-          }),
-        ),
-      ).replace(/<[^>]+>/gu, "");
-    expect(render(false, "full")).toBe("Haru · In background: 1 command, 2 subagents");
-    expect(render(true, "full")).toBe("·Haru · In background: 1 command, 2 subagents");
-    expect(render(false, "names")).toBe("Haru · In background");
-    expect(render(false, "count")).toBe("1 in background");
   });
 });
 

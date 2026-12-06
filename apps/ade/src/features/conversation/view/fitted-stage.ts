@@ -3,12 +3,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { heldStage, type LineFit, nextFit } from "../model/line-fit";
 
 /**
- * The stage of the working line that fits its row, and whether it was measured for these words. It
- * measures at once when the words change, before the frame paints, and again as the row's or the
- * laid-out stages' width changes. Each laid-out stage holds the dot and the background part too,
- * so its width compares with the whole row's, which fills the line. Until the first measurement it
- * knows no stage, and the line paints none, so its first paint holds the stage that fits instead of
- * the widest one that then changes (ADE motion, rule 5).
+ * The form of the status line's sentence that fits its room, and whether it was measured for these
+ * words. It measures at once when the words change, before the frame paints, and again as the
+ * room's or the laid-out forms' width changes. Each laid-out form holds the whole sentence, every
+ * clause with its separator, so its width compares with the room's. Until the first measurement it
+ * knows no form, and the line paints none, so its first paint holds the form that fits instead of
+ * the fullest one that then changes (ADE motion, rule 5).
  */
 export function useFittedStage(key: string, stages: number) {
   const row = useRef<HTMLDivElement>(null);

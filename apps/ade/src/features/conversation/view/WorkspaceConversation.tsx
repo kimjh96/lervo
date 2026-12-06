@@ -9,7 +9,14 @@ import { backedWorkReader } from "../model/backed-work";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
 import { laneOf } from "../model/questions";
-import { checkHeld, type Holding, type MessageNumbering } from "../model/reply-sending";
+import {
+  checkHeld,
+  type Holding,
+  type MessageNumbering,
+  replyTaken,
+  type SentReply,
+} from "../model/reply-sending";
+import { useRoomStore } from "../model/room-store";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
 import { turnSummarizer } from "../model/turn-summaries";
@@ -100,10 +107,16 @@ export function WorkspaceConversation(props: {
     try {
       // The bubble draws the images it carries from the cache, without asking the session host.
       await remember(images);
-      if (await room.route(text)) return;
+      // A turn routed to other agents is sent too: the line holds it until one of them works,
+      // instead of dropping it between the send and their status.
+      const routed = await room.route(text);
+      if (routed !== null) {
+        markSent(routed);
+        return;
+      }
       // Only a session host that knows `message.check` takes the interface's number.
       await source.send(text, sentImages(images), readsMessages ? numbering : undefined);
-      markSent();
+      markSent(null);
     } finally {
       release();
     }
@@ -195,19 +208,31 @@ function useHeldReply(source: ConversationSource, working: boolean) {
     (messageId: string) => checkHeld(hold, () => source.checkMessage(messageId)),
     [source, hold],
   );
-  // A reply that was sent stays "sending" until the agent's turn shows it works, instead of
-  // leaving the line empty between the end of the send call and the status (ADE motion, rule 2;
-  // audit 3). It lets go once the turn works, when the conversation changes, or after
-  // `SENT_WAIT_MS` without a status.
-  const [sent, setSent] = useState<ConversationSource | null>(null);
-  if (sent !== null && (working || sent !== source)) setSent(null);
+  // A reply that was sent stays "sending" until the turn of an agent it went to shows it works,
+  // instead of leaving the line empty between the end of the send call and the status (ADE
+  // motion, rule 2; audit 3). It went to the lead, or, routed, to the agents it names instead. It
+  // lets go once one of them works, when the conversation changes, or after `SENT_WAIT_MS`
+  // without a status.
+  const [sent, setSent] = useState<SentReply<ConversationSource> | null>(null);
+  const lanes = useRoomStore((store) => store.members);
+  const statuses = useWorkspaceStore((store) => store.statuses);
+  const taken =
+    sent !== null &&
+    replyTaken(
+      sent,
+      working,
+      Object.values(lanes),
+      (sessionId) => visibleStatus(statuses[sessionId]) === "working",
+    );
+  if (sent !== null && (taken || sent.source !== source)) setSent(null);
   useEffect(() => {
     if (sent === null) return;
     const timer = setTimeout(() => setSent(null), SENT_WAIT_MS);
     return () => clearTimeout(timer);
   }, [sent]);
-  const markSent = useCallback(() => setSent(source), [source]);
-  const holding = held?.source === source ? held.holding : sent === source ? "sending" : null;
+  const markSent = useCallback((to: readonly string[] | null) => setSent({ source, to }), [source]);
+  const holding =
+    held?.source === source ? held.holding : sent?.source === source ? "sending" : null;
   return { holding, hold, check, markSent };
 }
 
