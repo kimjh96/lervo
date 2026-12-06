@@ -150,6 +150,20 @@ describe("the owner's list (ADR-0700)", () => {
     expect(room.record(work)).toMatchObject({ state: "done" });
   });
 
+  it("leaves a result the owner stopped to the owner's word, not to an agent above", () => {
+    // Stopping the requester that holds a result leaves the record with the owner, result and all.
+    const room = new Room();
+    const root = room.owner(yuna);
+    const lead = room.given(yuna, haru, root);
+    const work = room.given(haru, juno, lead);
+    const commit = "c".repeat(40);
+    expect(room.done(juno, work, commit).ok).toBe(true);
+    room.stop(haru);
+    expect(room.record(work)).toMatchObject({ with: OWNER, stopped: haru, result: { commit } });
+    expect(room.done(yuna, work)).toMatchObject({ ok: false, code: "work_not_yours" });
+    expect(room.record(work)).toMatchObject({ with: OWNER, state: "open" });
+  });
+
   it("lets the requester take the result the owner holds, but not unapproved", () => {
     const room = new Room();
     const root = room.owner(yuna);
