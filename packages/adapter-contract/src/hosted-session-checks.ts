@@ -257,25 +257,29 @@ function hookViolations(
       violations.push(`${where}: the settings file does not run the hook command`);
     if (!launch.arguments.includes(hooks.settingsPath))
       violations.push(`${where}: the launch does not pass the settings file`);
-    // Terminal hooks: a handler for every listed event, with its matcher, or none at all.
+    // Terminal hooks: a handler for every listed event, with its matcher, and the every-reply
+    // group, or none at all.
     const terminal = {
       command: "lervo terminal",
       events: [
         { name: "SessionStart" as const, matcher: "resume|compact" },
         { name: "Stop" as const },
       ],
+      everyReply: { command: "lervo terminal --every-reply", matcher: "Agent|WebFetch" },
     };
     const content =
       adapter.prepareLaunch({ ...intent, mode, hooks: { ...hooks, terminal } }).settingsFile
         ?.content ?? "";
-    if (
-      content.includes(JSON.stringify(terminal.command)) &&
-      !terminal.events.every(
+    const answered = [
+      ...terminal.events.map(
         (event) =>
           content.includes(JSON.stringify(event.name)) &&
           ("matcher" in event ? content.includes(JSON.stringify(event.matcher)) : true),
-      )
-    )
+      ),
+      content.includes(JSON.stringify(terminal.everyReply.command)) &&
+        content.includes(JSON.stringify(terminal.everyReply.matcher)),
+    ];
+    if (content.includes(JSON.stringify(terminal.command)) && answered.includes(false))
       violations.push(`${where}: the settings file answers only some terminal hook events`);
   }
   return violations;

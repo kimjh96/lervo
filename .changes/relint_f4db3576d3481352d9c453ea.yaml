@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f4db3576d3481352d9c453ea"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Hosted Claude sessions add the every-reply hook group when no settings file they merge runs it, so agent, web, skill, and MCP tool answers also end with the rules for every reply."
