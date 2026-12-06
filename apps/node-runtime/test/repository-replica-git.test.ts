@@ -13,6 +13,7 @@ import {
   createRepositoryReplicaBundle,
 } from "../src/repository-replica-git.js";
 import { observeRepositoryReplicaSnapshot } from "../src/repository-replica-snapshot-cache.js";
+import { initFixtureRepository, cloneFixtureRepository } from "./replica-git.fixture.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -45,7 +46,7 @@ async function withoutBackgroundMaintenance(root: string): Promise<void> {
 async function repository(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "lervo-replica-test-"));
   roots.push(root);
-  await git(root, "init", "-b", "main");
+  await initFixtureRepository(root);
   await withoutBackgroundMaintenance(root);
   await writeFile(join(root, "tracked.ts"), "export const original = true;\n");
   await writeFile(join(root, "deleted.ts"), "export const removed = true;\n");
@@ -58,7 +59,7 @@ async function clone(source: string): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "lervo-replica-clone-"));
   await rm(root, { recursive: true, force: true });
   roots.push(root);
-  await execute("git", ["clone", "--quiet", source, root]);
+  await cloneFixtureRepository(source, root);
   await withoutBackgroundMaintenance(root);
   return root;
 }
