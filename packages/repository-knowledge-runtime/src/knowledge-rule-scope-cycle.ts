@@ -28,7 +28,7 @@ import {
   deriveKnowledgeRuleScope,
   type KnowledgeRuleScopeAsk,
 } from "./knowledge-rule-scope-derive.js";
-import { knowledgeRuleScopeRunsNow } from "./knowledge-rule-scope-place.js";
+import { currentOwnerRuleIds, knowledgeRuleScopeRunsNow } from "./knowledge-rule-scope-place.js";
 import {
   readKnowledgeRuleScopeRepository,
   type KnowledgeRuleScopeRepository,
@@ -161,19 +161,16 @@ async function dueRules(
   repository: KnowledgeRuleScopeRepository,
   state: KnowledgeRuleScopeState,
   now: Date,
-): Promise<{ due: DueRule[]; ruleIds: Set<string>; dropped: boolean }> {
+): Promise<{ due: DueRule[]; dropped: boolean }> {
   const { attempts } = state;
   let dropped = false;
   const ledger = readKnowledgeStore(store);
-  const ruleIds = new Set<string>();
-  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store")
-    return { due: [], ruleIds, dropped };
+  if (knowledgeAuthority(ledger, store.manifest.projectId) !== "store") return { due: [], dropped };
   const due: DueRule[] = [];
   const items = [...ledger.items.values()]
     .filter((item) => item.kind === "owner_rule")
     .sort((left, right) => (left.itemId < right.itemId ? -1 : 1));
   for (const item of items) {
-    ruleIds.add(item.itemId);
     const text = new TextDecoder().decode(await readKnowledgeContent(store, item.contentHash));
     const rule = knowledgeRuleProfile(item.itemId, text, item.contentHash);
     if (rule === null) continue;
@@ -219,7 +216,7 @@ async function dueRules(
     (left, right) =>
       Number(right.placement) - Number(left.placement) || ORDER[left.why] - ORDER[right.why],
   );
-  return { due, ruleIds, dropped };
+  return { due, dropped };
 }
 
 /** A stale scope until it is derived again: the rule applies where its text says, with a notice. */
@@ -266,9 +263,10 @@ export async function runKnowledgeRuleScopeCycle(
     const state = await readKnowledgeRuleScopeState(root);
     // What this cycle read; it writes back only what it changed (writeKnowledgeRuleScopeChanges).
     const base = structuredClone(state);
-    const { due, ruleIds, dropped } = await dueRules(store, repository, state, now);
+    const storeRules = async () => currentOwnerRuleIds(store);
+    const { due, dropped } = await dueRules(store, repository, state, now);
     if (due.length === 0) {
-      if (dropped) await writeKnowledgeRuleScopeChanges(root, base, state, ruleIds);
+      if (dropped) await writeKnowledgeRuleScopeChanges(root, base, state, storeRules);
       return { status: "idle" };
     }
     let written: Awaited<ReturnType<typeof recordKnowledgeRuleScopes>> | null;
@@ -317,11 +315,11 @@ export async function runKnowledgeRuleScopeCycle(
         root,
         base,
         { ...base, placements: state.placements },
-        ruleIds,
+        storeRules,
       );
       throw error;
     }
-    await writeKnowledgeRuleScopeChanges(root, base, state, ruleIds);
+    await writeKnowledgeRuleScopeChanges(root, base, state, storeRules);
     const stored = [...writes.values()].filter((write) => written?.ruleIds.includes(write.ruleId));
     const derivedCount = stored.filter((write) => write.derivation.outcome === "derived").length;
     return {

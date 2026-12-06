@@ -10,6 +10,7 @@ import {
   type DurableInstructionPlan,
 } from "@lervo/repository-knowledge";
 import {
+  deriveKnowledgeRuleScopeNow,
   placeKnowledgeRuleScopeAtWrite,
   readKnowledgeRuleProfile,
   readKnowledgeStore,
@@ -538,6 +539,36 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
       return { status: "deferred" };
     });
     expect(first).toEqual(["aaa:false"]);
+  });
+
+  it("keeps a mark for a rule stored while rules derive read the store (Bora, #1260 at 3754ddf99)", async () => {
+    const root = await stored();
+    const newId = `rule_${"c".repeat(24)}`;
+    const newText = korean.replace("# Conversation language is Korean", "# Replies stay in Korean");
+    const result = await deriveKnowledgeRuleScopeNow({
+      repositoryRoot: root,
+      ruleId: koreanId,
+      ask: every([]),
+      now: new Date("2026-12-06T09:00:00.000Z"),
+      // Between its read of the store and of the attempt record, intake stores and marks a rule.
+      readRepository: async () => {
+        await store(root, (storage) =>
+          writeOwnerKnowledgeRule(storage, {
+            statementId: "kcan_during_derive",
+            ruleId: newId,
+            text: newText,
+            supersedes: [],
+          }),
+        );
+        await markCurrentTexts(root, [newId]);
+        return map;
+      },
+    });
+    expect(result.placement.status).toBe("placed");
+    expect((await readKnowledgeRuleScopeState(root)).placements[newId]).toEqual({
+      contentHash: sha256(new TextEncoder().encode(newText)),
+      calls: 0,
+    });
   });
 
   it("keeps a newer mark for a rule restated in new words while a cycle ran (Orin, #1260)", async () => {

@@ -91,8 +91,13 @@ export async function applyDurableInstructionByRoute(input: {
   const scopePlaced =
     input.scope?.derivation.basedOn === contentHash && decision.outcome === "publish";
   // ADR-0733: a statement applied without its scope is placed outside the foreground share.
+  // The rule is in force either way: a mark that could not be written leaves it to the share.
   if (decision.outcome === "publish" && !scopePlaced)
-    await markKnowledgeRuleTextForPlacement(input.repositoryRoot, candidate.ruleId, contentHash);
+    await markKnowledgeRuleTextForPlacement(
+      input.repositoryRoot,
+      candidate.ruleId,
+      contentHash,
+    ).catch(() => undefined);
   return {
     status: decision.outcome === "publish" ? "applied" : "current",
     planId: plan.planId,

@@ -224,11 +224,6 @@ export async function deriveKnowledgeRuleScopeNow(input: {
     return {
       rule,
       profile: await readKnowledgeRuleProfile(storage, ledger, input.ruleId),
-      ruleIds: new Set(
-        [...ledger.items.values()]
-          .filter((entry) => entry.kind === "owner_rule")
-          .map((entry) => entry.itemId),
-      ),
     };
   });
   const { rule, profile } = read;
@@ -268,6 +263,17 @@ export async function deriveKnowledgeRuleScopeNow(input: {
       inputsDigest,
       at: input.now.toISOString(),
     };
-  await writeKnowledgeRuleScopeChanges(input.repositoryRoot, state, changed, read.ruleIds);
+  await writeKnowledgeRuleScopeChanges(input.repositoryRoot, state, changed, () =>
+    withKnowledgeStoreAt(input.repositoryRoot, async (storage) => currentOwnerRuleIds(storage)),
+  );
   return { placement, version: written.version };
+}
+
+/** The owner rules the store holds now, which the attempt record keeps entries for. */
+export function currentOwnerRuleIds(storage: KnowledgeStoreStorage): Set<string> {
+  return new Set(
+    [...readKnowledgeStore(storage).items.values()]
+      .filter((item) => item.kind === "owner_rule")
+      .map((item) => item.itemId),
+  );
 }

@@ -135,14 +135,15 @@ function applyChanges<T>(
  * onto what the record holds now. Writers read the record before provider calls that take minutes,
  * so writing their whole copy back would undo what another wrote meanwhile: a placement mark intake
  * left, or a count. A placement count applies only to the text it was counted for, so a newer
- * mark for the rule stays. Entries for rules the store no longer holds are dropped, but only ones
- * the writer read: a rule stored since, which `ruleIds` cannot name yet, keeps its entries.
+ * mark for the rule stays. `ruleIds` reads the store's owner rules inside the lock, and entries
+ * for rules it no longer holds are dropped; a mark is written only after its rule is published,
+ * so a marked rule is always among them.
  */
 export async function writeKnowledgeRuleScopeChanges(
   root: string,
   base: KnowledgeRuleScopeState,
   changed: KnowledgeRuleScopeState,
-  ruleIds: ReadonlySet<string>,
+  ruleIds: () => Promise<ReadonlySet<string>>,
 ): Promise<void> {
   await withSqliteFileLock(resolve(root, LOCK_PATH), async () => {
     const latest = await readKnowledgeRuleScopeState(root);
@@ -157,24 +158,14 @@ export async function writeKnowledgeRuleScopeChanges(
           calls: Math.max(now?.calls ?? 0, entry.calls),
         };
     }
-    const read = new Set([
-      ...Object.keys(base.attempts),
-      ...Object.keys(base.held),
-      ...Object.keys(base.placements),
-    ]);
-    const kept = (record: Record<string, unknown>) =>
-      Object.keys(record).filter((ruleId) => ruleIds.has(ruleId) || !read.has(ruleId));
-    await writeKnowledgeRuleScopeState(
-      root,
-      latest,
-      new Set([...kept(latest.attempts), ...kept(latest.held), ...kept(latest.placements)]),
-    );
+    await writeKnowledgeRuleScopeState(root, latest, await ruleIds());
   });
 }
 
 /**
  * Marks a rule text the owner's statement just applied without a scope, so the resident places it
- * outside the foreground share (ADR-0733). A text marked before keeps the calls it spent.
+ * outside the foreground share (ADR-0733). Called only after the rule is published. A text marked
+ * before keeps the calls it spent.
  */
 export async function markKnowledgeRuleTextForPlacement(
   root: string,
