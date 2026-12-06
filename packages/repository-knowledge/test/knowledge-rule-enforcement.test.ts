@@ -76,6 +76,22 @@ describe("an owner rule's enforcement profile (ADR-0743)", () => {
     ).toContain("not a reason");
   });
 
+  it("refuses a profile not decided on a content hash, by someone else, or with a check too long", () => {
+    expect(knowledgeRuleEnforcementProblem(enforcement({ basedOn: "sha256:abc" }))).toBe(
+      "basedOn is not a content hash",
+    );
+    expect(knowledgeRuleEnforcementProblem(enforcement({ by: "lervo" }))).toBeNull();
+    expect(knowledgeRuleEnforcementProblem(enforcement({ by: "agent" as never }))).toBe(
+      "by is not owner or lervo",
+    );
+    const check = (length: number) =>
+      enforcement({ points: [{ point: "turn_words", check: "x".repeat(length) }] });
+    expect(knowledgeRuleEnforcementProblem(check(300))).toBeNull();
+    expect(knowledgeRuleEnforcementProblem(check(301))).toBe(
+      "point turn_words has no readable check",
+    );
+  });
+
   it("shows a rule no machine point checks, but not one that allows or is policy", () => {
     expect(knowledgeRuleUnenforced(undefined)).toBe("no_profile");
     expect(knowledgeRuleUnenforced(enforcement())).toBeNull();

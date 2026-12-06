@@ -59,6 +59,12 @@ export function ownerRuleUnenforcedItems(
   ];
 }
 
+/** The code the item names for rules that could not be read: the error's own, or a generic one. */
+export function unreadableStoreCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code !== "" ? code : "knowledge_store_unreadable";
+}
+
 /**
  * The repository's item. Rules that cannot be read raise it too, with the error's code: no item
  * would read as every rule checked, a pass for a check that never ran (rule_71ba2fb3).
@@ -66,10 +72,7 @@ export function ownerRuleUnenforcedItems(
 export async function readOwnerRuleUnenforcedAttention(
   repositoryRoot: string,
 ): Promise<OwnerRuleUnenforcedAttentionItemV1[]> {
-  const reported = await readReportedRules(repositoryRoot).catch((error: unknown) => {
-    const code = (error as { code?: unknown } | null)?.code;
-    return typeof code === "string" && code !== "" ? code : "knowledge_store_unreadable";
-  });
+  const reported = await readReportedRules(repositoryRoot).catch(unreadableStoreCode);
   if (typeof reported !== "string") return ownerRuleUnenforcedItems(reported);
   return [
     {

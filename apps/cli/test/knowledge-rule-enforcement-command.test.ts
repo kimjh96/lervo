@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
+  ownerRuleDayReport,
   readDeliverableKnowledgeRules,
   writeOwnerKnowledgeRule,
   writeTurnJudgments,
@@ -12,6 +13,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  formatOwnerRuleDayReport,
   formatRuleEnforcement,
   runKnowledgeRuleEnforcement,
   runKnowledgeRuleReport,
@@ -270,5 +272,72 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     const old = io(root);
     expect(await runKnowledgeRuleReport(["--day", "2020-01-01"], old.value)).toBe(1);
     expect(old.stderr.join("")).toContain("no report is kept for 2020-01-01");
+  });
+
+  it("prints the turn judge's counts on their own line only for a row no counted point shows", () => {
+    const at = "2026-12-06T10:00:00.000Z";
+    const judged = (ruleId: string) => ({
+      turnKey: `t-${ruleId}`,
+      at,
+      updatedAt: at,
+      agentId: "agt_noel",
+      sessionDigest: "sha256:session",
+      turnDigest: `sha256:${ruleId}`,
+      provider: "claude" as const,
+      judge: null,
+      status: "judged" as const,
+      rules: [{ ruleId, contentHash: "sha256:a", result: "kept" as const }],
+      violations: [],
+      transcript: null,
+    });
+    const profile = (point: "turn_words" | "review") => ({
+      basedOn: `sha256:${"a".repeat(64)}`,
+      points: [{ point, check: "" }],
+      none: null,
+      noMechanism: [],
+      by: "owner" as const,
+      evidenceRefs: [],
+      decidedAt: at,
+    });
+    const report = formatOwnerRuleDayReport(
+      ownerRuleDayReport({
+        day: "2026-12-06",
+        entries: ["rule_words", "rule_review", "rule_new", "rule_gone"].map(judged),
+        rules: [
+          {
+            ruleId: "rule_words",
+            title: "Words",
+            state: "active",
+            enforcement: profile("turn_words"),
+          },
+          {
+            ruleId: "rule_review",
+            title: "Review",
+            state: "active",
+            enforcement: profile("review"),
+          },
+          { ruleId: "rule_new", title: "New", state: "active" },
+        ],
+        unreadable: [],
+        now: new Date("2026-12-07T01:00:00.000Z"),
+      }),
+    );
+    const block = (ruleId: string) => {
+      const lines = report.split("\n");
+      const start = lines.findIndex((line) => line.startsWith(`${ruleId}  `));
+      const end = lines.findIndex((line, at) => at > start && !line.startsWith("  "));
+      return lines.slice(start + 1, end);
+    };
+    const counts = "given 1 · kept 1 · violated 0 · cleared 0 · not judgeable 0 · unchecked 0";
+    expect(block("rule_words")).toEqual([`  turn_words: ${counts}`]);
+    expect(block("rule_review")).toEqual([
+      "  review: review verdicts are not recorded by Lervo yet",
+      `  turn judge: ${counts}`,
+    ]);
+    expect(block("rule_new")).toEqual([
+      "  no enforcement profile for its current text",
+      `  turn judge: ${counts}`,
+    ]);
+    expect(block("rule_gone")).toEqual([`  turn judge: ${counts}`]);
   });
 });

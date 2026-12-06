@@ -9,6 +9,7 @@ import {
   ownerRuleUnenforcedItems,
   readOwnerRuleUnenforcedAttention,
   ownerRuleUnenforcedSummary,
+  unreadableStoreCode,
 } from "../src/owner-rule-enforcement-attention.js";
 
 const profile = (extra: Partial<KnowledgeRuleEnforcement>): KnowledgeRuleEnforcement => ({
@@ -115,5 +116,14 @@ describe("owner_rule_unenforced (ADR-0743)", () => {
     expect(ownerRuleUnenforcedSummary(items[0]!)).toBe(
       `owner rules not read (${items[0]!.unreadableStore})`,
     );
+  });
+
+  it("names the store error's own code, and a generic one only for an error with none", () => {
+    expect(unreadableStoreCode(Object.assign(new Error("locked"), { code: "SQLITE_BUSY" }))).toBe(
+      "SQLITE_BUSY",
+    );
+    expect(unreadableStoreCode(new Error("no code"))).toBe("knowledge_store_unreadable");
+    expect(unreadableStoreCode({ code: "" })).toBe("knowledge_store_unreadable");
+    expect(unreadableStoreCode(null)).toBe("knowledge_store_unreadable");
   });
 });
