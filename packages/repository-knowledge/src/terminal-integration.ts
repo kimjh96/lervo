@@ -62,6 +62,11 @@ export {
   mergeClaimHandler,
 } from "./terminal-claim-handler.js";
 export { KNOWLEDGE_HOOK_TOOLS } from "./terminal-knowledge-handler.js";
+export {
+  EVERY_REPLY_HOOK_TOOLS,
+  isEveryReplyCommand,
+  mergeEveryReplyHandler,
+} from "./terminal-every-reply-handler.js";
 export { isRulePartCommand, RULE_PART_SOURCES } from "./terminal-rule-part-handler.js";
 
 export function serializableTerminalIntegrationPlan(plan: TerminalIntegrationPlan): Omit<

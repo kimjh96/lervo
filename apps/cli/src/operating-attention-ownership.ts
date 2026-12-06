@@ -6,6 +6,7 @@ import type {
 import { checkSlotStep } from "./check-slot-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
+import { everyReplyStep } from "./every-reply-attention.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
@@ -98,6 +99,11 @@ export function attributeOperatingAttention(
     case "gh_pr_merge_release_held":
     case "repository_rule_set_missed":
       ({ actor, waitingSince, recommendation } = hookStep(item));
+      break;
+    // ADR-0728 and ADR-0729: an agent's to act on in a reviewed change; never the owner's wait.
+    case "conversation_language_mismatch":
+    case "every_reply_rules_large":
+      ({ actor, waitingSince, recommendation, inspectCommand } = everyReplyStep(item));
       break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));

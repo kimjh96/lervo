@@ -24,7 +24,10 @@ export interface KnowledgeDeliverySessionState {
    * `named:<hash>` for a rule too long for any delivery, which is named by ID once.
    */
   delivered: Readonly<Record<string, string>>;
-  /** Scopes whose call was denied once already; a scope is denied at most once per session. */
+  /**
+   * Scopes whose call was denied once already. A path scope is denied at most once per session; an
+   * action is denied again while a rule it selects is undelivered (ADR-0729).
+   */
   deniedScopes: readonly string[];
 }
 
@@ -45,8 +48,10 @@ export interface KnowledgeDeliverySelection {
   titleRuleIds: string[];
   omittedRules: KnowledgeOmittedRule[];
   /**
-   * Rules that apply to every action and this session has not received, beyond what one provider
-   * answer holds. They are never omitted: the next delivery carries them in full (ADR-0719).
+   * Rules this session has not received that the next delivery carries in full: rules that apply
+   * to every action beyond what one provider answer holds (ADR-0719), and rules an action selects
+   * beyond its 1,500 characters, which the retried action brings (ADR-0729). Neither is named in
+   * place of its text.
    */
   deferredRuleIds: string[];
   /** Applicable rules this session received already, so they are left out. */
@@ -111,6 +116,12 @@ function scopeKeys(trigger: KnowledgeDeliveryTrigger, loaded: readonly Candidate
     for (const pattern of rule.scope.paths.length === 0 ? ["*"] : rule.scope.paths)
       keys.add(`path:${pattern}`);
   return [...keys].sort();
+}
+
+/** Says how many more rules the action selects, without naming them in place of their text. */
+function actionDeferredLine(count: number): string {
+  const rules = count === 1 ? "rule this action selects comes" : "rules this action selects come";
+  return `${count} more owner ${rules} in full when you repeat it; the action runs once you hold them all.`;
 }
 
 function deferredLine(count: number): string {
@@ -230,17 +241,25 @@ export function selectKnowledgeDelivery(input: {
     [...parts, ...extra].filter((part) => part !== "").join("\n\n").length;
   // The line naming omitted rules shortens itself to fit, down to a count, so packing reserves
   // only that count's line and a rule that fits beside it is never left out for the IDs.
+  // ADR-0729: an action's rules arrive whole. What does not fit is never named by ID: the action
+  // is denied with as many as fit, at least one, and each retry brings the next.
+  const action = trigger.kind === "action";
   const reserve = (left: readonly Candidate[]) => [
-    omittedLine(
-      left.map((candidate) => candidate.rule.ruleId),
-      0,
-    ),
+    action
+      ? left.length === 0
+        ? ""
+        : actionDeferredLine(left.length)
+      : omittedLine(
+          left.map((candidate) => candidate.rule.ruleId),
+          0,
+        ),
     countLine,
   ];
   for (const [index, candidate] of full.entries()) {
     const block = fullBlock(candidate);
     const rest = [...omitted, ...full.slice(index + 1), ...titles];
-    if (length([block, ...reserve(rest)]) <= input.characterLimit) {
+    const first = action && loaded.length === 0;
+    if (first || length([block, ...reserve(rest)]) <= input.characterLimit) {
       parts.push(block);
       loaded.push(candidate);
     } else omitted.push(candidate);
@@ -249,18 +268,24 @@ export function selectKnowledgeDelivery(input: {
   for (const [index, candidate] of titles.entries()) {
     const line = titleLine(candidate.rule);
     const rest = [...omitted, ...titles.slice(index + 1)];
-    if (length([[...lines, line].join("\n"), ...reserve(rest)]) <= input.characterLimit) {
+    const first = action && loaded.length + lines.length === 0;
+    if (first || length([[...lines, line].join("\n"), ...reserve(rest)]) <= input.characterLimit) {
       lines.push(line);
       shown.push(candidate);
     } else omitted.push(candidate);
   }
   if (lines.length > 0) parts.push(`Also applies; read before relying on it:\n${lines.join("\n")}`);
   const room = input.characterLimit - length([countLine]) - 2 * "\n\n".length;
+  const actionDeferred = action ? [...omitted] : [];
   parts.push(
-    omittedLine(
-      omitted.map((candidate) => candidate.rule.ruleId),
-      room,
-    ),
+    action
+      ? actionDeferred.length === 0
+        ? ""
+        : actionDeferredLine(actionDeferred.length)
+      : omittedLine(
+          omitted.map((candidate) => candidate.rule.ruleId),
+          room,
+        ),
   );
   const everywhere = packRepositoryWide(
     wide,
@@ -275,20 +300,27 @@ export function selectKnowledgeDelivery(input: {
   loaded.push(...everywhere.loaded);
   omitted.push(...tooLong);
 
-  // Only a rule whose full text the reason carries is a cause to deny.
+  // Only a rule whose full text the reason carries is a cause to deny. An action is denied again
+  // while a rule it selects is undelivered (ADR-0729): each denial brings at least one more whole
+  // rule, so the retries end, and the action runs once the session holds them all.
   const keys =
     (trigger.kind === "write" || trigger.kind === "action") && loaded.length > 0
       ? scopeKeys(trigger, loaded)
       : [];
-  const deny = keys.some((key) => !session.deniedScopes.includes(key));
+  // A `reference` or dormant rule, shown by its title, never denies (delivery, "Before an action").
+  const fullRule = (candidate: Candidate) => full.includes(candidate);
+  const deny =
+    keys.some((key) => !session.deniedScopes.includes(key)) ||
+    (action && (loaded.some(fullRule) || actionDeferred.some(fullRule)));
   const delivered = { ...session.delivered };
   for (const candidate of [...loaded, ...shown])
     delivered[candidate.rule.ruleId] = candidate.rule.contentHash;
   // A rule too long for any delivery is named once; one left out beside others comes next time.
+  // An action's rule is never named: it comes whole with the retried action.
   for (const candidate of omitted)
     if (
       tooLong.includes(candidate) ||
-      `${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit
+      (!action && `${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit)
     )
       delivered[candidate.rule.ruleId] = `${NAMED}${candidate.rule.contentHash}`;
   const nothing = loaded.length + shown.length + omitted.length === 0;
@@ -303,7 +335,9 @@ export function selectKnowledgeDelivery(input: {
       itemId: candidate.rule.ruleId,
       reason: "character_limit",
     })),
-    deferredRuleIds: everywhere.deferred.map((candidate) => candidate.rule.ruleId),
+    deferredRuleIds: [...actionDeferred, ...everywhere.deferred].map(
+      (candidate) => candidate.rule.ruleId,
+    ),
     alreadyDelivered,
     session: {
       delivered: boundedDelivered(delivered),

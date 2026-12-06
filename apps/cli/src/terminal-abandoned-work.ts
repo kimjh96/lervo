@@ -19,6 +19,7 @@ export type TerminalWorkName =
   | "claim_decision"
   | "claim_record"
   | "commit_freshness"
+  | "every_reply_rules"
   | "failure_record"
   /** The hook itself, which had not answered. */
   | "hook"

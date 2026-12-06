@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ea3911d274a718bb9d5741e0"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Narrow owner rules to pull requests, reviews, releases, and hand-overs; end every prompt and tool answer with the rules for every reply; and report a conversation language that disagrees with the policy."

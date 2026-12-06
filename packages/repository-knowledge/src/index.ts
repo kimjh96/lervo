@@ -312,6 +312,7 @@ export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
 export * from "./knowledge-delivery-selection.js";
 export * from "./knowledge-repository-rule-set.js";
+export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
 export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";

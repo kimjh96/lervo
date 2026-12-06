@@ -64,6 +64,7 @@ function ports(overrides: Partial<TerminalCachedBasePorts> = {}) {
     claimed: async () => false,
     prepare: vi.fn(async () => prepared),
     openStorage: async () => storage as never,
+    ending: async () => null,
     ...overrides,
   };
   return { value, append, storage };

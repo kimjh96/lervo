@@ -48,6 +48,7 @@ import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, heavyCheckHookRewrite } from "./heavy-check-hook.js";
 import { settingsText } from "./hosted-terminal-hooks.js";
+import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 
 /**
  * Each provider's knowledge reading. The hook runtime imports only these light entries, never the
@@ -154,6 +155,10 @@ async function knowledgeHookAnswer(
   const reading = knowledgeReading(provider);
   if (reading === null) return only("{}\n");
   const workingDirectory = input.workingDirectory ?? cwd;
+  // ADR-0728: the rules for every reply end this answer, a refusal included; read beside the rest.
+  const ending = everyReplyEndingAt(workingDirectory, "pre_tool", now);
+  const deny = async (reason: string) =>
+    only(reading.denyAnswer(endedWithEveryReplyRules(reason, await ending)));
   // ADR-0717: decided from the call alone, so an answer whose knowledge work ran out still has it.
   const rewrite = heavyCheckHookRewrite(reading, input, environment);
   // Classified before the deadline starts, so a check that cannot finish knows what it let run.
@@ -168,16 +173,14 @@ async function knowledgeHookAnswer(
   // ADR-0704: in a checkout that runs its repository's pre-push check, a push without Git's hooks
   // is refused before anything else, whatever the session's rules say, since nothing would check it.
   if (skipsPushHooks(calls) && (await repositoryHooksOptedIn(workingDirectory)))
-    return only(
-      reading.denyAnswer(
-        await refuseGitPushVerifySkipped({
-          workingDirectory,
-          provider,
-          providerSessionId: input.providerSessionId,
-          environment,
-          now,
-        }),
-      ),
+    return deny(
+      await refuseGitPushVerifySkipped({
+        workingDirectory,
+        provider,
+        providerSessionId: input.providerSessionId,
+        environment,
+        now,
+      }),
     );
   // ADR-0712: between a release merge and its tag, a merge into the checkout's repository is
   // refused, so main stays still until the release is tagged. Only a merge reads the signal.
@@ -187,17 +190,15 @@ async function knowledgeHookAnswer(
       ? null
       : mergeRefusal(merges, await readCheckoutReleaseHold(workingDirectory));
   if (mergeHeld !== null)
-    return only(
-      reading.denyAnswer(
-        await refuseGhPrMergeReleaseHeld({
-          workingDirectory,
-          provider,
-          providerSessionId: input.providerSessionId,
-          environment,
-          now,
-          refusal: mergeHeld,
-        }),
-      ),
+    return deny(
+      await refuseGhPrMergeReleaseHeld({
+        workingDirectory,
+        provider,
+        providerSessionId: input.providerSessionId,
+        environment,
+        now,
+        refusal: mergeHeld,
+      }),
     );
   let answering = true;
   let session: { evidenceRoot: string; agent: SessionAgent | null } | null = null;
@@ -245,7 +246,7 @@ async function knowledgeHookAnswer(
   answering = false;
   // The call runs unchecked: each consequential action in it is recorded as `failed_open`.
   if (answer === null) await recordUncheckedActions(workingDirectory, calls, now);
-  if (answer?.decision === "deny") return only(reading.denyAnswer(answer.text));
+  if (answer?.decision === "deny") return deny(answer.text);
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.
   const proposals = await proposalContextBeforeTool({
@@ -263,7 +264,7 @@ async function knowledgeHookAnswer(
     work,
     freshness,
   ].filter((text): text is string => text !== null && text !== "");
-  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context);
+  const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, await ending);
   return context.length === 0
     ? only(answerText)
     : { answer: answerText, shown: () => proposals.shown() };

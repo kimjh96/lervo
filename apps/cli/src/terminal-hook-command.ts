@@ -46,6 +46,7 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
 import { answerAnySessionStart } from "./terminal-session-start-hook.js";
 import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
+import { answerEveryReplyHook } from "./terminal-every-reply-hook.js";
 import { rulePartOf } from "./terminal-rule-part-hook.js";
 
 /**
@@ -73,9 +74,12 @@ async function answerClaimAndSettle(
   await Promise.all(locked);
 }
 
-/** A `PreToolUse` answer: a write's claim, or the rules the call's scope selects (ADR-0687). */
+/**
+ * A `PreToolUse` answer: a write's claim, the rules the call's scope selects (ADR-0687), or only
+ * the rules for every reply, for the tools the knowledge handler does not send (ADR-0728).
+ */
 async function answerPreToolUse(
-  handler: "claim" | "knowledge" | null,
+  handler: "claim" | "knowledge" | "every-reply" | null,
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
   io: CliIo,
@@ -83,6 +87,7 @@ async function answerPreToolUse(
   startedAt: number,
 ): Promise<number> {
   if (handler === "knowledge") await answerKnowledgeHook(input, provider, io);
+  else if (handler === "every-reply") await answerEveryReplyHook(input, provider, io);
   else await answerClaimAndSettle(input, provider, io, observation, startedAt);
   return 0;
 }
@@ -92,7 +97,7 @@ async function answerPreToolUse(
  * a session started with CLI 0.80.0 still runs it, and gets an empty answer.
  */
 function answerToolHook(
-  handler: "claim" | "knowledge" | "observe" | null,
+  handler: "claim" | "knowledge" | "every-reply" | "observe" | null,
   input: ParsedPreToolUseInput | ParsedPostToolUseInput,
   provider: TerminalIntegrationProvider,
   io: CliIo,
@@ -130,6 +135,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
       contract: { type: "string" },
       claim: { type: "boolean" },
       knowledge: { type: "boolean" },
+      "every-reply": { type: "boolean" },
       observe: { type: "boolean" },
       "rule-part": { type: "string" },
     },
@@ -144,14 +150,19 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
   // Only the claim and knowledge handlers answer a tool call, so the launcher can defer a claim
   // unread; each handler is its own provider hook entry. The retired observation handler
   // (ADR-0700) is still accepted, at both ends of a call, and answers nothing.
-  const flags = (["claim", "knowledge", "observe"] as const).filter(
+  const flags = (["claim", "knowledge", "every-reply", "observe"] as const).filter(
     (flag) => parsed.values[flag] === true,
   );
-  if (flags.length > 1) throw new Error("A hook handler claims, delivers knowledge, or observes.");
+  if (flags.length > 1)
+    throw new Error(
+      "A hook handler claims, delivers knowledge, ends with the rules for every reply, or observes.",
+    );
   const handler = flags[0] ?? null;
   const toolCall = input.event === "PreToolUse" || input.event === "PostToolUse";
   if ((handler !== null) !== toolCall)
-    throw new Error("Only the claim, knowledge, and observation handlers answer a tool call.");
+    throw new Error(
+      "Only the claim, knowledge, every-reply, and observation handlers answer a tool call.",
+    );
   if (input.event === "PostToolUse" && handler !== "observe")
     throw new Error("Only the observation handler answers PostToolUse.");
   return {

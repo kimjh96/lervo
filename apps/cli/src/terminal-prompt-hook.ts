@@ -28,6 +28,7 @@ import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
+import { endedWithEveryReplyRules, everyReplyEndingFor } from "./terminal-every-reply-rules.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
@@ -180,6 +181,13 @@ export async function prepareAndRecordTerminalPrompt({
   /** ADR-0636: receives the prepared context before it is recorded, when the caller can deliver it. */
   deliver?: (additionalContext: string) => void;
 }): Promise<string> {
+  // ADR-0728: read beside the rest, so the endings add no wait of their own.
+  const ending = everyReplyEndingFor({
+    evidenceRoot: root,
+    executionRoot,
+    hook: "prompt",
+    now: new Date(occurredAt),
+  });
   // ADR-0542: record only the transcript position; the resident reads the turn later.
   const transcript = await terminalTranscriptPosition(provider, transcriptPath);
   const transcriptAbsent =
@@ -206,10 +214,15 @@ export async function prepareAndRecordTerminalPrompt({
     hookRuntime: process.env.LERVO_TERMINAL_HOOK_RUNTIME,
     now: new Date(occurredAt),
   }).catch(() => null);
-  const context =
+  const noticed =
     bootstrapNotice === null
       ? prepared
       : { ...prepared, additionalContext: `${prepared.additionalContext}\n${bootstrapNotice}` };
+  // ADR-0728: the rules for every reply end the answer, after all other Lervo context.
+  const context = {
+    ...noticed,
+    additionalContext: endedWithEveryReplyRules(noticed.additionalContext, await ending),
+  };
   deliver?.(context.additionalContext);
   // A served prompt is shown now; any other only once every step below has succeeded.
   if (deliver !== undefined) await context.proposalsShown?.();

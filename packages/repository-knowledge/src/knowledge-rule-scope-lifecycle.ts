@@ -16,8 +16,10 @@ export interface KnowledgeRuleScopeState extends KnowledgeRuleLifecycle {
 
 /**
  * Rules that go dormant because their scope stopped matching: active, not `required`, with a
- * narrower scope, and with no match in 60 days. A rule with no narrower scope matches every action,
- * so it never goes dormant this way. The evidence is the event of the rule's last match, or of
+ * narrower scope the owner's text states, and with no match in 60 days. A rule with no narrower
+ * scope matches every action, so it never goes dormant this way. Neither does one whose scope Lervo
+ * derived: those paths and actions are Lervo's reading, as with `scope_gone`, so a rule narrowed to
+ * a rare action such as a release stays active however long the action does not come (ADR-0729). The evidence is the event of the rule's last match, or of
  * its activation when it never matched. Dormancy for a rule that matches but goes unused stays off
  * until citations can be measured.
  */
@@ -29,7 +31,12 @@ export function scopeDormancyRequests(input: {
 }): { ruleId: string; request: KnowledgeRuleChangeRequest }[] {
   const requests: { ruleId: string; request: KnowledgeRuleChangeRequest }[] = [];
   for (const rule of input.rules) {
-    if (rule.state !== "active" || rule.weight === "required" || knowledgeRuleUnscoped(rule.scope))
+    if (
+      rule.state !== "active" ||
+      rule.weight === "required" ||
+      knowledgeRuleUnscoped(rule.scope) ||
+      rule.scopeDerivation?.outcome === "derived"
+    )
       continue;
     const last = input.lastMatch.get(rule.ruleId);
     if (last === undefined) continue;
