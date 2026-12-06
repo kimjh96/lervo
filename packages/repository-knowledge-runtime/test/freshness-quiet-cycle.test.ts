@@ -90,6 +90,7 @@ it("records a quiet cycle once and then nothing while it repeats (ADR-0598)", ()
 it("counts a due debt retry only when today's budget can pay for it", () => {
   const state = {
     ...emptyFreshnessCycleState(),
+    firstSeen: { "sha256:finding": "2026-11-19T00:00:00.000Z" },
     debt: [
       {
         findingDigest: "sha256:finding",
@@ -121,4 +122,27 @@ it("counts a due debt retry only when today's budget can pay for it", () => {
       { debtAffordable: false },
     ),
   ).toBe(true);
+});
+
+it("never counts a due debt retry for a finding the latest cycle no longer observed (ADR-0735)", () => {
+  const debt = {
+    findingDigest: "sha256:gone",
+    documentPath: "docs/runtime.md",
+    candidateId: "kfc_1",
+    reason: "budget_exceeded" as const,
+    since: "2026-11-19T00:00:00.000Z",
+    attempts: 1,
+    retryAt: "2026-11-20T00:05:00.000Z",
+  };
+  // On 0.87.0 three such debts, for findings detection had stopped reporting, reopened the stage
+  // on every cycle: each cycle observed one finding, admitted none, and cost about 13 CPU seconds.
+  const gone = {
+    ...emptyFreshnessCycleState(),
+    firstSeen: { "sha256:current": "2026-11-19T00:00:00.000Z" },
+    debt: [debt],
+  };
+  expect(freshnessBackoffDue(gone, [], now)).toBe(false);
+  // Once a change brings the finding back and a cycle observes it, its retry is due again.
+  const back = { ...gone, firstSeen: { ...gone.firstSeen, "sha256:gone": now.toISOString() } };
+  expect(freshnessBackoffDue(back, [], now)).toBe(true);
 });
