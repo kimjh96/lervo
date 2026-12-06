@@ -78,8 +78,8 @@ describe("a conversation of several agents' sessions", () => {
     };
     const view = roomView(lead, "agt_ciel", [arin]);
     expect(view.window.items.map((entry) => entry.itemId)).toEqual(["i1", "i2", "ses_arin:i2"]);
-    // It names its own sender and conversation, so no speaker line precedes it.
-    expect(view.changes.has("i2")).toBe(false);
+    // It opens its sender's line, whose marker says where it came from.
+    expect(view.changes.has("i2")).toBe(true);
   });
 
   it("names the agent again after a message from another conversation lands among its items", () => {
@@ -193,15 +193,15 @@ describe("a conversation of several agents' sessions", () => {
     ]);
   });
 
-  it("gives a message from another conversation its sender's speaker line, and continues an agent's own", () => {
+  it("gives every message from another conversation its sender's speaker line with its marker", () => {
     // The sender as the core would record it; the test keys it by name only to build the items.
     const senderOf = (peer: { from: string }) =>
       ({ Noel: "agt_noel", Yuna: "agt_yuna" })[peer.from as "Noel" | "Yuna"];
     const crossed = (id: string, at: number, from: string, text: string) =>
       item(id, at, { kind: "peer_message", from, text, origin: { workspaceId: "wsp_parent" } });
     const window = (items: ConversationItem[]) => ({ items, hasEarlier: false, hasLater: false });
-    // Alone, the lead stays unnamed, and its message to itself from the parent continues its own
-    // (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 3).
+    // Alone, the lead's own message from the parent still opens its line, so its origin marker
+    // shows, and the lead's next item is named again (pli_2d319229).
     const alone = roomView(
       window([
         owner("u1", 1000, "Status?"),
@@ -213,7 +213,7 @@ describe("a conversation of several agents' sessions", () => {
       [],
       senderOf,
     );
-    expect([...alone.changes]).toEqual([]);
+    expect([...alone.changes]).toEqual(["p1", "a2"]);
     expect(alone.speakers.get("p1")).toBe("agt_noel");
     // Another agent's message names its sender, and the lead's next item names the lead again.
     const other = roomView(
@@ -228,7 +228,8 @@ describe("a conversation of several agents' sessions", () => {
     );
     expect([...other.changes]).toEqual(["p1", "a2"]);
     expect(other.speakers.get("p1")).toBe("agt_yuna");
-    // A sender the team does not know names itself, and the lead is named after it.
+    // A sender the core did not record opens a line by the name its session gave, and the lead
+    // is named after it.
     const unknown = roomView(
       window([
         said("a1", 1000, "Done."),
@@ -239,7 +240,23 @@ describe("a conversation of several agents' sessions", () => {
       [],
       senderOf,
     );
-    expect([...unknown.changes]).toEqual(["a2"]);
+    expect([...unknown.changes]).toEqual(["p1", "a2"]);
     expect(unknown.speakers.has("p1")).toBe(false);
+  });
+
+  it("takes a peer message's sender from the core's delivery record by default", () => {
+    const peer = item("p1", 2000, {
+      kind: "peer_message",
+      from: "lervo-b9",
+      text: "Seconds.",
+      fromAgentId: "agt_arin",
+    });
+    const view = roomView(
+      { items: [said("a1", 1000, "Asked."), peer], hasEarlier: false, hasLater: false },
+      "agt_ciel",
+      [],
+    );
+    expect(view.speakers.get("p1")).toBe("agt_arin");
+    expect([...view.changes]).toEqual(["p1"]);
   });
 });
