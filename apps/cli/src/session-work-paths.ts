@@ -10,7 +10,10 @@ const run = promisify(execFile);
 /** At most this many paths rank lessons; a larger change still ranks by its first files. */
 const MAXIMUM_WORK_PATHS = 200;
 
-/** The paths of `git status --porcelain -z`: a rename or copy is followed by its source, skipped. */
+/**
+ * The paths of `git status --porcelain -z`. A rename or copy, in the index (`R `) or in the work
+ * tree (` R`, after `git add -N`), is followed by its source, which is skipped (Bora, #1241).
+ */
 export function porcelainPaths(output: string): string[] {
   const records = output.split("\0");
   const paths: string[] = [];
@@ -18,7 +21,7 @@ export function porcelainPaths(output: string): string[] {
     const record = records[index]!;
     if (record.length < 4) continue;
     paths.push(record.slice(3));
-    if (record[0] === "R" || record[0] === "C") index += 1;
+    if (/[RC]/u.test(record.slice(0, 2))) index += 1;
   }
   return paths;
 }

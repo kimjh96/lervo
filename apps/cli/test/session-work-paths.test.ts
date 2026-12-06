@@ -15,7 +15,13 @@ afterEach(async () => {
 });
 
 describe("the files a session's work touches (ADR-0726 decision 2)", () => {
-  it("reads a renamed file's new path and skips its source", () => {
+  it("reads a renamed file's new path and skips its source, in the index or the work tree", () => {
+    expect(porcelainPaths(" R new.txt\0old.txt\0")).toEqual(["new.txt"]);
+    expect(porcelainPaths("R  new.txt\0old.txt\0")).toEqual(["new.txt"]);
+    expect(porcelainPaths("RM new.txt\0old.txt\0 C copy.txt\0source.txt\0")).toEqual([
+      "new.txt",
+      "copy.txt",
+    ]);
     expect(porcelainPaths("R  new name.ts\0old.ts\0?? a/b.ts\0 M c.ts\0")).toEqual([
       "new name.ts",
       "a/b.ts",
