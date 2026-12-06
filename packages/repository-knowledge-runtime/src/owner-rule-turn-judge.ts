@@ -138,7 +138,8 @@ export interface TurnRangeJudgment {
  * violation an earlier judgment of the turn confirmed stays, with its rule's `violated` result,
  * whatever this judgment answers for that rule: an independent check confirmed it, and judging the
  * same words again does not undo that. So a held turn judged again never loses the violation it was
- * held for. What this judgment confirms is added once.
+ * held for. What this judgment confirms is added once for each message or action: the quote is the
+ * part of it the model chose, and may differ between judgments of the same words.
  */
 export function judgedTurnEntry(
   entry: TurnJudgmentEntry,
@@ -178,8 +179,10 @@ export function judgedTurnEntry(
     contentHash: hashes.get(ruleId) ?? "",
     result: confirmed.has(ruleId) ? ("violated" as const) : outcome,
   }));
+  // A turn is judged again only on its transcript, from the same start, so a position names the
+  // same message or action in every judgment of it.
   const violationKey = (violation: TurnJudgmentEntry["violations"][number]) =>
-    `${violation.ruleId}\0${violation.kind}\0${violation.index}\0${violation.quote}`;
+    `${violation.ruleId}\0${violation.kind}\0${violation.index}`;
   const kept = new Set(entry.violations.map(violationKey));
   const unfinished = judged.some((rule) => rule.result === "unchecked");
   return {
