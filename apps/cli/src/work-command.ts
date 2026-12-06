@@ -51,8 +51,7 @@ import {
 } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import { handOverWait, isWaitRefused, type StartRunner } from "./work-wait.js";
-import { waitAnswer } from "./work-wait-text.js";
+import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
 
 /** How often a change starts over because the record changed while Git was asked. */
@@ -307,21 +306,25 @@ export async function runWorkCommand(
       if (program.length > 0 && action !== "wait")
         throw new WorkUsageError(`${action} takes no program after --.`);
       if (action === "wait") {
-        const handed = await handOverWait({
-          storage,
-          root: roots.evidenceRoot,
-          agent: caller.agent,
-          itemId: itemOf(context, readWorkLedger(storage)),
-          values,
-          program,
-          cwd: io.cwd,
-          now: context.now,
-          executedBy: context.executedBy,
-          ...(startRunner === undefined ? {} : { startRunner }),
-        }).catch((error: unknown) => {
+        const answer = await answerWait(
+          {
+            storage,
+            root: roots.evidenceRoot,
+            agent: caller.agent,
+            itemId: itemOf(context, readWorkLedger(storage)),
+            values,
+            program,
+            cwd: io.cwd,
+            now: context.now,
+            executedBy: context.executedBy,
+            ...(startRunner === undefined ? {} : { startRunner }),
+          },
+          json,
+          warnings,
+        ).catch((error: unknown) => {
           throw isWaitRefused(error) ? refusalFailure(error.move, context.misses) : error;
         });
-        io.stdout(waitAnswer(handed, program, json, warnings));
+        io.stdout(answer);
         return 0;
       }
       // A lesson that cannot be kept refuses the whole command before anything changes, so the

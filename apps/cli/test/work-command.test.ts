@@ -1556,6 +1556,35 @@ describe("lervo work wait: a wait the agent hands Lervo (ADR-0730)", () => {
     );
   });
 
+  it("makes the turn's record wait for another record with --for (ADR-0737)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const release = await at.run(
+      at.juno,
+      "assign",
+      "--to",
+      at.juno,
+      "--title",
+      "Release the CLI",
+      "--done-when",
+      "It is published",
+    );
+    expect(release.code, release.text).toBe(0);
+    const releaseId = release.record!.itemId;
+    const answer = (await wait(at, ["--for", releaseId])) as Answer & {
+      wait?: { itemId: string; on: string; forItemId: string };
+    };
+    expect(answer.code, answer.text).toBe(0);
+    expect(answer.wait).toEqual({ itemId: record.itemId, on: "record", forItemId: releaseId });
+    const ledger = await at.store((storage) => readWorkLedger(storage));
+    expect(ledger.records.get(record.itemId)?.after).toEqual([releaseId]);
+    expect(ledger.causes.get(record.itemId)).toBe("waits_for");
+    // It goes alone, and names a record.
+    const usage = { code: 1, error: { code: "work_usage" } };
+    expect(await wait(at, ["--for", releaseId, "--until", "2h"])).toMatchObject(usage);
+    expect(await wait(at, ["--for", "nope"])).toMatchObject(usage);
+  });
+
   it("runs the program apart, and its end calls the worker with how it ended", async () => {
     const at = await setup();
     const record = await given(at);

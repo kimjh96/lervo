@@ -207,3 +207,27 @@ export function landedMissText(misses: readonly LandedMiss[]): string[] {
       `Git did not count merge ${merge} as carrying what came before it: ${REASONS[code]} (${code}).`,
   );
 }
+
+/** The refs the default branch can mean: the local branch and the remote's copy as last fetched. */
+const DEFAULT_BRANCH_REFS = ["refs/heads/main", "refs/remotes/origin/main"] as const;
+
+/**
+ * ADR-0737: which of these commits the default branch holds, locally or in the remote's copy as of
+ * the last fetch. No fetch runs: a merge made on the forge is seen after some fetch. A commit Git
+ * cannot read is not on it, so nothing closes or calls on a guess.
+ */
+export async function onDefaultBranch(
+  root: string,
+  commits: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const held = new Set<string>();
+  for (const commit of new Set(commits)) {
+    if (!COMMIT.test(commit)) continue;
+    for (const ref of DEFAULT_BRANCH_REFS)
+      if ((await within(root, commit, ref)) === true) {
+        held.add(commit);
+        break;
+      }
+  }
+  return held;
+}

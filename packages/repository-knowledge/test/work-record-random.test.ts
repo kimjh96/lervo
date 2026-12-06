@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { OWNER, partyKey, sameParty, type WorkAgent, type WorkRecord } from "../src/work-record.js";
 import { childrenOf, waitingFor, withAncestors, workEnded } from "../src/work-record-links.js";
+import { recordWait } from "../src/work-record-wait-of.js";
 import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 /** ADR-0700, test 3: random commands never lose work, double its owner, or close a circle. */
@@ -218,7 +219,16 @@ class Simulation {
         workEnded(this.room.ledger.records.get(record.parentId ?? "")) &&
         record.requester.kind === "agent" &&
         sameParty(record.with, record.requester);
-      return waits || shown || held || own;
+      // A result only its holder can move on, by opening a review, reaches the owner's list after a
+      // day as `waiting_too_long` (ADR-0737), and so does the record it is under.
+      const ledger = this.room.ledger;
+      const parked = (item: WorkRecord) => recordWait(ledger, item) === "approval";
+      const waitsForHolder =
+        parked(record) ||
+        childrenOf(ledger, record.itemId).some(
+          (child) => child.state === "open" && child.result !== null && parked(child),
+        );
+      return waits || shown || held || own || waitsForHolder;
     };
     return this.records().filter((record) => {
       seen.clear();
