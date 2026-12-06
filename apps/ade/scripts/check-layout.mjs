@@ -2,7 +2,8 @@
 // opens it in a headless WebKit, and checks what only a real layout shows: the working line unfolds
 // when the window widens, an opened list stays open while an agent's activity changes, and the row
 // keeps one height. It also opens and folds a message nobody can tell the agent got, whose caret
-// must stay while it is open. Fonts differ between machines, so no check names a width in pixels.
+// must stay while it is open, and keeps each tool line to one line (`layout-tool-lines.mjs`).
+// Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
 // for unused, such as another tool's.
@@ -16,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
+import { toolLineChecks } from "./layout-tool-lines.mjs";
 
 const HEIGHT = 900;
 const NARROW = 220;
@@ -323,6 +325,8 @@ checks["an unsure message the person opens keeps its caret and folds again"] = a
   await page.waitForTimeout(100);
   assert.equal((await unsureState(page)).caret, null, "a message that fits has a caret");
 };
+
+Object.assign(checks, toolLineChecks);
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
 let failed = 0;
