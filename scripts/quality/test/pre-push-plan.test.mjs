@@ -84,6 +84,19 @@ describe("the checks planned for a pushed branch", () => {
     }
   });
 
+  it("keeps the cache out of the lint scripts CI and agents run", async () => {
+    // CI's `pnpm quality:check` runs `pnpm lint`; a cached verdict there would hide the same miss.
+    const { scripts } = JSON.parse(
+      await readFile(resolve(import.meta.dirname, "../../../package.json"), "utf8"),
+    );
+    const linting = Object.entries(scripts).filter(([, line]) => /\beslint\b/u.test(line));
+    assert.deepEqual(
+      linting.map(([name]) => name).filter((name) => name.startsWith("lint")),
+      ["lint", "lint:fix"],
+    );
+    for (const [name, line] of linting) assert.doesNotMatch(line, /--cache\b/u, `${name}: ${line}`);
+  });
+
   it("binds commit lint, formatting, and release completion to the branch's base", () => {
     const checks = plan(["scripts/a.mjs"]);
     assert.deepEqual(command(checks, "commit-lint").slice(-4), ["--from", A, "--to", B]);
