@@ -28,20 +28,25 @@ This page holds the figures behind [ADR-0743](../../decisions/knowledge/store/07
 
 ## English lines in the room agents' transcripts
 
-Each row counts the agents' own text lines in Korean conversations. "The judge" is CLI 0.90.0, in use from 13:43.
+Each row counts the room agents' own text messages ("lines") in Korean conversations. A line counts when it has at least 8 letters outside code spans and quotes, and it is English when fewer than one in five of those letters are Hangul. This is an offline measurement only; the judge itself does not count characters (ADR-0738). "The judge" is CLI 0.90.0, in use from 13:43. Every "after it" row counts 13:43 to 14:42, the hour of the rule results below. Each group of rows splits that same set of 343 lines, so the rows of a group add up to it.
 
 | Lines                                                      | English    | Rate  |
 | ---------------------------------------------------------- | ---------- | ----- |
 | Before the judge shipped (08:58 to 13:43)                  | 208 of 765 | 27.2% |
-| After it (13:43 onward)                                    | 17 of 297  | 5.7%  |
-| After it, right after a tool answer, judged turns only     | 18 of 291  | 6.2%  |
-| After it, right after a user message                       | 0 of 16    | 0%    |
-| After it, 2 to 15 lines after a hold                       | 4 of 62    | 6.5%  |
-| After it, with no recent hold                              | 12 of 217  | 5.5%  |
-| After it, within 10 lines of a compaction                  | 9 of 173   | 5.2%  |
-| After it, more than 10 lines after a compaction            | 8 of 124   | 6.5%  |
-| After it, after a Bash answer with Lervo's English context | 16 of 230  | 7.0%  |
+| After it (13:43 to 14:42)                                  | 20 of 343  | 5.8%  |
+| After it, right after a tool answer                        | 20 of 315  | 6.3%  |
+| After it, right after a user message                       | 0 of 17    | 0%    |
+| After it, after its own line or a compaction               | 0 of 11    | 0%    |
+| After it, within 1 line of a hold                          | 1 of 18    | 5.6%  |
+| After it, 2 to 15 lines after a hold                       | 4 of 66    | 6.1%  |
+| After it, with no recent hold                              | 15 of 259  | 5.8%  |
+| After it, within 10 lines of a compaction                  | 10 of 184  | 5.4%  |
+| After it, more than 10 lines after a compaction            | 10 of 159  | 6.3%  |
+| After it, after a Bash answer with Lervo's English context | 19 of 268  | 7.1%  |
 | After it, after a Bash answer without it                   | 1 of 39    | 2.6%  |
+| After it, after another tool's answer                      | 0 of 8     | 0%    |
+
+From 14:42 to 14:55, 28 of 121 lines were English: 15 in Haru's turn whose earlier messages were never judged (see "Prompts that arrived inside a turn"), 12 in Eren's, and 1 in Noel's.
 
 ## Rule results in one hour
 
@@ -59,7 +64,7 @@ The 13 violations name `c57d` 11 times, `f6e5` once, and `5a63` once.
 
 ## Prompts that arrived inside a turn
 
-The transcripts of the room and its sub-conversations from 13:43 to 14:55 hold 87 prompts. Five arrived as queued prompts inside an open turn, and four of those came after the turn had written words. In each of the four, the next judgment's transcript start equals the byte offset of the queued prompt's line.
+The transcripts of the room and its sub-conversations from 13:43 to 14:55 hold 87 prompts. Seven arrived as queued prompts while a turn ran. Three of them (14:09:41, 14:18:54, and 14:45:32) came before the turn had written anything, so no words were lost. Four came after the turn had written words. In each of the four, the next judgment's transcript start equals the byte offset of the queued prompt's line.
 
 | Session                             | Queued prompt | Messages before it, never judged | English among them |
 | ----------------------------------- | ------------- | -------------------------------- | ------------------ |

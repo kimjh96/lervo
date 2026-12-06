@@ -13,7 +13,7 @@ The figures come from a copy of the host-private judgment record and the room ag
 
 ### Most rules are not judged by most turns
 
-Counted over all rules for the hour from 13:42 to 14:42, 68 turns gave 859 rule results: 660 `not_judgeable`, 164 `kept`, 13 `violated`, 20 `cleared`, and 2 `unchecked`. Four in five answers checked nothing.
+Counted over all rules for the hour from 13:42 to 14:42, 68 turns gave 859 rule results: 660 `not_judgeable`, 164 `kept`, 13 `violated`, 20 `cleared`, and 2 `unchecked`. About three in four answers (76.8%) checked nothing.
 
 Of 23 rules, `c57d` alone was judged in every turn it reached. `f6e5` was `not_judgeable` in 17 of 62 turns, `5a63` in 36, and `5a3a` in 26 of 39. Five rules (`2996`, `5185`, `73eb`, `7f11`, `9e87`) were `not_judgeable` in all 62 turns. `0336` was in 59 and `d7e1` in 61. The six ADE rules reached only 6 turns and were `not_judgeable` in each. `4506` reached none.
 
