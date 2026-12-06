@@ -40,6 +40,7 @@ import {
 } from "./work-command-arguments.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { commitNamed } from "./work-commits.js";
+import { heldTarget } from "./work-held-target.js";
 import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
 import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
 import { learnedLine } from "./work-learned-command.js";
@@ -344,6 +345,7 @@ export async function runWorkCommand(
           question: ledger.questions.has(record.itemId),
           memoryMiss: null,
           movedUpTo: movedUpTo(move.events, move.itemId),
+          heldTarget: heldTarget(ledger, record, caller.agent.agentId, context.now.toISOString()),
           warnings,
         }),
       );

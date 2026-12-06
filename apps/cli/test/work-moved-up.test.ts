@@ -88,6 +88,7 @@ describe("a change that rule 2 sends up", () => {
       question: false,
       memoryMiss: null,
       movedUpTo: to,
+      heldTarget: null,
       warnings: [],
     });
     expect(text).toContain(`Sent ${itemId} "work 2" one step up to agt_eren in wsp_room`);
@@ -109,6 +110,7 @@ describe("a change that rule 2 sends up", () => {
         question: false,
         memoryMiss: null,
         movedUpTo: movedUp,
+        heldTarget: null,
         warnings: [],
       });
     expect(answer(null)).toBe(`Gave back ${itemId} "work 2".\n`);
