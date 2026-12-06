@@ -13,7 +13,6 @@ import {
   partiesAbove,
   returnWork,
   sameParty,
-  type WorkAgent,
   type WorkLedger,
   type WorkMove,
   type WorkParty,
@@ -25,36 +24,36 @@ import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { callerOfWork, type WorkCaller } from "./work-caller.js";
 import {
-  AGENT_ID,
   checkWorkArguments,
   ITEM_ID,
   lineOf,
   nextStepsOf,
   parseWorkArguments,
   questionOf,
+  splitProgram,
   verdictOf,
-  WORKSPACE_ID,
   workUsage,
   WorkUsageError,
   type WorkAction,
   type WorkValues,
 } from "./work-command-arguments.js";
-import {
-  answerJson,
-  changeAnswer,
-  movedUpTo,
-  nextAnswer,
-  ownWorkText,
-} from "./work-command-text.js";
-import { commitNamed } from "./work-commits.js";
+import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
 import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
 import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
 import { learnedLine } from "./work-learned-command.js";
-import { nameNextSteps, withNamedSteps, type NextStepsCaller } from "./work-next-steps.js";
+import { receiverOf, resultCommit } from "./work-named-inputs.js";
+import {
+  decideWithSteps,
+  nameNextSteps,
+  nextAnswer,
+  type NextStepsCaller,
+} from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import { teamAgents } from "./workspace-participants.js";
+import { handOverWait, isWaitRefused, type StartRunner } from "./work-wait.js";
+import { waitAnswer } from "./work-wait-text.js";
+import { runWaitRunnerProcess } from "./work-wait-runner.js";
 
 /** How often a change starts over because the record changed while Git was asked. */
 const ATTEMPTS = 5;
@@ -88,25 +87,6 @@ function itemOf(context: Context, ledger: WorkLedger): string {
   if (item === null)
     throw new WorkUsageError("This turn is for no work; name the work with <item-id>.");
   return item;
-}
-
-/** The agent and the conversation `--to` and `--in` name; the conversation is the caller's own. */
-async function receiverOf(context: Context): Promise<WorkAgent> {
-  const { to, in: workspaceId = context.caller.agent.workspaceId } = context.values;
-  if (to === undefined || !AGENT_ID.test(to))
-    throw new WorkUsageError("--to is an agent's ID, as your team's list names it.");
-  if (!WORKSPACE_ID.test(workspaceId)) throw new WorkUsageError("--in is a conversation's ID.");
-  if (!(await teamAgents(context.repositoryRoot)).some(({ agentId }) => agentId === to))
-    throw new CommandFailure("work_worker_unknown", `${to} is not an active agent of your team.`);
-  if (
-    workspaceId !== context.caller.agent.workspaceId &&
-    !(await context.caller.knowsConversation(workspaceId))
-  )
-    throw new CommandFailure(
-      "work_conversation_unknown",
-      `${workspaceId} is not a conversation of this project on this host.`,
-    );
-  return { kind: "agent", agentId: to, workspaceId };
 }
 
 const assign: Action = async (context, ledger) => {
@@ -143,32 +123,6 @@ const assign: Action = async (context, ledger) => {
       now: context.now.toISOString(),
     });
 };
-
-async function resultCommit(context: Context): Promise<string | null> {
-  const { commit, branch } = context.values;
-  if (commit === undefined) {
-    if (branch !== undefined) throw new WorkUsageError("--branch says where --commit is.");
-    return null;
-  }
-  const found = await commitNamed(context.repositoryRoot, commit);
-  if (found === null)
-    throw new CommandFailure(
-      "work_commit_unknown",
-      `${commit} is not a commit of this repository.`,
-    );
-  if (branch === undefined) return found;
-  const holding = await context.caller.branchHolds(branch, found);
-  if (holding.held) return found;
-  // The remote copy is as old as the last fetch; a merge made since is missing until fetched.
-  const fetch =
-    holding.remoteCopy === null
-      ? ""
-      : ` ${holding.remoteCopy.remote}/${holding.remoteCopy.branch} is read as of the last fetch; if it was merged since, run \`git fetch ${holding.remoteCopy.remote} ${holding.remoteCopy.branch}\` and try again.`;
-  throw new CommandFailure(
-    "work_branch_without_commit",
-    `${branch} does not hold ${found}.${fetch}`,
-  );
-}
 
 const done: Action = async (context, ledger) => {
   const itemId = itemOf(context, ledger);
@@ -268,7 +222,10 @@ const stepsCaller = (context: Context): NextStepsCaller => ({
   turnItem: (ledger) => turnItemOf(context, ledger),
 });
 
-const ACTIONS: Readonly<Record<WorkAction, Action>> = {
+/** The actions that change a record with one move; `wait` may start a runner first. */
+type MoveAction = Exclude<WorkAction, "wait">;
+
+const ACTIONS: Readonly<Record<MoveAction, Action>> = {
   assign,
   done,
   ask,
@@ -277,14 +234,11 @@ const ACTIONS: Readonly<Record<WorkAction, Action>> = {
   next: async (context) => nameNextSteps(stepsCaller(context), context.next ?? []),
 };
 
-async function change(context: Context, action: WorkAction): Promise<WorkMove> {
+async function change(context: Context, action: MoveAction): Promise<WorkMove> {
   for (let attempt = 1; ; attempt += 1) {
     const decided = await ACTIONS[action](context, readWorkLedger(context.storage));
     // A move that names its next steps names them in the same write (pli_a0cabb24).
-    const decide: Decide =
-      action === "next" || context.next === undefined
-        ? decided
-        : withNamedSteps(decided, stepsCaller(context), context.next);
+    const decide = decideWithSteps(action, decided, stepsCaller(context), context.next);
     try {
       return moveWork(context.storage, decide, {
         now: context.now.toISOString(),
@@ -306,10 +260,14 @@ export async function runWorkCommand(
   args: string[],
   io: CliIo,
   environment: NodeJS.ProcessEnv = process.env,
+  startRunner?: StartRunner,
 ): Promise<number> {
-  const json = args.includes("--json");
+  // The runner a wait starts (ADR-0730) is this CLI too, and no command an agent types.
+  if (args[0] === "wait-runner" && args.length === 2) return runWaitRunnerProcess(args[1]!);
+  const { head, program } = splitProgram(args);
+  const json = head.includes("--json");
   try {
-    const { values, positionals } = parseWorkArguments(args);
+    const { values, positionals } = parseWorkArguments(head);
     const [action, item] = positionals;
     checkWorkArguments(action, positionals, values);
     // With --json, stderr stays empty: what a text caller is told on stderr, such as that a
@@ -336,7 +294,27 @@ export async function runWorkCommand(
         io.stdout(json ? answerJson(own, warnings) : ownWorkText(own, caller.agent));
         return 0;
       }
-      const move = await change(context, action as WorkAction);
+      if (program.length > 0 && action !== "wait")
+        throw new WorkUsageError(`${action} takes no program after --.`);
+      if (action === "wait") {
+        const handed = await handOverWait({
+          storage,
+          root: roots.evidenceRoot,
+          agent: caller.agent,
+          itemId: itemOf(context, readWorkLedger(storage)),
+          values,
+          program,
+          cwd: io.cwd,
+          now: context.now,
+          executedBy: context.executedBy,
+          ...(startRunner === undefined ? {} : { startRunner }),
+        }).catch((error: unknown) => {
+          throw isWaitRefused(error) ? refusalFailure(error.move, context.misses) : error;
+        });
+        io.stdout(waitAnswer(handed, program, json, warnings));
+        return 0;
+      }
+      const move = await change(context, action as MoveAction);
       if (!move.ok) throw refusalFailure(move, context.misses);
       if (action === "next") {
         io.stdout(nextAnswer(json, context.next ?? [], readWorkLedger(storage), warnings));

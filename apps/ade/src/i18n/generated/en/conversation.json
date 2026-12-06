@@ -4026,6 +4026,12 @@
       "value": "Gave work back"
     }
   ],
+  "lervo.command.work.wait": [
+    {
+      "type": 0,
+      "value": "Handed Lervo a wait"
+    }
+  ],
   "lervo.command.workspace.cleanup": [
     {
       "type": 0,

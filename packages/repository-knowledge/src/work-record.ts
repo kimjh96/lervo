@@ -129,11 +129,23 @@ export interface WorkHold {
   readonly unordered?: true;
 }
 
-/** Why a turn's wait for its own background work ended, as its event says. */
-export type WorkWaitEnd = "watch" | "timeout" | "turn";
+/**
+ * Why a wait ended, as its event says: the core's own wait for background work ends by `watch`,
+ * `timeout`, or `turn`; a wait the agent handed Lervo (ADR-0730) by `met`, `timeout`, or `lost`.
+ */
+export type WorkWaitEnd = "watch" | "timeout" | "turn" | "met" | "lost";
 
-const isWaitEnd = (ended: string | null): boolean =>
-  ended === "watch" || ended === "timeout" || ended === "turn";
+/** What a handed wait waits for: a program Lervo runs apart from the session, or a time. */
+export type HandedWaitKind = "run" | "time";
+
+/** How a handed program ended: its exit code, or the signal that ended it. */
+export interface HandedWaitExit {
+  readonly exitCode: number | null;
+  readonly signal: string | null;
+}
+
+const WAIT_ENDS: ReadonlySet<string> = new Set(["watch", "timeout", "turn", "met", "lost"]);
+const isWaitEnd = (ended: string | null): boolean => ended !== null && WAIT_ENDS.has(ended);
 
 /**
  * pli_cd30d7e1: the worker's turn ended while commands or subagents it started still run, such as a
@@ -153,8 +165,12 @@ export interface WorkWait {
   readonly ended: WorkWaitEnd | "left" | "called" | null;
   /** The revision its end's own change left, so that call can say why it came; else null. */
   readonly endedAt: number | null;
-  /** How many waits the record has had, this one included. */
+  /** How many of the core's own waits the record has had; a handed wait does not count. */
   readonly count: number;
+  /** What a wait the agent handed Lervo waits for; null for the core's own wait (ADR-0730). */
+  readonly on: HandedWaitKind | null;
+  /** How a handed program ended, once its end says so; else null. */
+  readonly exit: HandedWaitExit | null;
 }
 
 export type WorkLedgerEvent =
@@ -171,6 +187,11 @@ export type WorkLedgerEvent =
         readonly ended: WorkWaitEnd | null;
         /** At the start, the record's revision; at the end, the one its change left, or null. */
         readonly revision: number | null;
+        /** Absent for the core's own wait; what a handed wait waits for (ADR-0730). */
+        readonly on?: HandedWaitKind;
+        /** With a `met` or `timeout` end of a `run` wait only. */
+        readonly exitCode?: number | null;
+        readonly signal?: string | null;
       };
     }
   | {
@@ -341,6 +362,38 @@ export function sameAgent(left: WorkParty, right: WorkParty): boolean {
   return left.kind === "agent" && right.kind === "agent" && left.agentId === right.agentId;
 }
 
+/** A wait began, or ended for its reason; an end that is not of the wait it names changes nothing. */
+function foldWait(
+  waits: Map<string, WorkWait>,
+  payload: Extract<WorkLedgerEvent, { type: "plan.work.waiting" }>["payload"],
+): void {
+  const { itemId, agentId, workspaceId, since, until, ended } = payload;
+  const before = waits.get(itemId);
+  const revision = payload.revision ?? 0;
+  const on = payload.on ?? null;
+  if (ended === null) {
+    const agent: WorkAgent = { kind: "agent", agentId, workspaceId };
+    // A handed wait is the agent's own act, so only the core's own waits count (ADR-0730).
+    const count = (before?.count ?? 0) + (on === null ? 1 : 0);
+    waits.set(itemId, {
+      agent,
+      since,
+      until,
+      revision,
+      ended,
+      endedAt: null,
+      count,
+      on,
+      exit: null,
+    });
+  } else if (before?.since === since && before.on === on && !isWaitEnd(before.ended)) {
+    // A written end replaces one the fold inferred from its own change, as a climb that ran out.
+    const { exitCode, signal } = payload;
+    const exit = exitCode === undefined || signal === undefined ? null : { exitCode, signal };
+    waits.set(itemId, { ...before, ended, endedAt: payload.revision, exit });
+  }
+}
+
 /** The steps a session named last, kept by its digest; a session not known keeps none. */
 function noteNextNamed(
   nextNamed: Map<string, WorkNextNamed>,
@@ -393,17 +446,7 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.waiting") {
-      const { itemId, agentId, workspaceId, since, until, ended } = event.payload;
-      const before = waits.get(itemId);
-      const revision = event.payload.revision ?? 0;
-      if (ended === null) {
-        const agent: WorkAgent = { kind: "agent", agentId, workspaceId };
-        const count = (before?.count ?? 0) + 1;
-        const wait = { agent, since, until, revision, ended, endedAt: null, count };
-        waits.set(itemId, wait);
-      } else if (before?.since === since && !isWaitEnd(before.ended))
-        // A written end replaces one the fold inferred from its own change, as a climb that ran out.
-        waits.set(itemId, { ...before, ended, endedAt: event.payload.revision });
+      foldWait(waits, event.payload);
       continue;
     }
     if (event.type === "plan.work.held") {
@@ -419,9 +462,10 @@ export function foldWorkLedger(
     if (event.type === "plan.work.called") {
       const { itemId, revision, providerSessionDigest } = event.payload;
       if (revision > (called.get(itemId) ?? 0)) called.set(itemId, revision);
-      // A later call starts a turn of its own for the record: the wait was for the one before.
+      // A later call starts a turn of its own for the record: the wait was for the one before. A
+      // handed wait is for what the agent named, so it outlives that turn (ADR-0730).
       const wait = waits.get(itemId);
-      if (wait?.ended === null && revision > wait.revision)
+      if (wait?.ended === null && wait.on === null && revision > wait.revision)
         waits.set(itemId, { ...wait, ended: "called", endedAt: null });
       if (providerSessionDigest) {
         sessions.delete(providerSessionDigest);

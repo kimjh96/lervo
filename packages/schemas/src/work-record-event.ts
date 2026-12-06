@@ -319,13 +319,22 @@ export const planWorkWaitingEventPayloadSchema = {
     since: timestampSchema,
     /** The deadline; the writer keeps it within the longest wait after `since`. */
     until: timestampSchema,
-    /** Null when the wait began; otherwise what ended it. */
-    ended: { enum: ["watch", "timeout", "turn", null] },
+    /**
+     * Null when the wait began; otherwise what ended it. `met` and `lost` end only a wait the agent
+     * handed Lervo (ADR-0730).
+     */
+    ended: { enum: ["watch", "timeout", "turn", "met", "lost", null] },
     /**
      * When the wait began, the record's revision; when it ended, the revision its own change left,
      * or null when the end changed nothing.
      */
     revision: { anyOf: [revision, { type: "null" }] },
+    /** What a wait the agent handed Lervo waits for; absent for the core's own wait (ADR-0730). */
+    on: { enum: ["run", "time"] },
+    /** With a `met` or `timeout` end of a `run` wait: the program's exit code, or null. */
+    exitCode: { anyOf: [{ type: "integer", minimum: 0, maximum: 255 }, { type: "null" }] },
+    /** With a `met` or `timeout` end of a `run` wait: the signal that ended it, or null. */
+    signal: { anyOf: [{ type: "string", pattern: "^SIG[A-Z0-9]{1,12}$" }, { type: "null" }] },
     occurredAt: timestampSchema,
   },
   required: [

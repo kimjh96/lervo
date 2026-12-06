@@ -1,6 +1,6 @@
 // What a `Stop` answers before the turn is recorded. Only the conversation's reconciliation (Lervo
 // ADE coordination, "Reconciliation"), a name no work backs (text-handoff-stop.ts), next steps the
-// turn did not name (next-steps-stop.ts, ADR-0730), and living documents the turn's own change left
+// turn did not name (next-steps-stop.ts, ADR-0731), and living documents the turn's own change left
 // suspect (ADR-0716) may refuse the end of a turn, together and once: neither work an agent holds
 // nor a stored proposal does (ADR-0700).
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";

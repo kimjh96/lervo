@@ -112,4 +112,52 @@ describe("next steps named as records (pli_a0cabb24)", () => {
       code: "work_next_not_yours",
     });
   });
+
+  it("counts a wait the agent handed Lervo in the turn, while it holds, as a named step (ADR-0730)", () => {
+    const room = new Room();
+    const own = room.owner(juno);
+    const wait = (ended: null | "met", on: "run" | null = "run") =>
+      foldWorkLedger(
+        [
+          {
+            type: "plan.work.waiting",
+            payload: {
+              itemId: own,
+              agentId: "agt_juno",
+              workspaceId: "wsp_room",
+              since: "2026-12-06T06:00:05.000Z",
+              until: "2026-12-06T08:00:05.000Z",
+              ended: null,
+              revision: 1,
+              ...(on === null ? {} : { on }),
+            },
+          },
+          ...(ended === null
+            ? []
+            : [
+                {
+                  type: "plan.work.waiting" as const,
+                  payload: {
+                    itemId: own,
+                    agentId: "agt_juno",
+                    workspaceId: "wsp_room",
+                    since: "2026-12-06T06:00:05.000Z",
+                    until: "2026-12-06T08:00:05.000Z",
+                    ended,
+                    revision: 1,
+                    on,
+                  },
+                },
+              ]),
+        ] as never,
+        room.ledger,
+      );
+    const since = "2026-12-06T06:00:00.000Z";
+    expect(namedNextSince(wait(null), session, since, juno)).toBe(true);
+    // Not another agent's turn, not one that began after it, not once it ended, not the core's own.
+    expect(namedNextSince(wait(null), session, since, orin)).toBe(false);
+    expect(namedNextSince(wait(null), session, "2026-12-06T06:01:00.000Z", juno)).toBe(false);
+    expect(namedNextSince(wait("met"), session, since, juno)).toBe(false);
+    expect(namedNextSince(wait(null, null), session, since, juno)).toBe(false);
+  });
 });

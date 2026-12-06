@@ -3,7 +3,6 @@
 import type {
   WorkAgent,
   WorkHold,
-  WorkLedger,
   WorkLedgerEvent,
   WorkParty,
   WorkRecord,
@@ -21,6 +20,7 @@ const SAID: Readonly<Record<WorkAction, string>> = {
   return: "Gave back",
   drop: "Dropped",
   next: "Named next steps for",
+  wait: "Handed a wait for",
 };
 
 /** One `--json` answer, with what a text caller reads on stderr as its `warnings`. */
@@ -154,19 +154,4 @@ export function ownWorkText(own: OwnWork, agent: WorkAgent): string {
   return shown.length === 0
     ? "You have no open work here.\n"
     : `${shown.map(([title, lines]) => [title, ...lines].join("\n")).join("\n")}\n`;
-}
-
-/** What `lervo work next` answers: the records named, each with its title, or that none was. */
-export function nextAnswer(
-  json: boolean,
-  next: readonly string[],
-  ledger: WorkLedger,
-  warnings: readonly string[],
-): string {
-  if (json) return answerJson({ next }, warnings);
-  if (next.length === 0) return "No next step named: nothing brings you back after this turn.\n";
-  return `${[
-    "Your next steps, each on the record that brings you back:",
-    ...next.map((itemId) => `- ${itemId} "${ledger.records.get(itemId)?.title ?? ""}"`),
-  ].join("\n")}\n`;
 }

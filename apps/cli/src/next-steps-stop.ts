@@ -1,4 +1,4 @@
-// A turn that ends without naming its next steps is held once (pli_a0cabb24, ADR-0730). A step an
+// A turn that ends without naming its next steps is held once (pli_a0cabb24, ADR-0731). A step an
 // agent states only in words leaves nothing to bring it back, so every turn of a conversation's
 // agent names the records that will, or `none`: with `--next` on a move, or with `lervo work next`.
 // No word of the message is read. The first `Stop` sends the turn back once; the second lets it
@@ -73,7 +73,12 @@ async function check(
   const ledger = await ports.ledger(input.root);
   // Before work records are written there is nothing to name, so nothing is asked.
   if (ledger === null) return null;
-  return namedNextSince(ledger, digest, input.since) ? null : NEXT_STEPS_MESSAGE;
+  const agent = {
+    kind: "agent" as const,
+    agentId: found.agent.agentId,
+    workspaceId: found.agent.conversationId,
+  };
+  return namedNextSince(ledger, digest, input.since, agent) ? null : NEXT_STEPS_MESSAGE;
 }
 
 /**

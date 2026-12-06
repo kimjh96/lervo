@@ -3,7 +3,7 @@
 Status: `accepted`
 As of: 2026-12-06
 
-[ADR-0730](../../../decisions/coordination/work-records/0730-name-the-record-behind-every-next-step-at-turn-end.md): a turn names the records behind the next steps its last message states, or `none`.
+[ADR-0731](../../../decisions/coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md): a turn names the records behind the next steps its last message states, or `none`.
 
 ## Naming
 
@@ -33,7 +33,7 @@ The first `Stop` holds the turn once when all of these hold:
 - the session's launch record names an agent of a conversation;
 - the turn's prompt start was recorded;
 - the repository writes work records (schema 22);
-- the session named no steps at or after that start.
+- the session named no steps at or after that start, and the agent handed Lervo no wait since then that still holds ([ADR-0730](../../../decisions/coordination/work-records/0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md)).
 
 The reason asks the agent to:
 

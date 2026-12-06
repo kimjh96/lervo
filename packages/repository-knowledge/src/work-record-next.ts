@@ -64,12 +64,26 @@ export function withNextSteps(move: WorkMove, ledger: WorkLedger, input: NamedNe
   return named.ok ? { ...move, events: [...move.events, ...named.events] } : named;
 }
 
-/** Whether the session named its next steps since `since`, in this ledger. */
+/**
+ * Whether the session named its next steps since `since`, in this ledger. A wait the agent handed
+ * Lervo since then that still holds names one too: it brings the agent back by itself (ADR-0730).
+ */
 export function namedNextSince(
   ledger: WorkLedger,
   providerSessionDigest: string,
   since: string,
+  agent?: WorkAgent,
 ): boolean {
   const named = ledger.nextNamed.get(providerSessionDigest);
-  return named !== undefined && named.at >= since;
+  if (named !== undefined && named.at >= since) return true;
+  return (
+    agent !== undefined &&
+    [...ledger.waits.values()].some(
+      (wait) =>
+        wait.on !== null &&
+        wait.ended === null &&
+        wait.since >= since &&
+        sameAgent(wait.agent, agent),
+    )
+  );
 }

@@ -1,9 +1,9 @@
-# ADR-0730: Name the record behind every next step at the end of each turn
+# ADR-0731: Name the record behind every next step at the end of each turn
 
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (what a turn's end checks)
-Related: [work record names](../../../specifications/knowledge/work-records/names.md), [next steps](../../../specifications/knowledge/work-records/next-steps.md), pli_a0cabb24
+Related: [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (a wait the agent hands Lervo), [work record names](../../../specifications/knowledge/work-records/names.md), [next steps](../../../specifications/knowledge/work-records/next-steps.md), pli_a0cabb24
 
 ## Context
 
@@ -46,7 +46,7 @@ Every turn of a conversation's agent names its next steps as records, or names n
   - The steps go in the same write as the move. An assign that creates work names it with `--next new`, since the command makes its ID.
   - A refused step refuses the move.
 
-  A turn that makes no move names its steps with `lervo work next <item-id>...` or `lervo work next none`.
+  A turn that makes no move names its steps with `lervo work next <item-id>...` or `lervo work next none`. A wait the agent handed Lervo in the turn (ADR-0730), while it holds, names a step by itself, since it brings the agent back.
 
 - **Recording a step of one's own.** A step of the agent's own that has no record yet gets one first, with `lervo work assign --to <its own agent ID>`. A step that waits for other work also gets `--after <item-id>`.
 - **The turn's end.** The first `Stop` of a turn whose session named no steps since the turn began holds the turn once, beside the hand-over and reconciliation checks. The second `Stop` lets the turn end, as they do.
