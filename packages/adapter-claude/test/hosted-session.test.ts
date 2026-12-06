@@ -1,4 +1,7 @@
-import { evaluateHostedSessionContract } from "@lervo/adapter-contract";
+import {
+  evaluateHostedSessionContract,
+  HOSTED_CONTEXT_BUDGET_TOKENS,
+} from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -197,6 +200,32 @@ describe("Claude Code hosted sessions", () => {
     expect(launch.initialInput).toBe("Fix the build.");
   });
 
+  it("compacts the session at the context budget, in its settings, for a new session and a resume (ADR-0740)", () => {
+    const hooks = { settingsPath: "/state/session.json", command: "lervo workspace hook" };
+    for (const start of [{ kind: "new" } as const, { kind: "resume" } as const]) {
+      const launch = adapter.prepareLaunch({
+        sessionId,
+        mode: "native",
+        workingDirectory: "/work/repo",
+        start,
+        hooks,
+      });
+      expect(JSON.parse(launch.settingsFile!.content)).toMatchObject({
+        autoCompactWindow: HOSTED_CONTEXT_BUDGET_TOKENS,
+      });
+    }
+    const chosen = adapter.prepareLaunch({
+      sessionId,
+      mode: "native",
+      workingDirectory: "/work/repo",
+      start: { kind: "resume" },
+      hooks,
+      contextBudget: 150_000,
+    });
+    expect(JSON.parse(chosen.settingsFile!.content).autoCompactWindow).toBe(150_000);
+    expect(HOSTED_CONTEXT_BUDGET_TOKENS).toBe(200_000);
+  });
+
   it("runs a read-access session that refuses every tool its rules do not allow", () => {
     const launch = adapter.prepareLaunch({
       sessionId,
@@ -267,7 +296,7 @@ describe("Claude Code hosted sessions", () => {
           { hooks: [{ type: "command", command: hooks.command, timeout: 10 }] },
         ]);
       // Nothing else in the user's settings is touched: no other keys, no disableAllHooks.
-      expect(Object.keys(settings)).toEqual(["hooks"]);
+      expect(Object.keys(settings)).toEqual(["hooks", "autoCompactWindow"]);
     }
     const plain = adapter.prepareLaunch({
       sessionId,
