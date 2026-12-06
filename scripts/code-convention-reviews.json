@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:af5385f2d663b07bf05bd2cc8f9b1c8790de8ea03f9d84d80f937840a129a451",
+      "contentHash": "sha256:88011f831bc748df271b7c6a2809d8c6459264e68d9b3c8294178bd2744a5620",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items and those of sent work, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:d8a6e03383379397d579b24749a9ea4728fa6913c59d2f7c0118c3dcc07bae52",
+      "contentHash": "sha256:2b9d8199a17f9f172ee41f16be9928806278a4e0d763ac2a10105dac5497958a",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose, and ADR-0708 removed the knowledge publication entries in favor of the local base alignment ones and exposes the store view lookup that command-run effects use, and the provider transcript boundary that session checkpoints read through (ADR-0726).",
       "disposition": "cohesive"

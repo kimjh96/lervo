@@ -273,6 +273,30 @@ describe("attention authority at consequential effects", () => {
       agentIds: ["agt_0123456789abcdef01234567"],
       unattributed: 0,
     },
+    conversation_language_mismatch: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "conversation_language_mismatch",
+      state: "observed",
+      itemId: "conversation_language_mismatch",
+      reason: "no_rule",
+      policyLanguage: "ko",
+      rules: [],
+    },
+    every_reply_rules_large: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "every_reply_rules_large",
+      state: "observed",
+      itemId: "every_reply_rules_large",
+      characters: 1200,
+      threshold: 1000,
+      rules: 2,
+      largest: [{ ruleId: "rule_a", characters: 900 }],
+      unplaced: 3,
+    },
     repository_rule_set_missed: {
       ...base,
       actionOwner: "agent",
@@ -474,6 +498,9 @@ describe("attention authority at consequential effects", () => {
     ["gh_pr_merge_release_held", "provider hook", false],
     // ADR-0719: each miss delivered the whole set or said so; the next hook rebuilds it.
     ["repository_rule_set_missed", "knowledge hook", false],
+    // ADR-0728 and ADR-0729: an agent acts in a reviewed change; nothing waits on the owner.
+    ["conversation_language_mismatch", "working agent", false],
+    ["every_reply_rules_large", "working agent", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.

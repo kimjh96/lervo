@@ -8,6 +8,7 @@ import {
 } from "@lervo/project-storage";
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  knowledgeRuleEveryReply,
   knowledgeRuleProfileItemId,
   knowledgeRuleTitle,
   parseKnowledgeRuleProfile,
@@ -216,6 +217,7 @@ async function scopeEntry(
       paths: profile.scope.paths,
       actions: profile.scope.actions,
       reasonIds: derivation.reasonIds,
+      ...(knowledgeRuleEveryReply(profile) ? { everyReply: true as const } : {}),
     },
   };
 }

@@ -9,6 +9,7 @@ import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runt
 import {
   gateKnowledgeAction,
   knowledgeCheckoutDigest,
+  knowledgeGateAction,
   recordKnowledgeGateCheck,
   recordUnidentifiedCheck,
   sessionGateDigest,
@@ -89,7 +90,7 @@ export async function enforceBeforeToolCall(input: {
   const actor = input.agent.status === "agent" ? "agent" : "unmanaged";
   let session = input.session;
   for (const trigger of input.triggers) {
-    if (trigger.kind !== "action") continue;
+    if (trigger.kind !== "action" || !knowledgeGateAction(trigger.action)) continue;
     // Records that do not read leave the session unknown: the action runs unchecked, recorded as
     // such, never as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`).
     if (input.agent.status === "unreadable") {
@@ -191,13 +192,12 @@ export async function recordUncheckedActions(
   now: Date,
 ): Promise<void> {
   for (const call of calls) {
-    if (call.kind !== "action") continue;
+    if (call.kind !== "action" || !knowledgeGateAction(call.action)) continue;
+    const action = call.action;
     await withinTerminalDeadline(performance.now() + UNCHECKED_RECORD_MS, "unchecked_record", () =>
-      recordFailedOpenCheck(workingDirectory, call.action, "provider_hook", now),
+      recordFailedOpenCheck(workingDirectory, action, "provider_hook", now),
     ).catch(() =>
-      leaveFailedOpenMarker(workingDirectory, call.action, "provider_hook", now).catch(
-        () => undefined,
-      ),
+      leaveFailedOpenMarker(workingDirectory, action, "provider_hook", now).catch(() => undefined),
     );
   }
 }

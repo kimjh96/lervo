@@ -2,16 +2,33 @@
 // call, and how the provider takes Lervo's answer. Core chooses what to deliver; an adapter only
 // classifies its provider's tool calls and declares the limits its provider has.
 
+/** The consequential actions a tool call can run, as knowledge delivery selects rules for them. */
+export const KNOWLEDGE_TOOL_ACTIONS = [
+  "commit",
+  "push",
+  "merge",
+  "claim",
+  "pull_request",
+  "review",
+  "release",
+  "assign",
+] as const;
+export type KnowledgeToolAction = (typeof KNOWLEDGE_TOOL_ACTIONS)[number];
+
 /** What a tool call is about to do, as knowledge delivery selects rules for it. */
 export type KnowledgeToolCall =
   /** Reads or searches these absolute paths, each a file or a directory. */
   | { readonly kind: "read"; readonly paths: readonly string[] }
   /** Writes these absolute paths. */
   | { readonly kind: "write"; readonly paths: readonly string[] }
-  /** Runs a consequential action: `git commit`, `git push`, `gh pr merge`, or a Lervo claim. */
+  /**
+   * Runs a consequential action: `git commit`, `git push`, `gh pr merge`, a Lervo claim, or one of
+   * the actions of ADR-0729: a pull request opened or edited, a review, a release started, or work
+   * handed to another agent.
+   */
   | {
       readonly kind: "action";
-      readonly action: "commit" | "push" | "merge" | "claim";
+      readonly action: KnowledgeToolAction;
       /**
        * A `git push` that tells Git to run no hook, such as with `--no-verify` (ADR-0704). The
        * pre-tool hook refuses it, so the push is checked on the host before it leaves.
