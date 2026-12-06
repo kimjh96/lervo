@@ -1,8 +1,10 @@
 # ADR-0616: Keep the design system in the ADE until the site reads it
 
-Status: `accepted`
+Status: `superseded`
 Decision date: 2026-11-23
 Related: [ADR-0613](0613-host-provider-clis-in-a-first-party-development-environment.md), [ADR-0615](../../release/packaging/0615-version-the-ade-apart-from-the-cli.md)
+
+Superseded by [ADR-0742](0742-move-the-ade-design-system-into-design-tokens-and-ui-packages.md). The design system moves into `@lervo/design-tokens` and `@lervo/ui` without waiting for the site; this record's quality gates stand there with their paths moved.
 
 ## Context
 
