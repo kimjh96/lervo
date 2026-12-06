@@ -31,9 +31,16 @@ export interface SessionBlockUnsupported {
   readonly version: string | null;
 }
 
+/** A launch that could not tell whether the provider CLI takes the block, and why. */
+export interface SessionBlockUnchecked extends SessionBlockUnsupported {
+  /** A closed code, such as `help_timed_out`, `help_failed`, or `help_unrecognized`. */
+  readonly reason: string;
+}
+
 export interface SessionBlockRecord {
   readonly sessionBlock: SessionBlockMeasure | null;
   readonly unsupported: SessionBlockUnsupported | null;
+  readonly unchecked: SessionBlockUnchecked | null;
 }
 
 /** The measure of a launch's block. Until derivation places rules, every carried rule is unplaced. */
@@ -103,29 +110,52 @@ function unsupportedOf(value: unknown): SessionBlockUnsupported | null {
     : null;
 }
 
+function uncheckedOf(value: unknown): SessionBlockUnchecked | null {
+  const found = unsupportedOf(value);
+  const reason = (value as { reason?: unknown } | null)?.reason;
+  return found === null || typeof reason !== "string" || !/^[a-z_]{1,40}$/u.test(reason)
+    ? null
+    : { ...found, reason };
+}
+
 /** The repository's newest measures; nothing when the file is absent or does not read. */
 export async function readSessionBlockRecord(root: string): Promise<SessionBlockRecord> {
   const raw = await readRaw(root);
-  return { sessionBlock: measureOf(raw.sessionBlock), unsupported: unsupportedOf(raw.unsupported) };
+  return {
+    sessionBlock: measureOf(raw.sessionBlock),
+    unsupported: unsupportedOf(raw.unsupported),
+    unchecked: uncheckedOf(raw.unchecked),
+  };
+}
+
+/** One launch's outcome for the record. */
+export type SessionBlockLaunchOutcome =
+  | { readonly kind: "carried"; readonly measure: SessionBlockMeasure }
+  | { readonly kind: "unsupported"; readonly unsupported: SessionBlockUnsupported }
+  | { readonly kind: "unchecked"; readonly unchecked: SessionBlockUnchecked };
+
+/** The keys an outcome sets: an answer the provider gave clears an earlier probe that could not tell. */
+function keysOf(outcome: SessionBlockLaunchOutcome): Record<string, unknown> {
+  if (outcome.kind === "carried")
+    return { sessionBlock: outcome.measure, unsupported: null, unchecked: null };
+  if (outcome.kind === "unsupported") return { unsupported: outcome.unsupported, unchecked: null };
+  return { unchecked: outcome.unchecked };
 }
 
 /**
- * Keeps a launch's outcome: the measure of the block it carried, which also clears an earlier
- * provider's lack of support, or the provider and version that could not take one. The file is
- * replaced whole without a lock; of two launches in the same instant, one measure is kept.
+ * Keeps a launch's outcome: the measure of the block it carried, which also clears what earlier
+ * launches could not carry; the provider and version too old to take one; or a probe that could
+ * not tell, and why. The file is replaced whole without a lock; of two launches in the same
+ * instant, one outcome is kept.
  */
 export async function recordSessionBlockLaunch(
   root: string,
-  outcome:
-    | { readonly kind: "carried"; readonly measure: SessionBlockMeasure }
-    | { readonly kind: "unsupported"; readonly unsupported: SessionBlockUnsupported },
+  outcome: SessionBlockLaunchOutcome,
 ): Promise<void> {
   const raw = await readRaw(root);
   await writePrivateJsonFile(resolve(root, SESSION_BLOCK_SIZE), {
     ...raw,
     schemaVersion: 1,
-    ...(outcome.kind === "carried"
-      ? { sessionBlock: outcome.measure, unsupported: null }
-      : { unsupported: outcome.unsupported }),
+    ...keysOf(outcome),
   });
 }

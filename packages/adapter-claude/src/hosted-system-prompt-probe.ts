@@ -6,12 +6,20 @@ import { execFile } from "node:child_process";
 
 import { CLAUDE_SESSION_MARKERS } from "./hosted-session.js";
 
+/**
+ * Why the probe could not tell: `--help` ran past its deadline, failed, or printed no option list
+ * Lervo recognizes. None of them says the CLI is too old.
+ */
+export type ClaudeSystemPromptProbeFailure = "help_timed_out" | "help_failed" | "help_unrecognized";
+
 /** What the probe found: the version the CLI reports, and whether it takes the snapshot option. */
 export interface ClaudeSystemPromptSupport {
   /** The version `--version` reports, such as `2.1.330`, or null when it reports none. */
   readonly version: string | null;
-  /** Whether `--help` lists `--system-prompt-snapshot`. */
-  readonly snapshotOption: boolean;
+  /** Whether `--help` lists `--system-prompt-snapshot`, or null when the probe could not tell. */
+  readonly snapshotOption: boolean | null;
+  /** Why the probe could not tell; present exactly when `snapshotOption` is null. */
+  readonly failure?: ClaudeSystemPromptProbeFailure;
 }
 
 /** Runs the CLI with `arguments` and resolves its standard output, or rejects. */
@@ -25,6 +33,8 @@ const VERSION = /^\s*(\d+\.\d+\.\d+[^\s]*)/u;
 
 /** The option a resume needs to send the current launch's text (Claude Code 2.1.330 `--help`). */
 export const CLAUDE_SNAPSHOT_OPTION = "--system-prompt-snapshot";
+/** An option every Claude Code that prints its option list has listed, old or new. */
+const KNOWN_OPTION = "--append-system-prompt";
 
 const runClaude: ClaudeCommandRunner = (executable, arguments_) =>
   new Promise((done, fail) => {
@@ -43,8 +53,9 @@ const answers = new Map<string, boolean>();
 
 /**
  * Whether `executable` takes the session block, checked once per executable and version. The
- * version is read at each call, which is quick, so an upgrade is probed again; a help text that
- * cannot be read counts as no support for this launch and is asked again next time.
+ * version is read at each call, which is quick, so an upgrade is probed again. A help text that
+ * cannot be read, or lists no option Lervo recognizes, tells nothing: the answer says why, is not
+ * kept, and the next launch asks again.
  */
 export async function probeClaudeSystemPromptSupport(
   executable: string,
@@ -57,11 +68,21 @@ export async function probeClaudeSystemPromptSupport(
   const key = `${executable}\u0000${version ?? ""}`;
   const known = version === null ? undefined : answers.get(key);
   if (known !== undefined) return { version, snapshotOption: known };
-  const help = await run(executable, ["--help"]).catch(() => null);
-  if (help === null) return { version, snapshotOption: false };
-  const snapshotOption = help.includes(CLAUDE_SNAPSHOT_OPTION);
+  const help = await run(executable, ["--help"]).then(
+    (output) => ({ output }),
+    (error: unknown) => ({ failure: helpFailure(error) }),
+  );
+  if ("failure" in help) return { version, snapshotOption: null, failure: help.failure };
+  if (!help.output.includes(KNOWN_OPTION))
+    return { version, snapshotOption: null, failure: "help_unrecognized" };
+  const snapshotOption = help.output.includes(CLAUDE_SNAPSHOT_OPTION);
   if (version !== null) answers.set(key, snapshotOption);
   return { version, snapshotOption };
+}
+
+function helpFailure(error: unknown): ClaudeSystemPromptProbeFailure {
+  const killed = (error as { killed?: unknown } | null)?.killed === true;
+  return killed ? "help_timed_out" : "help_failed";
 }
 
 /** Forgets every kept answer; tests use it. */

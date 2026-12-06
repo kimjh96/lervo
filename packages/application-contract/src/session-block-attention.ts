@@ -33,3 +33,18 @@ export interface SessionBlockUnsupportedAttentionItemV1 extends OperatingAttenti
   version: string | null;
   launchedAt: string;
 }
+
+/**
+ * The newest hosted launch of a provider could not tell whether its CLI takes the session block,
+ * such as when its help text could not be read in time. It launched without the block, and its
+ * sessions keep ADR-0719's delivery; nothing says the CLI is old, and the next launch asks again.
+ */
+export interface SessionBlockUncheckedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "session_block_unchecked";
+  state: "observed";
+  provider: string;
+  version: string | null;
+  /** A closed code: `help_timed_out`, `help_failed`, or `help_unrecognized`. */
+  reason: string;
+  launchedAt: string;
+}

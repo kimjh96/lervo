@@ -172,7 +172,7 @@ export function claudeSystemPromptArguments(path: string): string[] {
 /**
  * Claude Code's hosted sessions through `executable`. With `systemPrompt`, what the probe found of
  * that executable, the adapter declares `systemPromptFile` for a CLI that takes the snapshot
- * option, and names the version of one that does not.
+ * option, names the version of one that does not, and says why when the probe could not tell.
  */
 export function createClaudeHostedSessionAdapter(
   executable = "claude",
@@ -193,9 +193,17 @@ export function createClaudeHostedSessionAdapter(
     provider: "claude",
     displayName: "Claude Code",
     capabilities,
-    ...(systemPrompt === undefined || systemPrompt.snapshotOption
-      ? {}
-      : { systemPromptFileUnavailable: { version: systemPrompt.version } }),
+    ...(systemPrompt?.snapshotOption === false
+      ? { systemPromptFileUnavailable: { version: systemPrompt.version } }
+      : {}),
+    ...(systemPrompt?.snapshotOption === null
+      ? {
+          systemPromptFileUnchecked: {
+            version: systemPrompt.version,
+            reason: systemPrompt.failure ?? "help_failed",
+          },
+        }
+      : {}),
     models: claudeHostedModels,
     claimTools: CLAUDE_CLAIM_TOOLS,
     writeIntent: claudeWriteIntent,

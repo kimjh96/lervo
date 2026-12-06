@@ -127,6 +127,14 @@ describe("the session block's size notice", () => {
       unsupported: { at: at.toISOString(), provider: "claude", version: "2.0.9" },
     });
     expect(sessionBlockAttentionItems(await readSessionBlockRecord(root))).toHaveLength(1);
+    // A probe that could not tell is its own item, which a block carried later clears too.
+    await recordSessionBlockLaunch(root, {
+      kind: "unchecked",
+      unchecked: { at: at.toISOString(), provider: "claude", version: null, reason: "help_failed" },
+    });
+    expect(
+      sessionBlockAttentionItems(await readSessionBlockRecord(root)).map((item) => item.kind),
+    ).toEqual(["session_block_unsupported", "session_block_unchecked"]);
     const block = sessionBlock({ set: set(1), miss: null }, null, 0)!;
     await recordSessionBlockLaunch(root, {
       kind: "carried",

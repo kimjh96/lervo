@@ -84,18 +84,10 @@ export async function planSessionPrompt(
   }));
   const { adapter } = request;
   if (!adapter.capabilities.systemPromptFile) {
-    const unavailable = adapter.systemPromptFileUnavailable;
-    if (unavailable === undefined) return NOTHING;
+    const outcome = withoutBlockOutcome(adapter, now);
+    if (outcome === null) return NOTHING;
     return {
-      write: () =>
-        recordSessionBlockLaunch(roots.evidenceRoot, {
-          kind: "unsupported",
-          unsupported: {
-            at: now.toISOString(),
-            provider: adapter.provider,
-            version: unavailable.version,
-          },
-        }).catch(() => undefined),
+      write: () => recordSessionBlockLaunch(roots.evidenceRoot, outcome).catch(() => undefined),
     };
   }
   const block = await buildBlock(request, roots, now, ports).catch(() => null);
@@ -122,6 +114,36 @@ export async function planSessionPrompt(
       }).catch(() => undefined);
     },
   };
+}
+
+/**
+ * What a launch without the block records: a provider CLI too old to take it, which only the owner
+ * upgrades, or a probe that could not tell, which says why and asks the owner nothing. An adapter
+ * that cannot take the block at all, such as Codex, records nothing.
+ */
+function withoutBlockOutcome(
+  adapter: HostedSessionAdapter,
+  now: Date,
+): Parameters<typeof recordSessionBlockLaunch>[1] | null {
+  const at = now.toISOString();
+  const unavailable = adapter.systemPromptFileUnavailable;
+  if (unavailable !== undefined)
+    return {
+      kind: "unsupported",
+      unsupported: { at, provider: adapter.provider, version: unavailable.version },
+    };
+  const unchecked = adapter.systemPromptFileUnchecked;
+  if (unchecked !== undefined)
+    return {
+      kind: "unchecked",
+      unchecked: {
+        at,
+        provider: adapter.provider,
+        version: unchecked.version,
+        reason: unchecked.reason,
+      },
+    };
+  return null;
 }
 
 async function buildBlock(

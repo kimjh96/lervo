@@ -109,6 +109,7 @@ export function attributeOperatingAttention(
     case "cli_resident_stale":
     case "session_block_large":
     case "session_block_unsupported":
+    case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
     // ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt.
@@ -279,7 +280,7 @@ function structuralConceptStep(
 /**
  * The owner's own step for an item Lervo must not resolve itself: Lervo never deletes the owner's
  * file, stops the owner's process, or upgrades the owner's provider CLI. A session block that is
- * only long is the agents' to shorten (ADR-0728).
+ * only long is the agents' to shorten, and one a probe could not check is asked again (ADR-0728).
  */
 function ownerStep(
   item: Extract<
@@ -291,11 +292,16 @@ function ownerStep(
         | "workspace_worktree_foreign"
         | "cli_resident_stale"
         | "session_block_large"
-        | "session_block_unsupported";
+        | "session_block_unsupported"
+        | "session_block_unchecked";
     }
   >,
 ) {
-  if (item.kind === "session_block_large" || item.kind === "session_block_unsupported")
+  if (
+    item.kind === "session_block_large" ||
+    item.kind === "session_block_unsupported" ||
+    item.kind === "session_block_unchecked"
+  )
     return sessionBlockStep(item);
   if (item.kind === "workspace_worktree_foreign")
     return {

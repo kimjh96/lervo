@@ -46,7 +46,7 @@ function io(cwd: string) {
 }
 
 /** A registered repository with one owner rule file, and a `claude` that reports `version`. */
-async function fixture(version: string, help: string) {
+async function fixture(version: string, help: string | null) {
   const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-session-block-")));
   roots.push(root);
   const repository = resolve(root, "app");
@@ -56,7 +56,7 @@ async function fixture(version: string, help: string) {
   await mkdir(bin);
   await writeFile(
     resolve(bin, "claude"),
-    `#!/bin/sh\ncase "$1" in\n  --version) echo '${version} (Claude Code)' ;;\n  --help) echo '${help}' ;;\nesac\nexit 0\n`,
+    `#!/bin/sh\ncase "$1" in\n  --version) echo '${version} (Claude Code)' ;;\n  --help) ${help === null ? "exit 1" : `printf '%s\\n' '${help}'`} ;;\nesac\nexit 0\n`,
     { mode: 0o755 },
   );
   vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
@@ -109,7 +109,10 @@ afterEach(async () => {
 
 describe("the session block at every hosted launch (ADR-0728)", () => {
   it("is written from the current set and instructions at a start, a reopen, and a participant's launch", async () => {
-    const app = await fixture("2.1.330", "  --system-prompt-snapshot <on|off>  Record it once");
+    const app = await fixture(
+      "2.1.330",
+      "  --append-system-prompt <prompt>\n  --system-prompt-snapshot <on|off>  Record it once",
+    );
     const lead = await registerAgent({
       repositoryRoot: app.repository,
       roleId: "developer",
@@ -233,6 +236,26 @@ describe("the session block at every hosted launch (ADR-0728)", () => {
         version: "2.0.9",
         actionOwner: "user",
         requiresUserAction: true,
+        blocking: false,
+      }),
+    ]);
+  });
+
+  it("launches without the block when --help cannot be read, and asks the owner nothing", async () => {
+    const app = await fixture("2.1.330", null);
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+    });
+    expect(started.launch.arguments).not.toContain("--append-system-prompt-file");
+    expect(sessionBlockAttentionItems(await readSessionBlockRecord(app.repository))).toEqual([
+      expect.objectContaining({
+        kind: "session_block_unchecked",
+        provider: "claude",
+        version: "2.1.330",
+        reason: "help_failed",
+        actionOwner: "agent",
+        requiresUserAction: false,
         blocking: false,
       }),
     ]);

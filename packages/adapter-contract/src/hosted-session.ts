@@ -180,6 +180,12 @@ export interface HostedSessionAdapter {
    * does not declare `systemPromptFile`.
    */
   readonly systemPromptFileUnavailable?: { readonly version: string | null };
+  /**
+   * Present when the adapter could not tell whether the installed CLI takes a system prompt file,
+   * such as when its help text could not be read: the version it reports, and a closed reason
+   * code. Such an adapter does not declare `systemPromptFile`, and nothing says the CLI is old.
+   */
+  readonly systemPromptFileUnchecked?: { readonly version: string | null; readonly reason: string };
 }
 
 export type HostedLaunchErrorCode =

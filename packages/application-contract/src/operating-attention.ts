@@ -3,6 +3,7 @@ import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.j
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type {
   SessionBlockLargeAttentionItemV1,
+  SessionBlockUncheckedAttentionItemV1,
   SessionBlockUnsupportedAttentionItemV1,
 } from "./session-block-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
@@ -476,6 +477,7 @@ export type OperatingAttentionItemV1 =
   | RepositoryRuleSetMissedAttentionItemV1
   | SessionBlockLargeAttentionItemV1
   | SessionBlockUnsupportedAttentionItemV1
+  | SessionBlockUncheckedAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1

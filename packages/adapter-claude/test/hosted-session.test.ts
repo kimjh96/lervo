@@ -99,7 +99,7 @@ describe("the session block in Claude Code's system prompt (ADR-0728)", () => {
       calls.push(`${executable} ${args.join(" ")}`);
       if (args[0] === "--version") return version;
       return version.startsWith("2.1.330")
-        ? "  --system-prompt-snapshot <on|off>  Record the system prompt once\n"
+        ? "  --append-system-prompt <prompt>\n  --system-prompt-snapshot <on|off>  Record it once\n"
         : "  --append-system-prompt <prompt>\n";
     };
     expect(await probeClaudeSystemPromptSupport("/opt/claude", run)).toEqual({
@@ -119,17 +119,48 @@ describe("the session block in Claude Code's system prompt (ADR-0728)", () => {
     expect(calls.filter((call) => call.endsWith("--help"))).toHaveLength(2);
   });
 
-  it("counts a help text it cannot read as no support, and asks again next time", async () => {
+  it("says why when --help cannot tell, never calls the CLI old, and asks again next time", async () => {
     forgetClaudeSystemPromptSupport();
-    let fails = true;
-    const run = async (_executable: string, args: readonly string[]) => {
-      if (args[0] === "--version") return "2.1.330 (Claude Code)";
-      if (fails) throw new Error("timed out");
-      return "--system-prompt-snapshot";
+    let help: () => string = () => {
+      throw Object.assign(new Error("timed out"), { killed: true });
     };
-    expect((await probeClaudeSystemPromptSupport("/opt/claude", run)).snapshotOption).toBe(false);
-    fails = false;
-    expect((await probeClaudeSystemPromptSupport("/opt/claude", run)).snapshotOption).toBe(true);
+    const run = async (_executable: string, args: readonly string[]) =>
+      args[0] === "--version" ? "2.1.330 (Claude Code)" : help();
+    expect(await probeClaudeSystemPromptSupport("/opt/claude", run)).toEqual({
+      version: "2.1.330",
+      snapshotOption: null,
+      failure: "help_timed_out",
+    });
+    help = () => {
+      throw Object.assign(new Error("exit 1"), { code: 1 });
+    };
+    expect((await probeClaudeSystemPromptSupport("/opt/claude", run)).failure).toBe("help_failed");
+    // A help text that lists no option Lervo knows tells nothing either.
+    help = () => "";
+    expect((await probeClaudeSystemPromptSupport("/opt/claude", run)).failure).toBe(
+      "help_unrecognized",
+    );
+    // None of these answers was kept: the next launch reads the help again.
+    help = () => "  --append-system-prompt <prompt>\n  --system-prompt-snapshot <on|off>\n";
+    expect(await probeClaudeSystemPromptSupport("/opt/claude", run)).toEqual({
+      version: "2.1.330",
+      snapshotOption: true,
+    });
+  });
+
+  it("declares nothing for a probe that could not tell, and names the reason, not a version to upgrade", () => {
+    const unknown = createClaudeHostedSessionAdapter("/opt/claude", {
+      version: "2.1.330",
+      snapshotOption: null,
+      failure: "help_timed_out",
+    });
+    expect(unknown.capabilities.systemPromptFile).toBe(false);
+    expect(unknown.systemPromptFileUnavailable).toBeUndefined();
+    expect(unknown.systemPromptFileUnchecked).toEqual({
+      version: "2.1.330",
+      reason: "help_timed_out",
+    });
+    expect(evaluateHostedSessionContract(unknown, "/work/repo")).toEqual([]);
   });
 });
 

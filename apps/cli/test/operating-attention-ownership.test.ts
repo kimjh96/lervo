@@ -311,6 +311,18 @@ describe("attention authority at consequential effects", () => {
       version: "2.0.9",
       launchedAt: healthNow.toISOString(),
     },
+    session_block_unchecked: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "session_block_unchecked",
+      state: "observed",
+      itemId: "session_block_unchecked:claude",
+      provider: "claude",
+      version: "2.1.330",
+      reason: "help_timed_out",
+      launchedAt: healthNow.toISOString(),
+    },
     terminal_texts_unread: {
       ...base,
       kind: "terminal_texts_unread",
@@ -503,6 +515,8 @@ describe("attention authority at consequential effects", () => {
     // ADR-0728: agents shorten a long block; only the owner upgrades the provider CLI.
     ["session_block_large", "knowledge derivation", false],
     ["session_block_unsupported", "owner", true],
+    // A probe that could not tell asks the owner nothing; the next launch reads the help again.
+    ["session_block_unchecked", "hosted launch", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.

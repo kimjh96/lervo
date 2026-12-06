@@ -63,6 +63,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
       .join(", ")} · since ${item.firstAt}`,
   session_block_large: sessionBlockSummary,
   session_block_unsupported: sessionBlockSummary,
+  session_block_unchecked: sessionBlockSummary,
   git_push_verify_skipped: (item) =>
     `${item.count} refused · ${[...item.agentIds, ...(item.unattributed === 0 ? [] : [`${item.unattributed} unattributed`])].join(", ")} · since ${item.firstAt}`,
   heavy_check_queue: (item) =>
