@@ -176,6 +176,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "work done": { id: "lervo.command.work.done" },
   "work drop": { id: "lervo.command.work.drop" },
   "work list": { id: "lervo.command.work.list" },
+  "work next": { id: "lervo.command.work.next" },
   "work return": { id: "lervo.command.work.return" },
   "workspace cleanup": { id: "lervo.command.workspace.cleanup" },
   "workspace hook": { id: "lervo.command.workspace.hook" },

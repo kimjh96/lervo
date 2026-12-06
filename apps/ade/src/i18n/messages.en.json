@@ -1671,6 +1671,10 @@
     "defaultMessage": "Read its work",
     "description": "What Lervo did when the agent ran `lervo work list`, as a quiet line in the conversation."
   },
+  "lervo.command.work.next": {
+    "defaultMessage": "Named its next steps",
+    "description": "What Lervo did when the agent ran `lervo work next`, naming the work records behind its next steps, as a quiet line in the conversation."
+  },
   "lervo.command.work.return": {
     "defaultMessage": "Gave work back",
     "description": "What Lervo did when the agent ran `lervo work return`, as a quiet line in the conversation."

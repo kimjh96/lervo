@@ -4014,6 +4014,12 @@
       "value": "Read its work"
     }
   ],
+  "lervo.command.work.next": [
+    {
+      "type": 0,
+      "value": "Named its next steps"
+    }
+  ],
   "lervo.command.work.return": [
     {
       "type": 0,
