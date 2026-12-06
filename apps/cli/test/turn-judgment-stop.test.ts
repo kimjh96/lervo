@@ -288,6 +288,31 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     ]);
   });
 
+  it("keeps the violation its check confirmed when the second Stop leaves another rule unchecked", async () => {
+    // A single rule with a confirmed violation reads violated, so only a second rule leaves the
+    // correction unchecked while it holds a confirmed violation.
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+      rules: [RULE, OTHER],
+      ask: twoRuleJudge(),
+    });
+    expect(await turnJudgmentAtStop(input, ports)).not.toBeNull();
+    closeMarker();
+    transcript.lines.push(assistant("m2", "Still English."), assistant("m3", "TODO 남았어요."));
+    ports.openAsk = async () => ({
+      judge: { provider: "claude", model: "haiku" },
+      ask: twoRuleJudge("failed"),
+    });
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [entry] = await record(root);
+    expect(entry!.afterHold).toMatchObject({
+      status: "unchecked",
+      reason: "check_unfinished",
+      violations: [{ ruleId: RULE.ruleId, quote: "Still English." }],
+    });
+    expect(entry!.afterHold!.violations).toHaveLength(1);
+  });
+
   it("never takes an earlier turn's entry the judgment did not hold as the first Stop's", async () => {
     const { root, ports, input, transcript, closeMarker } = await setUp({
       lines: [assistant("m1", "변경을 마쳤어요.")],
