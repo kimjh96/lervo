@@ -22,6 +22,11 @@ export interface Reading {
   readonly values?: readonly string[];
   readonly names?: readonly string[];
   readonly separator?: string;
+  /**
+   * Elements a component draws, which the harness cannot mark, to read as probes: a name for each
+   * selector, such as `{ message: "p" }`. The first match inside the place counts.
+   */
+  readonly elements?: Readonly<Record<string, string>>;
 }
 
 /** An element's opacity as painted: its own times every ancestor's, and 0 when it is hidden. */
@@ -103,6 +108,10 @@ export function read(place: Element, reading: Reading): Frame {
   const boxes: Record<string, [number, number, number, number]> = {};
   for (const probe of place.querySelectorAll<HTMLElement>("[data-probe]"))
     boxes[probe.dataset.probe ?? ""] = boxOf(probe.getBoundingClientRect());
+  for (const [name, selector] of Object.entries(reading.elements ?? {})) {
+    const element = place.querySelector(selector);
+    if (element !== null) boxes[name] = boxOf(element.getBoundingClientRect());
+  }
   // The text's box joins the boxes of the texts that paint, so a block's width does not hide it.
   const painted = textsOf(place)
     .filter((node) => seen(node.parentElement) > 0)

@@ -199,7 +199,7 @@ const SCENES: Record<string, Scene> = {
           <ToolLinesProvider conversation={UNSURE} opened={[]}>
             <UnsureMessage
               line="n1"
-              text={"Run the release check again. ".repeat(6)}
+              text={"Run the release check again. ".repeat(12)}
               message={undefined}
             />
           </ToolLinesProvider>

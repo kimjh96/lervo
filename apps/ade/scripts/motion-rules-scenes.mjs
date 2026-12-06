@@ -153,12 +153,15 @@ export const SCENES = [
   },
   {
     // Audit 22: an unsure message learns that it overflows only when its resize observer reports,
-    // after the first paint; then the line turns into the caret's button and its words move.
+    // after the first paint; then its caret arrives and the line turns into the caret's button. The
+    // probes are the caret and the words' paragraph, not the words' lines, which break where the
+    // platform's fonts do.
     name: "unsure-first-paint",
     events: [[0, 1]],
     mount: 0,
     until: 400,
-    probes: ["text.w", "text.h"],
+    reading: { elements: { caret: "svg", message: "p[data-folded]" } },
+    probes: ["caret.w", "message.y", "message.h"],
     rules: [5],
   },
   {
