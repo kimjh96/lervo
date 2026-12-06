@@ -85,6 +85,8 @@ export function chooseLearnedSubject(input: {
   readonly entries: readonly StoredAgentMemory[];
   readonly subject?: string;
   readonly newSubject?: string;
+  /** Every lesson of the agent's own, resting ones too, which `subject` may name (Bora, #1276). */
+  readonly named?: readonly StoredAgentMemory[];
 }): LearnedSubject {
   const bySubject = (subject: string) =>
     input.entries.find((stored) => stored.entry.subject === subject) ?? null;
@@ -93,6 +95,9 @@ export function chooseLearnedSubject(input: {
   if (input.subject !== undefined) {
     const joins = bySubject(input.subject);
     if (joins !== null) return { subject: input.subject, joins };
+    // A lesson of the agent's that rests is still its own: naming it is not a miss.
+    if ((input.named ?? []).some((stored) => stored.entry.subject === input.subject))
+      return { subject: input.subject, joins: null };
     const near = input.entries
       .map((stored) => stored.entry.subject)
       .filter((subject) => words(subject).some((word) => words(input.subject!).includes(word)));
@@ -173,7 +178,11 @@ export interface LearnedOutcome {
  */
 export type LearnedPlan =
   | { readonly none: true }
-  | { readonly refusal: string }
+  | {
+      readonly refusal: string;
+      /** A version the refusal showed in full, which the session's next write starts from. */
+      readonly shown?: { readonly itemId: string; readonly contentHash: string };
+    }
   | {
       readonly entry: AgentMemoryEntry;
       readonly base: string | null;
@@ -220,6 +229,7 @@ export async function prepareLearned(request: LearnedRequest): Promise<LearnedPl
   const chosen = chooseLearnedSubject({
     paths,
     entries: live,
+    named: own.filter(({ entry }) => entry.level === "agent"),
     ...(request.subject === undefined ? {} : { subject: request.subject }),
     ...(request.newSubject === undefined ? {} : { newSubject: request.newSubject }),
   });
@@ -231,7 +241,10 @@ export async function prepareLearned(request: LearnedRequest): Promise<LearnedPl
   const base =
     existing === null ? null : writeBase(request.seen, existing.itemId, existing.contentHash);
   if (existing !== null && base !== existing.contentHash && !agentMemoryKeptBeside(existing.entry))
-    return { refusal: unseenLine(chosen.subject, existing, kind) };
+    return {
+      refusal: unseenLine(chosen.subject, existing),
+      shown: { itemId: existing.itemId, contentHash: existing.contentHash },
+    };
   const entry = await learnedEntry(request, chosen.subject, kind, paths);
   const problem = agentMemoryEntryProblem(entry);
   if (problem !== null) return { refusal: problem };
@@ -302,11 +315,16 @@ export async function keepLearned(request: LearnedRequest): Promise<LearnedOutco
   return writeLearned(request, plan);
 }
 
-function unseenLine(subject: string, existing: StoredAgentMemory, kind: AgentMemoryKind): string {
+/**
+ * Why a lesson waits for the session to see the one it would replace, with that lesson's text:
+ * once shown, the same command run again replaces it (Bora, #1276).
+ */
+function unseenLine(subject: string, existing: StoredAgentMemory): string {
+  const resting = (existing.entry.dormant ?? null) === null ? "" : " (dormant)";
   return [
-    `What you learned goes to your lesson "${subject}"${(existing.entry.dormant ?? null) === null ? "" : " (dormant)"}, which this session has not seen; it was not changed. Its text now:`,
+    `your lesson "${subject}"${resting} holds text this session had not seen, so it was not replaced. Its text now:`,
     existing.entry.text,
-    `Write its whole new text with \`lervo agent memory record --kind ${kind} --subject "${subject}" --stdin\`.`,
+    "Run the same command again to replace it with your lesson, which then must say all of it; or give --learned none.",
   ].join("\n");
 }
 

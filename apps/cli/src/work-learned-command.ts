@@ -65,11 +65,21 @@ export async function checkLearnedFirst(
       ...(await requestOf(context, roots, record, values)),
       storage,
     });
-    if ("refusal" in plan)
-      throw new CommandFailure(
-        "work_learned_not_kept",
-        `Nothing was changed: what you learned cannot be kept, since ${plan.refusal} Fix --learned, or give --learned none, and run the same command again.`,
-      );
+    if (!("refusal" in plan)) return;
+    // The text the refusal shows is seen now, so the same command run again starts from it.
+    if (plan.shown !== undefined)
+      await markMemoryShown(
+        roots.evidenceRoot,
+        context.caller.session,
+        plan.shown.itemId,
+        plan.shown.contentHash,
+      ).catch(() => undefined);
+    throw new CommandFailure(
+      "work_learned_not_kept",
+      plan.shown === undefined
+        ? `Nothing was changed: what you learned cannot be kept: ${plan.refusal} Fix --learned, or give --learned none, and run the same command again.`
+        : `Nothing was changed: ${plan.refusal}`,
+    );
   } finally {
     await storage.close();
   }
@@ -91,7 +101,7 @@ export async function learnedLine(
     const plan = await prepareLearned(request);
     if ("none" in plan) return "";
     if ("refusal" in plan)
-      return `The work changed, but what you learned was not kept, since ${plan.refusal} Keep it with \`lervo agent memory record\`: ${request.text.trim()}`;
+      return `The work changed, but what you learned was not kept: ${plan.refusal}\nKeep it with \`lervo agent memory record\`: ${request.text.trim()}`;
     const kept = await writeLearned(request, plan);
     // Unmarked, the session's next write on the lesson keeps both texts: nothing is lost.
     if (kept.shown !== null)

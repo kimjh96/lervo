@@ -745,7 +745,7 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
         now: new Date("2026-12-06T03:00:00.000Z"),
       });
       expect(said.line).toContain(
-        'your lesson "apps/cli/src" (dormant), which this session has not seen',
+        'your lesson "apps/cli/src" (dormant) holds text this session had not seen',
       );
       expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.text).toBe(entry.text);
       // A null base means "does not exist yet": a subject another session made meanwhile is kept.

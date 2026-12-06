@@ -24,6 +24,7 @@ import {
   moveWork,
   readAgentMemory,
   readWorkLedger,
+  recordAgentMemory,
   recordWorkCalled,
 } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it, vi } from "vitest";
@@ -45,6 +46,7 @@ import {
   launchSession,
   memory,
   repository,
+  sessionStateDirectory,
   sessionOf,
   useSessionFixture,
 } from "./agent-session-fixture.js";
@@ -1116,6 +1118,51 @@ describe("lervo work (ADR-0700)", () => {
     ]);
   });
 
+  it("shows a lesson the session had not seen when it refuses, so the same command run again replaces it (Bora, #1276)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    // Another session of Orin's left a lesson on the subject, now at rest: this session never saw it.
+    const storage = await openKnowledgeStoreStorage(at.root, { home: sessionStateDirectory() });
+    try {
+      await recordAgentMemory(storage, {
+        entry: {
+          schemaVersion: 1,
+          agentId: at.orin,
+          workspaceId: CONVERSATION,
+          subject: "core-link/notices",
+          kind: "decision",
+          text: "An older lesson on notices that a later finding put to rest.",
+          scope: { paths: [], actions: [] },
+          source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+          anchors: [],
+          closesOn: [],
+          level: "agent",
+          recordedAt: "2026-12-06T07:00:00.000Z",
+          dormant: { reason: "retired", at: "2026-12-06T07:10:00.000Z" },
+        },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+    } finally {
+      await storage.close();
+    }
+    const lesson =
+      "Gate a new notice code behind a capability, since the installed app shows unknown codes as warnings.";
+    const args = ["done", "--learned", lesson, "--learned-subject", "core-link/notices"];
+    const refused = await at.run(at.orin, ...args);
+    expect(refused).toMatchObject({ code: 1, error: { code: "work_learned_not_kept" } });
+    expect(refused.text).toContain("An older lesson on notices that a later finding put to rest.");
+    expect(refused.text).toContain("Run the same command again to replace it");
+    expect(
+      await at.store((storage) => readWorkLedger(storage).records.get(record.itemId)?.result),
+    ).toBeNull();
+    // The refusal showed it, so the same command now records the result and replaces the lesson.
+    const kept = await at.run(at.orin, ...args);
+    expect(kept, kept.text).toMatchObject({ code: 0, record: { itemId: record.itemId } });
+    expect(await memory(at.root, at.orin)).toMatchObject([
+      { subject: "core-link/notices", text: lesson },
+    ]);
+  });
+
   it("hands work over, drops it, and puts it aside", async () => {
     const at = await setup();
     const record = await given(at);
@@ -1395,7 +1442,7 @@ describe("lervo work (ADR-0700)", () => {
       // Nothing is changed, and the reason says what to fix.
       expect(code, stdout + stderr).toBe(1);
       const said =
-        "Nothing was changed: what you learned cannot be kept, since it is under 40 characters, too short to say what was learned.";
+        "Nothing was changed: what you learned cannot be kept: it is under 40 characters, too short to say what was learned.";
       if (json) {
         expect(JSON.parse(stdout)).toMatchObject({
           error: { code: "work_learned_not_kept", message: expect.stringContaining(said) },
