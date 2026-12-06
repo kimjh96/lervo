@@ -55,9 +55,17 @@ describe("next steps named as records (pli_a0cabb24)", () => {
     // Work that ended brings nobody back.
     room.drop(juno, given);
     expect(nameNext(room.ledger, named([given]))).toMatchObject({ code: "work_next_not_yours" });
+    // The same record named twice is one step.
     expect(
       nameNext(room.ledger, named(Array.from({ length: MAXIMUM_NEXT_STEPS + 1 }, () => own))),
     ).toMatchObject({ ok: true });
+    // More distinct steps than one naming holds say so, never that a step is not the agent's.
+    const many = Array.from({ length: MAXIMUM_NEXT_STEPS + 1 }, () => room.given(juno, orin, own));
+    expect(nameNext(room.ledger, named(many))).toMatchObject({
+      ok: false,
+      code: "work_next_too_many",
+      itemId: null,
+    });
   });
 
   it("records `none` as a named empty list, and says when a session last named its steps", () => {

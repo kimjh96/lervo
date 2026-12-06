@@ -1,7 +1,7 @@
 // The arguments of `lervo work` (ADR-0700): what each action takes, and the usage it answers with.
 import { parseArgs } from "node:util";
 
-import type { WorkVerdict } from "@lervo/repository-knowledge";
+import { MAXIMUM_NEXT_STEPS, type WorkVerdict } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
 
@@ -17,7 +17,7 @@ export const workUsage = [
   "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
   "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
-  "    next names the records that bring you back for each next step your last message states: work you hold, or work you gave out whose result comes back. Every move takes the same as --next <item-id>|none; a turn that names none is held once at its end.",
+  "    next names the records that bring you back for each next step your last message states: work you hold, or work you gave out whose result comes back. Every move takes the same as --next <item-id>|none, and an assign with --title takes --next new for the work it creates; a turn that names none is held once at its end.",
   "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson, replacing one you were shown; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
 ].join("\n");
 
@@ -83,6 +83,9 @@ function parseOptions(args: string[]) {
 export type WorkValues = ReturnType<typeof parseWorkArguments>["values"];
 type Option = Exclude<keyof WorkValues, "root" | "json">;
 
+/** In `--next` on an assign that creates work: that work. */
+export const NEW_STEP = "new";
+
 export type WorkAction = "assign" | "done" | "ask" | "return" | "drop" | "next";
 
 const LEARNED: readonly Option[] = [
@@ -112,8 +115,17 @@ export function nextStepsOf(action: string, positionals: string[], values: WorkV
     if (named.length > 1) throw new WorkUsageError("none goes alone.");
     return [];
   }
-  const bad = named.find((itemId) => !ITEM_ID.test(itemId));
-  if (bad !== undefined) throw new WorkUsageError(`"${bad}" is not the ID of work.`);
+  // `new` is the record this assign creates, whose ID the command makes (Orin, #1252).
+  const creates = action === "assign" && values.title !== undefined;
+  const bad = named.find((itemId) => !ITEM_ID.test(itemId) && !(itemId === NEW_STEP && creates));
+  if (bad !== undefined)
+    throw new WorkUsageError(
+      bad === NEW_STEP
+        ? "--next new names the work an assign with --title creates."
+        : `"${bad}" is not the ID of work.`,
+    );
+  if (new Set(named).size > MAXIMUM_NEXT_STEPS)
+    throw new WorkUsageError(`Name at most ${MAXIMUM_NEXT_STEPS} next steps at once.`);
   return named;
 }
 

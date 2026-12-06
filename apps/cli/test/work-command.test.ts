@@ -1000,6 +1000,34 @@ describe("lervo work (ADR-0700)", () => {
       code: 0,
       record: { state: "cancelled" },
     });
+    // An assign names the work it creates with `--next new`, in the same write (Orin, #1252).
+    const created = await at.run(
+      at.orin,
+      "assign",
+      "--to",
+      at.orin,
+      "--title",
+      "Report the parser's install",
+      "--done-when",
+      "Reported",
+      "--next",
+      "new",
+    );
+    expect(created.code, created.text).toBe(0);
+    expect(
+      await at.store((storage) => readWorkLedger(storage).nextNamed.get(digest(at.orin))?.next),
+    ).toEqual([created.record!.itemId]);
+    expect((await at.run(at.orin, "next", "new")).text).toContain(
+      "--next new names the work an assign with --title creates",
+    );
+    // Too many steps say so, never that a step is not the agent's.
+    const many = Array.from(
+      { length: 17 },
+      (_, index) => `pli_${index.toString(16).padStart(24, "0")}`,
+    );
+    expect((await at.run(at.orin, "next", ...many)).text).toContain(
+      "Name at most 16 next steps at once",
+    );
   });
 
   it("hands work over, drops it, and puts it aside", async () => {

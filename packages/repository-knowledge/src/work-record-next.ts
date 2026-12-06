@@ -35,8 +35,7 @@ export interface NamedNext {
 /** The event that records the named next steps, or the refusal naming the first that fails. */
 export function nameNext(ledger: WorkLedger, input: NamedNext): WorkMove {
   const next = [...new Set(input.next)];
-  if (next.length > MAXIMUM_NEXT_STEPS)
-    return refuseWork("work_next_not_yours", next[MAXIMUM_NEXT_STEPS] ?? null);
+  if (next.length > MAXIMUM_NEXT_STEPS) return refuseWork("work_next_too_many", null);
   for (const itemId of next) {
     if (!ledger.records.has(itemId)) return refuseWork("work_unknown", itemId);
     if (!bringsBack(ledger, itemId, input.agent)) return refuseWork("work_next_not_yours", itemId);
@@ -56,7 +55,8 @@ export function nameNext(ledger: WorkLedger, input: NamedNext): WorkMove {
 
 /**
  * Adds the named next steps to a move, judged on the records as the move leaves them, so a record
- * the move itself creates can be named. A refused step refuses the whole move.
+ * the move itself creates can be named; at the command line, `assign --next new` names it. A
+ * refused step refuses the whole move.
  */
 export function withNextSteps(move: WorkMove, ledger: WorkLedger, input: NamedNext): WorkMove {
   if (!move.ok) return move;

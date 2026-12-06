@@ -40,10 +40,10 @@ Every turn of a conversation's agent names its next steps as records, or names n
   - work it holds;
   - work it gave out whose result comes back to it as requester.
 
-  Any other record is refused with `work_next_not_yours`, and nothing is written.
+  Any other record is refused with `work_next_not_yours`, and more than 16 steps with `work_next_too_many`. Nothing is written for a refusal.
 
 - **How a step is named.** A step is named on a move: `--next <item-id>...` or `--next none` on `lervo work assign`, `done`, `ask`, `return`, and `drop`.
-  - The steps go in the same write as the move, so a record the move creates can be named.
+  - The steps go in the same write as the move. An assign that creates work names it with `--next new`, since the command makes its ID.
   - A refused step refuses the move.
 
   A turn that makes no move names its steps with `lervo work next <item-id>...` or `lervo work next none`.
@@ -70,7 +70,8 @@ An agent can name `none` and still promise in words. That is now its own recorde
 
 - The event, the `--next` option, `lervo work next`, and the `Stop` check ship with tests for:
   - a refused step;
-  - a step a move creates;
+  - a step an assign creates, named with `--next new`;
+  - too many steps;
   - `none`;
   - a turn that named none being held once;
   - each case that is not asked.

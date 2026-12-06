@@ -4,7 +4,9 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { createAnchorChecker, type PlanLedger } from "@lervo/repository-knowledge";
 
 import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
+import { scanGonePaths } from "./agent-memory-paths-gone.js";
 import { scanRevertedResults } from "./agent-memory-reverts.js";
+import { scanUnusedMemory } from "./agent-memory-unused.js";
 import { readAgentMemory } from "./agent-memory-store.js";
 import { createAnchorProbes } from "./anchor-probes.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
@@ -39,6 +41,13 @@ export async function checkAgentMemoryAnchors(input: {
   if (!(await anchorsDue(input.root, input.now))) return;
   // ADR-0693 decision 5: results the base branch reverted go to rest, and wake when restored.
   await scanRevertedResults({ store: input.store, root: input.root, now: input.now });
+  // ADR-0726 decision 4: entries whose paths the base branch deleted, or that no session used.
+  await scanGonePaths({ store: input.store, root: input.root, now: input.now });
+  // A count that throws keeps its state where it was and runs again next cycle; the anchors
+  // after it are still checked.
+  await scanUnusedMemory({ store: input.store, root: input.root, now: input.now }).catch(
+    () => undefined,
+  );
   const anchors = residentAnchors((await readAgentMemory(input.store, null)).entries);
   if (anchors.length === 0) return;
   const checkAnchors = createAnchorChecker({

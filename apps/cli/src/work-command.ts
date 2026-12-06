@@ -9,7 +9,6 @@ import {
   dropWork,
   finishWork,
   handWork,
-  nameNext,
   OWNER,
   partiesAbove,
   returnWork,
@@ -18,7 +17,6 @@ import {
   type WorkLedger,
   type WorkMove,
   type WorkParty,
-  withNextSteps,
 } from "@lervo/repository-knowledge";
 import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
@@ -49,9 +47,11 @@ import {
   ownWorkText,
 } from "./work-command-text.js";
 import { commitNamed } from "./work-commits.js";
+import { heldTarget } from "./work-held-target.js";
 import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
 import { authorOf, broughtChanges, isNewResult } from "./work-newness.js";
 import { learnedLine } from "./work-learned-command.js";
+import { nameNextSteps, withNamedSteps, type NextStepsCaller } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { teamAgents } from "./workspace-participants.js";
@@ -262,17 +262,11 @@ const drop: Action = async (context) => {
 };
 
 /** pli_a0cabb24: the records that bring the agent back for the next steps its message states. */
-const nameNextSteps: Action = async (context) => (latest) =>
-  nameNext(latest, nextInput(context, latest, context.next ?? []));
-
-function nextInput(context: Context, ledger: WorkLedger, next: readonly string[]) {
-  return {
-    agent: context.caller.agent,
-    next,
-    itemId: turnItemOf(context, ledger),
-    providerSessionDigest: context.caller.sessionDigest,
-  };
-}
+const stepsCaller = (context: Context): NextStepsCaller => ({
+  agent: context.caller.agent,
+  sessionDigest: context.caller.sessionDigest,
+  turnItem: (ledger) => turnItemOf(context, ledger),
+});
 
 const ACTIONS: Readonly<Record<WorkAction, Action>> = {
   assign,
@@ -280,18 +274,17 @@ const ACTIONS: Readonly<Record<WorkAction, Action>> = {
   ask,
   return: giveBack,
   drop,
-  next: nameNextSteps,
+  next: async (context) => nameNextSteps(stepsCaller(context), context.next ?? []),
 };
 
 async function change(context: Context, action: WorkAction): Promise<WorkMove> {
   for (let attempt = 1; ; attempt += 1) {
     const decided = await ACTIONS[action](context, readWorkLedger(context.storage));
     // A move that names its next steps names them in the same write (pli_a0cabb24).
-    const next = context.next;
     const decide: Decide =
-      action === "next" || next === undefined
+      action === "next" || context.next === undefined
         ? decided
-        : (latest) => withNextSteps(decided(latest), latest, nextInput(context, latest, next));
+        : withNamedSteps(decided, stepsCaller(context), context.next);
     try {
       return moveWork(context.storage, decide, {
         now: context.now.toISOString(),
@@ -380,6 +373,7 @@ export async function runWorkCommand(
           question: ledger.questions.has(record.itemId),
           memoryMiss: null,
           movedUpTo: movedUpTo(move.events, move.itemId),
+          heldTarget: heldTarget(ledger, record, caller.agent.agentId, context.now.toISOString()),
           warnings,
         }),
       );

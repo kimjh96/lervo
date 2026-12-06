@@ -8,11 +8,11 @@ As of: 2026-12-06
 ## Naming
 
 - `lervo work next <item-id>...` names up to 16 records, and `lervo work next none` names none.
-- Each move takes the same with `--next`: `assign`, `done`, `ask`, `return`, and `drop`. The steps are written with the move, judged on the records as the move leaves them, and a refused step refuses the move.
+- Each move takes the same with `--next`: `assign`, `done`, `ask`, `return`, and `drop`. The steps are written with the move, judged on the records as the move leaves them, and a refused step refuses the move. An assign with `--title` names the work it creates with `--next new`, since the command makes its ID; `new` anywhere else is a usage error. An assign with `--title` names the work it creates with `--next new`, since the command makes its ID; `new` anywhere else is a usage error.
 - A named record must be open and bring the agent back:
   - its `with` is the agent;
   - or its `requester` is the agent, whose result comes back to it.
-- Any other record is refused with `work_next_not_yours`. An unknown one is refused with `work_unknown`. Nothing is written for a refusal.
+- Any other record is refused with `work_next_not_yours`. An unknown one is refused with `work_unknown`. More than 16 distinct steps are refused with `work_next_too_many`, a usage error at the command line. Nothing is written for a refusal.
 
 ## The event
 
@@ -49,5 +49,5 @@ A check that does not finish within 3 seconds, or cannot read the launch records
 
 - A record the agent holds and one whose result comes back to it are taken. Another agent's record, an ended one, and an unknown one are refused, and nothing is written.
 - `none` is recorded as an empty list. A session's last naming counts only at or after the turn's start.
-- A move can name a record it creates. A move with a refused step is refused as a whole.
+- An assign names the work it creates with `--next new`. A move with a refused step is refused as a whole. 17 steps are refused as too many.
 - A conversation agent's turn that named none is held once. One that named steps or `none` ends. A session outside a conversation, a turn without a recorded start, and a repository before work records are not asked. A failed read is said.
