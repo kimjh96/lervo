@@ -36,9 +36,9 @@ export async function turnJudgmentAtReenteredStop(
 /**
  * The entry the turn's first `Stop` wrote. That `Stop` closed the turn's open-turn marker when it
  * recorded the turn, so a second `Stop` finds no marker. It takes the session's newest entry
- * instead, only when the judgment held that turn, it reads the same transcript, and no note says a
- * later first `Stop` of the session could not record its judgment. An entry the judgment did not
- * hold may be an earlier turn's, so it is never taken.
+ * instead, only when the judgment held that turn, its second `Stop` has not recorded yet, it reads
+ * the same transcript, and no note says a later first `Stop` of the session could not record its
+ * judgment. Any other entry may be an earlier turn's, so it is never taken.
  */
 async function firstStopEntry(
   input: TurnJudgmentStopInput,
@@ -50,7 +50,13 @@ async function firstStopEntry(
   const marked = entries.find((item) => item.turnKey === turn.turnKey);
   if (marked !== undefined) return marked;
   const newest = entries.filter((item) => item.sessionDigest === turn.sessionDigest).at(-1);
-  if (newest === undefined || newest.held !== true || newest.transcript === null) return null;
+  if (
+    newest === undefined ||
+    newest.held !== true ||
+    newest.afterHold !== undefined ||
+    newest.transcript === null
+  )
+    return null;
   if (input.transcriptPath !== undefined && newest.transcript.path !== input.transcriptPath)
     return null;
   const notes = await ports
