@@ -116,20 +116,36 @@ describe("the turn judgment record (ADR-0738)", () => {
     );
   });
 
-  it("replaces an entry only as the writer's guard allows", async () => {
+  it("writes an entry it read only while the record still holds the copy it read", async () => {
     const root = await temporaryRoot();
-    await writeTurnJudgments(root, [entry("turn", { status: "judged" })], { now, waitMs: 1_000 });
     const transcript = { path: resolve(root, "session.jsonl"), start: 0, end: 10 };
-    await writeTurnJudgments(
+    const unchecked = { status: "unchecked" as const, reason: "timeout" as const, transcript };
+    await writeTurnJudgments(root, [entry("raced", unchecked), entry("kept", unchecked)], {
+      now,
+      waitMs: 1_000,
+    });
+    const [kept, read] = await readTurnJudgments(root, now);
+    // Another writer judged the turn after this writer read it.
+    const other = entry("raced", { status: "judged", residentJudgeCalls: 1 });
+    await writeTurnJudgments(root, [other], { now, waitMs: 1_000 });
+    const written = await writeTurnJudgments(
       root,
-      [entry("turn", { status: "unchecked", reason: "timeout", transcript })],
-      {
-        now,
-        waitMs: 1_000,
-        replaces: (latest) => latest?.status === "unchecked",
-      },
+      [
+        entry("raced", { status: "unchecked", reason: "check_unfinished", transcript }),
+        entry("kept", { status: "judged" }),
+        entry("gone", { status: "judged" }),
+        entry("free", { status: "judged" }),
+      ],
+      { now, waitMs: 1_000, readAs: [read!, kept!, entry("gone", unchecked)] },
     );
-    expect((await readTurnJudgments(root, now))[0]).toMatchObject({ status: "judged" });
+    expect(written).toBe(2);
+    const byKey = (left: TurnJudgmentEntry, right: TurnJudgmentEntry) =>
+      left.turnKey.localeCompare(right.turnKey);
+    expect((await readTurnJudgments(root, now)).sort(byKey)).toEqual([
+      entry("free", { status: "judged" }),
+      entry("kept", { status: "judged" }),
+      other,
+    ]);
   });
 
   it("adds only afterHold onto the entry as it is now, and only where it has none", async () => {

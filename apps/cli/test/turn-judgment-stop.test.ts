@@ -608,6 +608,43 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     });
   });
 
+  it("keeps the resident's judgment of the holding turn written while the second Stop judged it whole", async () => {
+    const { ports, input, transcript, root, later } = await heldForEarlierTurn();
+    // As when the holding turn's own check had not finished: its second Stop judges it whole.
+    const [, own] = await readTurnJudgments(root, later);
+    await writeTurnJudgments(root, [{ ...own!, status: "unchecked", reason: "check_unfinished" }], {
+      now: later,
+      waitMs: 1_000,
+    });
+    transcript.lines.push(assistant("m2", "Still English."));
+    const open = ports.openAsk;
+    ports.openAsk = async (...args) => {
+      const bound = await open(...args);
+      return {
+        ...bound,
+        ask: async (call) => {
+          const [, holding] = await readTurnJudgments(root, later);
+          // The resident records its judgment of the holding turn while this call runs.
+          if (holding!.residentJudgeCalls === undefined)
+            await writeTurnJudgments(
+              root,
+              [{ ...holding!, status: "judged", residentJudgeCalls: 1 }],
+              { now: later, waitMs: 1_000 },
+            );
+          return bound.ask(call);
+        },
+      };
+    };
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [named, holding] = await readTurnJudgments(root, later);
+    expect(holding).toMatchObject({ status: "judged", residentJudgeCalls: 1 });
+    // The named entry's correction is still recorded.
+    expect(named!.afterHold).toMatchObject({
+      status: "judged",
+      violations: [{ quote: "Still English." }],
+    });
+  });
+
   it("counts a violation after the hold once, on the holding turn, as for Eren's at 14:22", async () => {
     const { ports, input, transcript, root, later } = await heldForEarlierTurn();
     transcript.lines.push(assistant("m2", "Still English."));

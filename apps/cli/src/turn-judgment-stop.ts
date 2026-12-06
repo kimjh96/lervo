@@ -121,20 +121,27 @@ const sameViolation = (
   left.index === right.index &&
   left.quote === right.quote;
 
-/** Writes entries within what the hook has left; false when the record could not be written. */
+/**
+ * Writes entries within what the hook has left; false when the record could not be written.
+ * `only` and `readAs` are `writeTurnJudgments`'s.
+ */
 export async function record(
   input: TurnJudgmentStopInput,
   ports: TurnJudgmentStopPorts,
   entries: readonly TurnJudgmentEntry[],
-  waitMs?: number,
-  only?: "afterHold",
+  options: {
+    waitMs?: number;
+    only?: "afterHold";
+    readAs?: readonly TurnJudgmentEntry[];
+  } = {},
 ): Promise<boolean> {
+  const { waitMs, ...guard } = options;
   const left = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - 1_000 - ports.clock();
   try {
     await ports.writeRecord(input.evidenceRoot, entries, {
       now: ports.now(),
       waitMs: Math.max(0, Math.min(waitMs ?? SQLITE_FILE_LOCK_WAIT_MS, left)),
-      ...(only === undefined ? {} : { only }),
+      ...guard,
     });
     return true;
   } catch {
@@ -228,7 +235,7 @@ export async function judgeWholeTurn(
   }
   // Written before any call. Its lock wait comes out of the time left and never leaves less than
   // the minimum; a turn the record cannot hold gets no call.
-  if (!(await record(input, ports, [entry], left - TURN_JUDGMENT_MINIMUM_MS))) {
+  if (!(await record(input, ports, [entry], { waitMs: left - TURN_JUDGMENT_MINIMUM_MS }))) {
     await noteUnrecorded(input, ports, turn, now);
     return null;
   }

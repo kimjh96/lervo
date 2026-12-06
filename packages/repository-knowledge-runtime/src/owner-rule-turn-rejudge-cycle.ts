@@ -160,9 +160,8 @@ export async function runOwnerRuleTurnRejudgeCycle(
   // The entry is written only as the cycle read it: a `Stop` may have judged the turn, or added a
   // hold's `heldBy` or a second `Stop`'s `afterHold` to it, while the calls ran. Then the result
   // is dropped and a later cycle reads the entry again, so nothing another writer recorded is lost.
-  const read = canonicalJson(entry);
-  const unchanged = (latest: TurnJudgmentEntry | undefined) =>
-    latest !== undefined && canonicalJson(latest) === read;
+  const write = (written: TurnJudgmentEntry) =>
+    writeTurnJudgments(root, [written], { now: finished, waitMs: 2_000, readAs: [entry] });
   // A call the host held back, because the host was full or the provider paused, is no attempt:
   // the turn waits as it was for a later cycle. A judgment that ran and did not finish spends one.
   const judgeCalls = (entry.residentJudgeCalls ?? 0) + (judged ? 1 : 0);
@@ -170,11 +169,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
     // The judgment ran and its checks were held back: count the call, so it is not repeated
     // without bound.
     if (judged)
-      await writeTurnJudgments(
-        root,
-        [{ ...entry, updatedAt: finished.toISOString(), residentJudgeCalls: judgeCalls }],
-        { now: finished, waitMs: 2_000, replaces: unchanged },
-      );
+      await write({ ...entry, updatedAt: finished.toISOString(), residentJudgeCalls: judgeCalls });
     return { status: "deferred", turnKey: entry.turnKey };
   }
   const settled = judgedTurnEntry(
@@ -196,11 +191,7 @@ export async function runOwnerRuleTurnRejudgeCycle(
           residentAttempts: (entry.residentAttempts ?? 0) + 1,
           residentJudgeCalls: judgeCalls,
         };
-  const written = await writeTurnJudgments(root, [attempted], {
-    now: finished,
-    waitMs: 2_000,
-    replaces: unchanged,
-  });
+  const written = await write(attempted);
   return written === 1 && settled.status === "judged"
     ? { status: "judged", turnKey: entry.turnKey }
     : { status: "deferred", turnKey: entry.turnKey };

@@ -126,8 +126,7 @@ async function judgeAfterHold(
         ...(own === null ? [] : [{ ...first, updatedAt, afterHold: own }]),
         ...named.map((item) => ({ ...item, updatedAt, afterHold: each(item) })),
       ],
-      undefined,
-      "afterHold",
+      { only: "afterHold" },
     );
   };
   const unchecked = (reason: NonNullable<TurnJudgmentAfterHold["reason"]>) => {
@@ -200,6 +199,10 @@ async function judgeAfterHold(
           judged.filter((rule) => namedRules.includes(rule.ruleId)),
         ),
   ]);
-  await record(input, ports, [judgedTurnEntry(first, judged, result, bound.judge, ports.now())]);
+  // Written only onto the entry as this `Stop` read it: the resident judges an unchecked entry,
+  // held or not, while turns run, and a judgment it recorded meanwhile stays.
+  await record(input, ports, [judgedTurnEntry(first, judged, result, bound.judge, ports.now())], {
+    readAs: [first],
+  });
   if (since !== null) await after(null, (item) => afterHoldOf(since, violatedRules(item)));
 }

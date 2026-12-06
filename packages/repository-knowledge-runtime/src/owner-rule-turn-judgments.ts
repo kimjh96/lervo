@@ -9,7 +9,11 @@ import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import type { OwnerRuleTurnItemKind, OwnerRuleTurnResult } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  type OwnerRuleTurnItemKind,
+  type OwnerRuleTurnResult,
+} from "@lervo/repository-knowledge";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 const STATE_ROOT = ".lervo/state/knowledge";
@@ -211,7 +215,10 @@ async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]):
 /**
  * Writes `own`, one writer's entries, under the record's lock onto what it holds now: each
  * replaces the entry with its turn key, and every other entry stays as another writer left it.
- * With `only: "afterHold"`, each entry adds its `afterHold` to the entry the record holds now,
+ * A writer reads an entry before its calls and writes after them, so `readAs` names the copies it
+ * read: an entry whose turn key one of them has is written only while the record still holds
+ * exactly that copy, and otherwise is dropped, so nothing another writer recorded meanwhile is
+ * undone. With `only: "afterHold"`, each entry adds its `afterHold` to the entry the record holds now,
  * where that one has none, and nothing else of it is written: a second `Stop` read its named
  * entries before its calls, and a judgment the resident recorded meanwhile stays. The lock wait
  * is at most `waitMs`; past it this throws the lock's contention error, and nothing was written.
@@ -223,8 +230,8 @@ export async function writeTurnJudgments(
   options: {
     now: Date;
     waitMs: number;
-    /** Whether an entry replaces the one the record holds now; absent replaces always. */
-    replaces?: (latest: TurnJudgmentEntry | undefined) => boolean;
+    /** The copies the writer read before its calls; see above. */
+    readAs?: readonly TurnJudgmentEntry[];
     only?: "afterHold";
   },
 ): Promise<number> {
@@ -234,10 +241,15 @@ export async function writeTurnJudgments(
     async () => {
       const current = await readTurnJudgments(root, options.now);
       const held = new Map(current.map((entry) => [entry.turnKey, entry]));
+      const read = new Map(
+        (options.readAs ?? []).map((entry) => [entry.turnKey, canonicalJson(entry)]),
+      );
       const replaced = new Map<string, TurnJudgmentEntry>();
       for (const entry of own) {
         const latest = held.get(entry.turnKey);
-        if (!(options.replaces?.(latest) ?? true)) continue;
+        const copy = read.get(entry.turnKey);
+        if (copy !== undefined && (latest === undefined || canonicalJson(latest) !== copy))
+          continue;
         if (options.only !== "afterHold") replaced.set(entry.turnKey, entry);
         else if (latest !== undefined && latest.afterHold === undefined && entry.afterHold)
           replaced.set(entry.turnKey, {

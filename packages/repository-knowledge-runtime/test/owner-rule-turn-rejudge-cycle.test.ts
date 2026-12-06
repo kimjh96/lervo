@@ -199,6 +199,32 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     });
   });
 
+  it("counts a judgment whose checks were held back only on the entry as it read it", async () => {
+    const { idle, root } = await unchecked();
+    const afterHold = { status: "judged" as const, violations: [] };
+    const judging = oneAtATime(() => "defer");
+    let stopped = false;
+    const ask: OwnerRuleTurnResidentAsk = async (entry, call) => {
+      if (!stopped) {
+        stopped = true;
+        // A second Stop records the turn's correction while the resident's judgment runs.
+        await writeTurnJudgments(root, [{ ...entry, afterHold }], {
+          now,
+          waitMs: 1_000,
+          only: "afterHold",
+        });
+      }
+      return judging(entry, call);
+    };
+    expect(await runOwnerRuleTurnRejudgeCycle(idle, { ask, rules: async () => rules })).toEqual({
+      status: "deferred",
+      turnKey: "t1",
+    });
+    const t1 = (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1");
+    expect(t1).toMatchObject({ status: "unchecked", afterHold });
+    expect(t1).not.toHaveProperty("residentJudgeCalls");
+  });
+
   it("spends no attempt on a call the host held back, and moves on after two judgments that failed", async () => {
     const { idle, root } = await unchecked();
     const held = { ask: oneAtATime(() => "defer"), rules: async () => rules };
