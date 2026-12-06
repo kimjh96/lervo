@@ -28,6 +28,18 @@ export function waitAnswer(
   return `${what}\nYour next turn starts when it ends. End this turn now; nothing of yours needs to keep running.\n`;
 }
 
+/** The answer to `lervo work wait --for`: the record now waits for another (ADR-0737). */
+export function recordWaitAnswer(
+  itemId: string,
+  forItemId: string,
+  json: boolean,
+  warnings: readonly string[],
+): string {
+  if (json)
+    return answerJson({ action: "wait", wait: { itemId, on: "record", forItemId } }, warnings);
+  return `${itemId} waits for ${forItemId}. Your next turn on it starts when ${forItemId} ends. End this turn now.\n`;
+}
+
 /** The line `lervo work list` shows for a record whose handed wait holds. */
 export function handedWaitHint(
   wait: Pick<WorkWait, "until"> & { readonly on: string | null },

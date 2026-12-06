@@ -92,7 +92,11 @@ export type WorkCause =
   | "dropped"
   | "handed"
   | "gone"
-  | "closed";
+  | "closed"
+  /** ADR-0737: the worker made its record wait for another record. */
+  | "waits_for"
+  /** ADR-0737: an owner-held result closed because its approved commit is on the default branch. */
+  | "landed";
 
 export interface WorkChange {
   readonly record: WorkRecord;
@@ -239,6 +243,11 @@ export type WorkLedgerEvent =
       };
     }
   | {
+      /** The state of a record its holder was last shown, written only when it changes (ADR-0737). */
+      readonly type: "plan.work.shown";
+      readonly payload: WorkShown & { readonly itemId: string; readonly occurredAt?: string };
+    }
+  | {
       /** The records an agent named as its next steps; empty when it named none (pli_a0cabb24). */
       readonly type: "plan.work.next";
       readonly payload: {
@@ -316,10 +325,24 @@ export interface WorkLedger {
    * turn's end reads whether its session named them since the turn began.
    */
   readonly nextNamed: ReadonlyMap<string, WorkNextNamed>;
+  /** By record: the state its holder was last shown (ADR-0737). */
+  readonly shown: ReadonlyMap<string, WorkShown>;
   /** How many changes the fold has applied, in the store's order. */
   readonly changes: number;
   /** By record: the place of its last change in that order, so readers never compare clocks. */
   readonly changedOrder: ReadonlyMap<string, number>;
+}
+
+/** The waits of ADR-0737, in the order the first that holds is taken (work-record-wait-of.ts). */
+export const RECORD_WAITS = ["owner", "record", "review", "handed", "approval", "landing"] as const;
+export type RecordWait = (typeof RECORD_WAITS)[number];
+
+/** What a record's holder was last shown: the record's revision and what it waited for. */
+export interface WorkShown {
+  readonly revision: number;
+  readonly agentId: string;
+  readonly workspaceId: string;
+  readonly wait: RecordWait | null;
 }
 
 /** The next steps one session named, as records, and when; `next` is empty for "none". */
@@ -356,6 +379,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   waits: new Map(),
   questions: new Set<string>(),
   nextNamed: new Map(),
+  shown: new Map(),
   changes: 0,
   changedOrder: new Map(),
 });
@@ -438,6 +462,7 @@ export function foldWorkLedger(
   const waits = new Map(base.waits);
   const questions = new Set(base.questions);
   const nextNamed = new Map(base.nextNamed);
+  const shown = new Map(base.shown);
   const changedOrder = new Map(base.changedOrder);
   let changes = base.changes;
   for (const event of events) {
@@ -445,6 +470,11 @@ export function foldWorkLedger(
     if (event.type === "plan.work.backed") continue;
     if (event.type === "plan.work.next") {
       noteNextNamed(nextNamed, event.payload);
+      continue;
+    }
+    if (event.type === "plan.work.shown") {
+      const { itemId, revision, agentId, workspaceId, wait } = event.payload;
+      shown.set(itemId, { revision, agentId, workspaceId, wait });
       continue;
     }
     if (event.type === "plan.work.unbacked") {
@@ -541,6 +571,7 @@ export function foldWorkLedger(
     waits,
     questions,
     nextNamed,
+    shown,
     changes,
     changedOrder,
   };

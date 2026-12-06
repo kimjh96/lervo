@@ -22,6 +22,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { deliveredTextDigest } from "./room-envelope.js";
 import { workCallText, type WorkCallMessage } from "./work-call-text.js";
 import { endHandedRunWaits, endWaitsRunOut, stopUnwaitedRunners } from "./work-room-waits.js";
+import { closeLanded } from "./work-room-landing.js";
 import {
   handedWaitDirectory,
   outputPath,
@@ -63,6 +64,11 @@ export interface WorkRoomPorts {
     commits: readonly (string | null)[],
     approved?: readonly (string | null)[],
   ): Promise<LandedReading>;
+  /**
+   * Which commits the default branch holds (ADR-0737); absent where nothing reads Git, so no result
+   * has the landing wait and none closes by landing.
+   */
+  onMain?(root: string, commits: readonly string[]): Promise<ReadonlySet<string>>;
   /**
    * The last message of the session's agent, from its transcript: of the turn that ran at `since`,
    * or of its last turn when `since` is null.
@@ -235,12 +241,13 @@ export class WorkDeliveries {
   async due(held: ReadonlySet<string> = new Set()): Promise<RoomDelivery[]> {
     const made: RoomDelivery[] = [];
     for await (const [root, read] of readable(this.ports, held)) {
-      const ledger = await endHandedRunWaits(
+      let ledger = await endHandedRunWaits(
         this.ports,
         root,
         await endWaitsRunOut(this.ports, root, read),
       );
       await stopUnwaitedRunners(this.ports, root, ledger);
+      ledger = await closeLanded(this.ports, root, ledger);
       const taken = new Set<string>();
       for (const call of pendingWorkCalls(ledger, this.ports.now())) {
         const key = partyKey(call.agent);
