@@ -8,6 +8,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import {
+  AGENT_MEMORY_LIST_LIMIT,
+  agentMemoryEntryProblem,
   agentMemoryKeptBeside,
   type AgentMemoryEntry,
   type AgentMemoryKind,
@@ -165,23 +167,51 @@ export interface LearnedOutcome {
   readonly shown: { readonly itemId: string; readonly contentHash: string } | null;
 }
 
-const said = (line: string): LearnedOutcome => ({ line, shown: null });
+/**
+ * A lesson checked before the work changes (pli_dcb45a59): the entry to write and the version it
+ * starts from, nothing for `none`, or why it cannot be kept, which refuses the whole command.
+ */
+export type LearnedPlan =
+  | { readonly none: true }
+  | { readonly refusal: string }
+  | {
+      readonly entry: AgentMemoryEntry;
+      readonly base: string | null;
+      readonly existing: StoredAgentMemory | null;
+    };
 
-/** Keeps the lesson, and says what happened; a refusal never fails the command. */
-export async function keepLearned(request: LearnedRequest): Promise<LearnedOutcome> {
-  if (request.text.trim().toLowerCase() === LEARNED_NONE) return said("");
+/** Paths a lesson is about, at most the entry's bound: a larger change names its directories. */
+export function lessonPaths(paths: readonly string[]): string[] {
+  let named = [...new Set(paths)];
+  while (named.length > AGENT_MEMORY_LIST_LIMIT) {
+    const up = [
+      ...new Set(
+        named.map((path) => {
+          const parts = path.replace(/\/+$/u, "").split("/");
+          return parts.length <= 1 ? "./" : `${parts.slice(0, -1).join("/")}/`;
+        }),
+      ),
+    ];
+    if (up.length === named.length && up.every((path, at) => path === named[at])) break;
+    named = up;
+  }
+  return named.slice(0, AGENT_MEMORY_LIST_LIMIT);
+}
+
+/** Checks everything that could keep the lesson from being written, before anything changes. */
+export async function prepareLearned(request: LearnedRequest): Promise<LearnedPlan> {
+  if (request.text.trim().toLowerCase() === LEARNED_NONE) return { none: true };
   const filler = learnedFillerReason(request.text, request.record);
-  if (filler !== null) return said(`What you learned was not kept: ${filler}.`);
+  if (filler !== null) return { refusal: `${filler}.` };
   const kind = (request.kind ??
     (request.commit === null ? "decision" : "result")) as AgentMemoryKind;
   if (!(LEARNED_KINDS as readonly string[]).includes(kind))
-    return said(
-      `What you learned was not kept: --learned-kind is one of ${LEARNED_KINDS.join(", ")}.`,
-    );
-  const paths =
+    return { refusal: `--learned-kind is one of ${LEARNED_KINDS.join(", ")}.` };
+  const paths = lessonPaths(
     request.paths.length > 0 || request.commit === null
-      ? [...request.paths]
-      : await commitFiles(request.repositoryRoot, request.commit);
+      ? request.paths
+      : await commitFiles(request.repositoryRoot, request.commit),
+  );
   const own = (await readAgentMemory(request.storage, request.agent.agentId)).entries;
   const live = own.filter(
     ({ entry }) =>
@@ -193,7 +223,7 @@ export async function keepLearned(request: LearnedRequest): Promise<LearnedOutco
     ...(request.subject === undefined ? {} : { subject: request.subject }),
     ...(request.newSubject === undefined ? {} : { newSubject: request.newSubject }),
   });
-  if ("refusal" in chosen) return said(`What you learned was not kept: ${chosen.refusal}`);
+  if ("refusal" in chosen) return { refusal: chosen.refusal };
   // The store keeps one item per agent and subject, whatever its state: a dormant entry or a
   // commitment on the subject is that item too (Orin, #1240). A text the session did not see is
   // kept beside the lesson; one that is not delivered, and so cannot be, is never replaced unseen.
@@ -201,9 +231,41 @@ export async function keepLearned(request: LearnedRequest): Promise<LearnedOutco
   const base =
     existing === null ? null : writeBase(request.seen, existing.itemId, existing.contentHash);
   if (existing !== null && base !== existing.contentHash && !agentMemoryKeptBeside(existing.entry))
-    return said(unseenLine(chosen.subject, existing, kind));
+    return { refusal: unseenLine(chosen.subject, existing, kind) };
+  const entry = await learnedEntry(request, chosen.subject, kind, paths);
+  const problem = agentMemoryEntryProblem(entry);
+  if (problem !== null) return { refusal: problem };
+  const unproven = await evidenceRefusal(request, entry);
+  return unproven === null ? { entry, base, existing } : { refusal: unproven };
+}
+
+/** Why the entry's evidence does not hold, or null; a check that cannot finish refuses too. */
+async function evidenceRefusal(
+  request: LearnedRequest,
+  entry: AgentMemoryEntry,
+): Promise<string | null> {
+  const check = createAgentMemoryEvidenceCheck({
+    repositoryRoot: request.repositoryRoot,
+    readPlanLedger: request.readPlanLedger,
+  });
+  for (const evidence of entry.source.evidence) {
+    const verdict = await check(evidence, entry.kind);
+    if (verdict.verdict === "missing")
+      return `its evidence ${JSON.stringify(evidence)} does not show this ${entry.kind}; name another --learned-kind or commit.`;
+    if (verdict.verdict === "unverified")
+      return `its evidence could not be checked (${verdict.reason}); run the command again.`;
+  }
+  return null;
+}
+
+/** Writes a lesson the check accepted, after the work changed. */
+export async function writeLearned(
+  request: LearnedRequest,
+  plan: Extract<LearnedPlan, { entry: AgentMemoryEntry }>,
+): Promise<LearnedOutcome> {
+  const { entry, base, existing } = plan;
   const recorded = await recordAgentMemory(request.storage, {
-    entry: await learnedEntry(request, chosen.subject, kind, paths),
+    entry,
     checkEvidence: createAgentMemoryEvidenceCheck({
       repositoryRoot: request.repositoryRoot,
       readPlanLedger: request.readPlanLedger,
@@ -211,20 +273,33 @@ export async function keepLearned(request: LearnedRequest): Promise<LearnedOutco
     expectedContentHash: base,
     ifBaseMoved: "keep_both",
   });
-  const text = request.text.trim();
   const line =
     recorded.unmerged.length > 0
-      ? `Kept what you learned in your lesson "${chosen.subject}" (${recorded.itemId}).`
+      ? `Kept what you learned in your lesson "${entry.subject}" (${recorded.itemId}).`
       : existing === null
-        ? `Kept what you learned as your lesson "${chosen.subject}" (${recorded.itemId}).`
-        : `Kept what you learned as the whole new text of your lesson "${chosen.subject}" (${recorded.itemId}); its earlier text stays in its history.`;
+        ? `Kept what you learned as your lesson "${entry.subject}" (${recorded.itemId}).`
+        : `Kept what you learned as the whole new text of your lesson "${entry.subject}" (${recorded.itemId}); its earlier text stays in its history.`;
   return {
     line: [
       line,
-      ...unmergedLines({ subject: chosen.subject, kind, text, unmerged: recorded.unmerged }),
+      ...unmergedLines({
+        subject: entry.subject,
+        kind: entry.kind,
+        text: entry.text,
+        unmerged: recorded.unmerged,
+      }),
     ].join("\n"),
     shown: { itemId: recorded.itemId, contentHash: recorded.contentHash },
   };
+}
+
+/** Checks and writes the lesson in one step, saying why one was not kept. */
+export async function keepLearned(request: LearnedRequest): Promise<LearnedOutcome> {
+  const plan = await prepareLearned(request);
+  if ("none" in plan) return { line: "", shown: null };
+  if ("refusal" in plan)
+    return { line: `What you learned was not kept: ${plan.refusal}`, shown: null };
+  return writeLearned(request, plan);
 }
 
 function unseenLine(subject: string, existing: StoredAgentMemory, kind: AgentMemoryKind): string {

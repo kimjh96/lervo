@@ -9,6 +9,7 @@ import {
   existingLesson,
   keepLearned,
   learnedFillerReason,
+  lessonPaths,
 } from "../src/work-learned.js";
 
 const record = {
@@ -148,5 +149,15 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     expect(writeBase(seen, "memory_a", "sha256:hook")).toBe("sha256:hook");
     expect(writeBase(seen, "memory_a", "sha256:other")).toBe("sha256:shown");
     expect(writeBase(NOTHING_SEEN, "memory_a", "sha256:other")).toBeNull();
+  });
+
+  it("names the directories of a change larger than an entry's 16 paths, never refusing it", () => {
+    const files = [
+      ...Array.from({ length: 12 }, (_, at) => `apps/cli/src/work-${at}.ts`),
+      ...Array.from({ length: 8 }, (_, at) => `packages/schemas/src/s-${at}.ts`),
+    ];
+    expect(lessonPaths(files)).toEqual(["apps/cli/src/", "packages/schemas/src/"]);
+    expect(lessonPaths(["a.ts", "b.ts"])).toEqual(["a.ts", "b.ts"]);
+    expect(lessonPaths(Array.from({ length: 40 }, (_, at) => `f${at}.ts`))).toEqual(["./"]);
   });
 });

@@ -43,6 +43,7 @@ import {
   CONVERSATION,
   io,
   launchSession,
+  memory,
   repository,
   sessionOf,
   useSessionFixture,
@@ -1087,6 +1088,34 @@ describe("lervo work (ADR-0700)", () => {
     );
   });
 
+  it("refuses the whole command when its lesson cannot be kept, and keeps both on the retry (pli_dcb45a59)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const lesson =
+      "A notice code the installed app does not know shows as a warning, so gate it behind a capability.";
+    // No commit and no path: the lesson names no subject, so nothing changes and it says what to add.
+    const refused = await at.run(at.orin, "done", "--learned", lesson);
+    expect(refused).toMatchObject({ code: 1, error: { code: "work_learned_not_kept" } });
+    expect(refused.text).toContain("Nothing was changed");
+    expect(refused.text).toContain("--learned-new-subject");
+    const after = await at.store((storage) => readWorkLedger(storage).records.get(record.itemId));
+    expect(after).toMatchObject({ revision: record.revision, result: null, with: party(at.orin) });
+    expect(await memory(at.root, at.orin)).toEqual([]);
+    // The same command with a subject records the result and keeps the lesson.
+    const kept = await at.run(
+      at.orin,
+      "done",
+      "--learned",
+      lesson,
+      "--learned-new-subject",
+      "core-link/notices",
+    );
+    expect(kept, kept.text).toMatchObject({ code: 0, record: { itemId: record.itemId } });
+    expect(await memory(at.root, at.orin)).toMatchObject([
+      { subject: "core-link/notices", text: lesson },
+    ]);
+  });
+
   it("hands work over, drops it, and puts it aside", async () => {
     const at = await setup();
     const record = await given(at);
@@ -1350,7 +1379,7 @@ describe("lervo work (ADR-0700)", () => {
   });
 
   it.each([true, false])(
-    "says what happened to the lesson, as a warning with --json (%s) and on stdout as text (ADR-0726)",
+    "refuses a lesson that cannot be kept before the change, as one error with --json (%s) or as text (pli_dcb45a59)",
     async (json) => {
       const at = await setup();
       const record = await given(at);
@@ -1363,20 +1392,18 @@ describe("lervo work (ADR-0700)", () => {
       );
       const stdout = session.stdout.join("");
       const stderr = session.stderr.join("");
-      // The change is made whatever happens to the lesson.
-      expect(code, stdout + stderr).toBe(0);
+      // Nothing is changed, and the reason says what to fix.
+      expect(code, stdout + stderr).toBe(1);
       const said =
-        "What you learned was not kept: it is under 40 characters, too short to say what was learned.";
+        "Nothing was changed: what you learned cannot be kept, since it is under 40 characters, too short to say what was learned.";
       if (json) {
-        expect(stderr).toBe("");
         expect(JSON.parse(stdout)).toMatchObject({
-          record: { itemId: record.itemId },
-          warnings: [said],
+          error: { code: "work_learned_not_kept", message: expect.stringContaining(said) },
         });
-      } else {
-        expect(stdout).toContain(`Recorded the result of ${record.itemId}`);
-        expect(stdout).toContain(said);
-      }
+      } else expect(stderr).toContain(said);
+      expect(
+        await at.store((storage) => readWorkLedger(storage).records.get(record.itemId)?.result),
+      ).toBeNull();
     },
   );
 });
