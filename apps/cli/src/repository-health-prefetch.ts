@@ -122,7 +122,7 @@ export async function prefetchRepositoryHealth(root: string): Promise<string> {
       readTerminalKnowledgeLifecycleCacheEntry({
         root,
         repositoryRevision: snapshot.revision,
-        supplementalSources: [],
+        supplementalSources: "as_recorded",
       }),
       readHealthAppearance(root),
       readFindReplaySummary(root),
