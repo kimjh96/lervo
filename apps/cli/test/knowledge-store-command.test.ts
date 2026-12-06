@@ -195,7 +195,7 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     const shown = io(root);
     expect(await runKnowledgeRules(["show", ruleId], shown.value)).toBe(0);
     expect(shown.stdout.join("")).toBe(
-      `# Use Korean always.\n\nAlways answer in Korean.\n--- Where it applies ---\nScope: every action (repository-wide).\nHow: not derived yet; the scope is what the rule's text names.\n${unsourced}`,
+      `# Use Korean always.\n\nAlways answer in Korean.\n--- Where it applies ---\nScope: every action (no narrower scope; not placed in every_reply).\nHow: not derived yet; the scope is what the rule's text names.\n${unsourced}`,
     );
   });
 

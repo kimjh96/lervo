@@ -38,7 +38,7 @@ function Conversation(props: { words: string; inset: string; jump?: boolean }) {
       >
         {props.jump === true ? <FloatingButton onClick={() => {}}>{JUMP}</FloatingButton> : null}
         <div style={{ justifySelf: "stretch" }}>
-          <InputCard surface="floating" layout="inline" onSubmit={() => {}}>
+          <InputCard surface="floating" layout="line" onSubmit={() => {}}>
             <span>{props.words}</span>
           </InputCard>
         </div>

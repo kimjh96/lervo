@@ -5,6 +5,7 @@ import {
 } from "@lervo/project-storage";
 
 import { residentWakeKey } from "./convergence-queue-observation.js";
+import { readCaptureExchangeWait } from "./instruction-capture-exchange-wait.js";
 
 /**
  * Wakes the resident when a canonical event or knowledge work it must react to appears, reading
@@ -22,7 +23,12 @@ export function watchResidentEventChanges(
     {
       path: storage.paths.eventDatabase,
       latest: () => storage.events.latest(),
-      latestHash: () => residentWakeKey(storage.events, owner()),
+      latestHash: () =>
+        residentWakeKey(
+          storage.events,
+          owner(),
+          readCaptureExchangeWait(storage.paths.repositoryRoot).waiting,
+        ),
       latestSeq: () => storage.events.latestSeq?.() ?? storage.events.latest()?.seq ?? null,
     },
     // ADR-0602: woken by the writer channel; there is no poll.

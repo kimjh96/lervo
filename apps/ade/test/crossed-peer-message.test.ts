@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
@@ -72,5 +73,24 @@ describe("a peer message that crossed from another conversation", () => {
       ),
     );
     expect(text(html)).toMatch(/^From Yuna, in a closed conversation/u);
+  });
+
+  it("renders its words as Markdown, as any message's (owner, 2026-12-05)", async () => {
+    const origin = { workspaceId: "wsp_sub" };
+    const node = createElement(
+      IntlProvider,
+      { locale: "en", messages: everyMessage },
+      createElement(CrossedPeerMessageView, {
+        item: { ...message(origin), text: "**CI:** green.\n\n- one\n- two" },
+        origin,
+        title: "Question card",
+        onOpen: () => undefined,
+      }),
+    );
+    const { prelude } = await prerender(node);
+    const html = await new Response(prelude).text();
+    expect(html).toContain("<strong>CI:</strong>");
+    expect(html).toMatch(/<li><span>one<\/span><\/li>/u);
+    expect(html).not.toContain("**CI:**");
   });
 });

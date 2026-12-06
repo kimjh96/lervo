@@ -971,6 +971,10 @@
                 "reached": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "atLaunch": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             }

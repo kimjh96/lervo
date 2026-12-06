@@ -1,10 +1,168 @@
 import { evaluateHostedSessionContract } from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
-import { createClaudeHostedSessionAdapter } from "../src/index.js";
+import {
+  createClaudeHostedSessionAdapter,
+  forgetClaudeSystemPromptSupport,
+  probeClaudeSystemPromptSupport,
+} from "../src/index.js";
 
 const sessionId = "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c";
 const adapter = createClaudeHostedSessionAdapter("/opt/claude");
+
+describe("the session block in Claude Code's system prompt (ADR-0728)", () => {
+  const current = createClaudeHostedSessionAdapter("/opt/claude", {
+    version: "2.1.330",
+    snapshotOption: true,
+  });
+  const systemPrompt = { text: "Lervo session block", path: "/state/prompt.md" };
+  const flags = [
+    "--append-system-prompt-file",
+    "/state/prompt.md",
+    "--system-prompt-snapshot",
+    "off",
+  ];
+  const contains = (args: readonly string[]) =>
+    args.some((_, index) => flags.every((flag, offset) => args[index + offset] === flag));
+
+  it("passes the common hosted-session checks with the file declared", () => {
+    expect(current.capabilities.systemPromptFile).toBe(true);
+    expect(evaluateHostedSessionContract(current, "/work/repo")).toEqual([]);
+  });
+
+  it("appends the file with the snapshot off for a new session and a resume in both modes", () => {
+    for (const mode of ["native", "cli"] as const)
+      for (const start of [{ kind: "new", instruction: "Go." }, { kind: "resume" }] as const) {
+        const launch = current.prepareLaunch({
+          sessionId,
+          mode,
+          workingDirectory: "/work/repo",
+          start,
+          systemPrompt,
+        });
+        expect(contains(launch.arguments), `${mode} ${start.kind}`).toBe(true);
+        expect(launch.systemPromptFile).toEqual({
+          path: "/state/prompt.md",
+          content: "Lervo session block",
+        });
+        expect(launch.arguments).not.toContain("Lervo session block");
+      }
+  });
+
+  it("passes neither option for a launch without the block", () => {
+    const launch = current.prepareLaunch({
+      sessionId,
+      mode: "native",
+      workingDirectory: "/work/repo",
+      start: { kind: "resume" },
+    });
+    expect(launch.arguments).not.toContain("--append-system-prompt-file");
+    expect(launch.arguments).not.toContain("--system-prompt-snapshot");
+    expect(launch.systemPromptFile).toBeNull();
+  });
+
+  it("names the version of a Claude Code without the snapshot option and refuses the block", () => {
+    const older = createClaudeHostedSessionAdapter("/opt/claude", {
+      version: "2.0.9",
+      snapshotOption: false,
+    });
+    expect(older.capabilities.systemPromptFile).toBe(false);
+    expect(older.systemPromptFileUnavailable).toEqual({ version: "2.0.9" });
+    expect(evaluateHostedSessionContract(older, "/work/repo")).toEqual([]);
+    expect(() =>
+      older.prepareLaunch({
+        sessionId,
+        mode: "cli",
+        workingDirectory: "/work/repo",
+        start: { kind: "new" },
+        systemPrompt,
+      }),
+    ).toThrow(/system prompt/u);
+    const launch = older.prepareLaunch({
+      sessionId,
+      mode: "cli",
+      workingDirectory: "/work/repo",
+      start: { kind: "new" },
+    });
+    expect(launch.arguments).not.toContain("--append-system-prompt-file");
+    expect(launch.arguments).not.toContain("--system-prompt-snapshot");
+    // An adapter that was never probed declares nothing and names no version.
+    expect(adapter.capabilities.systemPromptFile).toBe(false);
+    expect(adapter.systemPromptFileUnavailable).toBeUndefined();
+  });
+
+  it("probes --help once per executable and version", async () => {
+    forgetClaudeSystemPromptSupport();
+    const calls: string[] = [];
+    let version = "2.1.330 (Claude Code)\n";
+    const run = async (executable: string, args: readonly string[]) => {
+      calls.push(`${executable} ${args.join(" ")}`);
+      if (args[0] === "--version") return version;
+      return version.startsWith("2.1.330")
+        ? "  --append-system-prompt <prompt>\n  --system-prompt-snapshot <on|off>  Record it once\n"
+        : "  --append-system-prompt <prompt>\n";
+    };
+    expect(await probeClaudeSystemPromptSupport("/opt/claude", run)).toEqual({
+      version: "2.1.330",
+      snapshotOption: true,
+    });
+    expect(await probeClaudeSystemPromptSupport("/opt/claude", run)).toEqual({
+      version: "2.1.330",
+      snapshotOption: true,
+    });
+    expect(calls.filter((call) => call.endsWith("--help"))).toHaveLength(1);
+    version = "2.0.9 (Claude Code)\n";
+    expect(await probeClaudeSystemPromptSupport("/opt/claude", run)).toEqual({
+      version: "2.0.9",
+      snapshotOption: false,
+    });
+    expect(calls.filter((call) => call.endsWith("--help"))).toHaveLength(2);
+  });
+
+  it("says why when --help cannot tell, never calls the CLI old, and asks again next time", async () => {
+    forgetClaudeSystemPromptSupport();
+    let help: () => string = () => {
+      throw Object.assign(new Error("timed out"), { killed: true });
+    };
+    const run = async (_executable: string, args: readonly string[]) =>
+      args[0] === "--version" ? "2.1.330 (Claude Code)" : help();
+    expect(await probeClaudeSystemPromptSupport("/opt/claude", run)).toEqual({
+      version: "2.1.330",
+      snapshotOption: null,
+      failure: "help_timed_out",
+    });
+    help = () => {
+      throw Object.assign(new Error("exit 1"), { code: 1 });
+    };
+    expect((await probeClaudeSystemPromptSupport("/opt/claude", run)).failure).toBe("help_failed");
+    // A help text that lists no option Lervo knows tells nothing either.
+    help = () => "";
+    expect((await probeClaudeSystemPromptSupport("/opt/claude", run)).failure).toBe(
+      "help_unrecognized",
+    );
+    // None of these answers was kept: the next launch reads the help again.
+    help = () => "  --append-system-prompt <prompt>\n  --system-prompt-snapshot <on|off>\n";
+    expect(await probeClaudeSystemPromptSupport("/opt/claude", run)).toEqual({
+      version: "2.1.330",
+      snapshotOption: true,
+    });
+  });
+
+  it("declares nothing for a probe that could not tell, and names the reason, not a version to upgrade", () => {
+    const unknown = createClaudeHostedSessionAdapter("/opt/claude", {
+      version: "2.1.330",
+      snapshotOption: null,
+      failure: "help_timed_out",
+    });
+    expect(unknown.capabilities.systemPromptFile).toBe(false);
+    expect(unknown.systemPromptFileUnavailable).toBeUndefined();
+    expect(unknown.systemPromptFileUnchecked).toEqual({
+      version: "2.1.330",
+      reason: "help_timed_out",
+    });
+    expect(evaluateHostedSessionContract(unknown, "/work/repo")).toEqual([]);
+  });
+});
 
 describe("Claude Code hosted sessions", () => {
   it("passes the common hosted-session checks", () => {

@@ -10,7 +10,6 @@ import {
   foldWorkLedger,
   MAXIMUM_BACKED_NAMES,
   ownerStopped,
-  sameParty,
   turnNames,
   withHeldEnd,
   withTurnNames,
@@ -107,20 +106,9 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
   };
 }
 
-/** Whether the turn's agent gave the result of the work the turn was for. */
-function gaveResult(ledger: WorkLedger, agent: WorkAgent, itemId: string): boolean {
-  const record = ledger.records.get(itemId);
-  return (
-    record !== undefined &&
-    record.result !== null &&
-    sameParty(record.worker, agent) &&
-    record.revision > (ledger.called.get(itemId) ?? 0)
-  );
-}
-
 type TurnEndPorts = Pick<
   WorkRoomPorts,
-  "changedFiles" | "landed" | "ledger" | "mentioned" | "move" | "note" | "sessionDigest"
+  "changedFiles" | "landed" | "ledger" | "mentioned" | "move" | "sessionDigest"
 >;
 
 /** Where a turn ended: its session, its agent, the team its words may name, and what it was for. */
@@ -193,12 +181,6 @@ export async function saveTurnEnd(
   readonly changed: readonly string[];
 }> {
   const changedFiles = turn !== null && (await ports.changedFiles(sessionId, turn.startedMs));
-  const gave =
-    part !== "names" &&
-    turn !== null &&
-    end.kind === "normal" &&
-    text !== null &&
-    gaveResult(await ports.ledger(root), agent, turn.itemId);
   const providerSessionDigest = await ports.sessionDigest(sessionId);
   const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
   const landed = await landedOf(ports, root, shown);
@@ -219,7 +201,6 @@ export async function saveTurnEnd(
     }),
   );
   const said = mention(ports, sessionId, saved, part, held.earlier);
-  if (gave) ports.note(root, agent, turn.itemId, text);
   const waited =
     saved.ok &&
     saved.events.some(

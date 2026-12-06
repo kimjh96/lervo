@@ -48,6 +48,8 @@ export interface SessionMemory {
   states: Map<string, AgentMemoryAnchorView>;
   /** Item IDs a handoff gave this session; session start leaves them out. */
   handed: ReadonlySet<string>;
+  /** The files the session's work touches, which rank lessons at session start (ADR-0726). */
+  workPaths?: readonly string[];
 }
 
 /**
@@ -60,6 +62,11 @@ export async function readSessionMemory(input: {
   executionRoot: string;
   agentId: string | null;
   delivered?: Readonly<Record<string, string>>;
+  /**
+   * The files the session's work touches, read only for a session start, which alone ranks by
+   * them (Bora, #1241): a read or action hook runs no Git for them.
+   */
+  workPaths?: (executionRoot: string) => Promise<readonly string[]>;
   now: Date;
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
@@ -118,10 +125,13 @@ export async function readSessionMemory(input: {
     entries: marked,
     states,
     handed,
+    ...(input.workPaths === undefined
+      ? {}
+      : { workPaths: await input.workPaths(input.executionRoot) }),
   };
 }
 
-/** What memory one call carries: subject lines at session start, text on a matching action. */
+/** What memory one call carries: text at session start and on a matching action (ADR-0726). */
 export function memoryForTrigger(
   memory: SessionMemory,
   trigger: KnowledgeDeliveryTrigger,
@@ -139,6 +149,7 @@ export function memoryForTrigger(
       states: memory.states,
       conversationId: input.conversationId,
       characterLimit: input.characterLimit,
+      relevantPaths: memory.workPaths ?? [],
     });
   if (trigger.kind === "prompt") return null;
   return selectAgentMemoryForAction({

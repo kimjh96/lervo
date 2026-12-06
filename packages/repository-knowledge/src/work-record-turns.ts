@@ -7,7 +7,7 @@ import {
   type WorkParty,
 } from "./work-record.js";
 import { childrenOf, waitingFor, partyGone, partiesAbove } from "./work-record-links.js";
-import { openReviews, shownResults } from "./work-record-shown.js";
+import { leavingTakes, openReviews, shownResults } from "./work-record-shown.js";
 import { unapprovedBy, type WorkLanded } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
 import { waitAtTurnEnd } from "./work-record-waits.js";
@@ -203,9 +203,26 @@ function accept(draft: WorkDraft, end: WorkTurnEnd): void {
     if (item?.state !== "open" || item.result === null || item.revision !== revision) continue;
     if (!sameParty(item.with, end.agent)) continue;
     // Its requester would not have it, so silence of whoever it went up to does not accept it.
-    if (item.sentBack !== null && !sameParty(item.with, item.requester)) continue;
+    if (!leavingTakes(item)) continue;
     if (unapprovedBy(draft.ledger, item, item.result.commit, end.landed).length > 0) continue;
     callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), end);
+  }
+}
+
+/**
+ * A turn of the agent answered normally, so the provider's usage limit no longer stops it: every
+ * limited hold of that agent ends now, in any conversation, before the reset time the limit named.
+ * The named time is the provider's guess, and on 2026-12-06 a weekly limit cleared within a minute
+ * while two sessions stayed held for 15 hours (pli_ec61d6cb). An answer that only looks normal
+ * because it was recorded late is harmless: the next call meets the limit and holds again.
+ */
+function limitCleared(draft: WorkDraft, agent: WorkAgent): void {
+  for (const hold of draft.ledger.holds.values()) {
+    if (hold.reason !== "limited" || hold.agentId !== agent.agentId) continue;
+    draft.add({
+      type: "plan.work.held",
+      payload: { agentId: hold.agentId, workspaceId: hold.workspaceId, reason: null, until: null },
+    });
   }
 }
 
@@ -231,6 +248,7 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
     limited(draft, end.agent, end.itemId, end.ending.until);
     return draft.move(end.itemId);
   }
+  if (end.ending.kind === "normal") limitCleared(draft, end.agent);
   // The owner's words may not have reached it: it is shown to the owner, and not called again.
   const missed = ledger.undelivered.get(end.itemId);
   if (

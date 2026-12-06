@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { parseTerminalHookInput } from "../src/terminal-hook-input.js";
+import { parseTerminalHookIngress, parseTerminalHookInput } from "../src/terminal-hook-input.js";
 
 const prompt = (text: unknown) =>
   JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "s", prompt: text });
@@ -25,4 +25,27 @@ it("still refuses a prompt hook with no prompt field", () => {
       JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "s" }),
     ),
   ).toThrow("The prompt is missing.");
+});
+
+it("reads a PreCompact as its own event, with its trigger and transcript (ADR-0726)", () => {
+  const input = (trigger: unknown) =>
+    parseTerminalHookIngress(
+      JSON.stringify({
+        hook_event_name: "PreCompact",
+        session_id: "s",
+        trigger,
+        transcript_path: "/home/a/.claude/projects/r/s.jsonl",
+      }),
+    );
+  expect(input("manual")).toEqual({
+    event: "PreCompact",
+    providerSessionId: "s",
+    trigger: "manual",
+    transcriptPath: "/home/a/.claude/projects/r/s.jsonl",
+  });
+  expect(input(undefined)).toMatchObject({ event: "PreCompact", trigger: "auto" });
+  // The prompt and Stop parser never takes it.
+  expect(() =>
+    parseTerminalHookInput(JSON.stringify({ hook_event_name: "PreCompact", session_id: "s" })),
+  ).toThrow("Unsupported provider hook event.");
 });

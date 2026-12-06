@@ -10,7 +10,9 @@ import {
  * The Codex CLI's hosted sessions. Codex assigns its own session ID after start, so Lervo cannot
  * bind one before launch, and resuming needs the ID that Codex reports. The native conversation
  * stays undeclared until its decoder passes against a real Codex session; until then, Codex
- * sessions use the CLI conversation, which every installation supports.
+ * sessions use the CLI conversation, which every installation supports. The system prompt file
+ * stays undeclared until a real Codex session shows that `developer_instructions` reaches the
+ * model (ADR-0728).
  */
 export const codexHostedCapabilities: HostedSessionCapabilities = {
   nativeConversation: false,
@@ -43,6 +45,7 @@ export function createCodexHostedSessionAdapter(executable = "codex"): HostedSes
         mode: intent.mode,
         initialInput: null,
         settingsFile: null,
+        systemPromptFile: null,
         // No Codex session marker is known to change a child's behavior.
         environmentRemove: [],
       };

@@ -37,6 +37,10 @@ routes:
     path: knowledge/maintenance/publication
     priority: 98
     description: "How settled knowledge outputs reach the base branch: the publication pull request, what stands before its merge, and when the publisher holds a merge."
+  - id: knowledge.maintenance.wakes
+    path: knowledge/maintenance/wakes
+    priority: 98
+    description: "What wakes a knowledge resident and starts a full cycle: which events and local state enter its change fence, and which work falls due by time instead of by arrival."
   - id: knowledge.maintenance
     path: knowledge/maintenance
     priority: 97

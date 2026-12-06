@@ -7,7 +7,6 @@ import {
   pendingWorkCalls,
   sameParty,
   shownResults,
-  type WorkAgent,
   type WorkCall,
   type WorkLanded,
   type WorkLedger,
@@ -66,8 +65,6 @@ export interface WorkRoomPorts {
    * end was not recorded, as an end the link could not save does (pli_76a1a262).
    */
   unrecorded(sessionId: string): void;
-  /** Keeps the agent's own note of work it gave the result of, off this path. */
-  note(root: string, agent: WorkAgent, itemId: string, text: string): void;
   newItemId(): string;
   /** The digest that names a session in the records, by its own provider; null when unknown. */
   sessionDigest(sessionId: string): Promise<string | null>;

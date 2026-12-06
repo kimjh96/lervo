@@ -7,39 +7,37 @@ import { extractPracticeSteps } from "./practice-transcript.js";
 import { readPracticeState, writePracticeState } from "./practice-store.js";
 import { practiceFunnel, type PracticeWorkRecord } from "./practice-state.js";
 
-/** Canonical manifests already retain hashes of uncommitted changes at Stop. Never re-hash later bytes. */
+/**
+ * Canonical manifests already retain hashes of uncommitted changes at Stop. Never re-hash later bytes.
+ * A turn's change event is appended in the same transaction as the turn, right after it, so the
+ * first change event after the turn is the only candidate; reading from the start of the history
+ * cost one full event-log pass per observed turn.
+ */
 async function changedFiles(
   storage: ProjectStorage,
-  turnEventId: string,
+  turn: EventEnvelope,
 ): Promise<PracticeWorkRecord["changedFiles"] | null> {
-  let afterSeq = 0;
-  while (true) {
-    const batch = storage.events.list({ afterSeq, limit: 1000 });
-    if (!batch.length) return null;
-    for (const event of batch) {
-      if (
-        event.type !== "repository.change.completed" ||
-        event.payload.sourceEventId !== turnEventId
-      )
-        continue;
-      const ref = event.payload.sourceManifest as { contentHash: string; byteCount: number };
-      if (!ref || ref.byteCount > 1024 * 1024) return null;
-      const bytes = await storage.artifacts.get(`lervo-cas://sha256/${ref.contentHash.slice(7)}`);
-      if (sha256(bytes) !== ref.contentHash) return null;
-      const body = JSON.parse(Buffer.from(bytes).toString("utf8")) as {
-        sourceEventId: string;
-        paths: PracticeWorkRecord["changedFiles"];
-      };
-      return body.sourceEventId === turnEventId &&
-        Array.isArray(body.paths) &&
-        body.paths.length <= 128
-        ? body.paths
-            .filter((p) => practicePublicPath(p.path))
-            .map(({ path, before, after }) => ({ path, before, after }))
-        : null;
-    }
-    afterSeq = batch.at(-1)!.seq;
-  }
+  const [event] = storage.events.list({
+    afterSeq: turn.seq,
+    limit: 1,
+    types: ["repository.change.completed"],
+  });
+  if (event === undefined || event.payload.sourceEventId !== turn.eventId) return null;
+  const ref = event.payload.sourceManifest as { contentHash: string; byteCount: number };
+  if (!ref || ref.byteCount > 1024 * 1024) return null;
+  const bytes = await storage.artifacts.get(`lervo-cas://sha256/${ref.contentHash.slice(7)}`);
+  if (sha256(bytes) !== ref.contentHash) return null;
+  const body = JSON.parse(Buffer.from(bytes).toString("utf8")) as {
+    sourceEventId: string;
+    paths: PracticeWorkRecord["changedFiles"];
+  };
+  return body.sourceEventId === turn.eventId &&
+    Array.isArray(body.paths) &&
+    body.paths.length <= 128
+    ? body.paths
+        .filter((p) => practicePublicPath(p.path))
+        .map(({ path, before, after }) => ({ path, before, after }))
+    : null;
 }
 
 export async function observePracticeWork(input: {
@@ -65,7 +63,7 @@ export async function observePracticeWork(input: {
   }
   const extracted = extractPracticeSteps(transcript.entries, root);
   const files =
-    parent.payload.repositoryChanged === false ? [] : await changedFiles(storage, turn.turnEventId);
+    parent.payload.repositoryChanged === false ? [] : await changedFiles(storage, parent);
   const before =
     typeof parent.payload.repositoryRevisionBefore === "string"
       ? parent.payload.repositoryRevisionBefore

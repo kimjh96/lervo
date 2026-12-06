@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { sha256 } from "@lervo/repository-knowledge";
+import { KNOWLEDGE_RESIDENT_REQUEST_NAME } from "../src/repository-change-classification.js";
 import {
   enqueueTerminalSkillTurn,
   queuedTerminalSkillTurns,
@@ -122,4 +123,14 @@ it("leaves expired and malformed files whose modification time is newer than the
   expect(await readdir(resolve(path, TERMINAL_SKILL_QUEUE))).toHaveLength(2);
   expect(await queuedTerminalSkillTurns(path, future)).toEqual([]);
   expect(await readdir(resolve(path, TERMINAL_SKILL_QUEUE))).toEqual([]);
+});
+
+it("asks a resting resident for a cycle when a record starts a batch, not when one joins it (ADR-0727)", async () => {
+  const path = await root();
+  const request = resolve(path, ".lervo/state", KNOWLEDGE_RESIDENT_REQUEST_NAME);
+  await enqueueTerminalSkillTurn(path, record(1));
+  await expect(stat(request)).resolves.toBeDefined();
+  await rm(request);
+  await enqueueTerminalSkillTurn(path, record(2));
+  await expect(stat(request)).rejects.toMatchObject({ code: "ENOENT" });
 });

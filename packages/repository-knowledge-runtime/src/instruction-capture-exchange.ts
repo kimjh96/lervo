@@ -67,7 +67,12 @@ export function groupOwnerRecordExchanges(
   ledger: WorkLedger,
   queue: readonly QueuedInstructionCapture[],
   now: Date,
-): { queue: QueuedInstructionCapture[]; waiting: QueuedInstructionCapture[] } {
+): {
+  queue: QueuedInstructionCapture[];
+  waiting: QueuedInstructionCapture[];
+  /** ADR-0727: when the first record that waits for its quiet time is released, or null. */
+  releaseAt: number | null;
+} {
   const groups = new Map<string, QueuedInstructionCapture[]>();
   const ready: QueuedInstructionCapture[] = [];
   for (const capture of queue) {
@@ -76,6 +81,7 @@ export function groupOwnerRecordExchanges(
     else groups.set(record, [...(groups.get(record) ?? []), capture]);
   }
   const waiting: QueuedInstructionCapture[] = [];
+  let releaseAt: number | null = null;
   for (const [record, members] of groups) {
     members.sort((left, right) => saidAt(left).localeCompare(saidAt(right)));
     const { batch, full } = firstBatch(members);
@@ -83,6 +89,8 @@ export function groupOwnerRecordExchanges(
     const recent = now.getTime() - Date.parse(saidAt(members.at(-1)!)) < EXCHANGE_QUIET_MS;
     if (!full && open && recent) {
       waiting.push(...members);
+      const quietEnds = Date.parse(saidAt(members.at(-1)!)) + EXCHANGE_QUIET_MS;
+      releaseAt = releaseAt === null ? quietEnds : Math.min(releaseAt, quietEnds);
       continue;
     }
     const last = batch.at(-1)!;
@@ -90,7 +98,7 @@ export function groupOwnerRecordExchanges(
     if (batch.length > 1) exchanges.set(last, { earlier: batch.slice(0, -1) });
     waiting.push(...members.slice(batch.length));
   }
-  return { queue: ready.sort((l, r) => saidAt(l).localeCompare(saidAt(r))), waiting };
+  return { queue: ready.sort((l, r) => saidAt(l).localeCompare(saidAt(r))), waiting, releaseAt };
 }
 
 /** What the capture request carries of the exchange `capture` closes. */

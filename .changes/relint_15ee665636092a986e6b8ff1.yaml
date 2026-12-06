@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_15ee665636092a986e6b8ff1"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Two sessions writing one agent memory subject lose no update: the store decides each write on the version the session saw, keeps a text written from a moved base beside the current one, and delivers both until the agent writes them as one."

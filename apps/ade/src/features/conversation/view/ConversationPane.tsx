@@ -18,7 +18,13 @@ import { Conversation } from "./Conversation";
 import { ConversationImagesProvider } from "./ConversationImages";
 import styles from "./ConversationPane.module.css";
 import { OpenFailure } from "./OpenFailure";
-import { type AnswerQuestion, QuestionAnswers } from "./questions-context";
+import { QuestionDock } from "./QuestionCard";
+import {
+  type AnswerQuestion,
+  QuestionAnswers,
+  useAnswerQuestion,
+  useQuestions,
+} from "./questions-context";
 import { ToolLinesProvider } from "./ToolLinesProvider";
 import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider";
 import { WholeMessages } from "./whole-messages";
@@ -30,7 +36,8 @@ const pausedMessage = (pause: RoomPause): MessageDescriptor =>
   pause.decider === null ? { id: "conversation.paused" } : { id: "conversation.pausedLoop" };
 
 /**
- * The conversation with its dock: the working line while the agent works, and the reply card.
+ * The conversation with its dock: the working line while the agent works, the card of the agents'
+ * waiting questions, and the reply card.
  * Every conversation view renders through it, so a starting workspace and its session look the
  * same. A conversation with nothing to show yet says that it is opening, where it will appear.
  */
@@ -95,6 +102,8 @@ export function ConversationPane(props: {
   );
   // Each message the person sends returns the view to the conversation's end, where it lands.
   const [sends, setSends] = useState(0);
+  // Whether the reply card holds text: then its send, not the question card's, takes the accent.
+  const [writing, setWriting] = useState(false);
   const send =
     props.onSend ?? ((text, images, numbering) => source.send(text, sentImages(images), numbering));
   const ownCheck = useCallback((messageId: string) => source.checkMessage(messageId), [source]);
@@ -102,11 +111,6 @@ export function ConversationPane(props: {
   const line = props.line;
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
   const working = line.some((agent) => !agent.needsYou);
-  const shape = lineShapeOf(line, props.background != null);
-  const shownPause = working ? null : (props.paused ?? null);
-  const background = props.background ?? null;
-  // While no agent is on the line, the pause shows before the work left in the background.
-  const lineShown = shape !== null && (line.length > 0 || shownPause === null);
   return (
     <div className={styles.pane}>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
@@ -141,25 +145,13 @@ export function ConversationPane(props: {
                   sends={sends}
                   dock={(live) => (
                     <>
-                      {/* The working line keeps its row, so the conversation never moves as work starts
-                or ends. */}
-                      {/* Away from the live end it fades out and leaves the focus order. */}
-                      <div className={styles.working} data-working-line="" inert={!live}>
-                        {/* The paused line takes the working line's row while no work runs, and
-                          the two crossfade in place. */}
-                        <Presence contentKey={shownPause === null ? "working" : "paused"}>
-                          {lineShown && shape !== null ? (
-                            <WorkingAgents shape={shape} agents={line} background={background} />
-                          ) : shownPause === null ? null : (
-                            <p className={styles.paused} role="status">
-                              <FormattedMessage
-                                {...pausedMessage(shownPause)}
-                                values={{ decider: shownPause.decider }}
-                              />
-                            </p>
-                          )}
-                        </Presence>
-                      </div>
+                      <WorkingRow
+                        line={line}
+                        background={props.background ?? null}
+                        paused={working ? null : (props.paused ?? null)}
+                        live={live}
+                      />
+                      <QuestionDock replyWriting={writing} />
                       <Composer
                         draftKey={props.draftKey}
                         onCheck={readsMessages ? checkMessage : undefined}
@@ -170,6 +162,7 @@ export function ConversationPane(props: {
                         }}
                         acceptsImages={props.acceptsImages}
                         mentionables={props.mentionables}
+                        onWriting={setWriting}
                         onStop={props.onStop}
                         waiting={props.waiting}
                       />
@@ -181,6 +174,45 @@ export function ConversationPane(props: {
           </ToolLinesProvider>
         </TurnSummariesProvider>
       </QuestionAnswers>
+    </div>
+  );
+}
+
+/**
+ * The working line's row above the reply card. It keeps its row, so the conversation never moves
+ * as work starts or ends; away from the live end it fades out and leaves the focus order. The
+ * paused line takes its row while no work runs, and the two crossfade in place.
+ */
+function WorkingRow(props: {
+  line: readonly LineAgent[];
+  background: BackgroundLine | null;
+  /** The loop the agents stand stopped in, shown while no work runs. */
+  paused: RoomPause | null;
+  live: boolean;
+}) {
+  const { background, paused } = props;
+  // The agents whose questions wait in the card above the reply card are named by its tabs, so the
+  // line leaves them out while the card shows.
+  const { threads, askerOf } = useQuestions();
+  const asking =
+    useAnswerQuestion() === undefined
+      ? []
+      : threads.waiting.map((question) => askerOf(question.itemId) ?? "");
+  const line = props.line.filter((agent) => !(agent.needsYou && asking.includes(agent.agentId)));
+  const shape = lineShapeOf(line, background !== null);
+  // While no agent is on the line, the pause shows before the work left in the background.
+  const lineShown = shape !== null && (line.length > 0 || paused === null);
+  return (
+    <div className={styles.working} data-working-line="" inert={!props.live}>
+      <Presence contentKey={paused === null ? "working" : "paused"}>
+        {lineShown && shape !== null ? (
+          <WorkingAgents shape={shape} agents={line} background={background} />
+        ) : paused === null ? null : (
+          <p className={styles.paused} role="status">
+            <FormattedMessage {...pausedMessage(paused)} values={{ decider: paused.decider }} />
+          </p>
+        )}
+      </Presence>
     </div>
   );
 }

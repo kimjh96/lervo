@@ -75,6 +75,38 @@ export function StartScreen() {
 }
 
 /**
+ * Which provider's command-line tool starts the conversation: a quiet round chooser beside the
+ * participants chip, shown only while more than one provider is offered (`chosen` is null
+ * otherwise; Lervo ADE patterns, "The start card").
+ */
+function ProviderChoice(props: {
+  offered: readonly { provider: string; displayName: string; installed: boolean }[];
+  chosen: string | null;
+  onChange: (provider: string) => void;
+}) {
+  const intl = useIntl();
+  return (
+    <Presence as="span">
+      {props.chosen === null ? null : (
+        <Select
+          round
+          label={intl.formatMessage({ id: "start.provider.label" })}
+          value={props.chosen}
+          options={props.offered.map((item) => ({
+            value: item.provider,
+            text: item.installed
+              ? item.displayName
+              : intl.formatMessage({ id: "start.provider.missing" }, { name: item.displayName }),
+            disabled: !item.installed,
+          }))}
+          onChange={props.onChange}
+        />
+      )}
+    </Presence>
+  );
+}
+
+/**
  * The quiet notes under the start card: no repository to start in, a provider older than the
  * native conversation needs, and the changes a removed workspace kept.
  */
@@ -219,26 +251,13 @@ function StartForm() {
                 />
               )}
             </Presence>
-            <Presence as="span">
-              {offered.length < 2 || provider === null ? null : (
-                <Select
-                  label={intl.formatMessage({ id: "start.provider.label" })}
-                  value={provider.provider}
-                  options={offered.map((item) => ({
-                    value: item.provider,
-                    text: item.installed
-                      ? item.displayName
-                      : intl.formatMessage(
-                          { id: "start.provider.missing" },
-                          { name: item.displayName },
-                        ),
-                    disabled: !item.installed,
-                  }))}
-                  onChange={(value) => setDraft({ ...draft, provider: value })}
-                />
-              )}
-            </Presence>
+            <ProviderChoice
+              offered={offered}
+              chosen={offered.length < 2 ? null : (provider?.provider ?? null)}
+              onChange={(value) => setDraft({ ...draft, provider: value })}
+            />
             <IconButton
+              round
               type="submit"
               className={styles.submit}
               disabled={!ready}

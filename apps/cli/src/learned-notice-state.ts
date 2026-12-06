@@ -21,6 +21,8 @@ export interface LearnedScopeNotice {
   paths: string[];
   actions: string[];
   reasonIds: string[];
+  /** ADR-0729: the derivation placed the rule in `every_reply`; absent otherwise. */
+  everyReply?: true;
 }
 
 export interface LearnedNoticeEntry {
@@ -101,7 +103,8 @@ function validScope(scope: LearnedScopeNotice | undefined): boolean {
     ((scope.outcome === "derived" || scope.outcome === "unsure") &&
       strings(scope.paths) &&
       strings(scope.actions) &&
-      strings(scope.reasonIds))
+      strings(scope.reasonIds) &&
+      (scope.everyReply === undefined || scope.everyReply === true))
   );
 }
 

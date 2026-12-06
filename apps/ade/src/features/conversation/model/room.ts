@@ -17,6 +17,13 @@ export interface RoomView {
   readonly speakers: ReadonlyMap<string, string>;
   /** Items before which the speaking agent changed, so a speaker line precedes them. */
   readonly changes: ReadonlySet<string>;
+  /**
+   * Every session's items in time order, the owner's copies the timeline folds included, so what
+   * each session followed its question with stays known (Orin, pli_18e385d1).
+   */
+  readonly lanes: readonly ConversationItem[];
+  /** Each folded copy of the owner's turn, by its item ID, to the copy the timeline shows. */
+  readonly copies: ReadonlyMap<string, string>;
 }
 
 /**
@@ -43,7 +50,14 @@ export function roomView(
   leadAgentId: string | null,
   members: readonly MemberLane[],
 ): RoomView {
-  if (members.length === 0) return { window: lead, speakers: new Map(), changes: new Set() };
+  if (members.length === 0)
+    return {
+      window: lead,
+      speakers: new Map(),
+      changes: new Set(),
+      lanes: lead.items,
+      copies: new Map(),
+    };
   const start = lead.hasEarlier ? (lead.items[0]?.createdAtMs ?? 0) : 0;
   const tagged: { item: ConversationItem; agentId: string | null; order: number }[] = [];
   lead.items.forEach((item, order) => tagged.push({ item, agentId: leadAgentId, order }));
@@ -56,33 +70,46 @@ export function roomView(
         order: lead.items.length + order,
       });
     });
-  // Each owner's turn shown so far: its text, the sessions that hold a copy, and the latest copy.
-  const owner: { text: string; lanes: Set<string | null>; at: number }[] = [];
-  const kept = tagged
+  // Each owner's turn shown so far: its text, the sessions that hold a copy, the latest copy, and
+  // the copy shown.
+  const owner: { text: string; lanes: Set<string | null>; at: number; shown: string }[] = [];
+  const copies = new Map<string, string>();
+  const sorted = tagged
     .toSorted((a, b) => a.item.createdAtMs - b.item.createdAtMs || a.order - b.order)
-    .filter(({ item, agentId }) => {
-      if (item.kind === "peer_message") return item.origin !== undefined;
-      if (item.kind !== "user_message") return true;
-      // Another session's copy of a turn already shown; a session's own repeat is a new turn.
-      const turn = owner.find(
-        (seen) =>
-          seen.text === item.text &&
-          !seen.lanes.has(agentId) &&
-          item.createdAtMs - seen.at < SAME_TURN_MS,
-      );
-      if (turn !== undefined) {
-        turn.lanes.add(agentId);
-        turn.at = item.createdAtMs;
-        return false;
-      }
-      owner.push({ text: item.text, lanes: new Set([agentId]), at: item.createdAtMs });
-      return true;
+    // A message that crossed from another conversation shows; a peer message within the room
+    // repeats what the timeline shows.
+    .filter(({ item }) => item.kind !== "peer_message" || item.origin !== undefined);
+  const kept = sorted.filter(({ item, agentId }) => {
+    if (item.kind !== "user_message") return true;
+    // Another session's copy of a turn already shown; a session's own repeat is a new turn.
+    const turn = owner.find(
+      (seen) =>
+        seen.text === item.text &&
+        !seen.lanes.has(agentId) &&
+        item.createdAtMs - seen.at < SAME_TURN_MS,
+    );
+    if (turn !== undefined) {
+      turn.lanes.add(agentId);
+      turn.at = item.createdAtMs;
+      copies.set(item.itemId, turn.shown);
+      return false;
+    }
+    owner.push({
+      text: item.text,
+      lanes: new Set([agentId]),
+      at: item.createdAtMs,
+      shown: item.itemId,
     });
+    return true;
+  });
   const speakers = new Map<string, string>();
   const changes = new Set<string>();
   let previous: string | null = null;
   for (const { item, agentId } of kept) {
-    if (item.kind === "user_message") {
+    // The owner's message and a message from another conversation name their own senders, so the
+    // agent's next item names its speaker again: a message landing among an agent's tools read as
+    // that agent's (owner, 2026-12-05).
+    if (item.kind === "user_message" || item.kind === "peer_message") {
       previous = null;
       continue;
     }
@@ -95,5 +122,7 @@ export function roomView(
     window: { ...lead, items: kept.map(({ item }) => item) },
     speakers,
     changes,
+    lanes: sorted.map(({ item }) => item),
+    copies,
   };
 }

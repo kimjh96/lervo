@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import { showsNothing } from "./shown-items";
+import { laneOf } from "./questions";
+import { endsTurn, showsNothing } from "./shown-items";
 
 /** A turn as the conversation names it: when its message was sent, and when the next one was. */
 export interface TurnWindow {
@@ -22,30 +23,71 @@ function asksWithChoices(item: ConversationItem | undefined): boolean {
 }
 
 /**
- * Where each finished turn ends, by item index: a turn starts at a message the user sent and ends
- * at the item before the next one, or at the last item once the agent stopped working. The answer
- * to a question with choices goes on with the turn that asked it. A line that shows nothing, such as
- * the core's `work_mentions` after a message, never ends a turn, so the summary stays with what shows.
+ * Where each finished turn of the conversation's own session ends, by item index. A room's
+ * timeline interleaves its agents' sessions, and only the lead's turns get a line: a teammate's
+ * records are kept by its own session, which the turn summary does not read, and a room shows no
+ * message that started a teammate's turn, so its time could not be told (Orin, #1194). The lead's
+ * items count on their own, so a teammate's items and marks never end the lead's turn.
+ * A turn starts at a message the user sent, or after a mark at a delivered message (a
+ * `peer_message`) or, where the timeline has none, at the first item that shows. It ends at the
+ * last item that shows before the session host's `turn_ended` mark, where the agent stopped, so a
+ * reply sent while the agent worked stays inside its turn (pli_f6518b82). Items before the first
+ * mark, which a session host before the mark recorded, end a turn at the next message instead, and
+ * the last turn ends at its last item once the agent stopped working. A turn that starts at an item
+ * is named by it, so no two lines name one message. The answer to a question with choices goes on
+ * with the turn that asked it. A line that shows nothing, such as the core's `work_mentions` after
+ * a message, never ends a turn, so the summary stays with what shows.
  */
 export function turnEnds(
   items: readonly ConversationItem[],
   turnOpen: boolean,
 ): ReadonlyMap<number, TurnEnd> {
   const ends = new Map<number, TurnEnd>();
+  const own = items.flatMap((item, index) => (laneOf(item.itemId) === "" ? [index] : []));
+  laneEnds(items, own, turnOpen, ends);
+  return ends;
+}
+
+/** Where one session's turns end, among `items` at `indices`, into `ends`. */
+function laneEnds(
+  items: readonly ConversationItem[],
+  indices: readonly number[],
+  turnOpen: boolean,
+  ends: Map<number, TurnEnd>,
+): void {
+  const lane = indices.map((index) => items[index]!);
+  const first = lane.findIndex(endsTurn);
+  const markedFrom = first === -1 ? lane.length : first;
   let start: ConversationItem | undefined;
-  items.forEach((item, index) => {
-    if (item.kind === "user_message") {
-      if (!asksWithChoices(items[index - 1])) start = item;
+  let stopped = true;
+  lane.forEach((item, at) => {
+    if (endsTurn(item)) {
+      stopped = true;
+      return;
+    }
+    const marked = at > markedFrom;
+    if (item.kind === "user_message" || (marked && stopped && item.kind === "peer_message")) {
+      if (asksWithChoices(lane[at - 1])) return;
+      if (!marked || stopped) start = item;
+      stopped = false;
       return;
     }
     if (showsNothing(item)) return;
-    let after = index + 1;
-    while (items[after] !== undefined && showsNothing(items[after]!)) after += 1;
-    const next = items[after];
+    if (marked && stopped) {
+      start = item;
+      stopped = false;
+    }
+    let after = at + 1;
+    while (lane[after] !== undefined && showsNothing(lane[after]!) && !endsTurn(lane[after]))
+      after += 1;
+    const next = lane[after];
     const finished =
-      next === undefined ? !turnOpen : next.kind === "user_message" && !asksWithChoices(item);
+      next === undefined
+        ? !turnOpen
+        : endsTurn(next) ||
+          (at < markedFrom && next.kind === "user_message" && !asksWithChoices(item));
     if (start === undefined || !finished) return;
-    ends.set(index, {
+    ends.set(indices[at]!, {
       turn: start.itemId,
       elapsedMs: item.createdAtMs - start.createdAtMs,
       window:
@@ -54,7 +96,6 @@ export function turnEnds(
           : { startedAtMs: start.createdAtMs, endedAtMs: next.createdAtMs },
     });
   });
-  return ends;
 }
 
 /**

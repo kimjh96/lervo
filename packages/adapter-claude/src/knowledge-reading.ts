@@ -7,7 +7,7 @@ import { isAbsolute, resolve } from "node:path";
 import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
 import {
   shellCommandWords,
-  shellConsequentialAction,
+  shellConsequentialActions,
   shellStatements,
 } from "@lervo/adapter-contract/shell";
 
@@ -63,9 +63,9 @@ function shellCalls(command: string, workingDirectory: string): KnowledgeToolCal
       directory = absolute(words[1], directory) ?? directory;
       continue;
     }
-    const action = shellConsequentialAction(words);
-    if (action !== null) {
-      calls.push(action);
+    const actions = shellConsequentialActions(words);
+    if (actions.length > 0) {
+      calls.push(...actions);
       continue;
     }
     const reads = shellReadPaths(words, directory);

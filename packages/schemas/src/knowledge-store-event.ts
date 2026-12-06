@@ -192,7 +192,8 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     adapter: { type: "string", pattern: "^[a-z][a-z0-9-]{0,31}$" },
     turnDigest: sha256Schema,
     version,
-    trigger: { enum: ["session_start", "prompt", "tool_call", "gate", "recall"] },
+    /** `launch`: rules a hosted launch's system prompt carries, from schema 23 only. */
+    trigger: { enum: ["session_start", "prompt", "tool_call", "gate", "recall", "launch"] },
     /** `deny` refused the call with the loaded rules as its reason; it ran after a repeat. */
     decision: { enum: ["context", "deny"] },
     selectedRuleIds: itemIds,

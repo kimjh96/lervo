@@ -56,6 +56,12 @@ const declarations = (body, property) =>
     match[1].trim().replaceAll(/\s+/gu, " "),
   );
 
+/** The fills the tokens turn opaque under reduced transparency. */
+const FLOATING_FILLS = new Set([
+  "var(--color-surface-floating)",
+  "var(--color-surface-floating-card)",
+]);
+
 /**
  * Reduced transparency (ADE craft rules, 4): a stylesheet never handles the setting itself, every
  * backdrop blur is the overlay glass, a blurred surface's fill is the floating surface, and a glass
@@ -78,9 +84,10 @@ export function transparencyViolations(css, file) {
         ...declarations(body, "background"),
         ...declarations(body, "background-color"),
       ])
-        // Only the floating surface itself turns opaque; a mix of it, or any other fill, stays
-        // translucent under reduced transparency. A veil mixes the tint by a glass token.
-        if (fill !== "var(--color-surface-floating)" && !fill.includes("--glass-tint-color"))
+        // Only the floating surfaces themselves, the glass and the floating card, turn opaque; a
+        // mix of them, or any other fill, stays translucent under reduced transparency. A veil
+        // mixes the tint by a glass token.
+        if (!FLOATING_FILLS.has(fill) && !fill.includes("--glass-tint-color"))
           violations.push(`${file}: ${selectors.join(", ")} fills glass with ${fill}`);
   }
   for (const mix of source.matchAll(/var\(--glass-tint-color\)([^,]*)/gu))

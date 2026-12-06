@@ -260,3 +260,111 @@ describe("agent memory in the knowledge store (ADR-0693)", () => {
     expect(readKnowledgeStore(storage).version).toBe(0);
   });
 });
+
+describe("concurrent writers on one subject (ADR-0726 decision 5)", () => {
+  const lesson = (text: string, session: string) =>
+    entry({
+      kind: "decision",
+      text,
+      closesOn: [],
+      source: {
+        origin: "agent_record",
+        sessionDigest: `sha256:${session.repeat(64)}`,
+        workDigest: null,
+        evidence: [],
+      },
+    });
+
+  it("keeps both texts when two sessions write one subject from the same base", async () => {
+    const storage = await project(22);
+    const base = await recordAgentMemory(storage, {
+      entry: lesson("The text both sessions started from.", "0"),
+      checkEvidence: verified,
+    });
+    const write = (text: string, session: string) =>
+      recordAgentMemory(storage, {
+        entry: lesson(text, session),
+        checkEvidence: verified,
+        expectedContentHash: base.contentHash,
+        ifBaseMoved: "keep_both",
+      });
+    const first = await write("The first session's new text.", "1");
+    expect(first.unmerged).toEqual([]);
+    const second = await write("The second session's new text.", "2");
+    expect(second.unmerged).toEqual([
+      expect.objectContaining({
+        text: "The first session's new text.",
+        sessionDigest: `sha256:${"1".repeat(64)}`,
+      }),
+    ]);
+    expect((await readAgentMemory(storage, agentId)).entries[0]!.contentHash).toBe(
+      second.contentHash,
+    );
+    // The first session saw its own text only: its next write keeps the second's beside, not its own.
+    const third = await recordAgentMemory(storage, {
+      entry: lesson("The first session's third text.", "1"),
+      checkEvidence: verified,
+      expectedContentHash: first.contentHash,
+      ifBaseMoved: "keep_both",
+    });
+    expect(third.unmerged.map(({ text }) => text)).toEqual(["The second session's new text."]);
+    // The same text again is the same version; a write based on the kept version merges them.
+    expect((await write("The second session's new text.", "3")).outcome).toBe("unchanged");
+    const merged = await recordAgentMemory(storage, {
+      entry: lesson("Both texts, written as one.", "1"),
+      checkEvidence: verified,
+      expectedContentHash: (await readAgentMemory(storage, agentId)).entries[0]!.contentHash,
+      ifBaseMoved: "keep_both",
+    });
+    expect(merged.unmerged).toEqual([]);
+    expect((await readAgentMemory(storage, agentId)).entries[0]!.entry.unmerged).toBeUndefined();
+  });
+
+  it("loses no write across a run of concurrent writers from one base", async () => {
+    const storage = await project(22);
+    const base = await recordAgentMemory(storage, {
+      entry: lesson("The text every session started from.", "0"),
+      checkEvidence: verified,
+    });
+    const texts = [1, 2, 3, 4, 5, 6].map((index) => `Session ${index} learned lesson ${index}.`);
+    await Promise.all(
+      texts.map((text, index) =>
+        recordAgentMemory(storage, {
+          entry: lesson(text, String(index + 1)),
+          checkEvidence: verified,
+          expectedContentHash: base.contentHash,
+          ifBaseMoved: "keep_both",
+        }),
+      ),
+    );
+    const [stored] = (await readAgentMemory(storage, agentId)).entries;
+    const kept = [stored!.entry.text, ...(stored!.entry.unmerged ?? []).map(({ text }) => text)];
+    expect(kept.sort()).toEqual([...texts].sort());
+    expect(readKnowledgeStore(storage).version).toBe(1 + texts.length);
+  });
+
+  it("replaces a dormant text instead of keeping it beside, and refuses a state rewrite that moved", async () => {
+    const storage = await project(22);
+    const retired = await recordAgentMemory(storage, {
+      entry: {
+        ...lesson("A text the owner retired.", "0"),
+        dormant: { reason: "retired", at: "2026-12-01T10:30:00.000Z" },
+      },
+      checkEvidence: verified,
+    });
+    const woken = await recordAgentMemory(storage, {
+      entry: lesson("A new text on the subject.", "1"),
+      checkEvidence: verified,
+      expectedContentHash: null,
+      ifBaseMoved: "keep_both",
+    });
+    expect(woken).toMatchObject({ outcome: "recorded", unmerged: [] });
+    await expect(
+      recordAgentMemory(storage, {
+        entry: { ...lesson("A new text on the subject.", "1"), heldAgainstCanon: null },
+        checkEvidence: verified,
+        expectedContentHash: retired.contentHash,
+      }),
+    ).rejects.toMatchObject({ code: "agent_memory_superseded" });
+  });
+});

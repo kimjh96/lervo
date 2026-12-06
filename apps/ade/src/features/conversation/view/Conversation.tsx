@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import {
   type CSSProperties,
   type ReactNode,
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -12,15 +13,16 @@ import { FormattedMessage } from "react-intl";
 import { FloatingButton } from "../../../ui/FloatingButton";
 import { Presence } from "../../../ui/Presence";
 import { goesWhenOver, noticesOver } from "../model/notices-over";
-import { openQuestions } from "../model/questions";
+import { questionThreads } from "../model/question-fates";
+import { repeatedMessages } from "../model/repeated-messages";
 import { type MentionJudgment, mentionJudgments } from "../model/mention-judgments";
-import { roomView } from "../model/room";
+import { type RoomView, roomView } from "../model/room";
 import { withAnswers } from "../model/room-answers";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
-import { OpenQuestions } from "./questions-context";
+import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
 import { followedKind, showsNothing } from "../model/shown-items";
 import { useToolLineToggles } from "./ToolLinesProvider";
@@ -90,6 +92,11 @@ function RowItem(props: {
   );
 }
 
+/** The notices that are over and the messages a later copy repeats: they show nothing any more. */
+function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
+  return useMemo(() => new Set([...noticesOver(items), ...repeatedMessages(items)]), [items]);
+}
+
 /**
  * An item's speaker line. It comes and goes with its space when agents join or a joined agent's
  * item lands between others. A row that mounts with it shows it at once, since the row arrives or
@@ -139,10 +146,7 @@ export function Conversation(props: {
   const window = room.window;
   const judgments = room.judgments;
   const { behind, shown } = useShownItems(window);
-  // The questions whose choices still wait for the person (Lervo ADE sessions, "Questions").
-  const openNow = useMemo(() => openQuestions(window.items, !window.hasLater), [window]);
-  // The notices that say nothing any more, such as that messages wait once the core answered.
-  const over = useMemo(() => noticesOver(window.items), [window.items]);
+  const over = useOver(window.items);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
@@ -186,9 +190,13 @@ export function Conversation(props: {
   });
   const totalSize = virtualizer.getTotalSize();
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
+  const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
+    const index = shown.findIndex((item) => item.itemId === itemId);
+    if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });
+  });
 
   return (
-    <OpenQuestions open={openNow}>
+    <Questions view={questions}>
       <div className={styles.frame} style={{ "--dock-height": `${dockHeight}px` } as CSSProperties}>
         <div
           ref={scroller}
@@ -258,7 +266,53 @@ export function Conversation(props: {
           {props.dock(live)}
         </div>
       </div>
-    </OpenQuestions>
+    </Questions>
+  );
+}
+
+/**
+ * The questions as the rows and the card share them. The card shows the question the owner chose,
+ * by its line or its asker's tab, while it waits, and otherwise the first one asked.
+ */
+function useQuestionsView(
+  room: Pick<RoomView, "lanes" | "copies" | "speakers">,
+  reachesEnd: boolean,
+  scrollTo: (itemId: string) => void,
+): QuestionsView {
+  const { speakers } = room;
+  // What became of each question with choices, and which still wait for the person (Lervo ADE
+  // sessions, "Questions").
+  const threads = useMemo(
+    () => questionThreads(room.lanes, reachesEnd, room.copies),
+    [room.lanes, room.copies, reachesEnd],
+  );
+  const leadAgentId = useRoomStore((store) => store.leadAgentId);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [focus, setFocus] = useState<QuestionsView["focus"]>({ seq: 0, to: "options" });
+  // `reveal` stays one function while the rows it scrolls change.
+  const scrolls = useRef(scrollTo);
+  useLayoutEffect(() => {
+    scrolls.current = scrollTo;
+  });
+  const reveal = useCallback((itemId: string) => scrolls.current(itemId), []);
+  const show = useCallback((itemId: string, to: QuestionsView["focus"]["to"]) => {
+    setChosen(itemId);
+    setFocus((last) => ({ seq: last.seq + 1, to }));
+  }, []);
+  const { waiting } = threads;
+  const shown = waiting.some((question) => question.itemId === chosen)
+    ? chosen
+    : (waiting[0]?.itemId ?? null);
+  return useMemo(
+    () => ({
+      threads,
+      askerOf: (itemId: string) => speakers.get(itemId) ?? leadAgentId,
+      shown,
+      show,
+      reveal,
+      focus,
+    }),
+    [threads, speakers, leadAgentId, shown, show, reveal, focus],
   );
 }
 

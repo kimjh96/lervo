@@ -1,7 +1,9 @@
 // The stylesheet check for elevation (ADE design system, "Elevation and material"; the owner's
-// choice A, 2026-12-04): a window over the app, a dialog, a sheet, the image viewer, or the floating
-// reply card, takes `shadow.window`; a menu, popover, list, or floating button takes `shadow.menu`;
-// and every floating glass surface takes one of them, so it reads as lifted in both modes. Every
+// choice A, 2026-12-04): a window over the app, a dialog, a sheet, or the image viewer takes
+// `shadow.window`; a menu, popover, list, or floating button takes `shadow.menu`; and every floating
+// glass surface takes one of them, so it reads as lifted in both modes. The floating reply card and
+// the question card docked above it are floating cards: on `color.surface.floatingCard` with
+// `shadow.floatingCard` and no drawn edge (owner, 2026-12-05). Every
 // surface the window's body holds (`position: fixed`) also takes its layer from the stacking tokens:
 // a window over the app stacks as a dialog, the launch view in front of all, and any other as an
 // overlay, so the order never rests on which surface mounted last (ADE design system, "Layers").
@@ -9,11 +11,15 @@ import { readFile, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 /** The stylesheets of the surfaces that are windows over the app; every other one is a menu's kind. */
-const WINDOWS = new Set([
-  "src/ui/Sheet.module.css",
-  "src/ui/ImageViewer.module.css",
+const WINDOWS = new Set(["src/ui/Sheet.module.css", "src/ui/ImageViewer.module.css"]);
+
+/** The stylesheets of the floating cards, each of which puts its card on the floating-card surface. */
+const FLOATING_CARDS = new Set([
   "src/ui/InputCard.module.css",
+  "src/features/conversation/view/QuestionCard.module.css",
 ]);
+
+const FLOATING_CARD = /background(?:-color)?\s*:\s*var\(--color-surface-floating-card\)/u;
 
 /** The layer a surface over the window stacks on, by its stylesheet; every other one is an overlay. */
 const LAYERS = new Map([
@@ -41,6 +47,13 @@ export function elevationViolations(css, file) {
       /backdrop-filter\s*:\s*(?!none)/u.test(body);
     if (glass && !/box-shadow\s*:[^;]*--shadow-(?:menu|window)\b/u.test(body))
       violations.push(`${file}: ${selector} floats on glass without its layer's shadow`);
+    // A floating card, such as the question card docked above the reply card, takes its own
+    // shadow and no drawn edge (ADE craft rules, 1).
+    const card = FLOATING_CARD.test(body);
+    if (card && !/box-shadow\s*:[^;]*--shadow-floating-card\b/u.test(body))
+      violations.push(`${file}: ${selector} is a floating card without shadow.floatingCard`);
+    if (card && /(?:^|;)\s*border(?!-radius)(?:-[a-z-]+)?\s*:\s*(?!0\b|none\b)\S/u.test(body))
+      violations.push(`${file}: ${selector} is a floating card with a drawn edge`);
     const stack = /z-index\s*:\s*([^;]+)/u.exec(body)?.[1].trim();
     if (stack !== undefined && !/^var\(--stack-[a-z-]+\)$/u.test(stack))
       violations.push(`${file}: ${selector} stacks by ${stack}, not a stacking token`);
@@ -50,6 +63,9 @@ export function elevationViolations(css, file) {
         violations.push(`${file}: ${selector} floats over the window without z-index ${layer}`);
     }
   }
+  // A floating card that went back to glass, or lost its surface, would pass every rule above.
+  if (FLOATING_CARDS.has(file) && !rules(css).some(({ body }) => FLOATING_CARD.test(body)))
+    violations.push(`${file}: holds a floating card that is not on color.surface.floatingCard`);
   return violations;
 }
 

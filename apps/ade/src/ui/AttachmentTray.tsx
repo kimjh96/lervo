@@ -32,7 +32,8 @@ export interface TrayFile {
  * What waits in an input card to go with what is typed, on one row above its field: images as
  * small thumbnails, then files as chips of the same height (Lervo ADE sessions, "Images in a
  * message" and "Files in a message"). A thumbnail opens the image at full size, a chip shows the
- * file in Finder; each remove button shows on hover and keyboard focus.
+ * file in Finder; each remove button shows on hover and keyboard focus. The thumbnails and chips
+ * take no edge, as the input cards that hold them have none (ADE craft rules, 1 and 2).
  */
 export function AttachmentTray(props: {
   images: readonly TrayImage[];
@@ -92,6 +93,7 @@ export function AttachmentTray(props: {
         >
           <FileChip
             size="tray"
+            edge={false}
             name={file.name}
             detail={file.detail}
             badge={file.badge}
