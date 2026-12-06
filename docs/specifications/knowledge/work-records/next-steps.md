@@ -11,6 +11,7 @@ As of: 2026-12-06
 - Each move takes the same with `--next`: `assign`, `done`, `ask`, `return`, and `drop`. The steps are written with the move, judged on the records as the move leaves them, and a refused step refuses the move. An assign with `--title` names the work it creates with `--next new`, since the command makes its ID; `new` anywhere else is a usage error. An assign with `--title` names the work it creates with `--next new`, since the command makes its ID; `new` anywhere else is a usage error.
 - A named record must be open and bring the agent back:
   - its `with` is the agent;
+  - or its `worker` is the agent and it has no result yet, such as work the agent asked a question about, which the answer brings back;
   - or its `requester` is the agent, whose result comes back to it.
 - Any other record is refused with `work_next_not_yours`. An unknown one is refused with `work_unknown`. More than 16 distinct steps are refused with `work_next_too_many`, a usage error at the command line. Nothing is written for a refusal.
 

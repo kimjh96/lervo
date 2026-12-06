@@ -160,4 +160,19 @@ describe("next steps named as records (pli_a0cabb24)", () => {
     expect(namedNextSince(wait("met"), session, since, juno)).toBe(false);
     expect(namedNextSince(wait(null, null), session, since, juno)).toBe(false);
   });
+
+  it("takes work the agent asked a question about, which the answer brings back (pli_eea252a8)", () => {
+    const room = new Room();
+    const own = room.owner(juno);
+    const given = room.given(juno, orin, own);
+    room.ask(orin, given, juno);
+    // Juno holds it now; Orin still works on it, and the answer comes back to Orin.
+    expect(room.record(given).with).toMatchObject({ agentId: "agt_juno" });
+    expect(bringsBack(room.ledger, given, orin)).toBe(true);
+    // Answered, Orin gives its result; it then waits for Juno, who may close it.
+    expect(room.send(juno, given).ok).toBe(true);
+    expect(room.done(orin, given).ok).toBe(true);
+    expect(room.record(given).result).not.toBeNull();
+    expect(bringsBack(room.ledger, given, orin)).toBe(false);
+  });
 });

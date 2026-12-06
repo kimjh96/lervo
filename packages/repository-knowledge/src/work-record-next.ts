@@ -17,11 +17,19 @@ import {
 /** At most this many next steps are named at once. */
 export const MAXIMUM_NEXT_STEPS = 16;
 
-/** Whether `itemId` is open and brings `agent` back: it holds it, or its result comes back to it. */
+/**
+ * Whether `itemId` is open and brings `agent` back: it holds it; it works on it with no result yet,
+ * so a question it asked comes back to it with the answer (pli_eea252a8); or its result comes back
+ * to it as the requester.
+ */
 export function bringsBack(ledger: WorkLedger, itemId: string, agent: WorkAgent): boolean {
   const record = ledger.records.get(itemId);
   if (record?.state !== "open") return false;
-  return sameAgent(record.with, agent) || sameAgent(record.requester, agent);
+  return (
+    sameAgent(record.with, agent) ||
+    (sameAgent(record.worker, agent) && record.result === null) ||
+    sameAgent(record.requester, agent)
+  );
 }
 
 export interface NamedNext {
