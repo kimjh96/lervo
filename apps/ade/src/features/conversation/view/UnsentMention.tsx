@@ -1,11 +1,8 @@
-import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { motion } from "../../../design/generated/motion";
-import { useDismiss } from "../../../ui/dismiss";
-import { usePopoverPlace } from "../../../ui/popover-place";
-import { Presence } from "../../../ui/Presence";
+import { Popover, usePopover } from "../../../ui/Popover";
 import { useAgentStore } from "../../agents";
 import styles from "./UnsentMention.module.css";
 
@@ -25,12 +22,9 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
   const to = nameOf(props.to);
   const from = nameOf(props.from);
   const pill = useRef<HTMLSpanElement>(null);
-  const popover = useRef<HTMLDivElement>(null);
   const why = useId();
   const [open, setOpen] = useState(false);
-  // Where the popover hangs, kept inside the window. It stays after closing, so the popover fades
-  // out where it was; the portal comes with the first opening.
-  const { hang, at, place } = usePopoverPlace(open, popover);
+  const popover = usePopover(open);
   const resting = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settle = () => {
     if (resting.current !== null) clearTimeout(resting.current);
@@ -40,7 +34,7 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
   const show = () => {
     settle();
     if (pill.current === null) return;
-    hang(pill.current);
+    popover.hang(pill.current);
     setOpen(true);
   };
   const hide = () => {
@@ -51,17 +45,6 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
     settle();
     resting.current = setTimeout(then, motion.waitMs);
   };
-  useDismiss([pill, popover], open, () => {
-    hide();
-    pill.current?.focus();
-  });
-  // The popover hangs where the name was; once the conversation scrolls, the name is elsewhere.
-  useEffect(() => {
-    if (!open) return;
-    const onScroll = () => setOpen(false);
-    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", onScroll, { capture: true });
-  }, [open]);
   return (
     <>
       <span
@@ -84,40 +67,28 @@ export function UnsentMention(props: { name: string; to: string; from: string | 
       >
         {props.name}
       </span>
-      {/* motion: Overlays: command palette, menus, popovers */}
-      {at === null
-        ? null
-        : createPortal(
-            <div
-              ref={place}
-              className={styles.place}
-              style={{ top: at.top, left: at.left } as CSSProperties}
-            >
-              <Presence arrival="rise">
-                {open ? (
-                  <div
-                    ref={popover}
-                    id={why}
-                    role="tooltip"
-                    className={styles.popover}
-                    onPointerEnter={settle}
-                    onPointerLeave={() => later(hide)}
-                  >
-                    <p className={styles.caption}>
-                      <FormattedMessage id="conversation.mention.notSent" />
-                    </p>
-                    <p className={styles.why}>
-                      <FormattedMessage
-                        id="conversation.mention.notSentWhy"
-                        values={{ from, to }}
-                      />
-                    </p>
-                  </div>
-                ) : null}
-              </Presence>
-            </div>,
-            document.body,
-          )}
+      <Popover
+        popover={popover}
+        opener={pill}
+        onDismiss={() => {
+          hide();
+          pill.current?.focus();
+        }}
+        // The popover hangs where the name was; once the conversation scrolls, it is elsewhere.
+        onScrollAway={hide}
+        id={why}
+        role="tooltip"
+        className={styles.popover}
+        onPointerEnter={settle}
+        onPointerLeave={() => later(hide)}
+      >
+        <p className={styles.caption}>
+          <FormattedMessage id="conversation.mention.notSent" />
+        </p>
+        <p className={styles.why}>
+          <FormattedMessage id="conversation.mention.notSentWhy" values={{ from, to }} />
+        </p>
+      </Popover>
     </>
   );
 }

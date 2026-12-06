@@ -21,10 +21,7 @@ const exists = (path) =>
 const WINDOWS = new Set(["src/ui/Sheet.module.css", "src/ui/ImageViewer.module.css"]);
 
 /** The stylesheets of the floating cards, each of which puts its card on the floating-card surface. */
-const FLOATING_CARDS = new Set([
-  "src/ui/InputCard.module.css",
-  "src/features/conversation/view/QuestionCard.module.css",
-]);
+const FLOATING_CARDS = new Set(["src/ui/InputCard.module.css", "src/ui/FloatingCard.module.css"]);
 
 const FLOATING_CARD = /background(?:-color)?\s*:\s*var\(--color-surface-floating-card\)/u;
 

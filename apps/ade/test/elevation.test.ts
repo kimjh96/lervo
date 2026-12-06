@@ -99,11 +99,11 @@ describe("the elevation check", () => {
         `.ok { ${card} border: 0; box-shadow: var(--shadow-floating-card); }\n` +
           `.flat { ${card} }\n` +
           `.edged { ${card} border: 1px solid var(--color-border-subtle); box-shadow: var(--shadow-floating-card); }`,
-        "src/features/conversation/view/QuestionCard.module.css",
+        "src/ui/FloatingCard.module.css",
       ),
     ).toEqual([
-      "src/features/conversation/view/QuestionCard.module.css: .flat is a floating card without shadow.floatingCard",
-      "src/features/conversation/view/QuestionCard.module.css: .edged is a floating card with a drawn edge",
+      "src/ui/FloatingCard.module.css: .flat is a floating card without shadow.floatingCard",
+      "src/ui/FloatingCard.module.css: .edged is a floating card with a drawn edge",
     ]);
   });
 
