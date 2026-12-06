@@ -314,7 +314,7 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     const css = readFileSync(join(view, "WorkingAgents.module.css"), "utf8");
     const source = readFileSync(join(view, "WorkingAgents.tsx"), "utf8");
     // The window's body draws the lists, so the line's fading layers never take their blur.
-    expect(source).toContain('{ side: "above", gap: sizes.space["8"] }');
+    expect(source).toContain('{ side: "above", gap: sizes.space["8"], withinOpener: true }');
     expect(source.match(/<Popover popover=/gu)).toHaveLength(2);
     // The lists hold only their contents; the glass is the popover's alone.
     for (const sheet of [css, readFileSync(join(view, "BackgroundWork.module.css"), "utf8")]) {

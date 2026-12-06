@@ -62,12 +62,86 @@ describe("the surface check", () => {
     ]);
   });
 
+  it("rejects a box however its sides and longhands are written", () => {
+    const file = "src/ui/Card.module.css";
+    const box = (selector: string) =>
+      `${file}: ${selector} draws a box; part it from the window by fill and light (ADE craft rules, 2)`;
+    expect(
+      stylesheetViolations(
+        ".sides { border-top: 1px solid var(--color-border-default); border-right: 1px solid var(--color-border-default); border-bottom: 1px solid var(--color-border-default); border-left: 1px solid var(--color-border-default); }\n" +
+          ".axes { border-block: 1px solid var(--color-border-subtle); border-inline: 1px solid var(--color-border-subtle); }\n" +
+          ".longhands { border-width: 1px; border-style: solid; border-color: var(--color-border-default); }\n" +
+          ".styled { border-style: solid; }\n" +
+          ".hover:hover { border-color: rgba(0, 0, 0, 0.1); }\n" +
+          ".three { border-block: 1px solid var(--color-border-subtle); border-inline-start: 1px solid var(--color-border-subtle); }\n" +
+          ".gone { border-style: solid; border-width: 0; }\n" +
+          ".none { border-color: var(--color-border-default); border-style: none; }\n" +
+          ".drop { border-color: var(--color-accent); }\n" +
+          ".state { border: 1px solid var(--color-status-working); }",
+        file,
+      ),
+    ).toEqual([
+      box(".sides"),
+      box(".axes"),
+      box(".longhands"),
+      box(".styled"),
+      box(".hover:hover"),
+    ]);
+  });
+
+  it("rejects an outline in a neutral color and keeps the focus ring", () => {
+    const file = "src/ui/Card.module.css";
+    expect(
+      stylesheetViolations(
+        ".card { outline: 1px solid var(--color-border-default); }\n" +
+          ".parts { outline-style: solid; outline-color: var(--color-text-tertiary); }\n" +
+          ".card:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); }\n" +
+          ".plain { outline: none; }\n" +
+          ".zero { outline: 0 solid var(--color-border-default); }",
+        file,
+      ),
+    ).toEqual([
+      `${file}: .card draws an outline; part it from the window by fill and light (ADE craft rules, 2)`,
+      `${file}: .parts draws an outline; part it from the window by fill and light (ADE craft rules, 2)`,
+    ]);
+  });
+
+  it("rejects a ring a shadow spreads, and keeps the faint inset edge and a mark's ring", () => {
+    const file = "src/ui/Card.module.css";
+    const ring = (selector: string) =>
+      `${file}: ${selector} draws a ring; part it from the window by fill and light (ADE craft rules, 2)`;
+    expect(
+      stylesheetViolations(
+        ".strong { box-shadow: inset 0 0 0 1px var(--color-border-default), var(--shadow-raised); }\n" +
+          ".outer { box-shadow: 0 0 0 1px var(--color-border-subtle); }\n" +
+          ".text { box-shadow: inset 0 0 0 var(--size-ring-width) var(--color-text-tertiary); }\n" +
+          ".raw { box-shadow: 0 0 0 2px rgba(20, 30, 50, 0.1); }\n" +
+          ".edge { box-shadow: inset 0 0 0 1px var(--color-border-subtle), var(--shadow-raised); }\n" +
+          ".focus { box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent); }\n" +
+          ".mention { box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 12%, transparent); }\n" +
+          ".lifted { box-shadow: 0 8px 24px rgba(40, 52, 80, 0.08); }\n" +
+          ".flat { box-shadow: inset 0 0 0 0 var(--color-border-default); }",
+        file,
+      ),
+    ).toEqual([ring(".strong"), ring(".outer"), ring(".text"), ring(".raw")]);
+  });
+
+  it("keeps a radio option's ring, a glyph it names with its reason", () => {
+    const ring =
+      ".mark { box-shadow: inset 0 0 0 var(--size-ring-width) var(--color-text-tertiary); }";
+    expect(
+      stylesheetViolations(ring, "src/features/conversation/view/QuestionCard.module.css"),
+    ).toEqual([]);
+    expect(stylesheetViolations(ring, "src/features/a/view/A.module.css")).toHaveLength(1);
+  });
+
   it("fails when the shared directory it names is gone, as when the design system moves", async () => {
     const root = await mkdtemp(join(tmpdir(), "surfaces-"));
     await mkdir(join(root, "src"));
     expect(await checkSurfaces(root)).toEqual([
       "src/ui/: named by the surface check but missing; move the check with it",
       "src/app/launch.css: named by the surface check but missing; move the check with it",
+      "src/features/conversation/view/QuestionCard.module.css: named by the surface check but missing; move the check with it",
     ]);
   });
 });

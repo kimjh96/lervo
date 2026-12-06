@@ -52,8 +52,6 @@ export function Popover(props: {
   opener: RefObject<HTMLElement | null>;
   onDismiss: () => void;
   onScrollAway?: (() => void) | undefined;
-  /** The most the popover may be wide, such as its opener's width. */
-  maxWidth?: number | undefined;
   id?: string | undefined;
   role?: "tooltip" | "dialog" | undefined;
   label?: string | undefined;
@@ -83,11 +81,7 @@ export function Popover(props: {
   // The portal comes with the first opening and stays, so the popover fades out where it was.
   if (at === null) return null;
   return createPortal(
-    <div
-      ref={place}
-      className={styles.place}
-      style={{ top: at.top, left: at.left, maxWidth: props.maxWidth }}
-    >
+    <div ref={place} className={styles.place} style={{ top: at.top, left: at.left }}>
       {/* motion: Overlays: command palette, menus, popovers */}
       <Presence arrival="rise">
         {open ? (

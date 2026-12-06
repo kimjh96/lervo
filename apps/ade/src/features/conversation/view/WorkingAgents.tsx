@@ -30,8 +30,8 @@ import styles from "./WorkingAgents.module.css";
 /** The most marks the chip shows. */
 const CHIP_MARKS = 3;
 
-/** How the opened lists hang: above the line, `space.8` from it. */
-const ABOVE = { side: "above", gap: sizes.space["8"] } as const;
+/** How the opened lists hang: above the line, `space.8` from it, and never wider than the line. */
+const ABOVE = { side: "above", gap: sizes.space["8"], withinOpener: true } as const;
 
 /**
  * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). Every
@@ -49,8 +49,6 @@ export function WorkingAgents(props: {
 }) {
   // One list is open at a time: opening one closes the other.
   const [open, setOpen] = useState<"agents" | "background" | null>(null);
-  // An opened list is at most as wide as the line.
-  const [width, setWidth] = useState<number | undefined>(undefined);
   const place = useRef<HTMLDivElement>(null);
   const parts = useRef<HTMLSpanElement>(null);
   const agentList = usePopover(open === "agents", ABOVE);
@@ -68,10 +66,8 @@ export function WorkingAgents(props: {
   // A list hangs from the line, rising from the middle of the control that opened it.
   const toggle = (list: "agents" | "background", event: MouseEvent<HTMLElement>) => {
     const line = place.current;
-    if (line !== null) {
+    if (line !== null)
       (list === "agents" ? agentList : backgroundList).hang(line, event.currentTarget);
-      setWidth(line.offsetWidth);
-    }
     setOpen((opened) => (opened === list ? null : list));
   };
   const close = () => setOpen(null);
@@ -144,10 +140,10 @@ export function WorkingAgents(props: {
       </div>
       {/* The lists float over the conversation as glass, rising from the control that opened
           them; the window's body draws them, so the line's fading layers never take their blur. */}
-      <Popover popover={agentList} opener={parts} onDismiss={close} maxWidth={width}>
+      <Popover popover={agentList} opener={parts} onDismiss={close}>
         <AgentList agents={props.agents} />
       </Popover>
-      <Popover popover={backgroundList} opener={parts} onDismiss={close} maxWidth={width}>
+      <Popover popover={backgroundList} opener={parts} onDismiss={close}>
         {/* motion: Overlays: command palette, menus, popovers */}
         {background === null ? null : <BackgroundList line={background} />}
       </Popover>
