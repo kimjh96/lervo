@@ -1,11 +1,13 @@
 // One session as the work link follows it (ADR-0700): what was given to it since its last turn ended,
 // so that a message its provider never got can be taken out again, however late that is told.
-import type { SessionTurn } from "./room-turn.js";
+import { newSessionTurn, type SessionTurn } from "./room-turn.js";
 
 /** How a turn ended, as it goes to the work room. */
 export interface SessionEnd<End> {
   readonly end: End;
   readonly text: string | null;
+  /** The turn's messages that may name an agent, its last words too ({@link SessionTurn}). */
+  readonly said: readonly string[];
   readonly background: boolean;
 }
 
@@ -18,7 +20,7 @@ interface Given {
 export class WorkSession<End> {
   /** Commands and subagents that still run, as the provider last said. */
   tasks = 0;
-  readonly turn: SessionTurn = { last: null, streaming: null };
+  readonly turn: SessionTurn = newSessionTurn();
   private given: Given[] = [];
   /** The owner stopped the turn that runs: its end, however late, says nothing more. */
   private stopped = false;

@@ -86,9 +86,10 @@ export interface WorkRoomPorts {
   nextNamed?(sessionId: string, next: readonly string[]): void;
   /**
    * A held turn end judged before a call went out could not be saved: its session shows that the
-   * end was not recorded, as an end the link could not save does (pli_76a1a262).
+   * end was not recorded, as an end the link could not save does (pli_76a1a262), and the error is
+   * logged (pli_6e2c6336).
    */
-  unrecorded(sessionId: string): void;
+  unrecorded(sessionId: string, error: unknown): void;
   newItemId(): string;
   /** The digest that names a session in the records, by its own provider; null when unknown. */
   sessionDigest(sessionId: string): Promise<string | null>;

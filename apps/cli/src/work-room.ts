@@ -39,6 +39,8 @@ export type { DeliverySender } from "./work-room-deliveries.js";
 export interface EndedWorkTurn {
   readonly end: WorkTurnEnding;
   readonly text: string | null;
+  /** Every message of the turn that may name an agent, its last words too (pli_6e2c6336). */
+  readonly said: readonly string[];
   /** A command or a subagent the turn started still runs, so the turn has not ended yet. */
   readonly background: boolean;
 }
