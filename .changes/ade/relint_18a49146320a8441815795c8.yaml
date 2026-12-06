@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_18a49146320a8441815795c8"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A working conversation's row in the sidebar shows a count after three agents' marks, so a folded parent never hides an agent working in its sub-conversations."

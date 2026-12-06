@@ -70,7 +70,12 @@ describe("motion of the row's and the header's marks", () => {
       match[1] ?? "",
       match[2] ?? "",
     ]))
-      if (/margin/u.test(body)) expect(selector.trim()).toBe(".mark");
+      if (/margin/u.test(body)) expect([".mark", ".count"]).toContain(selector.trim());
+    // The count after the marks stands its own gap from the last one and gives back the group's
+    // outer half, also whatever is beside it (Mira, 2026-12-06).
+    expect(rule("\\.count")).toContain(
+      "margin-inline: calc(var(--space-2) + var(--space-4) / 2) calc(var(--space-4) / -2);",
+    );
     // A mark keeps its cut while any mark after it stays, so the cut holds through a change in
     // between; only a mark with nothing staying after it is whole.
     expect(css).toContain(".mark:has(~ .mark:not([data-leaving]))");

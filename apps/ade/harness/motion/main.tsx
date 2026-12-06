@@ -111,6 +111,13 @@ const ROW: Workspace = {
   sessions: [{ agentId: "agt_Ada", sessionId: "ses_row" }],
 } as unknown as Workspace;
 
+/** A folded team room's row: its own agents and those working under it, past three marks. */
+const CROWD = ["Ada", "Ben", "Cleo", "Dan", "Eve", "Fay"] as const;
+const CROWDED: Workspace = {
+  workspaceId: "wsp_crowded",
+  sessions: CROWD.map((name) => ({ agentId: `agt_${name}`, sessionId: `ses_${name}` })),
+} as unknown as Workspace;
+
 const SUMMARY = {
   agentId: "agt_Ada",
   displayName: "Ada",
@@ -123,10 +130,10 @@ const SUMMARY = {
 } as unknown as AgentSummary;
 
 /** A sidebar row's signs, as `WorkspaceList` draws them: the working marks, then the pin. */
-function signs(): ReactNode {
+function signs(workspace: Workspace = ROW): ReactNode {
   return (
     <span className={list.signs} data-probe="signs">
-      <WorkingMarks workspace={ROW} />
+      <WorkingMarks workspace={workspace} />
       <Presence as="span" className={list.sign}>
         <span role="img" aria-label={PINNED} data-probe="pin">
           <PinIcon size="sm" />
@@ -187,6 +194,17 @@ const SCENES: Record<string, Scene> = {
     states: [signs, signs],
     set: (state) =>
       useWorkspaceStore.setState({ statuses: state === 1 ? { ses_row: "working" } : {} }),
+  },
+  // Three agents work, then five (three marks and "+2"), then six ("+3").
+  "sidebar-count": {
+    width: 240,
+    states: [0, 1, 2].map(() => () => signs(CROWDED)),
+    set: (state) =>
+      useWorkspaceStore.setState({
+        statuses: Object.fromEntries(
+          CROWD.slice(0, [3, 5, 6][state]).map((name) => [`ses_${name}`, "working"]),
+        ),
+      }),
   },
   "first-attachment": {
     width: 480,
@@ -263,7 +281,10 @@ await withMessages("conversation", () => Promise.resolve());
 await withMessages("agent-profile", () => Promise.resolve());
 const intl = createIntl({ locale: defaultLocale, messages: messagesFor(defaultLocale) });
 const root = createRoot(document.getElementById("root")!);
-useAgentStore.setState({ projectId: "prj_motion", agents: [SUMMARY] });
+useAgentStore.setState({
+  projectId: "prj_motion",
+  agents: CROWD.map((name) => ({ ...SUMMARY, agentId: `agt_${name}`, displayName: name })),
+});
 
 let place: HTMLElement | null = null;
 let changes: () => number = () => 0;
