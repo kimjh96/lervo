@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_323abaeca06c450d46182d54"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Keep the words exchanged on each piece of work and show them in an agent's restored working state."

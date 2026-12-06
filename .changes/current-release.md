@@ -1,26 +1,20 @@
-<!-- lervo-release package="@lervo/cli" version="0.86.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.87.0" schema="1" -->
 
 ## What's changed
 
-- A result or new work for an agent whose last turn ended beside a running command now starts its next turn at once, instead of waiting for that command to end.
-- A turn's end reaches the session host within 10 seconds however slow the work records are, so an idle agent is no longer held as working and gets new work; an agent's result or verdict on its own record is taken from any of its sessions.
-- A turn's first Stop lists the living documents its own change left suspect, once, beside reconciliation, and a declaration of current canonical sources is refused while any stay open.
-- An approval now covers a rebased copy of the approved commit when the landed merge changes exactly the same lines.
-- Commits print the living documents they make suspect without holding them, and lervo knowledge freshness suspects and confirm list and settle those suspicions.
-- Decide which merges a lervo work done refusal names with the same held-result rule the work records use.
-- Document freshness skips records, reads findings from relation-web suspicions instead of the staleness report, and lint reports unconnected living documents as one warning.
-- Leave command-run effects uncommitted: back up their paths, keep the change in the working tree, undo with lervo state restore, and hold the follower's knowledge stage as needs_foreground_upgrade.
-- Lervo no longer picks an effort by itself: new agents start at auto, an effort a role chose reads as auto, model-selection roles have no default effort or high floor, and the no-capability JSON runner names an effort only when its caller does
-- Let a requester take a result whose merge commit lands the approved commit with lervo work done, as its turn end already does.
-- Let an agent's effort be auto: lervo agent model --effort auto stores it, and the agent's hosted sessions launch without an effort so the provider picks its own
-- Name in a lervo work done refusal only the merges of the commits that refusal judged.
-- Name the parts of terminal skill and artifact retention work in each knowledge cycle's cost record.
-- Read a document finding's evidence pages within one knowledge cycle instead of one page per cycle.
-- Record the host knowledge resident's heap and resident set size on each cycle line.
-- Send an owner rule or memory again when it never reached the model: a hook past its deadline no longer records its delivery, and an observation that finds a delivery missing from the transcript takes it out of the session's delivered set
-- Stop context server replacements during hook bursts: warm only the latest checkout and only after ten quiet seconds, never beside a served hook, and name the work still running in each exit line.
-- The agent list names each agent's role tier with its model, so the ADE can move an agent to its role's model when the owner chooses Auto effort
-- The generated knowledge index no longer lists every file of the repository as a source, so it stays the same size as the repository grows and never reaches the concept size bound; its freshness follows the snapshot it was compiled from
-- The next turn names the documents its session left suspect and any summary-set change, repository health reports unchecked changes and a stalled freshness stage, and freshness status lists the summary set with margins.
-- Track a contract-stable hook launcher stub that runs the host launcher, and leave hook refreshes uncommitted: lervo upgrade --apply leaves them in the working tree, and the host follower reports them as needs_foreground_upgrade.
-- When an agent gives the result of its work from another of its sessions, the session that holds the work is told on its next tool call to stop working on it.
+- A conversation rebuilt from the provider's transcript keeps where each turn ended, so the ADE keeps a reply sent mid-turn inside its turn
+- Agents keep what they learned with lervo work --learned; results and verdicts no longer write work-record memory.
+- Hosted Claude sessions add the every-reply hook group when no settings file they merge runs it, so agent, web, skill, and MCP tool answers also end with the rules for every reply.
+- Keep the words exchanged on each piece of work and show them in an agent's restored working state.
+- Let an agent resume its own work after compaction and in new sessions, and stop writing and recalling conversation notes.
+- Let whoever rule 2 sent a result up to take it with lervo work done, and stop telling that holder that leaving the result takes it.
+- Narrow owner rules to pull requests, reviews, releases, and hand-overs; end every prompt and tool answer with the rules for every reply; and report a conversation language that disagrees with the policy.
+- Put every owner rule for every action and the agent's owner instructions in a hosted Claude Code session's system prompt at each launch, resume included, and report a block above 4,000 characters or a Claude Code too old to take it.
+- Read event schema 23 and, once a repository selects it, record at each turn's end which owner rules its written paths selected and whether the session held each one in full when it wrote.
+- Read only a turn's own change event when learning practice from it, instead of the whole event log for every observed turn.
+- Record the owner rules a hosted launch put in the session's system prompt with their own launch trigger from event schema 23, and count them apart in the turn summary.
+- Refuse an event payload whose schema check throws, such as an entry with its own valueOf key, as invalid_payload with its cause, instead of an untyped error.
+- Save a turn end that names two or more agents it handed work to, instead of refusing it as work_turn_unrecorded.
+- Say where lervo work return or a second hand-over went when rule 2 sent it one step up, naming the agent and its conversation, instead of Gave back.
+- Stop team activity and the knowledge worker's own records from waking a full cycle: queued terminal turns fall due in ten-minute batches, and only events that give a cycle work wake it.
+- Warm a newly started context server once its quiet time has passed, even when the first check fires a moment early, instead of leaving it cold until the next one-minute interval.
