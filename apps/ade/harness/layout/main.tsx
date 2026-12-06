@@ -1,7 +1,7 @@
 // The layout harness's page (Lervo ADE rooms, "The working line"). It mounts the real working line
 // as wide as the window, so a driver can widen the window, press the line, and change what its
-// agents do, and it shows an unsure message to open and fold. `scripts/check-layout.mjs` drives
-// it in WebKit through `__layout`.
+// agents do, and it shows an unsure message to open and fold and tool lines at a given width.
+// `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
 // purpose: the app's own bundle never includes it.
@@ -14,6 +14,7 @@ import "../../src/app/global.css";
 import "../../src/ui/motion.css";
 import { backgroundLineOf } from "../../src/features/conversation/model/background-line";
 import { type LineAgent, lineShapeOf } from "../../src/features/conversation/model/working-line";
+import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
@@ -126,7 +127,76 @@ function unsure(text: string, opened: boolean): void {
   });
 }
 
-(globalThis as { __layout?: { show: typeof show; unsure: typeof unsure } }).__layout = {
-  show,
-  unsure,
-};
+/** The conversation the tool lines belong to; one object, as for the unsure message. */
+const TOOLS = {};
+
+type ToolDetail = NonNullable<Parameters<typeof ToolLine>[0]["item"]["tool"]["detail"]>;
+
+const LONG_QUERY =
+  "password limit login attempts lockout window and the error copy the sign-in page shows";
+
+/** Tool lines whose words fit their row, and ones whose words run past it. */
+const TOOL_LINES: readonly (readonly [line: string, name: string, detail: ToolDetail])[] = [
+  ["read", "Read", { subject: { kind: "path", text: "src/app.ts" } }],
+  [
+    "help",
+    "Bash",
+    {
+      subject: { kind: "command", text: "lervo work --help" },
+      lervo: { command: "work", flag: "help" },
+    },
+  ],
+  [
+    "help-command",
+    "Bash",
+    {
+      subject: { kind: "command", text: "lervo work assign --help" },
+      lervo: { command: "work assign", flag: "help" },
+    },
+  ],
+  [
+    "search-long",
+    "Bash",
+    {
+      subject: { kind: "command", text: `lervo knowledge query "${LONG_QUERY}"` },
+      lervo: { command: "knowledge query", subject: LONG_QUERY },
+    },
+  ],
+  ["grep-long", "Grep", { subject: { kind: "pattern", text: LONG_QUERY.replaceAll(" ", "|") } }],
+];
+
+/**
+ * Shows finished tool lines in a conversation `width` px wide, each in a `data-line` box named
+ * as in `TOOL_LINES` (ADE design patterns, "One tool-line shape").
+ */
+function tools(width: number): void {
+  flushSync(() => {
+    root.render(
+      <RawIntlProvider value={intl}>
+        <ToolLinesProvider conversation={TOOLS} opened={[]}>
+          <div style={{ width: `${String(width)}px`, paddingBlockStart: "40vh" }}>
+            {TOOL_LINES.map(([line, name, detail]) => (
+              <div key={line} data-line={line}>
+                <ToolLine
+                  item={{
+                    kind: "tool_activity",
+                    itemId: `itm_${line}`,
+                    createdAtMs: 1,
+                    state: "complete",
+                    tool: { name, status: "succeeded", calls: 1, detail },
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        </ToolLinesProvider>
+      </RawIntlProvider>,
+    );
+  });
+}
+
+(
+  globalThis as {
+    __layout?: { show: typeof show; unsure: typeof unsure; tools: typeof tools };
+  }
+).__layout = { show, unsure, tools };
