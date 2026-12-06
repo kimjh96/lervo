@@ -9,6 +9,7 @@ import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { readEnvelope } from "./room-envelope.js";
 import { messageLanguage, type ResumeLanguage } from "./session-resume-words.js";
 
 export const CHECKPOINT_MESSAGE_CHARACTERS = 600;
@@ -48,8 +49,9 @@ export interface SessionCheckpoint {
   /** Work records the last commands named. */
   readonly records: readonly string[];
   /**
-   * The conversation's language, from the newest message the session received (the owner's or a
-   * teammate's); absent when the tail held none.
+   * The conversation's language, from the words of the newest message a person or an agent sent
+   * the session; Lervo's own notices and the guidance lines it appends do not count. Absent when
+   * the tail held none and no earlier checkpoint of the session noted one.
    */
   readonly language?: ResumeLanguage;
   /** When the session's `SessionEnd` was recorded; a later checkpoint of the session clears it. */
@@ -72,6 +74,17 @@ function cut(text: string, characters: number): string {
   return chars.length <= characters ? flat : `${chars.slice(0, characters - 1).join("")}…`;
 }
 
+/**
+ * The words a person or an agent wrote in a message the session received: an envelope's message
+ * without Lervo's framing and guidance, or the whole text of one typed directly. None for Lervo's
+ * own notices, such as "Lervo gives you this work again.", which are not the conversation's voice.
+ */
+function spokenWords(text: string): string | null {
+  const envelope = readEnvelope(text.trim());
+  const words = envelope === null ? text : envelope.from === "Lervo" ? "" : envelope.message;
+  return words.trim() === "" ? null : words;
+}
+
 /** What the transcript's tail says about where the session stands. */
 export function checkpointFromTranscript(
   items: readonly HostedTranscriptItem[],
@@ -83,11 +96,8 @@ export function checkpointFromTranscript(
   for (const { content } of items) {
     if (content.kind === "agent_message" && content.text.trim() !== "")
       lastMessage = cut(content.text, CHECKPOINT_MESSAGE_CHARACTERS);
-    if (
-      (content.kind === "user_message" || content.kind === "peer_message") &&
-      content.text.trim() !== ""
-    )
-      received = content.text;
+    if (content.kind === "user_message" || content.kind === "peer_message")
+      received = spokenWords(content.text) ?? received;
     if (content.kind !== "tool_activity" || content.detail?.subject.kind !== "command") continue;
     const text = cut(content.detail.subject.text, CHECKPOINT_COMMAND_CHARACTERS);
     commands.push({ text, status: content.status });

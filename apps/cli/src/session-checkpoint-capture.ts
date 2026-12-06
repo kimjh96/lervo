@@ -8,6 +8,7 @@ import { openProviderTranscript } from "@lervo/repository-knowledge-runtime";
 import {
   CHECKPOINT_MESSAGE_CHARACTERS,
   checkpointFromTranscript,
+  readSessionCheckpoints,
   type SessionCheckpoint,
   sessionCheckpointDirectory,
   writeSessionCheckpoint,
@@ -63,6 +64,13 @@ export async function captureSessionCheckpoint(
       ? await claudeTranscriptTail(input.transcriptPath).catch(() => [])
       : [];
   const found = checkpointFromTranscript(items);
+  const directory = input.directory ?? sessionCheckpointDirectory();
+  // A tail with only Lervo's notices keeps the language the session's last checkpoint noted.
+  const language =
+    found.language ??
+    (await readSessionCheckpoints(directory)).find(
+      (earlier) => earlier.provider === input.provider && earlier.sessionId === input.sessionId,
+    )?.language;
   const hookMessage = input.lastAssistantMessage?.trim();
   const checkpoint: SessionCheckpoint = {
     schemaVersion: 1,
@@ -73,12 +81,13 @@ export async function captureSessionCheckpoint(
     at: (input.now ?? new Date()).toISOString(),
     trigger: input.trigger,
     ...found,
+    ...(language === undefined ? {} : { language }),
     // The hook's own last message is the turn's last word; the transcript may not hold it yet.
     lastMessage:
       hookMessage === undefined || hookMessage === ""
         ? found.lastMessage
         : [...hookMessage].slice(0, CHECKPOINT_MESSAGE_CHARACTERS).join(""),
   };
-  await writeSessionCheckpoint(checkpoint, input.directory ?? sessionCheckpointDirectory());
+  await writeSessionCheckpoint(checkpoint, directory);
   return checkpoint;
 }

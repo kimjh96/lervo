@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { lervoEnvelope } from "../src/room-envelope.js";
 import { markSessionCheckpointEnded, readSessionCheckpoints } from "../src/session-checkpoint.js";
 import {
   CHECKPOINT_TAIL_BYTES,
@@ -179,5 +180,35 @@ describe("a session checkpoint (ADR-0726 decision 0)", () => {
         directory: english.checkpoints,
       }),
     ).toMatchObject({ language: "en" });
+  });
+
+  it("does not let Lervo's own English notices set the language (rule_c57d6e8b)", async () => {
+    const notice = lervoEnvelope("Lervo", "Lervo gives you this work again.");
+    const user = (content: string, second: number) => ({
+      type: "user",
+      timestamp: at(second),
+      message: { role: "user", content },
+    });
+    // A Korean room message, then Lervo's notice as the newest message the session received.
+    const korean = await transcript([
+      user("[Lervo room] From Yuna (Product Owner):\n@Juno, 머지까지 이어서 해 주세요.", 1),
+      user(notice, 2),
+    ]);
+    const base = {
+      provider: "claude" as const,
+      sessionId: "s-notice",
+      agentId: null,
+      worktree: "/w",
+      trigger: "stop" as const,
+      directory: korean.checkpoints,
+    };
+    expect(await captureSessionCheckpoint({ ...base, transcriptPath: korean.path })).toMatchObject({
+      language: "ko",
+    });
+    // A later tail that holds only Lervo's notice keeps the language the session noted before.
+    const onlyNotice = await transcript([user(notice, 3)]);
+    expect(
+      await captureSessionCheckpoint({ ...base, transcriptPath: onlyNotice.path }),
+    ).toMatchObject({ language: "ko" });
   });
 });
