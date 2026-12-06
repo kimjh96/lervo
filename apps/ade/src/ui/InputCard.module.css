@@ -42,9 +42,12 @@
   padding-inline: var(--space-16) var(--space-10);
 }
 
-/* What waits takes its own line above the field's, from the card's top as the open card has it. */
-.card[data-layout="line"]:has(> .attachments) {
-  padding-block-start: var(--space-12);
+/* What waits takes its own line above the field's, from the card's top as the open card has it.
+   The space it adds above the card's own padding is its margin, not the card's padding, so it
+   opens and closes with the tray's place instead of switching in the frame the tray joins or
+   leaves (ADE motion, rule 4). */
+.card[data-layout="line"] > .attachments {
+  margin-block-start: calc(var(--space-12) - var(--space-6));
 }
 
 /* What waits to go with the text takes the card's whole first line, so it starts where the
