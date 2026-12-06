@@ -51,7 +51,7 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.surface.sidebar`        | `rgba(255,255,255,0.03)`  | `rgba(255,255,255,0.35)` | The workspace list over the window surface                                         |
 | `color.surface.input`          | `rgba(255,255,255,0.05)`  | `rgba(255,255,255,0.80)` | Instruction and reply inputs                                                       |
 | `color.surface.floating`       | `rgba(30,32,40,0.62)`     | `rgba(255,255,255,0.62)` | Menus, popovers, dialogs, and controls over the conversation                       |
-| `color.surface.floatingCard`   | `rgba(46,49,60,0.80)`     | `rgba(255,255,255,0.86)` | The floating input card and the question card docked above it, with no edge        |
+| `color.surface.floatingCard`   | `rgba(46,49,60,0.54)`     | `rgba(255,255,255,0.56)` | The floating input card and the question card docked above it, with no edge        |
 | `color.surface.selected`       | `rgba(255,255,255,0.08)`  | `rgba(255,255,255,0.85)` | The selected workspace                                                             |
 | `color.surface.hover`          | `rgba(255,255,255,0.048)` | `rgba(255,255,255,0.51)` | A row under the pointer on the window or the sidebar                               |
 | `color.surface.hoverFilled`    | `rgba(255,255,255,0.048)` | `rgba(20,30,50,0.04)`    | A row or control under the pointer on a filled surface, such as an input or a card |
@@ -74,6 +74,8 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.status.failed`          | `#F29A8E`                 | `#B42318`                | A stage or session failed                                                          |
 | `color.diff.added`             | `#8FD3B6`                 | `#1A7F5A`                | Added lines                                                                        |
 | `color.diff.removed`           | `#F29A8E`                 | `#B42318`                | Removed lines                                                                      |
+
+The floating card's fill was 0.80 in dark mode and 0.86 in light mode from 2026-12-05. The owner found it dense, a white slab over the window, and chose 0.54 and 0.56, under which the 30 px blur leaves the conversation behind as a soft texture and typed text reads clearly (owner, 2026-12-06; mockup ade-owner-feedback-0606, item 1). The first values were judged in a capture browser that draws no backdrop blur. Until Eren's change for the confirmed mockup ade-owner-feedback-0606, the token still holds 0.80 and 0.86.
 
 Finished work has no status color. Every status, whether a dot, a ring, or a working title, has a text equivalent for assistive technology.
 
