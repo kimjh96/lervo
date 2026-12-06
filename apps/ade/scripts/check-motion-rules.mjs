@@ -17,6 +17,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
 import { againstBaseline, brokenRules, DWELL_MS } from "./motion-rules.mjs";
@@ -98,8 +99,17 @@ async function play(page, scene, shoot = async () => {}) {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const baseline = JSON.parse(readFileSync(join(here, "motion-rules-baseline.json"), "utf8"));
-const only = process.argv.includes("--frames") ? process.argv.at(-1) : null;
-const shots = process.argv.includes("--shots") ? resolve(process.argv.at(-1)) : null;
+// Each option takes the value right after it, and anything else is refused: the last argument read
+// as the directory once made a stray argument the folder the pictures went to.
+const { values: options } = parseArgs({
+  options: { frames: { type: "string" }, shots: { type: "string" } },
+  strict: true,
+  allowPositionals: false,
+});
+const only = options.frames ?? null;
+if (options.shots?.startsWith("-") === true)
+  throw new Error(`--shots needs a directory, not ${options.shots}`);
+const shots = options.shots === undefined ? null : resolve(options.shots);
 const SCHEMES = shots === null ? [null] : ["light", "dark"];
 const directory = mkdtempSync(join(tmpdir(), "lervo-motion-"));
 const failed = [];
