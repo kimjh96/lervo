@@ -39,7 +39,6 @@ const search = () =>
       git,
       gh,
       repository,
-      repositoryRoot,
       ledgerDirectory: ledgerDirectory(),
       now: new Date(),
     }),

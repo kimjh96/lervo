@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { failedLedgerFiles, mergedFailures, mergedPullRequest } from "./main-guard.mjs";
 import {
   carriesRelease,
@@ -147,8 +151,38 @@ function readProbe(gh, repository, head) {
   return probe;
 }
 
+/**
+ * Whether the named merge's own selection missed a failing file, read on the merge's workspace in a
+ * worktree of its own: the checkout is the head that woke the guard, whose units may have changed
+ * since. Null when the worktree cannot be made, so the cause stays unknown.
+ */
+function selectionMissAt(git, commit, files) {
+  if (files.length === 0) return null;
+  const workspace = mkdtempSync(join(tmpdir(), "main-guard-named-"));
+  try {
+    if (git(["worktree", "add", "--quiet", "--detach", workspace, commit]).status !== 0)
+      return null;
+    return selectionMiss(git, workspace, commit, files);
+  } finally {
+    git(["worktree", "remove", "--force", workspace]);
+    rmSync(workspace, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Asks GitHub to cancel a probe run the search left, so it stops holding a runner. Best effort: a
+ * run that already ended, or a request that fails, leaves the search ended as it is.
+ */
+function cancelProbe(gh, repository, runId) {
+  try {
+    gh(["api", "--method", "POST", `repos/${repository}/actions/runs/${runId}/cancel`]);
+  } catch {
+    // The run ends on its own; the marker no longer waits for it.
+  }
+}
+
 /** Moves the marker to the named commit and opens its revert when it may be reverted. */
-function name({ git, gh, repository, repositoryRoot, ledgerDirectory, now, read, decision }) {
+function name({ git, gh, repository, ledgerDirectory, now, read, decision }) {
   const { marker } = read;
   const { commit, probe } = decision;
   let failures = mergedFailures(marker, [], []);
@@ -160,7 +194,7 @@ function name({ git, gh, repository, repositoryRoot, ledgerDirectory, now, read,
       probe.jobs.map((job) => job.name),
       files,
     );
-    const miss = selectionMiss(git, repositoryRoot, commit, files);
+    const miss = selectionMissAt(git, commit, files);
     cause = miss === null ? "unknown" : miss ? "selection_miss" : "combined";
   }
   const named = nameRed(marker, {
@@ -196,7 +230,8 @@ function step(context, read) {
   const { git, gh, repository, now } = context;
   const { marker } = read;
   const head = marker.search.pending[0];
-  const decision = decideSearch({ marker, probe: readProbe(gh, repository, head), now });
+  const probe = readProbe(gh, repository, head);
+  const decision = decideSearch({ marker, probe, now });
   if (decision.action === "none") return decision;
   if (decision.action === "fill") {
     writeMainRed(git, { ...marker, search: decision.search }, read.commit);
@@ -211,6 +246,9 @@ function step(context, read) {
   if (decision.action === "unattributed") {
     writeMainRed(git, unattributed(marker, now), read.commit);
     deleteProbe(git, head.commit);
+    // A probe past its limit still runs; one that ended needs nothing.
+    const runId = head.runId ?? probe?.runId ?? null;
+    if (runId !== null && probe?.status !== "completed") cancelProbe(gh, repository, runId);
     return decision;
   }
   return name({ ...context, read, decision });

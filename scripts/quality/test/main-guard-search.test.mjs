@@ -39,7 +39,8 @@ const sha = (digit) => digit.repeat(40);
 
 /**
  * A bare remote and a clone whose `main` has a base commit and then one pull request merge per
- * entry, each changing its own file in apps/cli. `subject` names the merged branch's commit.
+ * entry, each changing its own file in apps/cli and any `files` it names. `subject` names the
+ * merged branch's commit.
  */
 async function mainline(merges) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-main-guard-search-"));
@@ -62,9 +63,10 @@ async function mainline(merges) {
   git("commit", "--quiet", "-m", "feat: base");
   git("push", "--quiet", "origin", "HEAD:main");
   const commits = [git("rev-parse", "HEAD")];
-  for (const { number, subject } of merges) {
+  for (const { number, subject, files = {} } of merges) {
     git("switch", "--quiet", "-c", `f${number}`);
     await write(`apps/cli/src/m${number}.ts`, `export const m = ${number};\n`);
+    for (const [path, content] of Object.entries(files)) await write(path, content);
     git("add", ".");
     git("commit", "--quiet", "-m", subject ?? `fix(cli): change ${number}`);
     git("switch", "--quiet", "main");
@@ -96,6 +98,7 @@ function github(pushRuns) {
     deferred: [],
     deferRuns: false,
     dispatchFails: false,
+    cancelFails: false,
     jobs: {},
     ledgers: {},
     calls: [],
@@ -156,6 +159,10 @@ function github(pushRuns) {
   const gh = (args) => {
     state.calls.push(args);
     if (args[0] === "workflow" && args[2] === "code-quality.yml") return dispatch(args);
+    if (args[0] === "api" && args[1] === "--method") {
+      if (state.cancelFails) throw new Error("main_guard_gh_failed: gh api");
+      return "";
+    }
     if (args[0] === "api") return api(args[1]);
     if (args[0] === "run" && args[1] === "download") return download(args);
     if (args[0] === "pr" && args[1] === "create") return "https://github.com/o/r/pull/1300\n";
@@ -177,7 +184,9 @@ function github(pushRuns) {
         args[2] === "code-quality.yml" &&
         args.includes(`expected_sha=${commit}`),
     );
-  return { state, gh, finish, release, probes };
+  const cancels = () =>
+    state.calls.filter(([command, method]) => command === "api" && method === "--method");
+  return { state, gh, finish, release, probes, cancels };
 }
 
 function context(work, hub) {
@@ -516,6 +525,31 @@ describe("the guard's search effects (ADR-0741, decision 3)", () => {
     expect(hub.state.calls).toHaveLength(calls);
   });
 
+  it("judges a named merge's selection on its own workspace, not on the checked-out head", async () => {
+    // The head adds an apps/ade test that loads apps/cli, so the head's workspace would select
+    // apps/ade for a change in apps/cli; the named merge's own workspace did not.
+    const { work, git, commits, hub } = await redHead([
+      { number: 1201 },
+      { number: 1202 },
+      { number: 1203, files: { "apps/ade/test/cli.test.ts": 'import { m } from "@lervo/cli";\n' } },
+    ]);
+    const [, , second, head] = commits;
+    markHead(work, hub, head);
+    continueSearch(context(work, hub));
+    hub.finish(900, "success");
+    expect(continueSearch(context(work, hub))).toEqual({ action: "claim", commit: second });
+    for (const run of [901, 902]) {
+      continueSearch(context(work, hub));
+      hub.state.ledgers[String(run)] = ["apps/ade/test/ade.test.ts"];
+      hub.finish(run, "failure");
+    }
+    // 901's failure dispatched the commit again, and 902's names it.
+    expect(continueSearch(context(work, hub))).toMatchObject({ action: "name", commit: second });
+    expect(marker(work)).toMatchObject({ redCommit: second, cause: "selection_miss" });
+    // The named commit's workspace was a worktree of its own, removed once read.
+    expect(git("worktree", "list", "--porcelain").match(/^worktree /gmu)).toHaveLength(1);
+  });
+
   it("names the head itself, on a passing parent, when every superseded commit passes", async () => {
     const { work, commits, hub } = await redHead([{ number: 1201 }, { number: 1202 }]);
     const [, first, head] = commits;
@@ -643,23 +677,24 @@ describe("the guard's search effects (ADR-0741, decision 3)", () => {
     expect(hub.state.calls).toEqual([]);
   });
 
+  const pastLimit = (hub) => {
+    hub.state.clock += PROBE_LIMIT_MS + MINUTE;
+  };
+  const cancelled = [["api", "--method", "POST", "repos/o/r/actions/runs/900/cancel"]];
+  // Each with the cancellations it asks for: only a probe still running is cancelled.
   const unattributedCases = [
-    ["a cancelled probe", (hub) => hub.finish(900, "cancelled")],
+    ["a cancelled probe", (hub) => hub.finish(900, "cancelled"), []],
     [
       "a probe whose plan fails",
       (hub) =>
         hub.finish(900, "failure", [
           { name: "Plan", conclusion: "failure", steps: [{ name: "Plan", conclusion: "failure" }] },
         ]),
+      [],
     ],
-    [
-      "a probe not finished 90 minutes after its dispatch",
-      (hub) => {
-        hub.state.clock += PROBE_LIMIT_MS + MINUTE;
-      },
-    ],
+    ["a probe not finished 90 minutes after its dispatch", pastLimit, cancelled],
   ];
-  for (const [label, end] of unattributedCases)
+  for (const [label, end, cancels] of unattributedCases)
     it(`marks the head unattributed, with the full suite and no revert, after ${label}`, async () => {
       const { work, git, commits, hub } = await redHead([{ number: 1201 }, { number: 1202 }]);
       const [, first, head] = commits;
@@ -676,7 +711,24 @@ describe("the guard's search effects (ADR-0741, decision 3)", () => {
       expect(marker(work).search).toBeUndefined();
       expect(remoteBranch(git, first)).toBe("");
       expect(hub.state.calls.some(([command]) => command === "pr")).toBe(false);
+      expect(hub.cancels()).toEqual(cancels);
     });
+
+  it("keeps the search ended unattributed when the overdue probe cannot be cancelled", async () => {
+    const { work, commits, hub } = await redHead([{ number: 1201 }, { number: 1202 }]);
+    const [, , head] = commits;
+    markHead(work, hub, head);
+    continueSearch(context(work, hub));
+    pastLimit(hub);
+    hub.state.cancelFails = true;
+    expect(continueSearch(context(work, hub))).toEqual({ action: "unattributed" });
+    expect(hub.cancels()).toEqual(cancelled);
+    expect(marker(work)).toMatchObject({ redCommit: head, cause: "unattributed" });
+    expect(marker(work).search).toBeUndefined();
+    // The next guard run finds nothing left, and asks for nothing more.
+    expect(continueSearch(context(work, hub))).toEqual({ action: "none" });
+    expect(hub.cancels()).toHaveLength(1);
+  });
 
   it("marks the head unattributed when the probe cannot be dispatched", async () => {
     const { work, commits, hub } = await redHead([{ number: 1201 }, { number: 1202 }]);
@@ -768,6 +820,39 @@ describe("the guard's workflows (ADR-0741, decision 3)", () => {
     expect(guard.on.schedule).toEqual([{ cron: "*/15 * * * *" }]);
     expect(guard.jobs.guard.if).toContain("github.event_name == 'schedule'");
     expect(guard.concurrency).toBeUndefined();
+  });
+
+  it("ends a scheduled guard before its checkout when no marker is there, and no other", async () => {
+    const [look, ...rest] = (await workflow("main-guard.yml")).jobs.guard.steps;
+    // Only the schedule looks; any other event leaves `absent` unset and runs every step.
+    expect(look).toMatchObject({ id: "marker", if: "github.event_name == 'schedule'" });
+    expect(rest.map((step) => step.name)).toEqual([
+      "Check out the finished commit",
+      "Set up Node",
+      "Rerun, mark, revert, clear, or search",
+    ]);
+    for (const step of rest) expect(step.if).toBe("steps.marker.outputs.absent != 'true'");
+    // The step's script, with a `git` whose ls-remote exits as given: 2 is Git's "no such ref".
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-main-guard-look-"));
+    roots.push(root);
+    await writeFile(resolve(root, "git"), '#!/bin/sh\nexit "$LS_REMOTE_EXIT"\n', { mode: 0o755 });
+    const looked = async (exit) => {
+      const output = resolve(root, `output-${exit}`);
+      await writeFile(output, "");
+      execFileSync("bash", ["-e", "-c", look.run], {
+        env: {
+          PATH: `${root}:${process.env.PATH}`,
+          LS_REMOTE_EXIT: String(exit),
+          GITHUB_OUTPUT: output,
+          REPOSITORY: "o/r",
+        },
+      });
+      return readFile(output, "utf8");
+    };
+    expect(await looked(2)).toBe("absent=true\n");
+    expect(await looked(0)).toBe("");
+    // A failed look guards as if the marker were there.
+    expect(await looked(128)).toBe("");
   });
 
   it("wakes the guard from a probe run whatever its outcome, and only on a probe branch", async () => {

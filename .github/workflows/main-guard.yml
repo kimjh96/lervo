@@ -20,7 +20,7 @@ on:
         type: string
         required: true
   # A probe's own commit may lack the job that wakes the guard, so the schedule continues a pending
-  # search; with none pending it reads the marker and exits.
+  # search; without the marker it ends after one ls-remote, and with one but no search it exits.
   schedule:
     - cron: "*/15 * * * *"
 
@@ -49,13 +49,27 @@ jobs:
     # A dispatched guard waits up to 45 minutes for the rerun it guards.
     timeout-minutes: 55
     steps:
+      # The schedule only continues a pending search, which the marker carries, so without the
+      # marker it ends before the full-history checkout and the Node setup. Git answers 2 for a ref
+      # that is not there; any other failure guards as if the marker were there.
+      - name: Look for the marker
+        id: marker
+        if: github.event_name == 'schedule'
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          status=0
+          git ls-remote --exit-code "https://github.com/${REPOSITORY}.git" refs/lervo/main-red >/dev/null || status=$?
+          if [ "$status" -eq 2 ]; then echo "absent=true" >> "$GITHUB_OUTPUT"; fi
       - name: Check out the finished commit
+        if: steps.marker.outputs.absent != 'true'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: true
       - name: Set up Node
+        if: steps.marker.outputs.absent != 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # Unauthenticated manifest read, not the Actions token (ADR-0718).
@@ -63,6 +77,7 @@ jobs:
           node-version: 22.13.0
           package-manager-cache: false
       - name: Rerun, mark, revert, clear, or search
+        if: steps.marker.outputs.absent != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DISPATCHED_RUN_ID: ${{ inputs.run_id }}
