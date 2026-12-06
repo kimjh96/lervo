@@ -1,8 +1,13 @@
 /* The origin marker: one 12 px arrow in the tertiary text inside a quiet round target, which fills
    under the pointer and while its popover is open (ADE design patterns, "Messages from
-   elsewhere"). Its hit area reaches the smallest target without making the speaker line taller. */
+   elsewhere"). Its margins give back what its target is taller than the line, so the speaker line
+   keeps its height and the message under it never moves (Orin, pli_cfee4103); its hit area reaches
+   the smallest target the same way. */
 .marker {
   position: relative;
+  margin-block: calc(
+    (var(--type-meta-size) * var(--type-meta-line-height) - var(--size-target-marker)) / 2
+  );
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -80,10 +85,13 @@
   color: var(--color-text-tertiary);
 }
 
+/* A title breaks between words, never inside one ("깨우기" stays whole); a name with no spaces
+   still breaks where it must (Mira, pli_718fd507). */
 .rows dd {
   min-width: 0;
   margin: 0;
   color: var(--color-text-primary);
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 
