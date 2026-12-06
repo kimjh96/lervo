@@ -13,14 +13,8 @@ import {
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "./terminal-hook-input.js";
 import { prepareAndRecordTerminalPrompt } from "./terminal-prompt-hook.js";
-import { completeTerminalHookTurn } from "./terminal-stop-hook.js";
-import { stopAnswer } from "./terminal-stop-answer.js";
-import {
-  answerReenteredStop,
-  answerStopWithoutContext,
-  reconcileStop,
-  stopBlockReason,
-} from "./terminal-stop-decision.js";
+import { answerReenteredStop } from "./terminal-stop-decision.js";
+import { answerFirstStop, type ServedAnswer } from "./terminal-first-stop.js";
 import {
   budgetTerminalStages,
   terminalHookFailureReason,
@@ -30,7 +24,6 @@ import {
 import { prepareTerminalBaseContext } from "./terminal-degraded-context.js";
 import { recordRejectedIngress } from "./terminal-rejected-ingress.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
-import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
 import {
   attachTerminalWorkspace,
   TerminalWorkspaceIsolationError,
@@ -42,6 +35,7 @@ import type { CliIo, CliServices } from "./types.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { unverifiedClaimAnswer } from "./write-claims.js";
 import { rulePartOf } from "./terminal-rule-part-hook.js";
+import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 
 /**
  * What a hook that failed before answering prints: an empty answer, or for a claim handler, the
@@ -112,10 +106,19 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
 const promptAnswer = (additionalContext: string) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
 
+/**
+ * The hook's services. `openTurnJudgmentAsk` is the provider call of a turn's judgment (ADR-0738);
+ * the provider hook entries pass it, and a caller without it, such as a test of other stages,
+ * judges no turn.
+ */
+export type TerminalHookServices = Pick<CliServices, "createTerminalStageObservation"> & {
+  openTurnJudgmentAsk?: OpenTurnJudgmentAsk;
+};
+
 export function runTerminalHookCommand(
   args: string[],
   io: CliIo,
-  services: Pick<CliServices, "createTerminalStageObservation">,
+  services: TerminalHookServices,
   /**
    * When the hook started. The context server passes the client's start, so the budget and the
    * recorded total include the time the launcher spent before the request arrived.
@@ -130,7 +133,7 @@ export function runTerminalHookCommand(
 async function executeTerminalHookCommand(
   args: string[],
   io: CliIo,
-  services: Pick<CliServices, "createTerminalStageObservation">,
+  services: TerminalHookServices,
   startedAt: number,
 ): Promise<number> {
   const observation = services.createTerminalStageObservation(TERMINAL_HOOK_BUILD_DIGEST);
@@ -145,7 +148,7 @@ async function executeTerminalHookCommand(
     // ADR-0726 decision 0: every Stop leaves where the session stands, held turn or not.
     if (input.event === "Stop") await takeSessionCheckpoint(io, provider, input, "stop", startedAt);
     if (input.event === "Stop" && input.stopHookActive)
-      return answerReenteredStop(input, provider, io, startedAt);
+      return answerReenteredStop(input, provider, io, startedAt, services.openTurnJudgmentAsk);
     const coordinates = unmanagedTerminalCoordinates(provider, input);
     const stageContext: {
       root: string;
@@ -158,8 +161,7 @@ async function executeTerminalHookCommand(
     };
     let repositoryRoot: string | undefined;
     let checkoutRoot: string | undefined;
-    /** Whether a served prompt already delivered its answer (ADR-0636). */
-    let answered = false;
+    const served: ServedAnswer = { answered: false };
     let workspaceBinding: TerminalWorkspaceBinding | null = null;
     try {
       // A linked worktree runs in its own files and records into its registered repository.
@@ -222,63 +224,34 @@ async function executeTerminalHookCommand(
             ? {}
             : {
                 deliver: (prepared: string) => {
-                  answered = true;
+                  served.answered = true;
                   answer(promptAnswer(prepared));
                 },
               }),
         });
-        if (!answered) io.stdout(promptAnswer(additionalContext));
+        if (!served.answered) io.stdout(promptAnswer(additionalContext));
         return 0;
       }
-      // Claims, then unbacked names, each block the first `Stop` once (ADE coordination; pli_e3e1ed02).
-      const claims = await timing.measure("lifecycle_inspection", () =>
-        reconcileStop(input, provider, io.cwd, startedAt, false),
-      );
-      const expectation = await timing.measure("lifecycle_inspection", () =>
-        preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
-      );
-      const blockReason = await stopBlockReason(claims, root, provider, input, expectation, io);
-      if (expectation === null)
-        return answerStopWithoutContext(timing, io, blockReason, {
-          root,
-          executionRoot,
-          provider,
-          coordinates,
-          providerSessionId: input.providerSessionId,
-          occurredAt,
-        });
-      stageContext.observationId = expectation.observationId;
-      // ADR-0636: only a worker's Stop decides its block after inspection; any other Stop knows
-      // its answer, so a served one answers as soon as the turn's repository is captured, and
-      // records after. The provider may start the next turn then, and its edits must not count as
-      // this turn's.
-      const answer = io.answer;
-      const answerAtCapture =
-        answer !== undefined && expectation.workspaceBinding?.executionKind !== "worker"
-          ? () => {
-              answered = true;
-              answer(stopAnswer(blockReason));
-            }
-          : undefined;
-      return await completeTerminalHookTurn({
-        reconciliationBlock: blockReason,
-        ...(answerAtCapture === undefined ? {} : { onRepositoryCaptured: answerAtCapture }),
-        root,
-        executionRoot,
-        coordinates,
+      return await answerFirstStop({
+        io,
+        services,
+        timing,
         input,
         provider,
         contractId,
+        root,
+        executionRoot,
+        coordinates,
         occurredAt,
-        expectation,
-        timing,
-        io,
+        startedAt,
+        stageContext,
+        served,
       });
     } catch (error) {
       const failureReason = terminalHookFailureReason(error);
       // A delivered prompt needs no fallback, so its base context is never prepared.
       const baseContext =
-        !answered && input.event === "UserPromptSubmit" && repositoryRoot !== undefined
+        !served.answered && input.event === "UserPromptSubmit" && repositoryRoot !== undefined
           ? prepareTerminalBaseContext(
               repositoryRoot,
               startedAt + TERMINAL_HOOK_BUDGET_MS,
@@ -295,8 +268,13 @@ async function executeTerminalHookCommand(
           policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
         }),
       ).catch(() => undefined);
-      // A delivered context stays delivered; a failure after it loses only its records.
-      if (answered) return 0;
+      // A delivered context stays delivered; a failure after it loses only its records. A
+      // `Stop` answered at capture answers once its judgment is in.
+      if (served.answered)
+        return (served.finalBlock ?? Promise.resolve(null)).then(
+          () => 0,
+          () => 0,
+        );
       if (input.event === "UserPromptSubmit") {
         const lines = await baseContext;
         io.stdout(

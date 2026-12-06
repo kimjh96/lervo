@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.88.0",
+    "version": "0.90.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -189,18 +189,18 @@
       },
       {
         "path": "dist/repository-runtime-validators.cjs",
-        "size": 8204120,
-        "sha256": "sha256:7527fe122879783c8738a596afa788b2d28532e805b87edc8a8b7332956f086c"
+        "size": 8212000,
+        "sha256": "sha256:a174f60f97f6521b3a5ea58a26a64e20492229751bf6334cbf8baf1f9d5372c5"
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 14354291,
-        "sha256": "sha256:a5f50ef77a7bd0fbf138d8c96d196d86dcc9dc8bb5d71d3589a641a5c51655f9"
+        "size": 14450092,
+        "sha256": "sha256:ef1c28b2dd08f1ca7af6b21c52f483580025081c022577349011709d65fc0b33"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 421,
-        "sha256": "sha256:60c5589ee1fa3da20bdd9be686ce03690e3e1d39154d48312c7ff36ca105f8ea"
+        "sha256": "sha256:d6e897963e0ba02edf9a5392154cc2a351b6ccee37c67c29114b0f7e2c787b3f"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -209,12 +209,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 7950952,
-        "sha256": "sha256:ca59236815740947e5e546ecda0254fa584fd5285f36009cf9afb0ddfb3adfe8"
+        "size": 8000803,
+        "sha256": "sha256:0dff4a9278448be9ebf532d4cf4e7549e587b683c2aa22773ed4f391152c9be1"
       }
     ],
     "fileCount": 14,
-    "contentDigest": "sha256:34b5bf5cca26181bb8c9479804be7e1ae9d7d656a1034868d95d595bf50166fc"
+    "contentDigest": "sha256:b51c599910d7ce5b7aa72ece627b241effdb0f71e2463709f99675b5274b8b7b"
   },
   "dependencies": {
     "portable": [
@@ -327,5 +327,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:3a75907fca814d13a2c3b69d87fe5a740d6f86c946e787edd04f6b1878930e5e"
+  "artifactDigest": "sha256:f9684a324339c523aa9bd723bf124bcca44ca0b0adf5141bfd4840b36df978ef"
 }

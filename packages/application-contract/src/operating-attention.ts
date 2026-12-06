@@ -10,6 +10,10 @@ import type {
   ConversationLanguageMismatchAttentionItemV1,
   EveryReplyRulesLargeAttentionItemV1,
 } from "./every-reply-attention.js";
+import type {
+  OwnerRuleViolatedAttentionItemV1,
+  RuleComplianceUncheckedAttentionItemV1,
+} from "./owner-rule-turn-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type { GhPrMergeReleaseHeldAttentionItemV1 } from "./merge-release-attention.js";
 import type {
@@ -484,6 +488,8 @@ export type OperatingAttentionItemV1 =
   | SessionBlockUncheckedAttentionItemV1
   | ConversationLanguageMismatchAttentionItemV1
   | EveryReplyRulesLargeAttentionItemV1
+  | OwnerRuleViolatedAttentionItemV1
+  | RuleComplianceUncheckedAttentionItemV1
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1

@@ -22,6 +22,10 @@ pub(crate) const DECODER_DELIVERIES: &str = "decoder.deliveries";
 /// `decoder.open`'s and `transcript.read`'s `peerOrigin`, after which a peer message that crossed
 /// from another conversation names it (ADR-0670). No other process hears the field.
 pub(crate) const DECODER_PEER_ORIGIN: &str = "decoder.peer_origin";
+/// `decoder.open`'s and `transcript.read`'s `peerSender`, after which a peer message that Lervo
+/// delivered names its sending agent from the core's own record (pli_79b5ffe8). No other process
+/// hears the field.
+pub(crate) const DECODER_PEER_SENDER: &str = "decoder.peer_sender";
 /// `decoder.interrupt`, which stops a native session's running turn. An older resident process
 /// ends the link on a request it cannot validate, so only one that advertised it hears it.
 pub(crate) const DECODER_INTERRUPT: &str = "decoder.interrupt";

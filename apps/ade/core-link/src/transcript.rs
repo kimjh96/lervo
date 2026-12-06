@@ -5,7 +5,7 @@ use lervo_session_core::ports::{Failure, FailureCode, TranscriptPage};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
-use crate::names::{DECODER_PEER_ORIGIN, MESSAGE_READ};
+use crate::names::{DECODER_PEER_ORIGIN, DECODER_PEER_SENDER, MESSAGE_READ};
 use crate::{COMMAND_DEADLINE, CoreLink, events, failures};
 
 impl CoreLink {
@@ -54,8 +54,12 @@ impl CoreLink {
         let generation = self
             .current_advertiser_of(DECODER_PEER_ORIGIN, COMMAND_DEADLINE)
             .await;
-        if generation.is_some() {
+        if let Some(generation) = generation {
             request["peerOrigin"] = Value::from(true);
+            // That process also names who sent a delivered turn when it advertised so (pli_79b5ffe8).
+            if self.advertised_by(generation, DECODER_PEER_SENDER) {
+                request["peerSender"] = Value::from(true);
+            }
         }
         let (answer, _) = self
             .ask_on(request, COMMAND_DEADLINE, generation, false)

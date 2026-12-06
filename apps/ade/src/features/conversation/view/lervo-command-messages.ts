@@ -96,6 +96,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "knowledge refresh": { id: "lervo.command.knowledge.refresh" },
   "knowledge revert": { id: "lervo.command.knowledge.revert" },
   "knowledge rules": { id: "lervo.command.knowledge.rules" },
+  "knowledge rules violations": { id: "lervo.command.knowledge.rules.violations" },
   "knowledge skills": { id: "lervo.command.knowledge.skills" },
   "knowledge store apply": { id: "lervo.command.knowledge.store.apply" },
   "knowledge store export": { id: "lervo.command.knowledge.store.export" },

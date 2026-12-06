@@ -2,7 +2,7 @@
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
-import type { EndedWorkTurn, OwnerMessage } from "./work-room.js";
+import type { DeliverySender, EndedWorkTurn, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
 export interface WorkLinkRoom {
@@ -36,6 +36,10 @@ export interface WorkLinkRoom {
     agentId: string,
     sessions: readonly string[],
   ): Promise<string | null>;
+  /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */
+  senderOf(deliveryId: string): DeliverySender | null;
+  /** The agents delivered turns read back from a transcript came from, as their calls' records say. */
+  sentBy(texts: readonly (string | null)[]): Promise<(string | null)[]>;
 }
 
 export interface WorkLinkPorts {
@@ -61,7 +65,8 @@ export interface WorkLinkPorts {
 /**
  * What could not be saved, or cannot be recorded in this repository yet. `work_message_unsure`: nobody
  * knows whether the agent got the owner's message, which the line shows. `work_mentions` shows no
- * line: it says which names of the turn's last message a record backs (rule_5a63f674).
+ * line: it says which names of the turn's last message a record backs (rule_5a63f674); nor does
+ * `work_next`, which says which records the turn named as its next steps (ADR-0731).
  */
 export type WorkNotice =
   | "work_stop_unsaved"
@@ -71,7 +76,8 @@ export type WorkNotice =
   | "work_turn_unrecorded"
   | "owner_words_unsaved"
   | "work_inactive"
-  | "work_mentions";
+  | "work_mentions"
+  | "work_next";
 
 /**
  * What a line shows: the beginning of a message of the owner's with its number, by which the same

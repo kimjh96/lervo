@@ -1,5 +1,5 @@
-/* The main area's views share one grid cell, so the arriving view and the still copy of the
-   leaving one overlap while they cross, the copy over the view (ADE motion, "Changing views"). */
+/* The main area's views share one grid cell, so the still copy of the leaving view lies over the
+   arriving one while it fades, the copy over the view (ADE motion, "Changing views"). */
 .views {
   display: grid;
   flex: 1;
@@ -16,10 +16,10 @@
 
 /* Neither view fades as a whole: WebKit draws no backdrop blur inside a fading layer, so a view
    that holds glass would drop its blur while it crosses (ADE motion, "Changing views"). Each
-   largest part that holds no glass fades on its own instead. The new view starts halfway through
-   the old view's leaving. */
+   largest part that holds no glass fades on its own instead. The new view starts once the old
+   view's leaving over `change` has ended, so two views never show at once (ADE motion, rule 3). */
 .view[data-after] {
-  --view-delay: calc(var(--motion-duration-leave) / 2);
+  --view-delay: var(--motion-duration-change);
 }
 
 .view[data-enter]:not([data-leaving]) > :not([data-glass], :has([data-glass])),
@@ -30,7 +30,7 @@
     var(--view-delay, 0s) backwards;
 }
 
-/* Glass only the new view shows opens with its view, halfway through the old view's leaving: it
+/* Glass only the new view shows opens with its view, once the old view has left: it
    gains its glass from nothing while what it holds fades in, so no empty glass waits over the old
    view and the blur is never under a fading layer (ADE motion, principle 13). */
 .view[data-enter]:not([data-leaving]) [data-glass]:not([data-shared]) {
@@ -52,12 +52,12 @@
   :not([data-glass], [data-glass] *):has([data-glass])
   > :not([data-glass], :has([data-glass])),
 .view[data-leaving] [data-glass] > * {
-  animation: global(lervo-leave) var(--motion-duration-leave) var(--motion-easing-fade) forwards;
+  animation: global(lervo-leave) var(--motion-duration-change) var(--motion-easing-fade) forwards;
 }
 
-/* Glass only the old view showed leaves by its glass (ADE motion, principle 13). */
+/* Glass only the old view showed leaves by its glass (ADE motion, principle 13), with its view. */
 .view[data-leaving] [data-glass]:not([data-shared]) {
-  animation: global(lervo-glass-close) var(--motion-duration-leave) var(--motion-easing-fade)
+  animation: global(lervo-glass-close) var(--motion-duration-change) var(--motion-easing-fade)
     forwards;
 }
 
@@ -66,7 +66,6 @@
    the new view, gives up its own glass at once while its content fades, so only the content
    changes (ADE motion, principle 7). */
 .view[data-leaving] [data-glass][data-shared] {
-  border-color: transparent;
   background: none;
   box-shadow: none;
   backdrop-filter: none;

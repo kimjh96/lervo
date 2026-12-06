@@ -26,17 +26,17 @@ const MOVING = new Set([
 // eases in and out with `backdrop-filter`: WebKit draws no backdrop blur while an element's opacity
 // animates and switches it on at the end, so a fading blur would snap (ADE motion, "Overlays").
 const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backdrop-filter"]);
-// A glass surface that closes leaves by its tint, its blur's radius, its edge's light, and its
-// shadow, never by its own opacity (ADE motion, principle 13): a keyframe that animates the blur may
-// also animate these.
-const GLASS_CLOSING = new Set(["background-color", "border-color", "box-shadow"]);
+// A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
+// opacity (ADE motion, principle 13): a keyframe that animates the blur may also animate these.
+const GLASS_CLOSING = new Set(["background-color", "box-shadow"]);
 const LITERAL_TIME = /(?<![\w-])\d*\.?\d+m?s\b/u;
 const LITERAL_EASING = /(?<![\w-])(?:ease(?:-in|-out|-in-out)?|linear|cubic-bezier\(|steps\()/u;
 
 /**
  * Nothing appears or leaves in a frame (ADE motion, principle 11): every arrival runs over `enter`
- * and every leaving over `leave`, both on the fade easing, which starts and ends slowly, so no
- * fade pops in during its first frames or drops out in its last.
+ * and every leaving over `leave`, or over `change` when new content replaces it in one place (rule
+ * 3), all on the fade easing, which starts and ends slowly, so no fade pops in during its first
+ * frames or drops out in its last.
  */
 const ARRIVALS = /\blervo-(?:appear|arrive)\b/u;
 const LEAVINGS = /\blervo-leave\b/u;
@@ -46,8 +46,9 @@ function fadeViolations(property, value, file) {
   const easing = value.includes("--motion-easing-fade");
   if (ARRIVALS.test(value) && (!value.includes("--motion-duration-enter") || !easing))
     return [`${file}: an arrival runs over something other than enter on the fade easing`];
-  if (LEAVINGS.test(value) && (!value.includes("--motion-duration-leave") || !easing))
-    return [`${file}: a leaving runs over something other than leave on the fade easing`];
+  const over = ["--motion-duration-leave", "--motion-duration-change"];
+  if (LEAVINGS.test(value) && (!over.some((token) => value.includes(token)) || !easing))
+    return [`${file}: a leaving runs over something other than leave or change on the fade easing`];
   return [];
 }
 

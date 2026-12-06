@@ -21,3 +21,11 @@ export function leavingMs(): number {
 export function enteringMs(): number {
   return reducedMotion() ? 0 : motion.enterMs;
 }
+
+/**
+ * How long content that new content replaces takes to leave its place: the change duration, or
+ * nothing under reduced motion (ADE motion, rule 3 and principle 9).
+ */
+export function changingMs(): number {
+  return reducedMotion() ? 0 : motion.changeMs;
+}

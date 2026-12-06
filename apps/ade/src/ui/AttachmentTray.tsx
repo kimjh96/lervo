@@ -129,7 +129,6 @@ function TrayItem(props: {
       ref={space}
       className={props.className}
       data-preparing={props.preparing === true ? "" : undefined}
-      data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
     >

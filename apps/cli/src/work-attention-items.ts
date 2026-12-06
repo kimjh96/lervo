@@ -59,6 +59,8 @@ const INSTRUCTION: Readonly<Record<OwnerWork["reason"], string>> = {
     "The provider's usage limit is reached and it named no reset time. Write to the agent in its conversation when it can go on.",
   waiting:
     "Nobody has started it, although its agent is free. Open Lervo; it starts when the app is connected.",
+  waiting_too_long:
+    "Its result has no approval and no open review, so it waits for its holder to ask for one. Write to the agent in its conversation to open a review, or that the work is dropped.",
   conversation_closed:
     "Its conversation is closed, so no agent takes it up there. Tell an agent in an open conversation to take it over, or that it is dropped.",
 };

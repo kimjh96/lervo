@@ -40,6 +40,12 @@ export const turnsWatchRequestSchema = request(
      * that advertises `core.notices`.
      */
     notices: { type: "boolean" },
+    /**
+     * This session host reads the `work_next` line, the records a turn named as its next steps
+     * (ADR-0731), so it shows no warning for that code; with `notices` only. Only for a core that
+     * advertises `core.work_next`.
+     */
+    nextSteps: { type: "boolean" },
   },
   ["running", "unknown"],
 );

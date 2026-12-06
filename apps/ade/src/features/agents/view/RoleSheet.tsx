@@ -61,7 +61,7 @@ export function RoleSheet(props: { roleId: string; dismissed: boolean; onGone: (
             subtitle={<FormattedMessage id="agents.sheet.role.subtitle" />}
           />
           <RoleFields words={words} disabled={busy !== null} onChange={setWords} />
-          <Presence className={sheetStyles.failure}>
+          <Presence dwell={false} className={sheetStyles.failure}>
             {/* motion: Inline errors */}
             {failure === null ? null : (
               <InlineAlert size="caption">

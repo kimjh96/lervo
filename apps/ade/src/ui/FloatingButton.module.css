@@ -1,10 +1,11 @@
-/* A floating pill (visual language, "Floating controls"): glass over content, edged and shadowed
-   like every floating surface (ADE craft rules, 1). `Presence` with the rise arrival brings it, so
+/* A floating pill (visual language, "Floating controls"): glass over content, shadowed and with no
+   drawn edge, like every floating surface (ADE craft rules, 1). As a button, it removes the
+   browser's own border. `Presence` with the rise arrival brings it, so
    its glass shows from the first frame, and fades its words in on their own (craft rules, 14). */
 .pill {
   padding-block: var(--space-6);
   padding-inline: var(--space-14);
-  border: 1px solid var(--color-border-window);
+  border: 0;
   border-radius: var(--radius-full);
   color: var(--color-text-secondary);
   font: inherit;

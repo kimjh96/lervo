@@ -1,0 +1,179 @@
+// ADR-0738, "Two calls, and code that holds them to the turn": one turn's judgment and the checks
+// of the violations it names, run in parallel. The caller supplies the provider call, so a `Stop`'s
+// call within its time left and the resident's idle call run the same judgment.
+import {
+  canonicalJson,
+  decideOwnerRuleTurn,
+  ownerRuleTurnCheckInstruction,
+  ownerRuleTurnCheckRequest,
+  ownerRuleTurnJudgmentInstruction,
+  ownerRuleTurnJudgmentRequest,
+  ownerRuleTurnSuspects,
+  parseOwnerRuleTurnCheck,
+  parseOwnerRuleTurnJudgment,
+  sha256,
+  type OwnerRuleTurnAnswer,
+  type OwnerRuleTurnEvidence,
+  type OwnerRuleTurnRuleDecision,
+  type OwnerRuleTurnSubject,
+} from "@lervo/repository-knowledge";
+import type { ProviderJsonRequest } from "@lervo/schemas";
+
+import type {
+  TurnJudgmentEntry,
+  TurnJudgmentUncheckedReason,
+  TurnJudgmentViolation,
+} from "./owner-rule-turn-judgments.js";
+
+/** A call's answer, or why there is none. */
+export type OwnerRuleTurnCallAnswer =
+  { status: "answered"; value: unknown } | { status: "failed"; reason: "call_failed" | "timeout" };
+
+/** Runs one no-capability call in a fresh session, so the check never sees the judgment's. */
+export type OwnerRuleTurnAsk = (call: {
+  stage: "judge" | "check";
+  systemPrompt: string;
+  request: ProviderJsonRequest;
+}) => Promise<OwnerRuleTurnCallAnswer>;
+
+export type OwnerRuleTurnJudgment =
+  | {
+      status: "judged";
+      rules: OwnerRuleTurnRuleDecision[];
+      violations: TurnJudgmentViolation[];
+    }
+  | { status: "unchecked"; reason: TurnJudgmentUncheckedReason };
+
+const digest = (value: unknown) => sha256(canonicalJson(value));
+
+/**
+ * Judges one turn against `rules`. A judgment call that fails or answers outside its contract
+ * leaves the turn unchecked; a check that fails leaves its rule unchecked, never kept or violated.
+ */
+export async function judgeOwnerRuleTurn(input: {
+  rules: readonly OwnerRuleTurnSubject[];
+  evidence: OwnerRuleTurnEvidence;
+  ask: OwnerRuleTurnAsk;
+  /**
+   * `parallel`, for a `Stop` that has one deadline for all of them; `sequential`, for a caller
+   * whose host admits one call at a time, such as the resident.
+   */
+  checks?: "parallel" | "sequential";
+}): Promise<OwnerRuleTurnJudgment> {
+  // A turn given no rules has nothing to judge, so no call is made for it.
+  if (input.rules.length === 0) return { status: "judged", rules: [], violations: [] };
+  const judged = await input.ask({
+    stage: "judge",
+    systemPrompt: ownerRuleTurnJudgmentInstruction,
+    request: ownerRuleTurnJudgmentRequest({ rules: input.rules, evidence: input.evidence }),
+  });
+  if (judged.status !== "answered") return { status: "unchecked", reason: judged.reason };
+  let answers: OwnerRuleTurnAnswer[];
+  try {
+    answers = parseOwnerRuleTurnJudgment(judged.value);
+  } catch {
+    return { status: "unchecked", reason: "response_invalid" };
+  }
+  const judgmentDigest = digest(judged.value);
+  const suspects = ownerRuleTurnSuspects({ rules: input.rules, evidence: input.evidence, answers });
+  const check = async (suspect: (typeof suspects)[number]) => {
+    const answer = await input.ask({
+      stage: "check",
+      systemPrompt: ownerRuleTurnCheckInstruction,
+      request: ownerRuleTurnCheckRequest({
+        rule: input.rules[suspect.rule]!,
+        kind: suspect.kind,
+        text: suspect.text,
+      }),
+    });
+    if (answer.status !== "answered") return null;
+    try {
+      return { verdict: parseOwnerRuleTurnCheck(answer.value), digest: digest(answer.value) };
+    } catch {
+      return null;
+    }
+  };
+  const checks: Awaited<ReturnType<typeof check>>[] = [];
+  if (input.checks === "sequential")
+    for (const suspect of suspects) checks.push(await check(suspect));
+  else checks.push(...(await Promise.all(suspects.map(check))));
+  const decision = decideOwnerRuleTurn({
+    rules: input.rules,
+    answers,
+    suspects,
+    verdicts: checks.map((result) => result?.verdict ?? null),
+  });
+  const checkDigests = new Map(
+    suspects.map((suspect, at) => [
+      `${input.rules[suspect.rule]!.ruleId}\0${suspect.kind}\0${suspect.index}\0${suspect.quote}`,
+      checks[at]?.digest ?? "",
+    ]),
+  );
+  return {
+    status: "judged",
+    rules: decision.rules,
+    violations: decision.confirmed.map((violation) => ({
+      ...violation,
+      judgmentDigest,
+      checkDigest:
+        checkDigests.get(
+          `${violation.ruleId}\0${violation.kind}\0${violation.index}\0${violation.quote}`,
+        ) ?? "",
+    })),
+  };
+}
+
+/** One judgment of a turn's stretch: the result, where the stretch ends, and what it was read on. */
+export interface TurnRangeJudgment {
+  judgment: OwnerRuleTurnJudgment;
+  /** Where the stretch that was read ends, or null when none was read. */
+  end: number | null;
+  basis: "turn" | "last_message";
+}
+
+/**
+ * The entry a judgment leaves. A judgment whose check of some rule did not finish leaves the turn
+ * `unchecked` (`check_unfinished`), keeping each finished rule's result and every confirmed
+ * violation, so the turn is judged again and counted until then; it never reads as kept.
+ */
+export function judgedTurnEntry(
+  entry: TurnJudgmentEntry,
+  rules: readonly { ruleId: string; contentHash: string }[],
+  result: TurnRangeJudgment,
+  judge: TurnJudgmentEntry["judge"],
+  now: Date,
+): TurnJudgmentEntry {
+  const transcript =
+    entry.transcript === null || result.end === null
+      ? entry.transcript
+      : { ...entry.transcript, end: result.end };
+  const { reason: _reason, ...base } = {
+    ...entry,
+    updatedAt: now.toISOString(),
+    judge,
+    basis: result.basis,
+    transcript,
+  };
+  if (result.judgment.status === "unchecked")
+    return {
+      ...base,
+      status: "unchecked",
+      reason: result.judgment.reason,
+      rules: rules.map(({ ruleId, contentHash }) => ({ ruleId, contentHash, result: "unchecked" })),
+    };
+  const hashes = new Map(rules.map((rule) => [rule.ruleId, rule.contentHash]));
+  const judged = result.judgment.rules.map(({ ruleId, result: outcome }) => ({
+    ruleId,
+    contentHash: hashes.get(ruleId) ?? "",
+    result: outcome,
+  }));
+  const unfinished = judged.some((rule) => rule.result === "unchecked");
+  return {
+    ...base,
+    ...(unfinished
+      ? { status: "unchecked" as const, reason: "check_unfinished" as const }
+      : { status: "judged" as const }),
+    rules: judged,
+    violations: result.judgment.violations,
+  };
+}

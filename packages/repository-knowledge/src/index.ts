@@ -319,6 +319,8 @@ export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
 export * from "./knowledge-rule-profile-item.js";
 export * from "./knowledge-rule-scope-contract.js";
+export * from "./owner-rule-turn-judgment-contract.js";
+export * from "./owner-rule-turn-judgment-decision.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export * from "./knowledge-rule-scope-lifecycle.js";
 export {
@@ -355,6 +357,8 @@ export * from "./work-record-owner.js";
 export * from "./work-record-questions.js";
 export * from "./work-record-turns.js";
 export * from "./work-record-waits.js";
+export * from "./work-record-wait-of.js";
+export * from "./work-record-landed.js";
 export * from "./plan-item-capture-contract.js";
 export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";

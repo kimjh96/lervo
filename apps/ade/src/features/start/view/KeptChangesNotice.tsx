@@ -83,7 +83,7 @@ export function KeptChangesNotice() {
                   </Button>
                 ) : !notice.copies || restore === null ? null : (
                   <Button variant="quiet" onClick={() => copy(restore)}>
-                    <Presence as="span" contentKey={copied ? "copied" : "copy"}>
+                    <Presence dwell={false} as="span" contentKey={copied ? "copied" : "copy"}>
                       {copied
                         ? intl.formatMessage({ id: "start.keptChanges.copied" })
                         : intl.formatMessage({ id: "start.keptChanges.copy" })}

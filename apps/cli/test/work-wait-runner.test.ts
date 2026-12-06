@@ -78,6 +78,20 @@ function ports(end: RunnerPorts["end"] = async () => undefined) {
 
 const node = (script: string) => [process.execPath, "-e", script];
 
+/** Whether process `pid` stops existing within `ms`, looked at every 20 ms. */
+async function goneWithin(pid: number, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+    if (Date.now() >= deadline) return false;
+    await new Promise((settle) => setTimeout(settle, 20));
+  }
+}
+
 describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
   it("runs the program, keeps its output, writes how it ended, and then the wait's end", async () => {
     const { path } = await requested(node("console.log('measured 2h'); process.exit(3)"));
@@ -109,9 +123,10 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
       signal: "SIGTERM",
       timedOut: true,
     });
+    // The grandchild ends after the group's SIGTERM, but not synchronously: on a loaded host it can
+    // still exist for a while, so look until it is gone, within a bound (PR 1300, shard 4/4).
     const child = Number((await readFile(outputPath(path), "utf8")).trim());
-    await new Promise((settle) => setTimeout(settle, 100));
-    expect(() => process.kill(child, 0)).toThrow();
+    expect(await goneWithin(child, 5_000)).toBe(true);
   });
 
   it("ends a program nobody waits for, with its group, even one that ignores SIGTERM", async () => {

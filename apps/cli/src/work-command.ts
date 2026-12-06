@@ -41,7 +41,7 @@ import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command
 import { heldTarget } from "./work-held-target.js";
 import { readDoneLanded, refusalFailure, type RefusalMisses } from "./work-done-landed.js";
 import { broughtChanges, sentBackCommit } from "./work-newness.js";
-import { learnedLine } from "./work-learned-command.js";
+import { checkLearnedFirst, learnedLine } from "./work-learned-command.js";
 import { receiverOf, resultCommit } from "./work-named-inputs.js";
 import {
   decideWithSteps,
@@ -51,8 +51,7 @@ import {
 } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import { handOverWait, isWaitRefused, type StartRunner } from "./work-wait.js";
-import { waitAnswer } from "./work-wait-text.js";
+import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
 import { runWaitRunnerProcess } from "./work-wait-runner.js";
 
 /** How often a change starts over because the record changed while Git was asked. */
@@ -250,6 +249,21 @@ async function change(context: Context, action: MoveAction): Promise<WorkMove> {
   }
 }
 
+/** Checks the lesson of a `done`, `return`, or `ask` against the record it goes with, first. */
+async function checkLessonOf(
+  context: Context,
+  roots: { readonly evidenceRoot: string; readonly executionRoot: string },
+  action: MoveAction,
+): Promise<void> {
+  if (context.values.learned === undefined) return;
+  if (action !== "done" && action !== "return" && action !== "ask") return;
+  const ledger = readWorkLedger(context.storage);
+  const itemId = action === "return" ? context.item : (context.item ?? turnItemOf(context, ledger));
+  const record = itemId === undefined || itemId === null ? undefined : ledger.records.get(itemId);
+  // Without its record the move itself refuses, and says why.
+  if (record !== undefined) await checkLearnedFirst(context, roots, record, context.values);
+}
+
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
   args: string[],
@@ -292,23 +306,30 @@ export async function runWorkCommand(
       if (program.length > 0 && action !== "wait")
         throw new WorkUsageError(`${action} takes no program after --.`);
       if (action === "wait") {
-        const handed = await handOverWait({
-          storage,
-          root: roots.evidenceRoot,
-          agent: caller.agent,
-          itemId: itemOf(context, readWorkLedger(storage)),
-          values,
-          program,
-          cwd: io.cwd,
-          now: context.now,
-          executedBy: context.executedBy,
-          ...(startRunner === undefined ? {} : { startRunner }),
-        }).catch((error: unknown) => {
+        const answer = await answerWait(
+          {
+            storage,
+            root: roots.evidenceRoot,
+            agent: caller.agent,
+            itemId: itemOf(context, readWorkLedger(storage)),
+            values,
+            program,
+            cwd: io.cwd,
+            now: context.now,
+            executedBy: context.executedBy,
+            ...(startRunner === undefined ? {} : { startRunner }),
+          },
+          json,
+          warnings,
+        ).catch((error: unknown) => {
           throw isWaitRefused(error) ? refusalFailure(error.move, context.misses) : error;
         });
-        io.stdout(waitAnswer(handed, program, json, warnings));
+        io.stdout(answer);
         return 0;
       }
+      // A lesson that cannot be kept refuses the whole command before anything changes, so the
+      // agent can run it again with what was missing (pli_dcb45a59).
+      await checkLessonOf(context, roots, action as MoveAction);
       const move = await change(context, action as MoveAction);
       if (!move.ok) throw refusalFailure(move, context.misses);
       if (action === "next") {
@@ -329,7 +350,7 @@ export async function runWorkCommand(
           ? ""
           : await learnedLine(context, roots, record, values).catch(
               (error: unknown) =>
-                `What you learned was not kept: ${error instanceof Error ? error.message : String(error)}`,
+                `The work changed, but what you learned was not kept (${error instanceof Error ? error.message : String(error)}). Keep it with \`lervo agent memory record\`: ${values.learned!.trim()}`,
             );
       if (learned !== "" && json) warnings.push(learned);
       // A note that fails is made up by the next change; the change itself is written.

@@ -1,0 +1,16 @@
+/* The card's button sits at the end of the field's last line and keeps its middle on that line's
+   middle as the text wraps or breaks: the field's text sits one bleed (space.6) above the card's
+   padding, and the button is half a control below half of the field's line (owner, 2026-12-06).
+   The place keeps the button's size while the button is gone, so the field never narrows as it
+   comes (pli_3573d6f3). */
+.action {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--size-control-md);
+  block-size: var(--size-control-md);
+  margin-block-end: calc(
+    var(--space-6) + var(--type-body-size) * var(--type-input-line-height) / 2 -
+      var(--size-control-md) / 2
+  );
+}

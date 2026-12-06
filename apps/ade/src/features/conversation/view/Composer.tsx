@@ -9,9 +9,7 @@ import {
   useDrafts,
   useFiles,
 } from "../../../ports";
-import { IconButton } from "../../../ui/IconButton";
 import { AttachmentTray } from "../../../ui/AttachmentTray";
-import { ArrowUpIcon, StopIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { InputCard, InputField } from "../../../ui/InputCard";
 import { Presence } from "../../../ui/Presence";
@@ -32,6 +30,7 @@ import {
   ReplySending,
 } from "../model/reply-sending";
 import { useMentions } from "./mentions";
+import { ReplyButton } from "./ReplyButton";
 
 /** Lines the input grows to before it scrolls. */
 const MAX_LINES = 8;
@@ -213,42 +212,6 @@ export function Composer(props: ComposerProps) {
 }
 
 /**
- * The reply card's one button: send, or stop while the agent's turn can be stopped. Once shown, it
- * stays while the card can act, and its icon changes in place.
- */
-function ReplyButton(props: {
-  shown: boolean;
-  stops: boolean;
-  disabled: boolean;
-  onStop: (() => void) | undefined;
-}) {
-  const intl = useIntl();
-  const { stops } = props;
-  return (
-    <Presence as="span" className={styles.action}>
-      {!props.shown ? null : (
-        <IconButton
-          round
-          type={stops ? "button" : "submit"}
-          disabled={props.disabled}
-          label={
-            stops
-              ? intl.formatMessage({ id: "conversation.stop" })
-              : intl.formatMessage({ id: "conversation.reply.send" })
-          }
-          icon={
-            <Presence as="span" contentKey={stops ? "stop" : "send"}>
-              {stops ? <StopIcon size="lg" /> : <ArrowUpIcon size="lg" />}
-            </Presence>
-          }
-          onClick={stops ? props.onStop : undefined}
-        />
-      )}
-    </Presence>
-  );
-}
-
-/**
  * What failed under the reply card: a command the session host or the core refused, which opens to
  * its code, or a line that says what it is in its own words, such as a reply the core could not
  * route or one nobody can tell about.
@@ -271,6 +234,7 @@ function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescript
   const { alert, notice } = props;
   return (
     <Presence
+      dwell={alert === null}
       className={styles.error}
       contentKey={alert !== null ? alert.id : notice !== null ? "attachments" : "none"}
     >

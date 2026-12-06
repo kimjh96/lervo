@@ -1,0 +1,38 @@
+# What a record waits for
+
+Part of [work records](../work-records.md) ([ADR-0737](../../../decisions/coordination/work-records/0737-judge-work-records-by-what-they-wait-for.md)). Rule 2, the calls, and the owner's list read one answer for each open record: what it waits for. The rules derive it (`recordWait` in `work-record-wait-of.ts`) from the ledger and, where the CLI read it, from Git. Nobody declares it except with `lervo work wait`.
+
+## The waits
+
+The first wait that holds, in this order:
+
+1. **`owner`**: the record waits for the owner's answer, or the owner stopped it.
+2. **`record`**: work under it, a review of that work, or a record in its `after` list is open. A result under it that waits for an `approval` counts too, since its holder must act on it.
+3. **`review`**: its result has an open review.
+4. **`handed`**: a wait the agent handed holds ([waits](waits.md#a-wait-the-agent-hands-lervo)).
+5. **`approval`**: it has a result, with or without a commit, that its reviews do not approve, and none of them is open. A closed review cannot be sent back (`work_ended`), so its holder opens a new one with `lervo work assign --to <reviewer> --reviews <item-id>`. Then the wait is `review`.
+6. **`landing`**: its result names a commit its reviews approve, and the default branch does not hold it. Without a Git reading, no record has this wait.
+
+## Rule 2
+
+A turn end on a record that waits for an `approval`, for a `landing`, or, for its worker, for a `record`, is not judged by rule 2. The record stays with its holder, and `again` does not change. A record that waits for nothing is judged as before. A merge hold is not a record: the release merge window ([ADR-0725](../../../decisions/operations/services/continuous-integration/0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md), decision 3) holds merges. The record that merges runs `lervo work wait --for <release record>`.
+
+## What a holder was shown
+
+`plan.work.shown` keeps, for each open record, the revision and wait its holder was last shown. Its payload is `itemId`, `revision`, `agentId`, `workspaceId`, and `wait`: one of the six, or null. A turn end writes it for each record it was shown that its agent holds, only when the pair differs from the last one written. A result that its holder was shown as it is now is not unseen because a later turn, such as one for the owner's words, was shown nothing. A change of its revision or wait makes it unseen, and its holder is called.
+
+## Landing
+
+At each look, the core asks Git which commits of open results the default branch holds: `merge-base --is-ancestor` against `refs/heads/main` and `refs/remotes/origin/main` (`onDefaultBranch` in `work-landed.ts`). It runs no fetch, so a merge made on the forge is seen after some fetch. A commit Git cannot read is not on it.
+
+- **The owner holds the result**, its commit is on the default branch, and its reviews approve it: the result closes with cause `landed`, and whoever waits for it is called.
+- **An agent holds it**, and was last shown it with the `landing` wait at this revision: the agent is called once, with cause `ready`. It judges the done-when itself and takes the result or sends it back.
+- A result without a commit, and one the owner stopped, never close this way.
+
+## The owner's list
+
+An `approval` wait whose record has not changed for 24 hours is in the owner's list as `waiting_too_long`.
+
+## Tests
+
+`packages/repository-knowledge/test/work-record-wait-of.test.ts` replays the cases of 2026-12-06: an uncovered result has the `approval` wait, a new review ends it, and returning the closed review is refused. A turn for the owner's words no longer shows it again (`pli_c9fdfb64`). `plan.work.shown` is written once per pair. A turn end on a record that waits for its approval is not judged. A merge record that waits `--for` the release record is not judged and is called when the release ends, while a plain record still climbs. An owner-held result closes when its approved commit lands, and one without a commit or that the owner stopped does not. An agent that holds a landed result is called once. `apps/cli/test/work-landed.test.ts` covers `onDefaultBranch`, and `apps/cli/test/work-command.test.ts` covers `lervo work wait --for`.

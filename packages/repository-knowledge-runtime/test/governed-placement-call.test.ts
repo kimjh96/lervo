@@ -26,15 +26,19 @@ const context = (remaining: number) => ({
   now: () => new Date("2026-12-06T09:00:00.000Z"),
 });
 
-const call = (placement: boolean) => ({
+const call = (placement: boolean | "idle_only") => ({
   captureId: "kcap_test",
   runPrefix: "rulescope",
   turnEventPrefix: "krsc",
   stage: "owner_rule_scope",
-  ...(placement ? { placement: true } : {}),
+  ...(placement === true
+    ? { placement: true }
+    : placement === "idle_only"
+      ? { idleOnly: true }
+      : {}),
 });
 
-const run = (remaining: number, placement: boolean) =>
+const run = (remaining: number, placement: boolean | "idle_only") =>
   runGovernedCaptureCall({
     context: context(remaining),
     call: call(placement),
@@ -64,5 +68,16 @@ describe("a governed placement call (ADR-0733)", () => {
   it("asks admission with no purpose for an ordinary call", async () => {
     await run(1, false);
     expect(admission.purposes).toEqual([undefined]);
+  });
+});
+
+describe("an idle-only turn judgment call (ADR-0738)", () => {
+  beforeEach(() => {
+    admission.purposes.length = 0;
+  });
+
+  it("is not held by a spent cycle quantum, and asks admission as idle-only", async () => {
+    await run(0, "idle_only");
+    expect(admission.purposes).toEqual(["idle_only"]);
   });
 });

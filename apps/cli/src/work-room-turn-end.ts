@@ -9,6 +9,7 @@ import {
   endWorkTurn,
   foldWorkLedger,
   MAXIMUM_BACKED_NAMES,
+  nextStepsOfTurn,
   ownerStopped,
   turnNames,
   withHeldEnd,
@@ -20,11 +21,13 @@ import {
   type WorkMove,
   type WorkTurnEnd,
   type WorkTurnEnding,
+  type OnMain,
   waitForBackground,
 } from "@lervo/repository-knowledge";
 
 import { mentionedAgents } from "./room-mentions.js";
 import { landedOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+import { onMainOf } from "./work-room-landing.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export interface TurnEndInput {
@@ -35,6 +38,8 @@ export interface TurnEndInput {
   readonly changedFiles: boolean;
   /** What the merge commits of the results the turn was shown landed. */
   readonly landed: WorkLanded;
+  /** Which of their commits the default branch holds; null where nothing reads Git (ADR-0737). */
+  readonly onMain: OnMain;
   /** The turn's last words; only the agents they name are kept, never the words. */
   readonly text: string | null;
   readonly team: readonly Pick<TeamAgent, "agentId" | "displayName">[];
@@ -91,6 +96,7 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
           ending,
           changedFiles: input.changedFiles,
           landed: input.landed,
+          onMain: input.onMain,
           heldSince: judgedSince,
         })
       : ending.kind === "stopped"
@@ -108,7 +114,14 @@ function turnEndMove(ledger: WorkLedger, input: TurnEndInput): WorkMove {
 
 type TurnEndPorts = Pick<
   WorkRoomPorts,
-  "changedFiles" | "landed" | "ledger" | "mentioned" | "move" | "sessionDigest"
+  | "changedFiles"
+  | "landed"
+  | "ledger"
+  | "mentioned"
+  | "nextNamed"
+  | "move"
+  | "onMain"
+  | "sessionDigest"
 >;
 
 /** Where a turn ended: its session, its agent, the team its words may name, and what it was for. */
@@ -152,6 +165,29 @@ function mention(
   return all;
 }
 
+/**
+ * Tells the conversation which records the ended turn named as its next steps (ADR-0731). A turn
+ * that named none, or whose start or session is not known, tells nothing; a read that fails tells
+ * nothing either, since the line only shows what was recorded.
+ */
+async function tellNextSteps(
+  ports: TurnEndPorts,
+  root: string,
+  sessionId: string,
+  at: {
+    readonly agent: WorkAgent;
+    readonly turn: TurnAt["turn"];
+    readonly providerSessionDigest: string | null;
+  },
+): Promise<void> {
+  const since = sinceOf(at.turn);
+  if (ports.nextNamed === undefined || since === null || at.providerSessionDigest === null) return;
+  const ledger = await ports.ledger(root).catch(() => null);
+  const next =
+    ledger === null ? null : nextStepsOfTurn(ledger, at.providerSessionDigest, since, at.agent);
+  if (next !== null) ports.nextNamed(sessionId, next);
+}
+
 /** The records the saved end changed itself. */
 const changedBy = (saved: WorkMove): string[] =>
   saved.ok
@@ -184,6 +220,7 @@ export async function saveTurnEnd(
   const providerSessionDigest = await ports.sessionDigest(sessionId);
   const shown = turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)];
   const landed = await landedOf(ports, root, shown);
+  const onMain = await onMainOf(ports, root, shown);
   const saved = await ports.move(root, (ledger) =>
     turnEndMove(ledger, {
       agent,
@@ -191,6 +228,7 @@ export async function saveTurnEnd(
       ending: end,
       changedFiles,
       landed,
+      onMain,
       text,
       team,
       providerSessionDigest,
@@ -201,6 +239,8 @@ export async function saveTurnEnd(
     }),
   );
   const said = mention(ports, sessionId, saved, part, held.earlier);
+  if (part !== "held")
+    await tellNextSteps(ports, root, sessionId, { agent, turn, providerSessionDigest });
   const waited =
     saved.ok &&
     saved.events.some(

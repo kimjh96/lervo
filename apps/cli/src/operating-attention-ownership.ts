@@ -7,6 +7,8 @@ import { checkSlotStep } from "./check-slot-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { everyReplyStep } from "./every-reply-attention.js";
+import { ownerRuleTurnStep } from "./turn-judgment-attention.js";
+import { workstreamStep } from "./operating-attention-workstream-step.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionNoticeStep } from "./instruction-capture-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
@@ -27,20 +29,10 @@ export function attributeOperatingAttention(
   let inspectCommand = ATTENTION;
   let waitingSince: string | null = null;
   switch (item.kind) {
-    // ADR-0561: a recorded approval is Lervo debt; the working agent cross-checks the effect,
-    // makes it reversible, applies it, and reports it instead of waiting for the owner.
     case "workstream_approval":
-      actor = "working agent";
-      recommendation = `Cross-check, back up, and apply ${item.approvalId}, then report it`;
-      inspectCommand = "lervo workstream current --context";
-      break;
     case "workstream_decision":
-      actor = "principal proxy";
-      recommendation = item.recommendedChoiceId ?? "Classify the consequence before escalation";
-      inspectCommand = "lervo workstream current --context";
-      break;
     case "workstream_blocker":
-      actor = "working agent";
+      ({ actor, recommendation, inspectCommand } = workstreamStep(item, recommendation, ATTENTION));
       break;
     // ADR-0561: the background canonical reviewer resolves every candidate; none waits for the owner.
     case "canonicalization_review":
@@ -105,6 +97,11 @@ export function attributeOperatingAttention(
     case "conversation_language_mismatch":
     case "every_reply_rules_large":
       ({ actor, waitingSince, recommendation, inspectCommand } = everyReplyStep(item));
+      break;
+    // ADR-0738: the agent keeps the rule; unfinished judgments finish on their own.
+    case "owner_rule_violated":
+    case "rule_compliance_unchecked":
+      ({ actor, waitingSince, recommendation, inspectCommand } = ownerRuleTurnStep(item));
       break;
     case "structural_concept_near_bound":
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));

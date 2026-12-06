@@ -25,6 +25,8 @@ export interface WorkForOwnerAttentionItemV1 extends OperatingAttentionItemBaseV
     | "not_started"
     | "limited"
     | "waiting"
+    /** Its holder must open a review, and has not for a day (ADR-0737). */
+    | "waiting_too_long"
     /** Its conversation is closed, so no agent takes it up there. */
     | "conversation_closed";
   /** Why the turn did not start, for `not_started`; `unknown` when it may have been written. */

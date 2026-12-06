@@ -47,6 +47,15 @@ export type KnowledgeToolCall =
       readonly repository?: string;
     };
 
+/**
+ * One entry of a turn as the provider's transcript records it (ADR-0738): a text message the agent
+ * wrote, or a tool call it made, by the tool's name and input. Tool output and anything the user,
+ * a hook, or another agent wrote are never entries.
+ */
+export type KnowledgeTurnEntry =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "tool"; readonly toolName: string; readonly input: unknown };
+
 /** How a provider session can lose what it was told earlier. */
 export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact";
 
@@ -74,6 +83,13 @@ export interface KnowledgeDeliveryReading {
    * whose transcript shows no hook context Lervo can read: its deliveries are never observed.
    */
   modelContexts?(transcriptLines: readonly string[]): string[];
+  /**
+   * The agent's own text messages and tool calls in `transcriptLines`, in order (ADR-0738). The
+   * lines are one turn's stretch of the transcript, from where its prompt was recorded; a line
+   * that does not read contributes nothing. Absent for a provider whose transcript Lervo cannot
+   * read: its turns are judged on their last message alone.
+   */
+  turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
   /** The hook output that adds `context` to the model's context with the tool's result. */
   contextAnswer(context: string): string;
   /** The hook output that refuses the call with `reason`, which the model reads. */

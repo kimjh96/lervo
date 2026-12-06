@@ -285,6 +285,7 @@ function StartAlert(props: { notice: MessageDescriptor | null }) {
   const { notice } = props;
   return (
     <Presence
+      dwell={error === null}
       className={styles.error}
       contentKey={error !== null ? `error:${error.code}` : notice !== null ? "attachments" : "none"}
     >

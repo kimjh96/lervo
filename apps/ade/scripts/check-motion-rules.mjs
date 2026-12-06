@@ -6,15 +6,19 @@
 //
 // A scene that breaks a rule fails unless `motion-rules-baseline.json` lists it as `scene:rule`; a
 // listed one that passes fails too, so the baseline only shrinks, as the long-function registry
-// does. `--frames <scene>` prints a scene's frames instead, as evidence for the audit.
+// does. `--frames <scene>` prints a scene's frames instead, as evidence for the audit, and
+// `--shots <directory>` saves a picture of each scene's place every 32 ms, in light and in dark,
+// as `<scene>/<scheme>-<ms>.png`, for a designer to read the frames by eye; with `--frames
+// <scene>`, it saves that scene's every 16 ms frame instead.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-motion-rules.mjs
 /* global document, ResizeObserver -- handed to the page */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import { buildPage, serve, webkit } from "./harness-page.mjs";
 import { againstBaseline, brokenRules, DWELL_MS } from "./motion-rules.mjs";
@@ -61,8 +65,12 @@ const settle = (page) =>
     await task();
   });
 
-/** Plays a scene and returns its frames, each at its time from the scene's first change. */
-async function play(page, scene) {
+/**
+ * Plays a scene and returns its frames, each at its time from the scene's first change. `shoot`
+ * saves a picture at each frame time; with `late`, a rendering update runs right after the mount
+ * is shown, as a loaded runner may run one, and the first paint's verdict must not change with it.
+ */
+async function play(page, scene, { shoot = async () => {}, late = false } = {}) {
   const show = (state) =>
     page.evaluate(([name, index]) => globalThis.__motion.show(name, index), [scene.name, state]);
   const frame = (now) =>
@@ -82,12 +90,23 @@ async function play(page, scene) {
   for (let t = -FRAME_MS; t <= until; t += FRAME_MS) {
     while (events.length > 0 && events[0][0] <= t) {
       const [at, state] = events.shift();
-      await show(state);
-      // What the mount paints first: rendered and laid out, before any later task or update.
-      if (at === scene.mount) frames.push({ t, first: true, ...(await frame(SETTLE_MS + t)) });
+      if (at !== scene.mount) {
+        await show(state);
+        continue;
+      }
+      // What the mount paints first: rendered and laid out, before any later task or update. It is
+      // read in the task that renders it; read in a later call, a rendering update the runner
+      // happened to run in between could already hold a resize observation's change.
+      const first = await page.evaluate(
+        ([name, index, at, reading]) => globalThis.__motion.showFirst(name, index, at, reading),
+        [scene.name, state, SETTLE_MS + t, scene.reading ?? {}],
+      );
+      frames.push({ t, first: true, ...first });
+      if (late) await settle(page);
     }
     await settle(page);
     frames.push({ t, ...(await frame(SETTLE_MS + t)) });
+    await shoot(t);
     await page.clock.runFor(FRAME_MS);
   }
   return frames;
@@ -95,7 +114,18 @@ async function play(page, scene) {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const baseline = JSON.parse(readFileSync(join(here, "motion-rules-baseline.json"), "utf8"));
-const only = process.argv.includes("--frames") ? process.argv.at(-1) : null;
+// Each option takes the value right after it, and anything else is refused: the last argument read
+// as the directory once made a stray argument the folder the pictures went to.
+const { values: options } = parseArgs({
+  options: { frames: { type: "string" }, shots: { type: "string" } },
+  strict: true,
+  allowPositionals: false,
+});
+const only = options.frames ?? null;
+if (options.shots?.startsWith("-") === true)
+  throw new Error(`--shots needs a directory, not ${options.shots}`);
+const shots = options.shots === undefined ? null : resolve(options.shots);
+const SCHEMES = shots === null ? [null] : ["light", "dark"];
 const directory = mkdtempSync(join(tmpdir(), "lervo-motion-"));
 const failed = [];
 let broken = 0;
@@ -104,8 +134,13 @@ try {
   const site = await serve(directory);
   const browser = await (await webkit()).launch();
   try {
-    for (const scene of SCENES.filter((each) => only === null || labelOf(each) === only)) {
-      const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    for (const [scene, scheme] of SCENES.filter(
+      (each) => only === null || labelOf(each) === only,
+    ).flatMap((each) => SCHEMES.map((one) => [each, one]))) {
+      const page = await browser.newPage({
+        viewport: { width: 1200, height: 800 },
+        ...(scheme === null ? {} : { colorScheme: scheme }),
+      });
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error)));
       try {
@@ -114,8 +149,50 @@ try {
         await page.waitForFunction(() => globalThis.__motion !== undefined);
         // The installed clock flows on its own until it pauses; from here only the driver moves it.
         await page.clock.pauseAt(10 * 60 * 1000);
-        const frames = await play(page, scene);
+        const shoot = async (t) => {
+          if (shots === null || t % ((only === null ? 2 : 1) * FRAME_MS) !== 0) return;
+          const folder = join(shots, labelOf(scene));
+          mkdirSync(folder, { recursive: true });
+          // A fixed region around the place, so an empty place shows too and frames line up.
+          const clip = await page.evaluate((theme) => {
+            document.documentElement.dataset.theme = theme;
+            const box = document.querySelector("[data-place]").getBoundingClientRect();
+            return { x: box.x - 16, y: box.y - 16, width: box.width + 32, height: 200 };
+          }, scheme);
+          await page.screenshot({
+            clip,
+            path: join(folder, `${scheme}-${String(t).padStart(4, "0")}.png`),
+          });
+        };
+        const frames = await play(page, scene, { shoot });
         if (errors.length > 0) throw new Error(errors.join("; "));
+        if (shots !== null) {
+          process.stdout.write(`shot    ${labelOf(scene)} ${scheme}\n`);
+          continue;
+        }
+        // A first paint's verdict holds whatever the runner's load: the same scene with a rendering
+        // update right after its mount must break the same rules (pli_d701569d).
+        if (only === null && scene.mount !== undefined) {
+          const again = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+          try {
+            await again.clock.install({ time: 0 });
+            await again.goto(site.url);
+            await again.waitForFunction(() => globalThis.__motion !== undefined);
+            await again.clock.pauseAt(10 * 60 * 1000);
+            const late = await play(again, scene, { late: true });
+            const rulesOf = (each) =>
+              brokenRules(each, scene)
+                .map((result) => result.rule)
+                .filter((rule) => scene.rules.includes(rule))
+                .join(",");
+            if (rulesOf(late) !== rulesOf(frames))
+              throw new Error(
+                `the first paint's verdict depends on the runner: rules ${rulesOf(frames) || "none"} broken, ${rulesOf(late) || "none"} with a rendering update after the mount`,
+              );
+          } finally {
+            await again.close();
+          }
+        }
         if (only !== null) {
           process.stdout.write(`${JSON.stringify(frames, null, 1)}\n`);
           continue;
@@ -146,6 +223,6 @@ try {
   rmSync(directory, { recursive: true, force: true });
 }
 const known = SCENES.flatMap((scene) => scene.rules.map((rule) => `${labelOf(scene)}:${rule}`));
-const problems = only === null ? againstBaseline(failed, baseline, known) : [];
+const problems = only === null && shots === null ? againstBaseline(failed, baseline, known) : [];
 for (const problem of problems) process.stdout.write(`FAILED  ${problem}\n`);
 process.exitCode = problems.length === 0 && broken === 0 ? 0 : 1;

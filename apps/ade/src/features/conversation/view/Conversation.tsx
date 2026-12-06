@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { FormattedMessage } from "react-intl";
 
 import { FloatingButton } from "../../../ui/FloatingButton";
@@ -83,6 +84,7 @@ function RowItem(props: {
   return (
     <>
       <SpeakerPlace
+        item={item}
         history={props.history}
         agentId={room.changes.has(item.itemId) ? (room.speakers.get(item.itemId) ?? "") : undefined}
       />
@@ -112,10 +114,20 @@ function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
  * was already read, and so does a page of history that adds one: the place starts again with each
  * earlier page (`history`), so only a change while the conversation runs moves (2026-11-28).
  */
-function SpeakerPlace(props: { history: string | undefined; agentId: string | undefined }) {
+function SpeakerPlace(props: {
+  history: string | undefined;
+  agentId: string | undefined;
+  item: ConversationItem;
+}) {
+  const { item } = props;
+  // A message from another conversation ends its sender's line with where it came from.
+  const origin =
+    item.kind === "peer_message" && item.origin !== undefined
+      ? { origin: item.origin, sentAtMs: item.createdAtMs }
+      : undefined;
   return (
     <Presence key={props.history} enterOnMount={false}>
-      {props.agentId === undefined ? null : <SpeakerLine agentId={props.agentId} />}
+      {props.agentId === undefined ? null : <SpeakerLine agentId={props.agentId} origin={origin} />}
     </Presence>
   );
 }
@@ -177,10 +189,14 @@ export function Conversation(props: {
   );
 
   // The list keeps room below its last item for the dock, whose height follows the reply's text.
+  // It is measured before the first paint, and each later height renders in the rendering update
+  // that observed it, before that frame paints: as an ordinary update it came a frame late, and
+  // the space under the log followed the card behind it (ADE motion, rule 5; audit 15).
   useLayoutEffect(() => {
     const element = dock.current;
     if (element === null) return;
-    const observer = new ResizeObserver(() => setDockHeight(element.offsetHeight));
+    setDockHeight(element.offsetHeight);
+    const observer = new ResizeObserver(() => flushSync(() => setDockHeight(element.offsetHeight)));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);

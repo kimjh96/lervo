@@ -1,0 +1,294 @@
+// ADR-0738, "Each violation is recorded per agent and rule": the host-private record of turn
+// judgments. Every `Stop` of the host writes it, so each write holds the file's lock, reads it,
+// merges only the writer's own entries, and writes it back; a reader sees a `pending` entry whose
+// handler was ended as `unchecked` (`hook_ended`), and an entry left `unchecked` for a day as
+// `unjudged`. It keeps the newest 7 days and at most 4,000 judgments.
+import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { chmod, lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import type { OwnerRuleTurnItemKind, OwnerRuleTurnResult } from "@lervo/repository-knowledge";
+import { withSqliteFileLock } from "@lervo/sqlite-connection";
+
+const STATE_ROOT = ".lervo/state/knowledge";
+const STATE_FILE = "turn-judgments.json";
+const LOCK_PATH = `${STATE_ROOT}/${STATE_FILE}.lock`;
+const MAXIMUM_FILE_BYTES = 16 * 1024 * 1024;
+
+export const TURN_JUDGMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+export const MAXIMUM_TURN_JUDGMENTS = 4000;
+/** A `pending` entry older than this was left by a handler the provider ended. */
+export const TURN_JUDGMENT_PENDING_MS = 60_000;
+/** An entry still `unchecked` this long after its turn is never judged. */
+export const TURN_JUDGMENT_UNJUDGED_MS = 24 * 60 * 60 * 1000;
+
+export type TurnJudgmentStatus = "pending" | "judged" | "unchecked" | "unjudged";
+/**
+ * Why a turn was not judged. `budget`: its `Stop` had under 8 seconds left. `hook_ended`: the
+ * handler was ended while it judged. `record_unwritable`: the `pending` entry could not be written
+ * in time, so no call was made. `call_failed`, `timeout`, `response_invalid`: a call failed, ran
+ * out of time, or answered outside its contract. `check_unfinished`: the judgment finished, and
+ * the check of a violation it named did not. `transcript_unreadable` and `rules_unreadable`:
+ * what the judgment reads could not be read.
+ */
+export type TurnJudgmentUncheckedReason =
+  | "budget"
+  | "hook_ended"
+  | "record_unwritable"
+  | "call_failed"
+  | "timeout"
+  | "response_invalid"
+  | "check_unfinished"
+  | "transcript_unreadable"
+  | "rules_unreadable";
+
+export interface TurnJudgmentViolation {
+  ruleId: string;
+  kind: OwnerRuleTurnItemKind;
+  index: number;
+  /** At most 300 characters, from the message or action it names. */
+  quote: string;
+  judgmentDigest: string;
+  checkDigest: string;
+}
+
+/** What the second `Stop` found in what a held turn wrote after its first `Stop`. */
+export interface TurnJudgmentAfterHold {
+  status: Exclude<TurnJudgmentStatus, "pending" | "unjudged">;
+  reason?: TurnJudgmentUncheckedReason;
+  violations: TurnJudgmentViolation[];
+}
+
+export interface TurnJudgmentEntry {
+  /** One turn of one session: the digest of its session and the start of its transcript range. */
+  turnKey: string;
+  /** When the turn first ended. */
+  at: string;
+  updatedAt: string;
+  agentId: string | null;
+  sessionDigest: string;
+  turnDigest: string;
+  /** The provider the agent ran on. */
+  provider: string;
+  /** The provider and model that judged the turn, once a call was made. */
+  judge: { provider: string; model: string | null } | null;
+  status: TurnJudgmentStatus;
+  reason?: TurnJudgmentUncheckedReason;
+  /** `turn` when the transcript gave the whole turn; `last_message` when only that was judged. */
+  basis?: "turn" | "last_message";
+  rules: { ruleId: string; contentHash: string; result: OwnerRuleTurnResult }[];
+  violations: TurnJudgmentViolation[];
+  /** Where the turn's words are, so a later judgment reads them again; null when unknown. */
+  transcript: { path: string; start: number; end: number } | null;
+  /** Judgments the knowledge resident attempted on this unchecked turn and could not finish. */
+  residentAttempts?: number;
+  /** Judgment calls the knowledge resident made for this turn, including those whose checks were held back. */
+  residentJudgeCalls?: number;
+  /** The first `Stop` kept the turn open once for its confirmed violations. */
+  held?: true;
+  afterHold?: TurnJudgmentAfterHold;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const STATUSES = new Set<unknown>(["pending", "judged", "unchecked", "unjudged"]);
+
+function entryOf(value: unknown): TurnJudgmentEntry | null {
+  if (
+    !isRecord(value) ||
+    typeof value.turnKey !== "string" ||
+    !Number.isFinite(Date.parse(String(value.at))) ||
+    !Number.isFinite(Date.parse(String(value.updatedAt))) ||
+    !STATUSES.has(value.status) ||
+    !Array.isArray(value.rules) ||
+    !Array.isArray(value.violations) ||
+    typeof value.sessionDigest !== "string"
+  )
+    return null;
+  return value as unknown as TurnJudgmentEntry;
+}
+
+/** What `entry` reads as at `now`: an abandoned `pending` is unchecked, and a day-old unchecked is unjudged. */
+export function settledTurnJudgment(entry: TurnJudgmentEntry, now: Date): TurnJudgmentEntry {
+  const age = now.getTime() - Date.parse(entry.updatedAt);
+  if (entry.status === "pending" && age > TURN_JUDGMENT_PENDING_MS)
+    entry = { ...entry, status: "unchecked", reason: "hook_ended" };
+  if (
+    entry.status === "unchecked" &&
+    now.getTime() - Date.parse(entry.at) > TURN_JUDGMENT_UNJUDGED_MS
+  )
+    return { ...entry, status: "unjudged" };
+  return entry;
+}
+
+async function readFileBounded(path: string): Promise<string | null> {
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const stats = await handle.stat();
+    if (!stats.isFile() || stats.size > MAXIMUM_FILE_BYTES) return null;
+    return await handle.readFile("utf8");
+  } catch {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/** Every kept judgment as it reads at `now`, oldest first; a missing or unreadable record is empty. */
+export async function readTurnJudgments(root: string, now: Date): Promise<TurnJudgmentEntry[]> {
+  const text = await readFileBounded(resolve(root, STATE_ROOT, STATE_FILE));
+  let value: unknown;
+  try {
+    value = text === null ? null : JSON.parse(text);
+  } catch {
+    value = null;
+  }
+  if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.entries)) return [];
+  return kept(
+    value.entries.flatMap((item) => {
+      const entry = entryOf(item);
+      return entry === null ? [] : [settledTurnJudgment(entry, now)];
+    }),
+    now,
+  );
+}
+
+/** The newest 7 days, at most 4,000, oldest first. */
+function kept(entries: readonly TurnJudgmentEntry[], now: Date): TurnJudgmentEntry[] {
+  return entries
+    .filter((entry) => now.getTime() - Date.parse(entry.at) <= TURN_JUDGMENT_RETENTION_MS)
+    .sort(
+      (left, right) => left.at.localeCompare(right.at) || (left.turnKey < right.turnKey ? -1 : 1),
+    )
+    .slice(-MAXIMUM_TURN_JUDGMENTS);
+}
+
+async function writeRecord(root: string, entries: readonly TurnJudgmentEntry[]): Promise<void> {
+  let directory = resolve(root);
+  for (const part of STATE_ROOT.split("/")) {
+    directory = resolve(directory, part);
+    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    const observed = await lstat(directory);
+    if (!observed.isDirectory() || observed.isSymbolicLink())
+      throw new Error("The turn judgment state directory is invalid.");
+  }
+  const temporary = resolve(directory, `.turn-judgments-${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporary, `${JSON.stringify({ schemaVersion: 1, entries })}\n`, {
+      mode: 0o600,
+      flag: "wx",
+    });
+    await chmod(temporary, 0o600);
+    await rename(temporary, resolve(directory, STATE_FILE));
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * Writes `own`, one writer's entries, under the record's lock onto what it holds now: each
+ * replaces the entry with its turn key, and every other entry stays as another writer left it.
+ * The lock wait is at most `waitMs`; past it this throws the lock's contention error, and nothing
+ * was written.
+ */
+export async function writeTurnJudgments(
+  root: string,
+  own: readonly TurnJudgmentEntry[],
+  options: {
+    now: Date;
+    waitMs: number;
+    /** Whether an entry replaces the one the record holds now; absent replaces always. */
+    replaces?: (latest: TurnJudgmentEntry | undefined) => boolean;
+  },
+): Promise<void> {
+  if (own.length === 0) return;
+  await withSqliteFileLock(
+    resolve(root, LOCK_PATH),
+    async () => {
+      const current = await readTurnJudgments(root, options.now);
+      const held = new Map(current.map((entry) => [entry.turnKey, entry]));
+      const replaced = new Map(
+        own
+          .filter((entry) => options.replaces?.(held.get(entry.turnKey)) ?? true)
+          .map((entry) => [entry.turnKey, entry]),
+      );
+      if (replaced.size === 0) return;
+      const latest = current.filter((entry) => !replaced.has(entry.turnKey));
+      await writeRecord(root, kept([...latest, ...replaced.values()], options.now));
+    },
+    { waitMs: Math.max(0, options.waitMs) },
+  );
+}
+
+const MISSES_FILE = "turn-judgment-misses.jsonl";
+const MISSES_KEPT = "turn-judgment-misses.1.jsonl";
+/** A misses file is set aside past this size; the one set aside before it is dropped. */
+const MAXIMUM_MISSES_BYTES = 64 * 1024;
+
+/**
+ * Notes a turn whose judgment could not even be recorded, because the record's lock was not free
+ * in time (owner rule `rule_71ba2fb394f82b0827829cd2`). It takes no lock: each note is one
+ * appended line, so concurrent notes never undo each other, and the file is set aside once large.
+ */
+export async function noteUnrecordedTurnJudgment(
+  root: string,
+  note: { at: string; sessionDigest: string; agentId: string | null },
+): Promise<void> {
+  const directory = resolve(root, STATE_ROOT);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const path = resolve(directory, MISSES_FILE);
+  const stats = await lstat(path).catch(() => null);
+  if (stats !== null && stats.size > MAXIMUM_MISSES_BYTES)
+    await rename(path, resolve(directory, MISSES_KEPT)).catch(() => undefined);
+  const handle = await open(
+    path,
+    constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0),
+    0o600,
+  );
+  try {
+    await handle.write(`${JSON.stringify(note)}\n`);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** The notes of unrecorded judgments within `sinceMs` of `now`, oldest first. */
+export async function readUnrecordedTurnJudgments(
+  root: string,
+  now: Date,
+  sinceMs: number,
+): Promise<{ at: string; sessionDigest: string; agentId: string | null }[]> {
+  const notes = [];
+  for (const name of [MISSES_KEPT, MISSES_FILE]) {
+    const text = await readFileBounded(resolve(root, STATE_ROOT, name));
+    for (const line of text?.split("\n") ?? []) {
+      try {
+        const note = JSON.parse(line) as {
+          at?: unknown;
+          sessionDigest?: unknown;
+          agentId?: unknown;
+        };
+        const at = typeof note.at === "string" ? Date.parse(note.at) : NaN;
+        if (
+          Number.isFinite(at) &&
+          now.getTime() - at <= sinceMs &&
+          typeof note.sessionDigest === "string" &&
+          (note.agentId === null || typeof note.agentId === "string")
+        )
+          notes.push({
+            at: note.at as string,
+            sessionDigest: note.sessionDigest,
+            agentId: note.agentId as string | null,
+          });
+      } catch {
+        // A line that does not read notes nothing.
+      }
+    }
+  }
+  return notes.sort((left, right) => left.at.localeCompare(right.at));
+}

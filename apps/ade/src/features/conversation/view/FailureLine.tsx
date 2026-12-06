@@ -40,7 +40,7 @@ export function FailureLine(props: { failure: CommandFailure }) {
       </button>
       {/* The code opens its space and fades in, and closes it as it fades out (ADE motion,
           "Disclosure"). */}
-      <Presence enterOnMount={false}>
+      <Presence dwell={false} enterOnMount={false}>
         {opened ? (
           <p className={styles.detail}>
             <FormattedMessage

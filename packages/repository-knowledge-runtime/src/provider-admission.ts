@@ -108,6 +108,13 @@ function admissionMode(
   return purpose === "owner_rule_placement" ? "owner_rule_placement" : "foreground_share";
 }
 
+/** Whether a call the foreground share would admit is refused: an idle-only one, or a spent share. */
+function shareRefuses(db: DatabaseSync, purpose: string | undefined, now: number): boolean {
+  return (
+    purpose === "idle_only" || foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null
+  );
+}
+
 /**
  * A refused request leaves no waiting row behind, so it never holds the queue for a call it will
  * not make. Commits the admission transaction and returns that it is no longer open.
@@ -135,7 +142,11 @@ export async function acquireKnowledgeProviderAdmission(input: {
    * and no derivation has decided, which a running turn's share spacing does not hold
    * (ADR-0733). Pauses and the one-call limit still apply, and it records no share grant.
    */
-  purpose?: "availability_probe" | "pause_reprobe" | "owner_rule_placement";
+  /**
+   * `idle_only`: a call admitted only while no foreground turn runs, such as judging a turn whose
+   * `Stop` could not (ADR-0738); while one runs it yields and never takes the share.
+   */
+  purpose?: "availability_probe" | "pause_reprobe" | "owner_rule_placement" | "idle_only";
   liveWorkPending: () => Promise<boolean>;
   directory?: string;
   now?: () => Date;
@@ -152,10 +163,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
     db.exec("BEGIN IMMEDIATE");
     transactionOpen = true;
     const mode = admissionMode(liveWorkPending, input.purpose);
-    if (
-      mode === "foreground_share" &&
-      foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null
-    ) {
+    if (mode === "foreground_share" && shareRefuses(db, input.purpose, now)) {
       transactionOpen = withdrawWaitingRequest(db, repositoryHash);
       throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
     }

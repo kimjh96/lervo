@@ -337,3 +337,23 @@ it("admits a new owner rule's placement calls outside the share's spacing, one a
     }),
   ).rejects.toMatchObject({ code: "knowledge_provider_paused" });
 });
+
+it("admits an idle-only call only while no turn runs, and never through the share (ADR-0738)", async () => {
+  const input = await host();
+  const live = { ...input, liveWorkPending: async () => true };
+  // The share is unspent, yet an idle-only call yields to the running turn and records no grant.
+  await expect(
+    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/a", purpose: "idle_only" }),
+  ).rejects.toMatchObject({ code: "knowledge_foreground_yield" });
+  expect(await knowledgeProviderAdmissionState(input)).toMatchObject({
+    activeCalls: 0,
+    foregroundShareNextAt: null,
+  });
+  const idle = await acquireKnowledgeProviderAdmission({
+    ...input,
+    repositoryRoot: "/repo/a",
+    purpose: "idle_only",
+  });
+  expect(idle).not.toBeNull();
+  await idle!.release();
+});

@@ -9,11 +9,17 @@ import {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
+import {
+  runOwnerRuleTurnRejudgeCycle,
+  type OwnerRuleTurnRejudgeResult,
+} from "./owner-rule-turn-rejudge-cycle.js";
 
 export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
   agentMemory: AgentMemoryCycleResult;
   ruleScope: KnowledgeRuleScopeCycleResult;
+  /** ADR-0738: a turn its `Stop` left unchecked, judged while no turn runs. */
+  turnJudgment: OwnerRuleTurnRejudgeResult;
 }
 
 /**
@@ -60,10 +66,14 @@ export async function runOwnerTurnCaptureWork(input: {
   const ruleScope = await runKnowledgeRuleScopeCycle(context).catch(
     (): KnowledgeRuleScopeCycleResult => ({ status: "unavailable" }),
   );
+  // ADR-0738: idle-only, so it never spends the share a running turn's knowledge work needs.
+  const turnJudgment = await runOwnerRuleTurnRejudgeCycle(context).catch(
+    (): OwnerRuleTurnRejudgeResult => ({ status: "unavailable" }),
+  );
   // ADR-0693 upkeep: no AI reads an agent's turn (ADR-0701). ADR-0542: transcript reading is the
   // resident's, so the hook bundle never loads this module.
   const agentMemory = await import("./agent-memory-cycle.js")
     .then(({ runAgentMemoryCycle }) => runAgentMemoryCycle(context))
     .catch((): AgentMemoryCycleResult => ({ status: "unavailable" }));
-  return { instructionCapture, agentMemory, ruleScope };
+  return { instructionCapture, agentMemory, ruleScope, turnJudgment };
 }

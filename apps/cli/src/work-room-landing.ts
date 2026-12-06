@@ -1,0 +1,41 @@
+// ADR-0737, section 4: what a look reads of Git for the work records: which commits of open results
+// the default branch holds. A result the owner holds whose approved commit landed closes, and an
+// agent that waited for such a landing is called once. The rules decide; this reads and writes.
+import { landingCommits, resultsLanded, type WorkLedger } from "@lervo/repository-knowledge";
+
+import type { WorkRoomPorts } from "./work-room-deliveries.js";
+
+/**
+ * ADR-0737, section 4: at each look, a result the owner holds whose approved commit Git says the
+ * default branch holds closes, and an agent that waited for such a landing is called once.
+ */
+export async function closeLanded(
+  ports: Pick<WorkRoomPorts, "ledger" | "landed" | "move" | "onMain">,
+  root: string,
+  ledger: WorkLedger,
+): Promise<WorkLedger> {
+  const commits = landingCommits(ledger);
+  if (ports.onMain === undefined || commits.length === 0) return ledger;
+  const onMain = await ports.onMain(root, commits);
+  if (onMain.size === 0) return ledger;
+  const landed = (await ports.landed(root, [...onMain])).landed;
+  const moved = await ports
+    .move(root, (latest) => resultsLanded(latest, onMain, landed))
+    .catch(() => null);
+  return moved?.ok === true && moved.events.length > 0 ? ports.ledger(root) : ledger;
+}
+
+/** The commits of these records' results that the default branch holds, or null without Git. */
+export async function onMainOf(
+  ports: Pick<WorkRoomPorts, "ledger" | "onMain">,
+  root: string,
+  itemIds: readonly string[],
+): Promise<ReadonlySet<string> | null> {
+  if (ports.onMain === undefined) return null;
+  const ledger = await ports.ledger(root);
+  const commits = itemIds.flatMap((itemId) => {
+    const commit = ledger.records.get(itemId)?.result?.commit;
+    return commit == null ? [] : [commit];
+  });
+  return ports.onMain(root, commits);
+}

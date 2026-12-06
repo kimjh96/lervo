@@ -66,6 +66,16 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   session_block_unchecked: sessionBlockSummary,
   conversation_language_mismatch: (item) =>
     `${item.reason} · policy ${item.policyLanguage ?? "none"} · ${item.rules.length === 0 ? "no placed rule fixes a language" : item.rules.map((rule) => `${rule.ruleId} ${rule.language}`).join(", ")}`,
+  owner_rule_violated: (item) =>
+    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · sent back ${item.sentBack}, put right ${item.putRight}`,
+  rule_compliance_unchecked: (item) =>
+    `${item.unchecked} unchecked${
+      Object.keys(item.reasons).length === 0
+        ? ""
+        : ` (${Object.entries(item.reasons)
+            .map(([reason, count]) => `${reason} ${count}`)
+            .join(", ")})`
+    } · ${item.unjudged} unjudged · ${item.unrecorded} unrecorded · since ${item.oldestAt}`,
   every_reply_rules_large: (item) =>
     `${item.characters} of ${item.threshold} characters · ${item.rules} rules · largest ${item.largest.map((rule) => `${rule.ruleId} ${rule.characters}`).join(", ")} · ${item.unplaced} unplaced`,
   git_push_verify_skipped: (item) =>

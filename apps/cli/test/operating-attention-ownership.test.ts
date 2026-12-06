@@ -297,6 +297,35 @@ describe("attention authority at consequential effects", () => {
       largest: [{ ruleId: "rule_a", characters: 900 }],
       unplaced: 3,
     },
+    owner_rule_violated: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "owner_rule_violated",
+      state: "observed",
+      itemId: "owner_rule_violated:agt_a:rule_a",
+      agentId: "agt_a",
+      ruleId: "rule_a",
+      count: 2,
+      firstAt: healthNow.toISOString(),
+      newestAt: healthNow.toISOString(),
+      newestQuote: "Now the diffs.",
+      sentBack: 1,
+      putRight: 1,
+    },
+    rule_compliance_unchecked: {
+      ...base,
+      actionOwner: "agent",
+      requiresUserAction: false,
+      kind: "rule_compliance_unchecked",
+      state: "observed",
+      itemId: "rule_compliance_unchecked",
+      unchecked: 1,
+      unjudged: 0,
+      unrecorded: 0,
+      reasons: { budget: 1 },
+      oldestAt: healthNow.toISOString(),
+    },
     repository_rule_set_missed: {
       ...base,
       actionOwner: "agent",
@@ -544,6 +573,9 @@ describe("attention authority at consequential effects", () => {
     // ADR-0728 and ADR-0729: an agent acts in a reviewed change; nothing waits on the owner.
     ["conversation_language_mismatch", "working agent", false],
     ["every_reply_rules_large", "working agent", false],
+    // ADR-0738: the agent keeps the rule; unfinished judgments finish on their own.
+    ["owner_rule_violated", "working agent", false],
+    ["rule_compliance_unchecked", "working agent", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.
