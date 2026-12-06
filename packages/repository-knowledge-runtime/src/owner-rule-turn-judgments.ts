@@ -127,6 +127,13 @@ export function settledTurnJudgment(entry: TurnJudgmentEntry, now: Date): TurnJu
   return entry;
 }
 
+/** When an `unjudged` turn became so: when it ended if no transcript range names its words, else a day later. */
+export function turnJudgmentUnjudgedAt(entry: TurnJudgmentEntry): string {
+  return entry.transcript === null
+    ? entry.at
+    : new Date(Date.parse(entry.at) + TURN_JUDGMENT_UNJUDGED_MS).toISOString();
+}
+
 async function readFileBounded(path: string): Promise<string | null> {
   let handle;
   try {

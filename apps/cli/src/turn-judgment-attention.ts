@@ -8,6 +8,7 @@ import type {
 import {
   readTurnJudgments,
   readUnrecordedTurnJudgments,
+  turnJudgmentUnjudgedAt,
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -106,7 +107,7 @@ export function ruleComplianceUncheckedItems(
 ): RuleComplianceUncheckedAttentionItemV1[] {
   const unchecked = entries.filter((entry) => entry.status === "unchecked");
   const unjudged = entries.filter(
-    (entry) => entry.status === "unjudged" && withinDay(entry.at, now),
+    (entry) => entry.status === "unjudged" && withinDay(turnJudgmentUnjudgedAt(entry), now),
   );
   const recent = unrecorded.filter((note) => withinDay(note.at, now));
   if (unchecked.length + unjudged.length + recent.length === 0) return [];

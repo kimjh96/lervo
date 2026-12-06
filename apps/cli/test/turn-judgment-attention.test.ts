@@ -99,6 +99,23 @@ describe("turn judgment attention (ADR-0738)", () => {
     ]);
     expect(ruleComplianceUncheckedItems([entry({})], [], now)).toEqual([]);
   });
+
+  it("counts a turn with its words that went unjudged in the last day, a day after it ended", () => {
+    const words = { path: "/t.jsonl", start: 0, end: 10 };
+    const items = ruleComplianceUncheckedItems(
+      [
+        // Ended 30 hours ago, so it went unjudged 6 hours ago.
+        entry({ status: "unjudged", reason: "timeout", at: hoursAgo(30), transcript: words }),
+        // Ended 50 hours ago, so it went unjudged 26 hours ago.
+        entry({ status: "unjudged", reason: "timeout", at: hoursAgo(50), transcript: words }),
+      ],
+      [],
+      now,
+    );
+    expect(items).toEqual([
+      expect.objectContaining({ unchecked: 0, unjudged: 1, oldestAt: hoursAgo(30) }),
+    ]);
+  });
 });
 
 describe("lervo knowledge rules violations (ADR-0738)", () => {

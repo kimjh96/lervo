@@ -18,7 +18,7 @@ export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
   agentMemory: AgentMemoryCycleResult;
   ruleScope: KnowledgeRuleScopeCycleResult;
-  /** ADR-0738: a turn its `Stop` left unchecked, judged while no turn runs. */
+  /** ADR-0738, ADR-0745: a turn its `Stop` left unchecked, judged while turns run too. */
   turnJudgment: OwnerRuleTurnRejudgeResult;
 }
 
