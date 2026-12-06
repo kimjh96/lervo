@@ -30,7 +30,7 @@ const input = {
   liveWorkPending: async () => false,
 };
 
-describe("owner-turn work of a resident cycle (ADR-0729, placed where the rule is written)", () => {
+describe("owner-turn work of a resident cycle (ADR-0732)", () => {
   it("applies the stored owner rules between capture and scope derivation", async () => {
     order.length = 0;
     await runOwnerTurnCaptureWork({

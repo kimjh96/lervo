@@ -33,7 +33,7 @@ export async function runOwnerTurnCaptureWork(input: {
   providerQuantum?: { remaining: number };
   /**
    * Applies the owner rules capture and intake stored (ADR-0545), between capture and scope
-   * derivation, so a rule this cycle captured is placed in the same cycle (ADR-0729). Only the
+   * derivation, so a rule this cycle captured is placed in the same cycle (ADR-0732). Only the
    * convergence owner or a single host passes it; a failure leaves every candidate stored.
    */
   applyOwnerStatedInstructions?: (() => Promise<unknown>) | undefined;

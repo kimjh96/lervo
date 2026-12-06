@@ -37,8 +37,8 @@ export interface OwnerKnowledgeRuleWrite {
   /** Refuse the write once a restore returned the repository's knowledge, for intake to retry. */
   whileStoreAuthority?: boolean;
   /**
-   * The scope decision intake derived for this text (ADR-0729, "Placed where the rule is
-   * written"), published with the text in the same version. A decision for another text, or for a
+   * The scope decision intake derived for this text (ADR-0732),
+   * published with the text in the same version. A decision for another text, or for a
    * text that names its own scope, is left out, and the resident derives the rule.
    */
   scope?: KnowledgeRuleScopeWrite;

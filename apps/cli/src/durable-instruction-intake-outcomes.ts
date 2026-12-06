@@ -42,8 +42,8 @@ export interface DurableInstructionIntakeResult {
   captureId: string | null;
   candidate: DurableInstructionCandidateInspection | null;
   /**
-   * Where the stored rule's scope stands once intake returns (ADR-0729, "Placed where the rule is
-   * written"); null when intake stored no rule or could not place one here.
+   * Where the stored rule's scope stands once intake returns (ADR-0732);
+   * null when intake stored no rule or could not place one here.
    */
   scope: KnowledgeRuleScopePlacementReport | null;
 }

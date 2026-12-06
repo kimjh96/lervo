@@ -42,7 +42,7 @@ export async function applyDurableInstructionByRoute(input: {
   repositoryRoot: string;
   candidate: DurableInstructionCandidateInspection;
   now: Date;
-  /** The scope intake derived for the rule's text (ADR-0729, "Placed where the rule is written"). */
+  /** The scope intake derived for the rule's text (ADR-0732). */
   scope?: KnowledgeRuleScopeWrite;
 }): Promise<StoredDurableInstruction | null> {
   const route = knowledgeOwnerWriteRoute(input.storage);

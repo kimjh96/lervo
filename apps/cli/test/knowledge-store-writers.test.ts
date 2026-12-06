@@ -614,7 +614,7 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     };
   }
 
-  it("places the rule's scope in the version that stores it, with no resident cycle (ADR-0729)", async () => {
+  it("places the rule's scope in the version that stores it, with no resident cycle (ADR-0732)", async () => {
     const root = await clone();
     await migrate(root);
     const before = await withStore(root, async (storage) => readKnowledgeStore(storage).version);

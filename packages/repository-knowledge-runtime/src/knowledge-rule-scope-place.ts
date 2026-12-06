@@ -1,5 +1,5 @@
-// Places an owner rule's scope where the rule is written (ADR-0729, "Placed where the rule is
-// written"). Intake derives the rule it stores before it publishes it, and `lervo knowledge rules
+// Places an owner rule's scope where the rule is written (ADR-0732).
+// Intake derives the rule it stores before it publishes it, and `lervo knowledge rules
 // derive` derives a stored rule now. Both run the resident's derivation through a call their
 // caller supplies, so a decision is the same wherever it runs, and when it is due is decided here
 // for the resident's cycle too.

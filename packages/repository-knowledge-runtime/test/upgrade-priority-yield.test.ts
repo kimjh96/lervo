@@ -208,7 +208,7 @@ it(
   { timeout: 120_000 },
   async () => {
     // The owner rules are applied inside the owner-turn work, after capture and before scope
-    // derivation (ADR-0729), so the second check after retention is the one before the apply.
+    // derivation (ADR-0732), so the second check after retention is the one before the apply.
     const { result, scopes, ownerRulesApplied } = await yieldAfterStage("retention", 2);
     expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
     expect(scopes.owner_turns).toBeDefined();
@@ -218,7 +218,7 @@ it(
 );
 
 it(
-  "measures the owner-rule apply inside the owner-turn work, under owner_turns/owner_rules (ADR-0729)",
+  "measures the owner-rule apply inside the owner-turn work, under owner_turns/owner_rules (ADR-0732)",
   { timeout: 120_000 },
   async () => {
     // No upgrade waits: the cycle applies the owner rules between capture and scope derivation.

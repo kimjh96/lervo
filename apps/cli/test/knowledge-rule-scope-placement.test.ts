@@ -103,7 +103,7 @@ async function stored() {
   return root;
 }
 
-describe("placing an owner rule's scope where it is written (ADR-0729)", () => {
+describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
   it("publishes a rule's text and the scope derived for it in one version, and leaves out a decision for another text", async () => {
     const root = await stored();
     const rewritten = korean.replace("is Korean.", "is Korean, without exception.");
@@ -175,7 +175,10 @@ describe("placing an owner rule's scope where it is written (ADR-0729)", () => {
       write: { derivation: { outcome: "unsure", reasonIds: ["low_confidence"] } },
     });
     // No answer decides nothing; the rule is written without a scope and the resident derives it.
-    expect(await at(korean, every([], "fail"))).toEqual({ status: "not_placed", reason: "no_answer" });
+    expect(await at(korean, every([], "fail"))).toEqual({
+      status: "not_placed",
+      reason: "no_answer",
+    });
 
     // The same text stated again keeps its current decision, with no call.
     const placed = await at(korean, every([]));

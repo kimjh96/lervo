@@ -14,8 +14,8 @@ import {
 const SCOPE_CALL_TIMEOUT_MS = 180_000;
 
 /**
- * The foreground provider call of a rule scope derivation (ADR-0729, "Placed where the rule is
- * written"): intake and `lervo knowledge rules derive` make it themselves instead of waiting for
+ * The foreground provider call of a rule scope derivation (ADR-0732):
+ * intake and `lervo knowledge rules derive` make it themselves instead of waiting for
  * the resident's admitted call. Each call runs in a fresh no-capability session, so the check
  * never sees the proposal's session. It uses the `background` route the resident's derivation
  * uses (ADR-0612), so a decision is the same derivation wherever it runs. A call that fails

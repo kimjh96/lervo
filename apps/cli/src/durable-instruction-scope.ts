@@ -1,4 +1,4 @@
-// Intake places the scope of the rule it stores (ADR-0729, "Placed where the rule is written"):
+// Intake places the scope of the rule it stores (ADR-0732):
 // the derivation runs in the command, before the candidate is stored, so the resident never
 // applies the rule without the scope, and the rule's text and scope publish in one version.
 import type { DurableInstructionPlan } from "@lervo/repository-knowledge";
