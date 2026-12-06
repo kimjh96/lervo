@@ -15,8 +15,10 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   applyKnowledgeStoreMigration,
+  inspectDocumentProposals,
   planKnowledgeStoreMigration,
   readKnowledgeStore,
+  settleAppliedDocumentProposal,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
@@ -38,7 +40,7 @@ import {
   knowledgeProposalAttentionItems,
   readKnowledgeProposalAttention,
 } from "../src/knowledge-proposal-attention.js";
-import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
+import { declineProposal, runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
 import {
   offerDocumentProposals,
   defaultProposalOfferPorts,
@@ -189,6 +191,63 @@ const sessionDigest = providerSessionDigest("claude", SESSION);
 function land(root: string): string {
   git(root, "push", "--quiet", "origin", "HEAD:main");
   return git(root, "rev-parse", "HEAD").trim();
+}
+
+/** Stores `proposed` as the proposal for docs/guide.md over GUIDE, as harvest does; its item hash. */
+async function storeProposalContent(
+  storage: KnowledgeStoreStorage,
+  itemId: string,
+  root: string,
+  proposed: string,
+): Promise<string> {
+  const proposedBytes = Buffer.from(proposed);
+  await storage.artifacts.put(proposedBytes);
+  const bytes = encodeDocumentProposal({
+    schemaVersion: 1,
+    path: "docs/guide.md",
+    baseHash: sha256(Buffer.from(GUIDE)),
+    contentHash: sha256(proposedBytes),
+    checkoutDigest: sha256(root),
+    kinds: ["normalization"],
+  });
+  await writeKnowledge(storage, {
+    request: {
+      requestId: `kwr_${sha256(bytes).slice(7, 31)}`,
+      origin: "lervo",
+      baseVersion: readKnowledgeStore(storage).version,
+      afterRequestIds: [],
+      changes: [{ itemId, kind: "document_proposal", contentHash: sha256(bytes) }],
+    },
+    contents: new Map([[sha256(bytes), bytes]]),
+    writer: "local",
+    now: at,
+  });
+  return sha256(bytes);
+}
+
+/**
+ * `storage`, with `competitor` run once just before its next write takes the store's lock, as
+ * another process's write that lands between a read and the lock.
+ */
+function racedBy(storage: KnowledgeStoreStorage, competitor: () => void): KnowledgeStoreStorage {
+  let pending = true;
+  const bound = <T extends object>(target: T, key: string | symbol) => {
+    const value: unknown = Reflect.get(target, key, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  const events = new Proxy(storage.events, {
+    get(target, key) {
+      if (key !== "transact" || !pending) return bound(target, key);
+      return (...args: Parameters<typeof target.transact>) => {
+        pending = false;
+        competitor();
+        return target.transact(...args);
+      };
+    },
+  });
+  return new Proxy(storage, {
+    get: (target, key) => (key === "events" ? events : bound(target, key)),
+  });
 }
 
 function documentProposals(root: string) {
@@ -452,6 +511,167 @@ describe("the proposal gate", () => {
       return "plan" in planned ? planned.plan.proposals : null;
     });
     expect(other).toBe(1);
+  });
+
+  it("declines nothing when another writer replaced or settled the proposal after it was read", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
+    const decline = { id: proposalId, reasonCode: "superseded" as const, sessionDigest, now: at };
+    await withStore(root, async (storage) => {
+      const read = {
+        storage,
+        evidenceRoot: root,
+        executionRoot: root,
+        ...(await inspectDocumentProposals(storage, root)),
+      };
+      // Harvest stores other bytes for the same base after the command read the proposal.
+      const replaced = await storeProposalContent(storage, item, root, STAGED);
+      await expect(declineProposal(read, decline)).rejects.toMatchObject({
+        code: "knowledge_proposal_changed",
+      });
+      expect(readKnowledgeStore(storage).items.get(item)?.contentHash).toBe(replaced);
+      // Read again, the decline settles what the store holds now.
+      const fresh = { ...read, ...(await inspectDocumentProposals(storage, root)) };
+      expect(await declineProposal(fresh, decline)).toMatchObject({ declined: "superseded" });
+      // That read, used once more, finds it settled by another writer.
+      await expect(declineProposal(fresh, decline)).rejects.toMatchObject({
+        code: "knowledge_proposal_settled",
+      });
+    });
+    expect((await proposalEvents(root)).map((event) => event.state)).toEqual(["declined"]);
+  });
+
+  it("declines nothing when another writer settles the proposal just before the decline's lock", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
+    await withStore(root, async (storage) => {
+      const read = {
+        storage,
+        evidenceRoot: root,
+        executionRoot: root,
+        ...(await inspectDocumentProposals(storage, root)),
+      };
+      const [proposal] = read.proposals;
+      // Another process's commit lands it as applied between the decline's read and its lock.
+      let competing: Promise<unknown> | null = null;
+      const raced = racedBy(storage, () => {
+        competing = settleAppliedDocumentProposal(storage, {
+          proposal: proposal!,
+          sessionDigest: providerSessionDigest("claude", "another-session"),
+          commitSha: "a".repeat(40),
+          now: at,
+        });
+      });
+      await expect(
+        declineProposal(
+          { ...read, storage: raced },
+          { id: proposalId, reasonCode: "superseded", sessionDigest, now: at },
+        ),
+      ).rejects.toMatchObject({ code: "knowledge_proposal_settled" });
+      expect(await competing).toBe("settled");
+      // A write that settles what it read is refused once another writer replaced that item.
+      const version = readKnowledgeStore(storage).version;
+      const other = await storeProposalContent(storage, item, root, STAGED);
+      await expect(
+        writeKnowledge(storage, {
+          request: {
+            requestId: `kwr_${"6".repeat(24)}`,
+            origin: "lervo",
+            baseVersion: version,
+            afterRequestIds: [],
+            changes: [{ itemId: item, kind: "document_proposal", contentHash: null }],
+          },
+          contents: new Map(),
+          writer: "local",
+          now: at,
+          whileItemsHold: new Map([[item, proposal!.itemContentHash]]),
+        }),
+      ).rejects.toMatchObject({ code: "knowledge_write_raced" });
+      expect(readKnowledgeStore(storage).items.get(item)?.contentHash).toBe(other);
+    });
+    expect((await proposalEvents(root)).map((event) => event.state)).toEqual(["applied"]);
+  });
+
+  it("declines nothing when the decline's request was already applied to another change", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    const item = documentProposalItemId("docs/guide.md", sha256(Buffer.from(GUIDE)));
+    const decline = { id: proposalId, reasonCode: "superseded" as const, sessionDigest, now: at };
+    await withStore(root, async (storage) => {
+      const read = {
+        storage,
+        evidenceRoot: root,
+        executionRoot: root,
+        ...(await inspectDocumentProposals(storage, root)),
+      };
+      // The decline's request ID, read from a first attempt that is rolled back before it commits.
+      let requestId = "";
+      const rolledBack = new Proxy(storage, {
+        get(target, key) {
+          if (key !== "events") return Reflect.get(target, key, target) as unknown;
+          return new Proxy(target.events, {
+            get(events, name) {
+              const value: unknown = Reflect.get(events, name, events);
+              if (name !== "transact")
+                return typeof value === "function" ? value.bind(events) : value;
+              return (decide: Parameters<typeof events.transact>[0]) =>
+                events.transact((transaction) =>
+                  decide(
+                    new Proxy(transaction, {
+                      get(tx, member) {
+                        if (member !== "append") return Reflect.get(tx, member, tx) as unknown;
+                        return (event: { type: string; payload: { requestId?: string } }) => {
+                          requestId = event.payload.requestId ?? "";
+                          throw new Error("rolled back");
+                        };
+                      },
+                    }),
+                  ),
+                );
+            },
+          });
+        },
+      });
+      await expect(declineProposal({ ...read, storage: rolledBack }, decline)).rejects.toThrow(
+        "rolled back",
+      );
+      expect(requestId).toMatch(/^kwr_[a-f0-9]{24}$/u);
+      // An earlier write under that request ID, as the first decline's was on 0.90.0.
+      const other = encodeDocumentProposal({
+        schemaVersion: 1,
+        path: "docs/other.md",
+        baseHash: null,
+        contentHash: sha256(Buffer.from(STAGED)),
+        checkoutDigest: sha256(root),
+        kinds: ["normalization"],
+      });
+      await storage.artifacts.put(Buffer.from(STAGED));
+      const earlier = await writeKnowledge(storage, {
+        request: {
+          requestId,
+          origin: "lervo",
+          baseVersion: readKnowledgeStore(storage).version,
+          afterRequestIds: [],
+          changes: [
+            {
+              itemId: documentProposalItemId("docs/other.md", null),
+              kind: "document_proposal",
+              contentHash: sha256(other),
+            },
+          ],
+        },
+        contents: new Map([[sha256(other), other]]),
+        writer: "local",
+        now: at,
+      });
+      expect(earlier.outcome).toBe("publish");
+      // The replay removes nothing, and the decline says so instead of reporting it declined.
+      const held = readKnowledgeStore(storage).items.get(item)?.contentHash;
+      await expect(declineProposal(read, decline)).rejects.toThrow(
+        `The proposal ${item} was not settled (already_applied).`,
+      );
+      expect(readKnowledgeStore(storage).items.get(item)?.contentHash).toBe(held);
+    });
+    expect(await proposalEvents(root)).toEqual([]);
   });
 
   it("records aged once after 7 days unapplied and raises it as Lervo debt", async () => {

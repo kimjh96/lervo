@@ -21,6 +21,7 @@ import {
 } from "./knowledge-store.js";
 import { baseBranchRef } from "./checkout-base-branch.js";
 import { knowledgeStoreEventId } from "./knowledge-store-event-identity.js";
+import { KnowledgeStoreError } from "./knowledge-store-writability.js";
 import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
 import { committedFiles, revision, viewGit } from "./knowledge-store-view-git.js";
 
@@ -252,31 +253,37 @@ async function settle(
   // (kpr_e388793d, declined at 09:27Z on 2026-12-06 and stored again at 09:37Z, stayed pending).
   const storedIn = before.ledger.history.get(proposal.itemId)?.at(-1)?.version ?? null;
   const request = canonicalJson({ settle: proposal.itemContentHash, storedIn, ...fields });
-  const decision = await writeKnowledge(storage, {
-    request: {
-      requestId: `kwr_${sha256(request).slice(7, 31)}`,
-      origin: "lervo",
-      baseVersion: before.ledger.version,
-      afterRequestIds: [],
-      changes: [{ itemId: proposal.itemId, kind: "document_proposal", contentHash: null }],
-    },
-    contents: new Map(),
-    writer: "local",
-    now,
-    withVersion: () => [{ type: EVENT, payload: payload(storage, proposal, fields), identity }],
-  });
-  if (decision.outcome === "rejected")
-    throw new Error(
-      `The proposal ${proposal.itemId} could not be settled (${decision.failureCode}).`,
-    );
-  if (decision.outcome === "publish") return "settled";
-  // No version: another writer may have settled it between the read and the write. A proposal the
-  // store still holds unchanged was not settled, and saying it was would hide that.
-  const after = held(storage, proposal);
-  if (after.state !== "held") return after.state;
-  throw new Error(
-    `The proposal ${proposal.itemId} is still stored after settling it (${decision.outcome}).`,
-  );
+  let outcome: string;
+  try {
+    const decision = await writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${sha256(request).slice(7, 31)}`,
+        origin: "lervo",
+        baseVersion: before.ledger.version,
+        afterRequestIds: [],
+        changes: [{ itemId: proposal.itemId, kind: "document_proposal", contentHash: null }],
+      },
+      contents: new Map(),
+      writer: "local",
+      now,
+      withVersion: () => [{ type: EVENT, payload: payload(storage, proposal, fields), identity }],
+      // Another writer, such as harvest in the knowledge service, may settle or replace the item
+      // between the read above and the lock; removing newer content would settle what nobody read.
+      whileItemsHold: new Map([[proposal.itemId, proposal.itemContentHash]]),
+    });
+    if (decision.outcome === "publish") return "settled";
+    outcome =
+      decision.outcome === "rejected" ? `rejected, ${decision.failureCode}` : decision.outcome;
+  } catch (error) {
+    if (!(error instanceof KnowledgeStoreError && error.code === "knowledge_write_raced"))
+      throw error;
+    const after = held(storage, proposal);
+    if (after.state !== "held") return after.state;
+    outcome = error.code;
+  }
+  // The store held this content under the lock and published nothing: the proposal was not
+  // settled, and saying it was would hide that (pli_e5069900).
+  throw new Error(`The proposal ${proposal.itemId} was not settled (${outcome}).`);
 }
 
 /** A commit applied the proposal: the item goes, with `applied` and the commit, in one version. */

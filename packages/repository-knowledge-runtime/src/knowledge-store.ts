@@ -255,6 +255,12 @@ export async function writeKnowledge(
      * rule. After a restore no reader would see it, so it is refused and its author tries again.
      */
     whileStoreAuthority?: boolean;
+    /**
+     * The write counts only while each named item still holds this content (`null`: absent) under
+     * the lock. A write that settles what its author read must not remove what another writer put
+     * there since, so it is refused and its author reads again.
+     */
+    whileItemsHold?: ReadonlyMap<string, string | null>;
   },
 ): Promise<KnowledgeWriteDecision> {
   requireWritable(storage);
@@ -284,6 +290,12 @@ export async function writeKnowledge(
         "knowledge_write_raced",
         "This repository's knowledge left the store before the write; nothing was stored, and it is tried again where the knowledge is now.",
       );
+    for (const [itemId, contentHash] of input.whileItemsHold ?? [])
+      if ((ledger.items.get(itemId)?.contentHash ?? null) !== contentHash)
+        throw new KnowledgeStoreError(
+          "knowledge_write_raced",
+          `Item ${itemId} changed after it was read; nothing was stored.`,
+        );
     const decision = decideKnowledgeWrite(ledger, input.request, input.writer);
     for (const event of decisionEvents(storage, ledger, decision, input)) append(event);
     return decision;

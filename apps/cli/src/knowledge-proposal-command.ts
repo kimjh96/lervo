@@ -46,7 +46,8 @@ class ProposalCommandError extends Error {
   }
 }
 
-interface ProposalCommandInput {
+/** What a proposal command acts on: the store and the proposals it read from it. */
+export interface ProposalCommandInput {
   storage: KnowledgeStoreStorage;
   evidenceRoot: string;
   executionRoot: string;
@@ -164,6 +165,39 @@ async function apply(input: ProposalCommandInput, id: string | undefined, now: D
   };
 }
 
+/**
+ * Declines the proposal `id` of the proposals `input` read. Only a decline that removed the item
+ * is reported as one (pli_e5069900): one another writer changed or settled since that read throws.
+ */
+export async function declineProposal(
+  input: ProposalCommandInput,
+  decline: {
+    id: string | undefined;
+    reasonCode: DocumentProposalDeclineReason;
+    sessionDigest: string;
+    now: Date;
+  },
+) {
+  const proposal = find(input.proposals, decline.id);
+  const settlement = await declineDocumentProposal(input.storage, {
+    proposal,
+    sessionDigest: decline.sessionDigest,
+    reasonCode: decline.reasonCode,
+    now: decline.now,
+  });
+  if (settlement === "replaced")
+    throw new ProposalCommandError(
+      "knowledge_proposal_changed",
+      `${proposal.proposalId} changed after it was read; nothing was declined. Run \`lervo knowledge proposal list\` and decline what it holds now.`,
+    );
+  if (settlement === "gone")
+    throw new ProposalCommandError(
+      "knowledge_proposal_settled",
+      `${proposal.proposalId} was settled by another writer after it was read; nothing was declined.`,
+    );
+  return { proposalId: proposal.proposalId, path: proposal.path, declined: decline.reasonCode };
+}
+
 /** `lervo knowledge proposal list|apply <id>|decline <id> --reason <code>`. */
 export async function runKnowledgeProposal(
   args: string[],
@@ -202,7 +236,7 @@ export async function runKnowledgeProposal(
             "knowledge_proposal_usage",
             `--reason is one of ${REASONS.join(", ")}.`,
           );
-        const proposal = find(input.proposals, id);
+        find(input.proposals, id);
         // The session that declines, from its launch record; never the environment alone.
         const session = await lookUpCommandSessionAgent(environment);
         if (session.status !== "agent")
@@ -212,27 +246,15 @@ export async function runKnowledgeProposal(
               : "knowledge_proposal_session_required",
             "Only an agent session declines a proposal; run it from the session it was offered to.",
           );
-        const settlement = await declineDocumentProposal(input.storage, {
-          proposal,
+        return declineProposal(input, {
+          id,
+          reasonCode,
           sessionDigest: providerSessionDigest(
             session.session.provider,
             session.session.providerSessionId,
           ),
-          reasonCode,
           now,
         });
-        // Only a decline that removed the item is reported as one (pli_e5069900).
-        if (settlement === "replaced")
-          throw new ProposalCommandError(
-            "knowledge_proposal_changed",
-            `${proposal.proposalId} changed after it was read; nothing was declined. Run \`lervo knowledge proposal list\` and decline what it holds now.`,
-          );
-        if (settlement === "gone")
-          throw new ProposalCommandError(
-            "knowledge_proposal_settled",
-            `${proposal.proposalId} was settled by another writer after it was read; nothing was declined.`,
-          );
-        return { proposalId: proposal.proposalId, path: proposal.path, declined: reasonCode };
       }
       throw new ProposalCommandError(
         "knowledge_proposal_usage",
